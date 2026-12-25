@@ -19,8 +19,8 @@ const stored = new ProfilePhotoStorageService(new ConfigService({
   SUPABASE_URL: 'https://project.example.test', SUPABASE_SECRET_KEY: 'sb_secret_synthetic',
 }));
 
-type StorageFailure = 'upload' | 'delete' | 'list';
-const objects = new Map<string, { bytes: Uint8Array<ArrayBuffer>; createdAt: string }>();
+type StorageFailure = 'upload' | 'delete';
+const objects = new Map<string, { bytes: Uint8Array<ArrayBuffer> }>();
 const requests: string[] = [];
 let failure: StorageFailure | undefined;
 let afterUpload: (() => Promise<void>) | undefined;
@@ -30,14 +30,7 @@ let beforeRead: (() => Promise<void>) | undefined;
 async function storageFetch(url: URL, init: RequestInit): Promise<Response> {
   const path = url.pathname.replace('/storage/v1/object/', '');
   const key = path.replace('gymtrack-profile-photos/', '');
-  const body = typeof init.body === 'string' ? JSON.parse(init.body) as { prefix: string; prefixes: string[] } : undefined;
-  if (path.startsWith('list/')) {
-    requests.push('list');
-    if (failure === 'list') return new Response(null, { status: 500 });
-    const prefix = `${body?.prefix}/`;
-    return Response.json([...objects].filter(([name]) => name.startsWith(prefix))
-      .map(([name, object]) => ({ name: name.slice(prefix.length), created_at: object.createdAt })));
-  }
+  const body = typeof init.body === 'string' ? JSON.parse(init.body) as { prefixes: string[] } : undefined;
   if (init.method === 'DELETE') {
     requests.push('delete');
     if (failure === 'delete') return new Response(null, { status: 500 });
@@ -50,7 +43,7 @@ async function storageFetch(url: URL, init: RequestInit): Promise<Response> {
   if (init.method === 'POST') {
     requests.push('upload');
     if (failure === 'upload' || !(init.body instanceof Uint8Array)) return new Response(null, { status: 500 });
-    objects.set(key, { bytes: new Uint8Array(init.body), createdAt: new Date().toISOString() });
+    objects.set(key, { bytes: new Uint8Array(init.body) });
     const hook = afterUpload;
     afterUpload = undefined;
     await hook?.();
@@ -226,16 +219,15 @@ describe('private profile photos with restricted database authorization', () => 
     expect((await call('owner', 'get', member)).status).toBe(200);
   });
 
-  it('saves the photo when cleanup fails and removes the leftover later', async () => {
-    await uploaded('owner');
-    failure = 'list';
+  it('only removes the known replaced version after a cleanup failure', async () => {
+    const first = await uploaded('owner');
+    failure = 'delete';
     const second = await uploaded('owner');
     failure = undefined;
     expect(objects.size).toBe(2);
     expect(await memberVersion()).toBe(second);
-    for (const object of objects.values()) object.createdAt = '2026-01-01T00:00:00.000Z';
     const third = await uploaded('owner');
-    expect([...objects.keys()]).toEqual([memberObject(third)]);
+    expect([...objects.keys()]).toEqual([memberObject(first), memberObject(third)]);
   });
 
   it('discards the new object when access is lost during the upload', async () => {

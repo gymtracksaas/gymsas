@@ -173,6 +173,13 @@ test('an account photo appears in the account menu and on the staff page on a ph
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(`${LOCAL_WEB_URL}/profile`);
   await expect(page.getByRole('img', { name: 'Aucune photo de profil' })).toBeVisible();
+  const revisionReload = page.waitForEvent('framenavigated', (frame) => frame === page.mainFrame());
+  await page.evaluate(() => {
+    document.cookie = 'gymtrack-session-revision=changed-session; Path=/; SameSite=Lax';
+    window.dispatchEvent(new Event('focus'));
+  });
+  await revisionReload;
+  await expect(page.getByRole('button', { name: 'Choisir une photo' })).toBeVisible();
   await choose(page, await phonePhoto(page));
   const dialog = page.getByRole('dialog', { name: 'Ajuster la photo' });
   const preview = dialog.getByRole('img', { name: 'Aperçu de la photo recadrée' });
@@ -195,6 +202,8 @@ test('an account photo appears in the account menu and on the staff page on a ph
   await expect(menu.locator('img')).toHaveAttribute('src', /\/api\/profile-photos\/me\?v=/);
   await expect.poll(() => menu.locator('img').evaluate((image: HTMLImageElement) => image.naturalWidth)).toBe(256);
   await page.goto(`${LOCAL_WEB_URL}/dashboard/staff/${owner.staffMembershipId}?organization=${owner.organizationId}`);
-  await expect(page.getByRole('main').getByRole('img', { name: /^Photo de / })).toBeVisible();
+  const staffPhoto = page.getByRole('main').getByRole('img', { name: /^Photo de / });
+  await expect(staffPhoto).toBeVisible();
+  await expect.poll(() => staffPhoto.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBe(256);
   await captureProofScreenshot(page, testInfo, 'profile-photo-staff-mobile');
 });

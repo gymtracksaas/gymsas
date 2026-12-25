@@ -4,7 +4,7 @@ const PREFIX = '/storage/v1/object/';
 const BUCKET = 'gymtrack-profile-photos';
 
 export type LocalStorage = {
-  objects: Map<string, { bytes: Buffer; contentType: string; createdAt: string }>;
+  objects: Map<string, { bytes: Buffer; contentType: string }>;
   requests: string[];
   handle: (request: IncomingMessage, response: ServerResponse, url: URL, adminKey: string) => boolean;
 };
@@ -26,12 +26,6 @@ export function createLocalStorage(): LocalStorage {
 
   const respond = async (request: IncomingMessage, response: ServerResponse, path: string): Promise<void> => {
     const body = await readBody(request);
-    if (request.method === 'POST' && path === `list/${BUCKET}`) {
-      const { prefix } = JSON.parse(body.toString('utf8')) as { prefix: string };
-      json(response, 200, [...objects].filter(([name]) => name.startsWith(`${prefix}/`))
-        .map(([name, object]) => ({ name: name.slice(prefix.length + 1), created_at: object.createdAt })));
-      return;
-    }
     if (request.method === 'DELETE' && path === BUCKET) {
       const { prefixes } = JSON.parse(body.toString('utf8')) as { prefixes: string[] };
       for (const name of prefixes) objects.delete(name);
@@ -40,7 +34,7 @@ export function createLocalStorage(): LocalStorage {
     }
     const name = path.startsWith(`${BUCKET}/`) ? path.slice(BUCKET.length + 1) : '';
     if (request.method === 'POST' && name && !objects.has(name)) {
-      objects.set(name, { bytes: body, contentType: request.headers['content-type'] ?? '', createdAt: new Date().toISOString() });
+      objects.set(name, { bytes: body, contentType: request.headers['content-type'] ?? '' });
       json(response, 200, { Key: path });
       return;
     }

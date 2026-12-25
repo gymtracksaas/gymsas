@@ -4,8 +4,6 @@ import { CustomerDomainError } from '../customer-domain/errors/customer-domain.e
 import { MAX_STORED_PHOTO_BYTES } from './photo-file.js';
 
 const BUCKET = 'gymtrack-profile-photos';
-const ORPHAN_AGE_MS = 10 * 60_000;
-const LIST_LIMIT = 100;
 
 type PhotoVersion = { prefix: string; version: string };
 
@@ -73,32 +71,7 @@ export class ProfilePhotoStorageService {
   }
 
   async remove(photo: PhotoVersion): Promise<void> {
-    await this.removePaths([objectPath(photo)]);
-  }
-
-  async removeStale(prefix: string, current: string, replaced: string | null): Promise<void> {
-    const response = await this.send(`list/${BUCKET}`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ prefix, limit: LIST_LIMIT, offset: 0 }),
-    });
-    if (!response.ok) {
-      await discard(response);
-      throw new CustomerDomainError('SERVICE_UNAVAILABLE');
-    }
-    const entries: unknown = await response.json().catch(() => null);
-    if (!Array.isArray(entries)) throw new CustomerDomainError('SERVICE_UNAVAILABLE');
-    const oldest = Date.now() - ORPHAN_AGE_MS;
-    const stale = entries.flatMap((entry: unknown) => {
-      if (!entry || typeof entry !== 'object' || !('name' in entry) || typeof entry.name !== 'string') return [];
-      if (entry.name === `${current}.webp`) return [];
-      const created = 'created_at' in entry && typeof entry.created_at === 'string' ? Date.parse(entry.created_at) : Number.NaN;
-      return entry.name === `${replaced}.webp` || created < oldest ? [`${prefix}/${entry.name}`] : [];
-    });
-    if (stale.length > 0) await this.removePaths(stale);
-  }
-
-  private async removePaths(prefixes: string[]): Promise<void> {
+    const prefixes = [objectPath(photo)];
     const response = await this.send(BUCKET, {
       method: 'DELETE',
       headers: { 'content-type': 'application/json' },

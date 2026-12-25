@@ -55,20 +55,4 @@ describe('private photo storage', () => {
     const unconfigured = new ProfilePhotoStorageService(new ConfigService({ SUPABASE_URL: 'https://project.example.test' }));
     await expect(unconfigured.read(photo)).rejects.toEqual(unavailable);
   });
-
-  it('removes the replaced and abandoned versions but keeps the current and recent uploads', async () => {
-    const recent = new Date().toISOString();
-    const { send, storage } = connect(Response.json([
-      { name: 'current.webp', created_at: '2026-01-01T00:00:00.000Z' },
-      { name: 'replaced.webp', created_at: recent },
-      { name: 'concurrent.webp', created_at: recent },
-      { name: 'abandoned.webp', created_at: '2026-01-01T00:00:00.000Z' },
-    ]), Response.json([]));
-    await storage.removeStale(photo.prefix, 'current', 'replaced');
-    expect(send.mock.calls.map(([url]) => url.href)).toEqual([`${base}/list/gymtrack-profile-photos`, `${base}/gymtrack-profile-photos`]);
-    expect(send.mock.calls[1]?.[1]).toMatchObject({
-      method: 'DELETE',
-      body: JSON.stringify({ prefixes: ['users/synthetic/replaced.webp', 'users/synthetic/abandoned.webp'] }),
-    });
-  });
 });

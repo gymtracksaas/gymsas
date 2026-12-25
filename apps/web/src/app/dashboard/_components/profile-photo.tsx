@@ -35,7 +35,8 @@ export function ProfilePhoto({ kind, id, organizationId, label, photoVersion, ed
   photoVersion?: string | null;
   editable?: boolean;
 }) {
-  const [file, setFile] = useState<File | null>(null);
+  const [file, setFile] = useState<{ source: File; key: number } | null>(null);
+  const selection = useRef(0);
   const fileInput = useRef<HTMLInputElement>(null);
   const chooser = useRef<HTMLButtonElement>(null);
   const remover = useRef<HTMLButtonElement>(null);
@@ -100,7 +101,7 @@ export function ProfilePhoto({ kind, id, organizationId, label, photoVersion, ed
     const problem = photoFileError(chosen);
     setMessage(null);
     setFailure(problem);
-    if (!problem) setFile(chosen);
+    if (!problem) setFile({ source: chosen, key: ++selection.current });
   };
 
   return <div className="flex flex-wrap items-center gap-4">
@@ -118,6 +119,6 @@ export function ProfilePhoto({ kind, id, organizationId, label, photoVersion, ed
       {failure ? <p className="text-sm text-destructive" role="alert">{failure}</p> : null}
       <p className="text-sm" role="status">{message}</p>
     </div> : null}
-    {file && !pending ? <PhotoCropDialog file={file} onClose={() => setFile(null)} onCloseAutoFocus={() => chooser.current?.focus()} onSave={save} /> : null}
+    {file && !pending ? <PhotoCropDialog key={file.key} file={file.source} onClose={() => setFile(null)} onCloseAutoFocus={() => chooser.current?.focus()} onSave={save} /> : null}
   </div>;
 }

@@ -130,7 +130,8 @@ export class ProfilePhotosService {
       }
       throw error;
     }
-    await this.cleanup(() => this.storage.removeStale(prefix, version, previous.version));
+    const replaced = previous.version;
+    if (replaced) await this.cleanup(() => this.storage.remove({ prefix, version: replaced }));
     return { photoVersion: version };
   }
 
