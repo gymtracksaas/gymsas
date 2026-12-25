@@ -29,7 +29,7 @@ export function createStaffMember(value: unknown): CreateStaffMember {
   if (new Set(sites).size !== sites.length) invalidRequest();
   const displayName = body.displayName.trim();
   const email = body.email.trim().toLowerCase();
-  const siteIds = sites.sort();
+  const siteIds = sites.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
   if ('rolePreset' in body) {
     if (body.rolePreset !== 'cashier' || 'customRoleId' in body || siteIds.length === 0)
       invalidRequest();

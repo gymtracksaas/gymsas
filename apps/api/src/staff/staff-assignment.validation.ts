@@ -15,7 +15,7 @@ export function updateStaffAssignment(value: unknown): UpdateStaffAssignment {
   if (!Array.isArray(body.siteIds)) invalidRequest();
   const siteIds = body.siteIds.map(uuid);
   if (new Set(siteIds).size !== siteIds.length) invalidRequest();
-  return { customRoleId: uuid(body.customRoleId), siteIds: siteIds.sort() };
+  return { customRoleId: uuid(body.customRoleId), siteIds: siteIds.sort(byCodeUnit) };
 }
 
 /** A confirmation names the reviewed intent only. */

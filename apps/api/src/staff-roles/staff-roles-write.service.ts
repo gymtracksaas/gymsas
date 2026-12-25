@@ -85,7 +85,7 @@ function canonicalStaffImpact(value: unknown): string | null {
     const row = entry as Record<string, unknown>;
     if (typeof row['membershipId'] !== 'string' || typeof row['authUserId'] !== 'string' ||
         !Array.isArray(row['siteIds']) || !row['siteIds'].every((siteId) => typeof siteId === 'string')) return null;
-    return { membershipId: row['membershipId'], authUserId: row['authUserId'], siteIds: [...row['siteIds'] as string[]].sort() };
+    return { membershipId: row['membershipId'], authUserId: row['authUserId'], siteIds: [...row['siteIds'] as string[]].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)) };
   });
   if (rows.some((row) => row === null)) return null;
   return JSON.stringify(rows);
