@@ -1,0 +1,41 @@
+name: Discord notifications
+on:
+  push:
+    branches: [develop]
+  pull_request_target:
+    types: [opened, closed]
+    branches: [develop, main]
+  workflow_run:
+    workflows: [GymTrack CI, GymTrack release]
+    types: [completed]
+
+permissions:
+  actions: read
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  notify:
+    if: github.repository == 'gymtracksaas/gymsas' && (github.event.action != 'closed' || github.event.pull_request.merged)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      # Only the trusted base revision. Never fetch PR code or run artifacts.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+      - run: python3 -I .github/scripts/discord.py
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DISCORD_DEVELOP: ${{ secrets.DISCORD_DEVELOP }}
+          DISCORD_OPENED: ${{ secrets.DISCORD_OPENED }}
+          DISCORD_MERGED: ${{ secrets.DISCORD_MERGED }}
+          DISCORD_FAILED: ${{ secrets.DISCORD_FAILED }}
+          DISCORD_RECOVERED: ${{ secrets.DISCORD_RECOVERED }}
+          DISCORD_RELEASED: ${{ secrets.DISCORD_RELEASED }}
+          DISCORD_DEPLOY_FAILED: ${{ secrets.DISCORD_DEPLOY_FAILED }}

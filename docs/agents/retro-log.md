@@ -12,6 +12,13 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 
 ## Entries (newest first)
 
+### 2026-12-25 — Discord routing from ada75a26
+- Standard, Codex.
+- Discord metadata requests returned HTTP 403.
+- The VM could not verify channel delivery.
+- Routing tests use simulated events and no live posts.
+- Guardrail proposal: None (one-off).
+
 ### 2026-12-25 — Issues #683 and #684 (automated review findings)
 - **Lane & model(s):** Standard — Claude Opus, delegated implementer.
 - **Friction / mistake observed:** `pnpm sonar:pr` asked for a token although the results are public, and it reported a Sonar outage as a missing scan.
@@ -130,9 +137,3 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 - **Friction / mistake observed:** A browser journey moved the focus to **Your access** and then expected it still in the search. It could only fail, but nobody had run it, and required CI does not run journeys.
 - **Root cause:** The order of the page was checked by reading the source text, not by rendering it.
 - **Guardrail:** Shipped: `dashboard-page.test.mjs` renders the Dashboard for five roles and states and checks the order, the shortcuts and the single request.
-
-### 2026-12-23 — Issue #635, PR #669 (role-filtered navigation and refusal screens)
-- **Lane & model(s):** Standard — Grok Bot executor; integration and review by Claude Opus.
-- **Friction / mistake observed:** The list pages kept the menu on a refusal, but six detail and form pages still emptied it. A new optional field also broke a client contract test, because a synthetic error code was added to a refusal that was never sent.
-- **Root cause:** Every page builds its own refusal, and the first version covered only the pages named in the issue.
-- **Guardrail:** Shipped: `workspace-refusal.test.mjs` renders 18 workspace pages as a refused role, after lost access and during an outage. Add a new page to its list.

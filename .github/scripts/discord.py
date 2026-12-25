@@ -1,0 +1,96 @@
+"""Send one Discord embed from trusted GitHub event metadata."""
+import json
+import os
+import re
+import subprocess
+import urllib.request
+from pathlib import Path
+from urllib.parse import urlencode
+
+REPO = "gymtracksaas/gymsas"
+FAILED = {"failure", "timed_out", "startup_failure"}
+
+
+def api(path):
+    return json.loads(subprocess.check_output(["gh", "api", f"repos/{REPO}/{path}"]))
+
+
+def recovered(run):
+    prefix = f"actions/runs/{run['id']}/attempts/"
+    for attempt in range(run["run_attempt"] - 1, 0, -1):
+        result = api(prefix + str(attempt))["conclusion"]
+        if result in FAILED or result == "success":
+            return result in FAILED
+    query = urlencode(dict(branch=run["head_branch"], event=run["event"],
+                            status="completed", per_page=100))
+    history = api(f"actions/workflows/{run['workflow_id']}/runs?{query}")
+    for old in history["workflow_runs"]:
+        if old["run_number"] >= run["run_number"] or (old["head_repository"] or {}).get("id") != (run["head_repository"] or {}).get("id"):
+            continue
+        if old["conclusion"] in FAILED or old["conclusion"] == "success":
+            return old["conclusion"] in FAILED
+    return False
+
+
+def route(event):
+    if "pull_request" in event:
+        pr = event["pull_request"]
+        if event["action"] == "opened":
+            key, title, actor = "OPENED", "🔵 PR opened", pr["user"]
+        elif event["action"] == "closed" and pr["merged"]:
+            key, title, actor = "MERGED", "🟣 PR merged", pr["merged_by"]
+        else:
+            return
+        return key, f"{title} #{pr['number']}", f"{actor['login']} → {pr['base']['ref']} · {pr['title']}", pr["html_url"]
+    if "workflow_run" not in event:
+        if event.get("ref") == "refs/heads/develop" and event.get("head_commit"):
+            subject = event["head_commit"]["message"].split("\n")[0]
+            return "DEVELOP", "🟢 Pushed to develop", f"{event['sender']['login']} · {subject}", event["compare"]
+        return
+    run = event["workflow_run"]
+    result = run["conclusion"]
+    if result not in FAILED and result != "success":
+        return
+    detail = f"{run['head_branch']} · {run['head_sha'][:8]} · {run['display_title']}"
+    if run["name"] == "GymTrack release" and run["event"] == "push" and run["head_branch"] == "main":
+        jobs = api(f"actions/runs/{run['id']}/attempts/{run['run_attempt']}/jobs?per_page=100")
+        production = next((j for j in jobs["jobs"] if j["name"] == "production"), None)
+        if production and production["conclusion"] in FAILED:
+            return "DEPLOY_FAILED", "🚨 Production deployment failed", detail, production["html_url"]
+        if production and production["conclusion"] == "success" and result == "success":
+            releases = api("releases?per_page=20")
+            for release in releases:
+                if release["tag_name"].startswith("prod-v") and not release["draft"]:
+                    tag = release["tag_name"]
+                    if re.fullmatch(r"prod-v[0-9.]+", tag) and api(f"commits/{tag}")["sha"] == run["head_sha"]:
+                        return "RELEASED", f"🚀 Production released · {tag}", detail, release["html_url"]
+            raise RuntimeError("No published release matches the deployed commit")
+        if result == "success":
+            return
+    if result in FAILED:
+        return "FAILED", "🔴 CI failed", detail, run["html_url"]
+    if recovered(run):
+        return "RECOVERED", "✅ CI recovered", detail, run["html_url"]
+
+
+def send(notification):
+    key, title, detail, link = notification
+    url = os.environ["DISCORD_" + key].strip()
+    if not re.fullmatch(r"https://discord\.com/api/webhooks/\d+/[\w-]+", url):
+        raise ValueError(f"Check DISCORD_{key}")
+    text = re.sub(r"https?://\S+", "[link removed]", " ".join(detail.split()))[:500]
+    embed = dict(title=title, description=text.replace("`", "'"), url=link)
+    payload = json.dumps({"embeds": [embed], "allowed_mentions": {"parse": []}}).encode()
+    request = urllib.request.Request(url + "?wait=true", payload,
+                                     {"Content-Type": "application/json", "User-Agent": "GymTrack-GitHub/1.0"})
+    try:
+        with urllib.request.urlopen(request, timeout=15) as response:
+            json.load(response)
+    except Exception as error:
+        raise RuntimeError(f"Discord {key} delivery failed ({getattr(error, 'code', 'network')})") from None
+
+
+if __name__ == "__main__":
+    notification = route(json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text()))
+    if notification:
+        send(notification)
