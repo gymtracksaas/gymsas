@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -71,6 +71,57 @@ test('token discovery supports --env-file path', (t) => {
   writeFileSync(envFile, 'CIRCLE_TOKEN=custom-token\n');
   const result = discoverCircleToken({}, { cwd: dir, envFile });
   assert.equal(result.token, 'custom-token');
+});
+
+test('explicit env-file rejects a path outside the checkout', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'circleci-inspect-'));
+  const outside = mkdtempSync(join(tmpdir(), 'circleci-outside-'));
+  t.after(() => {
+    rmSync(dir, { recursive: true, force: true });
+    rmSync(outside, { recursive: true, force: true });
+  });
+  const envFile = join(outside, 'custom.env');
+  writeFileSync(envFile, 'CIRCLE_TOKEN=outside-token\n');
+  assert.throws(() => discoverCircleToken({}, { cwd: dir, envFile }), /outside the checkout/);
+  const link = join(dir, 'linked.env');
+  try {
+    symlinkSync(envFile, link);
+  } catch (error) {
+    if (error?.code === 'EPERM') return;
+    throw error;
+  }
+  assert.throws(() => discoverCircleToken({}, { cwd: dir, envFile: link }), /outside the checkout/);
+});
+
+test('CLI rejects a malformed SHA before any provider request', async (t) => {
+  const originalFetch = globalThis.fetch;
+  t.after(() => { globalThis.fetch = originalFetch; });
+  let requested = false;
+  await assert.rejects(() => main(['evidence', '--sha=--bad'], {
+    env: { CIRCLE_TOKEN: 'test-token' },
+    fetchImpl: () => { requested = true; throw new Error('provider request'); },
+  }), /Invalid commit SHA/);
+  assert.equal(requested, false);
+});
+
+test('evidence rejects a malformed provider SHA before reading jobs', async (t) => {
+  const originalFetch = globalThis.fetch;
+  t.after(() => { globalThis.fetch = originalFetch; });
+  const requested = [];
+  await assert.rejects(() => main(['evidence', '--pipeline', 'pipe-1', '--workflow', 'wf-1'], {
+    env: { CIRCLE_TOKEN: 'test-token' },
+    fetchImpl: async (url) => {
+      requested.push(String(url));
+      if (String(url).endsWith('/pipeline/pipe-1')) {
+        return Response.json({ id: 'pipe-1', vcs: { revision: '--bad' } });
+      }
+      if (String(url).endsWith('/workflow/wf-1')) {
+        return Response.json({ id: 'wf-1', pipeline_id: 'pipe-1' });
+      }
+      throw new Error('jobs should not be read');
+    },
+  }), /Invalid commit SHA/);
+  assert.equal(requested.length, 2);
 });
 
 test('SHA matching covers vcs and GitLab trigger_parameters', () => {

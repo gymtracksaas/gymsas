@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs, parseEnv } from 'node:util';
 import {
@@ -35,10 +35,25 @@ export function loadEnvFile(path) {
   return parseEnv(readFileSync(path, 'utf8'));
 }
 
+function explicitEnvFilePath(cwd, envFile) {
+  const path = realpathSync(resolve(cwd, envFile));
+  const roots = [cwd, primaryCheckoutRoot(cwd)].map((root) => realpathSync(root));
+  if (!statSync(path).isFile() || !roots.some((root) => {
+    const within = relative(root, path);
+    return within !== '..' && !within.startsWith(`..${sep}`) && !isAbsolute(within);
+  })) throw new Error('Explicit env-file is outside the checkout or is not a regular file.');
+  return path;
+}
+
+function commitSha(value) {
+  if (typeof value !== 'string' || !/^[a-f0-9]{40}$/i.test(value)) throw new Error('Invalid commit SHA.');
+  return value.toLowerCase();
+}
+
 export function discoverCircleConfig(env = process.env, options = {}) {
   const cwd = options.cwd || process.cwd();
   const envFilePath = options.envFile
-    ? resolve(cwd, options.envFile)
+    ? explicitEnvFilePath(cwd, options.envFile)
     : join(primaryCheckoutRoot(cwd), '.env.dev');
   let fileValues = null;
   try {
@@ -266,15 +281,15 @@ async function verifyFeatureDatabaseEvidence({ pipeline, jobs, sha, cwd, token, 
   const ran = receipts[0].path === 'database-run-receipt' && logs.length === 1;
   let expectedSkip;
   if (receipts[0].path === 'database-skip-receipt' && logs.length === 0) {
-    expectedSkip = execFileSync('bash', [fileURLToPath(new URL('./database-validation-diff.sh', import.meta.url)), sha], {
+    expectedSkip = execFileSync('bash', [fileURLToPath(new URL('./database-validation-diff.sh', import.meta.url)), commitSha(sha)], {
       cwd,
       encoding: 'utf8',
       timeout: 30000,
       stdio: ['ignore', 'pipe', 'pipe'],
     }).trim();
     const [, , base] = expectedSkip.split(' ');
-    const trustedConfig = git(cwd, ['show', `${base}:.circleci/config.yml`]);
-    const trustedClassifier = git(cwd, ['show', `${base}:scripts/ci/database-validation-diff.sh`]);
+    const trustedConfig = git(cwd, ['show', `${commitSha(base)}:.circleci/config.yml`]);
+    const trustedClassifier = git(cwd, ['show', `${commitSha(base)}:scripts/ci/database-validation-diff.sh`]);
     const verifierClassifier = readFileSync(new URL('./database-validation-diff.sh', import.meta.url), 'utf8');
     if (source.trim() !== trustedConfig || verifierClassifier.trim() !== trustedClassifier) {
       throw new Error('Database skip did not execute the policy and config approved on develop.');
@@ -415,6 +430,7 @@ export async function main(argv = process.argv.slice(2), overrides = {}) {
     );
     return 0;
   }
+  const requestedSha = values.sha ? commitSha(values.sha) : undefined;
   const cwd = (overrides && overrides.cwd) ? overrides.cwd : process.cwd();
   const env = (overrides && overrides.env) ? overrides.env : process.env;
   const config = discoverCircleConfig(env, {
@@ -425,7 +441,7 @@ export async function main(argv = process.argv.slice(2), overrides = {}) {
   if (!config.token) throw new Error('CIRCLE_TOKEN is missing from process environment and .env.dev.');
   const { pipeline, workflow, sha } = await resolvePipelineAndWorkflow(
     {
-      sha: values.sha,
+      sha: requestedSha,
       branch: values.branch,
       pipeline: values.pipeline,
       workflow: values.workflow,
@@ -434,8 +450,8 @@ export async function main(argv = process.argv.slice(2), overrides = {}) {
     cwd,
     config.projectSlug,
   );
-  const resolvedSha = sha || values.sha || pipelineSha(pipeline);
-  if (values.sha && !shaMatchesPipeline(pipeline, values.sha)) {
+  const resolvedSha = commitSha(sha || requestedSha || pipelineSha(pipeline));
+  if (requestedSha && !shaMatchesPipeline(pipeline, requestedSha)) {
     throw new Error('Pipeline SHA does not match requested SHA.');
   }
 
