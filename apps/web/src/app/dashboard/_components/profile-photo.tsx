@@ -2,7 +2,7 @@
 
 import dynamic from "next/dynamic";
 import Image from "next/image";
-import { useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
 import { Button } from "@/components/ui/button";
@@ -40,6 +40,10 @@ export function ProfilePhoto({ kind, id, organizationId, label, photoVersion, ed
   const fileInput = useRef<HTMLInputElement>(null);
   const chooser = useRef<HTMLButtonElement>(null);
   const remover = useRef<HTMLButtonElement>(null);
+  const sourceRevision = useRef(0);
+  useLayoutEffect(() => {
+    sourceRevision.current += 1;
+  }, [photoVersion, id, organizationId, kind]);
   const [version, setVersion] = useState(photoVersion);
   const [receivedVersion, setReceivedVersion] = useState(photoVersion);
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
@@ -62,6 +66,7 @@ export function ProfilePhoto({ kind, id, organizationId, label, photoVersion, ed
   const markChanged = () => markDashboardDataChanged({ sessionRevision: currentSessionRevision(), organizationId });
 
   const save = async (photo: Blob): Promise<string | null> => {
+    const startedAt = sourceRevision.current;
     try {
       const response = await fetch(url, {
         method: "PUT", body: photo, headers: { "Content-Type": photo.type }, cache: "no-store", signal: AbortSignal.timeout(UPLOAD_TIMEOUT_MS),
@@ -69,8 +74,9 @@ export function ProfilePhoto({ kind, id, organizationId, label, photoVersion, ed
       if (!response.ok) return saveError(response.status);
       const saved = await response.json() as { photoVersion: string };
       markChanged();
-      setVersion(saved.photoVersion);
       setFile(null);
+      if (sourceRevision.current !== startedAt) return null;
+      setVersion(saved.photoVersion);
       setMessage("Photo enregistrée.");
       return null;
     } catch {
