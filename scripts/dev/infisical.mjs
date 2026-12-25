@@ -4,6 +4,7 @@ import { basename, delimiter, dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseEnv } from 'node:util';
 import targets from '../../docs/environments.json' with { type: 'json' };
+import { runLocalGit } from './local-git.mjs';
 
 const { dev, prod } = targets;
 const cloud = ['--domain=https://app.infisical.com/api', '--silent', '--telemetry=false'];
@@ -17,8 +18,8 @@ const withoutInfisical = (env) => Object.fromEntries(Object.entries(env).filter(
 function sharedFile(base) {
   const here = new URL('.env.dev', base);
   if (existsSync(here)) return here;
-  const { stdout } = spawnSync('git', ['rev-parse', '--path-format=absolute', '--git-common-dir'], { cwd: fileURLToPath(base), encoding: 'utf8', timeout: 2000 });
-  const common = stdout?.trim();
+  const result = runLocalGit(['rev-parse', '--path-format=absolute', '--git-common-dir'], { cwd: fileURLToPath(base), encoding: 'utf8', timeout: 2000 });
+  const common = result.status === 0 && result.stdout?.trim();
   const primary = common && basename(common) === '.git' && pathToFileURL(join(dirname(common), '.env.dev'));
   return primary && existsSync(primary) ? primary : null;
 }
@@ -223,7 +224,7 @@ function sync(event, remote) {
   const git = (...args) => {
     const timeout = deadline - Date.now();
     if (timeout <= 0) return null;
-    const result = spawnSync('git', args, {
+    const result = runLocalGit(args, {
       cwd: root, encoding: 'utf8', timeout, env: { ...process.env, GIT_NO_LAZY_FETCH: '1', GIT_TERMINAL_PROMPT: '0' },
     });
     return result.status === 0 ? result.stdout : null;

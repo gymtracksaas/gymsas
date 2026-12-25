@@ -1,8 +1,8 @@
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, lstatSync, mkdtempDisposableSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join, resolve, sep } from 'node:path';
 import { createInterface } from 'node:readline';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
@@ -43,11 +43,11 @@ function required(name) {
 }
 
 const setups = values.setups.split(',').map((entry) => {
-  const [max, heavy] = entry.split(':').map(Number);
-  if (!Number.isInteger(max) || !Number.isInteger(heavy) || heavy < 1 || heavy >= max || max > 4) {
+  const pair = /^([2-4]):([1-3])$/u.exec(entry);
+  if (!pair || pair[0] !== entry || Number(pair[2]) >= Number(pair[1])) {
     throw new Error('--setups takes max:heavy pairs such as 4:2,2:1');
   }
-  return { name: entry, max, heavy };
+  return { name: entry, max: Number(pair[1]), heavy: Number(pair[2]) };
 });
 const runs = positiveInteger('runs', values.runs, 10);
 const minutes = positiveInteger('minutes', values.minutes, 15);
@@ -55,7 +55,7 @@ const roundMs = positiveInteger('round-seconds', values['round-seconds'], 120) *
 const instanceOffsetMs = roundMs / 12;
 if (!values['password-file']) throw new Error('--password-file is required');
 const supabaseUrl = required('SUPABASE_URL');
-if (new URL(supabaseUrl).hostname !== `${DEV_PROJECT_REF}.supabase.co` || !required('DATABASE_URL').includes(DEV_PROJECT_REF)) {
+if (new URL(supabaseUrl).origin !== `https://${DEV_PROJECT_REF}.supabase.co` || !required('DATABASE_URL').includes(DEV_PROJECT_REF)) {
   throw new Error('This script only runs against the DEV project');
 }
 const publishableKey = required('SUPABASE_PUBLISHABLE_KEY');
@@ -80,13 +80,35 @@ function replaceOnce(file, pairs) {
   writeFileSync(file, source);
 }
 
-function prepareBuild({ name, max, heavy }) {
-  const dist = resolve(root, values.dist);
-  if (!existsSync(join(dist, 'main.js'))) throw new Error('Build the API first with pnpm build:api');
-  const target = join(dirname(dist), 'node_modules/.cache/pool-comparison', name.replace(':', '-'));
-  rmSync(target, { recursive: true, force: true });
-  mkdirSync(target, { recursive: true });
-  cpSync(dist, target, { recursive: true });
+function resolveDist(apiRoot, value) {
+  const requested = resolve(root, value);
+  if (!requested.startsWith(apiRoot + sep) || realpathSync(apiRoot) !== apiRoot) {
+    throw new Error('--dist must be a directory inside apps/api with no symlinks');
+  }
+  let dist = apiRoot;
+  for (const segment of requested.slice(apiRoot.length + 1).split(sep)) {
+    const entry = readdirSync(dist, { withFileTypes: true }).find(item => item.name === segment);
+    if (!entry?.isDirectory()) throw new Error('Build the API first with pnpm build:api and select a directory without symlinks');
+    dist = join(dist, entry.name);
+  }
+  if (!lstatSync(join(dist, 'main.js'), { throwIfNoEntry: false })?.isFile()) {
+    throw new Error('Build the API first with pnpm build:api (main.js must be a regular file)');
+  }
+  return dist;
+}
+
+function prepareBuild(dist, workspace, { max, heavy }) {
+  const target = join(workspace, `${max}-${heavy}`);
+  cpSync(dist, target, {
+    recursive: true,
+    filter(source) {
+      const entry = lstatSync(source);
+      if (!entry.isDirectory() && !entry.isFile()) {
+        throw new Error(`--dist must contain only regular files and directories: ${source}`);
+      }
+      return true;
+    },
+  });
   writeFileSync(join(target, 'package.json'), '{"type":"module"}\n');
   replaceOnce(join(target, 'database/database.service.js'), [
     ['max: 4,', `max: ${max},`],
@@ -318,9 +340,15 @@ async function measure(setup, build, run) {
   }
 }
 
-const builds = new Map(setups.map((setup) => [setup.name, prepareBuild(setup)]));
 const results = [];
-try {
+{
+  const apiRoot = join(root, 'apps/api');
+  const dist = resolveDist(apiRoot, values.dist);
+  using workspace = mkdtempDisposableSync(join(dirname(dist), '.pool-comparison-'));
+  const builds = new Map();
+  for (const setup of setups) {
+    if (!builds.has(setup.name)) builds.set(setup.name, prepareBuild(dist, workspace.path, setup));
+  }
   const { connections: quietConnections } = await waitUntilQuiet(Number.MAX_SAFE_INTEGER);
   for (let run = 1; run <= runs; run += 1) {
     for (const setup of run % 2 ? setups : [...setups].reverse()) {
@@ -331,6 +359,4 @@ try {
       if (values.output) writeFileSync(values.output, `${JSON.stringify(results, null, 2)}\n`);
     }
   }
-} finally {
-  for (const build of builds.values()) rmSync(build, { recursive: true, force: true });
 }

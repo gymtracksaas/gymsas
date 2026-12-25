@@ -24,6 +24,7 @@ export function isCorsOriginAllowed(origin: string | undefined, allowed: Set<str
  * conditional and keep their own semantics.
  */
 const essentialUrlVariables = ['DATABASE_URL', 'SUPABASE_URL'] as const;
+const loopbackHosts = new Set(['localhost', '127.0.0.1', '[::1]']);
 
 type EssentialUrlVariable = (typeof essentialUrlVariables)[number];
 
@@ -33,9 +34,7 @@ const essentialUrlRules: Record<
 > = {
   // The postgres client accepts the PostgreSQL URI schemes.
   DATABASE_URL: { protocols: ['postgres:', 'postgresql:'], description: 'postgres:// or postgresql://' },
-  // The JWT verifier builds `<SUPABASE_URL>/auth/v1` and fetches the JWKS over
-  // HTTP(S); loopback fixtures stay valid.
-  SUPABASE_URL: { protocols: ['http:', 'https:'], description: 'http:// or https://' },
+  SUPABASE_URL: { protocols: ['https:'], description: 'https://' },
 };
 
 /**
@@ -71,7 +70,14 @@ function assertEssentialUrl(config: Record<string, unknown>, name: EssentialUrlV
     throw new Error(`${name} must be a valid URL using ${rule.description}.`);
   }
 
-  if (!rule.protocols.includes(parsed.protocol)) {
+  const nodeEnv = config.NODE_ENV;
+  const localSupabaseHttp =
+    name === 'SUPABASE_URL' &&
+    parsed.protocol === 'http:' &&
+    loopbackHosts.has(parsed.hostname) &&
+    (nodeEnv === undefined || nodeEnv === 'development' || nodeEnv === 'test');
+
+  if (!rule.protocols.includes(parsed.protocol) && !localSupabaseHttp) {
     throw new Error(`${name} must use ${rule.description}.`);
   }
 

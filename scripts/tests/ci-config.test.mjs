@@ -65,6 +65,40 @@ function runStep(script, { env = {}, commands = {} } = {}) {
   }
 }
 
+test('CI tool installs disable npm lifecycle scripts', () => {
+  const setup = yaml('../../.github/actions/setup/action.yml');
+  const pnpm = setup.runs.steps.find(({ name }) => name === 'Install pinned pnpm');
+  const vercel = release.jobs.production.steps.find(({ run }) => run?.includes('npm install'));
+  assert.match(pnpm.run, /^npm install --global --ignore-scripts pnpm@\d+\.\d+\.\d+$/m);
+  assert.match(vercel.run, /^npm install -g --ignore-scripts vercel@\d+\.\d+\.\d+$/m);
+});
+
+test('PGDG key download is HTTPS-only and only the pinned primary key reaches sudo', () => {
+  const postgres = yaml('../../.github/actions/postgres/action.yml');
+  const [{ run }] = postgres.runs.steps;
+  assert.match(run, /curl .* --proto '=https' --proto-redir '=https'/);
+
+  const pinned = 'B97B0AFCAA1A47F044F244A07FCC7D46ACCC4CF8';
+  const other = '0000000000000000000000000000000000000000';
+  const primary = (fingerprint) => `pub:::::::::\nfpr:::::::::${fingerprint}:\n`;
+  for (const [keys, expected] of [
+    [primary(pinned), { status: 91, calls: 'sudo\n' }],
+    [primary(other), { status: 1, calls: '' }],
+    [primary(other) + `sub:::::::::\nfpr:::::::::${pinned}:\n`, { status: 1, calls: '' }],
+    [primary(pinned) + primary(other), { status: 1, calls: '' }],
+  ]) {
+    const result = runStep(`test() { return 1; }\n${run}`, {
+      env: { RUNNER_TEMP: tmpdir(), PGDG_KEYS: keys },
+      commands: {
+        curl: '[[ "${!#}" == "https://www.postgresql.org/media/keys/ACCC4CF8.asc" ]]',
+        gpg: 'printf "%s" "$PGDG_KEYS"',
+        sudo: 'echo sudo >> "$CALLS"; exit 91',
+      },
+    });
+    assert.deepEqual(result, expected);
+  }
+});
+
 test('develop and main have separate workflows on standard runners', () => {
   assert.deepEqual(Object.keys(triggersOf(ci)).sort(), ['pull_request', 'push', 'workflow_dispatch']);
   assert.deepEqual(Object.keys(triggersOf(release)).sort(), ['pull_request', 'push']);

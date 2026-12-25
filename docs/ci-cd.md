@@ -13,6 +13,8 @@ The workflow must reach main for workflow completion events. Run routing tests w
 
 ## Dependabot and supply-chain automation
 
+CI installs the pinned pnpm and Vercel CLIs with npm lifecycle scripts disabled. The PostgreSQL setup action accepts only HTTPS for the signing key and its redirects, then verifies the primary fingerprint before installing the key.
+
 [`.github/dependabot.yml`](../.github/dependabot.yml) opens **routine version update** PRs against
 `develop` for npm (pnpm lockfile at the repo root) and GitHub Actions. Grouped PRs combine patch/minor
 npm updates separately for runtime versus development dependencies; major semver bumps stay ungrouped. GitHub **Dependabot security updates**

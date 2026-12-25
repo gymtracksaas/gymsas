@@ -1,9 +1,9 @@
-import { spawnSync } from 'node:child_process';
 import { existsSync, readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { runLocalGit } from './local-git.mjs';
 
 const git = (...args) => {
-  const result = spawnSync('git', args, { encoding: 'utf8' });
+  const result = runLocalGit(args, { encoding: 'utf8' });
   return { status: result.status, text: result.stdout?.trim() ?? '' };
 };
 
