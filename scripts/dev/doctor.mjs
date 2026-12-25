@@ -94,9 +94,9 @@ const NOTES = Object.freeze({
     [STATUS.READY]: 'read-only tooling is present; token scope and API reachability stay unverified because the doctor never connects',
   },
   sonarDiagnostics: {
-    [STATUS.MISSING]: 'the repo diagnostic command, network access or credentials are unavailable; ordinary app development remains available',
-    [STATUS.UNVERIFIED]: 'the repo diagnostic command is available; network access, authentication and analysis freshness are checked only when it runs',
-    [STATUS.READY]: 'the repo diagnostic command is available; network access, authentication and analysis freshness still need live verification',
+    [STATUS.MISSING]: 'the repo diagnostic command is unavailable; ordinary app development remains available',
+    [STATUS.UNVERIFIED]: 'the repo diagnostic command is available; network access, the optional credential and analysis freshness are checked only when it runs',
+    [STATUS.READY]: 'the repo diagnostic command is available; public results need no credential; network access and analysis freshness still need live verification',
   },
   configEditing: {
     [STATUS.MISSING]: 'sops, age, an age identity or the sibling gymsas-config checkout is absent',
@@ -312,8 +312,8 @@ function sonarDiagnostics(deps, credentials) {
       ? check('sonar repo command', 'repo Sonar diagnostic', STATUS.READY, 'run pnpm sonar:pr <iid>; it uses Node fetch and needs network access; no Sonar CLI is required')
       : check('sonar repo command', 'repo Sonar diagnostic', STATUS.MISSING, 'the repo command is unavailable; ordinary application development remains available'),
     tokenVariable
-      ? check('sonarqube credential', 'sonarqube credential', STATUS.UNVERIFIED, `credential available from ${tokenVariable} (value never shown); authentication and analysis freshness are unverified until pnpm sonar:pr <iid> runs`)
-      : check('sonarqube credential', 'sonarqube credential', STATUS.MISSING, 'no SONARQUBE_CLI_TOKEN / SONARQUBE_TOKEN credential is present in the process environment or ignored Sonar credential file'),
+      ? check('sonarqube credential', 'sonarqube credential', STATUS.UNVERIFIED, `credential available from ${tokenVariable} (value never shown); it is only a fallback when anonymous reading is refused, and stays unverified until pnpm sonar:pr <iid> runs`)
+      : check('sonarqube credential', 'sonarqube credential', STATUS.READY, 'not needed: results are public. SONARQUBE_CLI_TOKEN / SONARQUBE_TOKEN in the process environment or ignored Sonar credential file is an optional fallback'),
   ];
   return capability(worstStatus(checks), checks, 'sonarDiagnostics');
 }
