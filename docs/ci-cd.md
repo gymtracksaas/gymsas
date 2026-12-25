@@ -1,5 +1,16 @@
 # CI/CD, Git and shipping
 
+## Discord notifications
+
+[Discord notifications](../.github/workflows/discord.yml) uses separate repository secrets
+`DISCORD_DEVELOP`, `DISCORD_OPENED`, `DISCORD_MERGED`, `DISCORD_FAILED`, `DISCORD_RECOVERED`,
+`DISCORD_RELEASED` and `DISCORD_DEPLOY_FAILED`. Store raw Discord webhook URLs only in GitHub Secrets.
+PR alerts cover develop and main. Recovery checks the previous decisive result for the same
+workflow, event, repository and branch within 100 completed runs. Production alerts require
+the production job to run. A successful release must match the deployed SHA.
+The workflow must reach main for workflow completion events. Run routing tests with
+`python3 -B -m unittest discover -s .github/scripts -p test_discord.py`.
+
 ## Dependabot and supply-chain automation
 
 [`.github/dependabot.yml`](../.github/dependabot.yml) opens **routine version update** PRs against
