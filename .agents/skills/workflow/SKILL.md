@@ -72,7 +72,7 @@ Before asking for external review or CI, run **two separate passes** over the fu
    - Confirm zero stale tests, zero explanatory code comments, and zero read-only verification claims.
    - Fix all findings and re-check on the exact final commit.
 
-**Automated findings:** Give each CodeQL, Sonar or CodeRabbit finding a [recorded disposition](../../../REVIEW.md#automated-findings). These tools are advisory and replace neither pass, nor the review in Stage 5.
+**Automated findings:** For substantial PRs, [attempt CodeRabbit before pushing](../../../docs/agents/testing.md#coderabbit-review) and record the outcome. Give each CodeQL, Sonar or CodeRabbit finding a [recorded disposition](../../../REVIEW.md#automated-findings). These tools are advisory and replace neither pass, nor the review in Stage 5.
 
 ### Stage 4: Tiered real proof (no blind heavy runs, no guessing)
 Never run full local CI (`pnpm check`, `pnpm check:api`, `pnpm check:web`) or the full 4-shard Playwright suite locally just because implementation finished. Run only what matches the risk tier, and run at most one heavy command (Postgres or Playwright, wrapped in `/home/ubuntu/.local/bin/heavy` on the shared Linux VM) at a time:

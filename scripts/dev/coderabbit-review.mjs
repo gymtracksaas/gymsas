@@ -144,7 +144,7 @@ export function runReview(argv, { runner = spawnSync, env = process.env } = {}) 
   const stop = (status, reason, extra = {}) => ({ exitCode: 2, report: { tool: 'coderabbit', status, reason, ...extra } });
 
   const version = run(CLI, ['--version']);
-  if (!exitedCleanly(version)) return stop('NOT_INSTALLED', 'see docs/agents/testing.md#optional-coderabbit-review');
+  if (!exitedCleanly(version)) return stop('NOT_INSTALLED', 'see docs/agents/testing.md#coderabbit-review');
 
   const cli = version.stdout.trim();
   const checkAllowance = () => freeReviewDecision(run(CLI, ['usage', '--agent']));

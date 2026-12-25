@@ -200,9 +200,11 @@ environment or the ignored `.config/sonar/sonarqube.env`. Use a token with Brows
 administrator token ([key lookup](../../README.md#use-a-key-the-apps-do-not-load)). `GITHUB_TOKEN` or `GH_TOKEN`
 is optional and raises the GitHub rate limit.
 
-## Optional CodeRabbit review
+## CodeRabbit review
 
-CodeRabbit can review your committed changes before you push. It is optional, and nothing waits for it.
+For substantial PRs (features, behavior changes, security, migrations, dependencies or CI), check the allowance before pushing and attempt a review whenever safe and free. Documentation-only and formatting-only changes are optional. Reuse a completed report only for the same head and merge base. A new head needs a fresh check.
+
+Run the second command below only if the first reports `AVAILABLE` and the diff is safe to share. Use included reviews only. Record the reviewed SHA, status and findings in the PR, or the reason no review ran. An unavailable tool, exhausted quota or incomplete report does not block the PR. Never count missing output as a pass or retry in a loop.
 
 **Set up once per machine.** Install the [official CLI](https://docs.coderabbit.ai/cli/index.md), then a person
 signs in. On a remote machine, the browser must reach the sign-in callback on that machine's localhost, for
@@ -227,7 +229,7 @@ and detail. Allow up to 45 minutes and run it in the background.
 - **It is an outside service.** Never send an undisclosed vulnerability, a secret or private data.
 - **It must stay free.** The command starts no review when the organization can be charged, or when the free
   allowance is used up, or when CodeRabbit's usage answer fails or is unclear. It never passes `--use-credits` and drops `CODERABBIT_API_KEY`. The check
-  relies on what CodeRabbit reports, so sign in with an organization on the Free or open-source plan. Do not start
+  relies on what CodeRabbit reports, so confirm included quota and disabled usage billing. Prefer Free or open-source plans. Do not start
   a trial, add a payment method or install the GitHub App without the owner's approval.
 - **Exit 2 means no usable result, never a blocked change.** Read `status` and `reason`, note them on the pull
   request and continue. Do not retry in a loop when the allowance is used up.
