@@ -227,7 +227,7 @@ test('pull and push report new names, never start the CLI, never block and leave
   run(remote, 'git', 'init', '-q', '--bare', '-b', 'develop');
   run(directory, 'git', 'clone', '-q', remote, author);
   run(author, 'git', 'switch', '-q', '-c', 'develop');
-  for (const file of ['.githooks', 'scripts/dev/infisical.mjs', 'scripts/dev/install-hooks.mjs', 'docs/environments.json', 'apps/api/.env.example', 'apps/web/.env.example']) {
+  for (const file of ['.githooks', 'scripts/dev/infisical.mjs', 'scripts/dev/install-hooks.mjs', 'scripts/dev/local-git.mjs', 'docs/environments.json', 'apps/api/.env.example', 'apps/web/.env.example']) {
     cpSync(join(repository, file), join(author, file), { recursive: true });
   }
   writeFileSync(join(author, '.gitignore'), '.env.dev\n');
@@ -281,7 +281,7 @@ test('hook installation keeps an existing hook setup and skips CI', { skip: proc
     const git = (...args) => spawnSync('git', args, { cwd: directory, env, encoding: 'utf8' }).stdout.trim();
     git('init', '-q');
     if (setup.length) git(...setup);
-    assert.equal(spawnSync(process.execPath, [installer], { cwd: directory, env }).status, 0);
+    assert.equal(spawnSync(process.execPath, [installer], { cwd: directory, env: { ...env, PATH: '' } }).status, 0);
     return git('config', '--get', 'core.hooksPath');
   };
   assert.equal(install(), '.githooks');

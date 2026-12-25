@@ -144,7 +144,7 @@ GYMTRACK_DEV_OWNER_EMAIL=<owner> GYMTRACK_DEV_STAFF_EMAIL=<staff> \
   --setups=4:2,2:1 --runs=3 --password-file=<file> --output=<file>
 ```
 
-Each setup is `max:MAX_HEAVY_READS` and the order alternates between runs. One run of one setup takes about 7 minutes.
+Use a build directory under `apps/api` without symlinks (default `apps/api/dist`). The script stages each variant in a temporary directory beside the build and removes it on exit. Each setup is `max:MAX_HEAVY_READS` and the order alternates between runs. One run of one setup takes about 7 minutes.
 
 Each run exports a self-contained HTML dashboard to `.cache/perf/<timestamp>-<profile>/report.html`. To stream both API OTLP traces/metrics and k6 Prometheus Remote Write metrics to Grafana Cloud, copy `.env.loadtest.example` to gitignored `.env.loadtest` and supply dedicated local `GRAFANA_LOCAL_OTLP_*` credentials plus `K6_PROMETHEUS_RW_*` credentials. Never reuse hosted DEV or PROD Grafana tokens or run load tests against hosted deployments.
 

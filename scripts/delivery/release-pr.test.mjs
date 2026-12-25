@@ -12,7 +12,7 @@ const log = [
   'docs: a direct commit\n',
 ].join('\0');
 
-async function sync({ open = null, create = 'false', status = 200, developSha = sha, files = 'apps/web/src/a.ts\n' } = {}) {
+async function sync({ open = null, create = 'false', status = 200, developSha = sha, files = 'apps/web/src/a.ts\n', responseUrl = `https://github.com/gymtracksaas/gymsas/pull/${open?.number ?? 1}` } = {}) {
   const lines = [];
   const writes = [];
   const run = (_command, args) => {
@@ -22,10 +22,12 @@ async function sync({ open = null, create = 'false', status = 200, developSha = 
     if (args[0] === 'show') return manifest;
     return log;
   };
-  const fetchImpl = async (url, { method, body }) => {
+  const fetchImpl = async (url, { method, body, redirect }) => {
+    assert.equal(new URL(url).origin, 'https://api.github.com');
+    assert.equal(redirect, 'error');
     if (method === 'GET') return Response.json(url.endsWith('/commits/develop') ? { sha: developSha } : [open].filter(Boolean));
     writes.push({ method, path: new URL(url).pathname, body: JSON.parse(body) });
-    return Response.json({ html_url: 'https://example.test/pull/1' }, { status });
+    return Response.json({ html_url: responseUrl }, { status });
   };
   await syncReleasePull({ env: { GH_TOKEN: 't', CREATE: create }, fetchImpl, run, log: (line) => lines.push(line) });
   return { writes, output: lines.join('\n') };
@@ -76,4 +78,22 @@ test('a repository that forbids it gets a link and a warning, another refusal fa
   assert.match((await sync({ create: 'true', status: 403 })).output, /^::warning.*compare\/main\.\.\.develop/);
   await assert.rejects(sync({ create: 'true', status: 422 }), /HTTP 422/);
   await assert.rejects(sync({ open: { number: 7 }, status: 403 }), /HTTP 403/);
+});
+
+test('release sync rejects an invalid open pull number before writing', async () => {
+  for (const number of [null, '7', 0, 7.5, Number.MAX_SAFE_INTEGER + 1]) {
+    await assert.rejects(sync({ open: { number } }), /invalid release pull request number/);
+  }
+});
+
+test('release sync logs only a canonical URL for the intended pull request', async () => {
+  const open = { number: 7, body: '' };
+  assert.match((await sync({ open })).output, /https:\/\/github.com\/gymtracksaas\/gymsas\/pull\/7$/);
+  for (const responseUrl of [
+    'https://github.com/gymtracksaas/gymsas/pull/8',
+    'https://github.com/another/gymsas/pull/7',
+    'https://github.com/gymtracksaas/gymsas/pull/7\n::warning::unexpected',
+  ]) {
+    assert.equal((await sync({ open, responseUrl })).output, 'Updated Release prod-v1.8.0');
+  }
 });

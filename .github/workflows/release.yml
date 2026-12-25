@@ -114,7 +114,7 @@ jobs:
       - run: |
           corepack enable
           pnpm install --frozen-lockfile --filter gymsas --filter api...
-          npm install -g vercel@59.17.0
+          npm install -g --ignore-scripts vercel@59.17.0
       - name: Check that the release can start
         id: check
         timeout-minutes: 10

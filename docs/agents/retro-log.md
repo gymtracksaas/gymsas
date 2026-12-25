@@ -18,6 +18,13 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 - **Root cause:** Storage was mocked at the service boundary and only refusals were tested for staff.
 - **Guardrail proposal:** None (one-off). The integration test now covers a successful Owner read against restricted PostgreSQL.
 
+### 2026-12-25 — Issue #735 (SonarQube first batch)
+- Standard, Codex with six Sol implementers.
+- The local browser harness passed production mode to its disposable API.
+- That conflicted with the stricter API startup contract.
+- Set test mode on that child only and retained the production rejection case.
+- Guardrail proposal: Keep loopback and production cases together in configuration tests.
+
 ### 2026-12-25 — Discord routing from ada75a26
 - Standard, Codex.
 - Discord metadata requests returned HTTP 403.
@@ -131,9 +138,3 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 - **Friction / mistake observed:** The issue named the detail pages, but the role edit preview on the same page also listed staff and site identifiers, permission keys and a machine date.
 - **Root cause:** The requirement label had an optional name map, so a caller that forgot it printed raw keys.
 - **Guardrail:** Shipped: the name map is required, and `access-pages.test.mjs` searches the rendered text of four pages for identifiers and keys.
-
-### 2026-12-23 — Issue #627, PR #688 (overdue payments on the Dashboard)
-- **Lane & model(s):** Delusional Perf — Grok Bot executor; integration and review by Claude Opus.
-- **Friction / mistake observed:** The draft added a seventh Owner statement and left 40 tests red. Its query looked fast on sample data with old debts, and took 0.4 s with 100,000 payments when nobody owed anything.
-- **Root cause:** The query stopped at the seventh unpaid row, so the healthy gym was the slow case, and only the easy case had been measured.
-- **Guardrail:** None (one-off). Measure a limited list with no match, recent matches and old matches before choosing its query.

@@ -122,8 +122,6 @@ describe('essential configuration validation', () => {
   it.each([
     { name: 'malformed', supabaseUrl: 'not-a-url' },
     { name: 'unsupported protocol', supabaseUrl: 'ftp://project.supabase.co' },
-    { name: 'remote plain HTTP', supabaseUrl: 'http://project.supabase.co' },
-    { name: 'loopback lookalike', supabaseUrl: 'http://localhost.example.test' },
   ])('rejects a $name SUPABASE_URL before the API serves a request', async ({ supabaseUrl }) => {
     await expect(
       configModuleFor({ DATABASE_URL: VALID_DATABASE_URL, SUPABASE_URL: supabaseUrl }),
@@ -134,15 +132,39 @@ describe('essential configuration validation', () => {
     const config = await validatedConfigFor({
       DATABASE_URL: VALID_DATABASE_URL,
       SUPABASE_URL: VALID_SUPABASE_URL,
+      NODE_ENV: 'test',
     });
 
     expect(config.get('DATABASE_URL')).toBe(VALID_DATABASE_URL);
     expect(config.get('SUPABASE_URL')).toBe(VALID_SUPABASE_URL);
   });
 
-  it.each(['http://localhost:54321', 'http://[::1]:54321'])('accepts the loopback Supabase URL %s', async (supabaseUrl) => {
-    const config = await validatedConfigFor({ DATABASE_URL: VALID_DATABASE_URL, SUPABASE_URL: supabaseUrl });
-    expect(config.get('SUPABASE_URL')).toBe(supabaseUrl);
+  it.each([
+    ['development', 'http://localhost:54321'],
+    ['test', 'http://[::1]:54321'],
+    [undefined, VALID_SUPABASE_URL],
+  ])('accepts loopback HTTP in %s mode', async (nodeEnv, supabaseUrl) => {
+    await expect(configModuleFor({
+      DATABASE_URL: VALID_DATABASE_URL,
+      SUPABASE_URL: supabaseUrl,
+      NODE_ENV: nodeEnv,
+    })).resolves.toBeDefined();
+  });
+
+  it.each([
+    ['development', 'http://localhost.example.test'],
+    ['test', 'http://192.168.1.10:54321'],
+    [undefined, 'http://project.supabase.co/?token=synthetic-token-sentinel'],
+    ['production', VALID_SUPABASE_URL],
+  ])('rejects disallowed Supabase HTTP in %s mode', async (nodeEnv, supabaseUrl) => {
+    const error = await rejectionFrom(configModuleFor({
+      DATABASE_URL: VALID_DATABASE_URL,
+      SUPABASE_URL: supabaseUrl,
+      NODE_ENV: nodeEnv,
+    }));
+
+    expect(error.message).toMatch(/^SUPABASE_URL must use https:\/\//);
+    expect(error.message).not.toContain('synthetic-token-sentinel');
   });
 
   it('accepts the hosted-style PostgreSQL and Supabase URLs', async () => {
@@ -152,6 +174,7 @@ describe('essential configuration validation', () => {
     const config = await validatedConfigFor({
       DATABASE_URL: databaseUrl,
       SUPABASE_URL: supabaseUrl,
+      NODE_ENV: 'production',
     });
 
     expect(config.get('DATABASE_URL')).toBe(databaseUrl);

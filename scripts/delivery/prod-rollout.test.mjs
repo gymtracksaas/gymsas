@@ -6,6 +6,7 @@ import {
   formatReleaseRecord,
   keepManualPromotion,
   readVercelBaseline,
+  readServedDeployment,
   resolveVercelDeployment,
   verifyVercelAlias,
 } from './prod-rollout.mjs';
@@ -70,9 +71,13 @@ test('resolveVercelDeployment extracts deployment id and normalized URL', async 
   const result = await resolveVercelDeployment({
     url: 'https://staged-api-123.vercel.app',
     env: { VERCEL_TOKEN: 'vtok', VERCEL_ORG_ID: 'team_1' },
-    fetchImpl: async () => Response.json({
-      id: 'dpl_api_123', url: 'staged-api-123.vercel.app', readyState: 'READY', target: 'production', meta: { gitlabCommitSha: sha },
-    }),
+    fetchImpl: async (url, { redirect }) => {
+      assert.equal(url, 'https://api.vercel.com/v13/deployments/staged-api-123.vercel.app?teamId=team_1');
+      assert.equal(redirect, 'error');
+      return Response.json({
+        id: 'dpl_api_123', url: 'staged-api-123.vercel.app', readyState: 'READY', target: 'production', meta: { gitlabCommitSha: sha },
+      });
+    },
   });
   assert.deepEqual(result, {
     id: 'dpl_api_123',
@@ -151,7 +156,12 @@ test('checkPublicHealth checks the login page, the access rules and both health 
   await check((path, count) => (count === 1 ? new Response('', { status: 502 }) : undefined)).result;
   await assert.rejects(check((path) => (path === '/health/database' ? new Response('', { status: 503 }) : undefined)).result, /health\/database returned HTTP 503/);
   await assert.rejects(check((path) => (path === '/v1/me/context' ? new Response('', { status: 200 }) : undefined)).result, /returned HTTP 200, expected 401/);
-  await assert.rejects(check((path) => (path === '/dashboard/members' ? new Response('', { status: 307, headers: { location: '/' } }) : undefined)).result, /not sent to the login page/);
+  for (const location of ['/', '/other?next=/login', 'https://other.example/login']) {
+    await assert.rejects(
+      check((path) => path === '/dashboard/members' ? new Response('', { status: 307, headers: { location } }) : undefined).result,
+      /not sent to the login page/,
+    );
+  }
 });
 
 test("the release record includes the tag and staged deployments", () => {
@@ -169,4 +179,27 @@ test("the release record includes the tag and staged deployments", () => {
   assert.match(record, /GitHub Actions workflow run/);
   assert.match(record, /dpl_w1/);
   assert.match(record, /dpl_a1/);
+});
+
+test('invalid Vercel inputs fail before making authenticated requests', async () => {
+  const env = { VERCEL_TOKEN: 'vtok', VERCEL_ORG_ID: 'team_1' };
+  const options = { env, fetchImpl: () => assert.fail('Unexpected Vercel request') };
+  await assert.rejects(keepManualPromotion({ ...options, projectId: 'prj_api/env' }), /Invalid Vercel prj_/);
+  await assert.rejects(keepManualPromotion({ ...options, projectId: 'prj_api', env: { ...env, VERCEL_ORG_ID: 'team_1&extra=1' } }), /Invalid Vercel organization identifier/);
+  await assert.rejects(resolveVercelDeployment({ ...options, id: 'dpl_api/extra' }), /Invalid Vercel dpl_/);
+  await assert.rejects(resolveVercelDeployment({ ...options, url: 'https://name@staged.vercel.app' }), /Invalid Vercel hostname/);
+  await assert.rejects(readServedDeployment({ ...options, domain: '..' }), /Invalid Vercel hostname/);
+});
+
+test('deployment lookup rejects malformed provider IDs and URLs', async () => {
+  const env = { VERCEL_TOKEN: 'vtok', VERCEL_ORG_ID: 'team_1' };
+  for (const deployment of [
+    { id: 'dpl_bad/extra', url: 'staged.vercel.app' },
+    { id: 'dpl_valid', url: 'staged.vercel.app/extra' },
+  ]) {
+    await assert.rejects(
+      resolveVercelDeployment({ id: 'dpl_valid', env, fetchImpl: async () => Response.json(deployment) }),
+      /Invalid Vercel/,
+    );
+  }
 });

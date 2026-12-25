@@ -37,27 +37,50 @@ export function computeNextProdTag(tags, sha) {
   return { tag: `prod-v${best.major}.${nextMinor}.0`, created: true };
 }
 
-async function vercelJson(path, { token, fetchImpl, method = 'GET', body }) {
-  const res = await fetchImpl(`${vercelApiBase}${path}`, {
+function vercelId(value, prefix) {
+  if (typeof value !== 'string' || !/^(?:prj|dpl)_\w+$/.test(value) || !value.startsWith(prefix)) {
+    throw new Error(`Invalid Vercel ${prefix} identifier.`);
+  }
+  return value;
+}
+
+function hostname(value) {
+  if (typeof value !== 'string' || !/^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z0-9]+$/i.test(value)) {
+    throw new Error('Invalid Vercel hostname.');
+  }
+  return value.toLowerCase();
+}
+
+async function vercelJson(path, { env, fetchImpl, method = 'GET', body }) {
+  const token = requireEnv(env, 'VERCEL_TOKEN');
+  const teamId = requireEnv(env, 'VERCEL_ORG_ID');
+  if (/[^a-zA-Z0-9_-]/.test(teamId)) throw new Error('Invalid Vercel organization identifier.');
+  const url = new URL(vercelApiBase);
+  const trustedPath = /^\/(?:v9\/projects\/prj_\w+(?:\/env)?|v4\/aliases\/[a-z0-9.-]+|v13\/deployments\/[a-zA-Z0-9_.-]+)$/;
+  if (!trustedPath.test(path)) {
+    throw new Error('Unexpected Vercel release API endpoint.');
+  }
+  url.pathname = path;
+  url.searchParams.set('teamId', teamId);
+  const res = await fetchImpl(url.href, {
     method,
+    redirect: 'error',
     headers: { Authorization: `Bearer ${token}`, Accept: 'application/json', ...(body && { 'Content-Type': 'application/json' }) },
     ...(body && { body: JSON.stringify(body) }),
   });
-  if (!res.ok) throw new Error(`Vercel API ${path} failed with HTTP ${res.status}`);
+  if (!res.ok) throw new Error(`Vercel API ${method} failed with HTTP ${res.status}.`);
   return res.json();
 }
 
 export async function readVercelBaseline({ env = process.env, fetchImpl = fetch }) {
-  const token = requireEnv(env, 'VERCEL_TOKEN');
-  const teamId = requireEnv(env, 'VERCEL_ORG_ID');
-  const webProjectId = requireEnv(env, 'VERCEL_WEB_PROJECT_ID');
-  const apiProjectId = requireEnv(env, 'VERCEL_API_PROJECT_ID');
+  const webProjectId = vercelId(requireEnv(env, 'VERCEL_WEB_PROJECT_ID'), 'prj_');
+  const apiProjectId = vercelId(requireEnv(env, 'VERCEL_API_PROJECT_ID'), 'prj_');
 
   const [webProject, apiProject, webAlias, apiAlias] = await Promise.all([
-    vercelJson(`/v9/projects/${webProjectId}?teamId=${teamId}`, { token, fetchImpl }),
-    vercelJson(`/v9/projects/${apiProjectId}?teamId=${teamId}`, { token, fetchImpl }),
-    vercelJson(`/v4/aliases/www.gymtrack.space?teamId=${teamId}`, { token, fetchImpl }),
-    vercelJson(`/v4/aliases/api.gymtrack.space?teamId=${teamId}`, { token, fetchImpl }),
+    vercelJson(`/v9/projects/${webProjectId}`, { env, fetchImpl }),
+    vercelJson(`/v9/projects/${apiProjectId}`, { env, fetchImpl }),
+    vercelJson('/v4/aliases/www.gymtrack.space', { env, fetchImpl }),
+    vercelJson('/v4/aliases/api.gymtrack.space', { env, fetchImpl }),
   ]);
 
   if (webProject.autoAssignCustomDomains !== false || apiProject.autoAssignCustomDomains !== false) {
@@ -72,26 +95,24 @@ export async function readVercelBaseline({ env = process.env, fetchImpl = fetch 
   return {
     webProjectId,
     apiProjectId,
-    webBaselineId: webAlias.deploymentId,
-    apiBaselineId: apiAlias.deploymentId,
+    webBaselineId: vercelId(webAlias.deploymentId, 'dpl_'),
+    apiBaselineId: vercelId(apiAlias.deploymentId, 'dpl_'),
   };
 }
 
 export async function readProductionVariables({ projectId, env = process.env, fetchImpl = fetch }) {
-  const token = requireEnv(env, 'VERCEL_TOKEN');
-  const { envs = [] } = await vercelJson(`/v9/projects/${projectId}/env?teamId=${requireEnv(env, 'VERCEL_ORG_ID')}`, { token, fetchImpl });
+  const { envs = [] } = await vercelJson(`/v9/projects/${vercelId(projectId, 'prj_')}/env`, { env, fetchImpl });
   return envs.filter(({ target }) => [target].flat().includes('production')).map(({ key }) => key);
 }
 
 export async function resolveVercelDeployment({ id, url, env = process.env, fetchImpl = fetch }) {
-  const token = requireEnv(env, 'VERCEL_TOKEN');
-  const teamId = requireEnv(env, 'VERCEL_ORG_ID');
-  const host = id ?? new URL(url.startsWith('http') ? url : `https://${url}`).host;
-  const deployment = await vercelJson(`/v13/deployments/${encodeURIComponent(host)}?teamId=${teamId}`, { token, fetchImpl });
-  if (!deployment.id) throw new Error(`Vercel deployment lookup for ${host} returned no id.`);
+  const lookup = id == null
+    ? hostname(typeof url === 'string' ? url.replace(/^https:\/\//i, '').replace(/\/$/, '') : url)
+    : vercelId(id, 'dpl_');
+  const deployment = await vercelJson(`/v13/deployments/${encodeURIComponent(lookup)}`, { env, fetchImpl });
   return {
-    id: deployment.id,
-    url: `https://${deployment.url ?? host}`,
+    id: vercelId(deployment.id, 'dpl_'),
+    url: `https://${deployment.url == null ? lookup : hostname(deployment.url)}`,
     readyState: deployment.readyState ?? null,
     target: deployment.target ?? null,
     revision: deploymentRevision(deployment.meta),
@@ -103,18 +124,15 @@ function deploymentRevision(meta = {}) {
 }
 
 export async function readServedDeployment({ domain, env = process.env, fetchImpl = fetch }) {
-  const token = requireEnv(env, 'VERCEL_TOKEN');
-  const teamId = requireEnv(env, 'VERCEL_ORG_ID');
-  const alias = await vercelJson(`/v4/aliases/${encodeURIComponent(domain)}?teamId=${teamId}`, { token, fetchImpl });
-  return alias.deploymentId ?? null;
+  const alias = await vercelJson(`/v4/aliases/${hostname(domain)}`, { env, fetchImpl });
+  return alias.deploymentId == null ? null : vercelId(alias.deploymentId, 'dpl_');
 }
 
 export async function keepManualPromotion({ projectId, env = process.env, fetchImpl = fetch }) {
-  const token = requireEnv(env, 'VERCEL_TOKEN');
-  const path = `/v9/projects/${projectId}?teamId=${requireEnv(env, 'VERCEL_ORG_ID')}`;
-  const project = await vercelJson(path, { token, fetchImpl });
+  const path = `/v9/projects/${vercelId(projectId, 'prj_')}`;
+  const project = await vercelJson(path, { env, fetchImpl });
   if (project.autoAssignCustomDomains === false) return false;
-  const updated = await vercelJson(path, { token, fetchImpl, method: 'PATCH', body: { autoAssignCustomDomains: false } });
+  const updated = await vercelJson(path, { env, fetchImpl, method: 'PATCH', body: { autoAssignCustomDomains: false } });
   if (updated.autoAssignCustomDomains !== false) throw new Error('Vercel kept automatic production domain assignment ON.');
   return true;
 }
@@ -128,12 +146,11 @@ export async function verifyVercelAlias({
   maxAttempts = 12,
   delayMs = 5_000,
 }) {
-  const token = requireEnv(env, 'VERCEL_TOKEN');
-  const teamId = requireEnv(env, 'VERCEL_ORG_ID');
+  vercelId(expectedId, 'dpl_');
+  domain = hostname(domain);
   let lastId = null;
   for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
-    const alias = await vercelJson(`/v4/aliases/${encodeURIComponent(domain)}?teamId=${teamId}`, { token, fetchImpl });
-    lastId = alias.deploymentId ?? null;
+    lastId = await readServedDeployment({ domain, env, fetchImpl });
     if (lastId === expectedId) {
       return { domain, deploymentId: lastId, attempts: attempt };
     }
@@ -153,7 +170,10 @@ export async function checkPublicHealth({ fetchImpl = fetch, sleep = delay, atte
     try {
       await assertHttpStatus(fetchImpl, `${liveWebOrigin}/login`, 200);
       const location = (await assertHttpStatus(fetchImpl, `${liveWebOrigin}/dashboard/members`, 307)).headers.get('location') ?? '';
-      if (!location.includes('/login')) throw new Error('A signed-out visitor is not sent to the login page.');
+      const destination = URL.parse(location, liveWebOrigin);
+      if (destination?.origin !== liveWebOrigin || destination.pathname !== '/login' || destination.username || destination.password) {
+        throw new Error('A signed-out visitor is not sent to the login page.');
+      }
       await assertHttpStatus(fetchImpl, `${liveApiOrigin}/health`, 200);
       await assertHttpStatus(fetchImpl, `${liveApiOrigin}/health/database`, 200);
       await assertHttpStatus(fetchImpl, `${liveApiOrigin}/v1/me/context`, 401);

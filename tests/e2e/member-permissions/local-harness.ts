@@ -1230,6 +1230,7 @@ function startApiProcess(
     [],
     {
       ...traceEnvironment,
+      NODE_ENV: 'test',
       PORT: String(LOCAL_API_PORT),
       DATABASE_URL: `postgresql://gymtrack_runtime@127.0.0.1:${databasePort}/${databaseName}?max=1`,
       SUPABASE_URL: LOCAL_AUTH_URL,
