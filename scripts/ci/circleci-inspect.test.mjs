@@ -137,6 +137,49 @@ test('classifier SHA lookup accepts historical commits and rejects non-commit ob
   assert.throws(() => verifiedCommitSha(cwd, resolveRef('HEAD^{tree}')), /local Git commit/);
 });
 
+test('project slug discovery uses only exact remote hostnames', async (t) => {
+  const cwd = mkdtempSync(join(tmpdir(), 'circleci-remote-'));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  runTrustedProcess('git', ['init', '--quiet'], { cwd });
+
+  const requests = [];
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    requests.push(String(url));
+    return { ok: true, json: async () => ({ items: [] }) };
+  });
+
+  const resolveRemote = (remote) => {
+    runTrustedProcess('git', ['config', 'remote.origin.url', remote], { cwd });
+    return resolvePipelineAndWorkflow({ sha: 'abc123' }, 'fixture-token', cwd, null);
+  };
+
+  for (const [host, provider] of [['github.com', 'gh'], ['bitbucket.org', 'bb']]) {
+    for (const remote of [
+      `https://fixture-user:fixture-password@${host.toUpperCase()}/owner/repo.git`,
+      `ssh://git@${host}:22/owner/repo.git`,
+      `git@${host}:owner/repo.git`,
+      `${host}:owner/repo`,
+    ]) {
+      await assert.rejects(resolveRemote(remote), /No CircleCI pipeline matches SHA abc123/);
+      assert.equal(requests.pop(), `https://circleci.com/api/v2/project/${provider}/owner/repo/pipeline`);
+    }
+
+    for (const remote of [
+      `https://${host}.example.test/owner/repo.git`,
+      `ssh://git@fake-${host}/owner/repo.git`,
+      `https://${host}:fixture-password@example.test/owner/repo.git`,
+      `https://example.test/${host}/owner/repo.git`,
+      `git@${host}.example.test:owner/repo.git`,
+      `git@${host}@example.test:owner/repo.git`,
+    ]) {
+      await assert.rejects(resolveRemote(remote), {
+        message: 'Set CIRCLE_PROJECT_SLUG (or pass --project-slug, --pipeline, or --workflow) to query CircleCI for this repository.',
+      });
+      assert.equal(requests.length, 0);
+    }
+  }
+});
+
 test('project slug encoding preserves path separators and rejects invalid slugs', () => {
   assert.equal(encodeProjectSlugPath('circleci/org1/proj1'), 'circleci/org1/proj1');
   assert.throws(() => encodeProjectSlugPath('only-two/parts'), /Invalid CircleCI project slug/);
