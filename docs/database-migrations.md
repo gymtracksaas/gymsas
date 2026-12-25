@@ -1,6 +1,12 @@
 # SQL migration workflow
 
-The profile-photo migration `20261225100557` creates the private `gymtrack-profile-photos` Storage bucket with a 1 MiB JPEG/PNG/WebP limit. Its restrictive `storage.objects` policy blocks direct client access to this bucket even if a broader permissive Storage policy exists. Only the API uses the server-side secret key after current Member, Staff or own-account authorization. Check the bucket configuration and direct JWT denial during DEV verification; an isolated PostgreSQL fixture models the required Storage catalog for migration tests.
+The profile-photo migration `20261225100557` adds `app.customers.photo_version`, `private.account_photos` and a restrictive `storage.objects` policy that blocks direct client access to the `gymtrack-profile-photos` bucket even beside a broader permissive policy. It does not create the bucket, because Supabase manages Storage records through the Storage API. For each environment, before deploying the API:
+
+1. Apply the migration. Every workspace and member read uses the new columns, so an API deployed first fails.
+2. Run `node --env-file=<env file> scripts/db/profile-photo-bucket.mjs --apply <Supabase host>`. It creates or corrects the private bucket (`image/webp`, 50 000 bytes). `--check` only reports.
+3. Confirm that the API has `SUPABASE_SECRET_KEY`, and that a signed-in client cannot read the bucket directly.
+
+A missing bucket or key makes photo writes answer 503 and does not affect other features. The isolated PostgreSQL fixture models only the Storage catalog that the policy needs.
 
 This is the current, authoritative guide: the guarded manual premerge DEV procedure plus the owner-controlled PROD release. Independent exact-revision review follows [REVIEW.md](../REVIEW.md); coordinate work through the GitHub issue/PR per [agents/workflow.md](agents/workflow.md). The only schema history is the ordered SQL under [supabase/migrations](../supabase/migrations/) and its `manifest.json`; Drizzle maps and queries runtime data but owns no second history.
 

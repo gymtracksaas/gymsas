@@ -366,7 +366,7 @@ describe('Member HTTP API through real restricted-role PostgreSQL', () => {
     expect(ownerIds).not.toContain(id(52));
     expect(Object.keys(owner.body.items[0]).sort()).toEqual([
       'createdAt', 'email', 'firstName', 'id', 'lastName', 'memberNumber', 'organizationId',
-      'phone', 'siteId', 'status', 'updatedAt',
+      'phone', 'photoVersion', 'siteId', 'status', 'updatedAt',
     ]);
 
     const atlas = await api('manager', id(1)).get('/members').expect(200);
@@ -379,7 +379,7 @@ describe('Member HTTP API through real restricted-role PostgreSQL', () => {
     const detail = await api().get('/members/' + id(50)).expect(200);
     expect(Object.keys(detail.body).sort()).toEqual([
       'createdAt', 'email', 'firstName', 'id', 'lastName', 'memberNumber', 'organizationId',
-      'phone', 'siteId', 'status', 'updatedAt',
+      'phone', 'photoVersion', 'siteId', 'status', 'updatedAt',
     ]);
     const foreignSite = await api('manager', id(1)).get('/members/' + id(51)).expect(404);
     const foreignOrg = await api('manager', id(1)).get('/members/' + id(52)).expect(404);
@@ -499,7 +499,7 @@ describe('Member HTTP API through real restricted-role PostgreSQL', () => {
     });
     expect(Object.keys(first.body).sort()).toEqual([
       'createdAt', 'email', 'firstName', 'id', 'lastName', 'memberNumber', 'organizationId',
-      'phone', 'siteId', 'status', 'updatedAt',
+      'phone', 'photoVersion', 'siteId', 'status', 'updatedAt',
     ]);
     expect(typeof first.body.createdAt).toBe('string');
     expect(first.body.memberNumber).toMatch(/^GT-\d{6,}$/);
@@ -580,7 +580,7 @@ describe('Member HTTP API through real restricted-role PostgreSQL', () => {
     expect(updated.body.status).toBe('inactive');
     expect(Object.keys(updated.body).sort()).toEqual([
       'createdAt', 'email', 'firstName', 'id', 'lastName', 'memberNumber', 'organizationId',
-      'phone', 'siteId', 'status', 'updatedAt',
+      'phone', 'photoVersion', 'siteId', 'status', 'updatedAt',
     ]);
     expect(updated.body.memberNumber).toBe(before.body.memberNumber);
     expect(updated.body.createdAt).toBe(before.body.createdAt);

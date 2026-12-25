@@ -1,4 +1,5 @@
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
@@ -27,6 +28,7 @@ await build({
   legalComments: 'none',
   logLevel: 'warning',
   external: [
+    'sharp',
     'class-validator',
     'class-transformer',
     'class-transformer/storage',
@@ -47,8 +49,19 @@ await build({
   },
 });
 
+function copySharp() {
+  const source = realpathSync(join(root, 'node_modules/sharp'));
+  const { dependencies = {}, optionalDependencies = {} } = JSON.parse(readFileSync(join(source, 'package.json'), 'utf8'));
+  for (const name of ['sharp', ...Object.keys(dependencies), ...Object.keys(optionalDependencies)]) {
+    const installed = name === 'sharp' ? source : join(dirname(source), name);
+    if (existsSync(installed)) cpSync(realpathSync(installed), join(functionDirectory, 'node_modules', name), { recursive: true });
+  }
+  createRequire(outfile)('sharp');
+}
+
 if (vercel) {
   mkdirSync(functionDirectory, { recursive: true });
+  copySharp();
   writeFileSync(join(output, 'config.json'), JSON.stringify({
     version: 3,
     routes: [{ handle: 'filesystem' }, { src: '/(.*)', dest: '/index' }],

@@ -33,6 +33,7 @@ type PublicMemberKey =
   | 'phone'
   | 'email'
   | 'status'
+  | 'photoVersion'
   | 'createdAt'
   | 'updatedAt';
 const memberKeysAreExact: ExactKeys<Member, PublicMemberKey> = true;
@@ -49,6 +50,7 @@ const memberRow: CustomerRow = {
   phone: null,
   email: null,
   status: 'active',
+  photoVersion: null,
   createdAt: new Date('2026-01-01T00:00:00.000Z'),
   updatedAt: new Date('2026-01-02T03:04:05.000Z'),
 };
@@ -109,7 +111,7 @@ describe('frozen list envelope', () => {
 });
 
 describe('member public projection', () => {
-  it('publishes exactly the eleven public keys and drops unknown row properties', () => {
+  it('publishes exactly the twelve public keys and drops unknown row properties', () => {
     const member = toMember(rowWithInternalField);
     expect(Object.keys(member).sort()).toEqual([
       'createdAt',
@@ -120,6 +122,7 @@ describe('member public projection', () => {
       'memberNumber',
       'organizationId',
       'phone',
+      'photoVersion',
       'siteId',
       'status',
       'updatedAt',
@@ -168,6 +171,7 @@ describe('member public projection', () => {
       'memberNumber',
       'organizationId',
       'phone',
+      'photoVersion',
       'siteId',
       'status',
       'updatedAt',

@@ -75,8 +75,6 @@ beforeAll(async () => {
   await admin.unsafe(`CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;
     CREATE SCHEMA auth; CREATE TABLE auth.users (id uuid PRIMARY KEY);
     CREATE SCHEMA storage;
-    CREATE TABLE storage.buckets (id text PRIMARY KEY, name text NOT NULL, public boolean NOT NULL,
-      file_size_limit bigint, allowed_mime_types text[]);
     CREATE TABLE storage.objects (id uuid PRIMARY KEY, bucket_id text NOT NULL);
     ALTER TABLE storage.objects ENABLE ROW LEVEL SECURITY;
     CREATE SCHEMA supabase_migrations; CREATE TABLE supabase_migrations.schema_migrations (version text PRIMARY KEY);`);
@@ -1656,8 +1654,6 @@ describe('Admin Lite reconciliation paths', () => {
     });
     await transitional.unsafe(`CREATE SCHEMA auth; CREATE TABLE auth.users (id uuid PRIMARY KEY);
       CREATE SCHEMA storage;
-      CREATE TABLE storage.buckets (id text PRIMARY KEY, name text NOT NULL, public boolean NOT NULL,
-        file_size_limit bigint, allowed_mime_types text[]);
       CREATE TABLE storage.objects (id uuid PRIMARY KEY, bucket_id text NOT NULL);
       ALTER TABLE storage.objects ENABLE ROW LEVEL SECURITY;
       CREATE SCHEMA supabase_migrations;

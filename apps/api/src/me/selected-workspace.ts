@@ -27,6 +27,7 @@ import {
   contextOrganizations,
   contextUser,
   membershipProjection,
+  ownPhotoVersion,
   visibleMembershipCount,
   type ContextRow,
 } from './me.service.js';
@@ -110,7 +111,7 @@ async function completeSelectedWorkspace(capture: WorkspaceCapture, tx: Database
   else capture.rejected = true;
 }
 
-type SelectedWorkspaceRow = Pick<ContextRow, 'platformAdmin' | 'memberships'> & { organizationCount: number };
+type SelectedWorkspaceRow = Pick<ContextRow, 'platformAdmin' | 'photoVersion' | 'memberships'> & { organizationCount: number };
 
 export async function loadSelectedWorkspace(
   tx: DatabaseTransaction,
@@ -123,6 +124,7 @@ export async function loadSelectedWorkspace(
   const [row] = await runObservedDatabaseTransaction(operation, () =>
     tx.execute<SelectedWorkspaceRow>(sql`
       SELECT ${platformAdminEligibility(user.id)} AS "platformAdmin",
+        ${ownPhotoVersion(user.id)} AS "photoVersion",
         ${visibleMembershipCount(user.id, rollout)} AS "organizationCount",
         ${membershipProjection(user.id, rollout, organizationId, withAnnouncementSummary)} AS memberships
     `),
@@ -142,7 +144,7 @@ export function selectedWorkspaceFromRow(
   const organizationCount = Math.max(1, Number(row.organizationCount) || 1);
   const platformAdmin = row.platformAdmin === true;
   return {
-    user: contextUser(user),
+    user: contextUser(user, row.photoVersion),
     organization,
     organizationCount,
     platformAdmin,

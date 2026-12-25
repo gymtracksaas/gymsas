@@ -37,6 +37,7 @@ export interface WorkspaceProjection {
   readonly role: StaffRole;
   readonly customRoleName?: string;
   readonly signedInEmail: string | null;
+  readonly ownPhotoVersion?: string;
   readonly organizationCount?: number;
   readonly showSwitchOrganization: boolean;
   readonly announcementSummary?: WorkspaceAnnouncementSummary | null;
@@ -122,6 +123,7 @@ export function sameWorkspaceProjection(
     && previous.role === next.role
     && previous.customRoleName === next.customRoleName
     && previous.signedInEmail === next.signedInEmail
+    && previous.ownPhotoVersion === next.ownPhotoVersion
     && previous.organizationCount === next.organizationCount
     && previous.showSwitchOrganization === next.showSwitchOrganization
     && previous.accessFingerprint === next.accessFingerprint

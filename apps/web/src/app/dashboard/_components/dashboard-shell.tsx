@@ -529,6 +529,7 @@ const WorkspaceFrame = memo(function WorkspaceFrame({
       organizationName={projection?.organizationName ?? ""}
       roleLabel={projection ? staffRoleLabel(projection.role, projection.customRoleName) : ""}
       signedInEmail={projection?.signedInEmail ?? null}
+      ownPhotoVersion={projection?.ownPhotoVersion}
       showSwitchOrganization={projection?.showSwitchOrganization ?? false}
       organizationCount={projection?.organizationCount}
     >{children}</DashboardFrame>
@@ -566,6 +567,7 @@ export function WorkspaceScope({
   role,
   showSwitchOrganization,
   signedInEmail,
+  ownPhotoVersion,
   sessionRevision,
   siteScope,
   trail,
@@ -597,6 +599,7 @@ export function WorkspaceScope({
         sessionRevision,
         siteScope,
         signedInEmail,
+        ownPhotoVersion,
         organizationCount,
         showSwitchOrganization,
         announcementSummary: receivedAnnouncementSummary(announcementSummary, Date.now()),
@@ -615,6 +618,7 @@ export function WorkspaceScope({
     role,
     customRoleName,
     signedInEmail,
+    ownPhotoVersion,
     organizationCount,
     showSwitchOrganization,
     announcementSummary,

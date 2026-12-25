@@ -1,58 +1,66 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import Image from "next/image";
 import { useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
-import {
-  clearOwnProfilePhotoHint,
-  readOwnProfilePhotoHint,
-  setOwnProfilePhotoHint,
-} from "./own-profile-photo-hint";
+import { PHOTO_ACCEPT, photoFileError } from "./photo-crop";
+
+const PhotoCropDialog = dynamic(() => import("./photo-crop-dialog"), {
+  ssr: false,
+  loading: () => <p className="text-sm text-muted-foreground" role="status">Chargement…</p>,
+});
+
+const UPLOAD_TIMEOUT_MS = 30_000;
 
 type ProfileKind = "members" | "staff" | "me";
 
-export function ProfilePhoto({ kind, id, organizationId, label, editable = false }: {
+function saveError(status: number): string {
+  if (status === 400 || status === 413) return "Cette photo ne peut pas être utilisée. Choisissez une autre image JPEG, PNG ou WebP.";
+  if (status === 401) return "Votre session a expiré. Reconnectez-vous, puis réessayez.";
+  if (status === 403 || status === 404) return "Vous ne pouvez plus modifier cette photo.";
+  if (status === 409) return "La photo ne peut pas être modifiée tant que la salle n’est pas active.";
+  return "Impossible d’enregistrer la photo. Réessayez.";
+}
+
+export function ProfilePhoto({ kind, id, organizationId, label, photoVersion, editable = false }: {
   kind: ProfileKind;
   id?: string;
   organizationId?: string;
   label: string;
+  photoVersion?: string | null;
   editable?: boolean;
 }) {
   const [file, setFile] = useState<File | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
-  const [hasPhoto, setHasPhoto] = useState(true);
-  const [version, setVersion] = useState(0);
+  const chooser = useRef<HTMLButtonElement>(null);
+  const [version, setVersion] = useState(photoVersion);
+  const [failedUrl, setFailedUrl] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  const query = new URLSearchParams({
+    ...(organizationId ? { organization: organizationId } : {}),
+    ...(version ? { v: version } : {}),
+  }).toString();
   const path = `/api/profile-photos/${kind}${id ? `/${encodeURIComponent(id)}` : ""}`;
-  const url = `${path}${organizationId ? `?organization=${encodeURIComponent(organizationId)}&v=${version}` : `?v=${version}`}`;
+  const url = query ? `${path}?${query}` : path;
+  const visible = version !== null && failedUrl !== url;
+  const removable = Boolean(version) || visible;
 
-  const save = async () => {
-    if (!file || pending) return;
-    if (file.size > 1_048_576) {
-      setMessage("La photo doit peser au maximum 1 Mo.");
-      return;
-    }
-    setPending(true);
-    setMessage(null);
+  const save = async (photo: Blob): Promise<string | null> => {
     try {
-      const response = await fetch(url, { method: "PUT", body: file, headers: { "Content-Type": file.type }, cache: "no-store" });
-      if (!response.ok) {
-        setMessage(response.status === 413 ? "La photo doit peser au maximum 1 Mo." : response.status === 400
-          ? "Choisissez une image JPEG, PNG ou WebP valide." : "Impossible d’enregistrer la photo. Réessayez.");
-        return;
-      }
+      const response = await fetch(url, {
+        method: "PUT", body: photo, headers: { "Content-Type": photo.type }, cache: "no-store", signal: AbortSignal.timeout(UPLOAD_TIMEOUT_MS),
+      });
+      if (!response.ok) return saveError(response.status);
+      const saved = await response.json() as { photoVersion: string };
+      setVersion(saved.photoVersion);
       setFile(null);
-      if (fileInput.current) fileInput.current.value = "";
-      setHasPhoto(true);
-      setVersion((current) => current + 1);
-      if (kind === "me") setOwnProfilePhotoHint(label, Date.now());
       setMessage("Photo enregistrée.");
+      return null;
     } catch {
-      setMessage("Impossible d’enregistrer la photo. Réessayez.");
-    } finally {
-      setPending(false);
+      return saveError(0);
     }
   };
 
@@ -61,15 +69,14 @@ export function ProfilePhoto({ kind, id, organizationId, label, editable = false
     setPending(true);
     setMessage(null);
     try {
-      const response = await fetch(url, { method: "DELETE", cache: "no-store" });
+      const response = await fetch(url, { method: "DELETE", cache: "no-store", signal: AbortSignal.timeout(UPLOAD_TIMEOUT_MS) });
       if (!response.ok) {
         setMessage("Impossible de supprimer la photo. Réessayez.");
         return;
       }
-      setHasPhoto(false);
-      setVersion((current) => current + 1);
-      if (kind === "me") clearOwnProfilePhotoHint(label);
+      setVersion(null);
       setMessage("Photo supprimée.");
+      chooser.current?.focus();
     } catch {
       setMessage("Impossible de supprimer la photo. Réessayez.");
     } finally {
@@ -77,19 +84,28 @@ export function ProfilePhoto({ kind, id, organizationId, label, editable = false
     }
   };
 
+  const choose = (chosen: File | undefined) => {
+    if (fileInput.current) fileInput.current.value = "";
+    if (!chosen) return;
+    const problem = photoFileError(chosen);
+    setMessage(problem);
+    if (!problem) setFile(chosen);
+  };
+
   return <div className="flex flex-wrap items-center gap-4">
     <div className="relative flex size-24 shrink-0 items-center justify-center overflow-hidden rounded-full border border-border bg-muted text-3xl font-semibold text-muted-foreground">
-      {hasPhoto ? <Image alt={`Photo de ${label}`} className="object-cover" fill key={url} onError={() => { setHasPhoto(false); if (kind === "me") clearOwnProfilePhotoHint(label); }} onLoad={() => { if (kind === "me" && !readOwnProfilePhotoHint(label)) setOwnProfilePhotoHint(label, Date.now()); }} src={url} unoptimized /> : <span aria-label="Aucune photo de profil" role="img">{label.slice(0, 1).toUpperCase()}</span>}
+      {visible ? <Image alt={`Photo de ${label}`} className="object-cover" fill key={url} onError={() => setFailedUrl(url)} sizes="96px" src={url} unoptimized /> : <span aria-label="Aucune photo de profil" role="img">{label.slice(0, 1).toUpperCase()}</span>}
     </div>
     {editable ? <div className="flex min-w-0 flex-col gap-2">
-      <label className="text-sm font-medium" htmlFor={`photo-${kind}-${id ?? "me"}`}>Photo de profil</label>
-      <input accept="image/jpeg,image/png,image/webp" className="max-w-full text-sm" disabled={pending} id={`photo-${kind}-${id ?? "me"}`} onChange={(event) => setFile(event.target.files?.[0] ?? null)} ref={fileInput} type="file" />
-      <p className="text-xs text-muted-foreground">JPEG, PNG ou WebP, jusqu’à 1 Mo.</p>
+      <p className="text-sm font-medium">Photo de profil</p>
+      <input accept={PHOTO_ACCEPT} aria-label="Fichier de la photo de profil" hidden onChange={(event) => choose(event.target.files?.[0])} ref={fileInput} type="file" />
       <div className="flex flex-wrap gap-2">
-        <Button disabled={!file || pending} onClick={save} type="button">{pending ? "Enregistrement…" : "Enregistrer la photo"}</Button>
-        {hasPhoto ? <Button disabled={pending} onClick={remove} type="button" variant="outline">Supprimer la photo</Button> : null}
+        <Button className="min-h-11" disabled={pending} onClick={() => fileInput.current?.click()} ref={chooser} type="button">{removable ? "Changer la photo" : "Choisir une photo"}</Button>
+        {removable ? <Button className="min-h-11" disabled={pending} onClick={remove} type="button" variant="outline">Supprimer la photo</Button> : null}
       </div>
-      {message ? <p aria-live="polite" className="text-sm" role="status">{message}</p> : null}
+      <p className="text-xs text-muted-foreground">JPEG, PNG ou WebP, jusqu’à 25 Mo. Vous pourrez la recadrer.</p>
+      <p aria-live="polite" className="text-sm" role="status">{message}</p>
     </div> : null}
+    {file ? <PhotoCropDialog file={file} onClose={() => setFile(null)} onCloseAutoFocus={() => chooser.current?.focus()} onSave={save} /> : null}
   </div>;
 }

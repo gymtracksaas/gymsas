@@ -48,6 +48,7 @@
     "db:apply:dev": "node scripts/db/manual-dev.mjs",
     "db:apply:prod": "node scripts/db/manual-prod.mjs",
     "db:plan:prod": "node scripts/db/manual-prod.mjs --plan",
+    "storage:photos": "node scripts/db/profile-photo-bucket.mjs",
     "test:database": "./scripts/db/test-isolated.sh",
     "perf:database": "pnpm --filter api exec vitest run --config vitest.config.performance.ts",
     "perf:load": "node scripts/perf/run-load-test.mjs",

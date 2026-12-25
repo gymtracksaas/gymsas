@@ -4,13 +4,15 @@ import { CredentialGateExempt, CredentialGateInTransaction } from '../auth/auth.
 import { CurrentUser } from '../auth/current-user.decorator.js';
 import type { AuthenticatedUser } from '../auth/auth-user.js';
 import { CustomerDomainHttp } from '../customer-domain/index.js';
-import { ProfilePhotosService } from './profile-photos.service.js';
-import type { ProfilePhotoType } from './photo-file.js';
+import { ProfilePhotosService, type ProfilePhotoRead } from './profile-photos.service.js';
 
-function photoResponse(photo: { bytes: Buffer; type: ProfilePhotoType }, response: Response): StreamableFile {
-  response.setHeader('Cache-Control', 'private, no-store');
+function photoResponse(photo: ProfilePhotoRead, response: Response): StreamableFile | undefined {
+  response.setHeader('Cache-Control', 'private, no-cache');
+  response.setHeader('ETag', `"${photo.version}"`);
   response.setHeader('X-Content-Type-Options', 'nosniff');
-  return new StreamableFile(photo.bytes, { type: photo.type });
+  if (photo.bytes) return new StreamableFile(photo.bytes, { type: 'image/webp', length: photo.bytes.length });
+  response.status(304);
+  return undefined;
 }
 
 @CustomerDomainHttp()
@@ -21,16 +23,15 @@ export class ProfilePhotosController {
   @Get('members/:memberId')
   @CredentialGateExempt()
   async readMember(@CurrentUser() user: AuthenticatedUser, @Headers('x-organization-id') organizationId: unknown,
-    @Param('memberId') memberId: unknown, @Res({ passthrough: true }) response: Response) {
-    return photoResponse(await this.photos.readMember(user, organizationId, memberId), response);
+    @Param('memberId') memberId: unknown, @Headers('if-none-match') cached: unknown, @Res({ passthrough: true }) response: Response) {
+    return photoResponse(await this.photos.readMember(user, organizationId, memberId, cached), response);
   }
 
   @Put('members/:memberId')
   @CredentialGateInTransaction()
-  @HttpCode(204)
   async writeMember(@CurrentUser() user: AuthenticatedUser, @Headers('x-organization-id') organizationId: unknown,
     @Param('memberId') memberId: unknown, @Req() request: Request) {
-    await this.photos.writeMember(user, organizationId, memberId, request);
+    return this.photos.writeMember(user, organizationId, memberId, request);
   }
 
   @Delete('members/:memberId')
@@ -44,21 +45,21 @@ export class ProfilePhotosController {
   @Get('staff/:staffMembershipId')
   @CredentialGateExempt()
   async readStaff(@CurrentUser() user: AuthenticatedUser, @Headers('x-organization-id') organizationId: unknown,
-    @Param('staffMembershipId') staffId: unknown, @Res({ passthrough: true }) response: Response) {
-    return photoResponse(await this.photos.readStaff(user, organizationId, staffId), response);
+    @Param('staffMembershipId') staffId: unknown, @Headers('if-none-match') cached: unknown, @Res({ passthrough: true }) response: Response) {
+    return photoResponse(await this.photos.readStaff(user, organizationId, staffId, cached), response);
   }
 
   @Get('me')
   @CredentialGateExempt()
-  async readOwn(@CurrentUser() user: AuthenticatedUser, @Res({ passthrough: true }) response: Response) {
-    return photoResponse(await this.photos.readOwn(user), response);
+  async readOwn(@CurrentUser() user: AuthenticatedUser, @Headers('if-none-match') cached: unknown,
+    @Res({ passthrough: true }) response: Response) {
+    return photoResponse(await this.photos.readOwn(user, cached), response);
   }
 
   @Put('me')
   @CredentialGateInTransaction()
-  @HttpCode(204)
   async writeOwn(@CurrentUser() user: AuthenticatedUser, @Req() request: Request) {
-    await this.photos.writeOwn(user, request);
+    return this.photos.writeOwn(user, request);
   }
 
   @Delete('me')

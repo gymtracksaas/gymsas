@@ -2,6 +2,7 @@ import type { Request } from 'express';
 import { CustomerDomainError } from '../customer-domain/errors/customer-domain.error.js';
 
 export const MAX_PROFILE_PHOTO_BYTES = 1_048_576;
+export const MAX_STORED_PHOTO_BYTES = 50_000;
 const PROFILE_PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp'] as const;
 export type ProfilePhotoType = (typeof PROFILE_PHOTO_TYPES)[number];
 

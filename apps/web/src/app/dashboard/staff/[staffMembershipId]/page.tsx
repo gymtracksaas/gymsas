@@ -84,7 +84,7 @@ export default async function StaffDetailPage({ params, searchParams }: {
 
       <Card className="max-w-3xl gap-5 rounded-2xl p-5 sm:p-7">
         <h2 className="text-lg font-semibold">Informations de la personne</h2>
-        <ProfilePhoto id={staff.id} kind="staff" label={staffDisplayLabel(staff)} organizationId={result.organizationId} />
+        <ProfilePhoto id={staff.id} kind="staff" label={staffDisplayLabel(staff)} organizationId={result.organizationId} photoVersion={staff.photoVersion ?? null} />
         <dl className="grid gap-4 sm:grid-cols-2">
           <Detail label="Nom" value={staff.displayName ?? "Nom indisponible"} />
           <Detail label="E-mail" value={staff.contactEmail ?? "E-mail indisponible"} />

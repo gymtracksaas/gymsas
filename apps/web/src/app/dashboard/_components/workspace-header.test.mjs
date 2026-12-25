@@ -9,7 +9,6 @@ import ts from "typescript";
 const WEB_SRC = new URL("../../../", import.meta.url);
 const HEADER_MODEL_URL = new URL("./workspace-header-model.ts", import.meta.url).href;
 const ACCOUNT_MENU_URL = new URL("./account-menu.tsx", import.meta.url).href;
-const OWN_PROFILE_PHOTO_HINT_URL = new URL("./own-profile-photo-hint.ts", import.meta.url).href;
 const WORKSPACE_HEADER_URL = new URL("./workspace-header.tsx", import.meta.url).href;
 const SIDEBAR_PANEL_URL = new URL("./sidebar-panel.tsx", import.meta.url).href;
 const NOTIFICATION_BELL_URL = new URL("./notification-bell.tsx", import.meta.url).href;
@@ -20,7 +19,6 @@ const DASHBOARD_NAV_MODEL_URL = new URL("./dashboard-navigation-model.ts", impor
 const TRANSPILED = new Set([
   HEADER_MODEL_URL,
   ACCOUNT_MENU_URL,
-  OWN_PROFILE_PHOTO_HINT_URL,
   WORKSPACE_HEADER_URL,
   SIDEBAR_PANEL_URL,
   NOTIFICATION_BELL_URL,
@@ -154,7 +152,6 @@ module.registerHooks({
     if (context.parentURL && TRANSPILED.has(context.parentURL)) {
       if (specifier === "./workspace-header-model") return { url: HEADER_MODEL_URL, shortCircuit: true };
       if (specifier === "./account-menu") return { url: ACCOUNT_MENU_URL, shortCircuit: true };
-      if (specifier === "./own-profile-photo-hint") return { url: OWN_PROFILE_PHOTO_HINT_URL, shortCircuit: true };
       if (specifier === "./dashboard-brand") return { url: DASHBOARD_BRAND_URL, shortCircuit: true };
       if (specifier === "./dashboard-navigation") return { url: DASHBOARD_NAV_URL, shortCircuit: true };
       if (specifier === "./dashboard-navigation-model") return { url: DASHBOARD_NAV_MODEL_URL, shortCircuit: true };
@@ -184,11 +181,7 @@ const {
 const { WorkspaceHeader } = await import("./workspace-header.tsx");
 const { SidebarPanel } = await import("./sidebar-panel.tsx");
 const { NotificationBell } = await import("./notification-bell.tsx");
-const {
-  clearOwnProfilePhotoHint,
-  readOwnProfilePhotoHint,
-  setOwnProfilePhotoHint,
-} = await import("./own-profile-photo-hint.ts");
+const { AccountMenu } = await import("./account-menu.tsx");
 const { dashboardNavigation } = await import("./dashboard-navigation-model.ts");
 const { WORKSPACE_PAGE_KEYS } = await import("../_lib/page-access.ts");
 
@@ -495,30 +488,11 @@ test("AC-06: Dashboard page uses shared WorkspaceShell and has no duplicated bre
   assert.doesNotMatch(pageSrc, /aria-label="Fil d’Ariane"/);
 });
 
-test("own-profile photo hint stores, reads, and clears per-account versions safely", () => {
-  const store = new Map();
-  const events = [];
-  const originalWindow = globalThis.window;
-  globalThis.window = {
-    localStorage: {
-      getItem: (key) => store.get(key) ?? null,
-      setItem: (key, value) => store.set(key, String(value)),
-      removeItem: (key) => store.delete(key),
-    },
-    dispatchEvent: (event) => events.push(event.type),
-    addEventListener: () => {},
-    removeEventListener: () => {},
-  };
-  try {
-    assert.equal(readOwnProfilePhotoHint("Owner@Atlas.ma"), null);
-    setOwnProfilePhotoHint("Owner@Atlas.ma", 42);
-    assert.equal(readOwnProfilePhotoHint("owner@atlas.ma"), "42");
-    assert.equal(readOwnProfilePhotoHint("other@atlas.ma"), null);
-    clearOwnProfilePhotoHint("OWNER@ATLAS.MA");
-    assert.equal(readOwnProfilePhotoHint("owner@atlas.ma"), null);
-    assert.deepEqual(events, ["gymtrack-own-profile-photo-change", "gymtrack-own-profile-photo-change"]);
-  } finally {
-    if (originalWindow === undefined) delete globalThis.window;
-    else globalThis.window = originalWindow;
-  }
+test("the account menu requests a photo only when the workspace reports a version", () => {
+  const menu = (props) => renderToStaticMarkup(createElement(AccountMenu, {
+    state: "verified", signedInEmail: "owner@atlas.ma", roleLabel: "", organizationName: "Atlas", showSwitchOrganization: false, ...props,
+  }));
+  assert.match(menu({ ownPhotoVersion: ORG_ID }), new RegExp(`src="/api/profile-photos/me\\?v=${ORG_ID}"`));
+  assert.doesNotMatch(menu({}), /profile-photos/);
+  assert.match(menu({}), />OW</);
 });

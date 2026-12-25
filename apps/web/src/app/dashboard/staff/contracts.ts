@@ -25,6 +25,7 @@ export interface StaffMember {
   status: "active" | "deactivated";
   revokedAt: string | null;
   siteIds: string[];
+  photoVersion?: string | null;
   createdAt: string;
 }
 
@@ -94,6 +95,7 @@ export const validateStaffMember: ResponseValidator<StaffMember> = (value) => {
       (record.role !== "owner" && record.role !== "manager" && record.role !== null) ||
       (record.status !== "active" && record.status !== "deactivated") ||
       !Array.isArray(record.siteIds) || !record.siteIds.every((site) => text(site) && UUID.test(site)) ||
+      !(record.photoVersion === undefined || record.photoVersion === null || (text(record.photoVersion) && UUID.test(record.photoVersion))) ||
       !validTimestamp(record.createdAt) ||
       (record.status === "active" ? record.revokedAt !== null : !validTimestamp(record.revokedAt))) {
     throw new Error("Invalid staff member");
@@ -111,6 +113,7 @@ export const validateStaffMember: ResponseValidator<StaffMember> = (value) => {
     status: record.status,
     revokedAt: record.revokedAt,
     siteIds: record.siteIds,
+    ...(record.photoVersion === undefined ? {} : { photoVersion: record.photoVersion }),
     createdAt: record.createdAt,
   } as StaffMember;
 };

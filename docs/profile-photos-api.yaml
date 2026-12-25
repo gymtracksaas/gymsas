@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Gymtrack private profile photos API
-  version: 1.0.0
+  version: 1.1.0
   description: Private member and account photos. All operations require a verified Supabase JWT.
 security:
   - bearerAuth: []
@@ -13,8 +13,11 @@ paths:
     get:
       operationId: getMemberPhoto
       description: Requires members.read at the member's current site.
+      parameters:
+        - $ref: '#/components/parameters/IfNoneMatch'
       responses:
         '200': { $ref: '#/components/responses/Photo' }
+        '304': { $ref: '#/components/responses/NotModified' }
         '400': { $ref: '#/components/responses/Error' }
         '401': { $ref: '#/components/responses/Error' }
         '403': { $ref: '#/components/responses/Error' }
@@ -25,11 +28,12 @@ paths:
       description: Requires members.read and members.update at the member's current site.
       requestBody: { $ref: '#/components/requestBodies/Photo' }
       responses:
-        '204': { $ref: '#/components/responses/NoContent' }
+        '200': { $ref: '#/components/responses/Saved' }
         '400': { $ref: '#/components/responses/Error' }
         '401': { $ref: '#/components/responses/Error' }
         '403': { $ref: '#/components/responses/Error' }
         '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
         '413': { $ref: '#/components/responses/Error' }
         '503': { $ref: '#/components/responses/Error' }
     delete:
@@ -41,6 +45,7 @@ paths:
         '401': { $ref: '#/components/responses/Error' }
         '403': { $ref: '#/components/responses/Error' }
         '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
         '503': { $ref: '#/components/responses/Error' }
   /profile-photos/staff/{staffMembershipId}:
     parameters:
@@ -49,8 +54,11 @@ paths:
     get:
       operationId: getStaffPhoto
       description: Owner-only view of the staff account photo. Its owner edits it through Mon profil.
+      parameters:
+        - $ref: '#/components/parameters/IfNoneMatch'
       responses:
         '200': { $ref: '#/components/responses/Photo' }
+        '304': { $ref: '#/components/responses/NotModified' }
         '400': { $ref: '#/components/responses/Error' }
         '401': { $ref: '#/components/responses/Error' }
         '403': { $ref: '#/components/responses/Error' }
@@ -59,18 +67,23 @@ paths:
   /profile-photos/me:
     get:
       operationId: getOwnPhoto
+      parameters:
+        - $ref: '#/components/parameters/IfNoneMatch'
       responses:
         '200': { $ref: '#/components/responses/Photo' }
+        '304': { $ref: '#/components/responses/NotModified' }
         '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
         '404': { $ref: '#/components/responses/Error' }
         '503': { $ref: '#/components/responses/Error' }
     put:
       operationId: putOwnPhoto
       requestBody: { $ref: '#/components/requestBodies/Photo' }
       responses:
-        '204': { $ref: '#/components/responses/NoContent' }
+        '200': { $ref: '#/components/responses/Saved' }
         '400': { $ref: '#/components/responses/Error' }
         '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
         '413': { $ref: '#/components/responses/Error' }
         '503': { $ref: '#/components/responses/Error' }
     delete:
@@ -79,6 +92,7 @@ paths:
       responses:
         '204': { $ref: '#/components/responses/NoContent' }
         '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
         '503': { $ref: '#/components/responses/Error' }
 components:
   securitySchemes:
@@ -90,6 +104,12 @@ components:
       required: true
       description: Requested organization scope; it grants no permission.
       schema: { type: string, format: uuid }
+    IfNoneMatch:
+      name: If-None-Match
+      in: header
+      required: false
+      description: Version already held by the caller. Access is checked before it is compared.
+      schema: { type: string }
     MemberId:
       name: memberId
       in: path
@@ -103,23 +123,40 @@ components:
   requestBodies:
     Photo:
       required: true
-      description: Raw JPEG, PNG or WebP bytes, at most 1 MiB, with matching Content-Type and image signature.
+      description: >-
+        Raw JPEG, PNG or WebP bytes, at most 1 MiB and 16777216 pixels, with matching
+        Content-Type. The server decodes the image and stores only a 256 x 256 WebP
+        of at most 50000 bytes without metadata.
       content:
         image/jpeg: { schema: { type: string, format: binary } }
         image/png: { schema: { type: string, format: binary } }
         image/webp: { schema: { type: string, format: binary } }
   responses:
     Photo:
-      description: Private image
+      description: Private 256 x 256 image, at most 50000 bytes
       headers:
-        Cache-Control: { schema: { type: string, const: 'private, no-store' } }
+        Cache-Control: { schema: { type: string, const: 'private, no-cache' } }
+        ETag: { schema: { type: string }, description: Quoted photo version }
         X-Content-Type-Options: { schema: { type: string, const: nosniff } }
       content:
-        image/jpeg: { schema: { type: string, format: binary } }
-        image/png: { schema: { type: string, format: binary } }
         image/webp: { schema: { type: string, format: binary } }
+    NotModified:
+      description: The caller is still authorized and already has the current version. Storage is not read.
+      headers:
+        Cache-Control: { schema: { type: string, const: 'private, no-cache' } }
+        ETag: { schema: { type: string }, description: Quoted photo version }
+    Saved:
+      description: Photo saved
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [photoVersion]
+            properties:
+              photoVersion: { type: string, format: uuid }
     NoContent:
-      description: Photo updated
+      description: No photo remains
     Error:
       description: Error response
       content:

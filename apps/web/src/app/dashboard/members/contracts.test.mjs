@@ -30,6 +30,7 @@ const MEMBER = {
   phone: null,
   email: "ranya@example.test",
   status: "active",
+  photoVersion: null,
   createdAt: "2026-10-12T12:00:00.000Z",
   updatedAt: "2026-10-12T12:00:00.000Z",
 };

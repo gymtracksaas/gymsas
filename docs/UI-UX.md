@@ -173,7 +173,7 @@ The Platform Admin organization detail offers **Create Owner account** while the
 - Label inputs, associate inline errors with their fields, and expose pending
   state without false success or duplicate submission. Reuse current validation;
   installing shadcn does not require React Hook Form or Zod.
-- A member detail shows a private circular photo or the member's initial. Users with Member update permission at that site can upload, replace or remove JPEG, PNG or WebP images up to 1 MiB; the action reports success or a specific refusal. A staff detail shows the account photo to an Owner. The staff account owner edits it on **Mon profil**, reached from the account menu; the personal page is available even without a selected organization.
+- A member detail shows a private circular photo or the member's initial. Users with Member update permission at that site choose a JPEG, PNG or WebP picture of up to 25 MB, adjust a square crop by dragging or with labelled sliders, and save. They can also change or remove it. The dialog stays open with a French reason when a save fails. A staff detail shows the account photo to an Owner. The staff account owner edits it on **Mon profil**, reached from the account menu; the personal page is available even without a selected organization.
 - Returning from a member profile with the breadcrumb or Back to Members
   restores the search, site, status and page carried from the Members list.
   Dashboard and Members search accept the displayed member number as well as

@@ -139,6 +139,7 @@ export interface GymtrackApiRequestInit {
   body?: unknown;
   binaryBody?: Uint8Array;
   binaryContentType?: string;
+  ifNoneMatch?: string;
   /** Feature-provided stable key for an idempotent mutation. */
   idempotencyKey?: string;
   /** Validated customer organization selection; never caller-controlled headers. */
@@ -456,6 +457,8 @@ async function fetchGymtrackApi(
     requestInit.body = new Uint8Array(init.binaryBody);
   }
 
+  if (init.ifNoneMatch !== undefined) headers["if-none-match"] = init.ifNoneMatch;
+
   const fetcher: GymtrackApiFetcher = init.fetcher ?? fetch;
   const finishTrace = process.env.GYMTRACK_TRACE_SIGNING_KEY
     ? await startWebTrace(path, init.method ?? "GET", headers)
@@ -479,7 +482,8 @@ async function fetchGymtrackApi(
     finishTrace?.("headers", status, status === undefined ? "failed" : "ok");
   }
 
-  if (!response.ok) {
+  const notModified = response.status === 304 && init.ifNoneMatch !== undefined;
+  if (!response.ok && !notModified) {
     const code = await readErrorCode(response, callerSignal, composedCallerSignal, streaming)
       .finally(() => finishTrace?.("body", response.status, "failed"));
     throw new GymtrackApiError(
@@ -683,7 +687,7 @@ function timedStream({ response, trace }: GymtrackApiFetchResult) {
 
 export async function tryRequestGymtrackPhoto(
   path: string,
-  init: Pick<GymtrackApiRequestInit, "method" | "organizationId" | "binaryBody" | "binaryContentType" | "resolveAuth" | "fetcher" | "signal">,
+  init: Pick<GymtrackApiRequestInit, "method" | "organizationId" | "binaryBody" | "binaryContentType" | "ifNoneMatch" | "resolveAuth" | "fetcher" | "signal">,
 ): Promise<GymtrackApiResult<Response>> {
   try {
     if (!/^\/profile-photos\/(?:members\/[0-9a-f-]{36}|staff\/[0-9a-f-]{36}|me)$/.test(path)) {

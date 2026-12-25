@@ -6,6 +6,7 @@ export * from './site-assignments.schema.js';
 export * from './staff-provisioning-operations.schema.js';
 export * from './staff-assignment-edit-intents.schema.js';
 export * from './audit-events.schema.js';
+export * from './account-photos.schema.js';
 export * from './customers.schema.js';
 export * from './membership-plans.schema.js';
 export * from './memberships.schema.js';

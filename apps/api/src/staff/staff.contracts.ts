@@ -33,6 +33,7 @@ export type StaffMember = {
   /** Assignment concurrency counter; the Owner preview binds this value. */
   assignmentRevision: number;
   createdAt: string;
+  photoVersion?: string | null;
 };
 
 export type StaffPage = Page<StaffMember>;

@@ -80,7 +80,7 @@ export default async function MemberDetailPage({ params, searchParams }: {
     </section>
 
     <Card className="max-w-3xl gap-5 rounded-2xl p-5 sm:p-7">
-      <ProfilePhoto editable={canEdit} id={member.id} kind="members" label={memberName} organizationId={result.organizationId} />
+      <ProfilePhoto editable={canEdit} id={member.id} kind="members" label={memberName} organizationId={result.organizationId} photoVersion={member.photoVersion} />
       <dl className="grid gap-4 sm:grid-cols-2">
         <Detail label="Prénom" value={member.firstName} />
         <Detail label="Nom" value={member.lastName} />

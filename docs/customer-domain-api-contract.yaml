@@ -1077,6 +1077,9 @@ components:
           properties:
             id: { $ref: "#/components/schemas/Uuid" }
             email: { type: string }
+            photoVersion:
+              description: Present only when the signed-in account has a profile photo.
+              $ref: "#/components/schemas/Uuid"
         organization: { $ref: "#/components/schemas/WorkspaceOrganization" }
         organizationCount: { type: integer, minimum: 1 }
         platformAdmin: { type: boolean }
@@ -1362,6 +1365,7 @@ components:
           phone,
           email,
           status,
+          photoVersion,
           createdAt,
           updatedAt,
         ]
@@ -1373,6 +1377,11 @@ components:
         phone: { $ref: "#/components/schemas/Phone" }
         email: { $ref: "#/components/schemas/Email" }
         status: { $ref: "#/components/schemas/MemberStatus" }
+        photoVersion:
+          description: Version of the private profile photo, or null when the member has none.
+          anyOf:
+            - { $ref: "#/components/schemas/Uuid" }
+            - { type: "null" }
         id: { $ref: "#/components/schemas/Uuid" }
         organizationId: { $ref: "#/components/schemas/Uuid" }
         createdAt: { type: string, format: date-time }

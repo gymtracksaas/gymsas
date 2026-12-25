@@ -76,6 +76,7 @@ async function renderDashboard({
       return await renderReadyWorkspace({
         organization,
         signedInEmail: user.email,
+        ownPhotoVersion: user.photoVersion,
         organizationCount,
         platformAdmin,
         identityId: user.id,
@@ -111,6 +112,7 @@ async function renderDirectLogin(params: DashboardSearchParams) {
       return await renderReadyWorkspace({
         organization,
         signedInEmail: user.email,
+        ownPhotoVersion: user.photoVersion,
         organizationCount,
         platformAdmin,
         identityId: user.id,
@@ -209,6 +211,7 @@ async function renderWorkspace(
   return renderReadyWorkspace({
     organization,
     signedInEmail: result.context.user.email,
+    ownPhotoVersion: result.context.user.photoVersion,
     organizationCount: result.context.organizations.length,
     platformAdmin: result.context.platformAdmin,
     identityId,
@@ -222,6 +225,7 @@ async function renderWorkspace(
 async function renderReadyWorkspace({
   organization,
   signedInEmail,
+  ownPhotoVersion,
   organizationCount,
   platformAdmin,
   identityId,
@@ -232,6 +236,7 @@ async function renderReadyWorkspace({
 }: {
   organization: MeContextOrganization;
   signedInEmail: string | null;
+  ownPhotoVersion?: string;
   organizationCount: number;
   platformAdmin: boolean;
   identityId: string;
@@ -273,7 +278,7 @@ async function renderReadyWorkspace({
       organization={organization}
       workspace={{
         organizationCount: view.organizationCount,
-        user: { id: identityId, email: view.signedInEmail },
+        user: { id: identityId, email: view.signedInEmail, ...(ownPhotoVersion ? { photoVersion: ownPhotoVersion } : {}) },
         announcementSummary,
         accessFingerprint,
       }}

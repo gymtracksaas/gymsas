@@ -362,6 +362,14 @@
         "default": null
       },
       {
+        "name": "customers",
+        "position": 12,
+        "column": "photo_version",
+        "type": "uuid",
+        "required": false,
+        "default": null
+      },
+      {
         "name": "dashboard_cash_collectors",
         "position": 1,
         "column": "organization_id",
@@ -2302,6 +2310,13 @@
   "adminCatalog": {
     "tables": [
       {
+        "name": "account_photos",
+        "schema": "private",
+        "owner": "postgres",
+        "rls": true,
+        "force_rls": true
+      },
+      {
         "name": "audit_events",
         "schema": "private",
         "owner": "postgres",
@@ -2422,6 +2437,22 @@
       }
     ],
     "columns": [
+      {
+        "name": "account_photos",
+        "position": 1,
+        "column": "auth_user_id",
+        "type": "uuid",
+        "required": true,
+        "default": null
+      },
+      {
+        "name": "account_photos",
+        "position": 2,
+        "column": "photo_version",
+        "type": "uuid",
+        "required": false,
+        "default": null
+      },
       {
         "name": "audit_events",
         "position": 1,
@@ -3729,6 +3760,16 @@
     ],
     "constraints": [
       {
+        "name": "account_photos",
+        "constraint_name": "account_photos_auth_user_id_fkey",
+        "definition": "FOREIGN KEY (auth_user_id) REFERENCES auth.users(id) ON DELETE CASCADE"
+      },
+      {
+        "name": "account_photos",
+        "constraint_name": "account_photos_pkey",
+        "definition": "PRIMARY KEY (auth_user_id)"
+      },
+      {
         "name": "audit_events",
         "constraint_name": "audit_events_actor_auth_user_id_fkey",
         "definition": "FOREIGN KEY (actor_auth_user_id) REFERENCES auth.users(id)"
@@ -4295,6 +4336,11 @@
       }
     ],
     "indexes": [
+      {
+        "name": "account_photos",
+        "index_name": "account_photos_pkey",
+        "definition": "CREATE UNIQUE INDEX account_photos_pkey ON private.account_photos USING btree (auth_user_id)"
+      },
       {
         "name": "audit_events",
         "index_name": "audit_events_actor_idx",
@@ -5401,6 +5447,50 @@
       }
     ],
     "policies": [
+      {
+        "tablename": "account_photos",
+        "policyname": "account_photos_select",
+        "permissive": "PERMISSIVE",
+        "roles": [
+          "gymtrack_runtime"
+        ],
+        "cmd": "SELECT",
+        "qual": "((auth_user_id = (NULLIF(( SELECT current_setting('gymtrack.auth_user_id'::text, true) AS current_setting), ''::text))::uuid) OR (auth_user_id IN ( SELECT m.auth_user_id\n   FROM app.staff_memberships m\n  WHERE ((m.organization_id = (NULLIF(( SELECT current_setting('gymtrack.staff_admin_organization_id'::text, true) AS current_setting), ''::text))::uuid) AND (m.organization_id = ANY (( SELECT private.actor_owner_organization_ids() AS actor_owner_organization_ids)::uuid[]))))))",
+        "with_check": null
+      },
+      {
+        "tablename": "account_photos",
+        "policyname": "account_photos_self_insert",
+        "permissive": "PERMISSIVE",
+        "roles": [
+          "gymtrack_runtime"
+        ],
+        "cmd": "INSERT",
+        "qual": null,
+        "with_check": "(auth_user_id = (NULLIF(( SELECT current_setting('gymtrack.auth_user_id'::text, true) AS current_setting), ''::text))::uuid)"
+      },
+      {
+        "tablename": "account_photos",
+        "policyname": "account_photos_self_update",
+        "permissive": "PERMISSIVE",
+        "roles": [
+          "gymtrack_runtime"
+        ],
+        "cmd": "UPDATE",
+        "qual": "(auth_user_id = (NULLIF(( SELECT current_setting('gymtrack.auth_user_id'::text, true) AS current_setting), ''::text))::uuid)",
+        "with_check": "(auth_user_id = (NULLIF(( SELECT current_setting('gymtrack.auth_user_id'::text, true) AS current_setting), ''::text))::uuid)"
+      },
+      {
+        "tablename": "account_photos",
+        "policyname": "credential_gate_business_access",
+        "permissive": "RESTRICTIVE",
+        "roles": [
+          "gymtrack_runtime"
+        ],
+        "cmd": "ALL",
+        "qual": "( SELECT private.credential_gate_allows_business_access() AS credential_gate_allows_business_access)",
+        "with_check": "( SELECT private.credential_gate_allows_business_access() AS credential_gate_allows_business_access)"
+      },
       {
         "tablename": "audit_events",
         "policyname": "audit_events_insert",
@@ -7008,7 +7098,8 @@
           "phone",
           "email",
           "status",
-          "updated_at"
+          "updated_at",
+          "photo_version"
         ]
       },
       {
@@ -7282,6 +7373,20 @@
       }
     ],
     "privatePrivileges": [
+      {
+        "name": "account_photos",
+        "select": true,
+        "insert": false,
+        "update": false,
+        "delete": false,
+        "insertColumns": [
+          "auth_user_id",
+          "photo_version"
+        ],
+        "updateColumns": [
+          "photo_version"
+        ]
+      },
       {
         "name": "audit_events",
         "select": false,

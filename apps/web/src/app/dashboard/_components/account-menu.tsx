@@ -1,17 +1,12 @@
 "use client";
 
 import Image from "next/image";
-import { useRef, useSyncExternalStore } from "react";
+import { useRef, useState } from "react";
 import { Building2, LogOut, UserRound } from "lucide-react";
 import { DropdownMenu } from "radix-ui";
 
 import { Button } from "@/components/ui/button";
 import { WorkspaceLink as Link } from "@/components/unsaved-changes";
-import {
-  clearOwnProfilePhotoHint,
-  readOwnProfilePhotoHint,
-  subscribeOwnProfilePhotoHint,
-} from "./own-profile-photo-hint";
 import { accountInitials, type WorkspaceHeaderState } from "./workspace-header-model";
 
 const MENU_ITEM_CLASS =
@@ -20,6 +15,7 @@ const MENU_ITEM_CLASS =
 export interface AccountMenuProps {
   state: WorkspaceHeaderState;
   signedInEmail: string | null;
+  ownPhotoVersion?: string;
   roleLabel: string;
   organizationName: string;
   showSwitchOrganization: boolean;
@@ -29,17 +25,14 @@ export interface AccountMenuProps {
 export function AccountMenu({
   state,
   signedInEmail,
+  ownPhotoVersion,
   roleLabel,
   organizationName,
   showSwitchOrganization,
   organizationCount,
 }: AccountMenuProps) {
   const logoutFormRef = useRef<HTMLFormElement>(null);
-  const ownPhotoVersion = useSyncExternalStore(
-    subscribeOwnProfilePhotoHint,
-    () => (state === "verified" ? readOwnProfilePhotoHint(signedInEmail) : null),
-    () => null,
-  );
+  const [failedPhoto, setFailedPhoto] = useState<string | null>(null);
 
   if (state === "checking") {
     return (
@@ -71,7 +64,7 @@ export function AccountMenu({
   }
 
   const initials = accountInitials(signedInEmail);
-  const photoUrl = ownPhotoVersion ? `/api/profile-photos/me?v=${encodeURIComponent(ownPhotoVersion)}` : null;
+  const photoUrl = ownPhotoVersion && ownPhotoVersion !== failedPhoto ? `/api/profile-photos/me?v=${encodeURIComponent(ownPhotoVersion)}` : null;
   const switchLabel =
     organizationCount && organizationCount > 1
       ? `Changer d’organisation (${organizationCount})`
@@ -96,7 +89,7 @@ export function AccountMenu({
                 className="object-cover"
                 fill
                 key={photoUrl}
-                onError={() => clearOwnProfilePhotoHint(signedInEmail)}
+                onError={() => setFailedPhoto(ownPhotoVersion ?? null)}
                 sizes="34px"
                 src={photoUrl}
                 unoptimized
