@@ -135,7 +135,7 @@ test('optional gaps are still reported honestly in their own capability', () => 
   const noSops = buildReport(baseDeps({ tools: { ...baseDeps().tools, sops: absent, age: absent } }));
   assert.equal(statusOf(noSops, 'configEditing'), STATUS.MISSING);
 
-  const noSonar = buildReport(baseDeps({ files: { ...baseDeps().files, sonarCredentialFile: false }, credentials: {} }));
+  const noSonar = buildReport(baseDeps({ files: { ...baseDeps().files, sonarDiagnosticScript: false } }));
   assert.equal(statusOf(noSonar, 'sonarDiagnostics'), STATUS.MISSING);
 
   const noGithubToken = buildReport(baseDeps());
@@ -203,9 +203,10 @@ test('missing PostgreSQL binaries are missing, not silently ok', () => {
   assert.match(detailOf(partial, 'isolatedDatabaseTests', 'postgres binaries').detail, /pg_ctl/);
 });
 
-test('Sonar diagnostics need the repo command and network access, never a CLI', () => {
+test('Sonar diagnostics need the repo command and network access, never a CLI or a credential', () => {
   const report = buildReport(baseDeps({ files: { ...baseDeps().files, sonarCredentialFile: false }, credentials: {} }));
-  assert.equal(statusOf(report, 'sonarDiagnostics'), STATUS.MISSING);
+  assert.equal(statusOf(report, 'sonarDiagnostics'), STATUS.READY);
+  assert.equal(detailOf(report, 'sonarDiagnostics', 'sonarqube credential').status, STATUS.READY);
   assert.match(detailOf(report, 'sonarDiagnostics', 'sonar repo command').detail, /Node fetch/);
   assert.match(detailOf(report, 'sonarDiagnostics', 'sonar repo command').detail, /no Sonar CLI/);
   assert.match(detailOf(report, 'sonarDiagnostics', 'sonarqube credential').detail, /ignored Sonar credential file/);

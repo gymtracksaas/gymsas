@@ -62,6 +62,12 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 - **Root cause:** The site rule was small enough to repeat, so no shared rule existed. The catalog check compared PostgreSQL's raw column number, which a dropped column never gives back.
 - **Guardrail:** `receivesAnnouncement` owns the rule, and the integration test compares the feed, the count, the summary and a direct database read for every reader. The catalog check now compares column order, and `workflow.test.mjs` still refuses missing, extra and reordered columns.
 
+### 2026-12-23 — Issue #684 (Sonar scan on every PR into develop)
+- **Lane & model(s):** `Simple` — Claude Opus, solo.
+- **Friction / mistake observed:** The first answer said a paid plan was needed to scan PRs into `develop`; the vendor docs allow renaming the project's main branch on the Free plan.
+- **Root cause:** The plan table was read without checking how Sonar defines its main branch.
+- **Guardrail proposal:** None (one-off).
+
 ### 2026-12-23 — Issue #193 (Infisical first, local env otherwise)
 - **Lane & model(s):** Standard — Claude Opus, solo.
 - **Friction / mistake observed:** After the first Infisical change, `pnpm dev:api` and `pnpm dev:web` refused machines that still used local env files, and several guides still named `.env.dev` as the only source.
@@ -129,9 +135,3 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 - **Friction / mistake observed:** Radix Tooltip describes the trigger with the same text as its name, so each page would be announced twice. Wrapping the button only when the sidebar is collapsed also remounted it, so a keyboard user lost the focus on every toggle.
 - **Root cause:** Radix follows the APG description pattern, and React remounts a child whose parent element changes.
 - **Guardrail proposal:** None (one-off). `workspace-frame.browser.test.mjs` checks the description, Escape and the kept focus.
-
-### 2026-12-23 — Issue #632, PR #668 (one workspace header)
-- **Lane & model(s):** Standard — Grok Bot executor; integration and review by Claude Opus.
-- **Friction / mistake observed:** Both branches passed CI alone, but together the new breadcrumb and **Switch organization** links skipped the unsaved-changes warning that #628 had added to the links they replaced. One browser journey still looked for Log out in the sidebar, and required CI does not run it.
-- **Root cause:** Controls moved to new files while another change was protecting the old ones, so Git showed the conflict only on the deleted side.
-- **Guardrail proposal:** None (one-off). `workspace-header.test.mjs` now checks that both links use `WorkspaceLink`.

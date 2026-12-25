@@ -7,8 +7,10 @@ import {
 const TOKEN = 'sqp_test_do_not_print_abc123';
 const HEAD = 'a'.repeat(40);
 const iid = 64;
-const pullRequests = { pullRequests: [{ key: '64', analysisDate: '2026-10-06T12:00:00+0000', commit: { sha: HEAD }, status: { qualityGateStatus: 'ERROR' } }] };
-const github = { number: iid, state: 'open', base: { ref: 'develop', repo: { full_name: 'gymtracksaas/gymsas' } }, head: { sha: HEAD } };
+const record = (overrides = {}) => ({ pullRequests: [{ key: '64', base: 'develop', target: 'develop', analysisDate: '2026-10-06T12:00:00+0000', commit: { sha: HEAD }, status: { qualityGateStatus: 'ERROR' }, ...overrides }] });
+const pullRequests = record();
+const passing = { status: { qualityGateStatus: 'OK' } };
+const github = { number: iid, state: 'open', user: { login: 'dev' }, base: { ref: 'develop', repo: { full_name: 'gymtracksaas/gymsas' } }, head: { sha: HEAD, repo: { full_name: 'gymtracksaas/gymsas' } } };
 const issuePayload = (page, issues, total = 1) => ({ paging: { pageIndex: page, pageSize: 1, total }, issues, components: [{ key: `${SONAR_PROJECT_KEY}:src/a.ts`, path: 'src/a.ts' }] });
 
 function fetchSequence(routes, { githubHead = github, localRef = null } = {}) {
@@ -18,7 +20,8 @@ function fetchSequence(routes, { githubHead = github, localRef = null } = {}) {
     calls.push({ url: parsed, options });
     if (parsed.hostname === 'api.github.com') return githubHead ? response(200, githubHead) : response(404, {});
     if (parsed.pathname.endsWith('/api/project_pull_requests/list')) return response(200, routes.pullRequests ?? pullRequests);
-    if (parsed.pathname.endsWith('/api/qualitygates/project_status')) return response(200, { projectStatus: { status: 'OK' } });
+    if (parsed.pathname.endsWith('/api/qualitygates/project_status')) return response(200, { projectStatus: routes.projectStatus ?? { status: 'OK' } });
+    if (parsed.pathname.endsWith('/api/hotspots/search')) return response(200, routes.hotspots ?? { paging: { pageIndex: 1, pageSize: 500, total: 0 }, hotspots: [], components: [] });
     if (parsed.pathname.endsWith('/api/issues/search')) {
       const status = routes.issueStatus ?? 200;
       if (status !== 200) return response(status, { errors: [{ msg: 'denied' }] });
@@ -35,34 +38,111 @@ function response(status, body) {
 
 function invoke(routes = {}, opts = {}) {
   const mocks = fetchSequence(routes, opts);
-  return main([String(iid)], { env: { SONARQUBE_CLI_TOKEN: TOKEN, SONARQUBE_CLI_ORG: 'trackgym101', GITHUB_TOKEN: 'ghp_test_token' }, fileValues: {}, ...mocks });
+  return main([String(iid)], { env: { SONARQUBE_CLI_TOKEN: TOKEN, SONARQUBE_CLI_ORG: 'gymtracksaas', GITHUB_TOKEN: 'ghp_test_token' }, fileValues: {}, ...mocks });
 }
 
 test('same-SHA project gate OK cannot override the MR record ERROR', async () => {
   const mocks = fetchSequence({});
-  const result = await main([String(iid)], { env: { SONARQUBE_CLI_TOKEN: TOKEN, SONARQUBE_CLI_ORG: 'trackgym101', GITHUB_TOKEN: 'ghp_test_token' }, fileValues: {}, ...mocks });
+  const result = await main([String(iid)], { env: { SONARQUBE_CLI_TOKEN: TOKEN, SONARQUBE_CLI_ORG: 'gymtracksaas', GITHUB_TOKEN: 'ghp_test_token' }, fileValues: {}, ...mocks });
   assert.equal(result.report.verdict, 'FAIL');
   assert.equal(result.report.analysis.status, 'VERIFIED');
   assert.equal(result.report.qualityGate.scope, 'MR_RECORD');
   assert.ok(result.output.includes(HEAD));
   assert.equal(result.report.qualityGate.status, 'ERROR');
-  assert.ok(!mocks.calls.some(call => call.url.pathname.endsWith('/api/qualitygates/project_status')));
+  const gateCalls = mocks.calls.filter(call => call.url.pathname.endsWith('/api/qualitygates/project_status'));
+  assert.deepEqual(gateCalls.map(call => [call.url.searchParams.get('projectKey'), call.url.searchParams.get('pullRequest')]), [[SONAR_PROJECT_KEY, '64']]);
+  assert.deepEqual(result.report.qualityGate.failedConditions, []);
 });
 
 test('credential file parses data only, environment takes precedence, and aliases remain supported', () => {
-  const values = parseCredentialFile('SONARQUBE_CLI_TOKEN="file-token"\nSONARQUBE_CLI_ORG=trackgym101\nexport SONARQUBE_ORG=legacy-org\n$(touch /tmp/nope)\n');
+  const values = parseCredentialFile('SONARQUBE_CLI_TOKEN="file-token"\nSONARQUBE_CLI_ORG=gymtracksaas\nexport SONARQUBE_ORG=legacy-org\n$(touch /tmp/nope)\n');
   assert.equal(values.SONARQUBE_CLI_TOKEN, 'file-token');
   assert.equal(values.SONARQUBE_ORG, 'legacy-org');
   assert.equal(resolveSonarCredential({ SONARQUBE_TOKEN: 'env-token' }, values).token, 'env-token');
   assert.equal(resolveSonarCredential({ SONARQUBE_ORG: 'env-org' }, values).org, 'env-org');
   assert.equal(resolveSonarCredential({}, values).token, 'file-token');
-  assert.equal(resolveSonarCredential({}, { SONARQUBE_TOKEN: 'legacy-token', SONARQUBE_ORG: 'trackgym101' }).token, 'legacy-token');
+  assert.equal(resolveSonarCredential({}, { SONARQUBE_TOKEN: 'legacy-token', SONARQUBE_ORG: 'gymtracksaas' }).token, 'legacy-token');
 });
 
-test('missing credentials fail clearly without making requests', async () => {
-  const result = await main(['64'], { env: {}, fileValues: {}, fetchImpl: async () => assert.fail('must not fetch') });
-  assert.equal(result.exitCode, 2);
-  assert.match(result.output, /missing authentication/);
+const anonymousRun = (routes, opts) => {
+  const mocks = fetchSequence(routes, opts);
+  return main(['64'], { env: {}, fileValues: {}, ...mocks }).then((result) => ({ ...result, calls: mocks.calls }));
+};
+
+test('public results pass without any credential and no request carries one', async () => {
+  const result = await anonymousRun({ pullRequests: record(passing) });
+  assert.equal(result.exitCode, 0);
+  assert.equal(result.report.verdict, 'PASS');
+  assert.equal(result.report.access, 'anonymous public API');
+  assert.ok(result.calls.length > 0);
+  assert.ok(result.calls.every((call) => !call.options.headers.authorization));
+});
+
+test('a green record for the same commit never passes for another target or an unscanned pull request', async () => {
+  const cases = [
+    ['retargeted to main', { target: 'develop' }, { ...github, base: { ...github.base, ref: 'main' } }, 'INELIGIBLE'],
+    ['Sonar compared with main', { target: 'main' }, github, 'WRONG_TARGET'],
+    ['Sonar baseline is another branch', { base: 'main' }, github, 'WRONG_TARGET'],
+    ['Sonar target is missing', { target: undefined }, github, 'WRONG_TARGET'],
+    ['fork', {}, { ...github, head: { ...github.head, repo: { full_name: 'someone/gymsas' } } }, 'INELIGIBLE'],
+    ['deleted fork', {}, { ...github, head: { ...github.head, repo: null } }, 'INELIGIBLE'],
+    ['Dependabot', {}, { ...github, user: { login: 'dependabot[bot]' } }, 'INELIGIBLE'],
+    ['closed', {}, { ...github, state: 'closed' }, 'UNVERIFIED'],
+  ];
+  for (const [name, overrides, githubHead, status] of cases) {
+    const result = await anonymousRun({ pullRequests: record({ ...passing, ...overrides }) }, { githubHead });
+    assert.equal(result.report.analysis.status, status, name);
+    assert.equal(result.report.qualityGate.scope, 'UNATTRIBUTED_MR_RECORD', name);
+    assert.equal(result.report.verdict, 'UNVERIFIED', name);
+    assert.equal(result.exitCode, 2, name);
+  }
+});
+
+test('an outage or a malformed answer is unavailable, not a missing scan', async () => {
+  const mocks = fetchSequence({});
+  const answers = [response(503, {}), response(200, {})];
+  for (const answer of answers) {
+    const fetchImpl = async (url, options) => new URL(url).hostname === 'sonarcloud.io' ? answer : mocks.fetchImpl(url, options);
+    const result = await main(['64'], { env: {}, fileValues: {}, fetchImpl, runner: mocks.runner });
+    assert.equal(result.report.analysis.status, 'UNAVAILABLE');
+    assert.equal(result.exitCode, 2);
+  }
+});
+
+test('a failed gate lists its failed conditions and the hotspots to review', async () => {
+  const result = await anonymousRun({
+    projectStatus: { status: 'ERROR', conditions: [
+      { status: 'ERROR', metricKey: 'new_security_rating', comparator: 'GT', errorThreshold: '1', actualValue: '3' },
+      { status: 'OK', metricKey: 'new_reliability_rating' },
+    ] },
+    hotspots: {
+      paging: { pageIndex: 1, pageSize: 500, total: 1 },
+      hotspots: [{ component: `${SONAR_PROJECT_KEY}:src/a.ts`, vulnerabilityProbability: 'HIGH', ruleKey: 'typescript:S2068', line: 7, message: 'check this' }],
+      components: [{ key: `${SONAR_PROJECT_KEY}:src/a.ts`, path: 'src/a.ts' }],
+    },
+  });
+  assert.equal(result.exitCode, 1);
+  assert.deepEqual(result.report.qualityGate.failedConditions.map((condition) => condition.metric), ['new_security_rating']);
+  assert.match(result.output, /hotspot HIGH \| typescript:S2068 \| src\/a\.ts:7 \| check this/);
+});
+
+test('a refused anonymous read falls back to the matching credential only', async () => {
+  const refuseAnonymous = (mocks) => async (url, options) => new URL(url).hostname === 'sonarcloud.io' && !options.headers.authorization
+    ? (mocks.calls.push({ url: new URL(url), options }), response(403, {})) : mocks.fetchImpl(url, options);
+  const run = async (org) => {
+    const mocks = fetchSequence({ pullRequests: record(passing) });
+    const result = await main(['64'], { env: { SONARQUBE_CLI_TOKEN: TOKEN, SONARQUBE_CLI_ORG: org }, fileValues: {}, fetchImpl: refuseAnonymous(mocks), runner: mocks.runner });
+    return { result, calls: mocks.calls };
+  };
+  const matching = await run('gymtracksaas');
+  assert.equal(matching.result.report.verdict, 'PASS');
+  assert.equal(matching.result.report.access, 'credential from SONARQUBE_CLI_TOKEN');
+  assert.ok(!matching.result.output.includes(TOKEN));
+  assert.ok(matching.calls.filter((call) => call.options.headers.authorization).every((call) => call.url.hostname === 'sonarcloud.io'));
+  const foreign = await run('another-org');
+  assert.equal(foreign.result.report.analysis.status, 'UNAVAILABLE');
+  assert.match(foreign.result.report.access, /ignored a credential for another organization/);
+  assert.ok(foreign.calls.every((call) => !call.options.headers.authorization));
 });
 
 for (const status of [401, 403]) test(`Sonar HTTP ${status} is clear and redacts authorization material`, async () => {
@@ -80,7 +160,7 @@ for (const status of [401, 403]) test(`Sonar HTTP ${status} is clear and redacts
 test('stale MR revision remains stale when unrelated project analysis is newer and green', async () => {
   const stale = 'b'.repeat(40);
   const mocks = fetchSequence({
-    pullRequests: { pullRequests: [{ key: '64', analysisDate: '2026-10-01T00:00:00+0000', commit: { sha: stale }, status: { qualityGateStatus: 'ERROR' } }] },
+    pullRequests: { pullRequests: [{ key: '64', base: 'develop', target: 'develop', analysisDate: '2026-10-01T00:00:00+0000', commit: { sha: stale }, status: { qualityGateStatus: 'ERROR' } }] },
   });
   const result = await main(['64'], { env: { SONARQUBE_CLI_TOKEN: TOKEN, GITHUB_TOKEN: 'ghp_test_token' }, fileValues: {}, ...mocks });
   assert.equal(result.report.analysis.status, 'STALE');
@@ -113,7 +193,7 @@ test('all pages use complete project/MR scope and component metadata for readabl
   const issueRequests = mocks.calls.filter(call => call.url.pathname.endsWith('/api/issues/search'));
   assert.equal(issueRequests.length, 2);
   for (const call of issueRequests) {
-    assert.equal(call.url.searchParams.get('organization'), 'trackgym101');
+    assert.equal(call.url.searchParams.get('organization'), 'gymtracksaas');
     assert.equal(call.url.searchParams.get('componentKeys'), SONAR_PROJECT_KEY);
     assert.equal(call.url.searchParams.get('pullRequest'), '64');
     assert.equal(call.url.searchParams.get('ps'), '500');
@@ -144,10 +224,12 @@ test('GitHub API response for another target repository cannot establish authori
 
 test('documented issue 401/403 is an error and output contains no secrets or authorization headers', async () => {
   const mocks = fetchSequence({ issueStatus: 403 });
-  const result = await main(['64'], { env: { SONARQUBE_TOKEN: TOKEN, SONARQUBE_ORG: 'trackgym101', GITHUB_TOKEN: 'ghp_test_token' }, fileValues: {}, ...mocks });
+  const result = await main(['64'], { env: { SONARQUBE_TOKEN: TOKEN, SONARQUBE_ORG: 'gymtracksaas', GITHUB_TOKEN: 'ghp_test_token' }, fileValues: {}, ...mocks });
   assert.match(result.report.issues.error, /HTTP 403/);
   assert.ok(!result.output.includes(TOKEN));
   assert.ok(!result.output.includes('ghp_test_token'));
   assert.ok(!result.output.includes('Authorization'));
-  assert.ok(mocks.calls.filter(call => call.url.hostname === 'sonarcloud.io').every(call => call.options.headers.authorization === `Bearer ${TOKEN}`));
+  const issueCalls = mocks.calls.filter(call => call.url.pathname.endsWith('/api/issues/search'));
+  assert.deepEqual(issueCalls.map(call => call.options.headers.authorization), [undefined, `Bearer ${TOKEN}`]);
+  assert.ok(mocks.calls.filter(call => call.url.hostname === 'sonarcloud.io' && !issueCalls.includes(call)).every(call => !call.options.headers.authorization));
 });

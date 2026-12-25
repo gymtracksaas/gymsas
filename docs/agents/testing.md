@@ -171,17 +171,34 @@ in the browser journey.
 
 ## Local Sonar review
 
-SonarQube Cloud is an optional local diagnostic (not a CI gate):
+[CI scans pull requests into `develop`](../ci-cd.md#sonarqube-cloud-scan) with SonarQube Cloud as an advisory
+check. Read the result of one open pull request with:
 
 ```sh
-pnpm env:run SONARQUBE_CLI_TOKEN pnpm sonar:pr <iid>
+pnpm sonar:pr <number>
 ```
 
-Use the [DEV key lookup](../../README.md#use-a-key-the-apps-do-not-load) above when the token is in Infisical or `.env.dev`. For an existing Sonar-only setup, `pnpm sonar:pr <iid>` reads `SONARQUBE_CLI_TOKEN` / `SONARQUBE_CLI_ORG` (or `SONARQUBE_TOKEN` /
-`SONARQUBE_ORG`, env or ignored `.config/sonar/sonarqube.env`), optionally uses
-`GITHUB_TOKEN` / `GH_TOKEN` for GitHub API rate limits, and fetches PR-filtered
-issues for `gymtracksaas/gymsas`. Reports `UNVERIFIED` if the PR scope or exact
-head SHA cannot be matched.
+It never starts a scan and needs no credential, because the project's results are public. It compares the scanned
+commit and target branch with the open pull request on GitHub, then lists the quality gate, open issues and security
+hotspots to review.
+
+| `analysis` | Meaning | Next step |
+| --- | --- | --- |
+| `VERIFIED` | The scan is for the current head and target branch. Only this can give `PASS` (exit 0) or `FAIL` (exit 1) | Handle each finding |
+| `STALE` | The scan is for an older commit | Wait for the Sonar run, or rerun it |
+| `WRONG_TARGET` | The scan compared the current head with another branch, for example before the pull request was retargeted | Rerun the Sonar run |
+| `MISSING` | No scan exists | Check the Sonar run |
+| `INELIGIBLE` | CI does not scan this pull request: a fork, Dependabot, or a target other than `develop`. An older record does not count | Note it on the pull request and continue |
+| `UNAVAILABLE` | SonarQube Cloud could not be read | Note it on the pull request and continue |
+| `UNVERIFIED` | GitHub could not confirm the head, or the pull request is closed | Check the number and network access |
+
+Everything except `PASS` and `FAIL` exits 2 and is not a result. The verdict covers the gate only: a `PASS` can
+still list issues or hotspots, or say that one of the lists could not be read.
+
+If anonymous reading is refused, the command retries with `SONARQUBE_CLI_TOKEN` or `SONARQUBE_TOKEN` from the
+environment or the ignored `.config/sonar/sonarqube.env`. Use a token with Browse permission only, never an
+administrator token ([key lookup](../../README.md#use-a-key-the-apps-do-not-load)). `GITHUB_TOKEN` or `GH_TOKEN`
+is optional and raises the GitHub rate limit.
 
 ## Debugging quick map
 
