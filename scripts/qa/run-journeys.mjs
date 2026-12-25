@@ -297,7 +297,8 @@ try {
       E2E_API_BASE_URL: `http://127.0.0.1:${ports.api}`,
     };
     const workerEnv = { ...env, ...runtimeOriginEnv, ...journeyEnvironment({}, template.port) };
-    manifest.exitCode = await run(playwright, root, 'runner.log', workerEnv);
+    const playwrightExitCode = await run(playwright, root, 'runner.log', workerEnv);
+    manifest.exitCode = playwrightExitCode;
     const reportPath = join(output, 'test-results/results.json');
     if (existsSync(reportPath)) {
       const report = JSON.parse(readFileSync(reportPath, 'utf8'));
@@ -306,7 +307,7 @@ try {
     }
     const inventoryPath = join(output, 'inventory.json');
     manifest.discovered = existsSync(inventoryPath) ? JSON.parse(readFileSync(inventoryPath, 'utf8')).length : 0;
-    if (!completeJourney(manifest.summary, manifest.discovered) && manifest.exitCode === 0) manifest.exitCode = 1;
+    if (!completeJourney(manifest.summary, manifest.discovered) && playwrightExitCode === 0) manifest.exitCode = 1;
   }
 } catch (error) {
   manifest.exitCode = failedJourneyExit(manifest.exitCode);
