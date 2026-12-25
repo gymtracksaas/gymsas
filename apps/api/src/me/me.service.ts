@@ -34,13 +34,14 @@ export class MeService {
       const [row] = await runObservedDatabaseTransaction('me_context', () =>
         tx.execute<ContextRow>(sql`
           SELECT ${platformAdminEligibility(user.id)} AS "platformAdmin",
+            ${ownPhotoVersion(user.id)} AS "photoVersion",
             ${membershipProjection(user.id, this.rbacRollout)} AS memberships
         `),
       );
       if (!row) throw new Error('Missing staff context projection');
 
       return {
-        user: contextUser(user),
+        user: contextUser(user, row.photoVersion),
         organizations: contextOrganizations(row.memberships, this.rbacRollout),
         platformAdmin: row.platformAdmin === true,
       };
@@ -48,10 +49,19 @@ export class MeService {
   }
 }
 
-export function contextUser(user: Pick<AuthenticatedUser, 'id' | 'email'>): MeContextResponse['user'] {
-  return user.email != null && user.email !== ''
-    ? { id: user.id, email: user.email }
-    : { id: user.id };
+export function contextUser(
+  user: Pick<AuthenticatedUser, 'id' | 'email'>,
+  photoVersion?: string | null,
+): MeContextResponse['user'] {
+  return {
+    id: user.id,
+    ...(user.email != null && user.email !== '' ? { email: user.email } : {}),
+    ...(photoVersion ? { photoVersion } : {}),
+  };
+}
+
+export function ownPhotoVersion(authUserId: string) {
+  return sql`(SELECT photo.photo_version FROM private.account_photos AS photo WHERE photo.auth_user_id = ${authUserId})`;
 }
 
 export function membershipProjection(
@@ -168,6 +178,7 @@ export function contextOrganizations(
 
 export type ContextRow = {
   platformAdmin: boolean;
+  photoVersion?: string | null;
   memberships: {
     id: string;
     name: string;

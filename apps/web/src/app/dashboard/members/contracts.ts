@@ -11,6 +11,7 @@ export interface Member {
   phone: string | null;
   email: string | null;
   status: "active" | "inactive";
+  photoVersion: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -31,9 +32,11 @@ export const validateMember: ResponseValidator<Member> = (value) => {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Invalid member");
   const record = value as Record<string, unknown>;
   const memberNumber = record.memberNumber ?? null;
+  const photoVersion = record.photoVersion ?? null;
   if (!text(record.id) || !UUID.test(record.id) || !text(record.organizationId) || !UUID.test(record.organizationId) ||
       !text(record.siteId) || !UUID.test(record.siteId) ||
-      (memberNumber !== null && (!text(memberNumber) || !MEMBER_NUMBER.test(memberNumber))) || !text(record.firstName) || !text(record.lastName) ||
+      (memberNumber !== null && (!text(memberNumber) || !MEMBER_NUMBER.test(memberNumber))) ||
+      (photoVersion !== null && (!text(photoVersion) || !UUID.test(photoVersion))) || !text(record.firstName) || !text(record.lastName) ||
       !nullableText(record.phone) || !nullableText(record.email) ||
       (record.status !== "active" && record.status !== "inactive") ||
       !validTimestamp(record.createdAt) || !validTimestamp(record.updatedAt)) {
@@ -49,6 +52,7 @@ export const validateMember: ResponseValidator<Member> = (value) => {
     phone: record.phone,
     email: record.email,
     status: record.status,
+    photoVersion,
     createdAt: record.createdAt,
     updatedAt: record.updatedAt,
   } as Member;

@@ -20,13 +20,14 @@ import { MembershipPeriodsController, PaymentsController } from '../payments/fin
 import { SitesController } from '../sites/sites.controller.js';
 import { StaffRolesController } from '../staff-roles/staff-roles.controller.js';
 import { StaffController } from '../staff/staff.controller.js';
+import { ProfilePhotosController } from '../profile-photos/profile-photos.controller.js';
 import { CREDENTIAL_GATE_EXEMPT, CREDENTIAL_GATE_IN_TRANSACTION } from './credential-gate.decorator.js';
 import { SupabaseJwtGuard } from './supabase-jwt.guard.js';
 
 const controllers = [
   AccessCheckController, AnnouncementManagementController, AnnouncementsController, DashboardOverviewController, MembersController, MembershipDeadlinesController, MembershipPlansController,
   MembershipsController, CashCommandController, MembershipPeriodsController, PaymentsController,
-  SitesController, StaffRolesController, StaffController,
+  SitesController, StaffRolesController, StaffController, ProfilePhotosController,
 ];
 
 const writesGatedInTransaction = [
@@ -39,6 +40,8 @@ const writesGatedInTransaction = [
   'StaffController.confirmAssignment', 'StaffController.create', 'StaffController.deactivate',
   'StaffController.previewAssignment', 'StaffController.reissueCredential', 'StaffController.resetCashPin', 'StaffRolesController.confirmEdit',
   'StaffRolesController.create', 'StaffRolesController.previewEdit',
+  'ProfilePhotosController.writeMember', 'ProfilePhotosController.removeMember',
+  'ProfilePhotosController.writeOwn', 'ProfilePhotosController.removeOwn',
 ];
 
 const guardGated: string[] = [];

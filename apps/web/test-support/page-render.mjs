@@ -18,6 +18,8 @@ const stubs = new Map([
     export default ({ children, className, href, "aria-label": label }) => createElement("a", { "aria-label": label, className, href }, children);`],
   ["next/form", `import { createElement } from ${JSON.stringify(import.meta.resolve("react"))};
     export default ({ children, className, action }) => createElement("form", { action, className }, children);`],
+  ["next/image", `import { createElement } from ${JSON.stringify(import.meta.resolve("react"))};
+    export default ({ src, alt, className }) => createElement("img", { src, alt, className });`],
   ["workspace-shell", `import { createElement } from ${JSON.stringify(import.meta.resolve("react"))};
     export const WorkspaceShell = ({ children, organization, trail }) => createElement("div", {
       "data-shell": organization.id, "data-trail": trail.map((item) => item.label).join(" / "),
@@ -39,7 +41,7 @@ function sourceUrl(specifier, parent) {
 
 module.registerHooks({
   resolve(specifier, context, nextResolve) {
-    const stub = specifier === "./auth.ts" && context.parentURL?.includes("/lib/api/")
+    const stub = specifier === "@/lib/api/auth" || (specifier === "./auth.ts" && context.parentURL?.includes("/lib/api/"))
       ? "api-auth"
       : specifier.startsWith("next/") ? specifier : specifier.split("/").at(-1);
     if (stubs.has(stub)) return { url: `test-stub:${stub}`, shortCircuit: true };

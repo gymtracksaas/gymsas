@@ -30,6 +30,16 @@ Use the [standard MR template](../.github/pull_request_template.md) to record mi
 - **Risky:** grants/RLS, destructive changes, data rewrites or DDL with material locks; push a draft MR first, obtain isolated database CI and SQL review, then apply under the agreed compatibility/recovery plan. Passing CI alone does not authorize destructive shared-DEV writes.
 - **No SQL change:** API/web-only work applies no migration; business-table API changes still require database acceptance in CI.
 
+## Profile photo storage
+
+The profile-photo migration `20261225100557` adds `app.customers.photo_version`, `private.account_photos` and a restrictive `storage.objects` policy that blocks direct client access to the `gymtrack-profile-photos` bucket even beside a broader permissive policy. It does not create the bucket, because Supabase manages Storage records through the Storage API. For each environment, before deploying the API:
+
+1. Apply the migration. Every workspace and member read uses the new columns, so an API deployed first fails.
+2. Run `node --env-file=<env file> scripts/db/profile-photo-bucket.mjs --apply <Supabase host>`. It creates or corrects the private bucket (`image/webp`, 50 000 bytes). `--check` only reports. `SUPABASE_URL` must use HTTPS, except on a loopback host.
+3. Confirm that the API has `SUPABASE_SECRET_KEY`, and that a signed-in client cannot read the bucket directly.
+
+A missing bucket or key makes photo writes answer 503 and does not affect other features. The isolated PostgreSQL fixture models only the Storage catalog that the policy needs.
+
 ## Dashboard cash projection maintenance
 
 The additive migration `20261219090000_dashboard_cash_projection.sql` adds the dashboard-only cash projection (`app.dashboard_cash_collectors`, `app.dashboard_cash_daily`, `app.dashboard_cash_site_state`). Payments and reversals maintain it atomically through write triggers keyed by collection site; the runtime role holds SELECT only. The migration marks pre-existing sites `ready=false` without running an unbounded ledger scan, so the dashboard keeps using the legacy summary until a site is rebuilt.

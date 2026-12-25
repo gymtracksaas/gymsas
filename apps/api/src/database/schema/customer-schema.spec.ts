@@ -24,6 +24,7 @@ describe('canonical customer SQL mapping', () => {
         'created_at',
         'updated_at',
         'member_number',
+        'photo_version',
       ],
       2,
       2,
@@ -125,6 +126,7 @@ describe('canonical customer SQL mapping', () => {
       toMember({
         ...base,
         memberNumber: 1n,
+        photoVersion: null,
         siteId: 'site',
         firstName: 'A',
         lastName: 'B',

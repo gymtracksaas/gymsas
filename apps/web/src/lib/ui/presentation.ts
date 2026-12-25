@@ -150,7 +150,7 @@ export const SERVICE_PROBLEM_STATUS = "Problème de service";
  * Which screens a service problem can appear on. Each one keeps its own
  * certified headline (a page-level literal) and gets the same treatment here.
  */
-export type ServiceProblemSubject = "dashboard" | "organizations" | "sites" | "access" | "workspaces";
+export type ServiceProblemSubject = "dashboard" | "organizations" | "sites" | "access" | "workspaces" | "profile";
 
 const SERVICE_PROBLEM_RETRY_HREF: Record<ServiceProblemSubject, string> = {
   dashboard: "/dashboard",
@@ -158,6 +158,7 @@ const SERVICE_PROBLEM_RETRY_HREF: Record<ServiceProblemSubject, string> = {
   sites: "/start",
   access: "/start",
   workspaces: "/start",
+  profile: "/profile",
 };
 
 /**

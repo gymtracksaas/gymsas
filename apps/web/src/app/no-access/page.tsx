@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { redirect } from "next/navigation";
 
+import { ActionLink } from "@/components/actions";
 import { StateCardView } from "@/components/state-card";
 import {
   getWorkspaceBootstrap,
@@ -56,6 +57,7 @@ export default async function NoAccessPage() {
         headingLevel={1}
         state={screen.state}
       />
+      <ActionLink className="mt-4" emphasis="secondary" href="/profile">Mon profil</ActionLink>
     </RecoveryFrame>
   );
 }

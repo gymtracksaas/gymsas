@@ -2,6 +2,7 @@ import Link from "next/link";
 import { Suspense } from "react";
 
 import { Card } from "@/components/ui/card";
+import { ProfilePhoto } from "../../_components/profile-photo";
 import { createCustomerApiRequester } from "@/lib/api/customer-api";
 import { canEditMemberSite, memberResponseValidator, memberEditHref, memberListHref, memberSiteName, validUuid, type Member, type MemberListFilters } from "../contracts";
 import { MemberFailure } from "../_components/member-state";
@@ -79,6 +80,7 @@ export default async function MemberDetailPage({ params, searchParams }: {
     </section>
 
     <Card className="max-w-3xl gap-5 rounded-2xl p-5 sm:p-7">
+      <ProfilePhoto editable={canEdit} id={member.id} kind="members" label={memberName} organizationId={result.organizationId} photoVersion={member.photoVersion} />
       <dl className="grid gap-4 sm:grid-cols-2">
         <Detail label="Prénom" value={member.firstName} />
         <Detail label="Nom" value={member.lastName} />

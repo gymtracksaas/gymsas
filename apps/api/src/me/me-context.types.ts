@@ -50,6 +50,7 @@ export type MeContextResponse = {
   user: {
     id: string;
     email?: string;
+    photoVersion?: string;
   };
   organizations: ContextOrganization[];
   platformAdmin: boolean;

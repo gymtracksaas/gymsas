@@ -38,6 +38,9 @@ before(async () => {
   sql = postgres({ host: '127.0.0.1', port, database: 'postgres', user: 'postgres', max: 1, onnotice: () => {} });
   await sql.unsafe(`CREATE EXTENSION pgcrypto; CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;
     CREATE SCHEMA auth; CREATE TABLE auth.users(id uuid PRIMARY KEY);
+    CREATE SCHEMA storage;
+    CREATE TABLE storage.objects (id uuid PRIMARY KEY, bucket_id text NOT NULL);
+    ALTER TABLE storage.objects ENABLE ROW LEVEL SECURITY;
     CREATE SCHEMA supabase_migrations; CREATE TABLE supabase_migrations.schema_migrations(version text PRIMARY KEY);`);
   for (const filename of readdirSync('supabase/migrations').filter(name => name.endsWith('.sql')).sort()) {
     const version = filename.slice(0, 14);
@@ -130,6 +133,27 @@ check('catalog preserves customer policies and restricts credential-gated access
     assert.equal(grants.insert, false);
     assert.ok(!grants.updateColumns.includes('organization_id'));
   }
+});
+check('profile photo objects stay private even beside a permissive object policy', async () => {
+  const [policy] = await sql`SELECT permissive, cmd, qual, with_check FROM pg_policies
+    WHERE schemaname='storage' AND tablename='objects' AND policyname='gymtrack_profile_photos_server_only'`;
+  assert.equal(policy.permissive, 'RESTRICTIVE');
+  assert.equal(policy.cmd, 'ALL');
+  assert.match(policy.qual, /bucket_id.*gymtrack-profile-photos/);
+  assert.match(policy.with_check, /bucket_id.*gymtrack-profile-photos/);
+  await sql.unsafe(`GRANT USAGE ON SCHEMA storage TO authenticated;
+    GRANT SELECT, INSERT ON storage.objects TO authenticated;
+    CREATE POLICY synthetic_other_objects ON storage.objects FOR ALL TO authenticated USING (true) WITH CHECK (true);`);
+  await sql`INSERT INTO storage.objects (id, bucket_id) VALUES (${id(996)}, 'gymtrack-profile-photos'), (${id(997)}, 'other')`;
+  const visible = await sql.begin(async tx => {
+    await tx.unsafe('SET LOCAL ROLE authenticated');
+    return tx`SELECT id FROM storage.objects ORDER BY id`;
+  });
+  assert.deepEqual(visible.map(row => row.id), [id(997)]);
+  await assert.rejects(sql.begin(async tx => {
+    await tx.unsafe('SET LOCAL ROLE authenticated');
+    await tx`INSERT INTO storage.objects (id, bucket_id) VALUES (${id(998)}, 'gymtrack-profile-photos')`;
+  }), { code: '42501' });
 });
 check('owner reads only their tenant; manager reads assigned sites and organization plans', async () => {
   for (const [name, count] of [['customers',2], ['membership_plans',1], ['memberships',2]]) {

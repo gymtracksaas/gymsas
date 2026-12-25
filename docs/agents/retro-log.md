@@ -12,6 +12,12 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 
 ## Entries (newest first)
 
+### 2026-12-25 — Issue #728 (private profile photos)
+- **Lane & model(s):** Standard — Codex, then Claude Opus as delegated implementer.
+- **Friction / mistake observed:** The first version let an Owner read no staff photo, because the read did not bind the staff scope that RLS needs, and its mocked tests did not cover that read. The customer-domain OpenAPI file is frozen to its paths, so photo routes need their own file. `pnpm test:delivery` skips the PostgreSQL suites unless `GYMTRACK_CUSTOMER_TEST_PG_BIN` is set; `pnpm test:database --part=policies` runs them. Leaving a request stream early on an oversized upload stalled a client that writes its whole body first, and an HTTP client that reads while it writes did not show it.
+- **Root cause:** Storage was mocked at the service boundary and only refusals were tested for staff.
+- **Guardrail proposal:** None (one-off). The integration test now covers a successful Owner read against restricted PostgreSQL.
+
 ### 2026-12-25 — Issue #737 (Sonar accessibility findings)
 - **Lane & model(s):** Standard — Codex, solo.
 - **Friction / mistake observed:** The focused runner rejected an absolute reporter path on Windows; review found that the readings load-more button lost focus when it disappeared.
@@ -132,9 +138,3 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 - **Friction / mistake observed:** Cancelling the review or a withdrawal also lost the keyboard focus, although the issue described this only after publishing.
 - **Root cause:** A Radix dialog opened without `DialogTrigger` cancels its own focus return and has no trigger to focus.
 - **Guardrail:** None (one-off). The publication journey checks the focus after each way of closing. Give a dialog without a trigger its own `onCloseAutoFocus`.
-
-### 2026-12-23 — Issue #638 (plain words on staff and role pages)
-- **Lane & model(s):** Simple — Claude Opus, solo.
-- **Friction / mistake observed:** The issue named the detail pages, but the role edit preview on the same page also listed staff and site identifiers, permission keys and a machine date.
-- **Root cause:** The requirement label had an optional name map, so a caller that forgot it printed raw keys.
-- **Guardrail:** Shipped: the name map is required, and `access-pages.test.mjs` searches the rendered text of four pages for identifiers and keys.

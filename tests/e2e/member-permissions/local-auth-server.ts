@@ -1,6 +1,8 @@
 import { createSign, createVerify, generateKeyPairSync, randomBytes, randomUUID, type KeyObject } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 
+import { createLocalStorage, type LocalStorage } from './local-storage-server.ts';
+
 export type FixtureIdentity = {
   userId: string;
   email: string;
@@ -8,6 +10,7 @@ export type FixtureIdentity = {
 
 export type LocalAuthServer = {
   url: string;
+  storage: LocalStorage;
   tokenFor: (identity: FixtureIdentity, expiresIn?: number) => string;
   revokeSessions: (identity: FixtureIdentity) => void;
   observe: (listener: (request: { method: string; path: string }) => void) => () => void;
@@ -195,6 +198,7 @@ export async function startLocalAuthServer(
     });
   };
 
+  const storage = createLocalStorage();
   const observers = new Set<(request: { method: string; path: string }) => void>();
   const server: Server = createServer((request, response) => {
     response.setHeader('access-control-allow-origin', request.headers.origin ?? '*');
@@ -211,6 +215,7 @@ export async function startLocalAuthServer(
     }
 
     const url = new URL(request.url ?? '/', LOCAL_AUTH_URL);
+    if (storage.handle(request, response, url, LOCAL_ADMIN_KEY)) return;
     const observedGrant = url.pathname === '/auth/v1/token' ? url.searchParams.get('grant_type') : null;
     const observedPath = observedGrant === 'password' || observedGrant === 'refresh_token'
       ? `${url.pathname}?grant_type=${observedGrant}`
@@ -454,6 +459,7 @@ export async function startLocalAuthServer(
 
   return {
     url: LOCAL_AUTH_URL,
+    storage,
     observe: (listener) => {
       observers.add(listener);
       return () => {

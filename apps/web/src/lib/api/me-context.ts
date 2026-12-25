@@ -90,6 +90,7 @@ export interface MeContextOrganization {
 export interface MeContextUser {
   id: string;
   email: string | null;
+  photoVersion?: string;
 }
 
 export interface MeContext {
@@ -288,6 +289,11 @@ export function normalizePlatformAdmin(value: unknown): boolean | null {
   return typeof value === "boolean" ? value : null;
 }
 
+function ownPhotoVersion(user: Record<string, unknown>): Pick<MeContextUser, "photoVersion"> {
+  const version = asString(user.photoVersion);
+  return version && UUID_PATTERN.test(version) ? { photoVersion: version } : {};
+}
+
 /**
  * Returns `null` for any malformed payload. Callers must map `null` to
  * `unavailable` — never to a zero-access / non-admin conclusion.
@@ -303,6 +309,7 @@ export function normalizeContext(
   const user: MeContextUser = {
     id: fallbackUser.id,
     email: firstString(rawUser?.email) ?? fallbackUser.email,
+    ...ownPhotoVersion(rawUser),
   };
   if (!Array.isArray(record.organizations)) return null;
   const organizations: MeContextOrganization[] = [];
@@ -401,7 +408,7 @@ export function normalizeSelectedWorkspace(
   const announcementSummary = normalizeWorkspaceAnnouncementSummary(record.announcementSummary);
   const accessFingerprint = normalizeAccessFingerprint(record.accessFingerprint);
   return {
-    user: { id: fallbackUser.id, email: firstString(rawUser.email) ?? fallbackUser.email },
+    user: { id: fallbackUser.id, email: firstString(rawUser.email) ?? fallbackUser.email, ...ownPhotoVersion(rawUser) },
     organization,
     organizationCount,
     platformAdmin,

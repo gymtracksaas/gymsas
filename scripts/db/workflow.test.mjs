@@ -469,13 +469,14 @@ test('catalog expectations follow the live history prefix for an added column', 
 });
 
 test('a gap left by a dropped column passes while missing, extra or reordered columns fail', () => {
+  const changedTable=columns=>columns.find(row=>row.position===3).name;
   const live=(key,change)=>{
     const catalog=structuredClone(after[key]);
-    const table=catalog.columns[0].name;
+    const table=changedTable(catalog.columns);
     return {...after,[key]:{...catalog,columns:change(catalog.columns,catalog.columns.filter(row=>row.name===table))}};
   };
   for(const key of ['businessCatalog','adminCatalog']) {
-    assert.ok(after[key].columns.filter(row=>row.name===after[key].columns[0].name).length>2);
+    assert.ok(after[key].columns.filter(row=>row.name===changedTable(after[key].columns)).length>2);
     const last=table=>table.at(-1);
     assert.equal(verifyFixtureSnapshot('after',live(key,(columns,table)=>
       columns.map(row=>row===last(table)?{...row,position:row.position+1}:row))).runtimeApplied,true);

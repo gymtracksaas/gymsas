@@ -29,6 +29,7 @@ export async function WorkspaceShell({
       role={organization.role}
       customRoleName={organization.customRole?.name}
       signedInEmail={workspace?.user.email ?? null}
+      ownPhotoVersion={workspace?.user.photoVersion}
       organizationCount={workspace?.organizationCount ?? 1}
       showSwitchOrganization={workspace ? workspace.organizationCount > 1 : true}
       announcementSummary={workspace?.announcementSummary}
