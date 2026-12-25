@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { closeSync, constants, fstatSync, openSync, readFileSync } from 'node:fs';
+import { closeSync, constants, fstatSync, openSync, readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs, parseEnv } from 'node:util';
@@ -14,12 +14,13 @@ export const CIRCLE_API_V2 = 'https://circleci.com/api/v2/';
 export const CIRCLE_API_V1 = 'https://circleci.com/api/v1.1/';
 const REQUEST_TIMEOUT_MS = 15000;
 
-function git(cwd, args) {
+function git(cwd, args, input) {
   return runTrustedProcess('git', args, {
     cwd,
     encoding: 'utf8',
     maxBuffer: 32 * 1024 * 1024,
-    stdio: ['ignore', 'pipe', 'pipe'],
+    input,
+    stdio: [input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'],
   }).trim();
 }
 
@@ -28,6 +29,17 @@ function requireCommitSha(sha) {
     throw new Error('Expected a full Git commit SHA.');
   }
   return sha;
+}
+
+export function verifiedCommitSha(cwd, sha) {
+  const requested = requireCommitSha(sha).toLowerCase();
+  const [objectId, type] = git(cwd, [
+    'cat-file', '--batch-check=%(objectname) %(objecttype)',
+  ], `${requested}\n`).split(' ');
+  if (type !== 'commit' || objectId !== requested) {
+    throw new Error('CircleCI evidence SHA must identify a local Git commit.');
+  }
+  return objectId;
 }
 
 export function primaryCheckoutRoot(cwd = process.cwd()) {
@@ -40,7 +52,7 @@ export function primaryCheckoutRoot(cwd = process.cwd()) {
 }
 
 export function loadEnvFile(path) {
-  const fd = openSync(path, constants.O_RDONLY | constants.O_NONBLOCK);
+  const fd = openSync(path, constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOFOLLOW);
   try {
     if (!fstatSync(fd).isFile()) throw new Error('Expected a regular env file.');
     return parseEnv(readFileSync(fd, 'utf8'));
@@ -49,14 +61,26 @@ export function loadEnvFile(path) {
   }
 }
 
+function selectEnvFile(cwd, checkoutRoot, envFile) {
+  const requested = resolve(cwd, envFile);
+  for (const root of new Set([resolve(cwd), checkoutRoot])) {
+    const entry = readdirSync(root, { withFileTypes: true })
+      .find(item => item.isFile() && join(root, item.name) === requested);
+    if (entry) return join(root, entry.name);
+  }
+  return null;
+}
+
 export function discoverCircleConfig(env = process.env, options = {}) {
   const cwd = options.cwd || process.cwd();
-  const envFilePath = options.envFile
-    ? resolve(cwd, options.envFile)
-    : join(primaryCheckoutRoot(cwd), '.env.dev');
+  const checkoutRoot = primaryCheckoutRoot(cwd);
+  let envFilePath = null;
   let fileValues = null;
   try {
-    fileValues = loadEnvFile(envFilePath);
+    envFilePath = options.envFile
+      ? selectEnvFile(cwd, checkoutRoot, options.envFile)
+      : join(checkoutRoot, '.env.dev');
+    if (envFilePath) fileValues = loadEnvFile(envFilePath);
   } catch {
     fileValues = null;
   }
@@ -286,7 +310,7 @@ async function verifyFeatureDatabaseEvidence({ pipeline, jobs, sha, cwd, token, 
     for (const key of Object.keys(env)) {
       if (/^(path|bash_env|env)$/i.test(key) && key !== 'PATH') delete env[key];
     }
-    expectedSkip = execFileSync(bash, [classifier, requireCommitSha(sha)], {
+    expectedSkip = execFileSync(bash, [classifier, verifiedCommitSha(cwd, sha)], {
       cwd,
       env,
       encoding: 'utf8',
