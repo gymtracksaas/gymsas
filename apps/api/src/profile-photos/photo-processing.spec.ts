@@ -49,10 +49,12 @@ describe('profile photo encoding', () => {
     expect((await encodeProfilePhoto({ bytes, type: 'image/jpeg' })).length).toBeLessThanOrEqual(MAX_STORED_PHOTO_BYTES);
   });
 
-  it('rejects a truncated image, a mismatched type and excessive dimensions', async () => {
+  it('rejects bytes that are not an image, a truncated image, a mismatched type and excessive dimensions', async () => {
     const jpeg = await halves('jpeg').toBuffer();
     const huge = await sharp({ create: { width: 5000, height: 5000, channels: 3, background: '#ffffff' } }).png().toBuffer();
     const inputs = [
+      { bytes: Buffer.from('not an image'), type: 'image/png' as const },
+      { bytes: Buffer.alloc(0), type: 'image/png' as const },
       { bytes: jpeg.subarray(0, Math.floor(jpeg.length / 2)), type: 'image/jpeg' as const },
       { bytes: jpeg, type: 'image/png' as const },
       { bytes: huge, type: 'image/png' as const },

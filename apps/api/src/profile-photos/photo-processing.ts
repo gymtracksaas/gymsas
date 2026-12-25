@@ -1,12 +1,11 @@
 import type * as Sharp from 'sharp';
 import { CustomerDomainError } from '../customer-domain/errors/customer-domain.error.js';
-import { MAX_STORED_PHOTO_BYTES, type ProfilePhotoType } from './photo-file.js';
+import { MAX_STORED_PHOTO_BYTES, PHOTO_FORMATS, type ProfilePhoto } from './photo-file.js';
 
 export const PROFILE_PHOTO_SIZE = 256;
 const TARGET_PHOTO_BYTES = 30_000;
 const MAX_INPUT_PIXELS = 16_777_216;
 const QUALITY_STEPS = [86, 78, 68, 56, 44, 32, 20] as const;
-const FORMATS: Record<ProfilePhotoType, string> = { 'image/jpeg': 'jpeg', 'image/png': 'png', 'image/webp': 'webp' };
 
 let loaded: Promise<typeof Sharp.default> | undefined;
 
@@ -24,7 +23,7 @@ async function loadSharp(): Promise<typeof Sharp.default> {
   return loaded;
 }
 
-export async function encodeProfilePhoto(photo: { bytes: Buffer; type: ProfilePhotoType }): Promise<Buffer> {
+export async function encodeProfilePhoto(photo: ProfilePhoto): Promise<Buffer> {
   let sharp: typeof Sharp.default;
   try {
     sharp = await loadSharp();
@@ -33,7 +32,7 @@ export async function encodeProfilePhoto(photo: { bytes: Buffer; type: ProfilePh
   }
   try {
     const source = sharp(photo.bytes, { limitInputPixels: MAX_INPUT_PIXELS, failOn: 'warning', animated: false });
-    if ((await source.metadata()).format !== FORMATS[photo.type]) throw new Error('Photo type mismatch');
+    if ((await source.metadata()).format !== PHOTO_FORMATS[photo.type]) throw new Error('Photo type mismatch');
     const { data, info } = await source
       .autoOrient()
       .resize(PROFILE_PHOTO_SIZE, PROFILE_PHOTO_SIZE, { fit: 'cover' })
@@ -49,9 +48,9 @@ export async function encodeProfilePhoto(photo: { bytes: Buffer; type: ProfilePh
         .toBuffer();
       if (encoded.length <= TARGET_PHOTO_BYTES) return encoded;
     }
-    if (encoded && encoded.length <= MAX_STORED_PHOTO_BYTES) return encoded;
+    if (!encoded || encoded.length > MAX_STORED_PHOTO_BYTES) throw new Error('Photo cannot fit the stored limit');
+    return encoded;
   } catch {
     throw new CustomerDomainError('INVALID_PHOTO');
   }
-  throw new CustomerDomainError('INVALID_PHOTO');
 }

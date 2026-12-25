@@ -41,7 +41,7 @@ function sourceUrl(specifier, parent) {
 
 module.registerHooks({
   resolve(specifier, context, nextResolve) {
-    const stub = specifier === "./auth.ts" && context.parentURL?.includes("/lib/api/")
+    const stub = specifier === "@/lib/api/auth" || (specifier === "./auth.ts" && context.parentURL?.includes("/lib/api/"))
       ? "api-auth"
       : specifier.startsWith("next/") ? specifier : specifier.split("/").at(-1);
     if (stubs.has(stub)) return { url: `test-stub:${stub}`, shortCircuit: true };

@@ -1,15 +1,5 @@
 # Domain API notes
 
-## Private profile photos
-
-`GET`, `PUT` and `DELETE /profile-photos/members/:memberId` use live Member read or update rights and the member's current site. `GET /profile-photos/staff/:staffMembershipId` is Owner-only and reads the associated Auth account photo. `GET`, `PUT` and `DELETE /profile-photos/me` operate on the verified caller's own account, including an account with no current gym membership. All routes pass the credential gate and never accept a submitted account ID as authority. Staff account photos are edited by their owner through **Mon profil**.
-
-**Write.** PUT accepts JPEG, PNG or WebP bytes up to 1 MiB after authorization. The browser first turns a phone picture of up to 25 MB into a 512 px square, so a normal upload is far below that limit. `sharp` decodes the image with only its JPEG, PNG and WebP buffer loaders enabled, a 16.8-megapixel limit and a 5-second limit, applies the EXIF orientation and re-encodes a 256 × 256 WebP. It lowers quality only until the file is at most 30 KB; 50 000 bytes is the hard limit. Metadata and the original are not stored.
-
-**Versions.** Each save uploads a new object, `members/<organization>/<member>/<version>.webp` or `users/<account>/<version>.webp`, then authorizes again and stores the version in `app.customers.photo_version` or `private.account_photos`. No Storage call runs inside a database transaction. The replaced object and unreferenced objects older than ten minutes in the same folder are then removed. A cleanup failure is logged and does not fail the save; the leftover stays private until the next save. If the database refuses the save, the new object is removed. If the database outcome is unknown, the object is kept because the save may have committed. DELETE removes the object first, answers 503 and keeps the photo if Storage fails, and clears the version only if it has not changed.
-
-**Read.** Every GET checks current access, including a GET that sends `If-None-Match`. A missing version answers 404 and an unchanged version answers 304, both without a Storage request. Responses use `Cache-Control: private, no-cache` and the version as `ETag`, so a browser may keep a photo but must ask before each use. Member and Staff detail return `photoVersion`, and the workspace projection returns `user.photoVersion` when the account has a photo, so pages do not request photos that do not exist. **Mon profil** has no workspace read and makes one photo request.
-
 Shared customer-domain routes require a verified Supabase bearer token and
 `X-Organization-Id`, return static error payloads, and set
 `Cache-Control: private, no-store`. Organization selection narrows the request;
@@ -35,6 +25,16 @@ Machine-validated OpenAPI specifications live in:
 - [payment-periods-api.yaml](payment-periods-api.yaml)
 - [demo-requests-api.yaml](demo-requests-api.yaml)
 - [admin-organizations-api.yaml](admin-organizations-api.yaml)
+
+## Private profile photos
+
+`GET`, `PUT` and `DELETE /profile-photos/members/:memberId` use live Member read or update rights and the member's current site. `GET /profile-photos/staff/:staffMembershipId` is Owner-only and reads the associated Auth account photo. `GET`, `PUT` and `DELETE /profile-photos/me` operate on the verified caller's own account, including an account with no current gym membership. All routes pass the credential gate and never accept a submitted account ID as authority. Staff account photos are edited by their owner through **Mon profil**.
+
+**Write.** PUT accepts JPEG, PNG or WebP bytes up to 1 MiB after authorization. A larger body is read to its end without being kept, so the client always receives the 413 answer. The browser first turns a phone picture of up to 25 MB into a 512 px square, so a normal upload is far below that limit. `sharp` decodes the image with only its JPEG, PNG and WebP buffer loaders enabled, a 16.8-megapixel limit and a 5-second limit, applies the EXIF orientation and re-encodes a 256 × 256 WebP. It lowers quality only until the file is at most 30 KB; 50 000 bytes is the hard limit. Metadata and the original are not stored.
+
+**Versions.** Each save uploads a new object, `members/<organization>/<member>/<version>.webp` or `users/<account>/<version>.webp`, then authorizes again and stores the version in `app.customers.photo_version` or `private.account_photos`. No Storage call runs inside a database transaction. The replaced object and unreferenced objects older than ten minutes in the same folder are then removed. A cleanup failure is logged and does not fail the save; the leftover stays private until the next save. If the database refuses the save, the new object is removed. If the database outcome is unknown, the object is kept because the save may have committed. DELETE removes the object first, answers 503 and keeps the photo if Storage fails, and clears the version only if it has not changed. If that last step fails, reads answer 404 and a repeated DELETE finishes the removal.
+
+**Read.** Every GET checks current access, including a GET that sends `If-None-Match`. A missing version answers 404 and an unchanged version answers 304, both without a Storage request. Responses use `Cache-Control: private, no-cache` and the version as `ETag`, so a browser may keep a photo but must ask before each use. Member and Staff detail return `photoVersion`, and the workspace projection returns `user.photoVersion` when the account has a photo, so pages do not request photos that do not exist. **Mon profil** has no workspace read and makes one photo request.
 
 ## Internal announcements
 

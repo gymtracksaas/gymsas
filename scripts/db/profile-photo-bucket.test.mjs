@@ -42,3 +42,14 @@ test('an apply refuses a different host and an unavailable provider', async () =
   const outage = async () => new Response(null, { status: 500 });
   await assert.rejects(provisionPhotoBucket({ args: ['--apply', 'project.example.test'], env, request: outage }), /HTTP 500/);
 });
+
+test('the secret is sent over plain HTTP only to a loopback host', async () => {
+  for (const url of ['http://project.example.test', 'http://localhost.example.test', 'ftp://localhost']) {
+    const { calls, request } = storage(ready);
+    await assert.rejects(provisionPhotoBucket({ args: ['--check'], env: { ...env, SUPABASE_URL: url }, request }), /must use https/);
+    assert.deepEqual(calls, []);
+  }
+  for (const url of ['http://localhost:54321', 'http://127.0.0.1:54321', 'http://[::1]:54321']) {
+    assert.match(await provisionPhotoBucket({ args: ['--check'], env: { ...env, SUPABASE_URL: url }, request: storage(ready).request }), /ready/);
+  }
+});

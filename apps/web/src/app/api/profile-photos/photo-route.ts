@@ -17,12 +17,9 @@ async function photoBytes(request: Request): Promise<Uint8Array | null> {
     const part = await reader.read();
     if (part.done) break;
     size += part.value.byteLength;
-    if (size > MAX_BYTES) {
-      await reader.cancel();
-      return null;
-    }
-    chunks.push(part.value);
+    if (size <= MAX_BYTES) chunks.push(part.value);
   }
+  if (size > MAX_BYTES) return null;
   const bytes = new Uint8Array(size);
   let offset = 0;
   for (const chunk of chunks) {
@@ -36,10 +33,6 @@ export async function handlePhotoRoute(request: Request, kind: "members" | "staf
   const organizationId = kind === "me" ? undefined : new URL(request.url).searchParams.get("organization");
   if (kind !== "me" && (!id || !UUID.test(id) || !organizationId || !UUID.test(organizationId))) {
     return new Response(null, { status: 400, headers: NO_STORE });
-  }
-  if (kind === "staff" && request.method !== "GET") return new Response(null, { status: 405, headers: NO_STORE });
-  if (!(["GET", "PUT", "DELETE"] as string[]).includes(request.method)) {
-    return new Response(null, { status: 405, headers: NO_STORE });
   }
   let binaryBody: Uint8Array | undefined;
   let binaryContentType: string | undefined;

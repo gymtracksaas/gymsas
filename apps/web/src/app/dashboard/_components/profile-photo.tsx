@@ -3,6 +3,7 @@
 import dynamic from "next/dynamic";
 import Image from "next/image";
 import { useRef, useState } from "react";
+import { flushSync } from "react-dom";
 
 import { Button } from "@/components/ui/button";
 import { PHOTO_ACCEPT, photoFileError } from "./photo-crop";
@@ -35,6 +36,7 @@ export function ProfilePhoto({ kind, id, organizationId, label, photoVersion, ed
   const [file, setFile] = useState<File | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const chooser = useRef<HTMLButtonElement>(null);
+  const remover = useRef<HTMLButtonElement>(null);
   const [version, setVersion] = useState(photoVersion);
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
@@ -68,20 +70,14 @@ export function ProfilePhoto({ kind, id, organizationId, label, photoVersion, ed
     if (pending) return;
     setPending(true);
     setMessage(null);
-    try {
-      const response = await fetch(url, { method: "DELETE", cache: "no-store", signal: AbortSignal.timeout(UPLOAD_TIMEOUT_MS) });
-      if (!response.ok) {
-        setMessage("Impossible de supprimer la photo. Réessayez.");
-        return;
-      }
-      setVersion(null);
-      setMessage("Photo supprimée.");
-      chooser.current?.focus();
-    } catch {
-      setMessage("Impossible de supprimer la photo. Réessayez.");
-    } finally {
+    const removed = await fetch(url, { method: "DELETE", cache: "no-store", signal: AbortSignal.timeout(UPLOAD_TIMEOUT_MS) })
+      .then((response) => response.ok, () => false);
+    flushSync(() => {
       setPending(false);
-    }
+      if (removed) setVersion(null);
+      setMessage(removed ? "Photo supprimée." : "Impossible de supprimer la photo. Réessayez.");
+    });
+    (removed ? chooser : remover).current?.focus();
   };
 
   const choose = (chosen: File | undefined) => {
@@ -101,7 +97,7 @@ export function ProfilePhoto({ kind, id, organizationId, label, photoVersion, ed
       <input accept={PHOTO_ACCEPT} aria-label="Fichier de la photo de profil" hidden onChange={(event) => choose(event.target.files?.[0])} ref={fileInput} type="file" />
       <div className="flex flex-wrap gap-2">
         <Button className="min-h-11" disabled={pending} onClick={() => fileInput.current?.click()} ref={chooser} type="button">{removable ? "Changer la photo" : "Choisir une photo"}</Button>
-        {removable ? <Button className="min-h-11" disabled={pending} onClick={remove} type="button" variant="outline">Supprimer la photo</Button> : null}
+        {removable ? <Button className="min-h-11" disabled={pending} onClick={remove} ref={remover} type="button" variant="outline">Supprimer la photo</Button> : null}
       </div>
       <p className="text-xs text-muted-foreground">JPEG, PNG ou WebP, jusqu’à 25 Mo. Vous pourrez la recadrer.</p>
       <p aria-live="polite" className="text-sm" role="status">{message}</p>

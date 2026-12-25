@@ -27,6 +27,8 @@ const essentialUrlVariables = ['DATABASE_URL', 'SUPABASE_URL'] as const;
 
 type EssentialUrlVariable = (typeof essentialUrlVariables)[number];
 
+const loopbackHosts: readonly string[] = ['localhost', '127.0.0.1', '[::1]'];
+
 const essentialUrlRules: Record<
   EssentialUrlVariable,
   { protocols: readonly string[]; description: string }
@@ -35,7 +37,7 @@ const essentialUrlRules: Record<
   DATABASE_URL: { protocols: ['postgres:', 'postgresql:'], description: 'postgres:// or postgresql://' },
   // The JWT verifier builds `<SUPABASE_URL>/auth/v1` and fetches the JWKS over
   // HTTP(S); loopback fixtures stay valid.
-  SUPABASE_URL: { protocols: ['http:', 'https:'], description: 'http:// or https://' },
+  SUPABASE_URL: { protocols: ['http:', 'https:'], description: 'https://, or http:// on a loopback host' },
 };
 
 /**
@@ -71,7 +73,8 @@ function assertEssentialUrl(config: Record<string, unknown>, name: EssentialUrlV
     throw new Error(`${name} must be a valid URL using ${rule.description}.`);
   }
 
-  if (!rule.protocols.includes(parsed.protocol)) {
+  const remoteHttp = parsed.protocol === 'http:' && !loopbackHosts.includes(parsed.hostname);
+  if (!rule.protocols.includes(parsed.protocol) || remoteHttp) {
     throw new Error(`${name} must use ${rule.description}.`);
   }
 

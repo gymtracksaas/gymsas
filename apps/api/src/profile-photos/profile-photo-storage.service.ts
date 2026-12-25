@@ -24,29 +24,14 @@ async function isMissingObject(response: globalThis.Response): Promise<boolean> 
 export class ProfilePhotoStorageService {
   constructor(private readonly config: ConfigService) {}
 
-  private endpoint(path: string): URL {
+  private async send(path: string, init: { method: string; headers?: Record<string, string>; body?: string | Uint8Array<ArrayBuffer> }): Promise<globalThis.Response> {
     const base = this.config.get<string>('SUPABASE_URL');
     const secret = this.config.get<string>('SUPABASE_SECRET_KEY');
     if (!base || !secret) throw new CustomerDomainError('SERVICE_UNAVAILABLE');
-    return new URL(`/storage/v1/object/${path}`, base);
-  }
-
-  private headers(): Record<string, string> {
-    const secret = this.config.get<string>('SUPABASE_SECRET_KEY');
-    if (!secret) throw new CustomerDomainError('SERVICE_UNAVAILABLE');
-    return {
-      apikey: secret,
-      ...(secret.startsWith('sb_secret_') ? {} : { authorization: `Bearer ${secret}` }),
-    };
-  }
-
-  private async send(path: string, init: RequestInit): Promise<globalThis.Response> {
-    const headers = new Headers(init.headers);
-    for (const [name, value] of Object.entries(this.headers())) headers.set(name, value);
     try {
-      return await fetch(this.endpoint(path), {
+      return await fetch(new URL(`/storage/v1/object/${path}`, base), {
         ...init,
-        headers,
+        headers: { ...init.headers, apikey: secret, ...(secret.startsWith('sb_secret_') ? {} : { authorization: `Bearer ${secret}` }) },
         signal: AbortSignal.timeout(10_000),
         cache: 'no-store',
         redirect: 'error',
@@ -75,7 +60,7 @@ export class ProfilePhotoStorageService {
   async write(photo: PhotoVersion, bytes: Buffer): Promise<void> {
     const response = await this.send(`${BUCKET}/${objectPath(photo)}`, {
       method: 'POST',
-      headers: { 'content-type': 'image/webp', 'content-length': String(bytes.length), 'x-upsert': 'false', 'cache-control': 'max-age=0' },
+      headers: { 'content-type': 'image/webp', 'x-upsert': 'false', 'cache-control': 'max-age=0' },
       body: new Uint8Array(bytes),
     });
     await response.body?.cancel();
@@ -86,7 +71,7 @@ export class ProfilePhotoStorageService {
     await this.removePaths([objectPath(photo)]);
   }
 
-  async removeStale(prefix: string, current: string | null, replaced: string | null): Promise<void> {
+  async removeStale(prefix: string, current: string, replaced: string | null): Promise<void> {
     const response = await this.send(`list/${BUCKET}`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },

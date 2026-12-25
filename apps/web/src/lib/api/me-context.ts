@@ -289,15 +289,15 @@ export function normalizePlatformAdmin(value: unknown): boolean | null {
   return typeof value === "boolean" ? value : null;
 }
 
-/**
- * Returns `null` for any malformed payload. Callers must map `null` to
- * `unavailable` — never to a zero-access / non-admin conclusion.
- */
 function ownPhotoVersion(user: Record<string, unknown>): Pick<MeContextUser, "photoVersion"> {
   const version = asString(user.photoVersion);
   return version && UUID_PATTERN.test(version) ? { photoVersion: version } : {};
 }
 
+/**
+ * Returns `null` for any malformed payload. Callers must map `null` to
+ * `unavailable` — never to a zero-access / non-admin conclusion.
+ */
 export function normalizeContext(
   payload: unknown,
   fallbackUser: MeContextUser,

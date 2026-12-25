@@ -2,6 +2,7 @@ import { pathToFileURL } from 'node:url';
 
 const BUCKET = 'gymtrack-profile-photos';
 const SETTINGS = { public: false, file_size_limit: 50_000, allowed_mime_types: ['image/webp'] };
+const LOOPBACK_HOSTS = ['localhost', '127.0.0.1', '[::1]'];
 const USAGE = 'Usage: node --env-file=<env file> scripts/db/profile-photo-bucket.mjs --check | --apply <Supabase host>';
 
 function matches(bucket) {
@@ -24,6 +25,9 @@ export async function provisionPhotoBucket({ args, env, request = fetch }) {
   const secret = env.SUPABASE_SECRET_KEY;
   if (!env.SUPABASE_URL || !secret) throw new Error('SUPABASE_URL and SUPABASE_SECRET_KEY are required');
   const target = new URL(env.SUPABASE_URL);
+  if (target.protocol !== 'https:' && !(target.protocol === 'http:' && LOOPBACK_HOSTS.includes(target.hostname))) {
+    throw new Error('SUPABASE_URL must use https://, or http:// on a loopback host');
+  }
   if (mode === '--apply' && host !== target.host) throw new Error('The named host does not match SUPABASE_URL');
   const send = (method, path, body) => request(new URL(`/storage/v1/bucket${path}`, target), {
     method,

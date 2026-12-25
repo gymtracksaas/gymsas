@@ -24,6 +24,7 @@ const objects = new Map<string, { bytes: Uint8Array<ArrayBuffer>; createdAt: str
 const requests: string[] = [];
 let failure: StorageFailure | undefined;
 let afterUpload: (() => Promise<void>) | undefined;
+let afterDelete: (() => Promise<void>) | undefined;
 let beforeRead: (() => Promise<void>) | undefined;
 
 async function storageFetch(url: URL, init: RequestInit): Promise<Response> {
@@ -41,6 +42,9 @@ async function storageFetch(url: URL, init: RequestInit): Promise<Response> {
     requests.push('delete');
     if (failure === 'delete') return new Response(null, { status: 500 });
     for (const name of body?.prefixes ?? []) objects.delete(name);
+    const hook = afterDelete;
+    afterDelete = undefined;
+    await hook?.();
     return Response.json([]);
   }
   if (init.method === 'POST') {
@@ -102,6 +106,7 @@ beforeEach(async () => {
   objects.clear();
   failure = undefined;
   afterUpload = undefined;
+  afterDelete = undefined;
   beforeRead = undefined;
   await admin()`UPDATE app.customers SET photo_version = NULL`;
   await admin()`DELETE FROM private.account_photos`;
@@ -132,6 +137,9 @@ async function uploaded(token: string, path = member): Promise<string> {
 }
 
 const memberVersion = async () => (await admin()`SELECT photo_version FROM app.customers WHERE id = ${id(50)}`)[0]?.photo_version as string | null;
+const setOrganization = async (status: 'active' | 'suspended') => {
+  await admin()`UPDATE app.organizations SET status = ${status} WHERE id = ${atlas}`;
+};
 const memberObject = (version: string) => `members/${atlas}/${id(50)}/${version}.webp`;
 
 describe('private profile photos with restricted database authorization', () => {
@@ -231,13 +239,11 @@ describe('private profile photos with restricted database authorization', () => 
   });
 
   it('discards the new object when access is lost during the upload', async () => {
-    afterUpload = async () => {
-      await admin()`UPDATE app.organizations SET status = 'suspended' WHERE id = ${atlas}`;
-    };
+    afterUpload = () => setOrganization('suspended');
     try {
       expect((await upload('owner')).status).toBe(409);
     } finally {
-      await admin()`UPDATE app.organizations SET status = 'active' WHERE id = ${atlas}`;
+      await setOrganization('active');
     }
     expect(objects.size).toBe(0);
     expect(await memberVersion()).toBeNull();
@@ -252,7 +258,50 @@ describe('private profile photos with restricted database authorization', () => 
     expect(objects.size).toBe(2);
   });
 
-  it('keeps a replacement saved while the previous photo is deleted or read', async () => {
+  it('clears a leftover version when a deletion is retried after its database step failed', async () => {
+    const version = await uploaded('owner');
+    afterDelete = () => setOrganization('suspended');
+    try {
+      expect((await call('owner', 'delete', member)).status).toBe(409);
+    } finally {
+      await setOrganization('active');
+    }
+    expect(objects.size).toBe(0);
+    expect(await memberVersion()).toBe(version);
+    expect((await call('owner', 'get', member)).status).toBe(404);
+    expect((await call('owner', 'delete', member)).status).toBe(204);
+    expect(await memberVersion()).toBeNull();
+  });
+
+  it('keeps a replacement saved while the previous photo is deleted', async () => {
+    for (const path of [member, me]) {
+      await uploaded('owner', path);
+      let second = '';
+      afterDelete = async () => { second = await uploaded('owner', path); };
+      expect((await call('owner', 'delete', path)).status).toBe(204);
+      expect((await call('owner', 'get', path)).headers.etag).toBe(`"${second}"`);
+    }
+  });
+
+  it('answers a credential-gate refusal with the shared error shape before storage', async () => {
+    const issued = new Date();
+    await admin()`INSERT INTO private.credential_gates
+      (auth_user_id, generation, state, organization_id, issued_at, expires_at, invalid_before)
+      VALUES (${atlasManager}, 1, 'change_required', ${atlas}, ${issued}, ${new Date(issued.getTime() + 72 * 60 * 60 * 1000)}, ${issued})`;
+    try {
+      for (const path of [member, me]) {
+        for (const response of [await call('manager', 'get', path), await upload('manager', path), await call('manager', 'delete', path)]) {
+          expect(response.status).toBe(403);
+          expect(response.body).toEqual({ statusCode: 403, error: 'Forbidden', code: 'FORBIDDEN', message: 'Access denied' });
+        }
+      }
+    } finally {
+      await admin()`DELETE FROM private.credential_gates WHERE auth_user_id = ${atlasManager}`;
+    }
+    expect(requests).toEqual([]);
+  });
+
+  it('serves a replacement saved while the previous photo is read', async () => {
     const first = await uploaded('owner');
     let second = '';
     beforeRead = async () => { second = await uploaded('owner'); };

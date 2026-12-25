@@ -2,14 +2,21 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 
 import { AppScreen } from "@/components/app-screen";
+import { StateCardView } from "@/components/state-card";
 import { Card } from "@/components/ui/card";
 import { getRequestAuth } from "@/lib/api/auth";
+import { serviceProblemState } from "@/lib/ui/presentation";
 import { ProfilePhoto } from "../dashboard/_components/profile-photo";
 
 export const dynamic = "force-dynamic";
 
 export default async function ProfilePage() {
   const auth = await getRequestAuth();
+  if (auth.failure) {
+    return <AppScreen eyebrow="Mon compte" width="wide">
+      <StateCardView headingId="profile-state" headingLevel={1} state={serviceProblemState("profile", "Votre profil est temporairement indisponible")} />
+    </AppScreen>;
+  }
   if (!auth.user || !auth.accessToken) redirect("/login");
   const email = auth.user.email ?? "Compte Gymtrack";
 

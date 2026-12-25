@@ -158,14 +158,19 @@ components:
     NoContent:
       description: No photo remains
     Error:
-      description: Error response
+      description: >-
+        Every refusal has this shape. A credential-gate refusal is reported as
+        UNAUTHENTICATED, FORBIDDEN or SERVICE_UNAVAILABLE, without the gate code.
       content:
         application/json:
           schema:
             type: object
+            additionalProperties: false
             required: [statusCode, error, code, message]
             properties:
               statusCode: { type: integer }
               error: { type: string }
-              code: { type: string }
+              code:
+                type: string
+                enum: [VALIDATION_ERROR, INVALID_PHOTO, UNAUTHENTICATED, FORBIDDEN, NOT_FOUND, ORGANIZATION_NOT_ACTIVE, BUSINESS_CONFLICT, PHOTO_TOO_LARGE, SERVICE_UNAVAILABLE]
               message: { type: string }

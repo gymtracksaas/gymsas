@@ -14,7 +14,7 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 
 ### 2026-12-25 — Issue #728 (private profile photos)
 - **Lane & model(s):** Standard — Codex, then Claude Opus as delegated implementer.
-- **Friction / mistake observed:** The first version let an Owner read no staff photo, because the read did not bind the staff scope that RLS needs, and its mocked tests did not cover that read. The customer-domain OpenAPI file is frozen to its paths, so photo routes need their own file. `pnpm test:delivery` skips the PostgreSQL suites unless `GYMTRACK_CUSTOMER_TEST_PG_BIN` is set; `pnpm test:database --part=policies` runs them.
+- **Friction / mistake observed:** The first version let an Owner read no staff photo, because the read did not bind the staff scope that RLS needs, and its mocked tests did not cover that read. The customer-domain OpenAPI file is frozen to its paths, so photo routes need their own file. `pnpm test:delivery` skips the PostgreSQL suites unless `GYMTRACK_CUSTOMER_TEST_PG_BIN` is set; `pnpm test:database --part=policies` runs them. Leaving a request stream early on an oversized upload stalled a client that writes its whole body first, and an HTTP client that reads while it writes did not show it.
 - **Root cause:** Storage was mocked at the service boundary and only refusals were tested for staff.
 - **Guardrail proposal:** None (one-off). The integration test now covers a successful Owner read against restricted PostgreSQL.
 

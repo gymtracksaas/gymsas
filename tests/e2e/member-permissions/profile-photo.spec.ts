@@ -123,8 +123,14 @@ test('an operator crops, saves, reuses and removes a large member photo', async 
   expect(statuses).toHaveLength(1);
   await captureProofScreenshot(page, testInfo, 'profile-photo-member');
 
-  await page.getByRole('button', { name: 'Supprimer la photo' }).click();
+  const removal = page.getByRole('button', { name: 'Supprimer la photo' });
+  await page.route('**/api/profile-photos/**', (route) => route.fulfill({ status: 503 }), { times: 1 });
+  await removal.click();
+  await expect(page.getByRole('status').filter({ hasText: 'Impossible de supprimer la photo.' })).toBeVisible();
+  await expect(removal).toBeFocused();
+  await removal.press('Enter');
   await expect(page.getByRole('img', { name: 'Aucune photo de profil' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Choisir une photo' })).toBeFocused();
   expect([...storage.objects.keys()].filter((name) => name.includes(memberId))).toEqual([]);
 });
 

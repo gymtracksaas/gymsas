@@ -1,13 +1,5 @@
 # SQL migration workflow
 
-The profile-photo migration `20261225100557` adds `app.customers.photo_version`, `private.account_photos` and a restrictive `storage.objects` policy that blocks direct client access to the `gymtrack-profile-photos` bucket even beside a broader permissive policy. It does not create the bucket, because Supabase manages Storage records through the Storage API. For each environment, before deploying the API:
-
-1. Apply the migration. Every workspace and member read uses the new columns, so an API deployed first fails.
-2. Run `node --env-file=<env file> scripts/db/profile-photo-bucket.mjs --apply <Supabase host>`. It creates or corrects the private bucket (`image/webp`, 50 000 bytes). `--check` only reports.
-3. Confirm that the API has `SUPABASE_SECRET_KEY`, and that a signed-in client cannot read the bucket directly.
-
-A missing bucket or key makes photo writes answer 503 and does not affect other features. The isolated PostgreSQL fixture models only the Storage catalog that the policy needs.
-
 This is the current, authoritative guide: the guarded manual premerge DEV procedure plus the owner-controlled PROD release. Independent exact-revision review follows [REVIEW.md](../REVIEW.md); coordinate work through the GitHub issue/PR per [agents/workflow.md](agents/workflow.md). The only schema history is the ordered SQL under [supabase/migrations](../supabase/migrations/) and its `manifest.json`; Drizzle maps and queries runtime data but owns no second history.
 
 ## Local application development
@@ -37,6 +29,16 @@ Use the [standard MR template](../.github/pull_request_template.md) to record mi
 - **Routine compatible:** small additive changes reviewed to preserve supported app versions; follow steps 1–5.
 - **Risky:** grants/RLS, destructive changes, data rewrites or DDL with material locks; push a draft MR first, obtain isolated database CI and SQL review, then apply under the agreed compatibility/recovery plan. Passing CI alone does not authorize destructive shared-DEV writes.
 - **No SQL change:** API/web-only work applies no migration; business-table API changes still require database acceptance in CI.
+
+## Profile photo storage
+
+The profile-photo migration `20261225100557` adds `app.customers.photo_version`, `private.account_photos` and a restrictive `storage.objects` policy that blocks direct client access to the `gymtrack-profile-photos` bucket even beside a broader permissive policy. It does not create the bucket, because Supabase manages Storage records through the Storage API. For each environment, before deploying the API:
+
+1. Apply the migration. Every workspace and member read uses the new columns, so an API deployed first fails.
+2. Run `node --env-file=<env file> scripts/db/profile-photo-bucket.mjs --apply <Supabase host>`. It creates or corrects the private bucket (`image/webp`, 50 000 bytes). `--check` only reports. `SUPABASE_URL` must use HTTPS, except on a loopback host.
+3. Confirm that the API has `SUPABASE_SECRET_KEY`, and that a signed-in client cannot read the bucket directly.
+
+A missing bucket or key makes photo writes answer 503 and does not affect other features. The isolated PostgreSQL fixture models only the Storage catalog that the policy needs.
 
 ## Dashboard cash projection maintenance
 

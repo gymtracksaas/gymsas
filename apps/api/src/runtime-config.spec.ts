@@ -122,6 +122,8 @@ describe('essential configuration validation', () => {
   it.each([
     { name: 'malformed', supabaseUrl: 'not-a-url' },
     { name: 'unsupported protocol', supabaseUrl: 'ftp://project.supabase.co' },
+    { name: 'remote plain HTTP', supabaseUrl: 'http://project.supabase.co' },
+    { name: 'loopback lookalike', supabaseUrl: 'http://localhost.example.test' },
   ])('rejects a $name SUPABASE_URL before the API serves a request', async ({ supabaseUrl }) => {
     await expect(
       configModuleFor({ DATABASE_URL: VALID_DATABASE_URL, SUPABASE_URL: supabaseUrl }),
@@ -136,6 +138,11 @@ describe('essential configuration validation', () => {
 
     expect(config.get('DATABASE_URL')).toBe(VALID_DATABASE_URL);
     expect(config.get('SUPABASE_URL')).toBe(VALID_SUPABASE_URL);
+  });
+
+  it.each(['http://localhost:54321', 'http://[::1]:54321'])('accepts the loopback Supabase URL %s', async (supabaseUrl) => {
+    const config = await validatedConfigFor({ DATABASE_URL: VALID_DATABASE_URL, SUPABASE_URL: supabaseUrl });
+    expect(config.get('SUPABASE_URL')).toBe(supabaseUrl);
   });
 
   it('accepts the hosted-style PostgreSQL and Supabase URLs', async () => {
