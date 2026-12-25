@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { closeSync, constants, fstatSync, openSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs, parseEnv } from 'node:util';
@@ -8,18 +8,26 @@ import {
   requiredJobsByWorkflow,
   requiredJobsForWorkflow,
 } from './circleci-evidence.mjs';
+import { runTrustedProcess, trustedPath } from './trusted-process.mjs';
 
 export const CIRCLE_API_V2 = 'https://circleci.com/api/v2/';
 export const CIRCLE_API_V1 = 'https://circleci.com/api/v1.1/';
 const REQUEST_TIMEOUT_MS = 15000;
 
 function git(cwd, args) {
-  return execFileSync('git', args, {
+  return runTrustedProcess('git', args, {
     cwd,
     encoding: 'utf8',
     maxBuffer: 32 * 1024 * 1024,
     stdio: ['ignore', 'pipe', 'pipe'],
   }).trim();
+}
+
+function requireCommitSha(sha) {
+  if (typeof sha !== 'string' || sha.length !== 40 || !/^[0-9a-f]{40}$/i.test(sha)) {
+    throw new Error('Expected a full Git commit SHA.');
+  }
+  return sha;
 }
 
 export function primaryCheckoutRoot(cwd = process.cwd()) {
@@ -32,7 +40,13 @@ export function primaryCheckoutRoot(cwd = process.cwd()) {
 }
 
 export function loadEnvFile(path) {
-  return parseEnv(readFileSync(path, 'utf8'));
+  const fd = openSync(path, constants.O_RDONLY | constants.O_NONBLOCK);
+  try {
+    if (!fstatSync(fd).isFile()) throw new Error('Expected a regular env file.');
+    return parseEnv(readFileSync(fd, 'utf8'));
+  } finally {
+    closeSync(fd);
+  }
 }
 
 export function discoverCircleConfig(env = process.env, options = {}) {
@@ -42,7 +56,7 @@ export function discoverCircleConfig(env = process.env, options = {}) {
     : join(primaryCheckoutRoot(cwd), '.env.dev');
   let fileValues = null;
   try {
-    if (existsSync(envFilePath)) fileValues = loadEnvFile(envFilePath);
+    fileValues = loadEnvFile(envFilePath);
   } catch {
     fileValues = null;
   }
@@ -266,13 +280,21 @@ async function verifyFeatureDatabaseEvidence({ pipeline, jobs, sha, cwd, token, 
   const ran = receipts[0].path === 'database-run-receipt' && logs.length === 1;
   let expectedSkip;
   if (receipts[0].path === 'database-skip-receipt' && logs.length === 0) {
-    expectedSkip = execFileSync('bash', [fileURLToPath(new URL('./database-validation-diff.sh', import.meta.url)), sha], {
+    const classifier = fileURLToPath(new URL('./database-validation-diff.sh', import.meta.url));
+    const bash = process.platform === 'win32' ? 'C:/Program Files/Git/bin/bash.exe' : '/usr/bin/bash';
+    const env = { ...process.env, PATH: trustedPath };
+    for (const key of Object.keys(env)) {
+      if (/^(path|bash_env|env)$/i.test(key) && key !== 'PATH') delete env[key];
+    }
+    expectedSkip = execFileSync(bash, [classifier, requireCommitSha(sha)], {
       cwd,
+      env,
       encoding: 'utf8',
       timeout: 30000,
       stdio: ['ignore', 'pipe', 'pipe'],
     }).trim();
-    const [, , base] = expectedSkip.split(' ');
+    const [, , verdictBase] = expectedSkip.split(' ');
+    const base = requireCommitSha(verdictBase);
     const trustedConfig = git(cwd, ['show', `${base}:.circleci/config.yml`]);
     const trustedClassifier = git(cwd, ['show', `${base}:scripts/ci/database-validation-diff.sh`]);
     const verifierClassifier = readFileSync(new URL('./database-validation-diff.sh', import.meta.url), 'utf8');
@@ -403,7 +425,15 @@ function parseCliArgs(argv) {
     },
     allowPositionals: true,
   });
-  return { values, command: positionals[0] || 'status' };
+  const command = positionals[0] || 'status';
+  if (positionals.length > 1 || !['status', 'logs', 'evidence'].includes(command)) {
+    throw new Error('Expected one of status, logs, or evidence.');
+  }
+  if (values.sha !== undefined) requireCommitSha(values.sha);
+  if (!/^\d+$/.test(values.tail) || !Number.isSafeInteger(Number(values.tail))) {
+    throw new Error('Expected --tail to be a non-negative integer.');
+  }
+  return { values, command };
 }
 
 export async function main(argv = process.argv.slice(2), overrides = {}) {
@@ -534,7 +564,7 @@ export async function main(argv = process.argv.slice(2), overrides = {}) {
     let configMatch = 'unknown';
     if (configResponse?.source) {
       try {
-        const committedConfig = git(cwd, ['show', `${resolvedSha}:.circleci/config.yml`]);
+        const committedConfig = git(cwd, ['show', `${requireCommitSha(resolvedSha)}:.circleci/config.yml`]);
         configMatch =
           configResponse.source.replace(/\r\n/g, '\n').trim() ===
           committedConfig.replace(/\r\n/g, '\n').trim()
@@ -621,9 +651,13 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
       process.exitCode = code ?? 0;
     })
     .catch((error) => {
-      const envFlagIndex = process.argv.indexOf('--env-file');
-      const envFile = envFlagIndex !== -1 ? process.argv[envFlagIndex + 1] : undefined;
-      const { token } = discoverCircleToken(process.env, { cwd: process.cwd(), envFile });
+      let token;
+      try {
+        const { values } = parseCliArgs(process.argv.slice(2));
+        ({ token } = discoverCircleToken(process.env, { envFile: values['env-file'] }));
+      } catch {
+        token = process.env.CIRCLE_TOKEN;
+      }
       console.error(redactToken(error.message, token));
       process.exitCode = 1;
     });

@@ -25,6 +25,8 @@ function fixture(t) {
   for (const file of ['run-journeys.mjs', 'prove-journey.mjs', 'journey-results.mjs', 'pnpm-path.mjs', 'journey-environment.mjs', 'build-provenance.mjs']) {
     copyFileSync(fileURLToPath(new URL(`../qa/${file}`, import.meta.url)), join(root, 'scripts/qa', file));
   }
+  mkdirSync(join(root, 'scripts/dev'), { recursive: true });
+  copyFileSync(fileURLToPath(new URL('../dev/local-git.mjs', import.meta.url)), join(root, 'scripts/dev/local-git.mjs'));
   put('.gitignore', '.cache/\nnode_modules/\ndist/\n.next/\n.env*\n');
   put('apps/api/src/main.ts', 'export {};');
   put('apps/web/src/page.tsx', 'export {};');

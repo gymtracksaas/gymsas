@@ -1,7 +1,6 @@
 #!/usr/bin/env node
 'use strict';
 
-const { execFileSync } = require('node:child_process');
 const { parseArgs } = require('node:util');
 
 const TEST_DECL_RE = /^\s*(?:it|test)(?:\.(?:each|concurrent|sequential|skip|only|todo|fixme))?\s*[(<]/;
@@ -99,10 +98,6 @@ function formatAdvisory(result, range) {
   return lines.join('\n');
 }
 
-function runGit(args, cwd) {
-  return execFileSync('git', args, { cwd, encoding: 'utf8', maxBuffer: 32 * 1024 * 1024 });
-}
-
 function main(argv = process.argv.slice(2), cwd = process.cwd()) {
   const { values } = parseArgs({
     args: argv,
@@ -113,8 +108,10 @@ function main(argv = process.argv.slice(2), cwd = process.cwd()) {
     },
   });
   const range = `${values.base}...${values.head}`;
-  const diffText = runGit(['diff', '-U0', '--no-color', '--no-renames', range], cwd);
-  const addedRaw = runGit(['diff', '--name-only', '--diff-filter=A', '--no-renames', range], cwd);
+  const { resolveCommit, git } = require('./dev/local-git.mjs');
+  const commitRange = `${resolveCommit(cwd, values.base)}...${resolveCommit(cwd, values.head)}`;
+  const diffText = git(cwd, ['diff', '-U0', '--no-color', '--no-renames', '--no-ext-diff', '--no-textconv', commitRange, '--']);
+  const addedRaw = git(cwd, ['diff', '--name-only', '--diff-filter=A', '--no-renames', commitRange, '--']);
   const addedFiles = addedRaw.split('\n').map((s) => s.trim()).filter(Boolean);
   const result = parseTestDelta(diffText, addedFiles);
   if (values.json) {

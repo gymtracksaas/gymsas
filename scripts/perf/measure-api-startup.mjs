@@ -1,7 +1,9 @@
 import { spawn } from 'node:child_process';
+import { realpathSync, statSync } from 'node:fs';
 import { createServer } from 'node:net';
-import { resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
+import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
 const { values } = parseArgs({
@@ -10,9 +12,19 @@ const { values } = parseArgs({
     runs: { type: 'string', default: '15' },
   },
 });
-const entry = resolve(values.entry);
 const runs = Number(values.runs);
 if (!Number.isInteger(runs) || runs < 1 || runs > 100) throw new Error('--runs must be between 1 and 100');
+const root = realpathSync(fileURLToPath(new URL('../..', import.meta.url)));
+const bundledEntry = join(root, 'apps/api/dist/bundle/main.mjs');
+const unbundledEntry = join(root, 'apps/api/dist/main.js');
+const requestedEntry = resolve(values.entry);
+const entry = requestedEntry === bundledEntry ? bundledEntry
+  : requestedEntry === unbundledEntry ? unbundledEntry
+  : null;
+if (!entry) throw new Error('--entry must select the bundled or unbundled API build');
+if (realpathSync(entry) !== entry || !statSync(entry).isFile()) {
+  throw new Error('--entry must be a regular API build file under apps/api/dist');
+}
 
 function unusedPort() {
   return new Promise((done, fail) => {
@@ -26,9 +38,8 @@ function unusedPort() {
 async function startOnce() {
   const port = await unusedPort();
   const startedAt = performance.now();
-  const child = spawn(process.execPath, [entry], {
+  const child = spawn(process.execPath, ['--', entry], {
     env: {
-      PATH: process.env.PATH,
       PORT: String(port),
       DATABASE_URL: 'postgresql://gymtrack_runtime@127.0.0.1:1/startup',
       SUPABASE_URL: 'http://127.0.0.1:1',

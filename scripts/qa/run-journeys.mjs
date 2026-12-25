@@ -1,7 +1,7 @@
 import { spawn, execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, readdirSync, writeFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { createServer } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import { chromium } from '@playwright/test';
@@ -9,6 +9,7 @@ import { assertJourneyCleanup, assertJourneySelection, completeJourney, failedJo
 import { pnpmPath } from './pnpm-path.mjs';
 import { journeyEnvironment } from './journey-environment.mjs';
 import { buildInputs, prepareBuild } from './build-provenance.mjs';
+import { runLocalGit } from '../dev/local-git.mjs';
 import { startJourneyTemplate } from '../../tests/e2e/member-permissions/local-harness.ts';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
@@ -41,7 +42,12 @@ while (args.includes('--selected-file')) selectedFiles.push(resolve(root, option
 const pnpm = pnpmPath();
 if (!/^v24\.24\./.test(process.version)) throw new Error('Use Node 24.24.x.');
 function sourceIdentity(directory) {
-  const git = (...values) => execFileSync('git', ['-C', directory, ...values], { maxBuffer: 32 * 1024 * 1024 });
+  const git = (...values) => {
+    const result = runLocalGit(values, { cwd: directory, maxBuffer: 32 * 1024 * 1024 });
+    if (result.error) throw result.error;
+    if (result.status !== 0) throw new Error(result.stderr?.toString().trim() || 'Git unavailable or terminated.');
+    return result.stdout;
+  };
   const paths = ['--', '.', ':(exclude,glob)**/.env*'];
   const untracked = git('ls-files', '--others', '--exclude-standard', '-z', ...paths).toString().split('\0').filter(Boolean);
   return {
@@ -206,6 +212,7 @@ try {
   const missing = selectedFiles.filter(file => !selected.has(file));
   if (missing.length) throw new Error(`No runnable Playwright cases discovered in selected file(s): ${missing.join(', ')}`);
   const pgBin = process.env.GYMTRACK_TEST_PG_BIN || (process.platform === 'win32' ? join(process.env.ProgramFiles || 'C:\\Program Files', 'PostgreSQL/17/bin') : '/usr/lib/postgresql/17/bin');
+  if (!isAbsolute(pgBin)) throw new Error('Set GYMTRACK_TEST_PG_BIN to an absolute PostgreSQL 17 bin directory.');
   for (const name of ['initdb', 'pg_ctl', 'psql']) {
     if (!existsSync(join(pgBin, name + (process.platform === 'win32' ? '.exe' : '')))) throw new Error(`Missing PostgreSQL program: ${name}. Set GYMTRACK_TEST_PG_BIN.`);
   }

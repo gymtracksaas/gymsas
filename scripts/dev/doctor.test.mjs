@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { join } from 'node:path';
+import { delimiter, join, relative } from 'node:path';
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { CAPABILITIES, STATUS, buildReport, findOnPath, formatJson, formatText, invalidWebEnvLinks, localEnvironmentFilePresence, parseArguments, run, versionSatisfies } from './doctor.mjs';
@@ -19,6 +19,16 @@ test('Windows command discovery handles Path casing and native executable extens
 });
 
 const full = { present: true, version: '1.0.0', path: '/usr/bin/tool' };
+
+test('command discovery skips relative PATH entries', (t) => {
+  const directory = mkdtempSync(join(tmpdir(), 'gymtrack-doctor-'));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const executable = join(directory, 'git');
+  writeFileSync(executable, '', { mode: 0o755 });
+  const relativeDirectory = relative(process.cwd(), directory);
+  assert.equal(findOnPath('git', { PATH: relativeDirectory }), null);
+  assert.equal(findOnPath('git', { PATH: [relativeDirectory, directory].join(delimiter) }), executable);
+});
 
 function baseDeps(overrides = {}) {
   return {

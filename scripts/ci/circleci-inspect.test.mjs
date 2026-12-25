@@ -73,6 +73,21 @@ test('token discovery supports --env-file path', (t) => {
   assert.equal(result.token, 'custom-token');
 });
 
+test('token discovery ignores a directory passed as an env file', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'circleci-inspect-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  assert.equal(discoverCircleToken({}, { envFile: dir }).token, null);
+});
+
+test('invalid CLI arguments are rejected before CircleCI requests', async (t) => {
+  const fetcher = t.mock.method(globalThis, 'fetch');
+  const options = { env: { CIRCLE_TOKEN: 'test-token' } };
+  await assert.rejects(main(['evidence', '--sha=--help'], options), /full Git commit SHA/);
+  await assert.rejects(main(['logs', '--tail=-2'], options), /non-negative integer/);
+  await assert.rejects(main(['status', 'extra'], options), /Expected one of/);
+  assert.equal(fetcher.mock.callCount(), 0);
+});
+
 test('SHA matching covers vcs and GitLab trigger_parameters', () => {
   const pipeline = {
     vcs: { revision: 'abc123' },

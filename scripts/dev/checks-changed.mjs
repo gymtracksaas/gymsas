@@ -1,12 +1,13 @@
 import { execFileSync, spawn } from 'node:child_process';
 import { appendFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
-import { isAbsolute, relative, resolve, sep } from 'node:path';
+import { isAbsolute, relative, resolve, sep, win32 } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { createRequire } from 'node:module';
 import { pnpmPath } from '../qa/pnpm-path.mjs';
 import { bashPath } from '../db/bash-path.mjs';
+import { git, resolveCommit } from './local-git.mjs';
 
 const require = createRequire(import.meta.url);
 
@@ -19,13 +20,9 @@ Runs changed and related focused tests, or explicit --test selections. Full suit
 Smart defaults to final verification. --quick defers lint, manifest, DB, browser and fixture builds.
 --name narrows cases within the selected files. --plan never installs or runs checks.`;
 
-function git(cwd, args) {
-  return execFileSync('git', args, { cwd, encoding: 'utf8', maxBuffer: 32 * 1024 * 1024 });
-}
-
 export function resolveMergeBase(cwd, base) {
   try {
-    return git(cwd, ['merge-base', 'HEAD', base]).trim();
+    return git(cwd, ['merge-base', '--', 'HEAD', resolveCommit(cwd, base)]).trim();
   } catch (error) {
     throw new Error(`Cannot resolve Git merge base against ${base}: ${error.message}`);
   }
@@ -324,7 +321,11 @@ export function runCommand(command, args, { cwd, timeout = 600000, env = process
       signalCode = code;
       if (child.pid) {
         if (process.platform === 'win32') {
-          try { execFileSync('taskkill.exe', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore' }); } catch { child.kill(); }
+          try {
+            const windowsDirectory = process.env.SystemRoot || 'C:/Windows';
+            if (!win32.isAbsolute(windowsDirectory)) throw new Error('Expected an absolute Windows directory.');
+            execFileSync(win32.join(windowsDirectory, 'System32', 'taskkill.exe'), ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore' });
+          } catch { child.kill(); }
         } else {
           try { process.kill(-child.pid, 'SIGKILL'); } catch (error) { if (error.code !== 'ESRCH') throw error; }
         }
@@ -375,7 +376,7 @@ export async function main(argv) {
       try {
         const { classifyTestFile, parseTestDelta, formatAdvisory } = require(resolve(root, 'scripts/test-delta.cjs'));
         const range = `${plan.mergeBase} to working tree`;
-        const trackedDiff = git(root, ['diff', '-U0', '--no-color', '--no-renames', plan.mergeBase, '--']);
+        const trackedDiff = git(root, ['diff', '-U0', '--no-color', '--no-renames', '--no-ext-diff', '--no-textconv', plan.mergeBase, '--']);
         const addedFiles = git(root, ['diff', '--name-only', '-z', '--diff-filter=A', '--no-renames', plan.mergeBase, '--']).split('\0').filter(Boolean);
         const untrackedTests = git(root, ['ls-files', '--others', '--exclude-standard', '-z'])
           .split('\0').filter(path => classifyTestFile(path) && lstatSync(resolve(root, path), { throwIfNoEntry: false })?.isFile());
@@ -437,7 +438,7 @@ export async function main(argv) {
   }
   async function runJob(job) {
     const started = performance.now();
-    const command = job.program === 'pnpm' ? process.execPath : job.program === 'bash' ? bashPath() : process.execPath;
+    const command = job.program === 'pnpm' ? process.execPath : job.program === 'bash' ? (process.platform === 'win32' ? bashPath() : '/bin/bash') : process.execPath;
     const resultPath = resolve(output, `${plan.jobs.indexOf(job)}.json`);
     const reported = job.program === 'pnpm' || job.kind === 'database';
     const reporterArgs = reported ? ['--reporter=default', '--reporter=json', `--outputFile.json=${resultPath}`] : [];

@@ -19,7 +19,7 @@ export default defineConfig({
     root: './',
     include: ['**/*.e2e-spec.ts'],
     env: {
-      DATABASE_URL: 'postgresql://gymtrack_runtime:synthetic-local-fixture@127.0.0.1:1/postgres',
+      DATABASE_URL: 'postgresql://gymtrack_runtime@127.0.0.1:1/postgres',
       SUPABASE_URL: 'http://127.0.0.1:1',
     },
   },
