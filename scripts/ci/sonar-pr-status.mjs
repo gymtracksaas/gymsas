@@ -183,6 +183,7 @@ async function getGitHubHead(iid, env, fetchImpl) {
       sha: body.head.sha.toLowerCase(),
       verified: true,
       source: `GitHub current open pull request API (base ${body.base.ref})`,
+      base: body.base.ref,
       scanSkipped: scanSkipReason(body),
     };
   } catch { return unavailable('GitHub API is unavailable'); }
@@ -254,34 +255,32 @@ async function fetchAllPages(reader, urlForPage, listName) {
   return { [listName]: entries, components: [...components.values()] };
 }
 
-export function buildReport({ iid, access, head, pullRequest, findings, issuesError, hotspots, hotspotsError, conditions, apiError }) {
-  const sameRevision = Boolean(head?.verified && pullRequest && isSha(pullRequest?.commit?.sha)
-    && pullRequest.commit.sha.toLowerCase() === head.sha.toLowerCase());
-  const gateStatus = pullRequest?.status?.qualityGateStatus ?? UNVERIFIED;
-  let scopeStatus;
-  let limitation;
-  if (apiError) {
-    scopeStatus = 'UNAVAILABLE';
-    limitation = 'SonarQube Cloud could not be read, so nothing is known about this pull request';
-  } else if (!head?.verified) {
-    scopeStatus = UNVERIFIED;
-    limitation = `GitHub current pull request head could not be verified${head?.reason ? ` (${head.reason})` : ''}; local refs are provisional`;
-  } else if (!pullRequest) {
-    scopeStatus = 'MISSING';
-    limitation = `SonarQube Cloud has no pull-request analysis record for this MR; ${head.scanSkipped ?? 'the scan may still be running or may have failed, so check the Sonar workflow run'}`;
-  } else if (!isSha(pullRequest?.commit?.sha)) {
-    scopeStatus = UNVERIFIED;
-    limitation = 'SonarQube pull-request record omitted commit.sha, so its revision cannot be verified';
-  } else if (!sameRevision) {
-    scopeStatus = 'STALE';
-    limitation = `SonarQube MR analysis is for ${pullRequest.commit.sha}, while GitHub reports ${head.sha}; wait for the Sonar run on the current head or rerun it`;
-  } else {
-    scopeStatus = 'VERIFIED';
-    limitation = null;
+function classifyAnalysis({ head, pullRequest, apiError }) {
+  if (apiError) return { status: 'UNAVAILABLE', limitation: 'SonarQube Cloud could not be read, so nothing is known about this pull request' };
+  if (!head?.verified) {
+    return { status: UNVERIFIED, limitation: `GitHub current pull request head could not be verified${head?.reason ? ` (${head.reason})` : ''}; local refs are provisional` };
   }
+  if (head.scanSkipped) return { status: 'INELIGIBLE', limitation: `${head.scanSkipped}; any existing SonarQube record does not count` };
+  if (!pullRequest) {
+    return { status: 'MISSING', limitation: 'SonarQube Cloud has no pull-request analysis record for this MR; the scan may still be running or may have failed, so check the Sonar workflow run' };
+  }
+  const revision = pullRequest.commit?.sha;
+  if (!isSha(revision)) return { status: UNVERIFIED, limitation: 'SonarQube pull-request record omitted commit.sha, so its revision cannot be verified' };
+  if (revision.toLowerCase() !== head.sha) {
+    return { status: 'STALE', limitation: `SonarQube MR analysis is for ${revision}, while GitHub reports ${head.sha}; wait for the Sonar run on the current head or rerun it` };
+  }
+  const targets = [pullRequest.target, pullRequest.base];
+  if (targets.some((target) => target !== head.base)) {
+    return { status: 'WRONG_TARGET', limitation: `SonarQube compared this commit with ${targets.map((target) => target ?? 'an unknown branch').join(' / ')}, while the pull request targets ${head.base}; rerun the Sonar workflow` };
+  }
+  return { status: 'VERIFIED', limitation: null };
+}
 
+export function buildReport({ iid, access, head, pullRequest, analysis, findings, issuesError, hotspots, hotspotsError, conditions, apiError }) {
+  const { status: scopeStatus, limitation } = analysis;
+  const gateStatus = pullRequest?.status?.qualityGateStatus ?? UNVERIFIED;
   const qualityGateAttribution = pullRequest?.status?.qualityGateStatus
-    ? (sameRevision ? 'MR_RECORD' : 'STALE_MR_RECORD') : UNVERIFIED;
+    ? (scopeStatus === 'VERIFIED' ? 'MR_RECORD' : scopeStatus === 'STALE' ? 'STALE_MR_RECORD' : 'UNATTRIBUTED_MR_RECORD') : UNVERIFIED;
   const issuesScopeLabel = `MR_FILTERED !${iid} (revision freshness: ${scopeStatus})`;
   const issuesScope = findings ? issuesScopeLabel : UNVERIFIED;
   return {
@@ -293,6 +292,7 @@ export function buildReport({ iid, access, head, pullRequest, findings, issuesEr
     analysis: {
       status: scopeStatus,
       revision: pullRequest?.commit?.sha ?? null,
+      target: pullRequest?.target ?? null,
       date: pullRequest?.analysisDate ?? null,
       scope: pullRequest ? `SonarQube pull request !${iid}` : 'unavailable',
       limitation,
@@ -353,6 +353,12 @@ function readCredentialFile(repoRoot) {
   try { return parseCredentialFile(readFileSync(`${repoRoot}/.config/sonar/sonarqube.env`, 'utf8')); } catch { return {}; }
 }
 
+async function readPullRequests(reader) {
+  const payload = await reader.get(pullRequestsUrl());
+  if (!Array.isArray(payload?.pullRequests)) throw new Error('SonarQube pull request response did not contain the documented pullRequests list');
+  return payload;
+}
+
 async function settle(promise) {
   try { return { value: await promise, error: null }; }
   catch (caught) { return { value: null, error: caught instanceof Error ? caught.message : 'SonarQube Cloud API request failed' }; }
@@ -369,13 +375,13 @@ export async function runDiagnostic(iid, deps = {}) {
 
   const [remoteHead, pullResult] = await Promise.all([
     getGitHubHead(iid, env, fetchImpl),
-    settle(reader.get(pullRequestsUrl())),
+    settle(readPullRequests(reader)),
   ]);
   const head = remoteHead.verified ? remoteHead : { ...readLocalMrRef(iid, deps.runner), reason: remoteHead.reason };
-  const pullRequest = pullResult.value ? selectPullRequest(pullResult.value, iid) : null;
+  const pullRequest = selectPullRequest(pullResult.value, iid);
   const none = { value: null, error: null };
-  const gateFailed = pullRequest?.status?.qualityGateStatus === 'ERROR'
-    && head.verified && pullRequest.commit?.sha?.toLowerCase() === head.sha;
+  const analysis = classifyAnalysis({ head, pullRequest, apiError: pullResult.error });
+  const gateFailed = analysis.status === 'VERIFIED' && pullRequest.status?.qualityGateStatus === 'ERROR';
   const [issues, hotspots, conditions] = pullRequest ? await Promise.all([
     settle(fetchAllPages(reader, (page) => issuesUrl(iid, page), 'issues')),
     settle(fetchAllPages(reader, (page) => hotspotsUrl(iid, page), 'hotspots')),
@@ -386,6 +392,7 @@ export async function runDiagnostic(iid, deps = {}) {
     access: foreignOrg && reader.access() === ANONYMOUS ? `${ANONYMOUS}; ignored a credential for another organization` : reader.access(),
     head,
     pullRequest,
+    analysis,
     findings: issues.value && summarizeIssues(issues.value),
     issuesError: issues.error,
     hotspots: hotspots.value && summarizeHotspots(hotspots.value),

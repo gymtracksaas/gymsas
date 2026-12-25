@@ -179,14 +179,16 @@ pnpm sonar:pr <number>
 ```
 
 It never starts a scan and needs no credential, because the project's results are public. It compares the scanned
-commit with the current pull request head on GitHub, then lists the quality gate, open issues and security
+commit and target branch with the open pull request on GitHub, then lists the quality gate, open issues and security
 hotspots to review.
 
 | `analysis` | Meaning | Next step |
 | --- | --- | --- |
-| `VERIFIED` | The scan is for the current head. Only this can give `PASS` (exit 0) or `FAIL` (exit 1) | Handle each finding |
+| `VERIFIED` | The scan is for the current head and target branch. Only this can give `PASS` (exit 0) or `FAIL` (exit 1) | Handle each finding |
 | `STALE` | The scan is for an older commit | Wait for the Sonar run, or rerun it |
-| `MISSING` | No scan exists. The reason names a fork, Dependabot or another target branch when it applies | Check the Sonar run |
+| `WRONG_TARGET` | The scan compared the current head with another branch, for example before the pull request was retargeted | Rerun the Sonar run |
+| `MISSING` | No scan exists | Check the Sonar run |
+| `INELIGIBLE` | CI does not scan this pull request: a fork, Dependabot, or a target other than `develop`. An older record does not count | Note it on the pull request and continue |
 | `UNAVAILABLE` | SonarQube Cloud could not be read | Note it on the pull request and continue |
 | `UNVERIFIED` | GitHub could not confirm the head, or the pull request is closed | Check the number and network access |
 
