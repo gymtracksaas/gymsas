@@ -1,5 +1,5 @@
 import { execFileSync, spawn } from 'node:child_process';
-import { accessSync, constants, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs';
+import { accessSync, closeSync, constants, existsSync, fstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
@@ -52,21 +52,39 @@ if (!VALID_PROFILES.has(values.profile)) {
   throw new Error(`Unsupported --profile ${values.profile}. Use smoke, load, or stress.`);
 }
 
-function assertCheckoutPath(filePath) {
+function checkoutEnvPath(filePath, optional) {
   const fromRoot = relative(root, filePath);
   if (!fromRoot || fromRoot === '..' || fromRoot.startsWith(`..${sep}`) || isAbsolute(fromRoot)) {
     throw new Error('--env-file must be inside the GymTrack checkout');
   }
+  const segments = fromRoot.split(sep);
+  const filename = segments.pop();
+  let directory = root;
+  for (const segment of segments) {
+    const entry = readdirSync(directory, { withFileTypes: true }).find(item => item.name === segment);
+    if (!entry?.isDirectory()) throw new Error('--env-file must use checkout directories without symlinks');
+    directory = join(directory, entry.name);
+  }
+  const entry = readdirSync(directory, { withFileTypes: true }).find(item => item.name === filename);
+  if (!entry && optional) return undefined;
+  if (!entry) throw new Error('--env-file does not exist inside the GymTrack checkout');
+  if (!entry.isFile()) throw new Error('--env-file must be a regular file without symlinks');
+  return join(directory, entry.name);
 }
 
 function loadEnvFile(filePath, optional) {
-  assertCheckoutPath(filePath);
-  if (optional && !existsSync(filePath)) return {};
-  const canonicalPath = realpathSync(filePath);
-  assertCheckoutPath(canonicalPath);
-  if (!statSync(canonicalPath).isFile()) throw new Error('--env-file must be a regular file');
+  const checkoutPath = checkoutEnvPath(filePath, optional);
+  if (!checkoutPath) return {};
+  const fd = openSync(checkoutPath, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  let content;
+  try {
+    if (!fstatSync(fd).isFile()) throw new Error('--env-file must be a regular file');
+    content = readFileSync(fd, 'utf8');
+  } finally {
+    closeSync(fd);
+  }
   const loaded = {};
-  for (const rawLine of readFileSync(canonicalPath, 'utf8').split(/\r?\n/)) {
+  for (const rawLine of content.split(/\r?\n/)) {
     const line = rawLine.trim();
     if (!line || line.startsWith('#')) continue;
     const eq = line.indexOf('=');
