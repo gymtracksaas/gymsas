@@ -80,6 +80,8 @@ Use `/api` and `/web` for app settings, `/migration` for `MIGRATION_DATABASE_URL
 
 The offline hint checks for the CLI and project ID or local files. It cannot verify login or access. Use `pnpm env:check` for the actual source. Git never syncs secret values. Hook errors do not block Git. Hooks execute code from the checked-out branch, so review outside contributions first.
 
+The hook installer, advisory comparisons, and linked-worktree fallback use Git from standard system locations on Linux, system or Homebrew locations on macOS, and the system-wide Git for Windows installation. With Git installed only in a custom location, configure hooks manually and keep local env files in the current worktree.
+
 ### Add or change a variable
 
 1. **Change a value:** edit it in Infisical, then restart the app. Everyone gets it on their next start.
