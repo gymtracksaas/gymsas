@@ -173,7 +173,7 @@ export function accessFingerprint(
     organization.status,
     organization.customRole?.id ?? null,
     organization.customRole?.permissions ?? [],
-    organization.sites.map((site) => site.id).sort(),
+    organization.sites.map((site) => site.id).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)),
     organization.cashPinRequired,
     organization.hasCashPin,
   ]);

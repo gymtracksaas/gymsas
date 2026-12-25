@@ -9,7 +9,9 @@ const VERSION = /^(\d{14})_/;
 
 export const migrationVersion = (name) => VERSION.exec(name)?.[1] ?? null;
 
-export const orderedVersions = (names) => [...new Set(names.map(migrationVersion))].sort();
+export const orderedVersions = (names) => [...new Set(names.map(migrationVersion))].sort(
+  (a, b) => Number(String(a) > String(b)) - Number(String(a) < String(b)),
+);
 
 export function assertTargetOrdering(targetMigrations, headMigrations) {
   const targetByVersion = new Map(targetMigrations.map(entry => [migrationVersion(entry.name), entry]));

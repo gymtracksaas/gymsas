@@ -4,6 +4,11 @@ import { createRequire } from 'node:module';
 import { dirname, isAbsolute, join, posix, relative, sep } from 'node:path';
 import { runLocalGit } from '../dev/local-git.mjs';
 
+function compareUtf16(left, right) {
+  if (left === right) return 0;
+  return left < right ? -1 : 1;
+}
+
 function loadTypeScript() {
   for (const base of [new URL('../../apps/api/package.json', import.meta.url), import.meta.url]) {
     try {
@@ -22,7 +27,7 @@ function treeDigest(root, excluded = []) {
     if (stat.isSymbolicLink()) throw new Error(`Unexpected symlink in build output: ${relative}`);
     hash.update(JSON.stringify([relative, stat.isDirectory() ? 'directory' : 'file']));
     if (stat.isDirectory()) {
-      for (const name of readdirSync(path).sort()) {
+      for (const name of readdirSync(path).sort(compareUtf16)) {
         const child = relative ? `${relative}/${name}` : name;
         if (!excluded.includes(child)) visit(child, join(path, name));
       }
@@ -123,7 +128,7 @@ export function buildInputs(root, environment, target) {
     for (const name of readdirSync(web)) if (webEnv(`apps/web/${name}`)) inputs.add(`apps/web/${name}`);
   }
   const hash = createHash('sha256').update(JSON.stringify({ version: receiptVersion, target, root, node: process.version, pnpm: '11.15.0', platform: process.platform, arch: process.arch, environment }));
-  for (const path of [...inputs].sort()) {
+  for (const path of [...inputs].sort(compareUtf16)) {
     hash.update(JSON.stringify(path));
     const full = join(root, path);
     const stat = lstatSync(full, { throwIfNoEntry: false });

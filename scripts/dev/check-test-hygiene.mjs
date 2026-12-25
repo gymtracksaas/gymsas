@@ -256,7 +256,7 @@ function main(argv = process.argv.slice(2), cwd = process.cwd()) {
   let reused = 0;
   let saved = 0;
   const failures = [];
-  for (const file of [...new Set(targets)].sort()) {
+  for (const file of [...new Set(targets)].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))) {
     if (!isTestFile(file)) continue;
     const source = readFileSync(resolve(root, file), 'utf8');
     const digest = cache && createHash('sha256').update(JSON.stringify([rules, file, source])).digest('hex');

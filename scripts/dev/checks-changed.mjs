@@ -12,6 +12,7 @@ import { git, resolveCommit } from './local-git.mjs';
 const require = createRequire(import.meta.url);
 
 const root = resolve(import.meta.dirname, '../..');
+const comparePaths = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 const usage = `node scripts/dev/checks-changed.mjs [--plan] [--json] [--base origin/develop]
   [--smart [--quick | --final]] [--with-lint] [--test repo/relative/test-file]... [--name test-name-regex]
   [--project playwright-project] [--reuse-build | --rebuild] [--ephemeral-ports] [--parallel-builds]
@@ -41,7 +42,7 @@ export function changedPaths(cwd, base) {
   } catch (error) {
     throw new Error(`Cannot read Git changes against ${base}: ${error.message}`);
   }
-  return { mergeBase, paths: [...paths].sort() };
+  return { mergeBase, paths: [...paths].sort(comparePaths) };
 }
 
 const serverBoundaryTest = 'apps/web/test-support/server-boundary.test.mjs';
@@ -158,7 +159,7 @@ export function makePlan(cwd, options) {
       if (existsSync(resolve(cwd, file))) candidates.push(file);
     }
   }
-  const selectedFiles = [...new Set(candidates)].sort();
+  const selectedFiles = [...new Set(candidates)].sort(comparePaths);
   const deferred = options.quick ? selectedFiles.filter(path => path === serverBoundaryTest || ['database', 'playwright'].includes(testKind(path))) : [];
   if (deferred.length && options.test.length) throw new Error('Use checks:changed for explicit database, browser or fixture builds.');
   const files = selectedFiles.filter(path => !deferred.includes(path));

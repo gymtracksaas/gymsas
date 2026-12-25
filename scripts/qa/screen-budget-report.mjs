@@ -3,6 +3,11 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
+function compareUtf16(left, right) {
+  if (left === right) return 0;
+  return left < right ? -1 : 1;
+}
+
 export const TARGETS = Object.freeze({
   contextShareMax: 0.15,
   warmNavigationMs: 800,
@@ -25,7 +30,7 @@ export function collectBudgetFiles(root) {
     }
   };
   visit(root);
-  return found.sort();
+  return found.sort(compareUtf16);
 }
 
 function inlineBudgets(resultsFile) {
