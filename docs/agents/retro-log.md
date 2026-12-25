@@ -12,6 +12,12 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 
 ## Entries (newest first)
 
+### 2026-12-25 — Issue #737 (Sonar accessibility findings)
+- **Lane & model(s):** Standard — Codex, solo.
+- **Friction / mistake observed:** The focused runner rejected an absolute reporter path on Windows; review found that the readings load-more button lost focus when it disappeared.
+- **Root cause:** The reporter path was not a file URL, and the removed scroll container had previously received focus after a load-more click.
+- **Guardrail:** None — one-off. Direct tests and Chromium, Firefox and WebKit rendering checked tables; a client browser check confirmed focus through the last readings page.
+
 ### 2026-12-25 — Issue #735 (SonarQube first batch)
 - Standard, Codex with six Sol implementers.
 - The local browser harness passed production mode to its disposable API.
@@ -132,9 +138,3 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 - **Friction / mistake observed:** The issue named the detail pages, but the role edit preview on the same page also listed staff and site identifiers, permission keys and a machine date.
 - **Root cause:** The requirement label had an optional name map, so a caller that forgot it printed raw keys.
 - **Guardrail:** Shipped: the name map is required, and `access-pages.test.mjs` searches the rendered text of four pages for identifiers and keys.
-
-### 2026-12-23 — Issue #627, PR #688 (overdue payments on the Dashboard)
-- **Lane & model(s):** Delusional Perf — Grok Bot executor; integration and review by Claude Opus.
-- **Friction / mistake observed:** The draft added a seventh Owner statement and left 40 tests red. Its query looked fast on sample data with old debts, and took 0.4 s with 100,000 payments when nobody owed anything.
-- **Root cause:** The query stopped at the seventh unpaid row, so the healthy gym was the slow case, and only the easy case had been measured.
-- **Guardrail:** None (one-off). Measure a limited list with no match, recent matches and old matches before choosing its query.
