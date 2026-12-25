@@ -7,6 +7,7 @@ import { dirname, join, resolve } from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { assertVitestSelection, browserJourneys, changedPaths, commandDecisions, explicitPath, makePlan, runCommand, testKind } from './checks-changed.mjs';
+import { resolveCommit } from './local-git.mjs';
 import { pnpmPath } from '../qa/pnpm-path.mjs';
 
 function fixture(t) {
@@ -52,6 +53,18 @@ test('Git-based checks accept symbolic revisions without executable PATH lookup'
     const invalid = run(script, ...args);
     assert.equal(invalid.status, 1);
     assert.match(invalid.stderr, /revision/);
+  }
+});
+
+test('Git revision resolution accepts commit refs and rejects malformed or non-commit input', t => {
+  const f = fixture(t);
+  f.git('branch', 'baseline');
+  f.git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'tag', '-am', 'baseline', 'baseline-tag');
+  for (const revision of [f.base, 'refs/heads/baseline', 'refs/tags/baseline-tag']) {
+    assert.equal(resolveCommit(f.root, revision), f.base);
+  }
+  for (const revision of ['HEAD\nHEAD', 'HEAD\r', 'HEAD\0', 'HEAD\t', 'HEAD^{tree}', 'refs/heads/missing']) {
+    assert.throws(() => resolveCommit(f.root, revision), /Git revision/);
   }
 });
 
