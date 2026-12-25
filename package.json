@@ -31,6 +31,7 @@
     "checks:changed": "node scripts/dev/checks-changed.mjs",
     "doctor": "node scripts/dev/doctor.mjs",
     "sonar:pr": "node scripts/ci/sonar-pr-status.mjs",
+    "review:coderabbit": "node scripts/dev/coderabbit-review.mjs",
     "ci:status": "gh run list --repo gymtracksaas/gymsas",
     "ci:logs": "gh run view --repo gymtracksaas/gymsas --log-failed",
     "ci:evidence": "gh run view --repo gymtracksaas/gymsas",

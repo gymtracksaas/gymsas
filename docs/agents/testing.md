@@ -198,6 +198,41 @@ environment or the ignored `.config/sonar/sonarqube.env`. Use a token with Brows
 administrator token ([key lookup](../../README.md#use-a-key-the-apps-do-not-load)). `GITHUB_TOKEN` or `GH_TOKEN`
 is optional and raises the GitHub rate limit.
 
+## Optional CodeRabbit review
+
+CodeRabbit can review your committed changes before you push. It is optional, and nothing waits for it.
+
+**Set up once per machine.** Install the [official CLI](https://docs.coderabbit.ai/cli/index.md), then a person
+signs in. On a remote machine, the browser must reach the sign-in callback on that machine's localhost, for
+example through SSH port forwarding.
+
+```sh
+curl -fsSL https://cli.coderabbit.ai/install.sh | CR_CLI_SKIP_LOGIN=1 sh
+coderabbit auth login --no-browser
+```
+
+**Review the branch.** Fetch `origin/develop` and commit first.
+
+```sh
+pnpm --silent review:coderabbit --check
+pnpm --silent review:coderabbit
+```
+
+The first command only reports whether a free review is available. The second sends the committed diff to
+CodeRabbit and prints one JSON report with the base, the reviewed `head` and each finding's severity, file, lines
+and detail. Allow up to 45 minutes and run it in the background.
+
+- **It is an outside service.** Never send an undisclosed vulnerability, a secret or private data.
+- **It must stay free.** The command starts no review when the organization can be charged, or when the free
+  allowance is used up or cannot be read. It never passes `--use-credits` and drops `CODERABBIT_API_KEY`. The check
+  relies on what CodeRabbit reports, so sign in with an organization on the Free or open-source plan. Do not start
+  a trial, add a payment method or install the GitHub App without the owner's approval.
+- **Exit 2 means no usable result, never a blocked change.** Read `status` and `reason`, note them on the pull
+  request and continue. Do not retry in a loop when the allowance is used up.
+- `INCOMPLETE` and `STALE` can still list findings, but they do not cover the whole change or the current head.
+
+[REVIEW.md](../../REVIEW.md#automated-findings) says how to handle the findings.
+
 ## Debugging quick map
 
 | Symptom | Inspect first |
