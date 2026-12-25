@@ -21,14 +21,14 @@ def api(path):
 
 
 def recovered(run):
-    prefix = f"actions/runs/{run['id']}/attempts/"
+    prefix = f"actions/runs/{int(run['id'])}/attempts/"
     for attempt in range(run["run_attempt"] - 1, 0, -1):
         result = api(prefix + str(attempt))["conclusion"]
         if result in FAILED or result == "success":
             return result in FAILED
     query = urlencode(dict(branch=run["head_branch"], event=run["event"],
                             status="completed", per_page=100))
-    history = api(f"actions/workflows/{run['workflow_id']}/runs?{query}")
+    history = api(f"actions/workflows/{int(run['workflow_id'])}/runs?{query}")
     for old in history["workflow_runs"]:
         if old["run_number"] >= run["run_number"] or (old["head_repository"] or {}).get("id") != (run["head_repository"] or {}).get("id"):
             continue
@@ -58,7 +58,7 @@ def route(event):
         return
     detail = f"{run['head_branch']} · {run['head_sha'][:8]} · {run['display_title']}"
     if run["name"] == "GymTrack release" and run["event"] == "push" and run["head_branch"] == "main":
-        jobs = api(f"actions/runs/{run['id']}/attempts/{run['run_attempt']}/jobs?per_page=100")
+        jobs = api(f"actions/runs/{int(run['id'])}/attempts/{int(run['run_attempt'])}/jobs?per_page=100")
         production = next((j for j in jobs["jobs"] if j["name"] == "production"), None)
         if production and production["conclusion"] in FAILED:
             return "DEPLOY_FAILED", "🚨 Production deployment failed", detail, production["html_url"]

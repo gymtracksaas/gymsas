@@ -39,6 +39,17 @@ class Routing(unittest.TestCase):
         self.assertIsNone(discord.route(event))
 
     @patch("discord.api")
+    def test_rejects_api_path_traversal(self, api):
+        for field in ("id", "run_attempt", "workflow_id"):
+            run = self.run_data.copy()
+            if field != "workflow_id":
+                run.update(name="GymTrack release", head_branch="main")
+            run[field] = "../secrets"
+            with self.assertRaises(ValueError):
+                discord.route({"workflow_run": run})
+        api.assert_not_called()
+
+    @patch("discord.api")
     def test_production(self, api):
         run = dict(self.run_data, name="GymTrack release", head_branch="main")
         job = dict(name="production", conclusion="skipped", html_url="job")
