@@ -2,7 +2,6 @@
 import json
 import os
 import re
-import subprocess
 import urllib.request
 from pathlib import Path
 from urllib.parse import urlencode
@@ -12,7 +11,13 @@ FAILED = {"failure", "timed_out", "startup_failure"}
 
 
 def api(path):
-    return json.loads(subprocess.check_output(["gh", "api", f"repos/{REPO}/{path}"]))
+    request = urllib.request.Request(
+        f"https://api.github.com/repos/{REPO}/{path}",
+        headers={"Authorization": "Bearer " + os.environ["GH_TOKEN"],
+                 "Accept": "application/vnd.github+json"},
+    )
+    with urllib.request.urlopen(request, timeout=15) as response:
+        return json.load(response)
 
 
 def recovered(run):
