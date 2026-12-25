@@ -1,2 +1,3 @@
 supabase/migrations/*.sql text eol=lf
 scripts/**/*.sh text eol=lf
+.githooks/* text eol=lf

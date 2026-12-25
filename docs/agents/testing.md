@@ -11,7 +11,7 @@ Always record the exact command, environment, role/path, and outcome.
 | **1. Focused unit, HTTP & standards** | `pnpm verify:smart`, `pnpm checks:changed` (`--test`, `--name`, `--with-lint`), `pnpm lint:standards`, `pnpm lint:web` / `typecheck:web`, `pnpm lint:api` / `typecheck:api`, `pnpm check:contract` | Pinned Node/pnpm; no hosted server/DB | Fast proof of changed logic, validators, mappers, HTTP routing, diff standards | Real PostgreSQL RLS/constraints, rendered browser UX, hosted deployment |
 | **2. Disposable PostgreSQL 17 acceptance** | `pnpm test:database` or `pnpm checks:changed --test apps/api/test/<file>.integration.test.ts` | Local PostgreSQL 17 binaries (loopback-only) | Real SQL migrations, grants, constraints, and RLS under `gymtrack_runtime` | Hosted DEV/PROD state or browser integration |
 | **3. Disposable browser journeys *(default local acceptance)*** | `pnpm qa:journeys` (`--record` for video), or `pnpm checks:changed --test tests/e2e/<file>.spec.ts --project <proj>` | Local web + API + disposable PG 17 + synthetic auth ([tests/e2e/README.md](../../tests/e2e/README.md)) | Rendered controls, desktop/mobile UI, focus, custom-role activation (`RBAC_CUSTOM_ROLE_ACTIONS`), persistence | Hosted Supabase Auth, Vercel routing, provider config |
-| **4. Shared Supabase DEV** | `pnpm dev:api` + `pnpm dev:web` | [Infisical DEV](../../README.md#develop-locally), `pnpm env:check`, owned synthetic fixtures | Real DEV Auth & `gymtrack_runtime` | Hosted deployment or hosted acceptance |
+| **4. Shared Supabase DEV** | `pnpm dev:api` + `pnpm dev:web` | [Infisical or local env files](../../AGENTS.md#env-variables), `pnpm env:check`, owned synthetic fixtures | Real DEV Auth & `gymtrack_runtime` | Hosted deployment or hosted acceptance |
 | **5. Hosted acceptance *(owner-controlled by default)*** | Owner verifies deployed URLs & smoke (or authorized agent under [standing authorization](../../AGENTS.md#standing-authorization)) | Live deployment | Live hosted routing, Auth callbacks, environment health | Never inferred from local runs or CI |
 
 ### Minimum useful validation by change
@@ -32,6 +32,7 @@ targeted tests; full app/repo suites (`check:web`, `check:api`, `check`) stay
 in CI unless diagnosing a broader failure or explicitly requested.
 
 ```sh
+# Add --base <verified-target-sha> to each command if origin/develop is stale.
 pnpm verify:smart --plan
 pnpm verify:smart --quick
 pnpm verify:smart --final
@@ -138,7 +139,8 @@ Options: `--profile=smoke|load|stress` (default `smoke`), `--members=<count>` (d
 
 ```sh
 GYMTRACK_DEV_OWNER_EMAIL=<owner> GYMTRACK_DEV_STAFF_EMAIL=<staff> \
-  node --env-file=.env.dev scripts/perf/compare-dev-pool.mjs \
+  pnpm env:run DATABASE_URL,SUPABASE_URL,SUPABASE_PUBLISHABLE_KEY,GRAFANA_TOKEN \
+  node scripts/perf/compare-dev-pool.mjs \
   --setups=4:2,2:1 --runs=3 --password-file=<file> --output=<file>
 ```
 
@@ -169,17 +171,69 @@ in the browser journey.
 
 ## Local Sonar review
 
-SonarQube Cloud is an optional local diagnostic (not a CI gate):
+[CI scans pull requests into `develop`](../ci-cd.md#sonarqube-cloud-scan) with SonarQube Cloud as an advisory
+check. Read the result of one open pull request with:
 
 ```sh
-pnpm sonar:pr <iid>
+pnpm sonar:pr <number>
 ```
 
-Reads `SONARQUBE_CLI_TOKEN` / `SONARQUBE_CLI_ORG` (or `SONARQUBE_TOKEN` /
-`SONARQUBE_ORG`, env or ignored `.config/sonar/sonarqube.env`), optionally uses
-`GITHUB_TOKEN` / `GH_TOKEN` for GitHub API rate limits, and fetches PR-filtered
-issues for `gymtracksaas/gymsas`. Reports `UNVERIFIED` if the PR scope or exact
-head SHA cannot be matched.
+It never starts a scan and needs no credential, because the project's results are public. It compares the scanned
+commit and target branch with the open pull request on GitHub, then lists the quality gate, open issues and security
+hotspots to review.
+
+| `analysis` | Meaning | Next step |
+| --- | --- | --- |
+| `VERIFIED` | The scan is for the current head and target branch. Only this can give `PASS` (exit 0) or `FAIL` (exit 1) | Handle each finding |
+| `STALE` | The scan is for an older commit | Wait for the Sonar run, or rerun it |
+| `WRONG_TARGET` | The scan compared the current head with another branch, for example before the pull request was retargeted | Rerun the Sonar run |
+| `MISSING` | No scan exists | Check the Sonar run |
+| `INELIGIBLE` | CI does not scan this pull request: a fork, Dependabot, or a target other than `develop`. An older record does not count | Note it on the pull request and continue |
+| `UNAVAILABLE` | SonarQube Cloud could not be read | Note it on the pull request and continue |
+| `UNVERIFIED` | GitHub could not confirm the head, or the pull request is closed | Check the number and network access |
+
+Everything except `PASS` and `FAIL` exits 2 and is not a result. The verdict covers the gate only: a `PASS` can
+still list issues or hotspots, or say that one of the lists could not be read.
+
+If anonymous reading is refused, the command retries with `SONARQUBE_CLI_TOKEN` or `SONARQUBE_TOKEN` from the
+environment or the ignored `.config/sonar/sonarqube.env`. Use a token with Browse permission only, never an
+administrator token ([key lookup](../../README.md#use-a-key-the-apps-do-not-load)). `GITHUB_TOKEN` or `GH_TOKEN`
+is optional and raises the GitHub rate limit.
+
+## Optional CodeRabbit review
+
+CodeRabbit can review your committed changes before you push. It is optional, and nothing waits for it.
+
+**Set up once per machine.** Install the [official CLI](https://docs.coderabbit.ai/cli/index.md), then a person
+signs in. On a remote machine, the browser must reach the sign-in callback on that machine's localhost, for
+example through SSH port forwarding.
+
+```sh
+curl -fsSL https://cli.coderabbit.ai/install.sh | CR_CLI_SKIP_LOGIN=1 sh
+coderabbit auth login --no-browser
+```
+
+**Review the branch.** Fetch `origin/develop` and commit first.
+
+```sh
+pnpm --silent review:coderabbit --check
+pnpm --silent review:coderabbit
+```
+
+The first command only reports whether a free review is available. The second sends the committed diff to
+CodeRabbit and prints one JSON report with the base, the reviewed `head` and each finding's severity, file, lines
+and detail. Allow up to 45 minutes and run it in the background.
+
+- **It is an outside service.** Never send an undisclosed vulnerability, a secret or private data.
+- **It must stay free.** The command starts no review when the organization can be charged, or when the free
+  allowance is used up, or when CodeRabbit's usage answer fails or is unclear. It never passes `--use-credits` and drops `CODERABBIT_API_KEY`. The check
+  relies on what CodeRabbit reports, so sign in with an organization on the Free or open-source plan. Do not start
+  a trial, add a payment method or install the GitHub App without the owner's approval.
+- **Exit 2 means no usable result, never a blocked change.** Read `status` and `reason`, note them on the pull
+  request and continue. Do not retry in a loop when the allowance is used up.
+- Only `COMPLETED` and `NOTHING_TO_REVIEW` exit 0. `INCOMPLETE` and `STALE` can still list findings, but they do not cover the whole change or the current head.
+
+[REVIEW.md](../../REVIEW.md#automated-findings) says how to handle the findings.
 
 ## Debugging quick map
 

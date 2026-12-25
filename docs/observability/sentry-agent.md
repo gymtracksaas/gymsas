@@ -14,8 +14,8 @@ Use the first available path in this order:
    If the session exposes `sentry` MCP tools (`find_projects`, `search_issues`, `get_issue_details`, `get_event_stacktrace`, `search_traces`, `find_releases`, etc.), use them directly against organization `gymtrack-y2`.
 2. **Local Sentry MCP / CLI (`sentry-mcp`):**
    If `sentry-mcp` is installed and authenticated on the host (`sentry-mcp auth status`), it shares credentials from `~/.config/sentry/cli.db` for organization `gymtrack-y2`.
-3. **Local `.env.dev` / `.env.prod` API fallback (machines without MCP or CLI):**
-   When MCP and CLI are unavailable, check whether gitignored `.env.dev` (or `.env.prod`) defines `SENTRY_API_TOKEN` and query the EU Sentry REST API (`https://de.sentry.io/api/0`) using Node `--env-file` so credentials stay in memory and are never sourced or printed.
+3. **`SENTRY_API_TOKEN` API fallback (machines without MCP or CLI):**
+   When MCP and CLI are unavailable, query the EU Sentry REST API (`https://de.sentry.io/api/0`) with `SENTRY_API_TOKEN`. [`pnpm env:run`](../../README.md#use-a-key-the-apps-do-not-load) takes it from the shell, Infisical DEV or root `.env.dev`. Only for authorized PROD checks, use `node --env-file=.env.prod` in a clean shell, so credentials stay in memory and are never sourced or printed.
    - **Important:** Do **not** use `SENTRY_AUTH_TOKEN` for queries. `SENTRY_AUTH_TOKEN` is a build-only Organization Auth Token (`sntrys_...`, scope `org:ci`) for source-map uploads and returns `403` on issues, events, and traces.
    - Use **`SENTRY_API_TOKEN`** (a User Auth Token `sntryu_...` with `org:read`, `project:read`, `team:read`, `event:read`, plus write scopes only if explicitly authorized for triage).
 4. **Graceful fallback when no Sentry access exists:**
@@ -53,14 +53,14 @@ Keep Gymtrack's privacy rules in mind when reading Sentry data (see [Web error c
 - Inspect browser traces & Web Vitals: `search_traces` / `get_trace_details`
 - Check releases: `find_releases` / `get_release_details`
 
-### Via Node `--env-file` REST fallback (no MCP/CLI)
+### Via the REST fallback (no MCP/CLI)
 
-Never source `.env.dev` into a shell or print `SENTRY_API_TOKEN`. Run bounded read-only queries via Node:
+Never source an env file into a shell or print `SENTRY_API_TOKEN`. Run bounded read-only queries via Node:
 
 ```bash
-node --env-file=.env.dev --input-type=module -e '
+pnpm env:run SENTRY_API_TOKEN node --input-type=module -e '
 const token = process.env.SENTRY_API_TOKEN;
-if (!token) { console.error("SENTRY_API_TOKEN missing in .env.dev"); process.exit(2); }
+if (!token) { console.error("SENTRY_API_TOKEN missing"); process.exit(2); }
 const org = process.env.SENTRY_ORG || "gymtrack-y2";
 const base = "https://de.sentry.io/api/0";
 const headers = { Authorization: `Bearer ${token}` };

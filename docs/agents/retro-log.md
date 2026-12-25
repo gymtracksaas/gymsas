@@ -18,6 +18,13 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 - **Root cause:** The photos are a separate API surface, and local proof depends on optional runtime tools.
 - **Guardrail proposal:** None (one-off). A separate tracked photo contract now passes structural validation; database and browser acceptance remain for CI or a configured machine.
 
+### 2026-12-25 — Issues #683 and #684 (automated review findings)
+- **Lane & model(s):** Standard — Claude Opus, delegated implementer.
+- **Friction / mistake observed:** `pnpm sonar:pr` asked for a token although the results are public, and it reported a Sonar outage as a missing scan.
+- **Root cause:** The command was written for a private project, and a failed request left the same empty value as a pull request without a scan.
+- **Second finding:** Review found that the first version accepted a failed usage answer as free, a partial review as complete, and an old green scan after the pull request changed target. Each check read one good field and ignored the evidence around it.
+- **Guardrail:** None (one-off). The new tests drive a fake CLI and API through failed, conflicting and incomplete answers.
+
 ### 2026-12-24 — Issue #649 (sign-in, access, Équipe, Rôles and Sites in French)
 - **Lane & model(s):** Standard — Claude Opus, solo.
 - **Friction / mistake observed:** Finding English words in the journeys was not enough. One journey still waited for "No active members match", which #648 had already translated, and the optional Grafana browser check still looked for the English sign-in form.
@@ -68,6 +75,19 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 - **Root cause:** The site rule was small enough to repeat, so no shared rule existed. The catalog check compared PostgreSQL's raw column number, which a dropped column never gives back.
 - **Guardrail:** `receivesAnnouncement` owns the rule, and the integration test compares the feed, the count, the summary and a direct database read for every reader. The catalog check now compares column order, and `workflow.test.mjs` still refuses missing, extra and reordered columns.
 
+### 2026-12-23 — Issue #684 (Sonar scan on every PR into develop)
+- **Lane & model(s):** `Simple` — Claude Opus, solo.
+- **Friction / mistake observed:** The first answer said a paid plan was needed to scan PRs into `develop`; the vendor docs allow renaming the project's main branch on the Free plan.
+- **Root cause:** The plan table was read without checking how Sonar defines its main branch.
+- **Guardrail proposal:** None (one-off).
+
+### 2026-12-23 — Issue #193 (Infisical first, local env otherwise)
+- **Lane & model(s):** Standard — Claude Opus, solo.
+- **Friction / mistake observed:** After the first Infisical change, `pnpm dev:api` and `pnpm dev:web` refused machines that still used local env files, and several guides still named `.env.dev` as the only source.
+- **Root cause:** The launcher treated Infisical as mandatory, and the first docs pass updated setup pages without searching every env mention.
+- **Review (2026-12-25, Codex):** Old checkout remotes, shared env links and a retired migration workflow could mislead agents. Verify the GitHub base and use named DEV keys.
+- **Guardrail status:** Cover local and mixed sources, target and credential isolation, linked worktrees, Observe and real Git operations including non-current refs and CI skips.
+
 ### 2026-12-23 — Issue #637 (the team first on Staff)
 - **Lane & model(s):** Standard — Claude Opus, solo.
 - **Friction / mistake observed:** The first design put one **Add staff** dialog in the header and one in the empty list. The first creation fills the list, so the dialog of the empty list would disappear before it could confirm the result.
@@ -116,21 +136,3 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 - **Friction / mistake observed:** A browser journey moved the focus to **Your access** and then expected it still in the search. It could only fail, but nobody had run it, and required CI does not run journeys.
 - **Root cause:** The order of the page was checked by reading the source text, not by rendering it.
 - **Guardrail:** Shipped: `dashboard-page.test.mjs` renders the Dashboard for five roles and states and checks the order, the shortcuts and the single request.
-
-### 2026-12-23 — Issue #635, PR #669 (role-filtered navigation and refusal screens)
-- **Lane & model(s):** Standard — Grok Bot executor; integration and review by Claude Opus.
-- **Friction / mistake observed:** The list pages kept the menu on a refusal, but six detail and form pages still emptied it. A new optional field also broke a client contract test, because a synthetic error code was added to a refusal that was never sent.
-- **Root cause:** Every page builds its own refusal, and the first version covered only the pages named in the issue.
-- **Guardrail:** Shipped: `workspace-refusal.test.mjs` renders 18 workspace pages as a refused role, after lost access and during an outage. Add a new page to its list.
-
-### 2026-12-23 — Issue #636, PR #671 (names beside the collapsed sidebar icons)
-- **Lane & model(s):** Standard — Grok Bot executor; integration and review by Claude Opus.
-- **Friction / mistake observed:** Radix Tooltip describes the trigger with the same text as its name, so each page would be announced twice. Wrapping the button only when the sidebar is collapsed also remounted it, so a keyboard user lost the focus on every toggle.
-- **Root cause:** Radix follows the APG description pattern, and React remounts a child whose parent element changes.
-- **Guardrail proposal:** None (one-off). `workspace-frame.browser.test.mjs` checks the description, Escape and the kept focus.
-
-### 2026-12-23 — Issue #632, PR #668 (one workspace header)
-- **Lane & model(s):** Standard — Grok Bot executor; integration and review by Claude Opus.
-- **Friction / mistake observed:** Both branches passed CI alone, but together the new breadcrumb and **Switch organization** links skipped the unsaved-changes warning that #628 had added to the links they replaced. One browser journey still looked for Log out in the sidebar, and required CI does not run it.
-- **Root cause:** Controls moved to new files while another change was protecting the old ones, so Git showed the conflict only on the deleted side.
-- **Guardrail proposal:** None (one-off). `workspace-header.test.mjs` now checks that both links use `WorkspaceLink`.

@@ -31,9 +31,10 @@ Refs #<issue-number>
 ## Validation and review
 
 - Final source SHA:
-- GitHub Actions run URL, commit SHA and validation-gate result:
+- GitHub Actions run URL, commit SHA and `validation-gate` for `develop` or `release-gate` for `main` result:
 - Independent reviewer and reviewed SHA, or explicit owner exception for this PR and SHA:
 - 2-pass self-review completed on final SHA (Pass 1 correctness/boundaries/clarity, Pass 2 perf/standards/proof): yes / no
+- Automated findings on the final SHA (CodeQL, Sonar, optional CodeRabbit): each one as fixed / false positive / deferred with its reason, "none", or the tool that gave no result and why ([rules](https://github.com/gymtracksaas/gymsas/blob/develop/REVIEW.md#automated-findings)):
 - Visual / real-behavior proof (1–2 screenshots for UI changes, or N/A):
 - Local checks and checks not run:
 - Performance / EXPLAIN evidence (if touching hot-path SQL, RLS, or high-traffic screens):

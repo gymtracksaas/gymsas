@@ -8,7 +8,9 @@
   },
   "scripts": {
     "agent:setup": "pnpm install --frozen-lockfile && pnpm exec playwright install chromium && pnpm env:check",
+    "prepare": "node scripts/dev/install-hooks.mjs",
     "env:check": "node scripts/dev/infisical.mjs check",
+    "env:run": "node scripts/dev/infisical.mjs run",
     "dev:web": "node scripts/dev/infisical.mjs web",
     "dev:api": "node scripts/dev/infisical.mjs api",
     "lint:web": "pnpm --filter web lint",
@@ -29,6 +31,7 @@
     "checks:changed": "node scripts/dev/checks-changed.mjs",
     "doctor": "node scripts/dev/doctor.mjs",
     "sonar:pr": "node scripts/ci/sonar-pr-status.mjs",
+    "review:coderabbit": "node scripts/dev/coderabbit-review.mjs",
     "ci:status": "gh run list --repo gymtracksaas/gymsas",
     "ci:logs": "gh run view --repo gymtracksaas/gymsas --log-failed",
     "ci:evidence": "gh run view --repo gymtracksaas/gymsas",

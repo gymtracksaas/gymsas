@@ -43,7 +43,7 @@ config. Browser `NEXT_PUBLIC_*` variables are public.
    exact-SHA CI ([ci-cd.md](ci-cd.md#full-github-validation)).
 3. **Apply DEV SQL (only if schema changed):** Follow
    [database-migrations.md](database-migrations.md#author-and-apply) before
-   merging (`pnpm db:plan:dev` → `pnpm db:apply:dev` with interactive
+   merging (`pnpm env:run MIGRATION_DATABASE_URL pnpm db:plan:dev` → `pnpm env:run MIGRATION_DATABASE_URL pnpm db:apply:dev` with interactive
    `APPLY DEV`), keeping one applied-but-unmerged candidate. Preserve the
    receipt and verify restricted-runtime behavior.
 4. **Merge:** Recheck source SHA, target, conflicts, required CI, and review or

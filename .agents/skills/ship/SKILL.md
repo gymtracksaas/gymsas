@@ -15,11 +15,13 @@ Follow [docs/ci-cd.md](../../../docs/ci-cd.md) and [workflow.md](../../../docs/a
 2. **Open or update the GitHub MR targeting `develop`:**
    - Complete [Default.md](../../../.github/pull_request_template.md): `Refs #<iid>` (use `Closes #<iid>` only when merge satisfies the full completion boundary), `## Outcome` evidence table, `## Docs impact`, exact `HEAD` SHA, local checks/screenshots, and the 5-line `## Mini-retro` (plus 1 compact entry in [retro-log.md](../../../docs/agents/retro-log.md) on non-trivial tasks). Add the MR URL to the linked issue.
    - GitHub runs validation automatically. Verify the current merge commit and validation-gate before merging.
-4. **Respect merge and release authority:**
+4. **Settle the automated findings:** On the current head, read CodeQL and `pnpm sonar:pr <number>`, and record each [disposition](../../../REVIEW.md#automated-findings) in the MR. If an advisory tool is down, stale or skipped, name it and continue. It never replaces `validation-gate` or the review.
+5. **Respect merge and release authority:**
    - Merge readiness alone never authorizes a merge. Require independent human review at the exact SHA — or explicit owner-authorized autonomous `develop` merge recorded per [ci-cd.md](../../../docs/ci-cd.md#record-review-or-an-owner-exception).
    - Never merge into `main` or execute PROD deployment/SQL without explicit per-release owner authorization under [standing authorization](../../../AGENTS.md#standing-authorization) and the [automated release](../../../docs/production/rollout.md#automated-release).
-5. **Post-merge verification and live reality check (after authorized `develop` merge):**
+6. **Post-merge verification and live reality check (after authorized `develop` merge):**
    - Verify the push run on the actual merged develop commit.
+   - Check that the [Sonar baseline](../../../docs/ci-cd.md#sonarqube-cloud-scan) moved to that commit. A failed scan is reported, not a reason to revert.
    - After DEV deploys, verify real live DEV behavior (health endpoints, affected user path, and Sentry/Grafana telemetry when available)—green CI alone does not prove live DEV health.
 
 ## Done when
