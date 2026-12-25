@@ -14,9 +14,9 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 
 ### 2026-12-25 — Issue #737 (Sonar accessibility findings)
 - **Lane & model(s):** Standard — Codex, solo.
-- **Friction / mistake observed:** The focused runner used an absolute reporter path that Node rejected on Windows; the local PostgreSQL 17 journey was unavailable.
-- **Root cause:** The reporter path was not converted to a file URL, and PostgreSQL 17 binaries were absent on this workstation.
-- **Guardrail:** None — one-off. The focused test ran directly and Chromium checked rendered tables at mobile and desktop widths.
+- **Friction / mistake observed:** The focused runner rejected an absolute reporter path on Windows; review found that the readings load-more button lost focus when it disappeared.
+- **Root cause:** The reporter path was not a file URL, and the removed scroll container had previously received focus after a load-more click.
+- **Guardrail:** None — one-off. Direct tests and Chromium, Firefox and WebKit rendering checked tables; a client browser check confirmed focus through the last readings page.
 
 ### 2026-12-25 — Issue #735 (SonarQube first batch)
 - Standard, Codex with six Sol implementers.

@@ -48,6 +48,9 @@ export function Readings({ organizationId, revision, announcementId, title, read
     if (!open && list?.state !== "loading") void load([], 0);
   }
 
+  const loadingMore = list?.state === "loading" && list.items.length > 0;
+  const allShown = list?.state === "ready" && list.next > readersPageSize && !list.hasMore;
+
   return (
     <div className="space-y-2 text-sm">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -66,10 +69,10 @@ export function Readings({ organizationId, revision, announcementId, title, read
             {list?.state === "loading" ? "Chargement des lectures…" : list?.state === "failed" ? "Liste des lectures indisponible."
               : list?.items.length ? "" : "Aucun destinataire"}
           </p>
-          {list?.state === "failed" || list?.hasMore ? (
-            <Button type="button" variant="outline" size="compact"
-              onClick={() => { void load(list.items, list.next); }}>
-              {list.state === "failed" ? "Réessayer" : "Afficher plus de personnes"}
+          {list?.state === "failed" || list?.hasMore || loadingMore || allShown ? (
+            <Button type="button" variant="outline" size="compact" aria-disabled={loadingMore || allShown}
+              onClick={() => { if (!loadingMore && !allShown) void load(list.items, list.next); }}>
+              {loadingMore ? "Chargement…" : list.state === "failed" ? "Réessayer" : allShown ? "Toutes les personnes affichées" : "Afficher plus de personnes"}
             </Button>
           ) : null}
         </div>
