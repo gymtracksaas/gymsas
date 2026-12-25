@@ -4,6 +4,11 @@ import Image from "next/image";
 import { useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
+import {
+  clearOwnProfilePhotoHint,
+  readOwnProfilePhotoHint,
+  setOwnProfilePhotoHint,
+} from "./own-profile-photo-hint";
 
 type ProfileKind = "members" | "staff" | "me";
 
@@ -42,6 +47,7 @@ export function ProfilePhoto({ kind, id, organizationId, label, editable = false
       if (fileInput.current) fileInput.current.value = "";
       setHasPhoto(true);
       setVersion((current) => current + 1);
+      if (kind === "me") setOwnProfilePhotoHint(label, Date.now());
       setMessage("Photo enregistrée.");
     } catch {
       setMessage("Impossible d’enregistrer la photo. Réessayez.");
@@ -62,6 +68,7 @@ export function ProfilePhoto({ kind, id, organizationId, label, editable = false
       }
       setHasPhoto(false);
       setVersion((current) => current + 1);
+      if (kind === "me") clearOwnProfilePhotoHint(label);
       setMessage("Photo supprimée.");
     } catch {
       setMessage("Impossible de supprimer la photo. Réessayez.");
@@ -72,7 +79,7 @@ export function ProfilePhoto({ kind, id, organizationId, label, editable = false
 
   return <div className="flex flex-wrap items-center gap-4">
     <div className="relative flex size-24 shrink-0 items-center justify-center overflow-hidden rounded-full border border-border bg-muted text-3xl font-semibold text-muted-foreground">
-      {hasPhoto ? <Image alt={`Photo de ${label}`} className="object-cover" fill key={url} onError={() => setHasPhoto(false)} src={url} unoptimized /> : <span aria-label="Aucune photo de profil" role="img">{label.slice(0, 1).toUpperCase()}</span>}
+      {hasPhoto ? <Image alt={`Photo de ${label}`} className="object-cover" fill key={url} onError={() => { setHasPhoto(false); if (kind === "me") clearOwnProfilePhotoHint(label); }} onLoad={() => { if (kind === "me" && !readOwnProfilePhotoHint(label)) setOwnProfilePhotoHint(label, Date.now()); }} src={url} unoptimized /> : <span aria-label="Aucune photo de profil" role="img">{label.slice(0, 1).toUpperCase()}</span>}
     </div>
     {editable ? <div className="flex min-w-0 flex-col gap-2">
       <label className="text-sm font-medium" htmlFor={`photo-${kind}-${id ?? "me"}`}>Photo de profil</label>

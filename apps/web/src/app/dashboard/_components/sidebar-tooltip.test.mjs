@@ -9,6 +9,7 @@ import ts from "typescript";
 const WEB_SRC = new URL("../../../", import.meta.url);
 const HEADER_MODEL_URL = new URL("./workspace-header-model.ts", import.meta.url).href;
 const ACCOUNT_MENU_URL = new URL("./account-menu.tsx", import.meta.url).href;
+const OWN_PROFILE_PHOTO_HINT_URL = new URL("./own-profile-photo-hint.ts", import.meta.url).href;
 const WORKSPACE_HEADER_URL = new URL("./workspace-header.tsx", import.meta.url).href;
 const SIDEBAR_PANEL_URL = new URL("./sidebar-panel.tsx", import.meta.url).href;
 const NOTIFICATION_BELL_URL = new URL("./notification-bell.tsx", import.meta.url).href;
@@ -21,6 +22,7 @@ const TRANSPILED = new Set([
   TOOLTIP_URL,
   HEADER_MODEL_URL,
   ACCOUNT_MENU_URL,
+  OWN_PROFILE_PHOTO_HINT_URL,
   WORKSPACE_HEADER_URL,
   SIDEBAR_PANEL_URL,
   NOTIFICATION_BELL_URL,
@@ -41,6 +43,11 @@ const stubs = new Map([
   [
     "next/navigation",
     `export const useRouter = () => ({ push: () => {} });`,
+  ],
+  [
+    "next/image",
+    `import { createElement } from ${JSON.stringify(REACT_URL)};
+     export default ({ fill, unoptimized, ...props }) => createElement("img", props);`,
   ],
   [
     "@/components/unsaved-changes",
@@ -147,6 +154,7 @@ module.registerHooks({
       if (specifier === "@/components/ui/tooltip") return { url: TOOLTIP_URL, shortCircuit: true };
       if (specifier === "./workspace-header-model") return { url: HEADER_MODEL_URL, shortCircuit: true };
       if (specifier === "./account-menu") return { url: ACCOUNT_MENU_URL, shortCircuit: true };
+      if (specifier === "./own-profile-photo-hint") return { url: OWN_PROFILE_PHOTO_HINT_URL, shortCircuit: true };
       if (specifier === "./dashboard-brand") return { url: DASHBOARD_BRAND_URL, shortCircuit: true };
       if (specifier === "./dashboard-navigation") return { url: DASHBOARD_NAV_URL, shortCircuit: true };
       if (specifier === "./dashboard-navigation-model") return { url: DASHBOARD_NAV_MODEL_URL, shortCircuit: true };

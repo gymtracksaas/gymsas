@@ -1,11 +1,17 @@
 "use client";
 
-import { useRef } from "react";
+import Image from "next/image";
+import { useRef, useSyncExternalStore } from "react";
 import { Building2, LogOut, UserRound } from "lucide-react";
 import { DropdownMenu } from "radix-ui";
 
 import { Button } from "@/components/ui/button";
 import { WorkspaceLink as Link } from "@/components/unsaved-changes";
+import {
+  clearOwnProfilePhotoHint,
+  readOwnProfilePhotoHint,
+  subscribeOwnProfilePhotoHint,
+} from "./own-profile-photo-hint";
 import { accountInitials, type WorkspaceHeaderState } from "./workspace-header-model";
 
 const MENU_ITEM_CLASS =
@@ -29,6 +35,11 @@ export function AccountMenu({
   organizationCount,
 }: AccountMenuProps) {
   const logoutFormRef = useRef<HTMLFormElement>(null);
+  const ownPhotoVersion = useSyncExternalStore(
+    subscribeOwnProfilePhotoHint,
+    () => (state === "verified" ? readOwnProfilePhotoHint(signedInEmail) : null),
+    () => null,
+  );
 
   if (state === "checking") {
     return (
@@ -60,6 +71,7 @@ export function AccountMenu({
   }
 
   const initials = accountInitials(signedInEmail);
+  const photoUrl = ownPhotoVersion ? `/api/profile-photos/me?v=${encodeURIComponent(ownPhotoVersion)}` : null;
   const switchLabel =
     organizationCount && organizationCount > 1
       ? `Changer d’organisation (${organizationCount})`
@@ -76,9 +88,22 @@ export function AccountMenu({
         >
           <span
             aria-hidden="true"
-            className="flex size-[34px] shrink-0 items-center justify-center rounded-full border border-border bg-success text-xs font-bold text-primary shadow-xs transition-colors group-hover:border-primary/40"
+            className="relative flex size-[34px] shrink-0 items-center justify-center overflow-hidden rounded-full border border-border bg-success text-xs font-bold text-primary shadow-xs transition-colors group-hover:border-primary/40"
           >
-            {initials}
+            {photoUrl ? (
+              <Image
+                alt=""
+                className="object-cover"
+                fill
+                key={photoUrl}
+                onError={() => clearOwnProfilePhotoHint(signedInEmail)}
+                sizes="34px"
+                src={photoUrl}
+                unoptimized
+              />
+            ) : (
+              initials
+            )}
           </span>
         </Button>
       </DropdownMenu.Trigger>
