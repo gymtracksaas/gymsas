@@ -601,7 +601,7 @@ function probeDirectory(path) {
 export function findOnPath(name, env, platform = process.platform) {
   const pathKey = Object.keys(env).find(key => key.toUpperCase() === 'PATH');
   const extensions = platform === 'win32' ? ['', '.exe', '.com'] : [''];
-  for (const directory of (env[pathKey] ?? '').split(delimiter).filter(Boolean)) {
+  for (const directory of (env[pathKey] ?? '').split(delimiter).filter(isAbsolute)) {
     for (const extension of extensions) {
       const candidate = join(directory, `${name}${extension}`);
       if (isExecutable(candidate)) return candidate;
@@ -614,7 +614,7 @@ function probeCommand(name, versionArgs, env) {
   if (name === 'pnpm') {
     const pathKey = Object.keys(env).find(key => key.toUpperCase() === 'PATH');
     const candidates = [env.npm_execpath, ...(env[pathKey] ?? '').split(delimiter).filter(Boolean).map(directory => join(directory, 'node_modules/pnpm/bin/pnpm.cjs'))];
-    const path = candidates.find(candidate => /pnpm\.(?:c?js)$/.test(candidate ?? '') && isFile(candidate));
+    const path = candidates.find(candidate => typeof candidate === 'string' && isAbsolute(candidate) && /pnpm\.(?:c?js)$/.test(candidate) && isFile(candidate));
     if (path) {
       const result = spawnSync(process.execPath, [path, ...versionArgs], { encoding: 'utf8', timeout: 15000, env });
       return { present: result.status === 0, version: extractVersion(firstLine(result.stdout ?? '')), path };
@@ -648,8 +648,8 @@ function probePyYaml(env) {
 function probeGit(repoRoot, env) {
   const tool = probeCommand('git', ['--version'], env);
   if (!tool.present) return { present: false, version: null, path: null, isCheckout: false, topLevel: null, branch: null };
-  const topLevel = gitOutput(repoRoot, ['rev-parse', '--show-toplevel'], env);
-  const branch = gitOutput(repoRoot, ['rev-parse', '--abbrev-ref', 'HEAD'], env);
+  const topLevel = gitOutput(tool.path, repoRoot, ['rev-parse', '--show-toplevel'], env);
+  const branch = gitOutput(tool.path, repoRoot, ['rev-parse', '--abbrev-ref', 'HEAD'], env);
   const inside = topLevel !== null && resolve(topLevel) === resolve(repoRoot);
   return {
     present: true,
@@ -661,8 +661,8 @@ function probeGit(repoRoot, env) {
   };
 }
 
-function gitOutput(repoRoot, args, env) {
-  const result = spawnSync('git', ['-C', repoRoot, ...args], { encoding: 'utf8', timeout: 15000, env });
+function gitOutput(gitPath, repoRoot, args, env) {
+  const result = spawnSync(gitPath, ['-C', repoRoot, ...args], { encoding: 'utf8', timeout: 15000, env });
   if (result.status !== 0) return null;
   const value = (result.stdout ?? '').trim();
   return value === '' ? null : value;

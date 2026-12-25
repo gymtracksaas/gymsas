@@ -1,10 +1,11 @@
 import { execFileSync, spawn } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { accessSync, closeSync, constants, existsSync, fstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { runLocalGit } from '../dev/local-git.mjs';
 import { journeyEnvironment } from '../qa/journey-environment.mjs';
 import {
   FIXTURE_PASSWORD,
@@ -20,7 +21,7 @@ import {
   pgProgram,
 } from '../../tests/e2e/member-permissions/local-harness.ts';
 
-const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
+const root = realpathSync(resolve(dirname(fileURLToPath(import.meta.url)), '../..'));
 const LOAD_PLAN_ID = '00000000-0000-4000-8000-000000000701';
 const LOAD_CASH_PIN = '1234';
 const VALID_PROFILES = new Set(['smoke', 'load', 'stress']);
@@ -51,10 +52,39 @@ if (!VALID_PROFILES.has(values.profile)) {
   throw new Error(`Unsupported --profile ${values.profile}. Use smoke, load, or stress.`);
 }
 
-function loadEnvFile(filePath) {
-  if (!existsSync(filePath)) return {};
+function checkoutEnvPath(filePath, optional) {
+  const fromRoot = relative(root, filePath);
+  if (!fromRoot || fromRoot === '..' || fromRoot.startsWith(`..${sep}`) || isAbsolute(fromRoot)) {
+    throw new Error('--env-file must be inside the GymTrack checkout');
+  }
+  const segments = fromRoot.split(sep);
+  const filename = segments.pop();
+  let directory = root;
+  for (const segment of segments) {
+    const entry = readdirSync(directory, { withFileTypes: true }).find(item => item.name === segment);
+    if (!entry?.isDirectory()) throw new Error('--env-file must use checkout directories without symlinks');
+    directory = join(directory, entry.name);
+  }
+  const entry = readdirSync(directory, { withFileTypes: true }).find(item => item.name === filename);
+  if (!entry && optional) return undefined;
+  if (!entry) throw new Error('--env-file does not exist inside the GymTrack checkout');
+  if (!entry.isFile()) throw new Error('--env-file must be a regular file without symlinks');
+  return join(directory, entry.name);
+}
+
+function loadEnvFile(filePath, optional) {
+  const checkoutPath = checkoutEnvPath(filePath, optional);
+  if (!checkoutPath) return {};
+  const fd = openSync(checkoutPath, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  let content;
+  try {
+    if (!fstatSync(fd).isFile()) throw new Error('--env-file must be a regular file');
+    content = readFileSync(fd, 'utf8');
+  } finally {
+    closeSync(fd);
+  }
   const loaded = {};
-  for (const rawLine of readFileSync(filePath, 'utf8').split(/\r?\n/)) {
+  for (const rawLine of content.split(/\r?\n/)) {
     const line = rawLine.trim();
     if (!line || line.startsWith('#')) continue;
     const eq = line.indexOf('=');
@@ -123,25 +153,39 @@ function assertSafeTargetUrl(rawUrl, allowHost) {
 }
 
 const envFilePath = values['env-file'] ? resolve(root, values['env-file']) : join(root, '.env.loadtest');
-const fileEnv = loadEnvFile(envFilePath);
+const fileEnv = loadEnvFile(envFilePath, values['env-file'] === undefined);
 const mergedInput = { ...fileEnv, ...process.env };
 const baseProcessEnv = journeyEnvironment(process.env);
 delete baseProcessEnv.CI;
 
-function gitShortSha() {
-  try {
-    return execFileSync('git', ['-C', root, 'rev-parse', '--short', 'HEAD'], { encoding: 'utf8' }).trim();
-  } catch {
-    return 'unknown';
-  }
+function gitSha(short) {
+  const args = short ? ['rev-parse', '--short', 'HEAD'] : ['rev-parse', 'HEAD'];
+  const result = runLocalGit(args, { cwd: root, encoding: 'utf8' });
+  const sha = result.stdout?.trim();
+  return result.status === 0 && /^[a-f0-9]{4,64}$/.test(sha) ? sha : short ? 'unknown' : 'local-loadtest';
 }
 
-function gitFullSha() {
-  try {
-    return execFileSync('git', ['-C', root, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
-  } catch {
-    return 'local-loadtest';
+function postgresExecutable(name) {
+  const executable = pgProgram(name);
+  if (!isAbsolute(executable)) throw new Error('GYMTRACK_TEST_PG_BIN must be an absolute directory');
+  return executable;
+}
+
+function k6Executable() {
+  const configured = process.env.GYMTRACK_K6_BIN;
+  if (configured && !isAbsolute(configured)) throw new Error('GYMTRACK_K6_BIN must be an absolute executable path');
+  const candidates = process.platform === 'win32'
+    ? ['C:/Program Files/k6/k6.exe', 'C:/ProgramData/chocolatey/bin/k6.exe']
+    : ['/usr/local/bin/k6', '/usr/bin/k6', '/bin/k6', '/opt/homebrew/bin/k6', '/snap/bin/k6'];
+  for (const executable of configured ? [configured] : candidates) {
+    try {
+      accessSync(executable, constants.X_OK);
+      if (statSync(executable).isFile()) return executable;
+    } catch {
+      continue;
+    }
   }
+  throw new Error('Install k6 in a standard location or set GYMTRACK_K6_BIN to its absolute executable path');
 }
 
 function freePort() {
@@ -162,7 +206,7 @@ function freePort() {
 
 function runPsql(args) {
   const cleanEnv = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^PG/i.test(k)));
-  execFileSync(pgProgram('psql'), ['-X', '-v', 'ON_ERROR_STOP=1', ...args], {
+  execFileSync(postgresExecutable('psql'), ['-X', '-v', 'ON_ERROR_STOP=1', ...args], {
     env: cleanEnv,
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -316,8 +360,8 @@ function runK6(scriptPath, k6Overrides, reportPath, testId) {
     if (scopedK6Env.K6_PROMETHEUS_RW_SERVER_URL) {
       args.push('-o', 'experimental-prometheus-rw');
     }
-    args.push(scriptPath);
-    const child = spawn('k6', args, {
+    args.push('--', scriptPath);
+    const child = spawn(k6Executable(), args, {
       cwd: root,
       stdio: 'inherit',
       env: scopedK6Env,
@@ -333,7 +377,7 @@ async function main() {
   mkdirSync(artifactDir, { recursive: true });
   const reportPath = join(artifactDir, 'report.html');
   const scriptPath = join(root, 'tests/performance', `${values.profile}.ts`);
-  const testId = `${gitShortSha()}-${values.profile}-${Date.now()}`;
+  const testId = `${gitSha(true)}-${values.profile}-${Date.now()}`;
   const externalTarget = (values.target || mergedInput.GYMTRACK_LOAD_BASE_URL || '').trim();
 
   if (externalTarget) {
@@ -359,21 +403,23 @@ async function main() {
   try {
     const pgPort = await freePort();
     const apiPort = await freePort();
+    const initdb = postgresExecutable('initdb');
+    const pgCtl = postgresExecutable('pg_ctl');
     const pgDir = mkdtempSync(join(tmpdir(), 'gymtrack-load-pg-'));
     const dataDir = join(pgDir, 'data');
 
-    execFileSync(pgProgram('initdb'), ['-D', dataDir, '-U', 'postgres', '-A', 'trust', '--no-locale', '-E', 'UTF8'], {
+    execFileSync(initdb, ['-D', dataDir, '-U', 'postgres', '-A', 'trust', '--no-locale', '-E', 'UTF8'], {
       stdio: 'ignore',
     });
-    execFileSync(pgProgram('pg_ctl'), [
+    execFileSync(pgCtl, [
       '-D', dataDir,
       '-l', join(pgDir, 'postgres.log'),
-      '-o', `-h 127.0.0.1 -p ${pgPort} -k ${pgDir}`,
+      '-o', `-h 127.0.0.1 -p ${pgPort} -c unix_socket_directories=`,
       '-w', 'start',
     ], { stdio: 'ignore' });
     cleanups.push(() => {
       try {
-        execFileSync(pgProgram('pg_ctl'), ['-D', dataDir, '-m', 'fast', '-w', 'stop'], { stdio: 'ignore' });
+        execFileSync(pgCtl, ['-D', dataDir, '-m', 'fast', '-w', 'stop'], { stdio: 'ignore' });
       } catch {}
       rmSync(pgDir, { recursive: true, force: true });
     });
@@ -397,10 +443,10 @@ async function main() {
       DEMO_REQUEST_TRUSTED_PROXY_HOPS: '0',
       RBAC_CUSTOM_ROLE_ACTIONS: '',
       OBSERVE_ENABLED: 'false',
-      GYMTRACK_TELEMETRY_RELEASE: mergedInput.GYMTRACK_TELEMETRY_RELEASE || gitFullSha(),
+      GYMTRACK_TELEMETRY_RELEASE: mergedInput.GYMTRACK_TELEMETRY_RELEASE || gitSha(false),
     };
 
-    const apiChild = spawn(process.execPath, [apiEntry], {
+    const apiChild = spawn(process.execPath, ['--', apiEntry], {
       cwd: root,
       env: apiEnv,
       stdio: ['ignore', 'pipe', 'pipe'],

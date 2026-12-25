@@ -1,8 +1,8 @@
-import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, lstatSync, readFileSync, readdirSync, mkdirSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, isAbsolute, join, posix, relative, sep } from 'node:path';
+import { runLocalGit } from '../dev/local-git.mjs';
 
 function loadTypeScript() {
   for (const base of [new URL('../../apps/api/package.json', import.meta.url), import.meta.url]) {
@@ -98,7 +98,10 @@ function resolveApiTestImports(root, files, apiTestInput) {
 
 export function buildInputs(root, environment, target) {
   root = realpathSync(root);
-  const files = execFileSync('git', ['ls-files', '--cached', '--others', '--exclude-standard', '-z'], { cwd: root, encoding: 'utf8' }).split('\0').filter(Boolean);
+  const git = runLocalGit(['ls-files', '--cached', '--others', '--exclude-standard', '-z'], { cwd: root, encoding: 'utf8' });
+  if (git.error) throw git.error;
+  if (git.status !== 0) throw new Error(git.stderr?.trim() || 'Git unavailable or terminated.');
+  const files = git.stdout.split('\0').filter(Boolean);
   const apiTestInput = path => /^apps\/api\/(?:test\/|src\/(?:.*spec\.ts$|payments\/financial-test-support\.ts$))/.test(path);
   const webEnv = path => /^apps\/web\/\.env(?:\.[^/]+)?$/.test(path);
   const appFiles = files.filter(path => path.startsWith(`apps/${target}/`) && !path.split('/').some(name => name.startsWith('.env')));

@@ -1,18 +1,14 @@
-import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { git, resolveCommit } from './local-git.mjs';
 import { changedPaths, resolveMergeBase } from './checks-changed.mjs';
 
 const root = resolve(import.meta.dirname, '../..');
 const require = createRequire(new URL('../../apps/api/package.json', import.meta.url));
 const ts = require('typescript');
-
-function git(cwd, args) {
-  return execFileSync('git', args, { cwd, encoding: 'utf8', maxBuffer: 32 * 1024 * 1024 });
-}
 
 export function isExcludedPath(path) {
   const normalized = String(path).replaceAll('\\', '/');
@@ -671,8 +667,9 @@ function parseDiffLines(diffText, changedMap) {
 export function changedLines(cwd = root, base = 'origin/develop', mergeBase = resolveMergeBase(cwd, base)) {
   const changedMap = new Map();
   try {
+    const commit = resolveCommit(cwd, mergeBase);
     const diff = ['-c', 'core.quotepath=false', 'diff', '--no-ext-diff', '--no-textconv', '--no-renames'];
-    const numstat = git(cwd, [...diff, '--numstat', '-z', mergeBase, '--']);
+    const numstat = git(cwd, [...diff, '--numstat', '-z', commit, '--']);
     for (const entry of numstat.split('\0')) {
       if (!entry.startsWith('-\t-\t')) continue;
       const file = entry.slice(4);
@@ -682,7 +679,7 @@ export function changedLines(cwd = root, base = 'origin/develop', mergeBase = re
         throw new Error(`Git suppressed text diff for ${file}.`);
       }
     }
-    parseDiffLines(git(cwd, [...diff, '-U0', '--no-color', '--src-prefix=a/', '--dst-prefix=b/', mergeBase, '--']), changedMap);
+    parseDiffLines(git(cwd, [...diff, '-U0', '--no-color', '--src-prefix=a/', '--dst-prefix=b/', commit, '--']), changedMap);
     for (const file of git(cwd, ['ls-files', '--others', '--exclude-standard', '-z']).split('\0').filter(Boolean)) {
       changedMap.set(file, new Set());
     }

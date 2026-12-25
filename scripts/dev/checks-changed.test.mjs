@@ -1,11 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
 import { assertVitestSelection, browserJourneys, changedPaths, commandDecisions, explicitPath, makePlan, runCommand, testKind } from './checks-changed.mjs';
+import { resolveCommit } from './local-git.mjs';
 import { pnpmPath } from '../qa/pnpm-path.mjs';
 
 function fixture(t) {
@@ -19,6 +21,52 @@ function fixture(t) {
   git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '--quiet', '-m', 'base');
   return { root, git, put, base: git('rev-parse', 'HEAD') };
 }
+
+test('Git-based checks accept symbolic revisions without executable PATH lookup', t => {
+  const f = fixture(t);
+  f.put('scripts/example.test.mjs', 'test("example", () => {});\n');
+  f.git('add', '.');
+  f.git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '--quiet', '-m', 'test');
+
+  for (const file of ['dev/checks-changed.mjs', 'dev/local-git.mjs', 'qa/pnpm-path.mjs', 'db/bash-path.mjs', 'test-delta.cjs']) {
+    f.put(`scripts/${file}`, readFileSync(new URL(`../${file}`, import.meta.url), 'utf8'));
+  }
+  const run = (script, ...args) => spawnSync(process.execPath, [join(f.root, 'scripts', script), ...args], {
+    cwd: f.root,
+    encoding: 'utf8',
+    env: { ...process.env, PATH: '' },
+  });
+
+  const checks = run('dev/checks-changed.mjs', '--plan', '--json', '--base', 'HEAD~1');
+  assert.equal(checks.status, 0, checks.stderr);
+  assert.equal(JSON.parse(checks.stdout).mergeBase, f.base);
+
+  const delta = run('test-delta.cjs', '--json', '--base', 'HEAD~1', '--head', 'HEAD');
+  assert.equal(delta.status, 0, delta.stderr);
+  const result = JSON.parse(delta.stdout);
+  assert.equal(result.range, 'HEAD~1...HEAD');
+
+  for (const [script, ...args] of [
+    ['dev/checks-changed.mjs', '--plan', '--base=--help'],
+    ['test-delta.cjs', '--base', 'HEAD', '--head=--help'],
+  ]) {
+    const invalid = run(script, ...args);
+    assert.equal(invalid.status, 1);
+    assert.match(invalid.stderr, /revision/);
+  }
+});
+
+test('Git revision resolution accepts commit refs and rejects malformed or non-commit input', t => {
+  const f = fixture(t);
+  f.git('branch', 'baseline');
+  f.git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'tag', '-am', 'baseline', 'baseline-tag');
+  for (const revision of [f.base, 'refs/heads/baseline', 'refs/tags/baseline-tag']) {
+    assert.equal(resolveCommit(f.root, revision), f.base);
+  }
+  for (const revision of ['HEAD\nHEAD', 'HEAD\r', 'HEAD\0', 'HEAD\t', 'HEAD^{tree}', 'refs/heads/missing']) {
+    assert.throws(() => resolveCommit(f.root, revision), /Git revision/);
+  }
+});
 
 const options = base => ({ base, test: [] });
 
@@ -127,6 +175,14 @@ test('all existing runners receive explicit files and optional case filters', t 
   assert.equal(plan.automaticInstall, false);
 });
 
+test('CLI rejects an invalid --name regex before planning', () => {
+  const script = fileURLToPath(new URL('./checks-changed.mjs', import.meta.url));
+  const result = spawnSync(process.execPath, [script, '--plan', '--name', '['], { encoding: 'utf8' });
+  assert.equal(result.status, 1);
+  assert.equal(result.stdout, '');
+  assert.match(result.stderr, /^Invalid --name regex:/);
+});
+
 test('database security and templated database tests get separate jobs', t => {
   const f = fixture(t);
   const security = 'apps/api/test/database-security.integration.test.ts';
@@ -200,7 +256,7 @@ test('timeout terminates an owned descendant on Linux', { skip: process.platform
 
 test('dependency preflight blocks missing dependencies even inside a pnpm script', async t => {
   const f = fixture(t);
-  for (const file of ['dev/checks-changed.mjs', 'qa/pnpm-path.mjs', 'db/bash-path.mjs']) {
+  for (const file of ['dev/checks-changed.mjs', 'dev/local-git.mjs', 'qa/pnpm-path.mjs', 'db/bash-path.mjs']) {
     f.put(`scripts/${file}`, readFileSync(new URL(`../${file}`, import.meta.url), 'utf8'));
   }
   f.put('package.json', JSON.stringify({ name: 'focused-preflight-fixture', private: true }, null, 2));
@@ -314,7 +370,7 @@ test('coupled manifest, CI config and theme changes auto-select their guard test
 
 test('workspace manifests select installation policy and --plan leaves the tree untouched', t => {
   const f = fixture(t);
-  for (const file of ['dev/checks-changed.mjs', 'qa/pnpm-path.mjs', 'db/bash-path.mjs']) f.put(`scripts/${file}`, readFileSync(new URL(`../${file}`, import.meta.url), 'utf8'));
+  for (const file of ['dev/checks-changed.mjs', 'dev/local-git.mjs', 'qa/pnpm-path.mjs', 'db/bash-path.mjs']) f.put(`scripts/${file}`, readFileSync(new URL(`../${file}`, import.meta.url), 'utf8'));
   f.put('scripts/delivery/policy-installation.test.mjs', "import test from 'node:test'; test('policy', () => {});");
   f.put('package.json', JSON.stringify({ name: 'manifest-fixture', private: true }));
   f.put('pnpm-workspace.yaml', 'packages:\n  - "apps/*"\n');
@@ -367,7 +423,7 @@ function writeFixtureLockfile(f) {
 
 test('manifest mismatch blocks selected tests during execution preflight', async t => {
   const f = fixture(t);
-  for (const file of ['dev/checks-changed.mjs', 'qa/pnpm-path.mjs', 'db/bash-path.mjs']) f.put(`scripts/${file}`, readFileSync(new URL(`../${file}`, import.meta.url), 'utf8'));
+  for (const file of ['dev/checks-changed.mjs', 'dev/local-git.mjs', 'qa/pnpm-path.mjs', 'db/bash-path.mjs']) f.put(`scripts/${file}`, readFileSync(new URL(`../${file}`, import.meta.url), 'utf8'));
   f.put('scripts/delivery/policy-installation.test.mjs', "import test from 'node:test'; import {writeFileSync} from 'node:fs'; test('policy', () => writeFileSync('policy-ran', 'yes'));");
   f.put('package.json', JSON.stringify({ name: 'preflight-fixture', private: true }, null, 2));
   f.put('pnpm-workspace.yaml', 'packages:\n  - "apps/*"\n');
@@ -516,7 +572,7 @@ test('bash-path companion mapping selects checks-changed regression suite', t =>
 
 test('explicit --test keeps manifest preflight on lockfile drift', async t => {
   const f = fixture(t);
-  for (const file of ['dev/checks-changed.mjs', 'qa/pnpm-path.mjs', 'db/bash-path.mjs']) f.put(`scripts/${file}`, readFileSync(new URL(`../${file}`, import.meta.url), 'utf8'));
+  for (const file of ['dev/checks-changed.mjs', 'dev/local-git.mjs', 'qa/pnpm-path.mjs', 'db/bash-path.mjs']) f.put(`scripts/${file}`, readFileSync(new URL(`../${file}`, import.meta.url), 'utf8'));
   const selected = 'scripts/dev/marker.test.mjs';
   f.put(selected, "import test from 'node:test'; import { writeFileSync } from 'node:fs'; test('marker', () => writeFileSync('marker-ran', 'yes'));");
   f.put('package.json', JSON.stringify({ name: 'explicit-preflight-fixture', private: true }, null, 2));
@@ -554,7 +610,7 @@ test('explicit --test keeps manifest preflight on lockfile drift', async t => {
 
 test('explicit --test runs after synchronized manifest preflight', async t => {
   const f = fixture(t);
-  for (const file of ['dev/checks-changed.mjs', 'dev/focused-test-reporter.mjs', 'qa/pnpm-path.mjs', 'db/bash-path.mjs']) f.put(`scripts/${file}`, readFileSync(new URL(`../${file}`, import.meta.url), 'utf8'));
+  for (const file of ['dev/checks-changed.mjs', 'dev/local-git.mjs', 'dev/focused-test-reporter.mjs', 'qa/pnpm-path.mjs', 'db/bash-path.mjs']) f.put(`scripts/${file}`, readFileSync(new URL(`../${file}`, import.meta.url), 'utf8'));
   const selected = 'scripts/dev/marker.test.mjs';
   f.put(selected, "import test from 'node:test'; import { writeFileSync } from 'node:fs'; test('marker', () => writeFileSync('marker-ran', 'yes'));");
   f.put('package.json', JSON.stringify({ name: 'explicit-preflight-fixture', private: true }, null, 2));
@@ -613,7 +669,7 @@ test('build decisions surface theme journey prerequisites and distinguish strict
 
 test('source-only execution and plan explicitly disclose that no checks ran', t => {
   const f = fixture(t);
-  for (const file of ['dev/checks-changed.mjs', 'qa/pnpm-path.mjs', 'db/bash-path.mjs']) f.put(`scripts/${file}`, readFileSync(new URL(`../${file}`, import.meta.url), 'utf8'));
+  for (const file of ['dev/checks-changed.mjs', 'dev/local-git.mjs', 'qa/pnpm-path.mjs', 'db/bash-path.mjs']) f.put(`scripts/${file}`, readFileSync(new URL(`../${file}`, import.meta.url), 'utf8'));
   f.put('apps/api/src/service.ts');
   for (const flags of [[], ['--plan']]) {
     const output = execFileSync(process.execPath, [join(f.root, 'scripts/dev/checks-changed.mjs'), '--base', f.base, ...flags], { cwd: f.root, encoding: 'utf8' });
@@ -665,7 +721,7 @@ test('browser recommendations match Playwright spec availability and mobile cove
 
 test('working-tree test additions enter the Keep Bar advisory and focused lint plan', t => {
   const f = fixture(t);
-  for (const file of ['dev/checks-changed.mjs', 'qa/pnpm-path.mjs', 'db/bash-path.mjs', 'test-delta.cjs']) {
+  for (const file of ['dev/checks-changed.mjs', 'dev/local-git.mjs', 'qa/pnpm-path.mjs', 'db/bash-path.mjs', 'test-delta.cjs']) {
     f.put(`scripts/${file}`, readFileSync(new URL(`../${file}`, import.meta.url), 'utf8'));
   }
   const testFile = 'scripts/dev/example.test.mjs';

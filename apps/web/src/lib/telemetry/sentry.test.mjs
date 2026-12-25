@@ -193,6 +193,11 @@ test("span scrubber keeps timings, vitals and trace links but drops every unappr
   assert.equal(JSON.stringify([segment, child, vital]).includes("PRIVATE"), false);
 });
 
+test("route scrubbing without a browser origin resolves paths and drops external URLs", () => {
+  assert.equal(routeTemplate("/dashboard/members/PRIVATE?email=PRIVATE"), "/dashboard/members/[memberId]");
+  assert.equal(routeTemplate("http://other.example/dashboard/members/PRIVATE"), "external_request");
+});
+
 test("span scrubber fails closed on opaque origins and on throwing input", (t) => {
   const secret = "PRIVATE-fatima@example.test";
   const base = { trace_id: "a".repeat(32), span_id: "b".repeat(16), parent_span_id: "c".repeat(16), start_timestamp: 1, end_timestamp: 2, status: "error", is_segment: false };

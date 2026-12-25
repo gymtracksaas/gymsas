@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -29,6 +29,21 @@ test("check:contract base validation covers all tracked specs", () => {
   assert.equal(result.status, 0, result.stdout + result.stderr);
   for (const spec of specs) assert.match(result.stdout, new RegExp(spec.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
   assert.match(result.stdout, /OpenAPI validation PASSED/);
+});
+
+test("a tracked spec name cannot redirect the validator through a symbolic link", {
+  skip: process.platform === "win32",
+}, () => {
+  const directory = mkdtempSync(join(tmpdir(), "gymtrack-openapi-"));
+  try {
+    const file = join(directory, "payment-periods-api.yaml");
+    symlinkSync(join(root, specs[1]), file);
+    const result = run([file]);
+    assert.equal(result.status, 1);
+    assert.match(result.stdout, /could not read OpenAPI document/);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
 });
 
 test("base validation rejects an unresolved unquoted $ref in a non-customer spec", () => {

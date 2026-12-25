@@ -40,6 +40,20 @@ function actions(result) {
   return [result.api.action, result.web.action];
 }
 
+test('build provenance finds Git without relying on PATH', t => {
+  const { root, env } = buildFixture(t);
+  const expected = buildInputs(root, env, 'api');
+  const pathKey = Object.keys(process.env).find(key => key.toUpperCase() === 'PATH') ?? 'PATH';
+  const previousPath = process.env[pathKey];
+  try {
+    process.env[pathKey] = join(root, 'missing-bin');
+    assert.deepEqual(buildInputs(root, env, 'api'), expected);
+  } finally {
+    if (previousPath === undefined) delete process.env[pathKey];
+    else process.env[pathKey] = previousPath;
+  }
+});
+
 test('receipts split API and web edits and reuse across docs and test-only changes', async t => {
   const f = buildFixture(t);
   f.put('.cache/journeys-build.json', JSON.stringify({ identity: 'legacy' }));

@@ -7,7 +7,9 @@ $refs, declared security schemes and typed response content. The frozen
 customer-domain spec additionally keeps its exact contract assertions. This is
 not a full OpenAPI conformance scanner.
 """
+import os
 import re
+import stat
 import sys
 from pathlib import Path
 
@@ -36,10 +38,16 @@ def check(condition, message):
 
 
 def load_document(path):
-    key = str(path)
-    if key not in documents:
-        documents[key] = yaml.safe_load(Path(path).read_text(encoding="utf-8"))
-    return documents[key]
+    path = path.parent.resolve() / path.name
+    if path not in documents:
+        if path.is_symlink() or not path.is_file():
+            raise OSError("expected a regular OpenAPI file")
+        flags = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_NOFOLLOW", 0)
+        with os.fdopen(os.open(path, flags), encoding="utf-8") as stream:
+            if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
+                raise OSError("expected a regular OpenAPI file")
+            documents[path] = yaml.safe_load(stream)
+    return documents[path]
 
 
 def pointer(document, ref):
@@ -372,9 +380,13 @@ for spec in SPECS:
     if path.name not in TRACKED:
         failures.append(f"untracked spec: {spec}")
         continue
-    document = load_document(path)
     label = path.name
-    ops, refs, paths = validate_base(document, label)
+    try:
+        document = load_document(path)
+        ops, refs, paths = validate_base(document, label)
+    except (OSError, UnicodeError, yaml.YAMLError) as error:
+        failures.append(f"{label}: could not read OpenAPI document ({type(error).__name__})")
+        continue
     if path.name == "customer-domain-api-contract.yaml":
         doc = document
         customer_ops = validate_customer()

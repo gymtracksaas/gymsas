@@ -1,9 +1,10 @@
-import { execFileSync, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { assertProofSources, classifyProof, pairProofScreenshots, proofExit } from './journey-results.mjs';
 import { pnpmPath } from './pnpm-path.mjs';
+import { runLocalGit } from '../dev/local-git.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const args = process.argv.slice(2);
@@ -23,7 +24,12 @@ if (!baseRef || !target || !expectedError || !args.length) throw new Error('Use 
 const parent = join(root, '.cache/journey-proof');
 mkdirSync(parent, { recursive: true });
 const output = mkdtempSync(join(parent, 'proof-'));
-const git = (...values) => execFileSync('git', ['-C', root, ...values], { encoding: 'utf8' }).trim();
+const git = (...values) => {
+  const result = runLocalGit(values, { cwd: root, encoding: 'utf8' });
+  if (result.error) throw result.error;
+  if (result.status !== 0) throw new Error(result.stderr?.trim() || 'Git unavailable or terminated.');
+  return result.stdout.trim();
+};
 const pnpm = pnpmPath();
 const proof = { target, expectedError, repeats, args, sides: {}, screenshots: [], exitCode: 2, worktrees: [], note: 'Proof worktrees are retained for inspection; only application code/builds vary. Current test harness and fixtures are used on both sides.' };
 function formatScreenshots(pairs) {

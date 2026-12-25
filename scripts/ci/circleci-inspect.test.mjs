@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -19,7 +19,9 @@ import {
   redactToken,
   resolvePipelineAndWorkflow,
   shaMatchesPipeline,
+  verifiedCommitSha,
 } from './circleci-inspect.mjs';
+import { runTrustedProcess } from './trusted-process.mjs';
 
 test('database receipt follows a provider download redirect without forwarding the API token', async (t) => {
   const artifact = 'https://output.circle-artifacts.com/path';
@@ -71,6 +73,37 @@ test('token discovery supports --env-file path', (t) => {
   writeFileSync(envFile, 'CIRCLE_TOKEN=custom-token\n');
   const result = discoverCircleToken({}, { cwd: dir, envFile });
   assert.equal(result.token, 'custom-token');
+  assert.equal(discoverCircleToken({}, { cwd: dir, envFile: 'custom.env' }).path, envFile);
+});
+
+test('token discovery ignores env files outside the checkout and symlinks to them', (t) => {
+  const cwd = mkdtempSync(join(tmpdir(), 'circleci-inspect-'));
+  const outside = mkdtempSync(join(tmpdir(), 'circleci-inspect-'));
+  t.after(() => {
+    rmSync(cwd, { recursive: true, force: true });
+    rmSync(outside, { recursive: true, force: true });
+  });
+  const envFile = join(outside, 'custom.env');
+  writeFileSync(envFile, 'CIRCLE_TOKEN=outside-token\n');
+  assert.equal(discoverCircleToken({}, { cwd, envFile }).token, null);
+  const link = join(cwd, 'linked.env');
+  symlinkSync(envFile, link);
+  assert.equal(discoverCircleToken({}, { cwd, envFile: link }).token, null);
+});
+
+test('token discovery ignores a directory passed as an env file', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'circleci-inspect-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  assert.equal(discoverCircleToken({}, { envFile: dir }).token, null);
+});
+
+test('invalid CLI arguments are rejected before CircleCI requests', async (t) => {
+  const fetcher = t.mock.method(globalThis, 'fetch');
+  const options = { env: { CIRCLE_TOKEN: 'test-token' } };
+  await assert.rejects(main(['evidence', '--sha=--help'], options), /full Git commit SHA/);
+  await assert.rejects(main(['logs', '--tail=-2'], options), /non-negative integer/);
+  await assert.rejects(main(['status', 'extra'], options), /Expected one of/);
+  assert.equal(fetcher.mock.callCount(), 0);
 });
 
 test('SHA matching covers vcs and GitLab trigger_parameters', () => {
@@ -83,6 +116,25 @@ test('SHA matching covers vcs and GitLab trigger_parameters', () => {
   assert.equal(shaMatchesPipeline(pipeline, 'ghi789'), true);
   assert.equal(shaMatchesPipeline(pipeline, 'zzz'), false);
   assert.equal(pipelineSha(pipeline), 'abc123');
+});
+
+test('classifier SHA lookup accepts historical commits and rejects non-commit objects', t => {
+  const cwd = mkdtempSync(join(tmpdir(), 'circleci-history-'));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  runTrustedProcess('git', ['init', '--quiet'], { cwd });
+  for (const message of ['baseline', 'current']) {
+    runTrustedProcess('git', [
+      '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid',
+      'commit', '--quiet', '--allow-empty', '-m', message,
+    ], { cwd });
+  }
+  const resolveRef = (ref) => runTrustedProcess('git', ['rev-parse', ref], {
+    cwd,
+    encoding: 'utf8',
+  }).trim();
+  const historical = resolveRef('HEAD^');
+  assert.equal(verifiedCommitSha(cwd, historical), historical);
+  assert.throws(() => verifiedCommitSha(cwd, resolveRef('HEAD^{tree}')), /local Git commit/);
 });
 
 test('project slug encoding preserves path separators and rejects invalid slugs', () => {
