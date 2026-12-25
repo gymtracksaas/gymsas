@@ -20,6 +20,10 @@ async function isMissingObject(response: globalThis.Response): Promise<boolean> 
   return ('code' in body && body.code === 'NoSuchKey') || ('error' in body && body.error === 'not_found');
 }
 
+async function discard(response: globalThis.Response): Promise<void> {
+  await response.body?.cancel().catch(() => undefined);
+}
+
 @Injectable()
 export class ProfilePhotoStorageService {
   constructor(private readonly config: ConfigService) {}
@@ -45,11 +49,12 @@ export class ProfilePhotoStorageService {
     const response = await this.send(`${BUCKET}/${objectPath(photo)}`, { method: 'GET' });
     if (!response.ok) {
       if (await isMissingObject(response)) return null;
+      await discard(response);
       throw new CustomerDomainError('SERVICE_UNAVAILABLE');
     }
     if (response.headers.get('content-type')?.split(';', 1)[0] !== 'image/webp' ||
       Number(response.headers.get('content-length')) > MAX_STORED_PHOTO_BYTES) {
-      await response.body?.cancel();
+      await discard(response);
       throw new CustomerDomainError('SERVICE_UNAVAILABLE');
     }
     const bytes = await response.arrayBuffer().catch(() => null);
@@ -63,7 +68,7 @@ export class ProfilePhotoStorageService {
       headers: { 'content-type': 'image/webp', 'x-upsert': 'false', 'cache-control': 'max-age=0' },
       body: new Uint8Array(bytes),
     });
-    await response.body?.cancel();
+    await discard(response);
     if (!response.ok) throw new CustomerDomainError('SERVICE_UNAVAILABLE');
   }
 
@@ -77,7 +82,10 @@ export class ProfilePhotoStorageService {
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ prefix, limit: LIST_LIMIT, offset: 0 }),
     });
-    if (!response.ok) throw new CustomerDomainError('SERVICE_UNAVAILABLE');
+    if (!response.ok) {
+      await discard(response);
+      throw new CustomerDomainError('SERVICE_UNAVAILABLE');
+    }
     const entries: unknown = await response.json().catch(() => null);
     if (!Array.isArray(entries)) throw new CustomerDomainError('SERVICE_UNAVAILABLE');
     const oldest = Date.now() - ORPHAN_AGE_MS;
@@ -96,7 +104,7 @@ export class ProfilePhotoStorageService {
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ prefixes }),
     });
-    await response.body?.cancel();
+    await discard(response);
     if (!response.ok) throw new CustomerDomainError('SERVICE_UNAVAILABLE');
   }
 }

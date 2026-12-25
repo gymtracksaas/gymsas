@@ -81,7 +81,7 @@ export function ProfilePhoto({ kind, id, organizationId, label, photoVersion, ed
       .then((response) => response.ok, () => false);
     flushSync(() => {
       setPending(false);
-      if (removed) setVersion(null);
+      if (removed) setVersion((current) => current === version ? null : current);
       setMessage(removed ? "Photo supprimée." : null);
       setFailure(removed ? null : "Impossible de supprimer la photo. Réessayez.");
     });
