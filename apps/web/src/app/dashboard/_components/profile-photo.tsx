@@ -6,6 +6,8 @@ import { useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
 import { Button } from "@/components/ui/button";
+import { currentSessionRevision } from "@/lib/auth/session-revision";
+import { markDashboardDataChanged } from "@/lib/view-data/route-freshness";
 import { PHOTO_ACCEPT, photoFileError } from "./photo-crop";
 
 const PhotoCropDialog = dynamic(() => import("./photo-crop-dialog"), {
@@ -56,6 +58,8 @@ export function ProfilePhoto({ kind, id, organizationId, label, photoVersion, ed
   const visible = version !== null && failedUrl !== url;
   const removable = Boolean(version) || visible;
 
+  const markChanged = () => markDashboardDataChanged({ sessionRevision: currentSessionRevision(), organizationId });
+
   const save = async (photo: Blob): Promise<string | null> => {
     try {
       const response = await fetch(url, {
@@ -63,6 +67,7 @@ export function ProfilePhoto({ kind, id, organizationId, label, photoVersion, ed
       });
       if (!response.ok) return saveError(response.status);
       const saved = await response.json() as { photoVersion: string };
+      markChanged();
       setVersion(saved.photoVersion);
       setFile(null);
       setMessage("Photo enregistrée.");
@@ -79,6 +84,7 @@ export function ProfilePhoto({ kind, id, organizationId, label, photoVersion, ed
     setFailure(null);
     const removed = await fetch(url, { method: "DELETE", cache: "no-store", signal: AbortSignal.timeout(UPLOAD_TIMEOUT_MS) })
       .then((response) => response.ok, () => false);
+    if (removed) markChanged();
     flushSync(() => {
       setPending(false);
       if (removed) setVersion((current) => current === version ? null : current);

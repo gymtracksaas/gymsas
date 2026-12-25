@@ -151,8 +151,7 @@ test('an operator crops, saves, reuses and removes a large member photo', async 
   await removal.press('Enter');
   await expect(removal).toBeDisabled();
   await choose(page, original);
-  await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 500)));
-  await expect(dialog).toBeHidden();
+  await expect(dialog.waitFor({ state: 'visible', timeout: 1_500 })).rejects.toThrow('Timeout');
   settleRemoval();
   await expect(dialog.getByRole('img', { name: 'Aperçu de la photo recadrée' })).toBeVisible();
   await expect.poll(() => dialog.evaluate((element) => element.contains(document.activeElement))).toBe(true);
@@ -163,6 +162,11 @@ test('an operator crops, saves, reuses and removes a large member photo', async 
   await expect(page.getByRole('img', { name: 'Aucune photo de profil' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Choisir une photo' })).toBeFocused();
   expect([...storage.objects.keys()].filter((name) => name.includes(memberId))).toEqual([]);
+
+  await page.getByRole('link', { name: 'Membres', exact: true }).first().click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Membres', exact: true })).toBeVisible();
+  await page.goBack();
+  await expect(page.getByRole('button', { name: 'Choisir une photo' })).toBeVisible();
 });
 
 test('an account photo appears in the account menu and on the staff page on a phone', async ({ page }, testInfo) => {
