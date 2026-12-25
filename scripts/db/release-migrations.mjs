@@ -7,7 +7,9 @@ import { migrationRisks, unreviewedRisks } from './reviewed-migrations.mjs';
 
 const manifestPath = 'supabase/migrations/manifest.json';
 
-export const manifestVersions = (manifest) => Object.keys(manifest).map((name) => name.slice(0, 14)).sort();
+export const manifestVersions = (manifest) => Object.keys(manifest).map((name) => name.slice(0, 14)).sort(
+  (a, b) => (a < b ? -1 : a > b ? 1 : 0),
+);
 
 export function readReleasedManifest(run = runTrustedProcess) {
   return JSON.parse(run('git', ['show', `refs/remotes/origin/main:${manifestPath}`], { encoding: 'utf8' }));

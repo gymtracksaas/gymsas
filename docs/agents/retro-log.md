@@ -12,6 +12,12 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 
 ## Entries (newest first)
 
+### 2026-12-25 — Issue #746 (deterministic ordering)
+- **Lane & models** Standard, GPT-6.2 Sol low and Codex review.
+- **Friction** Migration history may include a null marker.
+- **Root cause** Default sorting converts the marker to text before ordering.
+- **Guardrail proposal** None (one-off). Checked parity with null, duplicate and Unicode inputs.
+
 ### 2026-12-25 — Issue #739 (tooling and reliability)
 - **Lane & models** Standard, GPT-6.2 Sol low and Codex review.
 - **Friction** A local test selector included the load runner. It stopped before starting a workload.
@@ -132,9 +138,3 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 - **Root cause:** React applies a state change from a document listener before the event reaches the link.
 - **Guardrail:** None (one-off). The Caisse journey now checks the address, the focus and the removed action after a reset.
 - **Found by the v1.10.0 release gate:** A filtered list refused because of its site has its own page, `WorkspaceRefusal`, which did not get the clear action. `clear-filters.test.mjs` now covers that refusal on the four lists, so the pull request checks catch it before the browser run.
-
-### 2026-12-23 — Issue #639 (member number, phone and site)
-- **Lane & model(s):** Standard — Claude Opus, solo.
-- **Friction / mistake observed:** The `GT-` form was written three times in SQL and once in TypeScript, although the receipt query already read the complete member row.
-- **Root cause:** Each reader built the displayed number locally because no shared helper existed.
-- **Guardrail:** None (one-off). `contracts/member-number.ts` owns the form, and `contracts.spec.ts` checks that search accepts every published number.
