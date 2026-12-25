@@ -20,6 +20,16 @@ describe('createStaffMember', () => {
     });
   });
 
+  it('preserves the email shape and applies the length limit before lowercasing', () => {
+    const maxEmail = `${'A'.repeat(249)}İ@B.C`;
+    for (const email of ['a@.b.c', 'a@b.c.', 'a@b..', maxEmail]) {
+      expect(createStaffMember({ ...body, email: ` ${email} ` }).email).toBe(email.toLowerCase());
+    }
+    for (const email of ['@b.c', 'a@@b.c', 'a@.b', 'a@b.', 'a@bc', 'a@b.\u00a0c', `A${maxEmail}`]) {
+      expect(() => createStaffMember({ ...body, email })).toThrow();
+    }
+  });
+
   it('accepts the cashier preset only with sites and without a custom role', () => {
     const preset = { displayName: body.displayName, email: body.email, siteIds: body.siteIds, rolePreset: 'cashier' };
     expect(createStaffMember(preset)).toMatchObject({ rolePreset: 'cashier', siteIds: [...body.siteIds].sort() });

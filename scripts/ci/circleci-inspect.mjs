@@ -132,7 +132,7 @@ export function redactSecrets(text, secrets = []) {
     /([?&](?:x-amz-signature|x-amz-credential|x-amz-security-token|x-amz-signedheaders|x-goog-signature|x-goog-credential|x-goog-signedheaders|awsaccesskeyid|key-pair-id|signature|sig|googleaccessid|token|access_token|refresh_token|api_key|apikey|policy|expires|key))=[^&\s"'<>}#]+/gi,
     '$1=[REDACTED]',
   );
-  output = output.replace(/([a-z][a-z\d+.-]*:\/\/)[^/\s:@]+:[^/\s:@]+@/gi, '$1[REDACTED]:[REDACTED]@');
+  output = output.replace(/(?<![a-z\d+.-])([\d+.-]*[a-z][a-z\d+.-]*:\/\/)[^/\s:@]+:[^/\s:@]+@/gi, '$1[REDACTED]:[REDACTED]@');
   output = output.replace(
     /(["']?(?:authorization|token|access_token|refresh_token|private[-_]?token|password|secret|api[-_]?key|circle[-_]?token)["']?\s*[:=]\s*)"(?:\\.|[^"\\])*"/gi,
     '$1"[REDACTED]"',
@@ -341,13 +341,38 @@ export async function fetchJobDetail(projectSlug, jobNumber, token) {
   return fetchJson(`${CIRCLE_API_V1}project/${slugPath}/${numericJobNumber}`, token);
 }
 
+function parseGitRemote(remote) {
+  const separator = remote.indexOf(':');
+  if (separator < 1) return null;
+  if (remote.startsWith('://', separator)) {
+    const url = new URL(remote);
+    if (!['https:', 'http:', 'ssh:', 'git:'].includes(url.protocol)) return null;
+    return { hostname: url.hostname.toLowerCase(), path: url.pathname };
+  }
+  const authority = remote.slice(0, separator);
+  if (/[\s/\\]/.test(authority)) return null;
+  return {
+    hostname: authority.slice(authority.lastIndexOf('@') + 1).toLowerCase(),
+    path: remote.slice(separator + 1),
+  };
+}
+
 function projectSlugFromGit(cwd) {
   try {
     const remote = git(cwd, ['config', '--get', 'remote.origin.url']);
-    const match = /[:/]([^/]+)\/([^/]+?)(?:\.git)?$/.exec(remote);
-    if (!match) return null;
-    if (/github\.com/i.test(remote)) return `gh/${match[1]}/${match[2]}`;
-    if (/bitbucket\.org/i.test(remote)) return `bb/${match[1]}/${match[2]}`;
+    const parsed = parseGitRemote(remote);
+    if (!parsed) return null;
+    const { hostname, path } = parsed;
+    const provider = hostname === 'github.com' ? 'gh' : hostname === 'bitbucket.org' ? 'bb' : null;
+    if (!provider) return null;
+    const repoStart = path.lastIndexOf('/');
+    if (repoStart <= 0 || repoStart === path.length - 1) return null;
+    const ownerStart = path.lastIndexOf('/', repoStart - 1);
+    if (ownerStart >= repoStart - 1) return null;
+    const owner = path.slice(ownerStart + 1, repoStart);
+    const repo = path.slice(repoStart + 1);
+    const name = repo.length > 4 && repo.endsWith('.git') ? repo.slice(0, -4) : repo;
+    return `${provider}/${owner}/${name}`;
   } catch {
   }
   return null;

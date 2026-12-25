@@ -33,7 +33,7 @@ function dynamicRank(segments: string[]) {
 }
 
 function safeOrigin(appOrigin: string | undefined) {
-  if (appOrigin === undefined) return "http://app.invalid";
+  if (appOrigin === undefined) return "https://app.invalid";
   try {
     const { origin } = new URL(appOrigin);
     return origin === "null" ? undefined : origin;
@@ -56,8 +56,12 @@ export function routeTemplate(input: string | undefined, appOrigin?: string, cur
   try { url = new URL(input, currentHref && new URL(currentHref).origin === origin ? currentHref : origin); }
   catch { return "unknown_route"; }
   if (url.origin !== origin) return "external_request";
-  const path = url.pathname.length > 1 ? url.pathname.replace(/\/+$/, "") : url.pathname;
-  const segments = decodedSegments(path);
+  const { pathname } = url;
+  let pathEnd = pathname.length;
+  if (pathEnd > 1) {
+    while (pathEnd > 0 && pathname[pathEnd - 1] === "/") pathEnd--;
+  }
+  const segments = decodedSegments(pathname.slice(0, pathEnd));
   if (!segments) return "unknown_route";
   const match = compiledRoutes.find((route) => route.length === segments.length &&
     route.every((part, index) => part.startsWith("[") ? segments[index] !== "" : part === segments[index]));

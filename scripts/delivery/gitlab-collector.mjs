@@ -84,7 +84,7 @@ function denyEnvelope(code, message, { provenance = {}, observationUpdate = null
 function pageFromLinkHeader(link) {
   if (typeof link !== 'string' || link.length === 0) return null;
   for (const part of link.split(',')) {
-    const match = /<([^>]+)>\s*;\s*rel="([^"]+)"/.exec(part);
+    const match = /^<([^>]+)>\s*;\s*rel="([^"]+)"/.exec(part.trimStart());
     if (!match || match[2] !== 'next') continue;
     try {
       const url = new URL(match[1]);

@@ -88,7 +88,10 @@ function validateBaseUrl(baseUrl) {
   }
   // Normalize to a prefix ending in exactly one `/` so resolution and the
   // prefix check below share one representation.
-  const prefix = parsed.pathname.replace(/\/+$/, '') + '/';
+  const { pathname } = parsed;
+  let end = pathname.length;
+  while (end > 0 && pathname[end - 1] === '/') end -= 1;
+  const prefix = pathname.slice(0, end) + '/';
   return { origin: parsed.origin, prefix, href: parsed.origin + prefix };
 }
 

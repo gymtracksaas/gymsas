@@ -1,7 +1,7 @@
 export type ObserveEnvironment = Record<string, string | undefined>;
 
 /** Never forward raw URL queries, which can contain customer identifiers. */
-export const observeQueryRedaction = /\?.*$/g;
+export const observeQueryRedaction = /\?.*/gs;
 
 /** Exact liveness/readiness paths, including harmless query strings and trailing slash. */
 export const observeHealthIgnore = /^\/health(?:\/database)?\/?(?:\?.*)?$/;

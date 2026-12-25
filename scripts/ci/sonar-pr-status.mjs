@@ -28,13 +28,15 @@ export function parseArgs(argv) {
 export function parseCredentialFile(text) {
   const values = {};
   for (const rawLine of String(text ?? '').split(/\r?\n/)) {
-    const match = /^\s*(?:export\s+)?(SONARQUBE_CLI_TOKEN|SONARQUBE_CLI_ORG|SONARQUBE_TOKEN|SONARQUBE_ORG)\s*=\s*(.*?)\s*$/.exec(rawLine);
+    const match = /^\s*(?:export\s+)?(SONARQUBE_CLI_TOKEN|SONARQUBE_CLI_ORG|SONARQUBE_TOKEN|SONARQUBE_ORG)\s*=/.exec(rawLine);
     if (!match) continue;
-    let value = match[2];
+    let value = rawLine.slice(match[0].length).trim();
+    if (/[\r\u2028\u2029]/.test(value)) continue;
     if ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'"))) {
       value = value.slice(1, -1);
     } else {
-      value = value.replace(/\s+#.*$/, '').trim();
+      const commentStart = value.search(/\s#/);
+      if (commentStart !== -1) value = value.slice(0, commentStart).trimEnd();
     }
     values[match[1]] = value;
   }
@@ -56,7 +58,7 @@ export function redact(text, secrets = []) {
   let output = String(text ?? '');
   for (const secret of secrets) if (secret) output = output.split(secret).join('[REDACTED]');
   return output
-    .replace(/([a-z][a-z\d+.-]*:\/\/)[^/\s:@]+:[^/\s:@]+@/gi, '$1[REDACTED]:[REDACTED]@')
+    .replace(/(?<![a-z\d+.-])([\d+.-]*[a-z][a-z\d+.-]*:\/\/)[^/\s:@]+:[^/\s:@]+@/gi, '$1[REDACTED]:[REDACTED]@')
     .replace(/(authorization\s*:\s*(?:bearer\s+)?)[^\s,;]+/gi, '$1[REDACTED]')
     .replace(/\b(token|private[-_]?token|password|secret|api[-_]?key)\b(\s*[=:]\s*)([^&\s"',}]+)/gi, '$1$2[REDACTED]');
 }

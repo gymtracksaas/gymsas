@@ -72,6 +72,22 @@ test('successful GET returns parsed body, lowercase headers, and request URL', a
   assert.ok(!result.url.includes(TOKEN));
 });
 
+test('long slash runs preserve the service path prefix and credential boundary', async () => {
+  const { fetchImpl, calls } = recordingFetch(() => jsonResponse(200, {}));
+  const slashes = '/'.repeat(16_384);
+  const baseUrl = `https://gitlab-fixture.invalid/api${slashes}v4${slashes}`;
+  const client = makeClient(fetchImpl, { baseUrl });
+
+  await expectCode(client.get('/../admin'), 'EVIDENCE_HTTP_CONFIGURATION');
+  await expectCode(client.get('//elsewhere.invalid/admin'), 'EVIDENCE_HTTP_CONFIGURATION');
+  assert.equal(calls.length, 0);
+
+  const result = await client.get('/projects/1');
+  assert.equal(result.url, `https://gitlab-fixture.invalid/api${slashes}v4/projects/1`);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].init.headers['PRIVATE-TOKEN'], TOKEN);
+});
+
 test('query values are encoded and scalar types are stringified', async () => {
   const { fetchImpl, calls } = recordingFetch(() => jsonResponse(200, {}));
   const client = makeClient(fetchImpl);

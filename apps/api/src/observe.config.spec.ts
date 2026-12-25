@@ -73,6 +73,12 @@ describe('NestJS Observe rollout settings', () => {
         '[REDACTED]',
       ),
     ).toBe('/v1/members[REDACTED]');
+    expect(
+      '/v1/members?first=1?second=2\nthird=3'.replace(
+        observeQueryRedaction,
+        '[REDACTED]',
+      ),
+    ).toBe('/v1/members[REDACTED]');
     expect('/health'.replace(observeQueryRedaction, '[REDACTED]')).toBe(
       '/health',
     );

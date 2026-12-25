@@ -12,6 +12,12 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 
 ## Entries (newest first)
 
+### 2026-12-25 — Issue #748 (input handling)
+- **Lane & models** Standard, GPT-6.2 Sol low and Codex review.
+- **Friction** Two Casablanca tests differed between Node versions.
+- **Root cause** The default runtime returned different local hours than the pinned runtime.
+- **Guardrail proposal** None (one-off). Verified the full formatting file on Node 24.24.0.
+
 ### 2026-12-25 — Issue #746 (deterministic ordering)
 - **Lane & models** Standard, GPT-6.2 Sol low and Codex review.
 - **Friction** Migration history may include a null marker.
@@ -131,10 +137,3 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 - **Friction / mistake observed:** The checkout remembered the focused element to return to, but Safari on iPhone does not focus a button that is touched, so closing the dialog could not return to the row.
 - **Root cause:** The opener was read from `document.activeElement` instead of the event.
 - **Guardrail:** None (one-off). `CheckoutWorkspace.open` now requires the button, and the journey checks the focus after closing.
-
-### 2026-12-23 — Issue #640 (Clear filters only when a filter is active)
-- **Lane & model(s):** Simple — Claude Opus, solo.
-- **Friction / mistake observed:** The Caisse reset rebuilt its fields inside the click, before the link could navigate, so the browser could reload the whole page. The issue also expects filters to work without JavaScript, but the fields stay disabled until the page is ready.
-- **Root cause:** React applies a state change from a document listener before the event reaches the link.
-- **Guardrail:** None (one-off). The Caisse journey now checks the address, the focus and the removed action after a reset.
-- **Found by the v1.10.0 release gate:** A filtered list refused because of its site has its own page, `WorkspaceRefusal`, which did not get the clear action. `clear-filters.test.mjs` now covers that refusal on the four lists, so the pull request checks catch it before the browser run.

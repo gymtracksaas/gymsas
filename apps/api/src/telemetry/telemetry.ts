@@ -88,6 +88,10 @@ const dbCountInstrument = 'gymtrack.db.transaction.count';
 
 type RequestOutcome = 'success' | 'denied' | 'timeout' | 'aborted' | 'error';
 
+function isTraceSampled(traceFlags: number): boolean {
+  return (traceFlags & TraceFlags.SAMPLED) === TraceFlags.SAMPLED;
+}
+
 function requestOutcome(status: number | undefined, statusClass: string, databaseTimedOut: boolean): RequestOutcome {
   if (statusClass === 'aborted') return 'aborted';
   if (status === 408 || status === 504 || (statusClass === '5xx' && databaseTimedOut)) return 'timeout';
@@ -682,7 +686,7 @@ function buildTelemetry(
             status_class: statusClass,
             outcome: requestOutcome(status, statusClass, databaseWork.timedOut),
             ...(caller ? { caller } : {}),
-            ...((traceFlags & TraceFlags.SAMPLED) !== 0 ? { trace_id: traceId } : {}),
+            ...(isTraceSampled(traceFlags) ? { trace_id: traceId } : {}),
           };
           completion = { at: closedAt, attempts: snapshot.db_transactions, fields };
           const metricAttributes: Attributes = {
