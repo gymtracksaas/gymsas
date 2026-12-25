@@ -630,7 +630,10 @@ describe('Owner role management through real restricted-role PostgreSQL (GYM-82/
       await api().post(`/staff-roles/${created.body.id}/permission-edits/confirm`, {
         intent: preview.body.intent,
       }).expect(201);
-      for (const path of target.denied) await api('permissionEditStaff').get(path).expect(403).expect(forbiddenBody);
+      for (const path of target.denied) {
+        const response = await api('permissionEditStaff').get(path).expect(403);
+        expect(response.body).toEqual(forbiddenBody);
+      }
       for (const path of target.retained) await api('permissionEditStaff').get(path).expect(200);
     }
   });
@@ -837,8 +840,8 @@ describe('Owner role management through real restricted-role PostgreSQL (GYM-82/
   });
 
   it('allows the suspended owner to read roles', async () => {
-    await api('suspendedOwner', suspendedOrg).get('/staff-roles')
-      .expect(200).expect('Cache-Control', 'private, no-store');
+    const response = await api('suspendedOwner', suspendedOrg).get('/staff-roles').expect(200);
+    expect(response.headers['cache-control']).toBe('private, no-store');
   });
 
   it('refuses to create in an inactive or provisioning organization', async () => {

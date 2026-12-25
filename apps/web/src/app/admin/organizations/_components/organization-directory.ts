@@ -69,7 +69,7 @@ export function parseOrganizationDirectoryRequest(
     ? 1
     : typeof rawPage === "string" && /^[1-9][0-9]*$/.test(rawPage)
       ? Number(rawPage)
-      : NaN;
+      : Number.NaN;
   if (!Number.isSafeInteger(page) || page < 1 || page > 5001) return null;
   if (typeof query !== "string" || query.length > DIRECTORY_SEARCH_MAX_LENGTH || query.includes("\0")) {
     return null;

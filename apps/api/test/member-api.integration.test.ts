@@ -240,7 +240,8 @@ describe('Member HTTP API through real restricted-role PostgreSQL', () => {
       }),
     );
     try {
-      await api().get('/members').expect(403);
+      const response = await api().get('/members');
+      expect(response.status).toBe(403);
     } finally {
       intercept.mockRestore();
       await admin`DELETE FROM private.credential_gates WHERE auth_user_id = ${atlasOwner}`;

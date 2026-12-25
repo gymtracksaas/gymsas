@@ -399,7 +399,8 @@ describe('Owner staff creation through real restricted-role PostgreSQL (GYM-83)'
 
   it('requires an idempotency key and validates the exact request shape', async () => {
     const roleId = await createRole();
-    await api().post('/staff', undefined, body(roleId)).expect(400);
+    const missingKey = await api().post('/staff', undefined, body(roleId));
+    expect(missingKey.status).toBe(400);
     await api().post('/staff', 'short', body(roleId)).expect(400);
     await api().post('/staff', key('bad-email'), body(roleId, { email: 'not-an-email' })).expect(400);
     await api().post('/staff', key('missing-role'), { displayName: 'A', email: uniqueEmail(), siteIds: [] }).expect(400);

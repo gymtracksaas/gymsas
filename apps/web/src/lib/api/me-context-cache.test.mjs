@@ -33,7 +33,6 @@ module.registerHooks({
 const reactServer = await import(REACT_SERVER_BUILD);
 const internals =
   reactServer.__SERVER_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE;
-assert.ok(internals, "React react-server internals are required by this test.");
 
 const { getMeContext } = await import("./me-context.ts");
 
@@ -101,6 +100,7 @@ afterEach(() => {
 });
 
 test("one render resolves the context once for every caller", async () => {
+  assert.ok(internals, "React react-server internals are required by this test.");
   await withApiEnv(async () => {
     const { calls, deps } = countingDeps();
     const endRender = beginRender();

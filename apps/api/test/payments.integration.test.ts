@@ -195,7 +195,8 @@ describe('period generation through HTTP and restricted PostgreSQL', () => {
       }),
     );
     try {
-      await api().get('/payments').expect(403);
+      const response = await api().get('/payments');
+      expect(response.status).toBe(403);
     } finally {
       intercept.mockRestore();
       await harness.admin`DELETE FROM private.credential_gates WHERE auth_user_id = ${f.atlasOwner}`;
@@ -527,7 +528,10 @@ describe('period generation through HTTP and restricted PostgreSQL', () => {
       .expect(404);
     await harness.admin`UPDATE app.organizations SET status='suspended' WHERE id=${f.atlas}`;
     try {
-      await api().get(`/membership-periods/${created.body.id}`).expect(200);
+      const suspendedDetail = await api()
+        .get(`/membership-periods/${created.body.id}`)
+        .expect(200);
+      expect(suspendedDetail.body.id).toBe(created.body.id);
       await api().get('/payments').expect(200);
       await api()
         .post('/membership-periods')

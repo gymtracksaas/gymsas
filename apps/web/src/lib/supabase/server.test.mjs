@@ -155,7 +155,6 @@ module.registerHooks({
 const reactServer = await import(REACT_SERVER_BUILD);
 const internals =
   reactServer.__SERVER_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE;
-assert.ok(internals, "React react-server internals are required by this test.");
 
 const { getVerifiedAuth, createServerSupabaseClient } = await import("./server.ts");
 const { getRequestAuth } = await import("../api/auth.ts");
@@ -248,6 +247,7 @@ afterEach(() => {
 });
 
 test("one render resolves identity once no matter how many callers ask", async () => {
+  assert.ok(internals, "React react-server internals are required by this test.");
   probe.claims = () => claimsOk();
   probe.session = () => sessionOk("token-a");
   const endRender = beginRender();
