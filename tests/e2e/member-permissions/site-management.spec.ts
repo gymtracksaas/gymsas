@@ -52,6 +52,10 @@ test("Owner adds and edits their sites in place and sees the quota dialog", asyn
   await create.getByRole("combobox", { name: "Fuseau horaire" }).fill("maroc");
   await page.getByRole("option", { name: /Africa\/Casablanca/ }).click();
   await create.getByRole("button", { name: "Créer le site" }).click();
+  const saved = page.getByRole("dialog", { name: "Site ajouté" });
+  await expect(saved).toContainText("Second site");
+  await expect(saved.getByRole("button", { name: "Ajouter un autre site" })).toHaveCount(0);
+  await saved.getByRole("button", { name: "Fermer", exact: true }).click();
   await expect(create).toHaveCount(0);
   await expect(question).toHaveCount(0);
   await expect(page).toHaveURL(sitesUrl(organizationId));

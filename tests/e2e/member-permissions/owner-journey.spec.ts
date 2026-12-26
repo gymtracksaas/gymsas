@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { noCustomActionsTest as test, expect } from './journey-fixtures.ts';
+import { captureProofScreenshot } from '../proof-screenshot.ts';
 import { addMemberControl, signIn } from './browser-steps.ts';
 import { JOURNEY_FIXTURES, LOCAL_WEB_URL } from './local-harness.ts';
 
@@ -24,7 +25,7 @@ function recordId(pageUrl: string): string {
   return segment;
 }
 
-test('legacy Owner completes plan, member and membership creation with rollout disabled (regression: Owner writes gated behind custom-role flags)', async ({ page, acceptance }) => {
+test('legacy Owner completes plan, member and membership creation with rollout disabled (regression: Owner writes gated behind custom-role flags)', async ({ page, acceptance }, testInfo) => {
   const owner = JOURNEY_FIXTURES.owner;
   const organizationId = owner.organizationId;
   const siteName = owner.siteName;
@@ -48,6 +49,7 @@ test('legacy Owner completes plan, member and membership creation with rollout d
     await addPlan.click();
     const dialog = page.getByRole('dialog', { name: 'Ajouter une formule' });
     await expect(dialog).toBeVisible();
+    await expect(dialog.getByLabel('Nom de la formule')).toBeFocused();
     await expect(page.getByText('Aucune formule ne correspond')).toBeVisible();
     await dialog.getByRole('link', { name: 'Annuler', exact: true }).click();
     await expect(dialog).toHaveCount(0);
@@ -57,17 +59,17 @@ test('legacy Owner completes plan, member and membership creation with rollout d
     await page.getByLabel('Nom de la formule', { exact: true }).fill(planName);
     await page.getByLabel('Prix', { exact: true }).fill('300.00');
     await page.getByRole('button', { name: 'Ajouter la formule', exact: true }).click();
-    await expect(page, 'plan creation returns to the plans list of the same gym').toHaveURL(
-      ({ pathname, searchParams }) => pathname === '/dashboard/plans' && searchParams.get('organization') === organizationId,
-      { timeout: 30_000 },
-    );
-    const confirmation = page.getByRole('status').filter({ hasText: 'Formule créée :' });
-    await expect(confirmation, 'plans list confirms the created plan by name').toHaveText(`Formule créée : ${planName}`);
-    await expect(confirmation, 'focus moves to the confirmation banner').toBeFocused();
-    await expect(page, 'created query parameter is removed from the address bar').toHaveURL(
-      ({ pathname, searchParams }) => pathname === '/dashboard/plans' && searchParams.get('organization') === organizationId && !searchParams.has('created'),
-    );
-    await expect(page.getByLabel('Rechercher des formules'), 'returning after creation clears previous filters').toHaveValue('');
+    const confirmation = page.getByRole('dialog', { name: 'Formule ajoutée' });
+    await expect(confirmation.getByRole('heading')).toBeFocused();
+    await captureProofScreenshot(page, testInfo, 'plan-created', { fullPage: false });
+    await expect(confirmation.getByRole('link', { name: 'Voir la formule' })).toHaveAttribute('href', /\/dashboard\/plans\/[0-9a-f-]{36}/);
+    await confirmation.getByRole('button', { name: 'Ajouter une autre formule' }).click();
+    await expect(dialog.getByLabel('Nom de la formule')).toBeFocused();
+    await expect(dialog.getByLabel('Nom de la formule')).toHaveValue('');
+    await dialog.getByRole('link', { name: 'Annuler' }).click();
+    await expect(page.getByLabel('Rechercher des formules')).toHaveValue('retained');
+    await expect(addPlan).toBeFocused();
+    await page.goto(`${LOCAL_WEB_URL}/dashboard/plans?organization=${encodeURIComponent(organizationId)}`);
     const createdRow = page.locator('li', { hasText: planName }).first();
     await expect(createdRow, 'new plan is visible in the list even after a prior search').toBeVisible();
     await expect(createdRow, 'list row shows the saved price and currency').toContainText('300,00 MAD');
@@ -120,6 +122,7 @@ test('legacy Owner completes plan, member and membership creation with rollout d
     expect(acceptance.harness.queryRows(`SELECT id FROM app.customers WHERE first_name = '${memberFirstName}'`)).toEqual([]);
     await emailInput.fill(`owner-${stamp}@EXAMPLE.TEST`);
     await submit.click();
+    await page.getByRole('dialog', { name: 'Membre ajouté' }).getByRole('link', { name: 'Voir le membre' }).click();
     await expect(page, 'member creation lands on the new member detail page').toHaveURL(/\/dashboard\/members\/[0-9a-f-]{36}/, { timeout: 30_000 });
     expect(organizationOf(page.url()), 'member detail stays scoped to the Owner organization').toBe(organizationId);
     memberId = recordId(page.url());
@@ -142,6 +145,7 @@ test('legacy Owner completes plan, member and membership creation with rollout d
     await page.getByLabel('Date de fin', { exact: true }).fill(endDate);
     await page.getByLabel('Statut enregistré', { exact: true }).selectOption('active');
     await page.getByRole('button', { name: 'Créer un abonnement', exact: true }).click();
+    await page.getByRole('dialog', { name: 'Abonnement créé' }).getByRole('link', { name: 'Voir l’abonnement' }).click();
     await expect(page, 'membership creation lands on the membership detail page').toHaveURL(/\/dashboard\/memberships\/[0-9a-f-]{36}/, { timeout: 30_000 });
     membershipId = recordId(page.url());
     expect(acceptance.harness.queryRows(`SELECT id::text, customer_id::text, membership_plan_id::text FROM app.memberships WHERE organization_id = '${organizationId}' AND customer_id = '${memberId}'`)).toEqual([{ id: membershipId, customer_id: memberId, membership_plan_id: planId }]);

@@ -1687,6 +1687,10 @@ test("a pending member submission disables repeated input and stores exactly one
     });
     await test.step("release the real backend write and verify exactly one persisted member", async () => {
       release();
+      const success = page.getByRole("dialog", { name: "Membre ajouté" });
+      await expect(success).toBeVisible();
+      await expect(page).toHaveURL(membersUrl(owner.organizationId));
+      await success.getByRole("link", { name: "Voir le membre" }).click();
       await expect(page).toHaveURL(/\/dashboard\/members\/[0-9a-f-]{36}/);
       await page.reload();
       await expect(page.getByRole("heading", { name: `${firstName} Pending`, exact: true })).toBeVisible();

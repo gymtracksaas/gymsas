@@ -157,9 +157,13 @@ cashCopyTest("Members cash actions use consistent French for Staff and Owner", a
     await registerLink.press("Enter");
     await expect(page).toHaveURL(registerPath);
     await expect(page.getByRole("heading", { name: "Nouveau membre et encaissement" })).toBeVisible();
-    await expect(page.getByRole("main").getByRole("link", { name: "Retour aux membres" })).toHaveAttribute("href", membersPath);
+    const registration = page.getByRole("dialog", { name: "Nouveau membre et encaissement" });
+    await expect(registration).toBeVisible();
+    await expect(registration.getByRole("link", { name: "Annuler" })).toHaveAttribute("href", membersPath);
+    await expect.poll(() => registration.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
     await page.getByLabel("Formule", { exact: true }).selectOption(plan);
     traffic[`${role} registration navigation`] = cashCopyRequests.slice(registerStart);
+    if (actor === owner) await captureProofScreenshot(page, testInfo, "owner-registration", { fullPage: false });
     if (actor === manager) {
       await captureProofScreenshot(page, testInfo, "staff-registration");
       harness.adminSql(`INSERT INTO app.organization_cash_settings(organization_id, cash_pin_required, updated_by_auth_user_id)
@@ -242,6 +246,20 @@ cashCopyTest("Members cash actions use consistent French for Staff and Owner", a
       const storageKey = "gymtrack-register-attempt:" + createHash("sha256")
         .update(JSON.stringify([manager.userId, organization])).digest("hex");
       await expect.poll(() => page.evaluate(key => sessionStorage.getItem(key), storageKey)).toBeNull();
+      await expect(page.locator('[role="dialog"]')).toHaveCount(1);
+      await expect(registration.getByRole("heading", { name: "Membre inscrit" })).toBeFocused();
+      await captureProofScreenshot(page, testInfo, "staff-registration-receipt", { fullPage: false });
+      await registration.getByRole("button", { name: "Inscrire un autre membre" }).click();
+      await expect(registration.getByLabel("Prénom")).toBeFocused();
+      await expect(registration.getByLabel("Prénom")).toHaveValue("");
+      await expect(registration.locator("#register-email")).toHaveValue("");
+      await expect(registrationKey).not.toHaveValue(keyBeforeRetry);
+      await registration.getByLabel("Formule", { exact: true }).selectOption(plan);
+      await expect(pinInput).toHaveValue("");
+      await page.keyboard.press("Escape");
+      await page.getByRole("button", { name: "Abandonner", exact: true }).click();
+      await expect(page).toHaveURL(membersPath);
+      await expect(registerLink).toBeFocused();
       await page.goto("/dashboard/members?organization=" + organization);
       await page.goto(registerPath);
       await expect(registrationKey).toHaveValue(/^[0-9a-f-]{36}$/i);
@@ -255,7 +273,8 @@ cashCopyTest("Members cash actions use consistent French for Staff and Owner", a
       await expect(page.getByText(/Une inscription précédente n’est pas encore confirmée/)).toBeVisible();
       async function restoreDraft() {
         for (const { input, value } of draft) {
-          if (await input.evaluate(element => element.tagName === "SELECT")) await input.selectOption(value);
+          if (await input.evaluate(element => element.matches('input[type="hidden"]'))) await expect(input).toHaveValue(value);
+          else if (await input.evaluate(element => element.tagName === "SELECT")) await input.selectOption(value);
           else await input.fill(value);
         }
       }
@@ -303,6 +322,15 @@ cashCopyTest("Members cash actions use consistent French for Staff and Owner", a
       } finally {
         harness.adminSql(`UPDATE app.membership_plans SET is_active=true WHERE id='${plan}';`);
       }
+    }
+    if (actor === owner) {
+      const refreshWarning = page.waitForEvent("dialog", (warning) => warning.type() === "beforeunload");
+      await page.evaluate(() => { setTimeout(() => window.location.reload(), 0); });
+      await (await refreshWarning).dismiss();
+      await expect(registration.getByLabel("Formule", { exact: true })).toHaveValue(plan);
+      await registration.getByRole("button", { name: "Fermer la fenêtre" }).click();
+      await page.getByRole("button", { name: "Abandonner", exact: true }).click();
+      await expect(page).toHaveURL(membersPath);
     }
     await signOut(page);
     await expect(page).toHaveURL(/\/$/);
@@ -593,7 +621,7 @@ test("ledger credits the original collector after the owner corrects the assista
 
   await signIn(page, owner);
   await page.goto(`/dashboard/members/register?organization=${org}`);
-  await page.getByLabel("Site", { exact: true }).selectOption(site);
+  await expect(page.locator("#register-site")).toHaveValue(site);
   await page.getByLabel("Formule", { exact: true }).selectOption(ownerPlan);
   await page.getByLabel("Prénom", { exact: true }).fill("Ownerpay");
   await page.getByLabel("Nom", { exact: true }).fill("Member");
@@ -1113,7 +1141,6 @@ registrationTest("an uncertain registration asks before Check the member list le
   const site = randomUUID();
   const plan = randomUUID();
   const registerPath = `/dashboard/members/register?organization=${organization}`;
-  const membersPath = `/dashboard/members?organization=${organization}`;
   harness.adminSql(`
     INSERT INTO app.organizations(id, name, slug, status) VALUES ('${organization}', 'Uncertain link test', 'uncertain-${organization}', 'active');
     INSERT INTO app.staff_memberships(organization_id, auth_user_id, role) VALUES ('${organization}', '${owner.userId}', 'owner');
@@ -1125,7 +1152,7 @@ registrationTest("an uncertain registration asks before Check the member list le
   const registrationKey = page.locator('input[name="idempotencyKey"]');
   await expect(registrationKey).toHaveValue(/^[0-9a-f-]{36}$/i);
   const keyBeforeUnknown = await registrationKey.inputValue();
-  await page.getByLabel("Site", { exact: true }).selectOption(site);
+  await expect(page.locator("#register-site")).toHaveValue(site);
   await page.getByLabel("Formule", { exact: true }).selectOption(plan);
   await page.getByLabel("Prénom", { exact: true }).fill("Uncertain");
   await page.getByLabel("Nom", { exact: true }).fill("Link");

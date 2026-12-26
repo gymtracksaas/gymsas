@@ -97,6 +97,18 @@ for (const [file, name, label, message, search] of screens) {
   });
 }
 
+test("a registration outage keeps the menu behind the popup but clears a direct page and lost access", async () => {
+  const register = (inDialog) => render("members/register/screen.tsx", "RegisterCollectScreen", {}, { inDialog });
+  businessStatus = 503;
+  const popup = await register(true);
+  assert.match(popup, /Membres indisponibles/);
+  assert.doesNotMatch(popup, /data-cleared/);
+  assert.match(await register(false), /data-cleared/);
+  businessStatus = 403;
+  organizations = [otherGym];
+  assert.match(await register(true), /data-cleared/);
+});
+
 test("a refused form dialog explains the refusal without a second workspace frame", async () => {
   const html = await render("members/[memberId]/edit/screen.tsx", "EditMemberScreen", {}, { inDialog: true });
   assert.match(html, roleDenied);

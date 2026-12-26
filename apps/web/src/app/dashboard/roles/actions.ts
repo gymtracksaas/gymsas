@@ -48,7 +48,9 @@ export async function createRoleAction(
   if (outcome.ok) {
     revalidatePath("/dashboard");
     revalidatePath("/dashboard/roles");
-    redirect(roleDetailHref(outcome.role.id, outcome.organizationId));
+    const savedHref = roleDetailHref(outcome.role.id, outcome.organizationId);
+    if (data.get("inDialog") === "true") return { message: null, savedHref };
+    redirect(savedHref);
   }
   return {
     message: outcome.message,

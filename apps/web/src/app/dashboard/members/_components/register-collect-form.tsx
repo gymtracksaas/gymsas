@@ -21,7 +21,8 @@ import { useCheckoutWorkspace } from "../../deadlines/checkout-workspace";
 import { formatPrice, formatSiteDate, MOROCCO_TIME_ZONE } from "@/lib/format";
 import { membershipWindow, receiptLabels, siteToday } from "../../deadlines/receipt";
 import type { ReceiptSummary } from "../../deadlines/receipt";
-import { formatRegisteredMemberLabel, RegistrationReceiptDialog } from "./registration-receipt-dialog";
+import { useDialogDismiss } from "../../_components/dashboard-form-dialog";
+import { RegistrationReceipt, formatRegisteredMemberLabel, RegistrationReceiptDialog } from "./registration-receipt-dialog";
 
 const LABEL = "block text-sm font-medium text-foreground";
 const HINT = "mt-1 text-sm text-muted-foreground";
@@ -55,7 +56,7 @@ export function RegisterCollectForm({
   anotherStatus: RegisterAnotherStatus;
   restarted: boolean;
   onReceipt: (receipt: ReceiptSummary) => void;
-  onRegisterAnother: () => void;
+  onRegisterAnother: (pinDemanded: boolean) => void;
 }) {
   const router = useRouter();
   const surrounding = useSurroundingUnsavedChanges();
@@ -187,6 +188,7 @@ export function RegisterCollectForm({
   const unresolved = !done && Boolean(state.outcomeUnknown);
   const memberId = receipt?.member.id;
 
+  const dismiss = useDialogDismiss();
   const [openedForReceipt, setOpenedForReceipt] = useState<ReceiptSummary | null>(null);
   const [receiptOpen, setReceiptOpen] = useState(false);
   if (receipt && openedForReceipt !== receipt) {
@@ -222,7 +224,7 @@ export function RegisterCollectForm({
   function handleRegisterAnother() {
     if (!acknowledgeReceipt()) return;
     restartingRef.current = true;
-    onRegisterAnother();
+    onRegisterAnother(pinDemanded);
   }
 
   function checkPreviousRegistration() {
@@ -299,6 +301,19 @@ export function RegisterCollectForm({
       </>
     ) : null;
 
+    if (dismiss) {
+      return <RegistrationReceipt
+        receipt={receipt}
+        timeZone={timeZone}
+        alerts={confirmationAlerts}
+        actions={<>
+          <Button onClick={dismiss} size="operational" type="button">Fermer</Button>
+          {registerAnotherButton}
+          {memberRecordLink}
+        </>}
+      />;
+    }
+
     return (
       <>
         <section aria-label="Inscription confirmée" className="space-y-4">
@@ -337,12 +352,15 @@ export function RegisterCollectForm({
 
   return (
     <>
+    <h1 className="mb-4 text-2xl font-semibold tracking-tight break-words sm:text-3xl">
+      Nouveau membre et encaissement
+    </h1>
     <form
       ref={track}
       method="post"
       onSubmit={submit}
       aria-busy={pending || retryPending || lookupPending}
-      className="space-y-5"
+      className="space-y-4"
     >
       <input name="organizationId" type="hidden" value={organizationId} />
       <input name="idempotencyKey" type="hidden" value={hydrated && recovery.ready ? attemptKey : ""} />
@@ -371,16 +389,20 @@ export function RegisterCollectForm({
           {lookupResult?.status === "unavailable" ? <p role="alert">Le reçu n’a pas pu être vérifié. Rien n’a été effacé. Réessayez.</p> : null}
         </div>
       ) : null}
-      <fieldset className="space-y-5 disabled:opacity-70" disabled={pending || lookupPending || unresolved}>
-        <div>
+      <fieldset className="space-y-4 disabled:opacity-70" disabled={pending || lookupPending || unresolved}>
+        {sites.length === 1 ? (
+          <p className="text-sm text-muted-foreground break-words">
+            Site · <strong className="font-medium text-foreground">{selectedSite?.name}</strong>
+            <input id="register-site" name="siteId" type="hidden" value={siteId} />
+          </p>
+        ) : <div>
           <label className={LABEL} htmlFor="register-site">Site</label>
           <NativeSelect className={`mt-1.5 ${operationalFieldClass}`} id="register-site" name="siteId" onChange={updateSite} required value={siteId}>
             <option disabled value="">Choisir un site autorisé</option>
             {sites.map((site) => <option key={site.id} value={site.id}>{site.name}</option>)}
           </NativeSelect>
-          {sites.length === 1 ? <p className={HINT}>Votre seul site attribué est sélectionné.</p> : null}
-        </div>
-        <div className="grid gap-5 sm:grid-cols-2">
+        </div>}
+        <div className="grid gap-4 sm:grid-cols-2">
         <div>
           <label className={LABEL} htmlFor="register-firstName">Prénom</label>
           <input autoComplete="given-name" className={`mt-1.5 ${operationalFieldClass}`} id="register-firstName" maxLength={100} name="firstName" onChange={update("firstName")} required value={draft.firstName} />
@@ -390,16 +412,19 @@ export function RegisterCollectForm({
           <input autoComplete="family-name" className={`mt-1.5 ${operationalFieldClass}`} id="register-lastName" maxLength={100} name="lastName" onChange={update("lastName")} required value={draft.lastName} />
         </div>
         </div>
+        <div className="grid gap-4 sm:grid-cols-2">
         <div>
           <label className={LABEL} htmlFor="register-phone">Téléphone</label>
-          <p className={HINT} id="register-phone-hint">Facultatif. Saisissez 10 chiffres commençant par 05, 06 ou 07, ou un numéro international commençant par +. Un numéro marocain permet d’envoyer le reçu par WhatsApp.</p>
-          <input aria-describedby="register-phone-hint" autoComplete="tel" className={`mt-1.5 ${operationalFieldClass}`} id="register-phone" inputMode="tel" name="phone" onChange={update("phone")} type="tel" value={draft.phone} />
+          <p className={HINT} id="register-phone-hint">Facultatif · WhatsApp au Maroc</p>
+          <input aria-describedby="register-phone-hint" autoComplete="tel" className={`mt-1.5 ${operationalFieldClass}`} id="register-phone" inputMode="tel" placeholder="0612345678" name="phone" onChange={update("phone")} type="tel" value={draft.phone} />
         </div>
         <div>
           <label className={LABEL} htmlFor="register-email">E-mail</label>
-          <p className={HINT} id="register-email-hint">Facultatif. Par exemple nom@exemple.com.</p>
+          <p className={HINT} id="register-email-hint">Facultatif</p>
           <input aria-describedby="register-email-hint" autoComplete="email" className={`mt-1.5 ${operationalFieldClass}`} id="register-email" maxLength={255} name="email" onChange={update("email")} type="email" value={draft.email} />
         </div>
+        </div>
+        <div className="grid gap-4 sm:grid-cols-2">
         <div>
           <label className={LABEL} htmlFor="register-plan">Formule</label>
           <NativeSelect className={`mt-1.5 ${operationalFieldClass}`} id="register-plan" name="planId" onChange={update("planId")} required value={planId}>
@@ -410,6 +435,7 @@ export function RegisterCollectForm({
         <div>
           <label className={LABEL} htmlFor="register-startDate">Date de début</label>
           <input className={`mt-1.5 ${operationalFieldClass}`} id="register-startDate" name="startDate" onChange={update("startDate")} required type="date" value={draft.startDate} />
+        </div>
         </div>
         {preview?.endDate ? (
           <div aria-live="polite" className="rounded-xl border border-border bg-background px-4 py-3 text-sm tabular-nums" data-testid="register-preview">
@@ -433,10 +459,30 @@ export function RegisterCollectForm({
         {state.message && !unresolved && !setupResolved ? (
           <p aria-live="polite" className="rounded-lg border border-danger-border bg-danger/50 px-4 py-3 text-sm text-danger-foreground" role="alert">{state.message}</p>
         ) : null}
-        <Button variant="unstyled" className={FORM_SUBMIT_CLASS} disabled={!hydrated || !storageReady || pending || lookupPending || unresolved} type="submit">
-          {pending ? "Enregistrement…" : recovering ? "Reprendre l’inscription précédente" : free ? "Confirmer la formule gratuite" : "Confirmer l’encaissement"}
-        </Button>
       </fieldset>
+      <div className={dismiss ? "sticky -bottom-5 z-10 -mx-5 -mb-5 flex flex-col-reverse items-center justify-end gap-2 border-t bg-card px-5 py-3 pb-[max(.75rem,env(safe-area-inset-bottom))] sm:-bottom-6 sm:-mx-6 sm:-mb-6 sm:flex-row sm:gap-5 sm:px-6" : "flex flex-col-reverse items-center gap-2 sm:flex-row sm:justify-end sm:gap-5"}>
+        <Link
+          className="inline-flex min-h-11 items-center text-sm font-semibold text-primary transition-colors hover:text-success-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none"
+          href={listHref}
+          onNavigate={(event) => {
+            if (dismiss) {
+              event.preventDefault();
+              dismiss();
+            } else if (guard.isChanged()) {
+              event.preventDefault();
+              guard.run(() => router.push(listHref));
+            }
+          }}
+          prefetch={false}
+        >
+          Annuler
+        </Link>
+
+        <Button variant="unstyled" className={FORM_SUBMIT_CLASS + " sm:w-auto"} disabled={!hydrated || !storageReady || pending || retryPending || lookupPending || unresolved} type="submit">
+          {pending ? "Enregistrement…" : recovering ? "Reprendre l’inscription précédente" : free ? "Confirmer la formule gratuite" : "Confirmer l’encaissement"}
+          {plan && !pending && !recovering && !free ? <span aria-hidden="true" className="ml-1 tabular-nums"> · {formatPrice(plan.price)}</span> : null}
+        </Button>
+      </div>
       {unresolved && attempt ? (
         <div className="flex flex-wrap gap-3">
           <Button variant="unstyled" className={FORM_SUBMIT_CLASS} disabled={retryDisabled || lookupPending || !storageReady} onClick={() => {
@@ -463,21 +509,6 @@ export function RegisterCollectForm({
           </Link>
         </div>
       ) : null}
-      <div>
-        <Link
-          className="inline-flex min-h-11 items-center text-sm font-semibold text-primary transition-colors hover:text-success-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none"
-          href={listHref}
-          onNavigate={(event) => {
-            if (guard.isChanged()) {
-              event.preventDefault();
-              guard.run(() => router.push(listHref));
-            }
-          }}
-          prefetch={false}
-        >
-          Annuler
-        </Link>
-      </div>
     </form>
     {surrounding ? null : <DiscardChangesDialog guard={own} />}
     </>

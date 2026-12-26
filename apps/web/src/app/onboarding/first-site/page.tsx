@@ -1,9 +1,9 @@
 import { onboardingLinkClass } from "@/components/ui/link-styles";
-import type { ReactNode } from "react";
 import { redirect } from "next/navigation";
 import { cookies } from "next/headers";
 import { SESSION_REVISION_COOKIE } from "@/lib/auth/session-revision";
 import { LogoutForm } from "@/components/actions";
+import { RecoveryFrame } from "@/components/recovery-frame";
 import { getFirstSite } from "@/lib/api/first-site";
 import { FirstSiteForm } from "./first-site-form";
 
@@ -20,16 +20,16 @@ export default async function FirstSitePage() {
   const result = await getFirstSite();
   if (result.kind === "unauthenticated") {
     return (
-      <OnboardingFrame eyebrow="Gymtrack" title="Reconnectez-vous" lead="Votre session ne permet plus d’ouvrir la configuration.">
+      <RecoveryFrame eyebrow="Gymtrack" title="Reconnectez-vous" lead="Votre session ne permet plus d’ouvrir la configuration.">
         <p className="text-muted-foreground">Déconnectez-vous, puis connectez-vous avec votre mot de passe actuel pour continuer.</p>
         <div className="mt-5"><LogoutForm label="Se déconnecter" /></div>
-      </OnboardingFrame>
+      </RecoveryFrame>
     );
   }
   if (result.kind === "loaded" && result.status.state === "completed")
     redirect("/dashboard");
   return (
-    <OnboardingFrame
+    <RecoveryFrame
       eyebrow="Gymtrack"
       title="Créez votre premier site"
       lead="Terminez la configuration de votre salle."
@@ -64,48 +64,6 @@ export default async function FirstSitePage() {
           </div>
         </div>
       )}
-    </OnboardingFrame>
-  );
-}
-
-/**
- * Centred onboarding frame, presentation only.
- *
- * Route-local so this identity/setup screen can opt into the semantic dark
- * surface (`bg-background` / `text-foreground` / `text-muted-foreground`) without
- * changing the shared non-dashboard shell the other screens still use. It mirrors
- * the `/no-access` recovery frame: one `main`, one capped readable column, and no
- * staff sidebar.
- */
-function OnboardingFrame({
-  eyebrow,
-  title,
-  lead,
-  children,
-}: {
-  eyebrow: string;
-  title: string;
-  lead?: string;
-  children: ReactNode;
-}) {
-  return (
-    <main className="flex min-h-screen flex-col justify-center bg-sidebar px-4 py-10 text-foreground sm:px-6 sm:py-14">
-      <div className="mx-auto w-full max-w-2xl">
-        <div className="flex items-center gap-3">
-          <p className="text-sm font-medium text-muted-foreground">
-            {eyebrow}
-          </p>
-        </div>
-        <h1 className="mt-3 text-2xl font-semibold tracking-tight sm:text-3xl">
-          {title}
-        </h1>
-        {lead ? (
-          <p className="mt-3 text-[15px] leading-relaxed text-muted-foreground sm:text-base">
-            {lead}
-          </p>
-        ) : null}
-        <div className="mt-8">{children}</div>
-      </div>
-    </main>
+    </RecoveryFrame>
   );
 }

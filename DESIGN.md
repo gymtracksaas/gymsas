@@ -64,10 +64,9 @@ Every status surface pairs a background, foreground, and border token. Never mix
 | **Danger / Critical** | `--danger*` | `#fff0f1` / `#a3213e` / `#edb8c4` | `#4c0519` / `#fecdd3` / `#9f1239` | Overdue periods, errors, denied states, reversals |
 | **Neutral** | `--muted` / `--foreground` / `--border` | `#f3f3f1` / `#0b0b0c` / `#e8e8eb` | `#1d1d21` / `#f5f5f7` / `#2a2a30` | Inactive or neutral metadata |
 
-### Sidebar & Chart Tokens
+### Sidebar and Selection
 
-- **Sidebar:** `--sidebar` (`#f3f3f1` light / `#17171a` dark), `--sidebar-border` (`#e8e8eb` / `#2a2a30`), `--sidebar-accent` (`#ffffff` / `#1d1d21`), `--sidebar-primary` (`#0b0b0c` / `#f5f5f7`).
-- **Charts:** `--chart-1` through `--chart-5` progress across blue, teal, lime, amber, and rose (`#2f4bff`, `#0d9488`, `#65a30d`, `#b45309`, `#9f1239` in light; `#8b9aff`, `#2dd4bf`, `#a3e635`, `#fbbf24`, `#fb7185` in dark).
+- **Sidebar:** `--sidebar` (`#f3f3f1` light / `#17171a` dark) colors the frame around the page. Its borders and text use the shared tokens.
 - **Text Selection:** `color-mix(in oklch, var(--primary) 24%, transparent)` with `--foreground` text.
 
 ---

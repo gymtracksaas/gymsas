@@ -1,5 +1,7 @@
 "use client";
 
+import { useDialogAction } from "../../_components/form-outcome";
+
 import { Button } from "@/components/ui/button";
 import { NativeSelect } from "@/components/ui/select";
 import { useActionState, useState, type ChangeEvent } from "react";
@@ -39,7 +41,8 @@ export function MembershipForm({ action, organizationId, siteId, sites, memberPi
   selectedMember?: { id: string; name: string };
   agreementLocked?: boolean;
 }) {
-  const [state, formAction] = useActionState(action, { message: null });
+  const submitAction = useDialogAction(action, membership ? "Abonnement mis à jour" : { title: "Abonnement créé", another: "Créer un autre abonnement", view: "Voir l’abonnement" });
+  const [state, formAction] = useActionState(submitAction, { message: null });
   const planChoice = useAvailableChoice(plans, membership?.planId);
   const track = useSurroundingUnsavedChanges()?.track;
   return <form ref={track} action={formAction} className="space-y-5">

@@ -2,10 +2,12 @@ import type { ReactNode } from "react";
 
 export function RecoveryFrame({
   eyebrow,
+  title,
   lead,
   children,
 }: {
   eyebrow: string;
+  title?: string;
   lead?: string;
   children: ReactNode;
 }) {
@@ -17,12 +19,17 @@ export function RecoveryFrame({
             {eyebrow}
           </p>
         </div>
+        {title ? (
+          <h1 className="mt-5 text-2xl font-semibold tracking-tight text-balance sm:text-3xl">
+            {title}
+          </h1>
+        ) : null}
         {lead ? (
-          <p className="mt-4 text-[15px] leading-relaxed text-muted-foreground sm:text-base">
+          <p className={`${title ? "mt-3" : "mt-4"} text-[15px] leading-relaxed text-muted-foreground sm:text-base`}>
             {lead}
           </p>
         ) : null}
-        <div className={lead ? "mt-6" : "mt-5"}>{children}</div>
+        <div className={title ? "mt-8" : lead ? "mt-6" : "mt-5"}>{children}</div>
       </div>
     </main>
   );

@@ -1,7 +1,8 @@
 "use client";
 
 import { Button } from "@/components/ui/button";
-import { useActionState, useEffect, useRef, useState } from "react";
+import { useActionState, useState } from "react";
+import { useDestructiveConfirmation } from "@/app/admin/organizations/[organizationId]/_components/form-controls";
 
 type DecisionState = {
   readonly error: string | null;
@@ -45,25 +46,12 @@ export function ApplicationDecisionForm<State extends DecisionState>({
     action,
     initialState,
   );
-  const [confirming, setConfirming] = useState(false);
-  const confirmRef = useRef<HTMLButtonElement | null>(null);
-  const triggerRef = useRef<HTMLButtonElement | null>(null);
-  const restoreFocusRef = useRef(false);
-
-  useEffect(() => {
-    if (confirming) {
-      confirmRef.current?.focus();
-      return;
-    }
-    if (!restoreFocusRef.current) return;
-    restoreFocusRef.current = false;
-    triggerRef.current?.focus();
-  }, [confirming]);
+  const { confirming, confirmRef, triggerRef, request, cancel, reset } = useDestructiveConfirmation();
 
   const [lastState, setLastState] = useState(state);
   if (state !== lastState) {
     setLastState(state);
-    if (state.conflict) setConfirming(false);
+    if (state.conflict) reset();
   }
 
   return (
@@ -106,10 +94,7 @@ export function ApplicationDecisionForm<State extends DecisionState>({
               variant="unstyled"
               className={secondaryClassName}
               disabled={pending}
-              onClick={() => {
-                restoreFocusRef.current = true;
-                setConfirming(false);
-              }}
+              onClick={cancel}
               type="button"
             >
               Cancel
@@ -121,7 +106,7 @@ export function ApplicationDecisionForm<State extends DecisionState>({
           variant="unstyled"
           className={primaryClassName}
           disabled={pending}
-          onClick={() => setConfirming(true)}
+          onClick={request}
           ref={triggerRef}
           type="button"
         >

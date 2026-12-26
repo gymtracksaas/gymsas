@@ -41,14 +41,14 @@ export function ReceiptSummaryCard({ receipt, operation, timeZone, className }: 
     <dl className="mt-2 space-y-1">
       {rows.map(([term, value]) => <div key={term} className="flex flex-wrap justify-between gap-x-4">
         <dt className="text-muted-foreground">{term}</dt>
-        <dd className="break-all text-right font-medium">{value}</dd>
+        <dd className={term === receiptLabels.receipt ? "ml-auto text-right font-mono text-xs wrap-anywhere" : "text-right font-medium wrap-anywhere"}>{value}</dd>
       </div>)}
     </dl>
     <p className="mt-2 text-xs text-muted-foreground">{methodLabel} · {receiptRecordedAt(receipt, timeZone)}</p>
     <div className="mt-3 flex flex-wrap gap-2">
       {whatsapp ? <Button asChild size="operational"><a href={whatsapp} rel="noreferrer" target="_blank">{receiptLabels.whatsapp}</a></Button> : null}
       <Button type="button" variant="outline" size="operational" onClick={copy}>{receiptLabels.copy}</Button>
-      <p aria-live="polite" className="w-full text-sm text-muted-foreground">
+      <p aria-live="polite" className="w-full text-sm text-muted-foreground empty:hidden">
         {copyState === "copied" ? receiptLabels.copied : copyState === "failed" ? receiptLabels.copyFailed : ""}
       </p>
     </div>

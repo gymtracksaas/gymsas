@@ -81,6 +81,7 @@ test("intercepted form routes keep loading inside the form dialog", () => {
 
   for (const segment of [
     "(.)members/[memberId]/edit",
+    "(.)members/register",
     "(.)memberships/[membershipId]/edit",
     "(.)memberships/new",
     "(.)plans/[planId]/edit",

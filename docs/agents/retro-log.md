@@ -12,6 +12,12 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 
 ## Entries (newest first)
 
+### 2026-12-26 — Issue #773 (daily work in popups)
+- **Lane & models** Standard, Codex then Claude Opus, solo.
+- **Friction** Repeating registration after a cash policy change hid the required code field.
+- **Root cause** The form reset cleared the requirement learned from the server along with the entered code.
+- **Guardrail proposal** None (one-off). The repeat journey now checks that the required field returns empty.
+
 ### 2026-12-26 — Issue #771 (app redesign for owners and staff)
 - **Lane & models** Standard, Claude Opus, solo.
 - **Friction** The first rounds were checked only as an Owner. Rendering the same pages as a coach showed a nearly empty home page. Several tests compared exact class names and failed on purely visual changes.
@@ -130,9 +136,3 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 - **Friction / mistake observed:** The first version kept a revoked session in INFO. Its category ends in `_denied` like the role refusals, but its status is 401.
 - **Root cause:** Completion logs always used INFO, and the mail adapter returned failures without a log event. The category name alone does not separate a rejected sign-in from a refused action.
 - **Guardrail proposal:** None (one-off). The level follows the status, and the telemetry test covers both statuses of `credential_gate_denied`.
-
-### 2026-12-24 — Issue #653 (screen for the access check)
-- **Lane & model(s):** Standard — Claude Opus, solo.
-- **Friction / mistake observed:** The page was said to come back "as it was", but hiding it moved the focus to the body and the scroll to the top. No test looked at either.
-- **Root cause:** `display: none` drops focus and page height. The return tests only checked that the heading was visible and that the requests were counted.
-- **Guardrail:** The return journeys now assert the open dialog, the typed value, the focus and the scroll position.

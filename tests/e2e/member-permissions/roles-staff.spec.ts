@@ -337,9 +337,10 @@ test.describe("Owner role and staff journeys govern member access", () => {
           await page.locator('input[name="permissions"][value="members.read"]').check();
           await page.locator('input[name="permissions"][value="members.create"]').check();
           await page.getByRole("button", { name: "Créer le rôle", exact: true }).click();
+          await page.getByRole("dialog", { name: "Rôle créé" }).getByRole("link", { name: "Voir le rôle" }).click();
           await expect(
             page.getByRole("heading", { name: roleOneName, exact: true }),
-            "creation redirects to the new role detail",
+            "confirmation opens the new role detail",
           ).toBeVisible({ timeout: 30_000 });
           roleOneId = idFromDetailUrl(page.url());
           const storedSection = page.getByRole("region", { name: "Autorisations", exact: true });
@@ -364,9 +365,10 @@ test.describe("Owner role and staff journeys govern member access", () => {
           await page.locator('input[name="permissions"][value="members.read"]').check();
           await page.locator('input[name="permissions"][value="members.update"]').check();
           await page.getByRole("button", { name: "Créer le rôle", exact: true }).click();
+          await page.getByRole("dialog", { name: "Rôle créé" }).getByRole("link", { name: "Voir le rôle" }).click();
           await expect(
             page.getByRole("heading", { name: roleTwoName, exact: true }),
-            "second creation redirects to its role detail",
+            "second confirmation opens its role detail",
           ).toBeVisible({ timeout: 30_000 });
           roleTwoId = idFromDetailUrl(page.url());
         });
@@ -511,7 +513,8 @@ test.describe("Owner role and staff journeys govern member access", () => {
           await dialog.getByLabel("Prénom", { exact: true }).fill(staffFirst);
           await dialog.getByLabel("Nom", { exact: true }).fill(stamp);
           await dialog.getByRole("button", { name: "Ajouter le membre" }).click();
-          await expect(activeStaffPage, "creation redirects to the new member detail").toHaveURL(
+          await activeStaffPage.getByRole("dialog", { name: "Membre ajouté" }).getByRole("link", { name: "Voir le membre" }).click();
+          await expect(activeStaffPage, "confirmation opens the new member detail").toHaveURL(
             /\/dashboard\/members\/[0-9a-f-]{36}/,
             { timeout: 30_000 },
           );
@@ -538,7 +541,8 @@ test.describe("Owner role and staff journeys govern member access", () => {
           await dialog.getByLabel("Prénom", { exact: true }).fill(ownerFirst);
           await dialog.getByLabel("Nom", { exact: true }).fill(stamp);
           await dialog.getByRole("button", { name: "Ajouter le membre" }).click();
-          await expect(page, "owner creation redirects to its member detail").toHaveURL(
+          await page.getByRole("dialog", { name: "Membre ajouté" }).getByRole("link", { name: "Voir le membre" }).click();
+          await expect(page, "owner confirmation opens its member detail").toHaveURL(
             /\/dashboard\/members\/[0-9a-f-]{36}/,
             { timeout: 30_000 },
           );

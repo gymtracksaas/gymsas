@@ -1,5 +1,8 @@
 "use client";
 
+import { cn } from "@/lib/utils";
+import { dialogClass, overlayClass } from "./ui/dialog";
+
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AlertDialog } from "radix-ui";
@@ -47,6 +50,7 @@ function createUnsavedChanges(
 ) {
   const mounted = new Map<HTMLElement, TrackedEntry>();
   const known = new WeakMap<HTMLElement, TrackedEntry>();
+  const bypassListeners = new Set<() => void>();
   let pendingLeave: (() => void) | null = null;
   let returnTargets: (Element | null)[] = [];
   let lastField: Element | null = null;
@@ -186,6 +190,11 @@ function createUnsavedChanges(
       bypassed = true;
       disarmBeforeUnload();
       keep();
+      for (const listener of bypassListeners) listener();
+    },
+    onBypass(listener: () => void) {
+      bypassListeners.add(listener);
+      return () => { bypassListeners.delete(listener); };
     },
     resume() {
       bypassed = false;
@@ -203,6 +212,7 @@ function createUnsavedChanges(
 
 export function useUnsavedChanges(options?: { beforeUnload?: boolean }) {
   const beforeUnload = options?.beforeUnload === true;
+  const onSurroundingBypass = useSurroundingUnsavedChanges()?.onBypass;
   const [asking, setAsking] = useState(false);
   const [actions] = useState(() => createUnsavedChanges(setAsking, beforeUnload));
 
@@ -215,6 +225,10 @@ export function useUnsavedChanges(options?: { beforeUnload?: boolean }) {
       actions.dispose();
     };
   }, [actions, beforeUnload]);
+
+  useEffect(() => {
+    if (beforeUnload) return onSurroundingBypass?.(actions.bypass);
+  }, [actions, beforeUnload, onSurroundingBypass]);
 
   return useMemo(() => ({ ...actions, asking }), [actions, asking]);
 }
@@ -237,6 +251,7 @@ export function UnsavedChangesProvider({ guard, children }: { guard: UnsavedChan
     discard: guard.discard,
     saved: guard.saved,
     bypass: guard.bypass,
+    onBypass: guard.onBypass,
     resume: guard.resume,
     dispose: guard.dispose,
     restoreFocus: guard.restoreFocus,
@@ -248,6 +263,7 @@ export function UnsavedChangesProvider({ guard, children }: { guard: UnsavedChan
     guard.discard,
     guard.saved,
     guard.bypass,
+    guard.onBypass,
     guard.resume,
     guard.dispose,
     guard.restoreFocus,
@@ -299,9 +315,9 @@ export function DiscardChangesDialog({ guard }: { guard: UnsavedChanges }) {
   return (
     <AlertDialog.Root open={asking} onOpenChange={(open) => { if (!open) guard.keep(); }}>
       <AlertDialog.Portal>
-        <AlertDialog.Overlay className="fixed inset-0 z-50 bg-black/50 motion-safe:animate-in motion-safe:fade-in-0" />
+        <AlertDialog.Overlay className={cn(overlayClass, "z-50")} />
         <AlertDialog.Content
-          className="fixed inset-x-0 bottom-0 z-50 max-h-[calc(100dvh-1rem)] overflow-y-auto rounded-t-3xl border border-border bg-card p-5 text-foreground shadow-2xl sm:inset-auto sm:top-1/2 sm:left-1/2 sm:w-[calc(100%-2rem)] sm:max-w-md sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-3xl sm:p-6"
+          className={dialogClass + " sm:max-w-md"}
           onCloseAutoFocus={(event) => {
             event.preventDefault();
             guard.restoreFocus();

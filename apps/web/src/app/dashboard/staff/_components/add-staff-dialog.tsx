@@ -3,7 +3,7 @@
 import { createContext, useCallback, useContext, useRef, useState, type ReactNode } from "react";
 
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogHeader } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogHeader, focusFirstField } from "@/components/ui/dialog";
 import { DiscardChangesDialog, UnsavedChangesProvider, useUnsavedChanges } from "@/components/unsaved-changes";
 import type { CreateStaffAction } from "../actions";
 import { CreateStaffForm } from "./create-staff-form";
@@ -38,7 +38,6 @@ export function AddStaffProvider({ action, organizationId, sessionRevision, site
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [created, setCreated] = useState<CreatedStaffSummary | null>(null);
-  const contentRef = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLElement | null>(null);
   const confirming = useRef(false);
   const guard = useUnsavedChanges();
@@ -67,15 +66,8 @@ export function AddStaffProvider({ action, organizationId, sessionRevision, site
             if (!confirming.current) focusTrigger();
           }}
           onFocusOutside={(event) => event.preventDefault()}
-          onOpenAutoFocus={(event) => {
-            const firstField = contentRef.current?.querySelector<HTMLElement>("input:not([type='hidden'])");
-            if (firstField) {
-              event.preventDefault();
-              firstField.focus();
-            }
-          }}
+          onOpenAutoFocus={focusFirstField}
           onPointerDownOutside={(event) => event.preventDefault()}
-          ref={contentRef}
         >
           <DialogHeader
             closeDisabled={busy}

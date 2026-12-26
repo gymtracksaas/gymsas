@@ -65,7 +65,7 @@ export default async function SitesPage({ searchParams }: {
 
   return (
     <WorkspaceShell organization={selected} workspace={result.workspace}>
-      <SiteFormController key={organizationId} organizationId={organizationId}>
+      <SiteFormController canAdd={!readOnly && items.length < siteLimit} key={organizationId} organizationId={organizationId}>
         <section id="sites-region" tabIndex={-1} aria-labelledby="sites-heading" className="flex flex-col gap-5">
           <PageHeader
             actions={addSiteAction}
