@@ -1,12 +1,6 @@
 /**
  * Versioned action-permission catalogue (GYM-74 section 2, v1).
  *
- * The catalogue unit is the semantic permission, not the HTTP route: `read`
- * covers list + detail, and one key can bind more than one route. Twelve keys
- * cover the 17 existing business routes; two of them (`plans.create`,
- * `plans.update`) are Owner-locked and are therefore NOT grantable to a custom
- * role. The remaining ten are the only keys a custom role may store.
- *
  * Two invariants this file exists to keep:
  *  - Unknown actions deny. `isPermissionKey` is the only admission test, and the
  *    evaluator denies anything it does not recognise.
@@ -72,7 +66,6 @@ export const permissionCatalog: Readonly<
   'payments.summary.read': { grantable: true, boundary: 'site' },
 });
 
-/** The ten keys a custom role may be granted; mirrors the SQL CHECK set. */
 export const grantablePermissionKeys: readonly PermissionKey[] = Object.freeze(
   permissionKeys.filter((key) => permissionCatalog[key].grantable),
 );
@@ -86,10 +79,6 @@ export function isPermissionKey(value: unknown): value is PermissionKey {
 
 export function isGrantablePermissionKey(value: unknown): value is PermissionKey {
   return isPermissionKey(value) && permissionCatalog[value].grantable;
-}
-
-function permissionBoundary(key: PermissionKey): PermissionBoundary {
-  return permissionCatalog[key].boundary;
 }
 
 /**

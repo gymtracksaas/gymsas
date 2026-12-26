@@ -11,6 +11,7 @@
  * UI can render backend-returned facts and never invent them.
  */
 
+import { asRecord } from "../record.ts";
 export const INVITATION_RESOLVE_PATH = "/v1/staff-invitations/resolve";
 export const INVITATION_ACCEPT_PATH = "/v1/staff-invitations/accept";
 
@@ -104,12 +105,6 @@ export function isInvitationAcceptStatus(
   value: unknown,
 ): value is InvitationAcceptStatus {
   return typeof value === "string" && ACCEPT_STATUSES.includes(value);
-}
-
-function asRecord(value: unknown): Record<string, unknown> | null {
-  return typeof value === "object" && value !== null && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : null;
 }
 
 function asNonEmptyString(value: unknown): string | null {

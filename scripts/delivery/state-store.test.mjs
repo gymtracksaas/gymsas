@@ -98,14 +98,14 @@ async function advanceOk(store, a, phase, proofs = [], publishedTuple = null) {
   return store.applyTransition({ event, receipt: full, committer: COMMITTER });
 }
 async function finish(store, a, publishedTuple) {
-  let claim = await advanceOk(store, a, 'prepared');
-  claim = await advanceOk(store, a, 'mutating', gates);
+  await advanceOk(store, a, 'prepared');
+  await advanceOk(store, a, 'mutating', gates);
   const intent = { type: 'intent', actorId: OWNER, attemptId: a.id, operationId: 'publish', operation: 'deploy' };
   const intentFull = makeReceipt({ serviceId: `fixture-receipt-${++sequence}`, attemptId: a.id, event: 'intent', payload: { fixture: 'synthetic' } });
-  claim = await store.applyTransition({ event: { ...intent, receipt: { digest: intentFull.digest, serviceId: intentFull.serviceId } }, receipt: intentFull, committer: COMMITTER });
+  await store.applyTransition({ event: { ...intent, receipt: { digest: intentFull.digest, serviceId: intentFull.serviceId } }, receipt: intentFull, committer: COMMITTER });
   const resultFull = makeReceipt({ serviceId: `fixture-receipt-${++sequence}`, attemptId: a.id, event: 'result', payload: { fixture: 'synthetic' } });
-  claim = await store.applyTransition({ event: { type: 'result', actorId: OWNER, attemptId: a.id, operationId: 'publish', status: 'success', receipt: { digest: resultFull.digest, serviceId: resultFull.serviceId } }, receipt: resultFull, committer: COMMITTER });
-  claim = await advanceOk(store, a, 'verifying');
+  await store.applyTransition({ event: { type: 'result', actorId: OWNER, attemptId: a.id, operationId: 'publish', status: 'success', receipt: { digest: resultFull.digest, serviceId: resultFull.serviceId } }, receipt: resultFull, committer: COMMITTER });
+  await advanceOk(store, a, 'verifying');
   return advanceOk(store, a, 'succeeded', ['smoke', 'owner-acceptance', 'protected-ci', 'dev-delivery'], publishedTuple);
 }
 async function reserveOk(store, a) {

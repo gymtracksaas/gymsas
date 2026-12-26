@@ -18,7 +18,6 @@
 //   and the observed tip equals the proposed commit. An in-memory
 //   transition is never a reservation.
 //
-// What it does NOT do (explicit integration gaps, see docs/delivery-state.md):
 // - No live GitLab push authentication and no MR05 integration yet: the
 //   transport takes no token and cannot push to a credentialed remote by
 //   itself. MR05 as merged provides no `state` capability or credentialed

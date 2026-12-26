@@ -37,16 +37,15 @@
  *    layer out of bad data.
  */
 
+import { asRecord } from "../record.ts";
 import { cache } from "react";
+import { validTimestamp } from "./timestamp.ts";
 
 import {
-  buildApiHeaders,
   tryRequestGymtrackApi,
   type GymtrackApiFetcher,
   type GymtrackApiFailure,
 } from "./server-api.ts";
-
-export { buildApiHeaders };
 
 const ME_CONTEXT_PATH = "/v1/me/context";
 
@@ -140,12 +139,6 @@ export interface MeContextDependencies {
   resolveAuth?: MeContextAuthResolver;
   /** Defaults to the global `fetch`. */
   fetcher?: GymtrackApiFetcher;
-}
-
-function asRecord(value: unknown): Record<string, unknown> | null {
-  return typeof value === "object" && value !== null && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : null;
 }
 
 function asString(value: unknown): string | null {
@@ -370,7 +363,7 @@ function normalizeWorkspaceAnnouncement(value: unknown): WorkspaceAnnouncement |
   if (!record || record.priority !== "important" || typeof record.id !== "string"
     || typeof record.title !== "string" || !record.title.trim()
     || typeof record.body !== "string" || !record.body.trim()
-    || typeof record.publishedAt !== "string" || !Number.isFinite(Date.parse(record.publishedAt))
+    || !validTimestamp(record.publishedAt)
     || (record.read !== null && typeof record.read !== "boolean")) return undefined;
   return { id: record.id, priority: "important", title: record.title, body: record.body, publishedAt: record.publishedAt, read: record.read };
 }

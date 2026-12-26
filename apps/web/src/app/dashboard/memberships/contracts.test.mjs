@@ -1,7 +1,8 @@
+import { validCalendarDate } from "../../../lib/api/timestamp.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { canChangeMembershipPlan, canCreateMembership, canCreateMembershipAtSite, canDisplayMembershipSite, canFilterMembershipsByMember, canReadMemberships, canUpdateMembership, canUpdateMembershipAtSite, MEMBERSHIP_MEMBER_FILTER_UNAVAILABLE, membershipFailureMessage, membershipForbiddenMessage, membershipMutationMatches, membershipPlanOptions, membershipRelationsVerdict, membershipUpdateBody, membershipWriteRefusalMessage, validateMembership, validateMembershipPage, validatePlan, validMembershipDate } from "./contracts.ts";
+import { canChangeMembershipPlan, canCreateMembership, canCreateMembershipAtSite, canDisplayMembershipSite, canFilterMembershipsByMember, canReadMemberships, canUpdateMembership, canUpdateMembershipAtSite, MEMBERSHIP_MEMBER_FILTER_UNAVAILABLE, membershipFailureMessage, membershipForbiddenMessage, membershipMutationMatches, membershipPlanOptions, membershipRelationsVerdict, membershipUpdateBody, membershipWriteRefusalMessage, validateMembership, validateMembershipPage, validatePlan } from "./contracts.ts";
 import { membershipFilters, workspaceHref } from "./navigation.ts";
 import { canFilterBySite } from "../members/contracts.ts";
 
@@ -30,9 +31,9 @@ test("membership validators reject mismatched pagination, oversized pages, bad s
     { ...membership, status: "pending" }, { ...membership, startDate: "2026-02-29" },
     { ...membership, endDate: "2026-01-01" }, { ...membership, siteId: "foreign" },
   ]) assert.throws(() => validateMembership(invalid));
-  assert.equal(validMembershipDate("2024-02-29"), true);
-  assert.equal(validMembershipDate("2025-02-29"), false);
-  assert.equal(validMembershipDate("2025-1-09"), false);
+  assert.equal(validCalendarDate("2024-02-29"), true);
+  assert.equal(validCalendarDate("2025-02-29"), false);
+  assert.equal(validCalendarDate("2025-1-09"), false);
 });
 
 test("plan validator preserves decimal strings without numeric conversion", () => {

@@ -265,12 +265,8 @@ function parseClient(client) {
   return client;
 }
 
-function escapePathSegment(segment) {
-  return encodeURIComponent(segment);
-}
-
 function encodeProjectSlugPath(projectSlug) {
-  return projectSlug.split('/').map(escapePathSegment).join('/');
+  return projectSlug.split('/').map(encodeURIComponent).join('/');
 }
 
 // Classify a transport failure without ever copying its message into the

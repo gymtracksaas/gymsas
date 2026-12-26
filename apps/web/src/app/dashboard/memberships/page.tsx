@@ -83,9 +83,9 @@ export default async function MembershipsPage({ searchParams }: { searchParams: 
       </Suspense>
     </LiveFilterForm>
     {organization.status !== "active" ? <p className="rounded-lg border border-warning-border bg-warning/40 p-4 text-sm text-warning-foreground">Les abonnements ne peuvent pas être modifiés tant que cette salle n’est pas active.</p> : null}
-    {data.items.length ? <MembershipList appearance="workspace" items={data.items} organizationId={organizationId} /> :
+    {data.items.length ? <MembershipList items={data.items} organizationId={organizationId} /> :
       <EmptyState description="Les abonnements autorisés apparaîtront ici." title={status || siteId || memberId ? "Aucun abonnement ne correspond" : "Aucun abonnement pour le moment"} />}
-    <MembershipPagination appearance="workspace" count={data.items.length} hasMore={data.hasMore} limit={MEMBERSHIP_PAGE_SIZE} offset={offset}
+    <MembershipPagination count={data.items.length} hasMore={data.hasMore} limit={MEMBERSHIP_PAGE_SIZE} offset={offset}
       href={(nextOffset) => workspaceHref(PATH, organizationId, { ...filters, offset: nextOffset })} />
   </WorkspaceShell>;
 }

@@ -12,6 +12,7 @@ import {
   DatabaseService,
   type DatabaseTransaction,
 } from '../database/database.service.js';
+import { isUniqueViolation } from '../database/unique-violation.js';
 import { organizations } from '../database/schema/organizations.schema.js';
 import { sites } from '../database/schema/sites.schema.js';
 import { PlatformAdminDenied, PlatformAdminService } from '../platform-admin/platform-admin.service.js';
@@ -142,14 +143,6 @@ function isValidEmail(value: string) {
     domainDotIndex < value.length - 1 &&
     !/\s/.test(value)
   );
-}
-
-function pgCode(error: unknown): string | undefined {
-  if (error && typeof error === 'object' && 'code' in error)
-    return String(error.code);
-  if (error && typeof error === 'object' && 'cause' in error)
-    return pgCode(error.cause);
-  return undefined;
 }
 
 @Injectable()
@@ -480,7 +473,7 @@ export class AdminProvisioningService {
         return row;
       });
     } catch (error) {
-      if (pgCode(error) === '23505')
+      if (isUniqueViolation(error))
         throw new ConflictException('Organization slug already exists');
       throw error;
     }

@@ -21,8 +21,8 @@ export async function MemberMemberships({ request, organizationId, memberId, off
   });
   if (!result.ok) return <p className="text-sm text-danger-foreground" role="alert">{membershipFailureMessage(result.failure)} Rechargez la page pour réessayer.</p>;
   return <div className="space-y-4">
-    {result.data.items.length ? <MembershipList appearance="workspace" items={result.data.items} organizationId={organizationId} rowAction={rowAction} /> : <p className="text-sm text-muted-foreground">Aucun abonnement sur cette page.</p>}
-    <MembershipPagination appearance="workspace" count={result.data.items.length} hasMore={result.data.hasMore} limit={MEMBERSHIP_PAGE_SIZE} offset={offset}
+    {result.data.items.length ? <MembershipList items={result.data.items} organizationId={organizationId} rowAction={rowAction} /> : <p className="text-sm text-muted-foreground">Aucun abonnement sur cette page.</p>}
+    <MembershipPagination count={result.data.items.length} hasMore={result.data.hasMore} limit={MEMBERSHIP_PAGE_SIZE} offset={offset}
       href={(membershipOffset) => memberDetailHref(memberId, organizationId, listFilters, membershipOffset)} />
   </div>;
 }

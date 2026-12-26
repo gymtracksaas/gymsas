@@ -11,6 +11,7 @@ import { and, desc, eq, isNull, sql } from 'drizzle-orm';
 import type { AuthenticatedUser } from '../auth/auth-user.js';
 import { CredentialGateService } from '../auth/credential-gate.service.js';
 import { DatabaseService, type DatabaseTransaction } from '../database/database.service.js';
+import { isUniqueViolation, pgConstraint } from '../database/unique-violation.js';
 import { credentialDeliveryIntents } from '../database/schema/credential-delivery-intents.schema.js';
 import { credentialGates } from '../database/schema/credential-gates.schema.js';
 import { demoRequests } from '../database/schema/demo-requests.schema.js';
@@ -214,37 +215,6 @@ type FinalizeOutcome =
   | { readonly kind: 'held' }
   | { readonly kind: 'not_approved' }
   | { readonly kind: 'owner_exists' };
-
-function pgCode(error: unknown): string | undefined {
-  if (error && typeof error === 'object' && 'code' in error) {
-    return String(error.code);
-  }
-  if (error && typeof error === 'object' && 'cause' in error) {
-    return pgCode(error.cause);
-  }
-  return undefined;
-}
-
-function isUniqueViolation(error: unknown): boolean {
-  return pgCode(error) === '23505';
-}
-
-function pgConstraint(error: unknown): string | undefined {
-  if (error && typeof error === 'object') {
-    // postgres.js maps the protocol's constraint field to `constraint_name`;
-    // a standard Error may carry `constraint`. Accept both, never the message.
-    if ('constraint_name' in error && typeof error.constraint_name === 'string') {
-      return error.constraint_name;
-    }
-    if ('constraint' in error && typeof error.constraint === 'string') {
-      return error.constraint;
-    }
-  }
-  if (error && typeof error === 'object' && 'cause' in error) {
-    return pgConstraint(error.cause);
-  }
-  return undefined;
-}
 
 export function reportMarkFailedPersistenceFailure(input: {
   persistenceError: unknown;

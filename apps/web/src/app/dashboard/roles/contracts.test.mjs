@@ -135,6 +135,7 @@ test("role validators reject malformed definitions, ids and envelopes", () => {
     { ...ROLE, catalogVersion: 1.5 },
     { ...ROLE, permissions: "members.read" },
     { ...ROLE, permissions: [7] },
+    { ...ROLE, createdAt: "2026-02-29T10:00:00Z" },
     { ...ROLE, createdAt: "not-a-timestamp" },
   ]) {
     assert.throws(() => validateStaffRole(invalid));

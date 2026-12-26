@@ -65,7 +65,7 @@ export default function LoginForm() {
       <Link
         className={`${TEXT_LINK_CLASS} w-full`}
         href="/forgot-password"
-        onClick={() => rememberRecoveryEmail(values.email ?? "")}
+        onClick={() => rememberRecoveryEmail(values.email)}
         prefetch={false}
       >
         Mot de passe oublié ?

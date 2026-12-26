@@ -1,3 +1,4 @@
+import { asRecord } from "../record.ts";
 import {
   PUBLIC_DEMO_REQUEST_PATH,
   requestGymtrackPublicApi,
@@ -39,12 +40,6 @@ export type DemoRequestRelayResult =
   | { kind: "unavailable" };
 
 const FIELD_ERRORS: readonly DemoRequestApiFieldError[] = ["REQUIRED", "INVALID", "TOO_LONG"];
-
-function asRecord(value: unknown): Record<string, unknown> | null {
-  return typeof value === "object" && value !== null && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : null;
-}
 
 function fieldErrors(value: unknown): DemoRequestApiFieldErrors {
   const source = asRecord(value);

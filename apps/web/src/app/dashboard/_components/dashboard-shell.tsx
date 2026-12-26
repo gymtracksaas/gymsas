@@ -73,11 +73,6 @@ const WorkspaceContext = createContext<WorkspaceRegistration | null>(null);
 
 const EMPTY_NAVIGATION: DashboardNavigation = { groups: [] };
 
-
-function subscribeToSessionRevision(onChange: () => void) {
-  return observeSessionRevision(onChange);
-}
-
 function unverifiedServerRevision(): undefined {
   return undefined;
 }
@@ -101,7 +96,7 @@ function SessionStaleGate({
 }) {
   const router = useRouter();
   const cookieRevision = useSyncExternalStore(
-    subscribeToSessionRevision,
+    observeSessionRevision,
     currentSessionRevision,
     () => renderedRevision,
   );
@@ -303,9 +298,6 @@ function SessionStaleGate({
       if (action === "reset") reloadFresh();
       else if (action === "check") void checkAccess();
     }
-    function onPageHide() {
-      maskForReload();
-    }
     function onPageShow(event: PageTransitionEvent) {
       if (event.persisted) reloadFresh();
     }
@@ -334,7 +326,7 @@ function SessionStaleGate({
         setCheckAttempt(value => value + 1);
       } else void checkAccess();
     };
-    window.addEventListener("pagehide", onPageHide);
+    window.addEventListener("pagehide", maskForReload);
     window.addEventListener("pageshow", onPageShow);
     window.addEventListener("popstate", onPopState);
     window.addEventListener("online", onOnline);
@@ -343,7 +335,7 @@ function SessionStaleGate({
     return () => {
       retryReturn.current = null;
       checkGeneration.current++;
-      window.removeEventListener("pagehide", onPageHide);
+      window.removeEventListener("pagehide", maskForReload);
       window.removeEventListener("pageshow", onPageShow);
       window.removeEventListener("popstate", onPopState);
       window.removeEventListener("online", onOnline);
@@ -581,7 +573,7 @@ export function WorkspaceScope({
   const registration = useContext(WorkspaceContext);
   const pathname = usePathname();
   const browserRevision = useSyncExternalStore(
-    subscribeToSessionRevision,
+    observeSessionRevision,
     currentSessionRevision,
     unverifiedServerRevision,
   );

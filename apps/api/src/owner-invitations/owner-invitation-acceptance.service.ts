@@ -6,6 +6,7 @@ import {
 import { createHash } from 'node:crypto';
 import { and, eq, gt, isNull, sql } from 'drizzle-orm';
 import { DatabaseService, type DatabaseTransaction } from '../database/database.service.js';
+import { isUniqueViolation } from '../database/unique-violation.js';
 import { organizations } from '../database/schema/organizations.schema.js';
 import { staffMemberships } from '../database/schema/staff-memberships.schema.js';
 import { AdminAuditService } from '../admin-provisioning/admin-audit.service.js';
@@ -33,14 +34,6 @@ function accountUnconfirmed(): ForbiddenException {
     code: 'ACCOUNT_UNCONFIRMED',
     message: 'Confirm your account email before accepting this invitation',
   });
-}
-
-function pgCode(error: unknown): string | undefined {
-  if (error && typeof error === 'object' && 'code' in error)
-    return String(error.code);
-  if (error && typeof error === 'object' && 'cause' in error)
-    return pgCode(error.cause);
-  return undefined;
 }
 
 function parseToken(value: unknown): string {
@@ -228,7 +221,7 @@ export class OwnerInvitationAcceptanceService {
     } catch (error) {
       // The unique partial active-Owner index is the final concurrency guard.
       // A duplicate membership rolls back invitation consumption and audit.
-      if (pgCode(error) === '23505') throw invalidInvitation();
+      if (isUniqueViolation(error)) throw invalidInvitation();
       throw error;
     }
   }

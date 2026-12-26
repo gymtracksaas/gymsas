@@ -39,6 +39,6 @@ export default allowed && process.env.NEXT_PUBLIC_SENTRY_ENABLED === "true"
       silent: true,
       buildTimeInstrumentation: false,
       sourcemaps: { disable: !process.env.SENTRY_AUTH_TOKEN, deleteSourcemapsAfterUpload: true },
-      release: { name: release ?? undefined, create: Boolean(release && process.env.SENTRY_AUTH_TOKEN), finalize: Boolean(release && process.env.SENTRY_AUTH_TOKEN) },
+      release: { name: release, create: Boolean(process.env.SENTRY_AUTH_TOKEN), finalize: Boolean(process.env.SENTRY_AUTH_TOKEN) },
     })
   : nextConfig;

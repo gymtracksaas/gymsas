@@ -1,3 +1,4 @@
+import { validTimestamp } from "../../../lib/api/timestamp.ts";
 import { MOROCCO_TIME_ZONE } from "@/lib/format";
 
 export const dateFormat = new Intl.DateTimeFormat("fr-MA", {
@@ -51,7 +52,7 @@ function announcement(item: unknown) {
     || !("priority" in item) || (item.priority !== "normal" && item.priority !== "important")
     || !("title" in item) || typeof item.title !== "string" || !item.title.trim()
     || !("body" in item) || typeof item.body !== "string" || !item.body.trim()
-    || !("publishedAt" in item) || typeof item.publishedAt !== "string" || !Number.isFinite(Date.parse(item.publishedAt))) {
+    || !("publishedAt" in item) || !validTimestamp(item.publishedAt)) {
     throw new Error("Invalid announcement");
   }
   return { id: item.id, priority: item.priority, title: item.title, body: item.body, publishedAt: item.publishedAt };
@@ -85,7 +86,7 @@ export function readersPage(value: unknown, offset: number): { items: Announceme
   }
   const items = value.items.map((item: { id?: unknown; name?: unknown; email?: unknown; readAt?: unknown } | null) => {
     if (!item || typeof item !== "object" || typeof item.id !== "string" || !isNullableText(item.name) || !isNullableText(item.email)
-      || (item.readAt !== null && (typeof item.readAt !== "string" || !Number.isFinite(Date.parse(item.readAt))))) {
+      || (item.readAt !== null && !validTimestamp(item.readAt))) {
       throw new Error("Invalid announcement reader");
     }
     return {
@@ -105,11 +106,11 @@ export function historyPage(value: unknown, offset: number) {
   }
   const items = value.items.map((item: unknown) => {
     if (!item || typeof item !== "object" || !("withdrawnAt" in item)
-      || (item.withdrawnAt !== null && (typeof item.withdrawnAt !== "string" || !Number.isFinite(Date.parse(item.withdrawnAt))))) {
+      || (item.withdrawnAt !== null && !validTimestamp(item.withdrawnAt))) {
       throw new Error("Invalid withdrawal date");
     }
     if (!("expired" in item) || typeof item.expired !== "boolean" || !("expiresAt" in item)
-      || (item.expiresAt !== null && (typeof item.expiresAt !== "string" || !Number.isFinite(Date.parse(item.expiresAt))))
+      || (item.expiresAt !== null && !validTimestamp(item.expiresAt))
       || !("audience" in item) || !("readings" in item)) {
       throw new Error("Invalid announcement audience, readings or expiry");
     }

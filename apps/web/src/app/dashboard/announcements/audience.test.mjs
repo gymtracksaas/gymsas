@@ -153,6 +153,14 @@ test("the history shows readings, recipients and untracked announcements without
   assert.doesNotMatch(card(53), /Voir les lectures/);
 });
 
+test("history refuses calendar rollover for publication, withdrawal and expiry", async () => {
+  for (const key of ["publishedAt", "withdrawnAt", "expiresAt"]) {
+    calls.length = 0;
+    const item = announcement(50, { kind: "everyone", targets: [] }, { [key]: "2026-02-30T12:00:00+01:00" });
+    assert.match(await announcementsPage([item]), /Annonces indisponibles/);
+  }
+});
+
 test("a history with unusable readings is refused, not guessed", async () => {
   for (const readings of [undefined, {}, { recipients: 1, read: 2 }, { recipients: -1, read: 0 }, { recipients: "4", read: 2 }]) {
     calls.length = 0;
@@ -180,6 +188,7 @@ test("the list of readings is never guessed and never asked with a malformed req
   const valid = { items: [], limit: 100, offset: 0, hasMore: false };
   for (const answer of [failure(403), failure(404), failure(503), Response.json({ ...valid, offset: 100 }), Response.json({ ...valid, hasMore: null }),
     Response.json({ ...valid, items: [{ id: id(30), name: "Karim", email: null }] }), Response.json({ ...valid, items: [{ name: "Karim", readAt: null }] }),
+    Response.json({ ...valid, items: [{ id: id(30), name: "Karim", email: null, readAt: "2026-02-30T12:00:00Z" }] }),
     Response.json({ ...valid, items: [{ id: id(30), name: "Karim", email: null, readAt: "midi" }] })]) {
     respond = () => answer;
     assert.equal(await loadReaders(organization.id, null, id(50), 0), null);

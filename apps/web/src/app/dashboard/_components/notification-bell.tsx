@@ -201,15 +201,11 @@ export function useNotifications(workspace: WorkspaceProjection | null) {
       arm(true);
     }
 
-    function invalidate() {
-      restart();
-    }
-
     function onDelivery(next: AnnouncementDelivery, connectedAt: number | null) {
       delivery = next;
       const last = synced.current?.context === context ? synced.current : null;
       if (next === "live" && connectedAt !== null && (!last || last.at < connectedAt)) {
-        invalidate();
+        restart();
         return;
       }
       arm();
@@ -236,7 +232,7 @@ export function useNotifications(workspace: WorkspaceProjection | null) {
     };
     const stopSession = observeSessionRevision(authorized);
     const stopChanges = subscribeAnnouncementChanges(id, restart);
-    const stopRealtime = subscribeAnnouncementRealtime(id, revision, invalidate, onDelivery);
+    const stopRealtime = subscribeAnnouncementRealtime(id, revision, restart, onDelivery);
     document.addEventListener("visibilitychange", resume);
     window.addEventListener(WORKSPACE_RESUMED_EVENT, resume);
     if (usable()) arm(requestedRef.current);

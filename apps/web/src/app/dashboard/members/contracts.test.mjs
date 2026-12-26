@@ -42,6 +42,14 @@ test("member validators accept canonical resource and bounded page contract", ()
   });
 });
 
+test("member timestamps must be real UTC dates", () => {
+  for (const createdAt of ["2026-02-29T12:00:00Z", "2026-01-01T24:00:00Z", "2026-01-01T00:00:00+01:00"]) {
+    assert.throws(() => validateMember({ ...MEMBER, createdAt }));
+  }
+  const updatedAt = "2028-02-29T23:59:59.123456Z";
+  assert.equal(validateMember({ ...MEMBER, updatedAt }).updatedAt, updatedAt);
+});
+
 test("a response from the previous API has no member number and stays valid", () => {
   const { memberNumber: _absent, ...previous } = MEMBER;
   assert.equal("memberNumber" in previous, false);

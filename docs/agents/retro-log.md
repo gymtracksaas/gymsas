@@ -12,6 +12,12 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 
 ## Entries (newest first)
 
+### 2026-12-26 — Issue #769 (timestamp validation and audit cleanup)
+- **Lane & models** Standard, Codex.
+- **Friction** Seven regression checks accepted impossible dates across dashboard and admin responses.
+- **Root cause** JavaScript normalizes some invalid dates before returning a finite timestamp.
+- **Guardrail proposal** None (one-off). Exercise invalid calendar days alongside valid leap days at the response boundary.
+
 ### 2026-12-26 — Issue #758 (time agents wait on tools)
 - **Lane & models** Standard, Claude Opus, solo.
 - **Friction** Reading one pull request took about six GitHub calls, and agents wrote their own wait loops. The first version of the new command could not read real job logs, because GitHub CLI refuses color codes and the test used clean text.
@@ -130,10 +136,3 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 - **Friction / mistake observed:** The shared format and the rule to use it already existed, but seven places printed the raw price beside it.
 - **Root cause:** Payments arrive in minor units and plan prices as decimal text. The shared helper only accepted the first, so the second was printed as received.
 - **Guardrail:** `formatPrice` accepts the plan price, and `pnpm lint:standards` refuses a raw price in a workspace screen (requested by the issue).
-
-### 2026-12-24 — Issue #643 (announcements for roles and people)
-- **Lane & model(s):** Standard — Claude Opus, solo.
-- **Friction / mistake observed:** The feed, the count and the workspace summary each had their own copy of the "who receives it" SQL. A third and fourth audience kind would have made six copies, plus the recipient count.
-- **Second friction:** The migration committed on DEV, then the catalog check refused it. An earlier column was dropped from `app.announcements` on DEV, so the new column has raw number 14 there and 13 everywhere else.
-- **Root cause:** The site rule was small enough to repeat, so no shared rule existed. The catalog check compared PostgreSQL's raw column number, which a dropped column never gives back.
-- **Guardrail:** `receivesAnnouncement` owns the rule, and the integration test compares the feed, the count, the summary and a direct database read for every reader. The catalog check now compares column order, and `workflow.test.mjs` still refuses missing, extra and reordered columns.

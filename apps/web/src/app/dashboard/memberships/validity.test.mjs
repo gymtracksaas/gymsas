@@ -35,6 +35,20 @@ test("malformed or inconsistent validity fails rather than falsely displaying ac
   assert.throws(() => validateMembershipRead({ ...membership, validity: { ...validity, evaluatedAt: "2024-02-29" } }));
 });
 
+test("evaluation rejects calendar rollover independently of the site-day allowance", () => {
+  for (const evaluatedAt of ["2024-02-30T12:00:00Z", "2024-02-29T24:00:00Z", "2024-02-29T12:00:00.1234Z"]) {
+    assert.throws(() => validateMembershipRead({ ...membership, validity: { ...validity, evaluatedAt } }), /Invalid membership validity date/);
+  }
+});
+
+test("membership timestamps require a real date and time with a zone", () => {
+  for (const createdAt of ["2024-02-30T12:00:00+01:00", "2024-02-29", "2024-02-29T12:00:00"]) {
+    assert.throws(() => validateMembershipRead({ ...membership, createdAt, validity }));
+  }
+  const createdAt = "2024-02-29T00:30:00+01:00";
+  assert.equal(validateMembershipRead({ ...membership, createdAt, validity }).createdAt, createdAt);
+});
+
 test("the same instant is evaluated in the site timezone, independent of the browser timezone", () => {
   const evaluatedAt = "2024-02-29T12:00:00Z";
   assert.equal(validateMembershipRead({ ...membership, validity: { status: "expired", timezone: "Pacific/Kiritimati", localDate: "2024-03-01", evaluatedAt } }).validity.status, "expired");

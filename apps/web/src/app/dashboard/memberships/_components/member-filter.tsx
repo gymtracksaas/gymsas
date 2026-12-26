@@ -56,7 +56,7 @@ async function MemberChoices({ organizationId, filters, request }: MemberFilterP
         {memberChoiceLabel(member, result.organization.sites)}{member.status === "inactive" ? " · inactif" : ""}
       </Link>
     </li>)}</ul>
-    <MembershipPagination appearance="workspace" count={items.length} hasMore={hasMore} limit={SEARCH_LIMIT} offset={filters.memberOffset} label="Pages de la recherche de membres"
+    <MembershipPagination count={items.length} hasMore={hasMore} limit={SEARCH_LIMIT} offset={filters.memberOffset} label="Pages de la recherche de membres"
       href={(memberOffset) => workspaceHref(PATH, organizationId, { ...base, memberId: filters.memberId, memberQ: filters.memberQ, memberOffset })} />
   </div>;
 }
