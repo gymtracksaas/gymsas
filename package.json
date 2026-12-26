@@ -23,7 +23,7 @@
     "test:web": "pnpm --filter web test",
     "test:web:browser": "pnpm --filter web test:browser",
     "lint:api": "pnpm --filter api lint",
-    "typecheck:api": "pnpm --filter api exec tsc --noEmit",
+    "typecheck:api": "pnpm --filter api exec tsc --noEmit --tsBuildInfoFile ../../.cache/api.tsbuildinfo",
     "test:api": "pnpm --filter api test",
     "test:e2e:api": "pnpm --filter api test:e2e",
     "build:api": "pnpm --filter api build",
