@@ -1,6 +1,7 @@
 import type { ResponseValidator } from "@/lib/api/customer-api";
 
 import { parseReceiptSummary, type ReceiptSummary } from "./receipt.ts";
+import { createResponseReaders, UUID } from "./response-fields.ts";
 
 export interface RenewalPlan {
   id: string;
@@ -26,25 +27,13 @@ export interface RenewalResult {
   receipt: ReceiptSummary;
 }
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const PRICE = /^(0|[1-9][0-9]{0,9})\.[0-9]{2}$/;
 
-function record(value: unknown): Record<string, unknown> {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) throw new Error("Invalid renewal response");
-  return value as Record<string, unknown>;
-}
-
-function string(value: unknown): string {
-  if (typeof value !== "string") throw new Error("Invalid renewal field");
-  return value;
-}
-
-function date(value: unknown): string {
-  const text = string(value);
-  if (!DATE.test(text)) throw new Error("Invalid renewal date");
-  return text;
-}
+const { record, string, date } = createResponseReaders({
+  record: () => new Error("Invalid renewal response"),
+  field: () => new Error("Invalid renewal field"),
+  date: () => new Error("Invalid renewal date"),
+});
 
 function nullableDate(value: unknown): string | null {
   return value === null ? null : date(value);

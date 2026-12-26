@@ -1,7 +1,7 @@
-import type { ReactNode } from "react";
 import { redirect } from "next/navigation";
 
 import { ActionLink } from "@/components/actions";
+import { RecoveryFrame } from "@/components/recovery-frame";
 import { StateCardView } from "@/components/state-card";
 import {
   getWorkspaceBootstrap,
@@ -83,46 +83,5 @@ export default async function NoSitesPage({
         </ActionLink>
       </div>
     </RecoveryFrame>
-  );
-}
-
-/**
- * Centred identity/recovery frame, presentation only.
- *
- * Route-local mirror of `/no-access`'s frame so this screen can use the
- * workspace's semantic dark surface (`bg-background` / `text-foreground` /
- * `text-muted-foreground`) without changing the shared non-dashboard shell
- * other screens still use. It keeps the same contract: one `main`, one capped
- * column and the state card's own `h1`.
- */
-function RecoveryFrame({
-  eyebrow,
-  lead,
-  children,
-}: {
-  eyebrow: string;
-  lead?: string;
-  children: ReactNode;
-}) {
-  return (
-    <main className="flex min-h-screen flex-col justify-center bg-background px-4 py-10 text-foreground sm:px-6 sm:py-14">
-      <div className="mx-auto w-full max-w-2xl">
-        <div className="flex items-center gap-3">
-          <span
-            aria-hidden="true"
-            className="h-px w-8 shrink-0 bg-primary"
-          />
-          <p className="text-xs font-semibold tracking-[0.2em] text-primary uppercase">
-            {eyebrow}
-          </p>
-        </div>
-        {lead ? (
-          <p className="mt-4 text-[15px] leading-relaxed text-muted-foreground sm:text-base">
-            {lead}
-          </p>
-        ) : null}
-        <div className={lead ? "mt-6" : "mt-5"}>{children}</div>
-      </div>
-    </main>
   );
 }

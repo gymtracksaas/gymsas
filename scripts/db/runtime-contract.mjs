@@ -12,33 +12,32 @@ const demoRequestSelectColumns = [
 const demoRequestPiiSelectColumns = [
   'full_name', 'email', 'phone', 'gym_name', 'submitted_at', 'updated_at',
 ];
+function demoRequestSelectGrants(requestColumns) {
+  return {
+    'private.demo_requests': requestColumns,
+    'private.demo_request_receipts': ['idempotency_key_hash', 'request_fingerprint'],
+  };
+}
+
+function demoRequestSelectGrantsWithPii() {
+  return demoRequestSelectGrants([...demoRequestSelectColumns, ...demoRequestPiiSelectColumns]);
+}
+
 const reviewedSelectColumns = {
-  '20261019170000': {
-    'private.demo_requests': demoRequestSelectColumns,
-    'private.demo_request_receipts': ['idempotency_key_hash', 'request_fingerprint'],
-  },
-  '20261019180000': {
-    'private.demo_requests': [...demoRequestSelectColumns, ...demoRequestPiiSelectColumns],
-    'private.demo_request_receipts': ['idempotency_key_hash', 'request_fingerprint'],
-  },
+  '20261019170000': demoRequestSelectGrants(demoRequestSelectColumns),
+  '20261019180000': demoRequestSelectGrantsWithPii(),
   // GYM-92's 20261019200000 makes no grant change: it recreates three policies
   // on app.memberships and grants nothing. The reviewed column-scoped SELECT
   // grants are therefore the ones 20261019180000 introduced, and the new
   // catalog version must be pinned to the same column set. The pin is
   // per version on purpose: a version that changes a grant must be re-pinned
   // explicitly instead of inheriting the previous one.
-  '20261019200000': {
-    'private.demo_requests': [...demoRequestSelectColumns, ...demoRequestPiiSelectColumns],
-    'private.demo_request_receipts': ['idempotency_key_hash', 'request_fingerprint'],
-  },
+  '20261019200000': demoRequestSelectGrantsWithPii(),
   // GYM-82's 20261019210000 grants INSERT on the role tables only, and no
   // SELECT at all: the reviewed column-scoped SELECT grants are therefore the
   // ones 20261019180000 introduced, and the new catalog version must be
   // pinned to the same column set, for the same reason.
-  '20261019210000': {
-    'private.demo_requests': [...demoRequestSelectColumns, ...demoRequestPiiSelectColumns],
-    'private.demo_request_receipts': ['idempotency_key_hash', 'request_fingerprint'],
-  },
+  '20261019210000': demoRequestSelectGrantsWithPii(),
   // GYM-93's 20261019220000 changes policies only: it recreates five policies
   // on the financial tables and grants nothing. The reviewed column-scoped
   // SELECT grants are therefore the ones 20261019180000 introduced, and the
@@ -48,18 +47,14 @@ const reviewedSelectColumns = {
   // expects NO column-scoped SELECT on private.demo_requests and
   // private.demo_request_receipts, which the real restricted runtime does not
   // have: it grants exactly these columns and no table-wide SELECT.
-  '20261019220000': {
-    'private.demo_requests': [...demoRequestSelectColumns, ...demoRequestPiiSelectColumns],
-    'private.demo_request_receipts': ['idempotency_key_hash', 'request_fingerprint'],
-  },
+  '20261019220000': demoRequestSelectGrantsWithPii(),
   // GYM-78's 20261019230000 adds the private provisioning operation ledger
   // with a column-scoped SELECT grant on exactly the columns the Admin
   // boundary reads, and the column-scoped INSERT and UPDATE grants the
   // approval path needs. The new version must be re-pinned explicitly instead
   // of inheriting the previous one, because it changes a grant.
   '20261019230000': {
-    'private.demo_requests': [...demoRequestSelectColumns, ...demoRequestPiiSelectColumns],
-    'private.demo_request_receipts': ['idempotency_key_hash', 'request_fingerprint'],
+    ...demoRequestSelectGrantsWithPii(),
     'private.provisioning_operations': [
       'id', 'application_id', 'claimed_decision_version', 'organization_id',
       'reserved_principal_id', 'auth_user_id', 'membership_id', 'status', 'stage',

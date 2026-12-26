@@ -1,18 +1,16 @@
 "use client";
 
-import { Button } from "@/components/ui/button";
 import { useState, useSyncExternalStore } from "react";
 import type { FormEvent } from "react";
 import { flushSync } from "react-dom";
 import { ArrowRight } from "lucide-react";
 import Link from "next/link";
 
-import { FORM_SUBMIT_CLASS, TEXT_LINK_CLASS } from "@/components/actions";
-import { StatusMessage } from "@/components/status";
-import { TextField } from "@/components/text-field";
+import { TEXT_LINK_CLASS } from "@/components/actions";
+import { CredentialForm } from "@/components/credential-form";
 import { createBrowserSupabaseClient } from "@/lib/supabase/client";
 import { completeBrowserSignIn } from "@/lib/auth/post-sign-in";
-import { errorMessageFor, fieldsFor, submitLabel } from "@/lib/ui/auth";
+import { errorMessageFor, submitLabel } from "@/lib/ui/auth";
 import { rememberRecoveryEmail } from "@/lib/auth/password-recovery";
 
 function subscribeToHydration() {
@@ -21,7 +19,6 @@ function subscribeToHydration() {
 
 export default function LoginForm() {
   const hydrated = useSyncExternalStore(subscribeToHydration, () => true, () => false);
-  const fields = fieldsFor("login");
   const [values, setValues] = useState<Record<string, string>>({ email: "", password: "" });
   const [error, setError] = useState<string | null>(null);
   const [stage, setStage] = useState<"idle" | "signing-in" | "opening-workspace">("idle");
@@ -54,43 +51,17 @@ export default function LoginForm() {
   }
 
   return (
-    <form className="space-y-5" onSubmit={handleSubmit}>
-      {error ? (
-        <StatusMessage id="login-error" label="Échec de la connexion" tone="critical">
-          {error}
-        </StatusMessage>
-      ) : null}
-      {fields.map((field) => (
-        <TextField
-          key={field.id}
-          autoComplete={field.autoComplete}
-          describedBy={error ? "login-error" : undefined}
-          disabled={pending || !hydrated}
-          hint={field.hint}
-          id={field.id}
-          inputMode={field.inputMode}
-          label={field.label}
-          minLength={field.minLength}
-          name={field.name}
-          onChange={(value) => setValues((current) => ({ ...current, [field.name]: value }))}
-          placeholder={field.placeholder}
-          required={field.required}
-          type={field.type}
-          value={values[field.name] ?? ""}
-        />
-      ))}
-      <Button variant="unstyled"
-        aria-busy={pending}
-        className={FORM_SUBMIT_CLASS}
-        disabled={pending || !hydrated}
-        type="submit"
-      >
-        {label}
-        <ArrowRight aria-hidden="true" className="ml-2 size-4 shrink-0" />
-      </Button>
-      <p aria-live="polite" className="sr-only" role="status">
-        {pending ? label : ""}
-      </p>
+    <CredentialForm
+      screen="login"
+      error={error}
+      values={values}
+      onFieldChange={(name, value) => setValues((current) => ({ ...current, [name]: value }))}
+      onSubmit={handleSubmit}
+      pending={pending}
+      disabled={pending || !hydrated}
+      label={label}
+      submitIcon={<ArrowRight aria-hidden="true" className="ml-2 size-4 shrink-0" />}
+    >
       <Link
         className={`${TEXT_LINK_CLASS} w-full`}
         href="/forgot-password"
@@ -99,6 +70,6 @@ export default function LoginForm() {
       >
         Mot de passe oublié ?
       </Link>
-    </form>
+    </CredentialForm>
   );
 }

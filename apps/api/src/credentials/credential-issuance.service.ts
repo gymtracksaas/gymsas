@@ -1,7 +1,8 @@
 import { ConflictException, Injectable } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
-import { and, desc, eq, isNull, sql } from 'drizzle-orm';
+import { and, desc, eq, sql } from 'drizzle-orm';
 
+import { hasActiveProvisionedOwner } from '../admin-provisioning/active-provisioned-owner.js';
 import { AdminAuditService } from '../admin-provisioning/admin-audit.service.js';
 import { AuthAdminService } from '../auth-admin/auth-admin.service.js';
 import { DatabaseService, type DatabaseTransaction } from '../database/database.service.js';
@@ -10,7 +11,6 @@ import { credentialGates } from '../database/schema/credential-gates.schema.js';
 import { demoRequests } from '../database/schema/demo-requests.schema.js';
 import { organizations } from '../database/schema/organizations.schema.js';
 import { provisioningOperations } from '../database/schema/provisioning-operations.schema.js';
-import { staffMemberships } from '../database/schema/staff-memberships.schema.js';
 import { ResendCredentialMailService } from '../mail/resend-credential-mail.service.js';
 import { PlatformAdminService } from '../platform-admin/platform-admin.service.js';
 import { generateTemporaryPassword } from './temporary-password.js';
@@ -486,25 +486,11 @@ export class CredentialIssuanceService {
       .limit(1);
     if (!organization || organization.status === 'suspended') return null;
 
-    // The Owner read uses the reviewed Admin readiness scope, exactly like the
-    // finalize: an unrelated scope is empty under RLS and would be a no-op.
-    await tx.execute(
-      sql`SELECT set_config('gymtrack.admin_readiness_organization_id', ${operation.organizationId}, true)`,
-    );
-    const [owner] = await tx
-      .select({ id: staffMemberships.id })
-      .from(staffMemberships)
-      .where(
-        and(
-          eq(staffMemberships.id, operation.membershipId),
-          eq(staffMemberships.organizationId, operation.organizationId),
-          eq(staffMemberships.authUserId, operation.authUserId),
-          eq(staffMemberships.role, 'owner'),
-          isNull(staffMemberships.revokedAt),
-        ),
-      )
-      .limit(1);
-    if (!owner) return null;
+    if (!(await hasActiveProvisionedOwner(tx, {
+      organizationId: operation.organizationId,
+      membershipId: operation.membershipId,
+      authUserId: operation.authUserId,
+    }))) return null;
 
     const [application] = operation.applicationId === null ? [] : await tx
       .select({ email: demoRequests.email })

@@ -59,6 +59,7 @@ import {
   type DatabaseOperationName,
   type InternalOperationName,
   type RequestMetricName,
+  type TelemetryRuntime,
   type UnexpectedErrorInput,
 } from './telemetry.runtime.js';
 
@@ -138,22 +139,9 @@ export type TelemetryOptions = {
   uptimeMillis?: () => number;
 };
 
-export type Telemetry = {
+export type Telemetry = TelemetryRuntime & {
   readonly enabled: boolean;
   readonly middleware: RequestHandler | undefined;
-  reportUnexpectedError(input: UnexpectedErrorInput): void;
-  reportMailFailure?(outcome: 'rejected' | 'unknown' | 'unavailable'): void;
-  traceDatabaseOperation<T>(
-    operation: DatabaseOperationName,
-    work: (recordTiming: DatabaseTimingRecorder) => Promise<T>,
-  ): Promise<T>;
-  traceInternalOperation?<T>(
-    operation: InternalOperationName,
-    work: () => Promise<T>,
-  ): Promise<T>;
-  recordRequestMetric?(name: RequestMetricName, value: number): void;
-  countDatabaseStatement?(): void;
-  markDatabaseTimeout?(): void;
   markInstanceReady?(): void;
   flush(): Promise<boolean>;
   shutdown(): Promise<void>;
@@ -165,24 +153,8 @@ type TelemetryResponseShape = {
   once(event: 'finish' | 'close', listener: () => void): unknown;
 };
 
-type ActiveTelemetry = {
+type ActiveTelemetry = Required<Omit<Telemetry, 'enabled' | 'middleware'>> & {
   middleware: RequestHandler;
-  reportUnexpectedError: (input: UnexpectedErrorInput) => void;
-  reportMailFailure: (outcome: 'rejected' | 'unknown' | 'unavailable') => void;
-  traceDatabaseOperation: <T>(
-    operation: DatabaseOperationName,
-    work: (recordTiming: DatabaseTimingRecorder) => Promise<T>,
-  ) => Promise<T>;
-  traceInternalOperation: <T>(
-    operation: InternalOperationName,
-    work: () => Promise<T>,
-  ) => Promise<T>;
-  recordRequestMetric: (name: RequestMetricName, value: number) => void;
-  countDatabaseStatement: () => void;
-  markDatabaseTimeout: () => void;
-  markInstanceReady: () => void;
-  flush: () => Promise<boolean>;
-  shutdown: () => Promise<void>;
 };
 
 export function createTelemetry(

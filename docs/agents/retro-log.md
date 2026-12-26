@@ -12,6 +12,12 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 
 ## Entries (newest first)
 
+### 2026-12-26 — Issue #752 (shared application and tooling code)
+- **Lane & models** Standard, GPT-6.2 Sol low and Codex review.
+- **Friction** Sonar counts historical migration text and independently runnable preview queries.
+- **Root cause** Identical text can serve distinct versioned contracts.
+- **Guardrail proposal** None (one-off). Preserve migration history, preview isolation and scan settings.
+
 ### 2026-12-25 — Issue #750 (explicit assertions)
 - **Lane & models** Standard, GPT-6.2 Sol low and Codex review.
 - **Friction** Sonar missed assertions chained through Supertest.
@@ -131,9 +137,3 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 - **Root cause:** The launcher treated Infisical as mandatory, and the first docs pass updated setup pages without searching every env mention.
 - **Review (2026-12-25, Codex):** Old checkout remotes, shared env links and a retired migration workflow could mislead agents. Verify the GitHub base and use named DEV keys.
 - **Guardrail status:** Cover local and mixed sources, target and credential isolation, linked worktrees, Observe and real Git operations including non-current refs and CI skips.
-
-### 2026-12-23 — Issue #637 (the team first on Staff)
-- **Lane & model(s):** Standard — Claude Opus, solo.
-- **Friction / mistake observed:** The first design put one **Add staff** dialog in the header and one in the empty list. The first creation fills the list, so the dialog of the empty list would disappear before it could confirm the result.
-- **Root cause:** The state of a dialog lived beside a button that its own success removes.
-- **Guardrail:** None (one-off). One provider around the page owns the dialog, and the cashier journey creates from the empty list and checks the confirmation and the focus.

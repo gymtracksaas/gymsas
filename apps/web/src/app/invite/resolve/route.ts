@@ -1,8 +1,7 @@
-import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 
 import { resolveInvitation } from "@/lib/invitations/bridge";
-import { relayHttpStatusFor, type InvitationRelayStatus } from "@/lib/invitations/contract";
+import { relayInvitationPost } from "../relay-invitation-post";
 
 /**
  * POST /invite/resolve — same-origin relay onto
@@ -20,31 +19,5 @@ import { relayHttpStatusFor, type InvitationRelayStatus } from "@/lib/invitation
 export const dynamic = "force-dynamic";
 
 export async function POST(request: NextRequest) {
-  let payload: unknown;
-  try {
-    payload = await request.json();
-  } catch {
-    return NextResponse.json({ status: "failed" satisfies InvitationRelayStatus }, { status: 400 });
-  }
-
-  const token =
-    typeof payload === "object" && payload !== null && !Array.isArray(payload)
-      ? (payload as { token?: unknown }).token
-      : undefined;
-  if (typeof token !== "string" || token.length === 0) {
-    return NextResponse.json({ status: "failed" satisfies InvitationRelayStatus }, { status: 400 });
-  }
-
-  const result = await resolveInvitation(token);
-
-  if (result.status === "resolved") {
-    return NextResponse.json(
-      { status: "resolved" satisfies InvitationRelayStatus, invitation: result.invitation },
-      { status: relayHttpStatusFor("resolved") },
-    );
-  }
-  return NextResponse.json(
-    { status: result.status satisfies InvitationRelayStatus },
-    { status: relayHttpStatusFor(result.status) },
-  );
+  return relayInvitationPost(request, resolveInvitation);
 }

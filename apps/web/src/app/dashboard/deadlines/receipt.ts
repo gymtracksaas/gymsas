@@ -1,6 +1,8 @@
 import { formatMad, formatSiteDate, formatSiteDateTime, MOROCCO_TIME_ZONE } from "../../../lib/format.ts";
 import type { ResponseValidator } from "@/lib/api/customer-api";
 
+import { createResponseReaders, DATE, UUID } from "./response-fields.ts";
+
 export interface ReceiptSummary {
   paymentId: string | null;
   exempt: boolean;
@@ -16,26 +18,14 @@ export interface ReceiptSummary {
   recordedAtText?: string;
 }
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/;
 const MINOR = /^\d+$/;
 
-function record(value: unknown): Record<string, unknown> {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) throw new Error("Invalid receipt");
-  return value as Record<string, unknown>;
-}
-
-function string(value: unknown): string {
-  if (typeof value !== "string") throw new Error("Invalid receipt field");
-  return value;
-}
-
-function date(value: unknown): string {
-  const text = string(value);
-  if (!DATE.test(text)) throw new Error("Invalid receipt date");
-  return text;
-}
+const { record, string, date } = createResponseReaders({
+  record: () => new Error("Invalid receipt"),
+  field: () => new Error("Invalid receipt field"),
+  date: () => new Error("Invalid receipt date"),
+});
 
 function uuid(value: unknown): string {
   const text = string(value);

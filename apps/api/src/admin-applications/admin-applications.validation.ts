@@ -108,14 +108,12 @@ export function adminDecisionVersion(value: unknown): number {
 }
 
 /**
- * The rejection body.
- *
  * One canonical field, `decisionVersion`. Any other key is rejected instead of
  * being ignored, so a client that sends a differently named version cannot
  * have its value silently dropped while the request proceeds without
  * optimistic concurrency.
  */
-export function adminRejectBody(body: unknown): { decisionVersion: number } {
+function adminDecisionBody(body: unknown): { decisionVersion: number } {
   if (body === undefined || body === null) {
     throw new BadRequestException('Missing decisionVersion');
   }
@@ -129,3 +127,5 @@ export function adminRejectBody(body: unknown): { decisionVersion: number } {
   }
   return { decisionVersion: adminDecisionVersion(record['decisionVersion']) };
 }
+
+export { adminDecisionBody as adminRejectBody, adminDecisionBody };

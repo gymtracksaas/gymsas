@@ -224,27 +224,9 @@ export class AuthAdminService {
    * recovery.
    */
   async findPrincipalById(principalId: string): Promise<AuthAdminLookupOutcome> {
-    const endpoint = this.adminEndpoint(`/users/${encodeURIComponent(principalId)}`);
-    if (!endpoint) return { kind: 'unknown' };
-
-    let response: Response;
-    try {
-      response = await fetch(endpoint, {
-        method: 'GET',
-        headers: this.adminHeaders(),
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-      });
-    } catch {
-      return { kind: 'unknown' };
-    }
-
-    if (response.status === 404) return { kind: 'absent' };
-    if (!response.ok) return { kind: 'unknown' };
-
-    const record = await this.readJson(response);
-    if (!record) return { kind: 'unknown' };
-    const id = record['id'];
-    if (typeof id !== 'string' || id !== principalId) return { kind: 'unknown' };
+    const result = await this.readPrincipalRecord(principalId);
+    if (result.kind !== 'found') return result;
+    const { record, id } = result;
     const email = typeof record['email'] === 'string' ? record['email'] : '';
     const metadata = record['app_metadata'];
     const operationId =
@@ -363,22 +345,9 @@ export class AuthAdminService {
   async findCredentialGeneration(
     principalId: string,
   ): Promise<AuthAdminCredentialGenerationOutcome> {
-    const endpoint = this.adminEndpoint(`/users/${encodeURIComponent(principalId)}`);
-    if (!endpoint) return { kind: 'unknown' };
-    let response: Response;
-    try {
-      response = await fetch(endpoint, {
-        method: 'GET',
-        headers: this.adminHeaders(),
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-      });
-    } catch {
-      return { kind: 'unknown' };
-    }
-    if (response.status === 404) return { kind: 'absent' };
-    if (!response.ok) return { kind: 'unknown' };
-    const body = await this.readJson(response);
-    if (body?.['id'] !== principalId) return { kind: 'unknown' };
+    const result = await this.readPrincipalRecord(principalId);
+    if (result.kind !== 'found') return result;
+    const { record: body } = result;
     const metadata = body.app_metadata;
     if (!isJsonRecord(metadata)) return { kind: 'absent' };
     const generation = metadata[AUTH_ADMIN_CREDENTIAL_GENERATION_METADATA_KEY];
@@ -571,6 +540,35 @@ export class AuthAdminService {
 
   private isModernSecretKey(secret: string): boolean {
     return secret.startsWith('sb_secret_');
+  }
+
+  private async readPrincipalRecord(principalId: string): Promise<
+    | { kind: 'found'; id: string; record: Record<string, unknown> }
+    | { kind: 'absent' }
+    | { kind: 'unknown' }
+  > {
+    const endpoint = this.adminEndpoint(`/users/${encodeURIComponent(principalId)}`);
+    if (!endpoint) return { kind: 'unknown' };
+
+    let response: Response;
+    try {
+      response = await fetch(endpoint, {
+        method: 'GET',
+        headers: this.adminHeaders(),
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
+    } catch {
+      return { kind: 'unknown' };
+    }
+
+    if (response.status === 404) return { kind: 'absent' };
+    if (!response.ok) return { kind: 'unknown' };
+
+    const record = await this.readJson(response);
+    if (!record) return { kind: 'unknown' };
+    const id = record['id'];
+    if (typeof id !== 'string' || id !== principalId) return { kind: 'unknown' };
+    return { kind: 'found', id, record };
   }
 
   private async readJson(response: Response): Promise<Record<string, unknown> | null> {

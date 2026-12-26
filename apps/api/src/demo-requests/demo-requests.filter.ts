@@ -16,23 +16,31 @@ export class DemoRequestExceptionFilter implements ExceptionFilter {
   catch(exception: unknown, host: ArgumentsHost): void {
     const request = host.switchToHttp().getRequest<Request>();
     const response = host.switchToHttp().getResponse<Response>();
-    response.setHeader('Cache-Control', DEMO_REQUEST_CACHE_CONTROL);
-
-    const error = translateDemoRequestError(exception);
-    if (error.status >= 500) {
-      reportFilterUnexpectedError({
-        request,
-        status: error.status,
-        errorCategory: 'demo_request_unexpected',
-        errorCode: error.code,
-        exception,
-      });
-    }
-    if (error.code === 'RATE_LIMITED' && error.body.retryAfterSeconds !== undefined) {
-      response.setHeader('Retry-After', String(error.body.retryAfterSeconds));
-    }
-    response.status(error.status).json(error.body);
+    respondToDemoRequestError(exception, request, response);
   }
+}
+
+export function respondToDemoRequestError(
+  exception: unknown,
+  request: Request,
+  response: Response,
+): void {
+  response.setHeader('Cache-Control', DEMO_REQUEST_CACHE_CONTROL);
+
+  const error = translateDemoRequestError(exception);
+  if (error.status >= 500) {
+    reportFilterUnexpectedError({
+      request,
+      status: error.status,
+      errorCategory: 'demo_request_unexpected',
+      errorCode: error.code,
+      exception,
+    });
+  }
+  if (error.code === 'RATE_LIMITED' && error.body.retryAfterSeconds !== undefined) {
+    response.setHeader('Retry-After', String(error.body.retryAfterSeconds));
+  }
+  response.status(error.status).json(error.body);
 }
 
 export function translateDemoRequestError(exception: unknown): DemoRequestError {
