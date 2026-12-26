@@ -1,5 +1,7 @@
 "use client";
 
+import { useDialogAction } from "../../_components/form-outcome";
+
 import { Button } from "@/components/ui/button";
 import Link from "next/link";
 import { useActionState, useState } from "react";
@@ -56,8 +58,9 @@ export function RoleForm({
   catalog: StaffRolePermissionCatalog;
 }) {
   const invalidatingAction = useInvalidatingAction(action, "role-changed");
+  const submitAction = useDialogAction(invalidatingAction, { title: "Rôle créé", another: "Créer un autre rôle", view: "Voir le rôle" });
   const [state, formAction, pending] = useActionState(
-    invalidatingAction,
+    submitAction,
     EMPTY_ROLE_FORM_STATE,
   );
   const [name, setName] = useState("");

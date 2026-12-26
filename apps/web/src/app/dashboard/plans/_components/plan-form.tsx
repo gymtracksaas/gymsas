@@ -1,5 +1,7 @@
 "use client";
 
+import { useDialogAction } from "../../_components/form-outcome";
+
 import { Button } from "@/components/ui/button";
 import { NativeSelect } from "@/components/ui/select";
 import { useActionState, useState } from "react";
@@ -22,7 +24,8 @@ function SubmitButton({ editing, disabled }: { editing: boolean; disabled: boole
 
 export function PlanForm({ action, organizationId, plan }: { action: PlanFormAction; organizationId: string; plan?: MembershipPlan }) {
   const invalidatingAction = useInvalidatingAction(action, "plan-changed");
-  const [state, formAction, isPending] = useActionState(invalidatingAction, { message: null });
+  const submitAction = useDialogAction(invalidatingAction, plan ? "Formule mise à jour" : { title: "Formule ajoutée", another: "Ajouter une autre formule", view: "Voir la formule" });
+  const [state, formAction, isPending] = useActionState(submitAction, { message: null });
   const [name, setName] = useState(plan?.name ?? "");
   const [description, setDescription] = useState(plan?.description ?? "");
   const [durationMonths, setDurationMonths] = useState(String(plan?.durationMonths ?? 1));

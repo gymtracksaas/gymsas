@@ -20,6 +20,7 @@ const pageModules = new Set([
   new URL("../members/_components/member-state.tsx", import.meta.url).href,
   new URL("../staff/page.tsx", import.meta.url).href,
   new URL("../staff/_components/staff-state.tsx", import.meta.url).href,
+  new URL("../_components/workspace-failure.tsx", import.meta.url).href,
   new URL("../_components/workspace-refusal.tsx", import.meta.url).href,
 ]);
 const presentationModules = new Map([
@@ -30,7 +31,7 @@ const presentationModules = new Map([
   ["@/components/ui/badge", "export const Badge = ({ children }) => children"],
   ["@/components/ui/select", "export const NativeSelect = ({ children }) => children"],
   ["@/components/ui/table", "export const Table = ({ children }) => children"],
-  ["@/components/actions", "export const ActionLink = ({ children }) => children"],
+  ["@/components/actions", "export const ActionLink = ({ children }) => children; export const PRIMARY_ACTION_CLASS = ''"],
   ["@/components/app-screen", "export const AppScreen = ({ title, lead }) => [title, lead].join(' ')"],
   ["@/components/empty-state", "export const EmptyState = ({ title }) => title"],
   ["@/components/page-header", "export const PageHeader = ({ title, description }) => [title, description].join(' ')"],
@@ -56,9 +57,9 @@ const presentationModules = new Map([
   ["../_components/record-ui", "export const InitialsMark = () => null; export const RecordLink = ({ children }) => children; export const filterBarClass = ''; export const recordListClass = ''; export const recordRowClass = ''"],
   ["../_components/workspace-shell", "export const WorkspaceShell = ({ children }) => children"],
   ["./workspace-shell", "export const WorkspaceShell = ({ children }) => children"],
+  ["./dashboard-shell", "export const WorkspaceScopeClear = () => null"],
   ["./dashboard-form-dialog", "export const FormDialogBody = ({ children }) => children"],
   ["../_components/dashboard-shell", "export const WorkspaceScopeClear = () => null"],
-  ["../../_components/dashboard-shell", "export const WorkspaceScopeClear = () => null"],
   ["./ledger-shortcuts", "export const LedgerShortcuts = () => null"],
   ["./ledger-retry", "export const RetryLedger = () => 'Réessayer'"],
   ["./collector-combobox", "export const LedgerCollectorCombobox = ({ selectedLabel }) => selectedLabel"],
@@ -89,6 +90,7 @@ module.registerHooks({
     if (specifier === "next/navigation") return nextResolve("next/dist/client/components/redirect.js", context);
     if (specifier === "./_components/staff-state") return nextResolve("./_components/staff-state.tsx", context);
     if (specifier === "./_components/member-state") return nextResolve("./_components/member-state.tsx", context);
+    if (specifier === "../../_components/workspace-failure") return nextResolve("../../_components/workspace-failure.tsx", context);
     if (specifier === "../_components/workspace-refusal") return nextResolve("../_components/workspace-refusal.tsx", context);
     if (specifier === "@/lib/api/server-api") return nextResolve(new URL("server-api.ts", API_LIBRARY_PATH).href, context);
     if (specifier === "@/lib/api/customer-api") return { url: CUSTOMER_API_PATH, shortCircuit: true };

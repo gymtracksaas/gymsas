@@ -11,6 +11,7 @@ import { cashRecovery, type CashRecovery } from "../deadlines/checkout-recovery.
 import { withRecordedAtText } from "../deadlines/receipt.ts";
 
 export interface MemberFormState {
+  savedHref?: string;
   message: string | null;
   outcomeUnknown?: boolean;
 }
@@ -74,7 +75,9 @@ export async function createMemberAction(state: MemberFormState, data: FormData)
 
   revalidatePath("/dashboard");
   revalidatePath("/dashboard/members");
-  redirect(memberDetailHref(result.data.id, result.organizationId));
+  const savedHref = memberDetailHref(result.data.id, result.organizationId);
+  if (data.get("inDialog") === "true") return { message: null, savedHref };
+  redirect(savedHref);
 }
 
 export async function lookupRegistrationReceiptAction(
@@ -167,5 +170,7 @@ export async function updateMemberAction(state: MemberFormState, data: FormData)
   revalidatePath("/dashboard");
   revalidatePath("/dashboard/members");
   revalidatePath(`/dashboard/members/${memberId}`);
-  redirect(memberDetailHref(updated.data.id, updated.organizationId));
+  const savedHref = memberDetailHref(updated.data.id, updated.organizationId);
+  if (data.get("inDialog") === "true") return { message: null, savedHref };
+  redirect(savedHref);
 }

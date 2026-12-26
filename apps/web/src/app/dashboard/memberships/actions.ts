@@ -6,7 +6,7 @@ import { createCustomerApiRequester } from "@/lib/api/customer-api";
 import { createMembership, updateMembership } from "./mutations";
 import { membershipFormFields } from "./contracts";
 
-export interface MembershipFormState { message: string | null; outcomeUnknown?: boolean }
+export interface MembershipFormState { savedHref?: string; message: string | null; outcomeUnknown?: boolean }
 export type MembershipFormAction = (state: MembershipFormState, data: FormData) => Promise<MembershipFormState>;
 const EMPTY: MembershipFormState = { message: null };
 const value = (data: FormData, key: string): string => {
@@ -25,7 +25,9 @@ export async function createMembershipAction(state: MembershipFormState, data: F
   if (!outcome.ok) return { ...EMPTY, message: outcome.message, ...(outcome.outcomeUnknown ? { outcomeUnknown: true } : {}) };
   revalidatePath("/dashboard/memberships");
   revalidatePath(`/dashboard/members/${outcome.membership.memberId}`);
-  redirect(`/dashboard/memberships/${encodeURIComponent(outcome.membership.id)}?organization=${encodeURIComponent(outcome.organizationId)}`);
+  const savedHref = `/dashboard/memberships/${encodeURIComponent(outcome.membership.id)}?organization=${encodeURIComponent(outcome.organizationId)}`;
+  if (data.get("inDialog") === "true") return { message: null, savedHref };
+  redirect(savedHref);
 }
 
 export async function updateMembershipAction(state: MembershipFormState, data: FormData): Promise<MembershipFormState> {
@@ -40,5 +42,7 @@ export async function updateMembershipAction(state: MembershipFormState, data: F
   revalidatePath("/dashboard/memberships");
   revalidatePath(`/dashboard/memberships/${membershipId}`);
   revalidatePath(`/dashboard/members/${outcome.membership.memberId}`);
-  redirect(`/dashboard/memberships/${encodeURIComponent(membershipId)}?organization=${encodeURIComponent(outcome.organizationId)}`);
+  const savedHref = `/dashboard/memberships/${encodeURIComponent(membershipId)}?organization=${encodeURIComponent(outcome.organizationId)}`;
+  if (data.get("inDialog") === "true") return { message: null, savedHref };
+  redirect(savedHref);
 }

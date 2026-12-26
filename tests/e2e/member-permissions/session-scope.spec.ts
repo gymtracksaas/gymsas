@@ -57,6 +57,7 @@ async function createMemberAtSite(
   await dialog.getByLabel("Prénom", { exact: true }).fill(firstName);
   await dialog.getByLabel("Nom", { exact: true }).fill("Scope");
   await dialog.getByRole("button", { name: "Ajouter le membre" }).click();
+  await page.getByRole("dialog", { name: "Membre ajouté" }).getByRole("link", { name: "Voir le membre" }).click();
   await expect(
     page,
     "the scoped create lands on its detail page",

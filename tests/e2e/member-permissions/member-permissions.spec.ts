@@ -76,8 +76,8 @@ test.describe("GYM-90 Member controls follow the effective custom-role grants", 
     await dialog.getByLabel("Prénom", { exact: true }).fill(`Created${stamp}`);
     await dialog.getByLabel("Nom", { exact: true }).fill("Browser");
     await dialog.getByRole("button", { name: "Ajouter le membre" }).click();
+    await page.getByRole("dialog", { name: "Membre ajouté" }).getByRole("link", { name: "Voir le membre" }).click();
 
-    // A successful create redirects to the new member's detail page.
     await expect(page).toHaveURL(/\/dashboard\/members\/[0-9a-f-]{36}/, {
       timeout: 30_000,
     });

@@ -57,7 +57,7 @@ export function ThemeSwitch({ locale = "fr" }: { locale?: keyof typeof LABELS })
       type="button"
     >
       <span className="inline-flex size-8 items-center justify-center rounded-full transition-colors group-hover:bg-foreground/5">
-        <Icon aria-hidden="true" className="size-4" strokeWidth={1.8} />
+        <Icon aria-hidden="true" className="size-4 motion-safe:animate-in motion-safe:fade-in motion-safe:zoom-in-75 motion-safe:duration-150" strokeWidth={1.8} />
       </span>
     </Button>
   );

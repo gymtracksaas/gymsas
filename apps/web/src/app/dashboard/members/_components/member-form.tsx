@@ -1,5 +1,7 @@
 "use client";
 
+import { useDialogAction } from "../../_components/form-outcome";
+
 import { operationalFieldClass, FieldLabel } from "@/components/ui/field";
 import { Button } from "@/components/ui/button";
 import { NativeSelect } from "@/components/ui/select";
@@ -27,7 +29,8 @@ export function MemberForm({
   sites: Array<{ id: string; name: string }>;
   member?: Member;
 }) {
-  const [state, formAction, pending] = useActionState(action, { message: null });
+  const submitAction = useDialogAction(action, member ? "Membre mis à jour" : { title: "Membre ajouté", another: "Ajouter un autre membre", view: "Voir le membre" });
+  const [state, formAction, pending] = useActionState(submitAction, { message: null });
   const track = useSurroundingUnsavedChanges()?.track;
 
   const errorSummary = useRef<HTMLParagraphElement>(null);

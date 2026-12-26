@@ -129,6 +129,7 @@ planTest('Create membership explains empty plan results and keeps the dialog con
   await dialog.getByLabel('Date de début', { exact: true }).fill(dayOffset(0));
   await dialog.getByLabel('Date de fin', { exact: true }).fill(dayOffset(30));
   await dialog.getByRole('button', { name: 'Créer un abonnement', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Abonnement créé' }).getByRole('link', { name: 'Voir l’abonnement' }).click();
   await expect(page).toHaveURL(/\/dashboard\/memberships\/[0-9a-f-]{36}/);
   expect(harness.queryRows(`SELECT id FROM app.memberships WHERE customer_id='${member}' AND membership_plan_id='${plan}'`)).toHaveLength(1);
 });
@@ -195,6 +196,7 @@ test('standard creation filters member choices by site and saves only the chosen
     await page.getByLabel('Date de fin', { exact: true }).fill(endDate);
     await page.getByLabel('Statut enregistré', { exact: true }).selectOption('active');
     await page.getByRole('button', { name: 'Créer un abonnement', exact: true }).click();
+    await page.getByRole('dialog', { name: 'Abonnement créé' }).getByRole('link', { name: 'Voir l’abonnement' }).click();
     await expect(page, 'creation lands on the membership detail page').toHaveURL(/\/dashboard\/memberships\/[0-9a-f-]{36}/, { timeout: 30_000 });
   });
 

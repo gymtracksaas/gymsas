@@ -1,5 +1,8 @@
 "use client";
 
+import { cn } from "@/lib/utils";
+import { dialogClass, overlayClass } from "./ui/dialog";
+
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AlertDialog } from "radix-ui";
@@ -299,9 +302,9 @@ export function DiscardChangesDialog({ guard }: { guard: UnsavedChanges }) {
   return (
     <AlertDialog.Root open={asking} onOpenChange={(open) => { if (!open) guard.keep(); }}>
       <AlertDialog.Portal>
-        <AlertDialog.Overlay className="fixed inset-0 z-50 bg-black/50 motion-safe:animate-in motion-safe:fade-in-0" />
+        <AlertDialog.Overlay className={cn(overlayClass, "z-50")} />
         <AlertDialog.Content
-          className="fixed inset-x-0 bottom-0 z-50 max-h-[calc(100dvh-1rem)] overflow-y-auto rounded-t-3xl border border-border bg-card p-5 text-foreground shadow-2xl sm:inset-auto sm:top-1/2 sm:left-1/2 sm:w-[calc(100%-2rem)] sm:max-w-md sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-3xl sm:p-6"
+          className={dialogClass + " sm:max-w-md"}
           onCloseAutoFocus={(event) => {
             event.preventDefault();
             guard.restoreFocus();

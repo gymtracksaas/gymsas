@@ -217,7 +217,7 @@ test("a rejected cash code keeps the registration choices and always clears the 
   assert.match(form, /value=\{siteId\}/);
   assert.doesNotMatch(form, /localStorage|searchParams/, "the cash code is never placed in shared storage or the URL");
   assert.match(form, /data\.set\("idempotencyKey", attemptKey\)/, "retries send the same idempotency key");
-  const page = readFileSync(new URL("./register/page.tsx", import.meta.url), "utf8");
+  const page = readFileSync(new URL("./register/screen.tsx", import.meta.url), "utf8");
   assert.match(page, /<RegisterCollectWorkspace\s+key=\{attemptScope\}/, "switching actor or organization starts a different scope");
 });
 
@@ -252,7 +252,7 @@ test("receipt lookup never equates an unknown attempt with a confirmed receipt",
 
 test("confirmed registration receipt opens in a dialog outside the form and replaces the form and Cancel", () => {
   const form = readFileSync(new URL("./_components/register-collect-form.tsx", import.meta.url), "utf8");
-  const page = readFileSync(new URL("./register/page.tsx", import.meta.url), "utf8");
+  const page = readFileSync(new URL("./register/screen.tsx", import.meta.url), "utf8");
   const pending = readFileSync(new URL("./_components/pending-registration-receipt.tsx", import.meta.url), "utf8");
   const dialog = readFileSync(new URL("./_components/registration-receipt-dialog.tsx", import.meta.url), "utf8");
 

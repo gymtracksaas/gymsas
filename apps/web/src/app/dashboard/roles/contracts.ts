@@ -115,6 +115,7 @@ export interface StaffRolePermissionCatalog {
  * signature are ordinary values and types, not server actions.
  */
 export interface RoleFormState {
+  savedHref?: string;
   message: string | null;
   /**
    * The outcome of the last submission is unresolved: the request may or may

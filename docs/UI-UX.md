@@ -23,17 +23,25 @@ The Platform Admin organization detail offers **Create Owner account** while the
   primitives. Use Button, FieldLabel, Input and NativeSelect for controls.
   Use Alert for messages, Badge for labelled status, Skeleton for loading and
   Table for tabular data. Use the shared Pagination for workspace lists.
-- Use Dialog for forms and confirmations. Its default and wide layouts open
-  from the bottom on mobile and center on desktop. Use Sheet for the mobile
+- Use Dialog for forms and confirmations. Dialogs center on desktop. On mobile, short tasks open from the bottom
+  and wide routed forms fill the available viewport. Use Sheet for the mobile
   navigation drawer. Provide an accessible title and verify initial focus,
   Escape and focus restoration to the initiating control.
+  Form dialogs pass `focusFirstField` so typing can start immediately. When a
+  workspace page or dialog cannot load, use `WorkspaceFailure`.
   Intercepted forms show a dialog skeleton only after 300 ms of pending
   content. The same dialog stays mounted as pending content is replaced by the
   form, preserving its backdrop and focus. Escape cancels the form even before
-  the dialog appears. Ordinary navigation uses page loading. Confirmed member registration receipts
-  (including recovery via **Vérifier l’inscription**) open immediately in
-  the shared Dialog, replacing the submitted form and Cancel link with a short
-  confirmation and **Voir le reçu** trigger that receives focus when closed.
+  the dialog appears. Ordinary navigation uses page loading.
+- Registration from Dashboard or Members replaces the form with its receipt
+  in the same dialog. **Inscrire un autre membre** starts a clean attempt.
+  The direct URL supports refresh and recovery. There the receipt opens
+  over a short confirmation with **Voir le reçu** for reopening it.
+- Successful member, membership, plan and role creation in a dialog offers
+  the record, another creation or a return to the original workspace.
+  Site creation offers another site while quota permits. Dialog edits
+  return to the previous screen with a brief live announcement. Direct
+  form URLs keep their existing destinations after a save.
 - Forms ask before discarding typed values, through
   `apps/web/src/components/unsaved-changes.tsx`. `useUnsavedChanges()` returns a
   guard: put its `track` ref on the element that holds the fields, send every

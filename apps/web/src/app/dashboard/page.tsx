@@ -75,20 +75,8 @@ async function renderDashboard({
   try {
     const opened = await overview.workspace;
     if (opened.ok && streamedWorkspaceIsSufficient(opened.data)) {
-      const { organization, user, organizationCount, platformAdmin, announcementSummary, accessFingerprint } = opened.data;
-      decision.resolve(overviewSections(organization));
-      return await renderReadyWorkspace({
-        organization,
-        signedInEmail: user.email,
-        ownPhotoVersion: user.photoVersion,
-        organizationCount,
-        platformAdmin,
-        identityId: user.id,
-        announcementSummary,
-        accessFingerprint,
-        directLogin: false,
-        overview,
-      });
+      decision.resolve(overviewSections(opened.data.organization));
+      return await renderStreamedWorkspace(opened.data, overview, false);
     }
     if (!opened.ok) decision.resolve(null);
     if (!opened.ok && opened.failure === "unavailable") return dashboardUnavailableScreen();
@@ -111,20 +99,8 @@ async function renderDirectLogin(params: DashboardSearchParams) {
   try {
     const opened = await overview.workspace;
     if (opened.ok && streamedWorkspaceIsSufficient(opened.data)) {
-      const { organization, user, organizationCount, platformAdmin, announcementSummary, accessFingerprint } = opened.data;
-      decision.resolve(overviewSections(organization));
-      return await renderReadyWorkspace({
-        organization,
-        signedInEmail: user.email,
-        ownPhotoVersion: user.photoVersion,
-        organizationCount,
-        platformAdmin,
-        identityId: user.id,
-        announcementSummary,
-        accessFingerprint,
-        directLogin: true,
-        overview,
-      });
+      decision.resolve(overviewSections(opened.data.organization));
+      return await renderStreamedWorkspace(opened.data, overview, true);
     }
     decision.resolve(null);
     if (!opened.ok && opened.failure === "route") redirect(DASHBOARD_ENTRY_PATHS[opened.route]);
@@ -136,6 +112,22 @@ async function renderDirectLogin(params: DashboardSearchParams) {
   } finally {
     decision.resolve(null);
   }
+}
+
+function renderStreamedWorkspace(workspace: SelectedWorkspace, overview: ReturnType<typeof loadDashboardOverview>, directLogin: boolean) {
+  const { organization, user, organizationCount, platformAdmin, announcementSummary, accessFingerprint } = workspace;
+  return renderReadyWorkspace({
+    organization,
+    signedInEmail: user.email,
+    ownPhotoVersion: user.photoVersion,
+    organizationCount,
+    platformAdmin,
+    identityId: user.id,
+    announcementSummary,
+    accessFingerprint,
+    directLogin,
+    overview,
+  });
 }
 
 function overviewSections(organization: MeContextOrganization): DashboardOverviewSections {
@@ -309,7 +301,7 @@ async function renderReadyWorkspace({
                   <div className="flex min-w-0 flex-wrap items-center gap-2 wide:shrink-0">
                     {registerHref ? (
                       <Button asChild className="min-h-11 px-5">
-                        <Link href={registerHref} prefetch={false}>Nouveau membre et encaissement</Link>
+                        <Link aria-haspopup="dialog" scroll={false} href={registerHref} prefetch={false}>Nouveau membre et encaissement</Link>
                       </Button>
                     ) : null}
                     <CodeButton />

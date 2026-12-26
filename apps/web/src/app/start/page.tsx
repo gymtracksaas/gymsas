@@ -1,7 +1,7 @@
-import type { ReactNode } from "react";
 import { redirect } from "next/navigation";
 
 import { ActionLink, ActionRow, LogoutForm } from "@/components/actions";
+import { RecoveryFrame } from "@/components/recovery-frame";
 import {
   getWorkspaceBootstrap,
   isSessionInvalidated,
@@ -37,7 +37,7 @@ export default async function StartPage() {
       ? new Date(status.expiresAt).toLocaleString("fr-MA", { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" })
       : null;
     return (
-      <StartFrame
+      <RecoveryFrame
         eyebrow={APP_EYEBROW}
         lead="Terminez cette étape avant d’ouvrir un espace Gymtrack."
         title={state === "change_required" ? reconcile ? "Confirmez le changement de votre mot de passe" : "Choisissez votre mot de passe" : state === "expired" ? "Mot de passe temporaire expiré" : state === "superseded" ? "Mot de passe temporaire remplacé" : "Accès révoqué"}
@@ -71,12 +71,12 @@ export default async function StartPage() {
             </div>
           </div>
         )}
-      </StartFrame>
+      </RecoveryFrame>
     );
   }
   if (bootstrap.kind === "unavailable" && !bootstrap.onboardingVerified) {
     return (
-      <StartFrame
+      <RecoveryFrame
         eyebrow={APP_EYEBROW}
         lead="Gymtrack n’a pas pu vérifier l’état de votre mot de passe."
         title="Espace indisponible"
@@ -91,7 +91,7 @@ export default async function StartPage() {
             </ActionLink>
           </ActionRow>
         </div>
-      </StartFrame>
+      </RecoveryFrame>
     );
   }
   if (bootstrap.kind === "first_site_required") {
@@ -103,54 +103,12 @@ export default async function StartPage() {
       : { ok: false, reason: bootstrap.kind === "denied" ? "forbidden" : bootstrap.kind },
   );
   return (
-    <StartFrame
+    <RecoveryFrame
       eyebrow={APP_EYEBROW}
       lead="Gymtrack choisit l’espace à ouvrir selon ce compte et ce navigateur."
       title="Choix de votre espace"
     >
       <StartRouter context={context} />
-    </StartFrame>
-  );
-}
-
-/**
- * Centred identity/recovery frame, presentation only.
- *
- * Route-local, mirroring `/no-access`, so this screen can use the workspace's
- * semantic dark surface (`bg-background` / `text-foreground` /
- * `text-muted-foreground`) without changing the shared non-dashboard shell other
- * screens still use. It keeps the same contract: one `main`, one capped column
- * and one page heading.
- */
-function StartFrame({
-  eyebrow,
-  title,
-  lead,
-  children,
-}: {
-  eyebrow: string;
-  title: string;
-  lead?: string;
-  children: ReactNode;
-}) {
-  return (
-    <main className="flex min-h-screen flex-col justify-center bg-sidebar px-4 py-10 text-foreground sm:px-6 sm:py-14">
-      <div className="mx-auto w-full max-w-2xl">
-        <div className="flex items-center gap-3">
-          <p className="text-sm font-medium text-muted-foreground">
-            {eyebrow}
-          </p>
-        </div>
-        <h1 className="mt-5 text-2xl font-semibold tracking-tight text-balance sm:text-3xl">
-          {title}
-        </h1>
-        {lead ? (
-          <p className="mt-3 text-[15px] leading-relaxed text-muted-foreground sm:text-base">
-            {lead}
-          </p>
-        ) : null}
-        <div className="mt-8">{children}</div>
-      </div>
-    </main>
+    </RecoveryFrame>
   );
 }

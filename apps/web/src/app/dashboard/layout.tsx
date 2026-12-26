@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 
+import { SaveFeedback } from "./_components/form-outcome";
 import { DashboardShellProvider } from "./_components/dashboard-shell";
 
 /**
@@ -14,5 +15,5 @@ import { DashboardShellProvider } from "./_components/dashboard-shell";
 export const dynamic = "force-dynamic";
 
 export default function DashboardLayout({ children, formDialog }: { children: ReactNode; formDialog: ReactNode }) {
-  return <DashboardShellProvider>{children}{formDialog}</DashboardShellProvider>;
+  return <DashboardShellProvider><SaveFeedback>{children}{formDialog}</SaveFeedback></DashboardShellProvider>;
 }

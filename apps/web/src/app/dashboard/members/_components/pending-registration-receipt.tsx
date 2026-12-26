@@ -9,7 +9,8 @@ import type { ReceiptSummary } from "../../deadlines/receipt";
 import { lookupRegistrationReceiptAction } from "../actions";
 import { memberDetailHref } from "../contracts";
 import { acknowledgeRegistrationAttempt, readRegistrationAttempt } from "../register-attempt";
-import { formatRegisteredMemberLabel, RegistrationReceiptDialog } from "./registration-receipt-dialog";
+import { useDialogDismiss } from "../../_components/dashboard-form-dialog";
+import { RegistrationReceipt, formatRegisteredMemberLabel, RegistrationReceiptDialog } from "./registration-receipt-dialog";
 
 const subscribeHydration = () => () => {};
 
@@ -18,6 +19,7 @@ export function PendingRegistrationReceipt({ attemptScope, organizationId, sites
   organizationId: string;
   sites: Array<{ id: string; timezone: string }>;
 }) {
+  const dismiss = useDialogDismiss();
   const router = useRouter();
   const viewReceiptRef = useRef<HTMLButtonElement>(null);
   const hydrated = useSyncExternalStore(subscribeHydration, () => true, () => false);
@@ -66,6 +68,15 @@ export function PendingRegistrationReceipt({ attemptScope, organizationId, sites
       Le reçu est confirmé, mais la reprise enregistrée sur cet appareil n’a pas pu être effacée. Réessayez.
     </p>
   ) : null;
+
+  if (receipt && dismiss) {
+    return <RegistrationReceipt
+      receipt={receipt}
+      timeZone={sites.find(site => site.id === receipt.site.id)?.timezone ?? MOROCCO_TIME_ZONE}
+      actions={<><Button onClick={dismiss} size="operational" type="button">Fermer</Button>{acknowledgeButton}</>}
+      alerts={acknowledgeError}
+    />;
+  }
 
   return (
     <>

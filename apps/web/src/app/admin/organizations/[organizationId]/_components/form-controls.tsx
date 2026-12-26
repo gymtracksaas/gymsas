@@ -103,6 +103,7 @@ export function useDestructiveConfirmation() {
     confirmRef,
     triggerRef,
     request: () => setConfirming(true),
+    reset: () => setConfirming(false),
     cancel: () => {
       restoreFocusRef.current = true;
       setConfirming(false);

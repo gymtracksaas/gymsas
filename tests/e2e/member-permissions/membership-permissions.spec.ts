@@ -100,6 +100,7 @@ test("custom role with all membership co-grants creates a membership", async ({ 
         await page.getByLabel("Date de début", { exact: true }).fill(start);
         await page.getByLabel("Date de fin", { exact: true }).fill(end);
         await page.getByRole("button", { name: "Créer un abonnement", exact: true }).click();
+        await page.getByRole("dialog", { name: "Abonnement créé" }).getByRole("link", { name: "Voir l’abonnement" }).click();
         await expect(page, "creation lands on its membership detail").toHaveURL(/\/dashboard\/memberships\/[0-9a-f-]{36}/, { timeout: 30_000 });
       });
       await test.step("confirm the stored membership matches the selected member and plan", async () => {

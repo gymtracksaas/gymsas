@@ -6,7 +6,7 @@ import { redirect, RedirectType } from "next/navigation";
 import { createCustomerApiRequester } from "@/lib/api/customer-api";
 import { parsePlanForm, validateMembershipPlan, type MembershipPlan } from "./contracts";
 
-export interface PlanFormState { message: string | null }
+export interface PlanFormState { savedHref?: string; message: string | null }
 export type PlanFormAction = (state: PlanFormState, data: FormData) => Promise<PlanFormState>;
 
 const failureMessage = (failure: string): string => {
@@ -46,6 +46,7 @@ export async function createPlanAction(_state: PlanFormState, data: FormData): P
   }
 
   revalidatePath("/dashboard/plans");
+  if (data.get("inDialog") === "true") return { message: null, savedHref: `/dashboard/plans/${encodeURIComponent(result.data.id)}?organization=${encodeURIComponent(result.organizationId)}` };
   redirect(`/dashboard/plans?organization=${encodeURIComponent(result.organizationId)}&created=${encodeURIComponent(result.data.id)}`, RedirectType.replace);
 }
 
@@ -70,5 +71,7 @@ export async function updatePlanAction(_state: PlanFormState, data: FormData): P
 
   revalidatePath("/dashboard/plans");
   revalidatePath(`/dashboard/plans/${planId}`);
-  redirect(`/dashboard/plans/${encodeURIComponent(result.data.id)}?organization=${encodeURIComponent(result.organizationId)}`);
+  const savedHref = `/dashboard/plans/${encodeURIComponent(result.data.id)}?organization=${encodeURIComponent(result.organizationId)}`;
+  if (data.get("inDialog") === "true") return { message: null, savedHref };
+  redirect(savedHref);
 }

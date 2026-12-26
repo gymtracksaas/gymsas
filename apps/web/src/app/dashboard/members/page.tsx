@@ -1,5 +1,6 @@
+import { PRIMARY_ACTION_CLASS } from "@/components/actions";
 import { Pagination } from "@/components/pagination";
-import { outlinedLinkClass, workspaceLinkClass } from "@/components/ui/link-styles";
+import { workspaceLinkClass } from "@/components/ui/link-styles";
 import { NativeSelect } from "@/components/ui/select";
 import { LiveFilterForm } from "@/app/dashboard/_components/live-filter-form";
 import Link from "next/link";
@@ -99,12 +100,12 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
           <>
             <CodeButton />
             {registerHref ? (
-              <Link className={outlinedLinkClass} href={registerHref} prefetch={false}>
+              <Link aria-haspopup="dialog" scroll={false} className={PRIMARY_ACTION_CLASS} href={registerHref} prefetch={false}>
                 {REGISTER_COLLECT_LABEL}
               </Link>
             ) : null}
             {canCreate ? (
-              <AddMemberDialog organizationName={organization.name}>
+              <AddMemberDialog secondary={Boolean(registerHref)} organizationName={organization.name}>
                 <MemberForm
                   action={createMemberAction}
                   organizationId={organizationId}
