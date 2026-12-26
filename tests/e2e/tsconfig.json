@@ -5,6 +5,8 @@
     "moduleResolution": "Bundler",
     "strict": true,
     "noEmit": true,
+    "incremental": true,
+    "tsBuildInfoFile": "../../.cache/e2e-check.tsbuildinfo",
     "allowImportingTsExtensions": true,
     "types": ["node"],
     "typeRoots": ["../../apps/api/node_modules/@types"],
