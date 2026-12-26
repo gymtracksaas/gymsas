@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   buildApiHeaders,
   getMeContext,
+  isSupportedSiteTimezone,
   getMeContextForAuth,
   normalizeContext,
   normalizePlatformAdmin,
@@ -804,4 +805,22 @@ test("workspace announcement summary is validated without rejecting the workspac
     assert.ok(parsed, "a malformed fingerprint keeps the workspace");
     assert.equal("accessFingerprint" in parsed, false, "and falls back to the safe reload");
   }
+});
+
+test("site timezone validation reuses the last supported zone and rejects bad input", (t) => {
+  assert.equal(isSupportedSiteTimezone("UTC"), true);
+  const Native = Intl.DateTimeFormat;
+  let constructions = 0;
+  t.mock.method(Intl, "DateTimeFormat", function (...args) {
+    constructions++;
+    return new Native(...args);
+  });
+  for (const zone of ["Pacific/Tahiti", "UTC"]) {
+    for (let i = 0; i < 25; i++) assert.equal(isSupportedSiteTimezone(zone), true);
+  }
+  assert.equal(constructions, 2);
+  assert.equal(isSupportedSiteTimezone("Mars/Olympus"), false);
+  assert.equal(isSupportedSiteTimezone("Mars/Olympus"), false);
+  assert.equal(isSupportedSiteTimezone("+01:00"), false);
+  assert.equal(isSupportedSiteTimezone("UTC"), true);
 });
