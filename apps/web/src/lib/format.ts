@@ -1,5 +1,7 @@
 export const MOROCCO_TIME_ZONE = "Africa/Casablanca";
 
+let lastFormat: { locale: string; timeZone: string; formatter: Intl.DateTimeFormat } | undefined;
+
 export function formatSiteDateTime(
   instant: string | Date,
   timeZone: string,
@@ -9,11 +11,15 @@ export function formatSiteDateTime(
   const date = typeof instant === "string" ? new Date(instant) : instant;
   if (!Number.isFinite(date.getTime())) return "";
   try {
-    return new Intl.DateTimeFormat(locale, {
-      timeZone,
-      dateStyle: "short",
-      timeStyle: "medium",
-    }).format(date);
+    if (!lastFormat || lastFormat.locale !== locale || lastFormat.timeZone !== timeZone) {
+      const formatter = new Intl.DateTimeFormat(locale, {
+        timeZone,
+        dateStyle: "short",
+        timeStyle: "medium",
+      });
+      lastFormat = { locale, timeZone, formatter };
+    }
+    return lastFormat.formatter.format(date);
   } catch (error) {
     if (!(error instanceof RangeError)) throw error;
     return "";

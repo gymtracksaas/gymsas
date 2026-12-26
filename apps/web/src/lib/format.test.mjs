@@ -51,3 +51,21 @@ test("an invalid amount shows nothing instead of an invented value", () => {
   for (const price of ["", "300", "300.5", "300,00", "300.000", "-300.00", "1e3", "1 000.00", "undefined"]) assert.equal(formatPrice(price), "");
   for (const minor of ["", "-1", "12.50", "12x"]) assert.equal(formatMad(minor), "");
 });
+
+test("consecutive ledger timestamps reuse only the matching locale and zone", (t) => {
+  const Native = Intl.DateTimeFormat;
+  const instant = "2026-07-01T00:30:00Z";
+  let constructions = 0;
+  t.mock.method(Intl, "DateTimeFormat", function (...args) {
+    constructions++;
+    return new Native(...args);
+  });
+  for (const [locale, timeZone] of [["fr-MA", "UTC"], ["en-GB", "UTC"], ["en-GB", "Africa/Casablanca"]]) {
+    const expected = new Native(locale, { timeZone, dateStyle: "short", timeStyle: "medium" });
+    for (let i = 0; i < 25; i++) {
+      const date = new Date(Date.parse(instant) + i * 1000);
+      assert.equal(formatSiteDateTime(date, timeZone, locale), expected.format(date));
+    }
+  }
+  assert.equal(constructions, 3);
+});
