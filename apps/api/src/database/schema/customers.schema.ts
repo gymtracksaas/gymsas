@@ -59,6 +59,12 @@ export const customers = pgSchema('app').table(
       t.siteId,
       t.status,
     ),
+    index('customers_org_site_created_at_idx').on(
+      t.organizationId,
+      t.siteId,
+      t.createdAt.desc(),
+      t.id.desc(),
+    ),
     index('customers_org_created_at_idx').on(
       t.organizationId,
       t.createdAt.desc(),

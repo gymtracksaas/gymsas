@@ -68,14 +68,26 @@ function attachSharedObserver() {
     }
   }
   const cookieStore = window.cookieStore;
-  const fallback = cookieStore ? undefined : window.setInterval(() => {
-    if (!document.hidden) notifyIfRevisionChanged();
-  }, 1000);
+  let fallback: number | undefined;
+  function syncFallback() {
+    if (cookieStore) return;
+    if (document.hidden) {
+      if (fallback !== undefined) window.clearInterval(fallback);
+      fallback = undefined;
+    } else if (fallback === undefined) {
+      fallback = window.setInterval(notifyIfRevisionChanged, 1000);
+    }
+  }
+  function onVisibility() {
+    syncFallback();
+    notifyIfRevisionChanged();
+  }
+  syncFallback();
   cookieStore?.addEventListener("change", notifyIfRevisionChanged);
   window.addEventListener("storage", onSharedStorage);
   window.addEventListener("pageshow", notifyIfRevisionChanged);
   window.addEventListener("focus", notifyIfRevisionChanged);
-  document.addEventListener("visibilitychange", notifyIfRevisionChanged);
+  document.addEventListener("visibilitychange", onVisibility);
   detachSharedObserver = () => {
     channel?.close();
     cookieStore?.removeEventListener("change", notifyIfRevisionChanged);
@@ -83,7 +95,7 @@ function attachSharedObserver() {
     window.removeEventListener("storage", onSharedStorage);
     window.removeEventListener("pageshow", notifyIfRevisionChanged);
     window.removeEventListener("focus", notifyIfRevisionChanged);
-    document.removeEventListener("visibilitychange", notifyIfRevisionChanged);
+    document.removeEventListener("visibilitychange", onVisibility);
   };
 }
 
