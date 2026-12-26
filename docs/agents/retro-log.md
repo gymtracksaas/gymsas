@@ -12,6 +12,13 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 
 ## Entries (newest first)
 
+### 2026-12-26 — Issue #758 (time agents wait on tools)
+- **Lane & models** Standard, Claude Opus, solo.
+- **Friction** Reading one pull request took about six GitHub calls, and agents wrote their own wait loops. The first version of the new command could not read real job logs, because GitHub CLI refuses color codes and the test used clean text.
+- **Root cause** No shared command covered pull request status. The fake GitHub client did not copy that refusal.
+- **Guardrail proposal** None (one-off). The test now covers logs with color codes.
+- **Review (2026-12-26, Codex)** PR #759 accepted green CI from an old base. It now compares the merge commit CI tested with the current base and head.
+
 ### 2026-12-26 — Issue #760 (10WH runtime measurements)
 - **Lane & models** Delusional Perf, Codex and independent investigators.
 - **Friction** Uniform fixtures understated the cost of filtering members by a quiet site.
@@ -130,9 +137,3 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 - **Second friction:** The migration committed on DEV, then the catalog check refused it. An earlier column was dropped from `app.announcements` on DEV, so the new column has raw number 14 there and 13 everywhere else.
 - **Root cause:** The site rule was small enough to repeat, so no shared rule existed. The catalog check compared PostgreSQL's raw column number, which a dropped column never gives back.
 - **Guardrail:** `receivesAnnouncement` owns the rule, and the integration test compares the feed, the count, the summary and a direct database read for every reader. The catalog check now compares column order, and `workflow.test.mjs` still refuses missing, extra and reordered columns.
-
-### 2026-12-23 — Issue #684 (Sonar scan on every PR into develop)
-- **Lane & model(s):** `Simple` — Claude Opus, solo.
-- **Friction / mistake observed:** The first answer said a paid plan was needed to scan PRs into `develop`; the vendor docs allow renaming the project's main branch on the Free plan.
-- **Root cause:** The plan table was read without checking how Sonar defines its main branch.
-- **Guardrail proposal:** None (one-off).

@@ -164,6 +164,14 @@ Only develop can be released to main, and only with a merge commit: a fix for pr
 develop first.
 After merge, verify the separate push run on the resulting SHA.
 
+Use `pnpm pr:status <number>` instead of separate `gh pr view`, `gh pr checks` and `gh run view` calls. It prints the
+exact commit, the gate, checks by result, the end of each failed log, open code scanning alerts and unresolved threads.
+It reports PASSED only when CI tested the current head merged into the current base. If the base moved, the result is
+UNVERIFIED: update the branch and let CI run again. For a merged pull request it reads the push run on the merge commit.
+`--wait` returns when the gate passes, at the first failed job in its workflow, or when the head or base moves, for up to
+20 minutes. Prefer the pull request watch of your agent app when it has one. Exit codes: 0 passed, 1 failed,
+2 unverified, 3 pending. Only the gate decides the result, so read CodeQL and `pnpm sonar:pr <number>` separately.
+
 Use `pnpm ci:status` for recent runs, `pnpm ci:evidence <run-id>` for details
 and `pnpm ci:logs <run-id>` for failed steps. A manual `pnpm ci:run` checks
 develop and cannot substitute for the pull request check.
