@@ -18,6 +18,7 @@ import { organizations } from '../database/schema/organizations.schema.js';
 import { provisioningOperations } from '../database/schema/provisioning-operations.schema.js';
 import { sites } from '../database/schema/sites.schema.js';
 import { staffMemberships } from '../database/schema/staff-memberships.schema.js';
+import { hasActiveProvisionedOwner } from '../admin-provisioning/active-provisioned-owner.js';
 import { AdminAuditService } from '../admin-provisioning/admin-audit.service.js';
 import { acquireOrganizationMutex } from '../admin-provisioning/organization-write-lock.js';
 import { PlatformAdminDenied, PlatformAdminService } from '../platform-admin/platform-admin.service.js';
@@ -573,29 +574,16 @@ export class AdminApprovalService {
   ): Promise<AdminApprovalView> {
     const authUserId = user.id;
     const { applicationId, operationId, plan } = await this.credentialGate.withAllowedIdentityWrite(user, async (tx) => {
-      if (!(await this.platformAdmins.isEligible(tx, authUserId))) {
-        throw new PlatformAdminDenied('Platform Admin access required');
-      }
-      const validatedApplicationId = adminApplicationId(rawApplicationId);
-      if (!this.authAdmin.isConfigured()) {
-        throw authUnavailable();
-      }
-      const [application] = await tx
-        .select({ id: demoRequests.id })
-        .from(demoRequests)
-        .where(eq(demoRequests.id, validatedApplicationId))
-        .limit(1);
-      if (!application) throw new NotFoundException('Application not found');
-      const [operation] = await tx
-        .select({ id: provisioningOperations.id })
-        .from(provisioningOperations)
-        .where(eq(provisioningOperations.applicationId, validatedApplicationId))
-        .limit(1);
-      if (!operation) {
+      const { applicationId, operationId } = await this.findApplicationProvisioningOperation(
+        tx,
+        authUserId,
+        rawApplicationId,
+      );
+      if (operationId === null) {
         throw approvalConflict('APPLICATION_ALREADY_DECIDED');
       }
-      const nextPlan = await this.plan(tx, authUserId, operation.id, 'retry', false, true);
-      return { applicationId: validatedApplicationId, operationId: operation.id, plan: nextPlan };
+      const nextPlan = await this.plan(tx, authUserId, operationId, 'retry', false, true);
+      return { applicationId, operationId, plan: nextPlan };
     });
     return this.continue(authUserId, applicationId, operationId, 'retry', plan);
   }
@@ -606,31 +594,44 @@ export class AdminApprovalService {
   ): Promise<AdminApprovalView> {
     const authUserId = user.id;
     const { applicationId, operationId } = await this.credentialGate.withAllowedIdentityRead(user, async (tx) => {
-      if (!(await this.platformAdmins.isEligible(tx, authUserId))) {
-        throw new PlatformAdminDenied('Platform Admin access required');
-      }
-      const validatedApplicationId = adminApplicationId(rawApplicationId);
-      if (!this.authAdmin.isConfigured()) {
-        throw authUnavailable();
-      }
-      const [application] = await tx
-        .select({ id: demoRequests.id })
-        .from(demoRequests)
-        .where(eq(demoRequests.id, validatedApplicationId))
-        .limit(1);
-      if (!application) throw new NotFoundException('Application not found');
-      const [operation] = await tx
-        .select({ id: provisioningOperations.id })
-        .from(provisioningOperations)
-        .where(eq(provisioningOperations.applicationId, validatedApplicationId))
-        .limit(1);
-      if (!operation) {
+      const { applicationId, operationId } = await this.findApplicationProvisioningOperation(
+        tx,
+        authUserId,
+        rawApplicationId,
+      );
+      if (operationId === null) {
         throw credentialConflict('CREDENTIAL_NOT_AVAILABLE');
       }
-      return { applicationId: validatedApplicationId, operationId: operation.id };
+      return { applicationId, operationId };
     });
     await this.credentials.reissueCredential(authUserId, operationId);
     return this.buildView(authUserId, applicationId, operationId);
+  }
+
+  private async findApplicationProvisioningOperation(
+    tx: DatabaseTransaction,
+    authUserId: string,
+    rawApplicationId: string,
+  ): Promise<{ applicationId: string; operationId: string | null }> {
+    if (!(await this.platformAdmins.isEligible(tx, authUserId))) {
+      throw new PlatformAdminDenied('Platform Admin access required');
+    }
+    const validatedApplicationId = adminApplicationId(rawApplicationId);
+    if (!this.authAdmin.isConfigured()) {
+      throw authUnavailable();
+    }
+    const [application] = await tx
+      .select({ id: demoRequests.id })
+      .from(demoRequests)
+      .where(eq(demoRequests.id, validatedApplicationId))
+      .limit(1);
+    if (!application) throw new NotFoundException('Application not found');
+    const [operation] = await tx
+      .select({ id: provisioningOperations.id })
+      .from(provisioningOperations)
+      .where(eq(provisioningOperations.applicationId, validatedApplicationId))
+      .limit(1);
+    return { applicationId: validatedApplicationId, operationId: operation?.id ?? null };
   }
 
   // ---------------------------------------------------------------------
@@ -1520,26 +1521,11 @@ export class AdminApprovalService {
       .where(eq(organizations.id, operation.organizationId))
       .limit(1);
 
-    let ownerActive = false;
-    if (operation.membershipId !== null) {
-      await tx.execute(
-        sql`SELECT set_config('gymtrack.admin_readiness_organization_id', ${operation.organizationId}, true)`,
-      );
-      const [owner] = await tx
-        .select({ id: staffMemberships.id })
-        .from(staffMemberships)
-        .where(
-          and(
-            eq(staffMemberships.id, operation.membershipId),
-            eq(staffMemberships.organizationId, operation.organizationId),
-            eq(staffMemberships.authUserId, operation.authUserId),
-            eq(staffMemberships.role, 'owner'),
-            isNull(staffMemberships.revokedAt),
-          ),
-        )
-        .limit(1);
-      ownerActive = Boolean(owner);
-    }
+    const ownerActive = operation.membershipId !== null && await hasActiveProvisionedOwner(tx, {
+      organizationId: operation.organizationId,
+      membershipId: operation.membershipId,
+      authUserId: operation.authUserId,
+    });
 
     const leaseLive =
       intent?.status === 'pending' &&

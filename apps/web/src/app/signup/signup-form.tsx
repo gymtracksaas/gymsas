@@ -5,10 +5,10 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import type { FormEvent } from "react";
 import { useRouter } from "next/navigation";
 
-import { FORM_SUBMIT_CLASS, SECONDARY_ACTION_CLASS } from "@/components/actions";
+import { SECONDARY_ACTION_CLASS } from "@/components/actions";
 import { StateCardView } from "@/components/state-card";
 import { StatusMessage } from "@/components/status";
-import { TextField } from "@/components/text-field";
+import { CredentialForm } from "@/components/credential-form";
 import { createBrowserSupabaseClient } from "@/lib/supabase/client";
 import { postAuthDestination } from "@/lib/auth/auth-flow";
 import { SESSION_REVISION_COOKIE, publishSessionChange } from "@/lib/auth/session-revision";
@@ -21,7 +21,6 @@ import { checkInvitationAccount } from "@/lib/invitations/account-eligibility";
 import {
   confirmationState,
   errorMessageFor,
-  fieldsFor,
   signedInNotice,
   submitLabel,
 } from "@/lib/ui/auth";
@@ -48,7 +47,6 @@ import {
 export default function SignupForm({ authenticated }: { authenticated: boolean }) {
   const router = useRouter();
   const invitation = useSyncExternalStore(subscribePendingInvitation, readPendingInvitationSnapshot, () => "unknown");
-  const fields = fieldsFor("signup");
   const [values, setValues] = useState<Record<string, string>>({ email: "", password: "" });
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -145,42 +143,15 @@ export default function SignupForm({ authenticated }: { authenticated: boolean }
   }
 
   return (
-    <form className="space-y-5" onSubmit={handleSubmit}>
-      {error ? (
-        <StatusMessage id="signup-error" label="Compte non créé" tone="critical">
-          {error}
-        </StatusMessage>
-      ) : null}
-      {fields.map((field) => (
-        <TextField
-          key={field.id}
-          autoComplete={field.autoComplete}
-          describedBy={error ? "signup-error" : undefined}
-          disabled={pending}
-          hint={field.hint}
-          id={field.id}
-          inputMode={field.inputMode}
-          label={field.label}
-          minLength={field.minLength}
-          name={field.name}
-          onChange={(value) => setValues((current) => ({ ...current, [field.name]: value }))}
-          placeholder={field.placeholder}
-          required={field.required}
-          type={field.type}
-          value={values[field.name] ?? ""}
-        />
-      ))}
-      <Button variant="unstyled"
-        aria-busy={pending}
-        className={FORM_SUBMIT_CLASS}
-        disabled={pending}
-        type="submit"
-      >
-        {submitLabel("signup", pending)}
-      </Button>
-      <p aria-live="polite" className="sr-only" role="status">
-        {pending ? submitLabel("signup", true) : ""}
-      </p>
-    </form>
+    <CredentialForm
+      screen="signup"
+      error={error}
+      values={values}
+      onFieldChange={(name, value) => setValues((current) => ({ ...current, [name]: value }))}
+      onSubmit={handleSubmit}
+      pending={pending}
+      disabled={pending}
+      label={submitLabel("signup", pending)}
+    />
   );
 }

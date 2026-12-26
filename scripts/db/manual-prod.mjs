@@ -111,6 +111,29 @@ async function confirmRelease({ tag, sha, from, throughVersion, projectRef }) {
   }
 }
 
+function verifyProductionPrerequisites({ env, verifyTarget, creatorContract, readCandidate, sha, action }) {
+  const migrationDatabaseUrl = env.MIGRATION_DATABASE_URL;
+  let projectRef;
+  try {
+    projectRef = verifyTarget('prod', { targetEnv: 'prod', migrationDatabaseUrl });
+  } catch (error) {
+    stop(error.message);
+  }
+  if (!creatorContract.verified) stop('The PROD migration creator contract is unverified.');
+  if (buildCandidate(readCandidate()).sha !== sha) {
+    stop(`Check out the exact approved release SHA before ${action} PROD migrations.`);
+  }
+  let ca;
+  try {
+    ca = readFileSync(env.MIGRATION_CA_FILE, 'utf8');
+    new X509Certificate(ca);
+  } catch {
+    stop('Set MIGRATION_CA_FILE to the trusted Supabase database CA certificate in PEM format.');
+  }
+  const { hostname } = new URL(migrationDatabaseUrl);
+  return { migrationDatabaseUrl, projectRef, ca, hostname };
+}
+
 export async function runProductionMigration(args, {
   env = process.env,
   interactive = process.stdin.isTTY && process.stdout.isTTY,
@@ -125,25 +148,9 @@ export async function runProductionMigration(args, {
     stop('PROD migrations require an interactive operator terminal outside CI.');
   }
   const candidate = parseRelease(args);
-  const migrationDatabaseUrl = env.MIGRATION_DATABASE_URL;
-  let projectRef;
-  try {
-    projectRef = verifyTarget('prod', { targetEnv: 'prod', migrationDatabaseUrl });
-  } catch (error) {
-    stop(error.message);
-  }
-  if (!creatorContract.verified) stop('The PROD migration creator contract is unverified.');
-  if (buildCandidate(readCandidate()).sha !== candidate.sha) {
-    stop('Check out the exact approved release SHA before applying PROD migrations.');
-  }
-  let ca;
-  try {
-    ca = readFileSync(env.MIGRATION_CA_FILE, 'utf8');
-    new X509Certificate(ca);
-  } catch {
-    stop('Set MIGRATION_CA_FILE to the trusted Supabase database CA certificate in PEM format.');
-  }
-  const { hostname } = new URL(migrationDatabaseUrl);
+  const { migrationDatabaseUrl, projectRef, ca, hostname } = verifyProductionPrerequisites({
+    env, verifyTarget, creatorContract, readCandidate, sha: candidate.sha, action: 'applying',
+  });
   const release = { ...candidate, projectRef };
   if (!await confirm(release)) stop('Confirmation did not match. No migrations ran.');
   verifyRefs(release);
@@ -236,25 +243,9 @@ export async function runProductionPlan(args, {
     stop('PROD migration planning is not available in CI.');
   }
   const candidate = parsePlanRelease(args);
-  const migrationDatabaseUrl = env.MIGRATION_DATABASE_URL;
-  let projectRef;
-  try {
-    projectRef = verifyTarget('prod', { targetEnv: 'prod', migrationDatabaseUrl });
-  } catch (error) {
-    stop(error.message);
-  }
-  if (!creatorContract.verified) stop('The PROD migration creator contract is unverified.');
-  if (buildCandidate(readCandidate()).sha !== candidate.sha) {
-    stop('Check out the exact approved release SHA before planning PROD migrations.');
-  }
-  let ca;
-  try {
-    ca = readFileSync(env.MIGRATION_CA_FILE, 'utf8');
-    new X509Certificate(ca);
-  } catch {
-    stop('Set MIGRATION_CA_FILE to the trusted Supabase database CA certificate in PEM format.');
-  }
-  const { hostname } = new URL(migrationDatabaseUrl);
+  const { migrationDatabaseUrl, projectRef, ca, hostname } = verifyProductionPrerequisites({
+    env, verifyTarget, creatorContract, readCandidate, sha: candidate.sha, action: 'planning',
+  });
   const release = { ...candidate, projectRef };
   verifyRefs(release);
   const sql = openSql({ url: migrationDatabaseUrl, ca, hostname });
@@ -302,25 +293,9 @@ export async function runCiProductionMigration(args, {
   }
   const candidate = parseCiApplyRelease(args);
   if (env.GITHUB_SHA !== candidate.sha) stop('Release SHA differs from GitHub push.');
-  const migrationDatabaseUrl = env.MIGRATION_DATABASE_URL;
-  let projectRef;
-  try {
-    projectRef = verifyTarget('prod', { targetEnv: 'prod', migrationDatabaseUrl });
-  } catch (error) {
-    stop(error.message);
-  }
-  if (!creatorContract.verified) stop('The PROD migration creator contract is unverified.');
-  if (buildCandidate(readCandidate()).sha !== candidate.sha) {
-    stop('Check out the exact approved release SHA before applying PROD migrations.');
-  }
-  let ca;
-  try {
-    ca = readFileSync(env.MIGRATION_CA_FILE, 'utf8');
-    new X509Certificate(ca);
-  } catch {
-    stop('Set MIGRATION_CA_FILE to the trusted Supabase database CA certificate in PEM format.');
-  }
-  const { hostname } = new URL(migrationDatabaseUrl);
+  const { migrationDatabaseUrl, projectRef, ca, hostname } = verifyProductionPrerequisites({
+    env, verifyTarget, creatorContract, readCandidate, sha: candidate.sha, action: 'applying',
+  });
   if (verifyRefs) {
     await verifyRefs({ tag: candidate.tag, sha: candidate.sha });
   } else {
