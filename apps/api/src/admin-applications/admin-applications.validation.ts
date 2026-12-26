@@ -107,7 +107,7 @@ export function adminDecisionVersion(value: unknown): number {
   return value;
 }
 
- *
+/**
  * One canonical field, `decisionVersion`. Any other key is rejected instead of
  * being ignored, so a client that sends a differently named version cannot
  * have its value silently dropped while the request proceeds without

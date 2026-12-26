@@ -30,9 +30,9 @@ export interface RenewalResult {
 const PRICE = /^(0|[1-9][0-9]{0,9})\.[0-9]{2}$/;
 
 const { record, string, date } = createResponseReaders({
-  record: "Invalid renewal response",
-  field: "Invalid renewal field",
-  date: "Invalid renewal date",
+  record: () => new Error("Invalid renewal response"),
+  field: () => new Error("Invalid renewal field"),
+  date: () => new Error("Invalid renewal date"),
 });
 
 function nullableDate(value: unknown): string | null {

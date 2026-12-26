@@ -22,9 +22,9 @@ const TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/;
 const MINOR = /^\d+$/;
 
 const { record, string, date } = createResponseReaders({
-  record: "Invalid receipt",
-  field: "Invalid receipt field",
-  date: "Invalid receipt date",
+  record: () => new Error("Invalid receipt"),
+  field: () => new Error("Invalid receipt field"),
+  date: () => new Error("Invalid receipt date"),
 });
 
 function uuid(value: unknown): string {
