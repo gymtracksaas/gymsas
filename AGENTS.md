@@ -104,6 +104,7 @@ Run from the repository root with the Node and pnpm versions declared in `packag
 | Delivery and script tests | `pnpm test:delivery` |
 | Read the Sonar result of a pull request (no credential needed) | `pnpm sonar:pr <number>` |
 | Optional free CodeRabbit review of committed changes ([limits](docs/agents/testing.md#optional-coderabbit-review)) | `pnpm --silent review:coderabbit` |
+| Read a pull request's gate, failed logs, alerts and threads in one call ([details](docs/ci-cd.md#full-github-validation)) | `pnpm pr:status <number>` (`--wait` until the gate settles) |
 | Inspect GitHub Actions | `pnpm ci:status` and `pnpm ci:evidence <run-id>` |
 | Inspect protected `main` GitHub Actions validation | `pnpm ci:status` / `pnpm ci:logs` / `pnpm ci:evidence` |
 
