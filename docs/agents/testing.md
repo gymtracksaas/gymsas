@@ -62,6 +62,7 @@ pnpm checks:changed --test tests/e2e/member-permissions/owner-journey.spec.ts --
   `--ephemeral-ports` for dynamic ports and `--parallel-builds` to build both
   targets concurrently when both are stale. Feature changes can recommend
   browser selectors for review without scheduling Playwright.
+- `pnpm typecheck:api` stores incremental compiler state in `.cache/api.tsbuildinfo` so a typecheck preserves the verified API build in `apps/api/dist`.
 - Base-vs-head regression proof uses `pnpm qa:prove` with the
   [required arguments](../../tests/e2e/README.md#prove-an-application-regression).
 - Complete logs are written under `.cache/focused-checks/run-*`.
