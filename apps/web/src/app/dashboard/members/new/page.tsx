@@ -53,19 +53,18 @@ export default async function NewMemberPage({ searchParams }: { searchParams: Pr
         : "Aucun site actif autorisé n’est disponible pour créer un membre."
     : null;
   const listHref = `/dashboard/members?organization=${encodeURIComponent(organization.id)}`;
-  const trail = [{ label: "Membres", href: listHref }, { label: "Ajouter un membre" }];
 
   if (unavailableReason !== null) {
     return (
-      <MembersWorkspace organization={organization} workspace={workspace} trail={trail}>
+      <MembersWorkspace organization={organization} workspace={workspace}>
         <section aria-labelledby="new-member-state-heading" className="flex flex-col gap-3">
           <h1
-            className="text-3xl font-semibold tracking-tight break-words sm:text-4xl"
+            className="text-2xl font-semibold tracking-tight break-words sm:text-3xl"
             id="new-member-state-heading"
           >
             Création de membre indisponible
           </h1>
-          <p className="max-w-3xl text-[15px] leading-relaxed text-muted-foreground">
+          <p className="max-w-3xl text-sm leading-relaxed text-muted-foreground">
             {unavailableReason}
           </p>
         </section>
@@ -79,15 +78,15 @@ export default async function NewMemberPage({ searchParams }: { searchParams: Pr
   }
 
   return (
-    <MembersWorkspace organization={organization} workspace={workspace} trail={trail}>
+    <MembersWorkspace organization={organization} workspace={workspace} back={{ href: listHref, label: "Retour aux membres" }}>
       <section aria-labelledby="new-member-heading" className="flex flex-col gap-3">
         <h1
-          className="text-3xl font-semibold tracking-tight break-words sm:text-4xl"
+          className="text-2xl font-semibold tracking-tight break-words sm:text-3xl"
           id="new-member-heading"
         >
           Ajouter un membre
         </h1>
-        <p className="max-w-3xl text-[15px] leading-relaxed text-muted-foreground">
+        <p className="max-w-3xl text-sm leading-relaxed text-muted-foreground">
           Les informations du membre sont enregistrées dans la salle et le site sélectionnés.
         </p>
       </section>

@@ -1,5 +1,4 @@
 import { Pagination } from "@/components/pagination";
-import { Badge } from "@/components/ui/badge";
 import { Table } from "@/components/ui/table";
 import { NativeSelect } from "@/components/ui/select";
 import { createCustomerApiRequester } from "@/lib/api/customer-api";
@@ -10,6 +9,7 @@ import { ActionLink } from "@/components/actions";
 import { AppScreen } from "@/components/app-screen";
 import { EmptyState } from "@/components/empty-state";
 import { PageHeader } from "@/components/page-header";
+import { StatusPill } from "@/components/status";
 import { Card } from "@/components/ui/card";
 import { formatSiteDate } from "@/lib/format";
 import { WorkspaceScopeClear } from "../_components/dashboard-shell";
@@ -17,6 +17,7 @@ import { WorkspaceRefusal, resolveRefusedWorkspace } from "../_components/worksp
 import { pageRefusalMessage } from "../_lib/page-access";
 import { LiveFilterForm } from "../_components/live-filter-form";
 import { phoneRows } from "../_components/phone-rows";
+import { filterBarClass } from "../_components/record-ui";
 import { WorkspaceShell } from "../_components/workspace-shell";
 import { selectedOrganization } from "@/app/dashboard/_lib/selected-organization";
 import { validUuid } from "../members/contracts";
@@ -26,7 +27,7 @@ import { checkoutCapabilities } from "./checkout-capabilities";
 import { CheckoutWorkspace } from "./checkout-workspace";
 import { CodeButton, RowActions } from "./checkout-triggers";
 import { ReminderButtons } from "./reminder-buttons";
-import { canCollectCash, canReadCashReceipts, canRenewWithCollect, deadlineDateLabels, paymentLabels, PLAN_UNKNOWN_LABEL, views } from "./contracts";
+import { canCollectCash, canReadCashReceipts, canRenewWithCollect, deadlineDateLabels, paymentLabels, paymentTones, PLAN_UNKNOWN_LABEL, views } from "./contracts";
 import { DEADLINE_PAGE_SIZE, DEADLINES_PATH, deadlineExportHref, deadlineFilters, deadlinesHref, listDeadlines, type DeadlineSearch } from "./data";
 
 export const dynamic = "force-dynamic";
@@ -66,7 +67,7 @@ export default async function DeadlinesPage({ searchParams }: { searchParams: Pr
   const reminderKind = filters.view === "expired" ? "expired" : filters.view === "overdue" ? "overdue" : "expiring";
 
   return (
-    <WorkspaceShell organization={organization} workspace={result.workspace} trail={[{ label: "Échéances" }]}>
+    <WorkspaceShell organization={organization} workspace={result.workspace}>
       <CheckoutWorkspace capabilities={checkoutCapabilities(organization)} key={organizationId}>
       <section lang="fr-MA" aria-labelledby="deadlines-heading" className="flex flex-col gap-5">
         <PageHeader
@@ -76,7 +77,7 @@ export default async function DeadlinesPage({ searchParams }: { searchParams: Pr
           title="Échéances"
         />
 
-        <LiveFilterForm className="flex flex-wrap items-end gap-3 rounded-2xl border border-border bg-card p-4 sm:p-5">
+        <LiveFilterForm className={filterBarClass}>
           <input type="hidden" name="organization" value={organizationId} />
           <label className="flex min-w-44 flex-1 flex-col gap-1.5 text-sm font-medium sm:max-w-56" htmlFor="deadline-view">
             Afficher
@@ -115,39 +116,39 @@ function Unavailable({ denied = false }: { denied?: boolean }) {
 
 function DeadlineRows({ result, organizationId, filters, offset, canOperate, reminderKind }: { result: Extract<Awaited<ReturnType<typeof listDeadlines>>, { ok: true }>; organizationId: string; filters: NonNullable<ReturnType<typeof deadlineFilters>>; offset: number; canOperate: boolean; reminderKind: "expired" | "overdue" | "expiring" }) {
     const { data } = result;
-  const columns = ["Nom complet", "Matricule", "Site", "Formule", deadlineDateLabels[filters.view], "Règlement", "Rappel"];
+  const columns = ["Membre", "Formule et site", deadlineDateLabels[filters.view], "Règlement", "Rappel"];
   return <>
       {data.items.length ? (
         <Card className={phoneRows.frame}>
           <Table className={`${phoneRows.table} sm:min-w-[42rem]`}>
             <thead className={phoneRows.head}>
-              <tr>{[...columns, ...(canOperate ? ["Actions"] : [])].map(column => <th key={column} scope="col" className="px-4 py-3 font-medium">{column}</th>)}</tr>
+              <tr>{[...columns, ...(canOperate ? ["Actions"] : [])].map(column => <th key={column} scope="col" className={`px-4 py-3 font-medium ${column === "Actions" ? phoneRows.pinnedHead : ""}`}>{column}</th>)}</tr>
             </thead>
             <tbody className={phoneRows.body}>
               {data.items.map(item => (
                 <tr key={item.periodId ?? item.membershipId} aria-label={`${item.name} ${item.memberNumber}`} className={phoneRows.row}>
-                  <td className={`${phoneRows.cell} font-medium`}>
-                    <Link prefetch={false} className="text-primary underline-offset-4 hover:underline"
+                  <td className={`${phoneRows.cell} max-sm:-order-2`}>
+                    <Link prefetch={false} className="font-medium text-foreground underline-offset-4 hover:underline"
                       href={`/dashboard/memberships/${item.membershipId}?organization=${organizationId}`}
                     >{item.name}</Link>
+                    <span className="block whitespace-nowrap text-muted-foreground tabular-nums">{item.memberNumber}</span>
                   </td>
-                  <td className={`${phoneRows.cell} whitespace-nowrap`}>{item.memberNumber}</td>
-                  <td className={`${phoneRows.cell} ${phoneRows.wide}`}>{item.site}</td>
-                  <td className={`${phoneRows.cell} ${phoneRows.wide}`}>{item.plan ?? PLAN_UNKNOWN_LABEL}</td>
-                  <td className={`${phoneRows.cell} sm:whitespace-nowrap`}>
+                  <td className={`${phoneRows.cell} ${phoneRows.wide}`}>
+                    <span className="block">{item.plan ?? PLAN_UNKNOWN_LABEL}</span>
+                    <span className="block text-muted-foreground">{item.site}</span>
+                  </td>
+                  <td className={`${phoneRows.cell} ${phoneRows.wide} tabular-nums sm:whitespace-nowrap`}>
                     <span className={phoneRows.label}>{deadlineDateLabels[filters.view]} </span>
                     <time dateTime={item.date}>{formatSiteDate(item.date)}</time>
                   </td>
-                  <td className={`${phoneRows.cell} whitespace-nowrap`}>
-                    {item.paymentState === "paid"
-                      ? <Badge className="border-success-border bg-success px-2.5 py-1 font-semibold text-success-foreground">Payé</Badge>
-                      : paymentLabels[item.paymentState]}
+                  <td className={`${phoneRows.cell} whitespace-nowrap max-sm:-order-1`}>
+                    <StatusPill label={paymentLabels[item.paymentState]} tone={paymentTones[item.paymentState]} />
                   </td>
                   <ActionCells
                     reminder={<td className={`${phoneRows.cell} ${phoneRows.actions} max-sm:order-last`}>
-                      <ReminderButtons date={item.date} kind={reminderKind} name={item.name} phone={item.phone} />
+                      <ReminderButtons compact date={item.date} kind={reminderKind} name={item.name} phone={item.phone} />
                     </td>}
-                    actions={canOperate ? <td className={`${phoneRows.cell} ${phoneRows.actions}`}><RowActions row={item} /></td> : null}
+                    actions={canOperate ? <td className={`${phoneRows.cell} ${phoneRows.actions} ${phoneRows.pinned}`}><RowActions row={item} /></td> : null}
                   />
                 </tr>
               ))}

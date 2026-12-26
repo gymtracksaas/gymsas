@@ -262,13 +262,7 @@ test('member search, site and status filters survive pagination and can be clear
       expect(listRequests.slice(before), 'Back to Members issues one filtered list request').toEqual([expectedRequest]);
     });
 
-    await test.step('repeat the profile visit and return through the breadcrumb and native Back', async () => {
-      await links.click();
-      await expect(profile).toBeVisible();
-      const before = listRequests.length;
-      await page.getByRole('navigation', { name: 'Fil d’Ariane', exact: true }).getByRole('link', { name: 'Membres', exact: true }).click();
-      await expectRestoredList(page);
-      expect(listRequests.slice(before), 'the breadcrumb issues one filtered list request').toEqual([expectedRequest]);
+    await test.step('repeat the profile visit and return with native Back', async () => {
       await links.click();
       await expect(profile).toBeVisible();
       const beforeNativeBack = listRequests.length;

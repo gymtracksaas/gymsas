@@ -192,21 +192,21 @@ export function PasswordChangeForm({
         ) : null}
         {phase === "opening-workspace" ? null : state?.kind === "changed" ? (
           <a
-            className="inline-flex rounded-lg bg-primary px-4 py-2 font-semibold text-primary-foreground"
+            className="inline-flex rounded-full bg-primary px-4 py-2 font-semibold text-primary-foreground"
             href="/login"
           >
             Aller à la connexion
           </a>
         ) : state && state.kind !== "rejected" ? (
           <a
-            className="inline-flex rounded-lg border border-border px-4 py-2 font-semibold text-foreground"
+            className="inline-flex rounded-full border border-border px-4 py-2 font-semibold text-foreground"
             href={state.kind === "sign_in" ? "/login" : "/start"}
           >
             {state.kind === "sign_in" ? "Aller à la connexion" : "Actualiser l’état"}
           </a>
         ) : mode === "resume" ? (
           <Button
-            className="rounded-lg bg-primary px-4 py-2 font-semibold text-primary-foreground disabled:opacity-60"
+            className="rounded-full bg-primary px-4 py-2 font-semibold text-primary-foreground disabled:opacity-60"
             disabled={pending}
             type="submit"
             variant="unstyled"
@@ -253,7 +253,7 @@ export function PasswordChangeForm({
               />
             </label>
             <Button
-              className="rounded-lg bg-primary px-4 py-2 font-semibold text-primary-foreground disabled:opacity-60"
+              className="rounded-full bg-primary px-4 py-2 font-semibold text-primary-foreground disabled:opacity-60"
               disabled={pending}
               type="submit"
               variant="unstyled"

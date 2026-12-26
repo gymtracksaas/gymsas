@@ -3,7 +3,7 @@ import { useState, type ComponentProps, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { useSurroundingUnsavedChanges } from "@/components/unsaved-changes";
 import { isSamePageNavigation } from "@/lib/unsaved-changes";
-import { PanelLeft, PanelLeftClose, X } from "lucide-react";
+import { X } from "lucide-react";
 import { Slot } from "radix-ui";
 
 import { Button } from "@/components/ui/button";
@@ -31,6 +31,7 @@ export interface SidebarPanelProps {
   neutral: boolean;
   organizationName: string;
   roleLabel: string;
+  siteSummary: string | null;
 }
 
 export function SidebarPanel({
@@ -40,41 +41,19 @@ export function SidebarPanel({
   neutral,
   onClose,
   onNavigate,
-  onToggleCollapse,
   organizationName,
   roleLabel,
+  siteSummary,
 }: SidebarPanelProps & {
   collapsed: boolean;
   onClose?: () => void;
   onNavigate?: () => void;
-  onToggleCollapse?: () => void;
 }) {
-  const workspaceLabel = roleLabel ? `Espace ${roleLabel}` : "Espace de l’équipe";
-
   return (
     <TooltipProvider delayDuration={0} disableHoverableContent skipDelayDuration={0}>
-    <div className="flex h-full min-h-0 flex-col gap-6">
-      <div className={cn("flex items-center", collapsed ? "justify-center" : "gap-1")}>
-        {collapsed ? null : <div className="mr-auto"><DashboardBrand /></div>}
-        {onToggleCollapse ? (
-          <CollapsedName enabled={collapsed} label="Déplier le menu">
-          <Button
-            aria-expanded={!collapsed}
-            aria-label={collapsed ? "Déplier le menu" : "Replier le menu"}
-            className={cn("size-9 focus-visible:ring-ring", FOCUS_RING)}
-            onClick={onToggleCollapse}
-            size="icon-operational"
-            type="button"
-            variant="ghost"
-          >
-            {collapsed ? (
-              <PanelLeft aria-hidden="true" />
-            ) : (
-              <PanelLeftClose aria-hidden="true" />
-            )}
-          </Button>
-          </CollapsedName>
-        ) : null}
+    <div className="flex h-full min-h-0 flex-col gap-5">
+      <div className={cn("flex h-14 shrink-0 items-center lg:h-16", collapsed ? "justify-center" : "justify-between pl-2")}>
+        <DashboardBrand compact={collapsed} />
         {onClose ? (
           <Button
             aria-label="Fermer le menu"
@@ -90,36 +69,28 @@ export function SidebarPanel({
       </div>
 
       {neutral ? (
-        <div
-          aria-hidden="true"
-          className="flex min-h-14 items-center gap-2.5 rounded-xl border border-border bg-card px-3 py-2.5"
-        >
-          <div className="size-9 shrink-0 animate-pulse rounded-[10px] bg-muted motion-reduce:animate-none" />
+        <div aria-hidden="true" className={cn("flex min-h-12 items-center gap-3", collapsed ? "justify-center" : "px-2")}>
+          <div className="size-9 shrink-0 animate-pulse rounded-full bg-muted motion-reduce:animate-none" />
           <div className={cn("flex min-w-0 flex-1 flex-col gap-2", collapsed && "hidden")}>
             <div className="h-3 w-28 max-w-full animate-pulse rounded bg-muted motion-reduce:animate-none" />
             <div className="h-2.5 w-20 animate-pulse rounded bg-muted motion-reduce:animate-none" />
           </div>
         </div>
-      ) : collapsed ? (
-        <div className="flex justify-center rounded-xl border border-border bg-card px-2 py-2.5">
-          <BuildingMark />
-          <span className="sr-only">{organizationName} — {workspaceLabel}</span>
-        </div>
       ) : (
-        <div className="flex min-h-14 items-center gap-2.5 rounded-xl border border-border bg-card px-3 py-2.5">
-          <span className="flex size-9 shrink-0 items-center justify-center rounded-[10px] border border-border bg-muted">
+        <div className={cn("flex min-h-12 items-center gap-3", collapsed ? "justify-center" : "px-2")}>
+          <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-card">
             <BuildingMark />
           </span>
-          <span className="min-w-0 flex-1">
-            <span className="line-clamp-2 text-sm font-semibold break-words" title={organizationName}>
-              {organizationName}
-            </span>
-            <span className="mt-0.5 block text-xs text-muted-foreground">{workspaceLabel}</span>
-          </span>
+          <div className={collapsed ? "sr-only" : "min-w-0 flex-1"}>
+            <p className="line-clamp-2 text-sm leading-snug font-semibold break-words">{organizationName}</p>
+            <p className="mt-0.5 text-xs break-words text-muted-foreground">
+              {[roleLabel || "Équipe", siteSummary].filter(Boolean).join(" · ")}
+            </p>
+          </div>
         </div>
       )}
 
-      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto">
+      <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto overscroll-contain">
         {neutral ? (
           <div aria-hidden="true" className="flex flex-col gap-2 px-3">
             <div className="h-2.5 w-16 animate-pulse rounded bg-muted motion-reduce:animate-none" />
@@ -132,7 +103,7 @@ export function SidebarPanel({
           <div key={group.id}>
             <p
               className={cn(
-                "px-3 pb-2 text-[11px] font-semibold tracking-[0.1em] text-muted-foreground uppercase",
+                "px-3 pb-1.5 text-xs font-medium text-muted-foreground",
                 collapsed && "hidden",
               )}
             >
@@ -188,6 +159,52 @@ function LinkPendingIndicator() {
   );
 }
 
+function useGuardedNavigation(href: string) {
+  const guard = useSurroundingUnsavedChanges();
+  const router = useRouter();
+  return (event: { preventDefault: () => void }) => {
+    if (guard && !isSamePageNavigation(href, window.location.href) && guard.isChanged()) {
+      event.preventDefault();
+      guard.run(() => router.push(href));
+    }
+  };
+}
+
+export function PhoneNavigation({ activeKey, items }: { activeKey: DashboardNavKey; items: readonly DashboardNavItem[] }) {
+  return (
+    <nav
+      aria-label="Pages du quotidien"
+      className="fixed inset-x-0 bottom-0 z-30 flex border-t border-border bg-card px-1 pb-[env(safe-area-inset-bottom)] lg:hidden"
+    >
+      {items.map((item) => (
+        <PhoneLink active={item.key === activeKey} item={item} key={item.key} />
+      ))}
+    </nav>
+  );
+}
+
+function PhoneLink({ active, item }: { active: boolean; item: DashboardNavItem }) {
+  const guardNavigation = useGuardedNavigation(item.href);
+  return (
+    <Link
+      aria-current={active ? "page" : undefined}
+      className={cn(
+        "relative flex min-h-16 min-w-0 flex-1 flex-col items-center justify-center gap-1 rounded-lg text-[11px] font-medium no-underline transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset",
+        active ? "text-foreground" : "text-muted-foreground",
+      )}
+      href={item.href}
+      onNavigate={guardNavigation}
+      prefetch={false}
+    >
+      <span className={cn("flex h-7 w-12 items-center justify-center rounded-full transition-colors", active && "bg-success text-success-foreground")}>
+        <DashboardNavIcon navKey={item.key} />
+      </span>
+      <span className="max-w-full truncate px-0.5">{item.label}</span>
+      <LinkPendingIndicator />
+    </Link>
+  );
+}
+
 function SidebarLink({
   active,
   collapsed,
@@ -199,18 +216,17 @@ function SidebarLink({
   item: DashboardNavItem;
   onNavigate?: () => void;
 }) {
-  const guard = useSurroundingUnsavedChanges();
-  const router = useRouter();
+  const guardNavigation = useGuardedNavigation(item.href);
   return (
     <CollapsedName enabled={collapsed} label={item.label}>
     <Link
       aria-current={active ? "page" : undefined}
       className={cn(
-        "relative flex min-h-11 items-center gap-3 rounded-[10px] px-3 text-sm font-medium no-underline transition-colors lg:min-h-10",
+        "relative flex min-h-11 items-center gap-3 rounded-xl px-3 text-sm font-medium no-underline transition-colors lg:min-h-10",
         FOCUS_RING,
         active
-          ? "bg-muted text-foreground"
-          : "text-muted-foreground hover:bg-muted/50 hover:text-foreground",
+          ? "bg-card font-semibold text-foreground dark:bg-foreground/10"
+          : "text-muted-foreground hover:bg-foreground/5 hover:text-foreground",
         collapsed && "justify-center px-0",
       )}
       href={item.href}
@@ -222,20 +238,11 @@ function SidebarLink({
       }}
       onNavigate={(event) => {
         onNavigate?.();
-        if (guard && !isSamePageNavigation(item.href, window.location.href) && guard.isChanged()) {
-          event.preventDefault();
-          guard.run(() => router.push(item.href));
-        }
+        guardNavigation(event);
       }}
     >
-      {active ? (
-        <span
-          aria-hidden="true"
-          className="absolute inset-y-2 left-0 w-0.5 rounded-full bg-primary"
-        />
-      ) : null}
       <DashboardNavIcon
-        className={cn("shrink-0", active ? "text-primary" : undefined)}
+        className={cn("shrink-0", active ? "text-focal-accent" : undefined)}
         navKey={item.key}
       />
       <span className={cn("truncate", collapsed && "sr-only")}>{item.label}</span>

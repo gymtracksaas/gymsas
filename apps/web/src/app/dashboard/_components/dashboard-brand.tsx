@@ -1,4 +1,4 @@
-export function DashboardBrand() {
+export function DashboardBrand({ compact = false }: { compact?: boolean }) {
   return (
     <div className="flex min-w-0 items-center gap-2.5">
       <span
@@ -7,7 +7,7 @@ export function DashboardBrand() {
       >
         G
       </span>
-      <span className="text-[17px] font-bold tracking-tight">Gymtrack</span>
+      <span className={compact ? "sr-only" : "text-[17px] font-bold tracking-tight max-[359px]:sr-only"}>Gymtrack</span>
     </div>
   );
 }

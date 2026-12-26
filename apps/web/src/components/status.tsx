@@ -43,7 +43,7 @@ const ALERT_TONES: readonly StatusTone[] = ["critical", "caution"];
 export function StatusPill({ tone, label }: { tone: StatusTone; label: string }) {
   return (
     <Badge
-      className={`gap-1.5 px-2.5 py-1 font-semibold uppercase tracking-wide ${TONE_PILL_CLASS[tone]}`}
+      className={`gap-1.5 px-2.5 py-1 font-medium whitespace-nowrap ${TONE_PILL_CLASS[tone]}`}
     >
       {label}
     </Badge>

@@ -24,8 +24,11 @@ test("the account menu opens, moves and closes with the keyboard and returns foc
     const trigger = page.getByRole("button", { name: "Menu du compte", exact: true });
     await trigger.focus();
     await page.keyboard.press("Enter");
+    const profile = page.getByRole("menuitem", { name: "Mon profil", exact: true });
     const switchItem = page.getByRole("menuitem", { name: "Changer d’organisation (2)", exact: true });
     const logOut = page.getByRole("menuitem", { name: "Se déconnecter", exact: true });
+    await expect(profile).toBeFocused();
+    await page.keyboard.press("ArrowDown");
     await expect(switchItem).toBeFocused();
     await page.keyboard.press("ArrowDown");
     await expect(logOut).toBeFocused();
@@ -44,8 +47,12 @@ test("Log out submits one POST from the account menu and from a page without ver
   const { page } = screen;
   try {
     await page.getByRole("button", { name: "Menu du compte", exact: true }).click();
-    await expect(page.getByRole("menuitem")).toHaveCount(1);
+    await expect(page.getByRole("menuitem")).toHaveCount(2);
+    await expect(page.getByRole("menu")).toBeFocused();
     await page.keyboard.press("ArrowDown");
+    await expect(page.getByRole("menuitem", { name: "Mon profil", exact: true })).toBeFocused();
+    await page.keyboard.press("ArrowDown");
+    await expect(page.getByRole("menuitem", { name: "Se déconnecter", exact: true })).toBeFocused();
     await page.keyboard.press("Enter");
     await expect.poll(screen.events).toEqual(["post /logout"]);
 
@@ -58,7 +65,7 @@ test("Log out submits one POST from the account menu and from a page without ver
   }
 });
 
-test("Changer d’organisation and the page path ask before unsaved entries are lost", async () => {
+test("Changer d’organisation and the member search ask before unsaved entries are lost", async () => {
   const screen = await open();
   const { page } = screen;
   try {
@@ -75,10 +82,12 @@ test("Changer d’organisation and the page path ask before unsaved entries are 
     await expect(page.locator("body")).not.toHaveCSS("pointer-events", "none");
     assert.deepEqual(await screen.events(), []);
 
-    await page.getByRole("banner").getByRole("link", { name: "Membres", exact: true }).click();
+    const search = page.getByRole("banner").getByRole("searchbox", { name: "Rechercher un membre", exact: true });
+    await search.fill("  Salma & Ali ");
+    await search.press("Enter");
     await expect(discard).toBeVisible();
     await discard.getByRole("button", { name: "Abandonner" }).click();
-    await expect.poll(screen.events).toEqual(["push /dashboard/members"]);
+    await expect.poll(screen.events).toEqual(["push /dashboard/members?organization=gym&q=Salma%20%26%20Ali"]);
   } finally {
     await screen.dispose();
   }
@@ -114,7 +123,7 @@ test("each collapsed icon shows its name at once on pointer and focus, one at a 
     await expect(names).toHaveCount(0);
     await expect(plans).toBeFocused();
     await page.keyboard.press("Tab");
-    await expect(names).toContainText("Échéances");
+    await expect(names).toContainText("Équipe");
     await sidebar.getByRole("link", { name: "Membres", exact: true }).click();
     await expect(names).toHaveCount(0);
     assert.deepEqual(await screen.events(), ["push /dashboard/members?organization=00000000-0000-4000-8000-000000000001"]);
@@ -130,11 +139,10 @@ test("opening and closing the sidebar keeps the keyboard focus and adds no name 
   try {
     const sidebar = page.getByRole("complementary", { name: "Menu latéral" });
     const names = page.locator("[data-radix-popper-content-wrapper]");
-    const expand = sidebar.getByRole("button", { name: "Déplier le menu", exact: true });
+    const expand = page.getByRole("banner").getByRole("button", { name: "Déplier le menu", exact: true });
     await expand.focus();
-    await expect(names).toContainText("Déplier le menu");
     await page.keyboard.press("Enter");
-    const collapse = sidebar.getByRole("button", { name: "Replier le menu", exact: true });
+    const collapse = page.getByRole("banner").getByRole("button", { name: "Replier le menu", exact: true });
     await expect(collapse).toBeFocused();
     await expect(names).toHaveCount(0);
     await sidebar.getByRole("link", { name: "Formules", exact: true }).hover();

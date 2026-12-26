@@ -1,7 +1,6 @@
 import { Button } from "@/components/ui/button";
 import { LedgerShortcuts } from "./ledger-shortcuts";
 import { Pagination } from "@/components/pagination";
-import { Badge } from "@/components/ui/badge";
 import { Table } from "@/components/ui/table";
 import { workspaceLinkClass } from "@/components/ui/link-styles";
 import { NativeSelect } from "@/components/ui/select";
@@ -14,6 +13,7 @@ import { ActionLink } from "@/components/actions";
 import { AppScreen } from "@/components/app-screen";
 import { EmptyState } from "@/components/empty-state";
 import { PageHeader } from "@/components/page-header";
+import { StatusPill } from "@/components/status";
 import { Card } from "@/components/ui/card";
 import { createCustomerApiRequester } from "@/lib/api/customer-api";
 import { canReverseCash } from "../deadlines/contracts";
@@ -26,6 +26,7 @@ import { hasAppliedFilter } from "../_lib/applied-filters";
 import { ListRowsSkeleton } from "../_components/loading-skeletons";
 import { phoneRows } from "../_components/phone-rows";
 import { Skeleton } from "@/components/ui/skeleton";
+import { filterBarClass } from "../_components/record-ui";
 import { WorkspaceShell } from "../_components/workspace-shell";
 import { WorkspaceRefusal, resolveRefusedWorkspace } from "../_components/workspace-refusal";
 import { selectedOrganization, selectedOwnerContext } from "@/app/dashboard/_lib/selected-organization";
@@ -89,7 +90,7 @@ export default async function PaymentsPage({ searchParams }: PageParams) {
   const receivedTo = dateIssue ? rawDate(params.receivedTo) : filters.receivedTo ?? "";
 
   return (
-    <WorkspaceShell organization={organization} workspace={workspace} trail={[{ label: "Caisse" }]}>
+    <WorkspaceShell organization={organization} workspace={workspace}>
       <CheckoutWorkspace capabilities={checkoutCapabilities(organization)} key={organizationId}>
         <ReversePaymentController organizationId={organizationId} cashPinRequired={organization.cashPinRequired} hasCashPin={organization.hasCashPin}>
           <section id="payments-region" tabIndex={-1} lang="fr-MA" aria-labelledby="payments-heading" className="flex flex-col gap-5">
@@ -99,11 +100,11 @@ export default async function PaymentsPage({ searchParams }: PageParams) {
               title="Caisse"
             />
 
-            <LiveFilterForm manual key={JSON.stringify([organizationId, workspace.user.id, projected?.ok ? projected.data.accessFingerprint : null, filters.siteId, selectedAuthUserId])} className="flex flex-wrap items-end gap-3 rounded-2xl border border-border bg-card p-4 sm:p-5">
+            <LiveFilterForm manual key={JSON.stringify([organizationId, workspace.user.id, projected?.ok ? projected.data.accessFingerprint : null, filters.siteId, selectedAuthUserId])} className={filterBarClass}>
               <input type="hidden" name="organization" value={organizationId} />
               <label className="flex min-w-44 flex-1 flex-col gap-1.5 text-sm font-medium sm:max-w-56" htmlFor="ledger-site">
                 Site
-                <NativeSelect id="ledger-site" name="siteId" defaultValue={filters.siteId ?? ""} className="h-11 w-full rounded-lg border border-border bg-background px-3 text-foreground focus-visible:border-primary focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">
+                <NativeSelect id="ledger-site" name="siteId" defaultValue={filters.siteId ?? ""} className="h-11 w-full rounded-lg border border-border bg-background pr-9 pl-3 text-foreground focus-visible:border-primary focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">
                   <option value="">Tous les sites</option>
                   {organization.sites.map(site => <option key={site.id} value={site.id}>{site.name}</option>)}
                 </NativeSelect>
@@ -123,7 +124,7 @@ export default async function PaymentsPage({ searchParams }: PageParams) {
               </label>
               <label className="flex flex-col gap-1.5 text-sm font-medium">
                 Statut
-                <NativeSelect name="reversal" defaultValue={filters.reversal ?? ""} className="h-11 rounded-lg border border-border bg-background px-3">
+                <NativeSelect name="reversal" defaultValue={filters.reversal ?? ""} className="h-11 rounded-lg border border-border bg-background pr-9 pl-3">
                   <option value="">Tous les paiements</option>
                   <option value="active">Encaissés</option>
                   <option value="reversed">Inversés</option>
@@ -132,9 +133,7 @@ export default async function PaymentsPage({ searchParams }: PageParams) {
               <LedgerShortcuts appliedFrom={filters.receivedFrom ?? ""} appliedTo={filters.receivedTo ?? ""} />
               <Button type="submit">Appliquer les filtres</Button>
               {clearHref ? (
-                <div className="basis-full">
-                  <Link className={workspaceLinkClass} href={clearHref} prefetch={false} data-clear-filters>Réinitialiser</Link>
-                </div>
+                <Link className={workspaceLinkClass} href={clearHref} prefetch={false} data-clear-filters>Réinitialiser</Link>
               ) : null}
               {dateIssue ? <DateIssueMessage issue={dateIssue} /> : null}
             </LiveFilterForm>
@@ -162,28 +161,27 @@ function LedgerRow({ item, organizationId, siteName, timeZone, canReverse }: {
   return (
     <tr aria-label={`${formatMad(item.amountMinor)} · ${received}`} className={phoneRows.row}>
       <td className={`${phoneRows.cell} ${phoneRows.wide} sm:whitespace-nowrap`}><time dateTime={item.receivedAt}>{received}</time></td>
-      <td className={`${phoneRows.cell} font-medium max-sm:order-first max-sm:text-base sm:whitespace-nowrap`}>{formatMad(item.amountMinor)}</td>
-      <td className={`${phoneRows.cell} ${phoneRows.wide}`}>{siteName}</td>
+      <td className={`${phoneRows.cell} font-semibold tabular-nums max-sm:order-first max-sm:text-base sm:text-right sm:whitespace-nowrap`}>{formatMad(item.amountMinor)}</td>
+      <td className={`${phoneRows.cell} ${phoneRows.wide} sm:min-w-32`}>{siteName}</td>
       <td className={`${phoneRows.cell} ${phoneRows.wide}`}><span className={phoneRows.label}>Encaissé par </span>{item.recordedBy.displayName?.trim() || (item.recordedBy.role === "owner" ? "Propriétaire" : item.recordedBy.identified ? "Assistant" : "Auteur inconnu")}</td>
       {item.reversal ? (
         <td className={`${phoneRows.cell} ${phoneRows.wide} max-sm:order-first`}>
-          <Badge className="border-warning-border bg-warning/40 px-2 py-0.5 font-medium text-warning-foreground">Inversé</Badge>
-          <span className="mt-1 block break-words text-xs text-muted-foreground">
+          <StatusPill label="Inversé" tone="caution" />
+          <span className="mt-1 block break-words text-xs sm:min-w-40 sm:max-w-56 text-muted-foreground">
             Motif de l’inversion — {item.reversal.reason} · {formatSiteDateTime(item.reversal.reversedAt, timeZone)}
           </span>
         </td>
       ) : (
-        <td className={`${phoneRows.cell} whitespace-nowrap max-sm:order-first`}>Encaissé</td>
+        <td className={`${phoneRows.cell} whitespace-nowrap max-sm:order-first`}><StatusPill label="Encaissé" tone="positive" /></td>
       )}
       {canReverse && (
-        <td className={`${phoneRows.cell} ${phoneRows.actions}`}>
+        <td className={`${phoneRows.cell} ${phoneRows.actions} ${phoneRows.pinned}`}>
           {item.reversal ? null : (
-            <div className="flex min-w-0 flex-wrap gap-2 max-sm:gap-3">
+            <div className="flex min-w-0 flex-wrap items-center gap-2 sm:flex-nowrap">
               <ReversePaymentTrigger amountMinor={item.amountMinor} paymentId={item.id} />
-              <Link className="inline-flex min-h-9 items-center rounded-lg border border-border px-3 text-sm font-medium no-underline transition-colors hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none max-sm:min-h-11"
-                href={`/dashboard/memberships/${item.membershipId}?organization=${organizationId}`} prefetch={false}>
-                Voir l’abonnement
-              </Link>
+              <Button asChild className="h-9 px-3 text-sm max-sm:h-11" variant="ghost">
+                <Link href={`/dashboard/memberships/${item.membershipId}?organization=${organizationId}`} prefetch={false}>Voir l’abonnement</Link>
+              </Button>
             </div>
           )}
         </td>
@@ -211,9 +209,11 @@ function Unavailable({ clearHref, embedded = false, denied = false, retry = fals
       <AppScreen lang="fr-MA" embedded={embedded} eyebrow="Gymtrack · Espace de travail" title={denied ? "Accès refusé" : "Caisse indisponible"}
         lead={denied ? "Seul le propriétaire de la salle peut consulter la caisse." : retry ? "La liste des paiements n’a pas pu être chargée. Vos filtres sont conservés." : "Vérifiez les filtres ou réessayez depuis le tableau de bord."}
         width="wide">
-        {retry ? <RetryLedger /> : null}
-        {clearHref ? <ActionLink emphasis="secondary" href={clearHref}>Réinitialiser</ActionLink> : null}
-        <ActionLink emphasis="primary" href="/dashboard">Retour au tableau de bord</ActionLink>
+        <div className="flex flex-wrap items-center gap-2">
+          {retry ? <RetryLedger /> : null}
+          {clearHref ? <ActionLink emphasis="secondary" href={clearHref}>Réinitialiser</ActionLink> : null}
+          <ActionLink emphasis={retry ? "secondary" : "primary"} href="/dashboard">Retour au tableau de bord</ActionLink>
+        </div>
       </AppScreen>
     </>
   );
@@ -251,12 +251,12 @@ async function LedgerRows({ ledgerRequest, organizationId, organization, filters
   const hasFilters = Boolean(filters.reversal || filters.siteId || filters.recordedByAuthUserId || filters.receivedFrom || filters.receivedTo);
   const period = ledgerPeriod(filters.receivedFrom, filters.receivedTo);
   return <>
-      <p className="text-sm font-medium text-foreground">Période affichée : {period}</p>
+      <p className="text-sm text-muted-foreground">Période affichée : {period}</p>
       {ledger.data.items.length ? (
         <Card className={phoneRows.frame}>
           <Table className={`${phoneRows.table} sm:min-w-[48rem]`}>
             <thead className={phoneRows.head}>
-              <tr>{[...columns, ...(canReverse ? ["Actions"] : [])].map(column => <th key={column} scope="col" className="px-4 py-3 font-medium">{column}</th>)}</tr>
+              <tr>{[...columns, ...(canReverse ? ["Actions"] : [])].map(column => <th key={column} scope="col" className={`px-4 py-3 font-medium whitespace-nowrap ${column === "Montant" ? "text-right" : column === "Actions" ? phoneRows.pinnedHead : ""}`}>{column}</th>)}</tr>
             </thead>
             <tbody className={phoneRows.body}>
               {ledger.data.items.map(item => {

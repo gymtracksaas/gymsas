@@ -5,8 +5,9 @@ import { LiveFilterForm } from "@/app/dashboard/_components/live-filter-form";
 import Link from "next/link";
 
 import { EmptyState } from "@/components/empty-state";
+import { ActionLink } from "@/components/actions";
 import { PageHeader } from "@/components/page-header";
-import { Card } from "@/components/ui/card";
+import { StatusPill } from "@/components/status";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { createCustomerApiRequester } from "@/lib/api/customer-api";
@@ -16,15 +17,13 @@ import { PlanCreatedBanner } from "./_components/plan-created-banner";
 import { PlanFailure } from "./_components/plan-state";
 import { selectedOrganization } from "@/app/dashboard/_lib/selected-organization";
 import { hasAppliedFilter } from "../_lib/applied-filters";
+import { filterBarClass, RecordLink, recordListClass, recordRowClass } from "../_components/record-ui";
 import { WorkspaceShell } from "../_components/workspace-shell";
 import { WorkspaceRefusal, resolveRefusedWorkspace } from "../_components/workspace-refusal";
 
 export const dynamic = "force-dynamic";
 const LIMIT = 25;
 const MAX_OFFSET = 100000;
-
-const PRIMARY_LINK_CLASS =
-  "inline-flex min-h-11 items-center rounded-lg bg-primary px-4 font-semibold text-primary-foreground transition-colors hover:bg-primary/90 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none";
 
 interface SearchParams {
   organization?: string | string[];
@@ -80,11 +79,11 @@ export default async function PlansPage({ searchParams }: { searchParams: Promis
   const createdPlan = findCreatedPlan(result.data.items, params.created, result.organizationId);
 
   return (
-    <WorkspaceShell organization={organization} workspace={result.workspace} trail={[{ label: "Formules" }]}>
+    <WorkspaceShell organization={organization} workspace={result.workspace}>
       <PageHeader
         actions={
           canWrite ? (
-            <Link className={PRIMARY_LINK_CLASS} href={`/dashboard/plans/new?organization=${encodeURIComponent(organizationId)}`} scroll={false} prefetch={false}>Ajouter une formule</Link>
+            <ActionLink emphasis="primary" href={`/dashboard/plans/new?organization=${encodeURIComponent(organizationId)}`} scroll={false}>Ajouter une formule</ActionLink>
           ) : null
         }
         description={
@@ -100,16 +99,16 @@ export default async function PlansPage({ searchParams }: { searchParams: Promis
 
       {createdPlan ? <PlanCreatedBanner key={createdPlan.id} planId={createdPlan.id} planName={createdPlan.name} /> : null}
 
-      <Card className="gap-4 rounded-2xl p-5">
+      <section aria-labelledby="plan-filters-heading">
         <h2 className="sr-only" id="plan-filters-heading">
           Filtrer les formules
         </h2>
         <LiveFilterForm
           aria-labelledby="plan-filters-heading"
-          className="grid gap-4 sm:grid-cols-[1fr_12rem] sm:items-end"
+          className={filterBarClass}
         >
           <input name="organization" type="hidden" value={organizationId} />
-          <div className="flex flex-col gap-1.5">
+          <div className="flex w-full flex-col gap-1.5 sm:w-auto sm:min-w-72 sm:flex-[2]">
             <Label htmlFor="q">Rechercher des formules</Label>
             <Input
               className="h-11 rounded-lg border-border bg-background px-3 dark:bg-background"
@@ -119,7 +118,7 @@ export default async function PlansPage({ searchParams }: { searchParams: Promis
               name="q"
             />
           </div>
-          <div className="flex flex-col gap-1.5">
+          <div className="flex min-w-36 flex-1 flex-col gap-1.5">
             <Label htmlFor="status">Statut</Label>
             <NativeSelect defaultValue={status} id="status" name="status">
               <option value="">Toutes les formules</option>
@@ -128,14 +127,12 @@ export default async function PlansPage({ searchParams }: { searchParams: Promis
             </NativeSelect>
           </div>
           {clearHref ? (
-            <div className="flex flex-wrap items-center gap-x-5 gap-y-2 sm:col-span-2">
-              <Link data-clear-filters className={workspaceLinkClass} href={clearHref} prefetch={false}>
-                Réinitialiser
-              </Link>
-            </div>
+            <Link data-clear-filters className={workspaceLinkClass} href={clearHref} prefetch={false}>
+              Réinitialiser
+            </Link>
           ) : null}
         </LiveFilterForm>
-      </Card>
+      </section>
 
       <PlanRows result={result} offset={offset} q={q} status={status} canWrite={canWrite} />
     </WorkspaceShell>
@@ -164,27 +161,19 @@ function PlanRows({ result, offset, q, status, canWrite }: { result: { data: Mem
         title={q || status ? "Aucune formule ne correspond" : "Aucune formule pour le moment"}
       />
     ) : (
-      <Card className="gap-0 overflow-hidden rounded-2xl p-0">
-        <ul className="divide-y divide-border">
-          {result.data.items.map((plan) => (
-            <li className="flex flex-wrap items-center justify-between gap-3 px-5 py-4" key={plan.id}>
-              <div className="min-w-0">
-                <p className="font-medium break-words">{plan.name}</p>
-                <p className="mt-1 text-sm break-words text-muted-foreground">
-                  {formatPrice(plan.price, plan.currency)} · {plan.durationMonths} mois · {plan.isActive ? "Active" : "Inactive"}
-                </p>
-              </div>
-              <Link
-                className={workspaceLinkClass}
-                href={`/dashboard/plans/${encodeURIComponent(plan.id)}?organization=${encodeURIComponent(result.organizationId)}`}
-                prefetch={false}
-              >
-                Voir la formule
-              </Link>
-            </li>
-          ))}
-        </ul>
-      </Card>
+      <ul className={recordListClass}>
+        {result.data.items.map((plan) => (
+          <li className={recordRowClass} key={plan.id}>
+            <div className="min-w-0 flex-1 sm:flex sm:items-center sm:gap-6">
+              <p className="font-medium break-words sm:flex-1">{plan.name}</p>
+              <p className="mt-0.5 text-sm text-muted-foreground sm:mt-0 sm:w-24">{plan.durationMonths} mois</p>
+              <p className="mt-0.5 text-sm font-medium tabular-nums sm:mt-0 sm:w-32 sm:text-right">{formatPrice(plan.price, plan.currency)}</p>
+            </div>
+            <StatusPill label={plan.isActive ? "Active" : "Inactive"} tone={plan.isActive ? "positive" : "neutral"} />
+            <RecordLink href={`/dashboard/plans/${encodeURIComponent(plan.id)}?organization=${encodeURIComponent(result.organizationId)}`}>Voir la formule</RecordLink>
+          </li>
+        ))}
+      </ul>
     )}
 
     <Pagination label="Pages des formules" previous={previous} next={next}>

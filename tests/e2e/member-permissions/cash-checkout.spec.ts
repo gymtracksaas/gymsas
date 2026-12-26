@@ -151,9 +151,7 @@ cashCopyTest("Members cash actions use consistent French for Staff and Owner", a
     await registerLink.press("Enter");
     await expect(page).toHaveURL(registerPath);
     await expect(page.getByRole("heading", { name: "Nouveau membre et encaissement" })).toBeVisible();
-    const breadcrumb = page.getByRole("navigation", { name: "Fil d’Ariane" });
-    await expect(breadcrumb.locator('[aria-current="page"]')).toHaveText("Nouveau membre et encaissement");
-    await expect(breadcrumb.getByRole("link", { name: "Membres" })).toHaveAttribute("href", membersPath);
+    await expect(page.getByRole("main").getByRole("link", { name: "Retour aux membres" })).toHaveAttribute("href", membersPath);
     await page.getByLabel("Formule", { exact: true }).selectOption(plan);
     traffic[`${role} registration navigation`] = cashCopyRequests.slice(registerStart);
     if (actor === manager) {

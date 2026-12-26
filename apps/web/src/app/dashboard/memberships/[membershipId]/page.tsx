@@ -1,8 +1,8 @@
 import Link from "next/link";
-import type { ReactNode } from "react";
 
 import { ActionLink } from "@/components/actions";
-import { Card } from "@/components/ui/card";
+import { PageHeader } from "@/components/page-header";
+import { Detail, DetailCard, DetailList, ReadOnlyNotice, recordListClass } from "../../_components/record-ui";
 import { createCustomerApiRequester } from "@/lib/api/customer-api";
 import { WorkspaceShell } from "../../_components/workspace-shell";
 import { WorkspaceRefusal, resolveRefusedWorkspace } from "../../_components/workspace-refusal";
@@ -79,38 +79,37 @@ export default async function MembershipDetailPage({ params, searchParams }: { p
   return <WorkspaceShell
     organization={membershipResult.organization}
     workspace={membershipResult.workspace}
-    trail={[{ label: "Abonnements", href: listHref }, { label: "Détails de l’abonnement" }]}
   >
-    <section aria-labelledby="membership-heading" className="flex flex-col gap-3">
-      <h1 className="text-3xl font-semibold tracking-tight break-words sm:text-4xl" id="membership-heading">Détails de l’abonnement</h1>
-      <p className="max-w-3xl text-[15px] leading-relaxed text-muted-foreground">Dates, validité actuelle, membre et formule liés.</p>
-    </section>
+    <PageHeader
+      actions={canWrite ? <ActionLink emphasis="primary" href={`/dashboard/memberships/${encodeURIComponent(membership.id)}/edit?organization=${encodeURIComponent(membershipResult.organizationId)}`} scroll={false}>Modifier l’abonnement</ActionLink> : null}
+      back={{ href: listHref, label: "Retour aux abonnements" }}
+      headingId="membership-heading"
+      title="Détails de l’abonnement"
+    />
 
-    {membershipResult.organization.status !== "active" ? <p className="rounded-lg border border-warning-border bg-warning/40 p-4 text-sm text-warning-foreground">Cette salle est en lecture seule. Les anciens abonnements restent visibles selon votre accès.</p> : null}
+    {membershipResult.organization.status !== "active" ? <ReadOnlyNotice>Cette salle est en lecture seule. Les anciens abonnements restent visibles selon votre accès.</ReadOnlyNotice> : null}
 
-    <Card className="max-w-3xl gap-5 rounded-2xl p-5 sm:p-7">
-      <dl className="grid gap-4 sm:grid-cols-2">
+    <div className="grid items-start gap-5 xl:grid-cols-2">
+    <DetailCard>
+      <DetailList>
         <Detail label="Membre">{memberResult.ok ? <Link className={MEMBERSHIP_LINK} href={workspaceHref(`/dashboard/members/${membership.memberId}`, membershipResult.organizationId)} prefetch={false}>{memberResult.data.firstName} {memberResult.data.lastName}</Link> : <span className="text-muted-foreground">{membershipRelationLabel(memberResult.failure, "member")}</span>}</Detail>
         <Detail label="Formule">{planResult.ok ? <><Link className={MEMBERSHIP_LINK} href={workspaceHref(`/dashboard/plans/${membership.planId}`, membershipResult.organizationId)} prefetch={false}>{planResult.data.name}</Link> · {formatPrice(planResult.data.price, planResult.data.currency)}</> : <span className="text-muted-foreground">{membershipRelationLabel(planResult.failure, "plan")}</span>}</Detail>
-        <Detail label="Site">{site?.name ?? "Site autorisé"}</Detail>
-        <Detail label="Statut actuel"><MembershipValidityView membership={membership} /></Detail>
-        <Detail label="Date de début"><time dateTime={membership.startDate}>{formatSiteDate(membership.startDate)}</time></Detail><Detail label={dateMeaningLabels.membershipEnds}><time dateTime={membership.endDate}>{formatSiteDate(membership.endDate)}</time></Detail>
+        <Detail label="Date de début"><time dateTime={membership.startDate}>{formatSiteDate(membership.startDate)}</time></Detail>
+        <Detail label={dateMeaningLabels.membershipEnds}><time dateTime={membership.endDate}>{formatSiteDate(membership.endDate)}</time></Detail>
         <Detail label="Durée">{planResult.ok ? <>{planResult.data.durationMonths} mois (à titre indicatif)</> : <span className="text-muted-foreground">{membershipRelationLabel(planResult.failure, "duration")}</span>}</Detail>
-      </dl>
-      <div className="flex flex-wrap gap-3">
-        {canWrite ? <ActionLink emphasis="primary" href={`/dashboard/memberships/${encodeURIComponent(membership.id)}/edit?organization=${encodeURIComponent(membershipResult.organizationId)}`} scroll={false}>Modifier l’abonnement</ActionLink> : null}
-        <Link className="inline-flex min-h-11 items-center rounded-lg border border-border px-4 no-underline font-medium transition-colors hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none" href={listHref} prefetch={false}>Retour aux abonnements</Link>
-      </div>
-    </Card>
+        <Detail label="Site">{site?.name ?? "Site autorisé"}</Detail>
+        <div className="sm:col-span-2"><Detail label="Statut actuel"><MembershipValidityView membership={membership} /></Detail></div>
+      </DetailList>
+    </DetailCard>
 
     {periods ? (
       <CheckoutWorkspace capabilities={checkoutCapabilities(membershipResult.organization)} key={membershipResult.organizationId}>
-        <section aria-labelledby="membership-periods-heading" lang="fr-MA" className="flex max-w-3xl flex-col gap-3">
-          <h2 className="text-base font-semibold" id="membership-periods-heading">Règlements</h2>
+        <section aria-labelledby="membership-periods-heading" lang="fr-MA" className="flex min-w-0 flex-col gap-3">
+          <h2 className="text-lg font-semibold" id="membership-periods-heading">Règlements</h2>
           {periods.length ? (
-            <ul className="flex flex-col gap-2">
+            <ul className={recordListClass}>
               {periods.map(period => (
-                <li key={period.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card px-4 py-3">
+                <li key={period.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-5">
                   <span className="text-sm">
                     {dateMeaningLabels.paymentDueOn} <time dateTime={period.dueDate}>{formatSiteDate(period.dueDate)}</time> · {paymentLabels[period.paymentState]}
                   </span>
@@ -122,9 +121,6 @@ export default async function MembershipDetailPage({ params, searchParams }: { p
         </section>
       </CheckoutWorkspace>
     ) : null}
+    </div>
   </WorkspaceShell>;
-}
-
-function Detail({ label, children }: { label: string; children: ReactNode }) {
-  return <div><dt className="text-[11px] font-semibold tracking-[0.1em] text-muted-foreground uppercase">{label}</dt><dd className="mt-1 break-words text-sm leading-relaxed text-foreground">{children}</dd></div>;
 }

@@ -1,5 +1,5 @@
-import Link from "next/link";
 import { cookies } from "next/headers";
+import { ActionLink } from "@/components/actions";
 import { AppScreen } from "@/components/app-screen";
 import { PageHeader } from "@/components/page-header";
 import { Pagination } from "@/components/pagination";
@@ -36,7 +36,7 @@ export default async function AnnouncementsPage({ searchParams }: {
         <WorkspaceScopeClear />
         <AppScreen title="Annonces indisponibles" eyebrow="GymTrack"
           lead={selection.failure === "forbidden" ? "Cette page est réservée au propriétaire." : "Veuillez réessayer plus tard."}>
-          <Link href="/dashboard" prefetch={false}>Retour au tableau de bord</Link>
+          <ActionLink emphasis="primary" href="/dashboard">Retour au tableau de bord</ActionLink>
         </AppScreen>
       </>
     );
@@ -45,7 +45,7 @@ export default async function AnnouncementsPage({ searchParams }: {
   const revision = (await cookies()).get(SESSION_REVISION_COOKIE)?.value ?? null;
   const href = (start: number) => `/dashboard/announcements?organization=${organizationId}&offset=${start}`;
   return (
-    <WorkspaceShell organization={organization} workspace={result.workspace} trail={[{ label: "Annonces" }]}>
+    <WorkspaceShell organization={organization} workspace={result.workspace}>
       <PageHeader title="Annonces" description="Publiez un message dans la cloche de toute l’équipe, de certains sites, de certains rôles ou de personnes choisies." />
       <AnnouncementEditor key={JSON.stringify([organizationId, revision])} organizationId={organizationId}
         sites={organization.sites.map(({ id, name }) => ({ id, name }))} organizationName={organization.name} revision={revision} items={result.data.items} />

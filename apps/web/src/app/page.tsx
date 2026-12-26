@@ -40,7 +40,6 @@ export default function Home() {
 
       <main id="contenu">
         <div className={styles.hero}>
-          <div className={styles["hero-backdrop"]} aria-hidden="true" />
           <div className={styles.wrap}>
             <div className={styles["hero-grid"]}>
               <div>

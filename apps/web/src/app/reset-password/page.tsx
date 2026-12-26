@@ -11,7 +11,7 @@ export const metadata: Metadata = {
 export default function ResetPasswordPage() {
   return (
     <AppScreen eyebrow="Espace Gymtrack" title="Choisissez un nouveau mot de passe">
-      <div className="rounded-2xl border border-border bg-card p-5 shadow-sm sm:p-6">
+      <div className="rounded-3xl bg-card p-5 sm:p-7">
         <ResetPasswordForm />
       </div>
     </AppScreen>

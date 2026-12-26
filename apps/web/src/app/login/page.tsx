@@ -29,7 +29,7 @@ export default function LoginPage() {
 
   return (
     <AppScreen eyebrow={copy.eyebrow} lead={copy.lead} title={copy.title}>
-      <div className="rounded-2xl border border-border bg-card p-5 shadow-sm sm:p-6">
+      <div className="rounded-3xl bg-card p-5 sm:p-7">
         <LoginForm />
       </div>
       <nav aria-label="Créer un compte Gymtrack" className="mt-8 border-t border-border pt-6">

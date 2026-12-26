@@ -5,7 +5,6 @@ import type { CustomerApiRequester } from "@/lib/api/customer-api";
 import type { MeContextOrganization, SelectedWorkspace } from "@/lib/api/me-context";
 import { SESSION_INVALIDATED_REAUTH_PATH } from "@/lib/api/workspace-bootstrap";
 import {
-  WORKSPACE_PAGE_LABELS,
   canOpenWorkspacePage,
   dashboardReturnHref,
   pageRefusalMessage,
@@ -84,7 +83,6 @@ export async function WorkspaceRefusal({
   clearHref?: string;
   inDialog?: boolean;
 }) {
-  const label = WORKSPACE_PAGE_LABELS[page];
   const RefusalFrame = inDialog ? FormDialogBody : WorkspaceShell;
   const backHref = dashboardReturnHref(organization.id);
   const showSwitch = workspace ? workspace.organizationCount > 1 : false;
@@ -93,7 +91,6 @@ export async function WorkspaceRefusal({
     <RefusalFrame
       organization={organization}
       workspace={workspace}
-      trail={[{ label }]}
     >
       <section
         role="alert"

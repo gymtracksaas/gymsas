@@ -43,16 +43,17 @@ export function AppScreen({
   const Root = embedded ? "section" : "main";
   const Heading = embedded ? "h2" : "h1";
   return (
-    <Root lang={lang} className={embedded ? "rounded-2xl border border-border bg-card p-5" : "flex min-h-screen flex-col justify-center bg-background px-4 py-10 text-foreground sm:px-6 sm:py-14"}>
+    <Root lang={lang} className={embedded ? "rounded-2xl border border-border bg-card p-5" : "flex min-h-screen flex-col justify-center bg-sidebar in-data-workspace-sheet:min-h-[70dvh] in-data-workspace-sheet:bg-transparent px-4 py-10 text-foreground sm:px-6 sm:py-14"}>
       <div className={`mx-auto w-full ${WIDTH_CLASS[width]}`}>
-        <div className="flex items-center justify-between gap-4">
-          <p className="text-xs font-semibold uppercase tracking-[0.2em] text-primary">
+        <div className="flex items-center justify-between gap-4 in-data-workspace-sheet:hidden">
+          <p className="flex items-center gap-2.5 text-sm font-medium text-muted-foreground">
+            <span aria-hidden="true" className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-primary text-sm font-bold text-primary-foreground">G</span>
             {eyebrow}
           </p>
           {!embedded && <ThemeSwitch />}
         </div>
         {title ? (
-          <Heading className="mt-3 text-2xl font-semibold tracking-tight sm:text-3xl">{title}</Heading>
+          <Heading className="mt-8 text-3xl font-semibold tracking-[-0.035em] sm:text-4xl">{title}</Heading>
         ) : null}
         {lead ? <p className="mt-3 leading-relaxed text-foreground/80">{lead}</p> : null}
         {note ? (

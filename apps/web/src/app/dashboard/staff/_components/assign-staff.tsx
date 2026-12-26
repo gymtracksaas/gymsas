@@ -2,8 +2,8 @@
 
 import { Button } from "@/components/ui/button";
 import { NativeSelect } from "@/components/ui/select";
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
-import { ArrowRight, CheckCircle2, MinusCircle, PlusCircle, X } from "lucide-react";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { ArrowRight, CheckCircle2, MinusCircle, PlusCircle } from "lucide-react";
 import { useEffect, useRef, useState, useTransition } from "react";
 
 import { PRIMARY_ACTION_CLASS, SECONDARY_ACTION_CLASS } from "@/components/actions";
@@ -216,21 +216,13 @@ export function AssignStaffForm({
             </div>
           ) : preview ? (
             <div className="grid gap-4">
-              <div className="flex items-start justify-between gap-3">
-                <div className="min-w-0 space-y-1">
-                  <DialogTitle className="break-words text-lg font-semibold leading-snug text-foreground">
-                    Modifier l’accès de {staffName} ?
-                  </DialogTitle>
-                  <DialogDescription className="text-sm text-muted-foreground">
-                    {unchanged
-                      ? "Le rôle et les sites choisis sont déjà ceux de cette personne."
-                      : "Vérifiez la modification avant de confirmer. Rien n’est enregistré avant votre confirmation."}
-                  </DialogDescription>
-                </div>
-                <Button aria-label="Fermer la fenêtre" className="shrink-0" disabled={pending} onClick={closeDialog} size="icon-operational" type="button" variant="ghost">
-                  <X aria-hidden="true" className="size-4" />
-                </Button>
-              </div>
+              <DialogHeader
+                closeDisabled={pending}
+                description={unchanged
+                  ? "Le rôle et les sites choisis sont déjà ceux de cette personne."
+                  : "Vérifiez la modification avant de confirmer. Rien n’est enregistré avant votre confirmation."}
+                title={<>Modifier l’accès de {staffName} ?</>}
+              />
 
               {unchanged ? (
                 <p className="rounded-lg border border-border bg-muted/40 px-4 py-3 text-sm text-foreground" role="status">
@@ -239,7 +231,7 @@ export function AssignStaffForm({
               ) : (
                 <dl className="grid gap-3 text-sm">
                   <div>
-                    <dt className="text-[11px] font-semibold uppercase tracking-[0.1em] text-muted-foreground">Rôle</dt>
+                    <dt className="text-xs text-muted-foreground">Rôle</dt>
                     <dd className="mt-1 flex flex-wrap items-center gap-2 break-words text-foreground">
                       <span>{preview.currentRole.name ?? "Rôle indisponible"}</span>
                       {preview.currentRole.id !== preview.proposedRole.id ? (
@@ -255,13 +247,13 @@ export function AssignStaffForm({
                   </div>
                   {preview.removedSiteIds.length ? (
                     <div>
-                      <dt className="text-[11px] font-semibold uppercase tracking-[0.1em] text-muted-foreground">Sites retirés</dt>
+                      <dt className="text-xs text-muted-foreground">Sites retirés</dt>
                       <dd className="mt-1 break-words text-foreground">{preview.removedSiteIds.map(siteName).join(", ")}</dd>
                     </div>
                   ) : null}
                   {preview.addedSiteIds.length ? (
                     <div>
-                      <dt className="text-[11px] font-semibold uppercase tracking-[0.1em] text-muted-foreground">Sites ajoutés</dt>
+                      <dt className="text-xs text-muted-foreground">Sites ajoutés</dt>
                       <dd className="mt-1 break-words text-foreground">{preview.addedSiteIds.map(siteName).join(", ")}</dd>
                     </div>
                   ) : null}

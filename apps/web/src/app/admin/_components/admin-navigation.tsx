@@ -8,10 +8,6 @@
  * only. Nothing here decides access. The Platform Admin capability is checked
  * server-side in `app/admin/layout.tsx`, before this component is ever rendered.
  *
- * The active state is not colour-only. It is exposed programmatically as
- * `aria-current="page"` and visibly as a left rule plus a weight and fill change,
- * so it survives a monochrome display and a screen reader alike.
- *
  * No `title` attribute: each label ("Organizations", "Create organization") is
  * self-describing, so a hover tooltip would add a pointer-only channel for
  * information a keyboard and screen-reader user cannot reach. `destination.description`
@@ -28,9 +24,8 @@ const FOCUS = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visi
 
 function itemClass(isCurrent: boolean): string {
   return [
-    "flex items-center gap-2 rounded-lg border-l-4 px-3 py-2 text-sm no-underline transition",
-    // The 4px rule is always present so the marker does not shift the label.
-    isCurrent ? "border-primary bg-card font-semibold text-foreground" : "border-transparent text-foreground/80 hover:bg-card hover:text-foreground",
+    "flex items-center gap-2 rounded-[10px] px-3 py-2 text-sm no-underline transition",
+    isCurrent ? "bg-card font-semibold text-foreground ring-1 ring-border ring-inset" : "text-foreground/80 hover:bg-card hover:text-foreground",
     FOCUS,
   ].join(" ");
 }
@@ -44,7 +39,7 @@ export function AdminNavigation() {
       aria-label="Platform Admin"
       className="lg:sticky lg:top-8 lg:self-start"
     >
-      <p className="px-3 text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">
+      <p className="px-3 text-xs font-medium text-muted-foreground">
         Organizations
       </p>
       <ul className="relative mt-2 flex gap-2 overflow-x-auto pb-1 lg:flex-col lg:gap-1 lg:overflow-visible lg:pb-0">

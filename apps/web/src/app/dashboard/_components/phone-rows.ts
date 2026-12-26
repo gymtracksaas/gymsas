@@ -7,5 +7,7 @@ export const phoneRows = {
   cell: "sm:px-4 sm:py-3",
   wide: "max-sm:col-span-2",
   actions: "max-sm:col-span-2 max-sm:pt-3 max-sm:empty:hidden max-sm:[&_:is(a,button)]:h-auto max-sm:[&_:is(a,button)]:min-h-11 max-sm:[&_:is(a,button)]:shrink max-sm:[&_:is(a,button)]:whitespace-normal",
+  pinned: "sm:sticky sm:right-0 sm:bg-card sm:max-xl:shadow-[-1px_0_0_var(--border)]",
+  pinnedHead: "sm:sticky sm:right-0 sm:bg-muted sm:max-xl:shadow-[-1px_0_0_var(--border)]",
   label: "text-muted-foreground sm:hidden",
 } as const;

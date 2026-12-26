@@ -1,9 +1,9 @@
 "use client";
 
-import { Info, X } from "lucide-react";
+import { Info } from "lucide-react";
 import { createContext, useActionState, useCallback, useContext, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
-import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { Dialog, DialogClose, DialogActions, DialogContent, DialogHeader, DialogTrigger } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -30,17 +30,7 @@ function SiteDialogContent({ title, description, children, onCloseAutoFocus }: {
       onCloseAutoFocus={onCloseAutoFocus}
       onPointerDownOutside={(event) => event.preventDefault()}
     >
-      <div className="flex items-start justify-between gap-4">
-        <div className="min-w-0">
-          <DialogTitle className="text-xl font-semibold tracking-tight">{title}</DialogTitle>
-          <DialogDescription className="mt-1 text-sm leading-relaxed text-muted-foreground">{description}</DialogDescription>
-        </div>
-        <DialogClose asChild>
-          <Button aria-label="Fermer la fenêtre" size="icon-operational" type="button" variant="ghost">
-            <X aria-hidden="true" />
-          </Button>
-        </DialogClose>
-      </div>
+      <DialogHeader description={description} title={title} />
       {children}
     </DialogContent>
   );
@@ -143,7 +133,7 @@ function SiteForm({ organizationId, site, defaultTimezone, onClose }: {
   }, [state, onClose]);
 
   return (
-    <form action={submit} onSubmit={() => setErrorKey((count) => count + 1)} className="mt-5 space-y-5" noValidate ref={track}>
+    <form action={submit} onSubmit={() => setErrorKey((count) => count + 1)} className="mt-2 space-y-5" noValidate ref={track}>
       <fieldset className="space-y-4" disabled={pending || needsRefresh}>
         <div className="space-y-2">
           <Label htmlFor={nameId}>Nom du site</Label>
@@ -175,7 +165,7 @@ function SiteForm({ organizationId, site, defaultTimezone, onClose }: {
         />
       </fieldset>
       {formError ? <p key={errorKey} className="text-sm text-destructive" role="alert">{formError}</p> : null}
-      <div className="flex flex-wrap justify-end gap-2">
+      <DialogActions>
         <DialogClose asChild>
           <Button className="h-11 px-4" type="button" variant="outline">Annuler</Button>
         </DialogClose>
@@ -184,7 +174,7 @@ function SiteForm({ organizationId, site, defaultTimezone, onClose }: {
         ) : (
           <Button className="h-11 px-4" disabled={pending} type="submit">{pending ? "Enregistrement…" : site ? "Enregistrer le site" : "Créer le site"}</Button>
         )}
-      </div>
+      </DialogActions>
     </form>
   );
 }

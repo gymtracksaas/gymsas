@@ -72,7 +72,7 @@ export function DeadlineExport({ href }: { href: string }) {
   const failed = status === "unavailable" || status === "too-large";
   return (
     <div>
-      <Button type="button" className="h-10 px-4 max-sm:h-11" variant="outline" disabled={pending} onClick={download}>
+      <Button type="button" size="operational" variant="outline" disabled={pending} onClick={download}>
         {pending ? "Export en cours…" : "Exporter en CSV"}
       </Button>
       <p role="status" className={status && !failed ? "mt-2 text-sm text-muted-foreground" : "sr-only"}>

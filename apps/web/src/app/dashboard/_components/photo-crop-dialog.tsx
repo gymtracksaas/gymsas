@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type PointerEvent } from "react";
 
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogActions, DialogContent, DialogHeader } from "@/components/ui/dialog";
 import { CENTERED_CROP, MAX_ZOOM, dragCrop, drawCrop, exportCrop, openPhoto, type PhotoCrop } from "./photo-crop";
 
 const PREVIEW_EDGE = 512;
@@ -63,8 +63,7 @@ export default function PhotoCropDialog({ file, onClose, onCloseAutoFocus, onSav
 
   return <Dialog open onOpenChange={(open) => { if (!open && !pending) onClose(); }}>
     <DialogContent onCloseAutoFocus={(event) => { event.preventDefault(); onCloseAutoFocus(); }}>
-      <DialogTitle className="text-lg font-semibold">Ajuster la photo</DialogTitle>
-      <DialogDescription className="mt-1 text-sm text-muted-foreground">Déplacez la photo ou utilisez les réglages, puis enregistrez.</DialogDescription>
+      <DialogHeader closeLabel={null} description="Déplacez la photo ou utilisez les réglages, puis enregistrez." title="Ajuster la photo" />
       <div className="mt-4 flex flex-col gap-4">
         {photo ? <>
           <canvas
@@ -100,10 +99,10 @@ export default function PhotoCropDialog({ file, onClose, onCloseAutoFocus, onSav
           </div>
         </> : error ? null : <p className="py-16 text-center text-sm text-muted-foreground" role="status">Ouverture de la photo…</p>}
         {error ? <p className="text-sm text-destructive" role="alert">{error}</p> : null}
-        <div className="flex flex-wrap justify-end gap-2">
-          <Button className="min-h-11" disabled={pending} onClick={onClose} type="button" variant="outline">Annuler</Button>
-          {photo ? <Button className="min-h-11" disabled={pending} onClick={save} type="button">{pending ? "Enregistrement…" : "Enregistrer"}</Button> : null}
-        </div>
+        <DialogActions>
+          <Button disabled={pending} onClick={onClose} type="button" variant="outline">Annuler</Button>
+          {photo ? <Button disabled={pending} onClick={save} type="button">{pending ? "Enregistrement…" : "Enregistrer"}</Button> : null}
+        </DialogActions>
       </div>
     </DialogContent>
   </Dialog>;

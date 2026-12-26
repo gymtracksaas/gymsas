@@ -12,6 +12,12 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 
 ## Entries (newest first)
 
+### 2026-12-26 — Issue #771 (app redesign for owners and staff)
+- **Lane & models** Standard, Claude Opus, solo.
+- **Friction** The first rounds were checked only as an Owner. Rendering the same pages as a coach showed a nearly empty home page. Several tests compared exact class names and failed on purely visual changes.
+- **Root cause** The sample data had one role, and those tests check styling text instead of behavior.
+- **Guardrail proposal** None (one-off). Check a redesign with at least one limited role.
+
 ### 2026-12-26 — Issue #769 (timestamp validation and audit cleanup)
 - **Lane & models** Standard, Codex.
 - **Friction** Seven regression checks accepted impossible dates across dashboard and admin responses.
@@ -130,9 +136,3 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 - **Friction / mistake observed:** The page was said to come back "as it was", but hiding it moved the focus to the body and the scroll to the top. No test looked at either.
 - **Root cause:** `display: none` drops focus and page height. The return tests only checked that the heading was visible and that the requests were counted.
 - **Guardrail:** The return journeys now assert the open dialog, the typed value, the focus and the scroll position.
-
-### 2026-12-24 — Issue #646 (one amount format)
-- **Lane & model(s):** Standard — Claude Opus, solo.
-- **Friction / mistake observed:** The shared format and the rule to use it already existed, but seven places printed the raw price beside it.
-- **Root cause:** Payments arrive in minor units and plan prices as decimal text. The shared helper only accepted the first, so the second was printed as received.
-- **Guardrail:** `formatPrice` accepts the plan price, and `pnpm lint:standards` refuses a raw price in a workspace screen (requested by the issue).

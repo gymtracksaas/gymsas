@@ -175,7 +175,7 @@ export default async function ApplicationsPage({
                     </td>
                     <td className="px-5 py-3.5 text-right">
                       <Link
-                        className={`inline-flex items-center gap-1 rounded-lg border border-border px-3 py-1.5 text-xs font-semibold text-primary transition hover:border-primary/60 hover:bg-primary/10 hover:text-success-foreground ${FOCUS}`}
+                        className={`inline-flex items-center gap-1 rounded-full border border-border px-3 py-1.5 text-xs font-semibold text-primary transition hover:border-primary/60 hover:bg-primary/10 hover:text-success-foreground ${FOCUS}`}
                         href={`/admin/applications/${application.id}`}
                         prefetch={false}
                       >
@@ -204,8 +204,7 @@ function QueueHeading({ status }: { status: ApplicationStatusFilter }) {
     <div className="flex flex-wrap items-end justify-between gap-4">
       <div className="min-w-0">
         <div className="flex items-center gap-3">
-          <span aria-hidden="true" className="h-px w-8 shrink-0 bg-primary" />
-          <p className="text-xs font-semibold uppercase tracking-[0.2em] text-primary">
+          <p className="text-sm font-medium text-muted-foreground">
             Admin review
           </p>
         </div>
@@ -247,9 +246,9 @@ function QueuePagination({
   }
   if (pagination.pages <= 1) return null;
 
-  const pageControlClass = `inline-flex items-center rounded-lg border border-border px-3 py-1.5 font-semibold text-foreground transition hover:border-border hover:bg-muted hover:text-foreground ${FOCUS}`;
+  const pageControlClass = `inline-flex items-center rounded-full border border-border px-3 py-1.5 font-semibold text-foreground transition hover:border-border hover:bg-muted hover:text-foreground ${FOCUS}`;
   const disabledControlClass =
-    "inline-flex items-center rounded-lg border border-border px-3 py-1.5 font-semibold text-muted-foreground";
+    "inline-flex items-center rounded-full border border-border px-3 py-1.5 font-semibold text-muted-foreground";
 
   return (
     <nav

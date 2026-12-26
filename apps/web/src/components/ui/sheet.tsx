@@ -16,12 +16,12 @@ export function SheetContent({ className, onBackdropClick, ...props }: SheetCont
   return (
     <Primitive.Portal>
       <Primitive.Overlay
-        className="fixed inset-0 z-40 bg-black/60 motion-safe:animate-in motion-safe:fade-in-0"
+        className="fixed inset-0 z-40 bg-black/50 motion-safe:animate-in motion-safe:fade-in-0"
         onClick={onBackdropClick}
       />
       <Primitive.Content
         className={cn(
-          "fixed inset-y-0 left-0 z-50 flex h-dvh w-[86%] max-w-xs flex-col overflow-y-auto overscroll-contain border-r border-border bg-card text-foreground shadow-2xl",
+          "fixed inset-y-0 left-0 z-50 flex h-dvh w-[86%] max-w-xs flex-col overflow-y-auto overscroll-contain border-r border-border bg-sidebar text-foreground shadow-2xl",
           "motion-safe:animate-in motion-safe:slide-in-from-left-full motion-safe:duration-200",
           className,
         )}

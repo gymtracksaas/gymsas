@@ -17,13 +17,13 @@ const HIGH_CARDINALITY_LINKS = [
   ["../components/pagination.tsx", "href={previous}"],
   ["../components/pagination.tsx", "href={next}"],
   ["../components/actions.tsx", "href={href}"],
+  ["../components/page-header.tsx", "href={href}"],
+  ["dashboard/_components/record-ui.tsx", "href={href}"],
   ["admin/organizations/_components/organization-directory-table.tsx", "organizationDetailHref"],
   ["admin/organizations/page.tsx", "organizationDirectoryHref"],
   ["admin/applications/page.tsx", "applicationQueueHref"],
-  ["admin/_components/admin-breadcrumbs.tsx", "href={item.href}"],
   ["admin/_components/admin-shell.tsx", "href={SWITCH_WORKSPACE_PATH}"],
   ["admin/_components/admin-shell.tsx", "href={ADMIN_LANDING_PATH}"],
-  ["dashboard/_components/workspace-header.tsx", "href={item.href}"],
   ["dashboard/members/page.tsx", "memberDetailHref"],
   ["dashboard/payments/page.tsx", "/dashboard/memberships/"],
   ["dashboard/deadlines/page.tsx", "/dashboard/memberships/"],
@@ -38,10 +38,10 @@ const HIGH_CARDINALITY_LINKS = [
 test("dynamic row and pagination links do not speculatively prefetch server renders", () => {
   for (const [path, marker] of HIGH_CARDINALITY_LINKS) {
     const source = read(path);
-    const anchors = [...source.matchAll(/<Link[\s\S]*?>/g)].map((match) => match[0]);
+    const anchors = [...source.matchAll(/<(?:Record|Workspace)?Link[\s\S]*?>/g)].map((match) => match[0]);
     const dynamic = anchors.filter((anchor) => anchor.includes(marker));
     assert.ok(dynamic.length > 0, `${path} must keep its ${marker} links`);
-    for (const anchor of dynamic) {
+    for (const anchor of dynamic.filter((match) => !match.startsWith("<RecordLink"))) {
       assert.match(anchor, /prefetch=\{false\}/, `${path} must disable prefetch on ${marker}`);
     }
   }

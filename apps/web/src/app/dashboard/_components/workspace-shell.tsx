@@ -5,21 +5,20 @@ import { SESSION_REVISION_COOKIE } from "@/lib/auth/session-revision";
 import type { MeContextOrganization, SelectedWorkspace } from "@/lib/api/me-context";
 import { allowedWorkspacePages } from "../_lib/page-access";
 import { WorkspaceScope } from "./dashboard-shell";
-import { workspaceSiteLabel, type WorkspaceBreadcrumbItem } from "./workspace-header-model";
+import { BackLink } from "@/components/page-header";
+import { workspaceSiteSummary } from "./workspace-header-model";
 
 export async function WorkspaceShell({
   organization,
   workspace,
-  trail,
+  back,
   children,
 }: {
   organization: MeContextOrganization;
   workspace?: Pick<SelectedWorkspace, "organizationCount" | "user" | "announcementSummary" | "accessFingerprint">;
-  trail: readonly WorkspaceBreadcrumbItem[];
+  back?: { href: string; label: string };
   children: ReactNode;
 }) {
-  const siteLabel = workspaceSiteLabel(organization);
-
   return (
     <WorkspaceScope
       sessionRevision={(await cookies()).get(SESSION_REVISION_COOKIE)?.value ?? null}
@@ -35,12 +34,12 @@ export async function WorkspaceShell({
       announcementSummary={workspace?.announcementSummary}
       accessFingerprint={workspace?.accessFingerprint}
       allowedPages={allowedWorkspacePages(organization)}
-      trail={trail}
-      siteLabel={siteLabel}
+      siteSummary={workspaceSiteSummary(organization)}
     >
       <main className="min-w-0">
-        <div className="max-w-[90rem]">
+        <div className="mx-auto max-w-[100rem]">
           <div className="flex flex-col gap-4 px-4 pt-6 pb-10 sm:px-6 lg:px-8">
+            {back ? <BackLink {...back} /> : null}
             {children}
           </div>
         </div>

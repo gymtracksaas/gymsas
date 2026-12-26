@@ -36,9 +36,9 @@ export function FormDialogBody({ children }: {
   children: ReactNode;
   organization?: MeContextOrganization;
   workspace?: Pick<SelectedWorkspace, "organizationCount" | "user" | "announcementSummary" | "accessFingerprint">;
-  trail?: readonly { label: string; href?: string }[];
+  back?: { href: string; label: string };
 }) {
-  return <div className="space-y-4 [&_h1]:text-xl sm:[&_h1]:text-2xl">{children}</div>;
+  return <div className="space-y-4 [&_[data-slot=card]]:max-w-none [&_[data-slot=card]]:overflow-visible [&_[data-slot=card]]:rounded-none [&_[data-slot=card]]:p-0 [&_[data-slot=card]]:ring-0 [&_h1]:pr-10 [&_h1]:text-lg sm:[&_h1]:text-xl">{children}</div>;
 }
 
 export function DashboardFormDialog({ title, wide, children }: {
@@ -67,7 +67,6 @@ export function DashboardFormDialog({ title, wide, children }: {
             <DialogContent
               aria-describedby={undefined}
               size={wide ? "wide" : "default"}
-              className="p-4 sm:p-6"
               onOpenAutoFocus={() => {
                 const focusedElement = document.activeElement;
                 const destination = window.location.href;
@@ -83,11 +82,13 @@ export function DashboardFormDialog({ title, wide, children }: {
               onEscapeKeyDown={keepDialogWhileListIsOpen}
             >
               <DialogTitle asChild><span className="sr-only">{title}</span></DialogTitle>
-              <DialogClose asChild>
-                <Button aria-label="Fermer la fenêtre" className="sticky top-0 z-10 ml-auto flex bg-card" size="icon-operational" type="button" variant="ghost">
-                  <X aria-hidden="true" />
-                </Button>
-              </DialogClose>
+              <div className="sticky top-0 z-20 flex h-0 justify-end">
+                <DialogClose asChild>
+                  <Button aria-label="Fermer la fenêtre" className="-mt-1.5 -mr-2 shrink-0 bg-card" size="icon-operational" type="button" variant="ghost">
+                    <X aria-hidden="true" />
+                  </Button>
+                </DialogClose>
+              </div>
               {content}
               <DiscardChangesDialog guard={guard} />
             </DialogContent>

@@ -69,7 +69,7 @@ export function RoleEditForm({ organizationId, roleId, initialPermissions, catal
     });
   }
 
-  return <section className="mt-8 rounded-2xl border border-border bg-card p-5 sm:p-7" aria-busy={pending}>
+  return <section className="max-w-3xl rounded-2xl border border-border bg-card p-5 sm:p-6" aria-busy={pending}>
     <h2 className="text-lg font-semibold">Modifier les autorisations</h2>
     <p className="mt-1 text-sm text-foreground/80">Les modifications concernent toutes les personnes actives qui ont ce rôle partagé. Vérifiez la modification exacte avant de confirmer.</p>
     {permissionGroupsOf(catalog).map((group) => <fieldset className="mt-5 space-y-3" key={group.group}>

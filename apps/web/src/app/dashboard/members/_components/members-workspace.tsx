@@ -7,19 +7,19 @@ import { WorkspaceShell } from "../../_components/workspace-shell";
 export function MembersWorkspace({
   organization,
   workspace,
-  trail,
+  back,
   children,
 }: {
   organization: MeContextOrganization;
   workspace?: SelectedWorkspace;
-  trail?: readonly { label: string; href?: string }[];
+  back?: { href: string; label: string };
   children: ReactNode;
 }) {
   return (
     <WorkspaceShell
       organization={organization}
       workspace={workspace}
-      trail={trail ?? [{ label: "Membres" }]}
+      back={back}
     >
       {children}
     </WorkspaceShell>

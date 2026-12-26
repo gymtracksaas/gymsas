@@ -1,33 +1,38 @@
 import { Suspense, type ReactNode } from "react";
 import Link from "next/link";
-import { Card } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ReminderButtons } from "../../deadlines/reminder-buttons";
-import { formatMad, formatSiteDate } from "@/lib/format";
-import { formatCount } from "@/lib/ui/presentation";
+import { cn } from "@/lib/utils";
+import { formatSiteDate } from "@/lib/format";
 import { loadDashboardOverview } from "../../payments/data";
-import { collectorBreakdownRows, type CashBucket, type CashSummary, type CollectorBreakdownRow } from "../../payments/summary-contracts";
+import { CashDetails, CashDetailsSkeleton, CashTotals, CashTotalsSkeleton } from "./cash-overview";
+import { DASHBOARD_LINK_CLASS, SECTION_TITLE_CLASS } from "./overview-styles";
 import { RenewButton } from "../../deadlines/checkout-triggers";
 import { dateMeaningLabels, paymentLabels, PLAN_UNKNOWN_LABEL } from "../../deadlines/contracts";
 
 type OverviewRequest = ReturnType<typeof loadDashboardOverview>;
 
-export const DASHBOARD_LINK_CLASS =
-  "inline-flex min-h-11 w-fit items-center text-sm font-semibold text-primary transition-colors hover:text-success-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none";
-
 const DASHBOARD_LIST_NOTICE = "Cette liste est temporairement indisponible. Réessayez depuis le tableau de bord.";
 
-export function dashboardWidgetLayout(upcoming: ReactNode, expired: ReactNode, cash: ReactNode, overdue: ReactNode) {
+export function dashboardWidgetLayout({ cashTotals, overdue, upcoming, expired, cashDetails }: {
+  cashTotals: ReactNode;
+  overdue: ReactNode;
+  upcoming: ReactNode;
+  expired: ReactNode;
+  cashDetails: ReactNode;
+}) {
+  const lists = Boolean(upcoming || expired);
   return (
     <>
-      {overdue}
-      {upcoming || expired ? (
-        <div className="grid gap-4 lg:grid-cols-2 lg:items-start">
+      {cashTotals}
+      {overdue || lists ? (
+        <div className={cn("grid gap-x-3 gap-y-3 lg:items-start", lists && "lg:grid-cols-2", lists && overdue && "wide:grid-cols-3")}>
+          {overdue ? <div className={cn("min-w-0", lists && "lg:col-span-2 wide:col-span-1")}>{overdue}</div> : null}
           {upcoming}
           {expired}
         </div>
       ) : null}
-      {cash}
+      {cashDetails}
     </>
   );
 }
@@ -43,84 +48,55 @@ export function dashboardWidgets({ organizationId, identityId, showCash, showDea
 }) {
   if (!showCash && !showDeadlines && !showOverdue) return null;
   const overview = started ?? loadDashboardOverview(organizationId, identityId, { showCash, showDeadlines, showOverdue });
-  return dashboardWidgetLayout(
-    showDeadlines ? (
-      <Suspense fallback={<WidgetSkeleton title="Abonnements bientôt expirés" />}>
-        <DeadlineWidget organizationId={organizationId} overview={overview} view="upcoming" />
+  return dashboardWidgetLayout({
+    cashTotals: showCash ? (
+      <Suspense fallback={<CashTotalsSkeleton />}>
+        <CashTotalsWidget ledgerHref={ledgerHref} overview={overview} />
       </Suspense>
     ) : null,
-    showDeadlines ? (
-      <Suspense fallback={<WidgetSkeleton title="Abonnements expirés" />}>
-        <DeadlineWidget organizationId={organizationId} overview={overview} view="expired" />
-      </Suspense>
-    ) : null,
-    showCash ? (
-      <Suspense fallback={<CashWidgetSkeleton />}>
-        <CashWidget ledgerHref={ledgerHref} overview={overview} />
-      </Suspense>
-    ) : null,
-    showOverdue ? (
+    overdue: showOverdue ? (
       <Suspense fallback={<WidgetSkeleton title="Paiements en retard" />}>
         <DeadlineWidget organizationId={organizationId} overview={overview} view="overdue" />
       </Suspense>
     ) : null,
-  );
+    upcoming: showDeadlines ? (
+      <Suspense fallback={<WidgetSkeleton title="Abonnements bientôt expirés" />}>
+        <DeadlineWidget organizationId={organizationId} overview={overview} view="upcoming" />
+      </Suspense>
+    ) : null,
+    expired: showDeadlines ? (
+      <Suspense fallback={<WidgetSkeleton title="Abonnements expirés" />}>
+        <DeadlineWidget organizationId={organizationId} overview={overview} view="expired" />
+      </Suspense>
+    ) : null,
+    cashDetails: showCash ? (
+      <Suspense fallback={<CashDetailsSkeleton />}>
+        <CashDetailsWidget overview={overview} />
+      </Suspense>
+    ) : null,
+  });
 }
 
-export function CashWidgetSkeleton() {
-  return (
-    <section aria-label="Résumé de la caisse" aria-busy="true" className="flex flex-col gap-3">
-      <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-        <h2 className="text-base font-semibold">Résumé de la caisse</h2>
-        <Skeleton className="h-11 w-36" />
-      </div>
-      <p className="sr-only" role="status">Chargement du résumé de la caisse</p>
-      <div className="grid gap-3 sm:grid-cols-3">
-        {["Aujourd’hui", "Cette semaine", "Ce mois"].map((title) => (
-          <Card aria-hidden="true" className="gap-1.5 rounded-2xl p-4" key={title}>
-            <span className="text-[11px] font-semibold tracking-[0.1em] text-muted-foreground uppercase">{title}</span>
-            <Skeleton className="h-8 w-28" />
-            <Skeleton className="h-5 w-20" />
-          </Card>
-        ))}
-      </div>
-      <div className="grid gap-4 lg:grid-cols-2 lg:items-start">
-        {["Par site", "Par encaisseur"].map((title) => (
-          <Card aria-hidden="true" className="gap-2 rounded-2xl p-5" key={title}>
-            <span className="text-[11px] font-semibold tracking-[0.1em] text-muted-foreground uppercase">{title}</span>
-            <div className="flex flex-col gap-2.5">
-              {[0, 1].map((index) => (
-                <div className="flex min-w-0 items-baseline justify-between gap-4 py-1.5" key={index}>
-                  <Skeleton className="h-4 w-24 max-w-full" />
-                  <Skeleton className="h-4 w-40 max-w-full" />
-                </div>
-              ))}
-            </div>
-          </Card>
-        ))}
-      </div>
-    </section>
-  );
-}
-
+const DEADLINE_TRAY_CLASS = "flex min-w-0 flex-col gap-2 rounded-3xl bg-muted p-2";
+const OVERDUE_LIST_CLASS = "grid gap-2 lg:grid-cols-2 lg:gap-x-2 wide:grid-cols-1";
 export function WidgetSkeleton({ title }: { title: string }) {
   return (
-    <section aria-label={title} aria-busy="true" className="flex flex-col gap-3">
-      <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-        <h2 className="text-base font-semibold">{title}</h2>
+    <section aria-label={title} aria-busy="true" className={DEADLINE_TRAY_CLASS}>
+      <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 px-3.5 pt-1 max-sm:gap-1 max-sm:px-2">
+        <h2 className={SECTION_TITLE_CLASS}>{title}</h2>
         <Skeleton className="h-11 w-14" />
       </div>
-      <div className="flex flex-col gap-2">
+      <div className={title === deadlineLists.overdue.title ? OVERDUE_LIST_CLASS : "flex flex-col gap-2"}>
         {[0, 1].map((index) => (
-          <div className="flex min-w-0 flex-col gap-2 rounded-xl border border-border bg-background px-3.5 py-3" key={index}>
-            <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+          <div className={cn("flex min-h-32 min-w-0 flex-col gap-2 rounded-2xl bg-background px-3.5 py-3.5", title !== deadlineLists.overdue.title && "wide:min-h-43")} key={index}>
+            <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-2 gap-y-1">
               <Skeleton className="h-4 w-32 max-w-full" />
-              <Skeleton className="h-4 w-20" />
+              <Skeleton className="h-6 w-40 max-w-full rounded-full" />
             </div>
             <Skeleton className="h-3 w-56 max-w-full" />
             <div className="flex min-w-0 flex-wrap items-center gap-2">
-              <Skeleton className="h-9 w-24 rounded-lg" />
-              <Skeleton className="h-9 w-28 rounded-lg" />
+              <Skeleton className="h-9 w-24 rounded-full max-sm:h-11" />
+              <Skeleton className="h-9 w-36 rounded-full max-sm:h-11" />
             </div>
           </div>
         ))}
@@ -163,16 +139,21 @@ async function DeadlineWidget({ organizationId, overview, view }: {
   return <DeadlineList list={await overview[view]} organizationId={organizationId} view={view} />;
 }
 
-async function CashWidget({ overview, ledgerHref }: { overview: OverviewRequest; ledgerHref: string | null }) {
+async function CashTotalsWidget({ overview, ledgerHref }: { overview: OverviewRequest; ledgerHref: string | null }) {
   const summary = await overview.summary;
-  return summary ? <CashOverview ledgerHref={ledgerHref} summary={summary} /> : (
-    <section aria-label="Résumé de la caisse" className="flex flex-col gap-3">
-      <h2 className="text-base font-semibold">Résumé de la caisse</h2>
-      <p className="rounded-2xl border border-border bg-card px-4 py-3 text-sm leading-relaxed text-muted-foreground" role="status">
+  return summary ? <CashTotals ledgerHref={ledgerHref} summary={summary} /> : (
+    <section aria-label="Résumé de la caisse" className="flex min-w-0 flex-col gap-2">
+      <h2 className={SECTION_TITLE_CLASS}>Résumé de la caisse</h2>
+      <p className="rounded-2xl border border-dashed border-input bg-muted px-4 py-4 text-sm leading-relaxed text-muted-foreground" role="status">
         {DASHBOARD_LIST_NOTICE}
       </p>
     </section>
   );
+}
+
+async function CashDetailsWidget({ overview }: { overview: OverviewRequest }) {
+  const summary = await overview.summary;
+  return summary ? <CashDetails summary={summary} /> : null;
 }
 
 function DeadlineList({ list, view, organizationId }: {
@@ -182,9 +163,9 @@ function DeadlineList({ list, view, organizationId }: {
 }) {
   const { title, empty, kind, dateLabel, viewAll } = deadlineLists[view];
   return (
-    <section aria-labelledby={`${kind}-deadlines-heading`} className="flex flex-col gap-3">
-      <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-        <h2 className="text-base font-semibold" id={`${kind}-deadlines-heading`}>
+    <section aria-labelledby={`${kind}-deadlines-heading`} className={DEADLINE_TRAY_CLASS}>
+      <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 px-3.5 pt-1 max-sm:gap-1 max-sm:px-2">
+        <h2 className={cn(SECTION_TITLE_CLASS, "max-sm:text-[17px] lg:max-wide:text-base")} id={`${kind}-deadlines-heading`}>
           {title}
         </h2>
         <Link
@@ -193,33 +174,33 @@ function DeadlineList({ list, view, organizationId }: {
           href={`/dashboard/deadlines?organization=${encodeURIComponent(organizationId)}&view=${view}`}
           prefetch={false}
         >
-          Voir tout
+          Voir tout<span aria-hidden="true">&nbsp;→</span>
         </Link>
       </div>
       {!list ? (
-        <p className="rounded-2xl border border-border bg-card px-4 py-3 text-sm leading-relaxed text-muted-foreground" role="status">
+        <p className="rounded-2xl border border-dashed border-input bg-muted px-4 py-4 text-sm leading-relaxed text-muted-foreground" role="status">
           {DASHBOARD_LIST_NOTICE}
         </p>
       ) : list.items.length === 0 ? (
-        <p className="rounded-2xl border border-border bg-card px-4 py-3 text-sm leading-relaxed text-muted-foreground">
+        <p className="rounded-2xl bg-background px-4 py-8 text-center text-sm leading-relaxed text-muted-foreground">
           {empty}
         </p>
       ) : (
-        <ul className="flex flex-col gap-2">
+        <ul className={view === "overdue" ? OVERDUE_LIST_CLASS : "flex flex-col gap-2"}>
           {list.items.map((item) => (
             <li
-              className="flex min-w-0 flex-col gap-2 rounded-xl border border-border bg-background px-3.5 py-3"
+              className="flex min-w-0 flex-col gap-2 rounded-2xl bg-background px-3.5 py-3.5"
               key={`${item.membershipId}:${item.periodId}`}
             >
-              <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+              <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-2 gap-y-1">
                 <Link
-                  className="min-w-0 truncate font-medium text-primary underline-offset-4 hover:underline"
+                  className="min-w-0 truncate text-[15px] font-semibold text-foreground underline-offset-4 hover:underline"
                   href={`/dashboard/memberships/${item.membershipId}?organization=${encodeURIComponent(organizationId)}`}
                   prefetch={false}
                 >
                   {item.name}
                 </Link>
-                <span className="text-sm text-muted-foreground tabular-nums">
+                <span className={cn("rounded-full px-2.5 py-1 text-xs font-medium text-ticket-foreground tabular-nums", view === "upcoming" ? "bg-focal-soon" : "bg-focal-late")}>
                   {dateLabel}{" "}
                   <time className="whitespace-nowrap" dateTime={item.date}>
                     {formatSiteDate(item.date)}
@@ -229,9 +210,11 @@ function DeadlineList({ list, view, organizationId }: {
               <p className="min-w-0 text-xs break-words text-muted-foreground tabular-nums">
                 {item.memberNumber} · {item.site} · {item.plan ?? PLAN_UNKNOWN_LABEL} · {paymentLabels[item.paymentState]}
               </p>
-              <div className="flex min-w-0 flex-wrap items-center gap-2">
+              <div className="flex min-w-0 flex-wrap items-start gap-2">
                 {view === "overdue" ? null : (
                   <RenewButton
+                    className="h-9 px-3.5 max-sm:h-11"
+                    variant="default"
                     membership={{
                       membershipId: item.membershipId,
                       name: item.name,
@@ -246,74 +229,6 @@ function DeadlineList({ list, view, organizationId }: {
           ))}
         </ul>
       )}
-    </section>
-  );
-}
-
-function BucketCard({ title, bucket }: { title: string; bucket: CashBucket }) {
-  return (
-    <Card aria-label={title} className="gap-1.5 rounded-2xl p-4">
-      <h3 className="text-[11px] font-semibold tracking-[0.1em] text-muted-foreground uppercase">{title}</h3>
-      <p className="text-2xl font-semibold tracking-tight break-words tabular-nums">{formatMad(bucket.netAmountMinor)}</p>
-      <p className="text-sm text-muted-foreground tabular-nums">{formatCount(bucket.count, "encaissement")}</p>
-      {bucket.reversedCount > 0 ? (
-        <p className="text-sm text-warning-foreground tabular-nums">
-          Inversé : {formatMad(bucket.reversedAmountMinor)} ({bucket.reversedCount})
-        </p>
-      ) : null}
-    </Card>
-  );
-}
-
-function CashOverview({ summary, ledgerHref }: { summary: CashSummary; ledgerHref: string | null }) {
-  const collectorRows = collectorBreakdownRows(summary);
-  const breakdownRows = (entries: CollectorBreakdownRow[]) => (
-    <ul className="flex flex-col divide-y divide-border">
-      {entries.map((entry) => (
-        <li className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-4 gap-y-1 py-2.5" key={entry.key}>
-          <span className={`min-w-0 break-words text-sm ${entry.emphasized ? "font-semibold text-foreground" : "font-medium"}`}>{entry.label}</span>
-          <span className={`min-w-0 text-sm break-words tabular-nums ${entry.emphasized ? "font-semibold text-foreground" : "text-muted-foreground"}`}>
-            Aujourd’hui {formatMad(entry.today.netAmountMinor)} · Cette semaine {formatMad(entry.week.netAmountMinor)} · Ce mois {formatMad(entry.month.netAmountMinor)}
-          </span>
-        </li>
-      ))}
-    </ul>
-  );
-  return (
-    <section aria-labelledby="cash-overview-heading" className="flex flex-col gap-3">
-      <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-        <h2 className="text-base font-semibold" id="cash-overview-heading">
-          Résumé de la caisse
-        </h2>
-        {ledgerHref ? (
-          <Link className={DASHBOARD_LINK_CLASS} href={ledgerHref} prefetch={false}>
-            Ouvrir la caisse
-          </Link>
-        ) : null}
-      </div>
-      <div className="grid gap-3 sm:grid-cols-3">
-        <BucketCard bucket={summary.today} title="Aujourd’hui" />
-        <BucketCard bucket={summary.week} title="Cette semaine" />
-        <BucketCard bucket={summary.month} title="Ce mois" />
-      </div>
-      <div className="grid gap-4 lg:grid-cols-2 lg:items-start">
-        <Card aria-labelledby="cash-sites-heading" className="gap-2 rounded-2xl p-5">
-          <h3 className="text-[11px] font-semibold tracking-[0.1em] text-muted-foreground uppercase" id="cash-sites-heading">
-            Par site
-          </h3>
-          {summary.sites.length
-            ? breakdownRows(summary.sites.map((site) => ({ key: site.siteId, label: site.siteName, ...site })))
-            : <p className="text-sm text-muted-foreground">Aucun encaissement pour le moment.</p>}
-        </Card>
-        <Card aria-labelledby="cash-assistants-heading" className="gap-2 rounded-2xl p-5">
-          <h3 className="text-[11px] font-semibold tracking-[0.1em] text-muted-foreground uppercase" id="cash-assistants-heading">
-            Par encaisseur
-          </h3>
-          {collectorRows.length
-            ? breakdownRows(collectorRows)
-            : <p className="text-sm text-muted-foreground">Aucun encaissement pour le moment.</p>}
-        </Card>
-      </div>
     </section>
   );
 }

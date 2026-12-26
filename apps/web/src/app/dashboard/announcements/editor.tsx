@@ -5,7 +5,8 @@ import { CheckCircle2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { StatusPill } from "@/components/status";
+import { Dialog, DialogActions, DialogContent, DialogHeader } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { useSurroundingUnsavedChanges, useUnsavedChanges } from "@/components/unsaved-changes";
 import { notifyAnnouncementChange } from "@/lib/announcements/refresh";
@@ -121,7 +122,7 @@ export function AnnouncementEditor({ organizationId, organizationName, revision,
           <span className="min-w-0 break-words">{notice}</span>
         </p>
       ) : null}
-      <Card className="gap-4 p-5">
+      <Card className="gap-4 rounded-2xl p-5">
         <h2 className="text-lg font-semibold">Nouvelle annonce</h2>
         <form ref={attachForm} onChange={() => { setNotice(null); setStarted(true); }} onSubmit={async event => {
           event.preventDefault();
@@ -143,7 +144,7 @@ export function AnnouncementEditor({ organizationId, organizationName, revision,
         }}>
           <fieldset disabled={busy} className="min-w-0 space-y-4">
             <label className="grid gap-2 text-sm font-medium">Titre
-              <Input name="title" required maxLength={150} value={title} placeholder="Ex. Horaires de Ramadan"
+              <Input className="h-11 bg-background" name="title" required maxLength={150} value={title} placeholder="Ex. Horaires de Ramadan"
                 onChange={event => { key.current = null; setTitle(event.target.value); }} />
             </label>
             <label className="grid gap-2 text-sm font-medium">Message
@@ -170,7 +171,7 @@ export function AnnouncementEditor({ organizationId, organizationName, revision,
               <p className="text-muted-foreground">La dernière annonce importante active apparaît aussi sur l’accueil des destinataires.</p>
             </fieldset>
             <label className="grid gap-2 text-sm font-medium">Expiration facultative (heure de Casablanca)
-              <Input name="deadline" type="datetime-local" value={deadline} aria-invalid={dateError}
+              <Input className="h-11 bg-background" name="deadline" type="datetime-local" value={deadline} aria-invalid={dateError}
                 onChange={event => { key.current = null; setDateError(false); setDeadline(event.target.value); }} />
             </label>
             {dateError && <p role="alert" className="text-sm text-destructive">Choisissez une heure future valide et non ambiguë à Casablanca.</p>}
@@ -186,12 +187,10 @@ export function AnnouncementEditor({ organizationId, organizationName, revision,
         <h2 className="text-lg font-semibold">Historique</h2>
         {!items.length ? <p className="text-muted-foreground">Aucune annonce publiée.</p> : null}
         {items.map(item => (
-          <Card key={item.id} className="gap-3 p-5">
+          <Card key={item.id} className="gap-3 rounded-2xl p-5">
             <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-muted-foreground">
               <time dateTime={item.publishedAt}>{item.publishedLabel}</time>
-              <span className={item.withdrawnAt || item.expired ? undefined : "font-medium text-primary"}>
-                {item.withdrawnAt ? "Retirée le " + item.withdrawnLabel : item.expired ? "Expirée" : "Active"}
-              </span>
+              <StatusPill label={item.withdrawnAt ? "Retirée le " + item.withdrawnLabel : item.expired ? "Expirée" : "Active"} tone={item.withdrawnAt || item.expired ? "neutral" : "positive"} />
             </div>
             <div className="text-sm text-muted-foreground">
               {item.priority === "important" && <strong>Importante · </strong>}<AudienceSummary {...item.audience} />{item.expiresAt && " · Expiration le " + item.expirationLabel}
@@ -213,12 +212,13 @@ export function AnnouncementEditor({ organizationId, organizationName, revision,
           (confirmed.current ? noticeRef.current : returnFocusTo.current)?.focus();
           confirmed.current = false;
         }}>
-          <DialogTitle className="text-xl font-semibold">{dialog === "publish" ? "Publier cette annonce ?" : "Retirer cette annonce ?"}</DialogTitle>
-          <DialogDescription className="text-sm text-muted-foreground">
-            {dialog === "publish" ? organizationName + (priority === "important" ? " · Importante" : " · Normale")
+          <DialogHeader
+            closeLabel={null}
+            description={dialog === "publish" ? organizationName + (priority === "important" ? " · Importante" : " · Normale")
               + (expiration ? " · Expiration le " + expiration.label + " (Casablanca)" : " · Sans expiration")
               : "Cette annonce ne sera plus visible au prochain chargement. Elle restera dans votre historique."}
-          </DialogDescription>
+            title={dialog === "publish" ? "Publier cette annonce ?" : "Retirer cette annonce ?"}
+          />
           <h3 className="font-semibold break-words">{dialog === "publish" ? title.trim() : dialog?.title}</h3>
           {dialog === "publish" ? (
             <div className="max-h-40 space-y-2 overflow-auto text-sm">
@@ -231,12 +231,12 @@ export function AnnouncementEditor({ organizationId, organizationName, revision,
             {failed === "refused" ? "Demande refusée, rien n’a changé. Vérifiez les destinataires et l’expiration."
               : "Opération non confirmée. Réessayez sans modifier l’annonce."}
           </p> : null}
-          <div className="flex flex-wrap justify-end gap-2">
+          <DialogActions>
             <Button disabled={busy} variant="outline" onClick={() => { setDialog(null); setFailed(null); }}>Annuler</Button>
             <Button disabled={busy || (dialog === "publish" && (recipients == null || (kind === "people" && recipients === 0)))} variant={dialog === "publish" ? "default" : "destructive"} onClick={confirm}>
               {busy ? "En cours…" : dialog === "publish" ? "Publier" : "Confirmer le retrait"}
             </Button>
-          </div>
+          </DialogActions>
         </DialogContent>
       </Dialog>
     </div>

@@ -1,10 +1,9 @@
 "use client";
 
-import { X } from "lucide-react";
 import { createContext, useCallback, useContext, useRef, useState, type ReactNode } from "react";
 
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogHeader } from "@/components/ui/dialog";
 import { DiscardChangesDialog, UnsavedChangesProvider, useUnsavedChanges } from "@/components/unsaved-changes";
 import type { CreateStaffAction } from "../actions";
 import { CreateStaffForm } from "./create-staff-form";
@@ -78,18 +77,12 @@ export function AddStaffProvider({ action, organizationId, sessionRevision, site
           onPointerDownOutside={(event) => event.preventDefault()}
           ref={contentRef}
         >
-          <div className="flex items-start justify-between gap-4">
-            <div className="min-w-0">
-              <DialogTitle className="text-xl font-semibold tracking-tight">Ajouter une personne</DialogTitle>
-              <DialogDescription className="mt-1 text-sm leading-relaxed text-muted-foreground">
-                Choisissez Caissier ou un rôle personnalisé existant. La personne doit changer son mot de passe temporaire dans les 72 heures. Un propriétaire ne peut pas renvoyer lui-même les identifiants.
-              </DialogDescription>
-            </div>
-            <Button aria-label="Fermer la fenêtre" disabled={busy} onClick={close} size="icon-operational" type="button" variant="ghost">
-              <X aria-hidden="true" />
-            </Button>
-          </div>
-          <div className="mt-5">
+          <DialogHeader
+            closeDisabled={busy}
+            description="Choisissez Caissier ou un rôle personnalisé existant. La personne doit changer son mot de passe temporaire dans les 72 heures. Un propriétaire ne peut pas renvoyer lui-même les identifiants."
+            title="Ajouter une personne"
+          />
+          <div className="mt-2">
             <UnsavedChangesProvider guard={guard}>
               <CreateStaffForm
                 action={action}

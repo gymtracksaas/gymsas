@@ -25,6 +25,7 @@ const router = {
 } as unknown as AppRouterInstance;
 
 document.addEventListener("submit", (event) => {
+  if (event.defaultPrevented) return;
   const form = event.target as HTMLFormElement;
   events.push(`${form.method} ${form.getAttribute("action")}`);
   event.preventDefault();
@@ -43,6 +44,7 @@ function Frame() {
           neutral={state !== "verified"}
           organizationName="Atlas Gym"
           roleLabel="Propriétaire"
+          siteSummary="2 sites"
         >
           <aside aria-label="Menu latéral" style={{ width: collapsed ? 76 : 248, height: 720, overflow: "hidden" }}>
             <SidebarPanel
@@ -50,13 +52,15 @@ function Frame() {
               collapsed={collapsed}
               navigation={navigation}
               neutral={state !== "verified"}
-              onToggleCollapse={() => setCollapsed((value) => !value)}
               organizationName="Atlas Gym"
               roleLabel="Propriétaire"
+              siteSummary="2 sites"
             />
           </aside>
           <WorkspaceHeader
-            headerMeta={{ pathname: "/", trail: [{ label: "Membres", href: "/dashboard/members" }, { label: "Register" }], siteLabel: { kind: "single", name: "Casablanca Anfa Centre", timezone: "Africa/Casablanca" } }}
+            membersHref={state === "verified" ? "/dashboard/members?organization=gym" : null}
+            onToggleSidebar={() => setCollapsed((value) => !value)}
+            sidebarCollapsed={collapsed}
             organizationCount={2}
             organizationName="Atlas Gym"
             roleLabel="Propriétaire"

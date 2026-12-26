@@ -380,6 +380,7 @@ export function RegisterCollectForm({
           </NativeSelect>
           {sites.length === 1 ? <p className={HINT}>Votre seul site attribué est sélectionné.</p> : null}
         </div>
+        <div className="grid gap-5 sm:grid-cols-2">
         <div>
           <label className={LABEL} htmlFor="register-firstName">Prénom</label>
           <input autoComplete="given-name" className={`mt-1.5 ${operationalFieldClass}`} id="register-firstName" maxLength={100} name="firstName" onChange={update("firstName")} required value={draft.firstName} />
@@ -387,6 +388,7 @@ export function RegisterCollectForm({
         <div>
           <label className={LABEL} htmlFor="register-lastName">Nom</label>
           <input autoComplete="family-name" className={`mt-1.5 ${operationalFieldClass}`} id="register-lastName" maxLength={100} name="lastName" onChange={update("lastName")} required value={draft.lastName} />
+        </div>
         </div>
         <div>
           <label className={LABEL} htmlFor="register-phone">Téléphone</label>

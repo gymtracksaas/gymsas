@@ -1,6 +1,8 @@
-import Link from "next/link";
 
+import { PageHeader } from "@/components/page-header";
+import { StatusPill } from "@/components/status";
 import { Card } from "@/components/ui/card";
+import { Detail, DetailList } from "../../_components/record-ui";
 import { ProfilePhoto } from "../../_components/profile-photo";
 import { createCustomerApiRequester } from "@/lib/api/customer-api";
 import { formatSiteDateTime, MOROCCO_TIME_ZONE } from "@/lib/format";
@@ -61,43 +63,29 @@ export default async function StaffDetailPage({ params, searchParams }: {
     <WorkspaceShell
       organization={organization}
       workspace={result.workspace}
-      trail={[{ label: "Équipe", href: listHref }, { label: "Personne" }]}
     >
-      <section aria-labelledby="staff-detail-heading" className="flex flex-col gap-3">
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="flex min-w-0 flex-col gap-2">
-            <h1
-              className="text-3xl font-semibold tracking-tight break-words sm:text-4xl"
-              id="staff-detail-heading"
-            >
-              {staffDisplayLabel(staff)}
-            </h1>
-            <p className="max-w-3xl text-[15px] leading-relaxed text-muted-foreground">
-              {staffAccountRoleLabel(staff)}
-            </p>
-          </div>
-          <span className="rounded-full border border-border px-3 py-1 text-sm">
-            {staffStateLabel(staff)}
-          </span>
-        </div>
-      </section>
+      <PageHeader
+        back={{ href: listHref, label: "Retour à l’équipe" }}
+        description={staffAccountRoleLabel(staff)}
+        headingId="staff-detail-heading"
+        status={<StatusPill label={staffStateLabel(staff)} tone={deactivated ? "neutral" : "positive"} />}
+        title={staffDisplayLabel(staff)}
+      />
 
-      <Card className="max-w-3xl gap-5 rounded-2xl p-5 sm:p-7">
-        <h2 className="text-lg font-semibold">Informations de la personne</h2>
+      <div className="grid items-start gap-5 xl:grid-cols-2">
+      <Card className="gap-5 rounded-2xl p-5 sm:p-6">
+        <h2 className="text-base font-semibold">Informations de la personne</h2>
         <ProfilePhoto id={staff.id} kind="staff" label={staffDisplayLabel(staff)} organizationId={result.organizationId} photoVersion={staff.photoVersion ?? null} />
-        <dl className="grid gap-4 sm:grid-cols-2">
-          <Detail label="Nom" value={staff.displayName ?? "Nom indisponible"} />
-          <Detail label="E-mail" value={staff.contactEmail ?? "E-mail indisponible"} />
-          <Detail label="Rôle" value={staffRoleDetailLabel(staff)} />
-          <Detail label="Accès" value={deactivated ? "Révoqué" : "Actif"} />
-          <Detail label="Accès aux sites" value={siteAccess} />
+        <DetailList>
+          <Detail label="Nom">{staff.displayName ?? "Nom indisponible"}</Detail>
+          <Detail label="E-mail">{staff.contactEmail ?? "E-mail indisponible"}</Detail>
+          <Detail label="Rôle">{staffRoleDetailLabel(staff)}</Detail>
+          <Detail label="Accès">{deactivated ? "Révoqué" : "Actif"}</Detail>
+          <Detail label="Accès aux sites">{siteAccess}</Detail>
           {staff.revokedAt ? (
-            <Detail
-              label="Désactivé le"
-              value={formatSiteDateTime(staff.revokedAt, organization.sites[0]?.timezone ?? MOROCCO_TIME_ZONE)}
-            />
+            <Detail label="Désactivé le">{formatSiteDateTime(staff.revokedAt, organization.sites[0]?.timezone ?? MOROCCO_TIME_ZONE)}</Detail>
           ) : null}
-        </dl>
+        </DetailList>
 
         {deactivated ? (
           <p
@@ -112,18 +100,12 @@ export default async function StaffDetailPage({ params, searchParams }: {
             Cette salle n’est pas active : les accès de l’équipe ne peuvent pas changer pour le moment.
           </p>
         ) : null}
-
-        <div className="flex flex-wrap gap-3">
-          <Link className="inline-flex min-h-11 items-center rounded-lg border border-border px-4 no-underline font-medium transition-colors hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none" href={listHref} prefetch={false}>
-            Retour à l’équipe
-          </Link>
-        </div>
       </Card>
 
       {canReassign ? (
         <section aria-labelledby="assign-staff-title">
-          <Card className="max-w-3xl gap-4 rounded-2xl p-5 sm:p-7">
-            <h2 className="text-lg font-semibold" id="assign-staff-title">Modifier le rôle et les sites</h2>
+          <Card className="gap-4 rounded-2xl p-5 sm:p-6">
+            <h2 className="text-base font-semibold" id="assign-staff-title">Modifier le rôle et les sites</h2>
             <p className="text-sm leading-relaxed text-muted-foreground">
               Vérifiez la modification exacte du rôle et des sites, puis confirmez-la. Le nouvel accès s’applique immédiatement. Le mot de passe ne change pas.
             </p>
@@ -158,8 +140,8 @@ export default async function StaffDetailPage({ params, searchParams }: {
 
       {canDeactivateStaff(organization, staff) ? (
         <section aria-labelledby="reset-cash-pin-title">
-          <Card className="max-w-3xl gap-4 rounded-2xl p-5 sm:p-7">
-            <h2 className="text-lg font-semibold" id="reset-cash-pin-title">Réinitialiser le code de caisse</h2>
+          <Card className="gap-4 rounded-2xl p-5 sm:p-6">
+            <h2 className="text-base font-semibold" id="reset-cash-pin-title">Réinitialiser le code de caisse</h2>
             <p className="text-sm leading-relaxed text-muted-foreground">
               Supprime le code de caisse personnel à 4 chiffres de cette personne dans cette salle. Son prochain encaissement est refusé tant qu’elle n’a pas créé un nouveau code avec son mot de passe. Sa connexion, son rôle et ses sites ne changent pas.
             </p>
@@ -167,15 +149,7 @@ export default async function StaffDetailPage({ params, searchParams }: {
           </Card>
         </section>
       ) : null}
+      </div>
     </WorkspaceShell>
-  );
-}
-
-function Detail({ label, value }: { label: string; value: string }) {
-  return (
-    <div>
-      <dt className="text-[11px] font-semibold tracking-[0.1em] text-muted-foreground uppercase">{label}</dt>
-      <dd className="mt-1 break-words text-sm leading-relaxed text-foreground">{value}</dd>
-    </div>
   );
 }

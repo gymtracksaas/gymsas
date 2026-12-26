@@ -547,7 +547,7 @@ test("dashboard delayed cash sidebar return keeps keyboard search focus, stable 
     expect(traffic.count(watchedPaths.overview) - delayed.overviewBefore, "the dashboard opens one overview").toBe(1);
     expect(dashboardDocuments.length - documentsBefore, "sidebar return keeps the document").toBe(0);
     const before = await dashboardGeometry(page);
-    expect(before.expiredBeforeCash, "deadline previews precede the pending cash section").toBe(true);
+    expect(before.cashAroundLists, "pending cash totals precede the deadline previews and cash details follow them").toBe(true);
     expect(before.searchBeforeLists, "member search precedes the deadline previews").toBe(true);
     expect(before.listsBeforeShortcutsAndAccess, "shortcuts and Your access follow the cash section").toBe(true);
 
@@ -555,7 +555,7 @@ test("dashboard delayed cash sidebar return keeps keyboard search focus, stable 
     await expect(cash).not.toHaveAttribute("aria-busy", "true");
     await expect(page.getByRole("link", { name: "Ouvrir la caisse" })).toBeVisible();
     const after = await dashboardGeometry(page);
-    expect(after.expiredBeforeCash, "deadline previews remain before the cash breakdown").toBe(true);
+    expect(after.cashAroundLists, "deadline previews remain between the cash totals and the cash details").toBe(true);
     expect(after.searchBeforeLists, "member search still precedes the deadline previews").toBe(true);
     expect(after.listsBeforeShortcutsAndAccess, "shortcuts and Your access still follow the cash section").toBe(true);
     assertStableDashboardGeometry(before, after);
@@ -720,7 +720,7 @@ test("dashboard slow expired preview keeps upcoming, search and actions usable u
     const before = await dashboardGeometry(page);
     expect(before.expiredPending, "expired preview is still pending before release").toBe(true);
     expect(before.upcomingBeforeExpired, "upcoming preview precedes the pending expired preview").toBe(true);
-    expect(before.expiredBeforeCash, "pending expired preview precedes pending cash").toBe(true);
+    expect(before.cashAroundLists, "pending cash totals precede the pending expired preview").toBe(true);
 
     hold.release();
     await hold.finished;
@@ -730,7 +730,7 @@ test("dashboard slow expired preview keeps upcoming, search and actions usable u
     const after = await dashboardGeometry(page);
     expect(after.expiredPending, "expired preview settled after release").toBe(false);
     expect(after.upcomingBeforeExpired, "upcoming preview remains before released expired preview").toBe(true);
-    expect(after.expiredBeforeCash, "slow expired release keeps deadline previews before cash").toBe(true);
+    expect(after.cashAroundLists, "slow expired release keeps the deadline previews between the cash sections").toBe(true);
     assertStableDashboardGeometry(before, after);
     await expect(search).toBeFocused();
     await expect(search).toHaveValue("slow-expired-probe");
@@ -758,7 +758,7 @@ test("dashboard delayed cash registration action navigates before cash resolves"
   }
 });
 
-test("dashboard delayed cash refresh keeps one overview and deadline previews before cash", async ({ page, traffic }) => {
+test("dashboard delayed cash refresh keeps one overview and deadline previews below the cash totals", async ({ page, traffic }) => {
   const dashboardDocuments: string[] = [];
   const onRequest = (request: import("@playwright/test").Request) => {
     if (request.isNavigationRequest() && request.frame() === page.mainFrame()) {
@@ -785,10 +785,10 @@ test("dashboard delayed cash refresh keeps one overview and deadline previews be
         expiring?.querySelector("a") &&
         expired?.querySelector("a") &&
         cash?.getAttribute("aria-busy") === "true" &&
-        expired.compareDocumentPosition(cash) & Node.DOCUMENT_POSITION_FOLLOWING &&
-        cash.getBoundingClientRect().top + 1 >= expired.getBoundingClientRect().bottom,
+        cash.compareDocumentPosition(expiring) & Node.DOCUMENT_POSITION_FOLLOWING &&
+        expiring.getBoundingClientRect().top + 1 >= cash.getBoundingClientRect().bottom,
       );
-    }), { message: "refresh shows deadline previews before pending cash" }).toBe(true);
+    }), { message: "refresh shows deadline previews below pending cash totals" }).toBe(true);
     expect(traffic.count(watchedPaths.overview) - overviewBefore, "refresh opens one overview").toBe(1);
     expect(dashboardDocuments.length - documentsBefore, "refresh replaces one dashboard document").toBe(1);
     hold.release();
@@ -1364,7 +1364,8 @@ async function dashboardGeometry(page: import("@playwright/test").Page) {
     const upcomingElement = document.querySelector(upcomingSelector);
     const expiredElement = document.querySelector(expiredSelector);
     const cashElement = document.querySelector('section[aria-labelledby="cash-overview-heading"], section[aria-label="Résumé de la caisse"]');
-    if (!upcomingElement || !expiredElement || !cashElement) throw new Error("Missing dashboard overview sections");
+    const detailsElement = document.querySelector('section[aria-labelledby="cash-details-heading"], section[aria-label="Détail de la caisse"]');
+    if (!upcomingElement || !expiredElement || !cashElement || !detailsElement) throw new Error("Missing dashboard overview sections");
     const upcomingBox = upcomingElement.getBoundingClientRect();
     const expiredBox = expiredElement.getBoundingClientRect();
     const cashBox = cashElement.getBoundingClientRect();
@@ -1387,8 +1388,10 @@ async function dashboardGeometry(page: import("@playwright/test").Page) {
         height: cashBox.height,
       },
       upcomingBeforeExpired,
-      expiredBeforeCash: Boolean(expiredElement.compareDocumentPosition(cashElement) & Node.DOCUMENT_POSITION_FOLLOWING)
-        && cashBox.top + 1 >= expiredBox.bottom,
+      cashAroundLists: Boolean(cashElement.compareDocumentPosition(upcomingElement) & Node.DOCUMENT_POSITION_FOLLOWING)
+        && upcomingBox.top + 1 >= cashBox.bottom
+        && Boolean(expiredElement.compareDocumentPosition(detailsElement) & Node.DOCUMENT_POSITION_FOLLOWING)
+        && detailsElement.getBoundingClientRect().top + 1 >= expiredBox.bottom,
       searchBeforeLists: (() => {
         const searchElement = document.querySelector("#dashboard-member-search");
         return Boolean(searchElement && (searchElement.compareDocumentPosition(upcomingElement) & Node.DOCUMENT_POSITION_FOLLOWING));
@@ -1398,7 +1401,7 @@ async function dashboardGeometry(page: import("@playwright/test").Page) {
         const access = [...document.querySelectorAll("details")].find((node) => node.querySelector("summary")?.textContent?.trim() === "Votre accès") ?? null;
         const follows = (first: Element, second: Element | null) =>
           Boolean(second && (first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING));
-        return follows(cashElement, shortcuts) && follows(shortcuts ?? cashElement, access);
+        return follows(detailsElement, shortcuts) && follows(shortcuts ?? detailsElement, access);
       })(),
       expiredPending: expiredElement.getAttribute("aria-busy") === "true",
       overduePending: Boolean(document.querySelector('section[aria-label="Paiements en retard"][aria-busy="true"]')),

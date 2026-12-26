@@ -1,8 +1,7 @@
 "use client";
 
 import { useRef, useState, type ReactNode } from "react";
-import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
-import { X } from "lucide-react";
+import { Dialog, DialogClose, DialogContent, DialogHeader, DialogTrigger } from "@/components/ui/dialog";
 
 import { Button } from "@/components/ui/button";
 import { DiscardChangesDialog, UnsavedChangesProvider, useUnsavedChanges } from "@/components/unsaved-changes";
@@ -62,27 +61,17 @@ export function AddMemberDialog({
           onPointerDownOutside={(event) => event.preventDefault()}
           ref={contentRef}
         >
-          <div className="flex items-start justify-between gap-4">
-            <div className="min-w-0">
-              <DialogTitle className="text-xl font-semibold tracking-tight">
-                Ajouter un membre
-              </DialogTitle>
-              <DialogDescription className="mt-1 text-sm leading-relaxed text-muted-foreground">
-                Créez un membre dans {organizationName}, sur l’un de vos sites autorisés.
-              </DialogDescription>
-            </div>
-            <DialogClose asChild>
-              <Button aria-label="Fermer la fenêtre d’ajout de membre" size="icon-operational" type="button" variant="ghost">
-                <X aria-hidden="true" />
-              </Button>
-            </DialogClose>
-          </div>
+          <DialogHeader
+            closeLabel="Fermer la fenêtre d’ajout de membre"
+            description={<>Créez un membre dans {organizationName}, sur l’un de vos sites autorisés.</>}
+            title="Ajouter un membre"
+          />
 
-          <div className="mt-5">{children}</div>
+          <div className="mt-2">{children}</div>
 
-          <div className="mt-4 flex justify-end">
+          <div className="mt-2">
             <DialogClose asChild>
-              <Button className="h-11 px-4" type="button" variant="outline">
+              <Button className="h-11 w-full" type="button" variant="outline">
                 Annuler
               </Button>
             </DialogClose>

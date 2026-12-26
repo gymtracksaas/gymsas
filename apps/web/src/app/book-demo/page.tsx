@@ -28,7 +28,7 @@ const NAV_LINK = `inline-flex min-h-11 items-center rounded-full px-3 text-sm fo
 export default function BookDemoPage() {
   return (
     <div
-      className="flex min-h-screen flex-col bg-background text-foreground"
+      className="flex min-h-screen flex-col bg-sidebar text-foreground"
       id="top"
       lang="fr"
     >
@@ -63,11 +63,7 @@ export default function BookDemoPage() {
         <div className="mx-auto w-full max-w-2xl">
           <section aria-labelledby="demo-title">
             <div className="flex items-center gap-3">
-              <span
-                aria-hidden="true"
-                className="h-px w-8 shrink-0 bg-primary"
-              />
-              <p className="text-xs font-semibold tracking-[0.2em] text-primary uppercase">
+              <p className="text-sm font-medium text-muted-foreground">
                 {DEMO_REQUEST_PAGE_COPY.eyebrow}
               </p>
             </div>
@@ -87,7 +83,7 @@ export default function BookDemoPage() {
 
           <section
             aria-label="Formulaire de demande de démo"
-            className="mt-8 rounded-2xl border border-border bg-card p-5 text-card-foreground shadow-xl shadow-black/20 sm:p-7"
+            className="mt-8 rounded-3xl bg-card p-5 text-card-foreground sm:p-7"
           >
             <BookDemoForm />
           </section>

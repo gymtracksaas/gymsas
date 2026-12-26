@@ -28,7 +28,7 @@ export default async function ProfilePage() {
     <Card className="max-w-2xl gap-6 rounded-2xl p-5 sm:p-7">
       <ProfilePhoto editable kind="me" label={email} />
       <div>
-        <p className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">Adresse e-mail</p>
+        <p className="text-xs font-medium text-muted-foreground">Adresse e-mail</p>
         <p className="mt-1 break-all text-sm">{email}</p>
       </div>
       <ActionRow>

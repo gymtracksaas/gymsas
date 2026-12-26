@@ -1,10 +1,10 @@
 "use client";
 
-import { CheckCircle2, X } from "lucide-react";
+import { CheckCircle2 } from "lucide-react";
 
 import { PRIMARY_ACTION_CLASS, SECONDARY_ACTION_CLASS } from "@/components/actions";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogHeader } from "@/components/ui/dialog";
 
 export interface CreatedStaffSummary {
   displayName: string;
@@ -22,40 +22,27 @@ export function StaffCreatedDialog({ created, open, onClose, onCreateAnother }: 
   return (
     <Dialog onOpenChange={(next) => { if (!next) onClose(); }} open={open}>
       <DialogContent onCloseAutoFocus={(event) => event.preventDefault()}>
-        <div className="flex items-start justify-between gap-3">
-          <div className="flex min-w-0 items-start gap-2.5">
-            <span className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-full bg-success text-success-foreground">
-              <CheckCircle2 aria-hidden="true" className="size-5" />
-            </span>
-            <div className="min-w-0 space-y-1">
-              <DialogTitle className="text-lg font-semibold leading-snug text-foreground">Compte créé</DialogTitle>
-              <DialogDescription className="break-words text-sm text-muted-foreground">
-                {created.displayName} peut maintenant se connecter à cette salle.
-              </DialogDescription>
-            </div>
-          </div>
-          <DialogClose asChild>
-            <Button aria-label="Fermer la fenêtre" className="shrink-0" size="icon-operational" type="button" variant="ghost">
-              <X aria-hidden="true" className="size-4" />
-            </Button>
-          </DialogClose>
-        </div>
+        <DialogHeader
+          description={<>{created.displayName} peut maintenant se connecter à cette salle.</>}
+          icon={<CheckCircle2 aria-hidden="true" />}
+          title="Compte créé"
+        />
 
-        <dl className="mt-4 grid gap-3 rounded-lg border border-success-border bg-success/40 p-4 sm:grid-cols-2">
+        <dl className="mt-2 grid gap-3 rounded-xl border border-success-border bg-success/40 p-4 sm:grid-cols-2">
           <div className="min-w-0">
-            <dt className="text-[11px] font-semibold uppercase tracking-[0.1em] text-muted-foreground">Nom</dt>
+            <dt className="text-xs text-muted-foreground">Nom</dt>
             <dd className="mt-1 break-words text-sm text-foreground">{created.displayName}</dd>
           </div>
           <div className="min-w-0">
-            <dt className="text-[11px] font-semibold uppercase tracking-[0.1em] text-muted-foreground">E-mail</dt>
+            <dt className="text-xs text-muted-foreground">E-mail</dt>
             <dd className="mt-1 break-all text-sm text-foreground">{created.email}</dd>
           </div>
           <div className="min-w-0">
-            <dt className="text-[11px] font-semibold uppercase tracking-[0.1em] text-muted-foreground">Rôle</dt>
+            <dt className="text-xs text-muted-foreground">Rôle</dt>
             <dd className="mt-1 break-words text-sm text-foreground">{created.roleName}</dd>
           </div>
           <div className="min-w-0">
-            <dt className="text-[11px] font-semibold uppercase tracking-[0.1em] text-muted-foreground">Sites</dt>
+            <dt className="text-xs text-muted-foreground">Sites</dt>
             <dd className="mt-1 break-words text-sm text-foreground">{created.siteNames.length ? created.siteNames.join(", ") : "Aucun accès à un site"}</dd>
           </div>
         </dl>

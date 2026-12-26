@@ -450,13 +450,13 @@ test("navigation and button-style links stay un-underlined in both themes", asyn
   await signIn(page, owner);
   await page.goto(dashboard("/dashboard"));
 
-  const manage = page.getByRole("navigation", { name: "Gestion", exact: true });
-  const membersLink = manage.getByRole("link", { name: "Membres", exact: true });
+  const daily = page.getByRole("navigation", { name: "Au quotidien", exact: true });
+  const membersLink = daily.getByRole("link", { name: "Membres", exact: true });
   await expect(membersLink).toHaveCSS("text-decoration-line", "none");
   await membersLink.hover();
   await expect(membersLink).toHaveCSS("text-decoration-line", "none");
 
-  const active = page.getByRole("navigation", { name: "Espace de travail", exact: true }).getByRole("link", { name: "Tableau de bord", exact: true });
+  const active = daily.getByRole("link", { name: "Tableau de bord", exact: true });
   await expect(active).toHaveCSS("text-decoration-line", "none");
   await page.getByRole("button", { name: "Menu du compte", exact: true }).click();
   const switchOrganization = page.getByRole("menuitem", { name: /Changer d’organisation/ });
@@ -471,7 +471,7 @@ test("navigation and button-style links stay un-underlined in both themes", asyn
 
   await page.getByRole("button", { name: "Mode clair", exact: true }).click();
   await expect(addMembership).toHaveCSS("text-decoration-line", "none");
-  await expect(manage.getByRole("link", { name: "Membres", exact: true })).toHaveCSS("text-decoration-line", "none");
+  await expect(daily.getByRole("link", { name: "Membres", exact: true })).toHaveCSS("text-decoration-line", "none");
   await page.getByRole("button", { name: "Mode sombre", exact: true }).click();
 
   await page.setViewportSize({ width: 390, height: 844 });
@@ -482,7 +482,7 @@ test("navigation and button-style links stay un-underlined in both themes", asyn
 
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.getByRole("button", { name: "Replier le menu", exact: true }).click();
-  await expect(manage.getByRole("link", { name: "Membres", exact: true })).toHaveCSS("text-decoration-line", "none");
+  await expect(daily.getByRole("link", { name: "Membres", exact: true })).toHaveCSS("text-decoration-line", "none");
 });
 
 test("desktop sidebar restores its width after reloading", async ({ page }) => {
@@ -490,11 +490,11 @@ test("desktop sidebar restores its width after reloading", async ({ page }) => {
   await signIn(page, owner);
   await page.goto(dashboard("/dashboard"));
   const sidebar = page.getByRole("complementary", { name: "Menu latéral" });
-  await sidebar.getByRole("button", { name: "Replier le menu" }).click();
+  await page.getByRole("button", { name: "Replier le menu" }).click();
   await expect(sidebar).toHaveCSS("width", "76px");
   await page.reload();
   await expect(sidebar).toHaveCSS("width", "76px");
-  await sidebar.getByRole("button", { name: "Déplier le menu" }).click();
+  await page.getByRole("button", { name: "Déplier le menu" }).click();
   await page.reload();
   await expect(sidebar).toHaveCSS("width", "248px");
 });
@@ -672,11 +672,11 @@ test("daily gym screens show no English text and stay inside narrow screens", as
 
     await test.step("the collapsed menu keeps its French names", async () => {
       const sidebar = page.getByRole("complementary", { name: "Menu latéral" });
-      await sidebar.getByRole("button", { name: "Replier le menu" }).click();
+      await page.getByRole("button", { name: "Replier le menu" }).click();
       await expect(sidebar).toHaveCSS("width", "76px");
       await expect(sidebar.getByRole("link", { name: "Abonnements", exact: true })).toBeVisible();
       await expectFrenchScreen(page, "the collapsed menu");
-      await sidebar.getByRole("button", { name: "Déplier le menu" }).click();
+      await page.getByRole("button", { name: "Déplier le menu" }).click();
     });
 
     for (const width of [320, 390]) {
