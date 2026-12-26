@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 
 import { announcementRealtimeTopic, createAnnouncementRealtimeManager } from "./realtime-manager.ts";
 
-function createHarness() {
+function createHarness(canReconnect = () => true) {
   let revision = "rev-a";
   let userId = "USER-A";
   let token = "token-a";
@@ -56,6 +56,7 @@ function createHarness() {
 
   const manager = createAnnouncementRealtimeManager({
     enabled: () => true,
+    canReconnect,
     getClient: () => supabase,
     getSessionRevision: () => revision,
     observeRevision: (cb) => {
@@ -214,4 +215,30 @@ test("refreshes realtime auth token on TOKEN_REFRESHED and evicts failed setAuth
   assert.deepEqual(h.setAuthTokens, ["token-a", "refreshed-token"]);
   stop2();
   h.manager.closeAll();
+});
+
+test("hidden tabs defer failed joins until a visible resume", async () => {
+  let visible = true;
+  const h = createHarness(() => visible);
+  h.manager.subscribe("ORG-1", "rev-a", () => {}, () => {});
+  await h.flushMicrotasks();
+  h.createdChannels[0].onStatus("CHANNEL_ERROR");
+  visible = false;
+  h.flushTimers();
+  h.emitResume();
+  await h.flushMicrotasks();
+  assert.equal(h.createdChannels.length, 1);
+  assert.equal(h.timers.size, 0);
+  visible = true;
+  h.emitResume();
+  await h.flushMicrotasks();
+  assert.equal(h.createdChannels.length, 2);
+  visible = false;
+  h.createdChannels[1].onStatus("CHANNEL_ERROR");
+  assert.equal(h.timers.size, 0);
+  h.manager.closeAll();
+  visible = true;
+  h.emitResume();
+  await h.flushMicrotasks();
+  assert.equal(h.createdChannels.length, 2);
 });
