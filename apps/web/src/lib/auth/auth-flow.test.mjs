@@ -65,8 +65,6 @@ test("signup confirmation messaging is neutral and provider-safe", () => {
 test("signup error messaging is fixed and generic", () => {
   assert.equal(typeof SIGNUP_GENERIC_ERROR, "string");
   assert.ok(SIGNUP_GENERIC_ERROR.length > 0);
-  // It is a constant, so a provider message can never reach the UI through it.
-  assert.equal(SIGNUP_GENERIC_ERROR, SIGNUP_GENERIC_ERROR);
   assert.equal(SIGNUP_GENERIC_ERROR.includes(TOKEN), false);
 });
 

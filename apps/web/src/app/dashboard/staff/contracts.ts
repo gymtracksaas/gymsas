@@ -1,3 +1,4 @@
+import { validUtcTimestamp } from "../../../lib/api/timestamp.ts";
 import type { CustomerFailure, ResponseValidator } from "@/lib/api/customer-api";
 import type { MeContextOrganization } from "@/lib/api/me-context";
 
@@ -74,11 +75,6 @@ export interface UpdateStaffAssignmentOutcome {
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const text = (value: unknown): value is string => typeof value === "string";
 
-function validTimestamp(value: unknown): value is string {
-  return text(value) && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/.test(value) &&
-    Number.isFinite(Date.parse(value));
-}
-
 export const validateStaffMember: ResponseValidator<StaffMember> = (value) => {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Invalid staff member");
   const record = value as Record<string, unknown>;
@@ -96,8 +92,8 @@ export const validateStaffMember: ResponseValidator<StaffMember> = (value) => {
       (record.status !== "active" && record.status !== "deactivated") ||
       !Array.isArray(record.siteIds) || !record.siteIds.every((site) => text(site) && UUID.test(site)) ||
       !(record.photoVersion === undefined || record.photoVersion === null || (text(record.photoVersion) && UUID.test(record.photoVersion))) ||
-      !validTimestamp(record.createdAt) ||
-      (record.status === "active" ? record.revokedAt !== null : !validTimestamp(record.revokedAt))) {
+      !validUtcTimestamp(record.createdAt) ||
+      (record.status === "active" ? record.revokedAt !== null : !validUtcTimestamp(record.revokedAt))) {
     throw new Error("Invalid staff member");
   }
   return {

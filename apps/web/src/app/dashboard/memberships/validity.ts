@@ -1,5 +1,6 @@
+import { validCalendarDate, validUtcTimestamp } from "../../../lib/api/timestamp.ts";
 import { isSupportedSiteTimezone } from "../../../lib/api/me-context.ts";
-import { validateMembership, validateMembershipDetailRelations, validMembershipDate, type Membership, type MembershipRelations } from "./contracts.ts";
+import { validateMembership, validateMembershipDetailRelations, type Membership, type MembershipRelations } from "./contracts.ts";
 
 export const EFFECTIVE_MEMBERSHIP_STATUSES = ["scheduled", "active", "expired", "cancelled", "suspended"] as const;
 export type EffectiveMembershipStatus = typeof EFFECTIVE_MEMBERSHIP_STATUSES[number];
@@ -13,7 +14,7 @@ export interface MembershipRead extends Membership { validity: MembershipValidit
 export interface MembershipDetailRead extends MembershipRead { relations: MembershipRelations }
 
 function validEvaluationInstant(value: unknown): value is string {
-  return typeof value === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/.test(value) && Number.isFinite(Date.parse(value));
+  return validUtcTimestamp(value) && value.length <= 24;
 }
 
 export function expectedValidityStatus(member: Pick<Membership, "status" | "startDate" | "endDate">, localDate: string): EffectiveMembershipStatus {
@@ -35,7 +36,7 @@ function siteDateMatchesInstant(localDate: string, evaluatedAt: string): boolean
 function parseValidity(value: unknown, member: Membership): MembershipValidity {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Missing membership validity");
   const row = value as Record<string, unknown>;
-  if (!validMembershipDate(row.localDate) || !isSupportedSiteTimezone(row.timezone) ||
+  if (!validCalendarDate(row.localDate) || !isSupportedSiteTimezone(row.timezone) ||
       !validEvaluationInstant(row.evaluatedAt)) {
     throw new Error("Invalid membership validity date");
   }

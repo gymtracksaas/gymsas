@@ -169,13 +169,6 @@ export interface GymtrackApiFailure {
 
 export type GymtrackApiResult<T> = GymtrackApiSuccess<T> | GymtrackApiFailure;
 
-/**
- * Authenticated API headers.
- *
- * Kept exported (and behaviour-compatible) because the existing
- * me-context tests pin its exact shape: `Authorization` is always present and
- * the bypass header is added only for a non-blank secret.
- */
 export function buildApiHeaders(
   accessToken: string,
   bypassSecret?: string,

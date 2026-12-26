@@ -68,7 +68,7 @@ function Harness() {
         <h1 className="text-2xl font-semibold">Sara Demo</h1>
         <AssignStaffForm
           currentRoleId={ROLE_A}
-          currentSiteIds={mode === "lastsite" ? [NORTH] : [NORTH]}
+          currentSiteIds={[NORTH]}
           organizationId={ORG}
           permissions={permissions}
           roles={roles}

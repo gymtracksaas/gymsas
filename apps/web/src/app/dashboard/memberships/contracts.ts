@@ -1,3 +1,4 @@
+import { validCalendarDate, validTimestamp } from "../../../lib/api/timestamp.ts";
 import type { CustomerFailure, ResponseValidator } from "@/lib/api/customer-api";
 import type { MeContextOrganization } from "@/lib/api/me-context";
 import { customGrantedPermissions } from "../members/contracts.ts";
@@ -80,22 +81,12 @@ const record = (value: unknown): Record<string, unknown> => {
 };
 const uuid = (value: unknown): value is string => typeof value === "string" && UUID.test(value);
 const text = (value: unknown): value is string => typeof value === "string";
-const timestamp = (value: unknown): value is string => text(value) && Number.isFinite(Date.parse(value));
-
-export function validMembershipDate(value: unknown): value is string {
-  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
-  const [year, month, day] = value.split("-").map(Number);
-  if (year < 1 || month < 1 || month > 12) return false;
-  const leapYear = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
-  const monthDays = [31, leapYear ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
-  return day >= 1 && day <= monthDays[month - 1];
-}
 
 export const validateMembership: ResponseValidator<Membership> = (value) => {
   const item = record(value);
   if (!uuid(item.id) || !uuid(item.organizationId) || !uuid(item.siteId) || !uuid(item.memberId) || !uuid(item.planId) ||
-      !validMembershipDate(item.startDate) || !validMembershipDate(item.endDate) || item.endDate < item.startDate ||
-      !MEMBERSHIP_STATUSES.includes(item.status as MembershipStatus) || !timestamp(item.createdAt) || !timestamp(item.updatedAt)) {
+      !validCalendarDate(item.startDate) || !validCalendarDate(item.endDate) || item.endDate < item.startDate ||
+      !MEMBERSHIP_STATUSES.includes(item.status as MembershipStatus) || !validTimestamp(item.createdAt) || !validTimestamp(item.updatedAt)) {
     throw new Error("Invalid membership");
   }
   return {
@@ -469,7 +460,7 @@ export function membershipFormFields(data: FormData): MembershipFormFields | nul
   const planId = value("planId");
   const startDate = value("startDate");
   const endDate = value("endDate");
-  if (!planId || !validMembershipDate(startDate) || !validMembershipDate(endDate) || endDate < startDate ||
+  if (!planId || !validCalendarDate(startDate) || !validCalendarDate(endDate) || endDate < startDate ||
       !isMembershipStatus(status)) return null;
   return { planId, startDate, endDate, status };
 }

@@ -1,3 +1,5 @@
+import { asRecord } from "../record.ts";
+import { validTimestamp } from "./timestamp.ts";
 import {
   tryRequestGymtrackApi,
   type GymtrackApiAuth,
@@ -119,12 +121,6 @@ export async function requestAdminApi<T>(
   throw adminErrorFromTransport(result.error);
 }
 
-function asRecord(value: unknown): Record<string, unknown> | null {
-  return typeof value === "object" && value !== null && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : null;
-}
-
 export function contractFail(message: string): never {
   throw new AdminContractError(`Unexpected Gymtrack Admin data: ${message}`);
 }
@@ -158,7 +154,7 @@ export function contractTimestamp(
   context: string,
 ): string {
   const value = contractText(record, key, context);
-  if (Number.isNaN(Date.parse(value))) {
+  if (!validTimestamp(value)) {
     contractFail(`${context} has an unreadable "${key}".`);
   }
   return value;

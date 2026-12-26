@@ -1,3 +1,4 @@
+import { validUtcTimestamp } from "../../../lib/api/timestamp.ts";
 import type { CustomerFailure, ResponseValidator } from "@/lib/api/customer-api";
 import type { MeContextOrganization } from "@/lib/api/me-context";
 
@@ -39,7 +40,7 @@ export const validateMember: ResponseValidator<Member> = (value) => {
       (photoVersion !== null && (!text(photoVersion) || !UUID.test(photoVersion))) || !text(record.firstName) || !text(record.lastName) ||
       !nullableText(record.phone) || !nullableText(record.email) ||
       (record.status !== "active" && record.status !== "inactive") ||
-      !validTimestamp(record.createdAt) || !validTimestamp(record.updatedAt)) {
+      !validUtcTimestamp(record.createdAt) || !validUtcTimestamp(record.updatedAt)) {
     throw new Error("Invalid member");
   }
   return {
@@ -67,11 +68,6 @@ export const validateMemberPage: ResponseValidator<MemberPage> = (value) => {
   }
   return { items: record.items.map(validateMember), limit: record.limit, offset: record.offset, hasMore: record.hasMore };
 };
-
-function validTimestamp(value: unknown): value is string {
-  return text(value) && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/.test(value) &&
-    Number.isFinite(Date.parse(value));
-}
 
 export function memberResponseValidator(
   organizationId: string,

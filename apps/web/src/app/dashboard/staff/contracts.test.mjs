@@ -91,6 +91,7 @@ test("staff validators reject malformed state, ids, and envelopes", () => {
     { ...STAFF, customRoleId: "foreign" },
     { ...STAFF, revokedAt: "2026-10-18T08:00:00.000Z" }, // active must not carry a revocation
     { ...DEACTIVATED, revokedAt: null }, // deactivated must carry one
+    { ...DEACTIVATED, revokedAt: "2026-04-31T10:00:00Z" },
     { ...DEACTIVATED, revokedAt: "not-a-timestamp" },
   ]) assert.throws(() => validateStaffMember(invalid));
   assert.throws(() => validateStaffPage({ items: [null], limit: 25, offset: 0, hasMore: false }));

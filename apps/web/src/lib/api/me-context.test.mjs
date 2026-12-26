@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { buildApiHeaders } from "./server-api.ts";
 import {
-  buildApiHeaders,
   getMeContext,
   isSupportedSiteTimezone,
   getMeContextForAuth,
@@ -770,6 +770,7 @@ test("workspace announcement summary is validated without rejecting the workspac
     { total: 1.5, unread: 0, importantAnnouncement: null },
     { total: 0, unread: 0, importantAnnouncement: important },
     { total: 1, unread: 1, importantAnnouncement: { ...important, priority: "normal" } },
+    { total: 1, unread: 1, importantAnnouncement: { ...important, publishedAt: "2026-11-31T08:00:00+00:00" } },
     { total: 1, unread: 1, importantAnnouncement: { ...important, title: " " } },
     { total: 1, unread: 1, importantAnnouncement: { ...important, read: undefined } },
     { total: 1, unread: 1, importantAnnouncement: { ...important, read: "false" } },

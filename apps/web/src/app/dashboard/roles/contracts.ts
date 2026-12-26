@@ -1,3 +1,4 @@
+import { validUtcTimestamp } from "../../../lib/api/timestamp.ts";
 import type { CustomerFailure, ResponseValidator } from "@/lib/api/customer-api";
 import type { MeContextOrganization } from "@/lib/api/me-context";
 import { permissionInFrench } from "./permission-words.ts";
@@ -57,7 +58,7 @@ export function validateStaffRoleEditPreview(value: unknown, organizationId: str
       !Array.isArray(record.proposedPermissions) || !record.proposedPermissions.every(text) ||
       !Array.isArray(record.added) || !record.added.every(text) || !Array.isArray(record.removed) || !record.removed.every(text) ||
       !Number.isInteger(record.affectedCount) || !Array.isArray(record.affectedStaff) || record.affectedCount !== record.affectedStaff.length ||
-      !text(record.intent) || !UUID.test(record.intent) || !validTimestamp(record.expiresAt)) throw new Error("Invalid role edit preview");
+      !text(record.intent) || !UUID.test(record.intent) || !validUtcTimestamp(record.expiresAt)) throw new Error("Invalid role edit preview");
   const proposed = record.proposedPermissions as string[];
   const added = record.added as string[];
   const removed = record.removed as string[];
@@ -141,14 +142,6 @@ export const EMPTY_ROLE_FORM_STATE: RoleFormState = { message: null };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const text = (value: unknown): value is string => typeof value === "string";
 
-function validTimestamp(value: unknown): value is string {
-  return (
-    text(value) &&
-    /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/.test(value) &&
-    Number.isFinite(Date.parse(value))
-  );
-}
-
 export const validateStaffRole: ResponseValidator<StaffRoleDefinition> = (value) => {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     throw new Error("Invalid staff role");
@@ -166,7 +159,7 @@ export const validateStaffRole: ResponseValidator<StaffRoleDefinition> = (value)
     record.catalogVersion < 1 ||
     !Array.isArray(record.permissions) ||
     !record.permissions.every((key) => text(key) && key.trim().length > 0) ||
-    !validTimestamp(record.createdAt)
+    !validUtcTimestamp(record.createdAt)
   ) {
     throw new Error("Invalid staff role");
   }

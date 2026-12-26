@@ -1,5 +1,6 @@
 "use client";
 
+import { asRecord } from "../../lib/record.ts";
 import { Button } from "@/components/ui/button";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 
@@ -60,12 +61,6 @@ const INPUT_CLASS =
 
 const INPUT_ERROR_CLASS =
   "border-danger-foreground focus:border-danger-foreground focus-visible:ring-danger-foreground/40";
-
-function asRecord(value: unknown): Record<string, unknown> | null {
-  return typeof value === "object" && value !== null && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : null;
-}
 
 async function readBody(response: Response): Promise<Record<string, unknown> | null> {
   try {

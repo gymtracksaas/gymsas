@@ -252,7 +252,6 @@ export class AuthAdminService {
    * the installed SDK's `admin.updateUserById` call. Supabase Auth's Admin
    * handler calls UpdatePassword(tx, nil): global session deletion commits in
    * the same transaction. Unlike the public updateUser path, no session survives.
-   * See docs/credential-password-recovery.md for the pinned provider contract.
    */
   async setPassword(
     principalId: string,

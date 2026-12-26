@@ -1,4 +1,4 @@
-import { existsSync, writeFileSync } from 'node:fs';
+import { writeFileSync } from 'node:fs';
 
 import { sql, type SQL } from 'drizzle-orm';
 import { PgDialect } from 'drizzle-orm/pg-core';
@@ -23,11 +23,6 @@ import {
 } from './support/customer-postgres-harness.js';
 
 const { atlas, atlasOwner, atlasOne, atlasTwo, suspendedOrg, suspendedOwner } = customerFixture;
-const projectionMigration = new URL(
-  '../../../supabase/migrations/20261219090000_dashboard_cash_projection.sql',
-  import.meta.url,
-);
-const hasProjectionMigration = existsSync(projectionMigration);
 
 const activeCollector = id(330);
 const activeCollectorMembership = id(331);
@@ -487,7 +482,7 @@ async function seedFixture() {
     FROM app.sites s ORDER BY s.organization_id, s.id`;
 }
 
-describe.skipIf(!hasProjectionMigration)('dashboard cash projection read', () => {
+describe('dashboard cash projection read', () => {
   beforeAll(async () => {
     harness = await startCustomerPostgres({ isolation: 'template' });
     gate = new CredentialGateService(harness.database);

@@ -341,6 +341,7 @@ test("a malformed organization row fails loudly instead of being dropped", async
   assert.throws(() => normalizeAdminOrganization({ ...ORGANIZATION, currency: undefined }), AdminContractError);
   assert.throws(() => normalizeAdminOrganization({ ...ORGANIZATION, status: "archived" }), AdminContractError);
   assert.throws(() => normalizeAdminOrganization({ ...ORGANIZATION, createdAt: "nope" }), AdminContractError);
+  assert.throws(() => normalizeAdminOrganization({ ...ORGANIZATION, createdAt: "2026-02-29T10:00:00Z" }), AdminContractError);
   assert.throws(() => normalizeAdminOrganization(null), AdminContractError);
   assert.deepEqual(normalizeAdminOrganization(ORGANIZATION), ORGANIZATION);
 });
