@@ -19,6 +19,12 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 - **Guardrail proposal** None (one-off). The test now covers logs with color codes.
 - **Review (2026-12-26, Codex)** PR #759 accepted green CI from an old base. It now compares the merge commit CI tested with the current base and head.
 
+### 2026-12-26 — Issue #760 (10WH runtime measurements)
+- **Lane & models** Delusional Perf, Codex and independent investigators.
+- **Friction** Uniform fixtures understated the cost of filtering members by a quiet site.
+- **Root cause** The organization-wide order scanned 90,002 newer rows before reaching that site.
+- **Guardrail proposal** None (one-off). Compare quiet and busy sites and verify identical pages under RLS.
+
 ### 2026-12-26 — Issue #752 (shared application and tooling code)
 - **Lane & models** Standard, GPT-6.2 Sol low and Codex review.
 - **Friction** Sonar counts historical migration text and independently runnable preview queries.
@@ -131,9 +137,3 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 - **Second friction:** The migration committed on DEV, then the catalog check refused it. An earlier column was dropped from `app.announcements` on DEV, so the new column has raw number 14 there and 13 everywhere else.
 - **Root cause:** The site rule was small enough to repeat, so no shared rule existed. The catalog check compared PostgreSQL's raw column number, which a dropped column never gives back.
 - **Guardrail:** `receivesAnnouncement` owns the rule, and the integration test compares the feed, the count, the summary and a direct database read for every reader. The catalog check now compares column order, and `workflow.test.mjs` still refuses missing, extra and reordered columns.
-
-### 2026-12-23 — Issue #684 (Sonar scan on every PR into develop)
-- **Lane & model(s):** `Simple` — Claude Opus, solo.
-- **Friction / mistake observed:** The first answer said a paid plan was needed to scan PRs into `develop`; the vendor docs allow renaming the project's main branch on the Free plan.
-- **Root cause:** The plan table was read without checking how Sonar defines its main branch.
-- **Guardrail proposal:** None (one-off).
