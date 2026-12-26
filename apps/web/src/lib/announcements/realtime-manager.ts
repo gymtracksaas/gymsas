@@ -28,6 +28,7 @@ type Subscription = {
 
 export type RealtimeDeps = {
   enabled: () => boolean;
+  canReconnect?: () => boolean;
   getClient: () => SupabaseClient | null | Promise<SupabaseClient | null>;
   getSessionRevision: () => string | null;
   observeRevision: (onChange: () => void) => () => void;
@@ -82,7 +83,7 @@ export function createAnnouncementRealtimeManager(deps: RealtimeDeps) {
     if (!stopObservingResume && deps.observeResume) {
       stopObservingResume = deps.observeResume(() => {
         for (const subscription of [...subscriptions.values()]) {
-          if (!revisionValid(subscription) || subscription.channel || subscription.connecting) continue;
+          if (!readyToReconnect(subscription)) continue;
           if (subscription.reconnectTimer !== undefined) {
             deps.clearTimer(subscription.reconnectTimer);
             subscription.reconnectTimer = undefined;
@@ -165,13 +166,17 @@ export function createAnnouncementRealtimeManager(deps: RealtimeDeps) {
     }, deps.coalesceMs);
   }
 
+  function readyToReconnect(subscription: Subscription) {
+    return revisionValid(subscription) && !subscription.channel && !subscription.connecting && deps.canReconnect?.() !== false;
+  }
+
   function scheduleReconnect(subscription: Subscription) {
-    if (!revisionValid(subscription) || subscription.reconnectTimer !== undefined || subscription.connecting) return;
+    if (!readyToReconnect(subscription) || subscription.reconnectTimer !== undefined) return;
     const delay = Math.min(RECONNECT_BASE_MS * 2 ** subscription.reconnectAttempts, RECONNECT_MAX_MS);
     subscription.reconnectAttempts += 1;
     subscription.reconnectTimer = deps.setTimer(() => {
       subscription.reconnectTimer = undefined;
-      if (!revisionValid(subscription) || subscription.channel || subscription.connecting) return;
+      if (!readyToReconnect(subscription)) return;
       resolveAndConnect(subscription);
     }, delay);
   }

@@ -29,6 +29,7 @@ async function browserClient(): Promise<SupabaseClient | null> {
 
 const defaultManager = createAnnouncementRealtimeManager({
   enabled: () => process.env.NEXT_PUBLIC_ANNOUNCEMENT_REALTIME === REALTIME_MODE,
+  canReconnect: () => document.visibilityState === "visible",
   getClient: browserClient,
   getSessionRevision: currentSessionRevision,
   observeRevision: observeSessionRevision,
