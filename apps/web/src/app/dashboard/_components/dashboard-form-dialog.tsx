@@ -49,7 +49,7 @@ export function DashboardFormDialog({ title, wide, children }: {
   const router = useRouter();
   const opener = useRef<HTMLElement | null>(null);
   const dismissRequested = useRef(false);
-  const guard = useUnsavedChanges();
+  const guard = useUnsavedChanges({ beforeUnload: true });
 
   function dismiss() {
     if (dismissRequested.current) return;

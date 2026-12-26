@@ -30,8 +30,8 @@ export async function RegisterCollectScreen({ searchParams, inDialog }: { inDial
   const params = await searchParams;
   const requester = createCustomerApiRequester();
   const selection = await selectedOrganization(params.organization, PATH, requester);
-  if ("failure" in selection) return <MemberFailure failure={selection.failure} />;
-  if (typeof selection.organizationId !== "string") return <MemberFailure failure="validation" />;
+  if ("failure" in selection) return <MemberFailure failure={selection.failure} inDialog={inDialog} />;
+  if (typeof selection.organizationId !== "string") return <MemberFailure failure="validation" inDialog={inDialog} />;
   const organizationId = selection.organizationId;
 
   const plansFetchedAt = Date.now();
@@ -47,16 +47,16 @@ export async function RegisterCollectScreen({ searchParams, inDialog }: { inDial
     workspace = plansResult.workspace;
   }
   else if (plansResult.failure === "unauthenticated") redirect("/login");
-  else if (plansResult.failure !== "forbidden") return <MemberFailure failure={plansResult.failure} />;
+  else if (plansResult.failure !== "forbidden") return <MemberFailure failure={plansResult.failure} inDialog={inDialog} />;
   else {
     const result = await requester.getContext();
     if (!result.ok) {
       if (result.reason === "unauthenticated") redirect("/login");
       if (result.reason === "forbidden") redirect("/no-access");
-      return <MemberFailure failure="unavailable" />;
+      return <MemberFailure failure="unavailable" inDialog={inDialog} />;
     }
     const contextOrganization = result.context.organizations.find((item) => item.id.toLowerCase() === organizationId.toLowerCase());
-    if (!contextOrganization) return <MemberFailure failure="forbidden" />;
+    if (!contextOrganization) return <MemberFailure failure="forbidden" inDialog={inDialog} />;
     organization = contextOrganization;
     workspace = {
       user: result.context.user,
@@ -94,9 +94,9 @@ export async function RegisterCollectScreen({ searchParams, inDialog }: { inDial
     );
   }
 
-  if (!plansResult.ok) return <MemberFailure failure={plansResult.failure} />;
+  if (!plansResult.ok) return <MemberFailure failure={plansResult.failure} inDialog={inDialog} />;
   if (plansResult.data.items.some((item) => item.organizationId.toLowerCase() !== organizationId.toLowerCase() || !item.isActive)) {
-    return <MemberFailure failure="contract-error" />;
+    return <MemberFailure failure="contract-error" inDialog={inDialog} />;
   }
 
   const attemptScope = createHash("sha256")

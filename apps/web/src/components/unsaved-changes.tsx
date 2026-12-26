@@ -50,6 +50,7 @@ function createUnsavedChanges(
 ) {
   const mounted = new Map<HTMLElement, TrackedEntry>();
   const known = new WeakMap<HTMLElement, TrackedEntry>();
+  const bypassListeners = new Set<() => void>();
   let pendingLeave: (() => void) | null = null;
   let returnTargets: (Element | null)[] = [];
   let lastField: Element | null = null;
@@ -189,6 +190,11 @@ function createUnsavedChanges(
       bypassed = true;
       disarmBeforeUnload();
       keep();
+      for (const listener of bypassListeners) listener();
+    },
+    onBypass(listener: () => void) {
+      bypassListeners.add(listener);
+      return () => { bypassListeners.delete(listener); };
     },
     resume() {
       bypassed = false;
@@ -206,6 +212,7 @@ function createUnsavedChanges(
 
 export function useUnsavedChanges(options?: { beforeUnload?: boolean }) {
   const beforeUnload = options?.beforeUnload === true;
+  const onSurroundingBypass = useSurroundingUnsavedChanges()?.onBypass;
   const [asking, setAsking] = useState(false);
   const [actions] = useState(() => createUnsavedChanges(setAsking, beforeUnload));
 
@@ -218,6 +225,10 @@ export function useUnsavedChanges(options?: { beforeUnload?: boolean }) {
       actions.dispose();
     };
   }, [actions, beforeUnload]);
+
+  useEffect(() => {
+    if (beforeUnload) return onSurroundingBypass?.(actions.bypass);
+  }, [actions, beforeUnload, onSurroundingBypass]);
 
   return useMemo(() => ({ ...actions, asking }), [actions, asking]);
 }
@@ -240,6 +251,7 @@ export function UnsavedChangesProvider({ guard, children }: { guard: UnsavedChan
     discard: guard.discard,
     saved: guard.saved,
     bypass: guard.bypass,
+    onBypass: guard.onBypass,
     resume: guard.resume,
     dispose: guard.dispose,
     restoreFocus: guard.restoreFocus,
@@ -251,6 +263,7 @@ export function UnsavedChangesProvider({ guard, children }: { guard: UnsavedChan
     guard.discard,
     guard.saved,
     guard.bypass,
+    guard.onBypass,
     guard.resume,
     guard.dispose,
     guard.restoreFocus,

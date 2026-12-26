@@ -324,6 +324,10 @@ cashCopyTest("Members cash actions use consistent French for Staff and Owner", a
       }
     }
     if (actor === owner) {
+      const refreshWarning = page.waitForEvent("dialog", (warning) => warning.type() === "beforeunload");
+      await page.evaluate(() => { setTimeout(() => window.location.reload(), 0); });
+      await (await refreshWarning).dismiss();
+      await expect(registration.getByLabel("Formule", { exact: true })).toHaveValue(plan);
       await registration.getByRole("button", { name: "Fermer la fenêtre" }).click();
       await page.getByRole("button", { name: "Abandonner", exact: true }).click();
       await expect(page).toHaveURL(membersPath);

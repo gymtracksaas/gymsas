@@ -69,7 +69,9 @@ The Platform Admin organization detail offers **Create Owner account** while the
   warning where supported. The question reads *Abandonner vos modifications ?*,
   *Ce que vous avez saisi sera perdu.*, *Continuer la saisie*, *Abandonner*. A save, log out, session change
   and automatic workspace reload are never blocked (`bypass()` disarms
-  `beforeunload` and closes any open discard dialog). **Accepted limit:**
+  `beforeunload` and closes any open discard dialog). Dashboard form popups
+  arm the same refresh and tab-close warning, and the workspace-shell
+  `bypass()` also reaches the open popup. **Accepted limit:**
   Browser Back and the Android Back gesture leave without asking; browser
   history is never modified or intercepted.
 - Use AsyncCombobox for searchable options. Keep permissions, endpoint queries,
