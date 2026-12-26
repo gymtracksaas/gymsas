@@ -47,12 +47,12 @@ export function RegistrationReceiptDialog({
           </div>
           <DialogClose asChild>
             <Button aria-label="Fermer" className="shrink-0" size="icon-operational" type="button" variant="ghost">
-              <X aria-hidden="true" className="size-4" />
+              <X aria-hidden="true" />
             </Button>
           </DialogClose>
         </div>
 
-        <ReceiptSummaryCard className="mt-4 w-full" operation="registration" receipt={receipt} timeZone={timeZone} />
+        <ReceiptSummaryCard className="mt-3 w-full" operation="registration" receipt={receipt} timeZone={timeZone} />
 
         <div className="mt-4 flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
           {actions}

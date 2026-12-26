@@ -76,17 +76,10 @@ test("dashboard links to Members, Plans and Memberships with the verified organi
   const dashboard = code("app/dashboard/page.tsx");
   assert.match(dashboard, /resolveStaffOrganization\(/);
   assert.match(dashboard, /const organization = selection\.organization/);
-  for (const [feature, label] of [
-    ["members", "Membres"],
-    ["plans", "Formules"],
-    ["memberships", "Abonnements"],
-  ]) {
-    const expectedHref =
-      `href={\`/dashboard/${feature}?organization=\${encodeURIComponent(organization.id)}\`}`;
-    assert.ok(
-      dashboard.includes(expectedHref) && dashboard.includes(label),
-      `${label} must preserve the verified organization selection`,
-    );
+  assert.match(dashboard, /const organizationQuery = encodeURIComponent\(organization\.id\)/);
+  assert.match(dashboard, /href=\{`\/dashboard\/\$\{shortcut\}\?organization=\$\{organizationQuery\}`\}/);
+  for (const feature of ["members", "plans", "memberships"]) {
+    assert.match(dashboard, new RegExp(`const shortcuts = \\([^)]*"${feature}"`));
   }
 });
 
@@ -121,7 +114,7 @@ test("no owned surface introduces a fixed pixel width that could overflow 375px"
   const shell = read("components/app-screen.tsx");
   assert.match(shell, /px-4[\s\S]*sm:px-6/);
   assert.match(shell, /max-w-md/);
-  assert.match(shell, /text-2xl[\s\S]*sm:text-3xl/);
+  assert.match(shell, /text-3xl[\s\S]*sm:text-4xl/);
 });
 
 test("the invite screen never renders or transports a token in a URL", () => {

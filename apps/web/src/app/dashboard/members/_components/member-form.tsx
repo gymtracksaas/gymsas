@@ -75,6 +75,7 @@ export function MemberForm({
           </NativeSelect>
         </div>
       )}
+      <div className="grid gap-5 sm:grid-cols-2">
       <div>
         <FieldLabel htmlFor="firstName">Prénom</FieldLabel>
         <input autoComplete="given-name" className={inputClass} id="firstName" maxLength={100} name="firstName" required {...controlled("firstName")} />
@@ -82,6 +83,7 @@ export function MemberForm({
       <div>
         <FieldLabel htmlFor="lastName">Nom</FieldLabel>
         <input autoComplete="family-name" className={inputClass} id="lastName" maxLength={100} name="lastName" required {...controlled("lastName")} />
+      </div>
       </div>
       <div>
         <FieldLabel htmlFor="phone">Téléphone</FieldLabel>

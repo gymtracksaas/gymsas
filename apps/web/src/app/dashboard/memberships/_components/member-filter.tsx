@@ -15,12 +15,12 @@ interface MemberFilterProps {
 }
 
 export async function MemberFilter({ organizationId, filters, request }: MemberFilterProps) {
-  return <section aria-labelledby="member-filter-title" className="space-y-4 rounded-2xl border border-border bg-card p-5">
-    <h2 className="font-semibold" id="member-filter-title">Rechercher un membre</h2>
+  return <section aria-labelledby="member-filter-title" className="min-w-60 flex-[2] space-y-3 max-sm:basis-full">
+    <h2 className="sr-only" id="member-filter-title">Rechercher un membre</h2>
     {filters.memberId ? <SelectedMember organizationId={organizationId} filters={filters} request={request} /> : null}
     <div className="flex flex-wrap items-end gap-3">
       <label className="flex-1 text-sm font-medium text-foreground" htmlFor="memberQ">Nom ou téléphone
-        <input className="mt-1.5 h-11 w-full rounded-lg border border-border bg-background px-3 text-sm text-foreground focus-visible:border-primary focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none" defaultValue={filters.memberQ} id="memberQ" maxLength={100} name="memberQ" />
+        <input className="mt-1.5 h-11 w-full rounded-lg border border-border bg-background px-3 text-sm text-foreground focus-visible:border-primary focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none" defaultValue={filters.memberQ} id="memberQ" maxLength={100} name="memberQ" placeholder="Rechercher un membre" />
       </label>
     </div>
     {filters.memberQ ? <MemberChoices organizationId={organizationId} filters={filters} request={request} /> : null}

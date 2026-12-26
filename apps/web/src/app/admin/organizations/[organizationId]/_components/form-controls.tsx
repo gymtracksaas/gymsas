@@ -16,12 +16,12 @@ export const inputClass =
   "mt-1 w-full rounded-lg border border-border bg-background px-3 py-2 text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none";
 export const labelClass = "block text-sm font-medium text-foreground";
 export const buttonClass =
-  "rounded-lg bg-primary px-4 py-2 font-semibold text-primary-foreground transition hover:bg-primary/90 disabled:cursor-wait disabled:opacity-60";
+  "rounded-full bg-primary px-4 py-2 font-semibold text-primary-foreground transition hover:bg-primary/90 disabled:cursor-wait disabled:opacity-60";
 export const ghostButtonClass =
-  "rounded-lg border border-border px-4 py-2 font-semibold text-foreground transition hover:border-border disabled:cursor-wait disabled:opacity-60";
+  "rounded-full border border-border px-4 py-2 font-semibold text-foreground transition hover:border-border disabled:cursor-wait disabled:opacity-60";
 
 export const dangerButtonClass =
-  "rounded-lg border border-danger-border px-4 py-2 font-semibold text-danger-foreground transition hover:bg-danger disabled:cursor-wait disabled:opacity-60";
+  "rounded-full border border-danger-border px-4 py-2 font-semibold text-danger-foreground transition hover:bg-danger disabled:cursor-wait disabled:opacity-60";
 
 export function ActionError({ message, attempt }: { message: string | null; attempt?: number }) {
   if (!message) return null;

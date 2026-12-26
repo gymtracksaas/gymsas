@@ -20,7 +20,7 @@ export interface DashboardNavItem {
 }
 
 export interface DashboardNavGroup {
-  readonly id: "workspace" | "manage" | "organization";
+  readonly id: "daily" | "manage" | "administration";
   readonly label: string;
   readonly items: readonly DashboardNavItem[];
 }
@@ -31,6 +31,7 @@ export interface DashboardNavigation {
 
 export interface WorkspaceProjection {
   readonly siteScope?: string;
+  readonly siteSummary?: string | null;
   readonly sessionRevision?: string | null;
   readonly organizationId: string;
   readonly organizationName: string;
@@ -117,6 +118,7 @@ export function sameWorkspaceProjection(
 ): boolean {
   return previous !== null
     && previous.siteScope === next.siteScope
+    && previous.siteSummary === next.siteSummary
     && previous.sessionRevision === next.sessionRevision
     && previous.organizationId === next.organizationId
     && previous.organizationName === next.organizationName
@@ -156,41 +158,40 @@ export function dashboardNavigation({
   const href = (path: string) =>
     `${path}?organization=${encodeURIComponent(organizationId)}`;
 
-  const workspace: DashboardNavItem[] = [
-    { key: "dashboard", label: "Tableau de bord", href: dashboardHref(organizationId) },
-  ];
-
   const allowed = new Set<DashboardNavKey>(allowedPages ?? ["dashboard"]);
-
-  const manageAll: DashboardNavItem[] = [
-    { key: "members", label: "Membres", href: href("/dashboard/members") },
-    { key: "memberships", label: "Abonnements", href: href("/dashboard/memberships") },
-    { key: "plans", label: "Formules", href: href("/dashboard/plans") },
-    { key: "deadlines", label: "Échéances", href: href("/dashboard/deadlines") },
-  ];
-  const manage = manageAll.filter((item) => allowed.has(item.key));
-
-  const organizationAll: DashboardNavItem[] =
-    role === "owner"
-      ? [
-          { key: "payments", label: "Caisse", href: href("/dashboard/payments") },
-          { key: "sites", label: "Sites", href: href("/dashboard/sites") },
-          { key: "staff", label: "Équipe", href: href("/dashboard/staff") },
-          { key: "announcements", label: "Annonces", href: href("/dashboard/announcements") },
-          { key: "roles", label: "Rôles", href: href("/dashboard/roles") },
-        ]
-      : [];
-  const organization = organizationAll.filter((item) => allowed.has(item.key));
+  const owner = role === "owner";
+  const daily: DashboardNavItem[] = [
+    { key: "dashboard" as const, label: "Tableau de bord", href: dashboardHref(organizationId) },
+    { key: "members" as const, label: "Membres", href: href("/dashboard/members") },
+    { key: "deadlines" as const, label: "Échéances", href: href("/dashboard/deadlines") },
+    ...(owner ? [{ key: "payments" as const, label: "Caisse", href: href("/dashboard/payments") }] : []),
+  ].filter((item) => item.key === "dashboard" || allowed.has(item.key));
+  const manage: DashboardNavItem[] = [
+    { key: "memberships" as const, label: "Abonnements", href: href("/dashboard/memberships") },
+    { key: "plans" as const, label: "Formules", href: href("/dashboard/plans") },
+  ].filter((item) => allowed.has(item.key));
+  const administration: DashboardNavItem[] = owner
+    ? [
+        { key: "staff" as const, label: "Équipe", href: href("/dashboard/staff") },
+        { key: "roles" as const, label: "Rôles", href: href("/dashboard/roles") },
+        { key: "sites" as const, label: "Sites", href: href("/dashboard/sites") },
+        { key: "announcements" as const, label: "Annonces", href: href("/dashboard/announcements") },
+      ].filter((item) => allowed.has(item.key))
+    : [];
 
   return {
     groups: [
-      { id: "workspace", label: "Espace de travail", items: workspace },
-      ...(manage.length
-        ? [{ id: "manage" as const, label: "Gestion", items: manage }]
-        : []),
-      ...(organization.length
-        ? [{ id: "organization" as const, label: "Organisation", items: organization }]
-        : []),
-    ],
+      { id: "daily" as const, label: "Au quotidien", items: daily },
+      { id: "manage" as const, label: "Gestion", items: manage },
+      { id: "administration" as const, label: "Administration", items: administration },
+    ].filter((group) => group.items.length > 0),
   };
+}
+
+export function quickNavigation({ groups }: DashboardNavigation): readonly DashboardNavItem[] {
+  const items = groups
+    .filter((group) => group.id !== "administration")
+    .flatMap((group) => group.items)
+    .slice(0, 4);
+  return items.length > 1 ? items : [];
 }

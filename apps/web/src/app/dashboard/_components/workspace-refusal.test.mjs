@@ -73,7 +73,7 @@ for (const [file, name, label, message, search] of screens) {
   test(`${file} keeps the gym's menu and names the missing access when the role is refused`, async () => {
     const html = await render(file, name, search);
     assert.match(html, new RegExp(`data-shell="${ORGANIZATION}"`));
-    assert.match(html, new RegExp(`data-trail="${label}"`));
+    assert.match(html, new RegExp(`<h1[^>]*>(?:${label} indisponible|Accès refusé)`));
     assert.doesNotMatch(html, /data-cleared/);
     assert.match(html, message);
     assert.doesNotMatch(html, /pas accès à cette salle|propriétaire/);

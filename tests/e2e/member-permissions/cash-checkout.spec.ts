@@ -23,7 +23,13 @@ async function expectPhoneCard(page: Page, row: Locator, controls: string[]) {
   const original = page.viewportSize();
   for (const width of [390, 320]) {
     await page.setViewportSize({ width, height: 844 });
-    await expect(page.getByRole("columnheader")).toHaveCount(0);
+    const header = page.locator("thead").filter({ has: page.getByRole("columnheader") });
+    await expect(header.getByRole("columnheader"), "every cell keeps its accessible header").toHaveCount(await row.locator("td").count());
+    await expect(header).toHaveCSS("position", "absolute");
+    await expect(header).toHaveCSS("overflow", "hidden");
+    const headerBox = (await header.boundingBox())!;
+    expect(headerBox.width, `the header takes no visible width at ${width}px`).toBeLessThanOrEqual(1);
+    expect(headerBox.height, `the header takes no visible height at ${width}px`).toBeLessThanOrEqual(1);
     await expect(row.locator("a, button")).toHaveText(controls);
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth))
       .toBeLessThanOrEqual(1);
@@ -151,9 +157,7 @@ cashCopyTest("Members cash actions use consistent French for Staff and Owner", a
     await registerLink.press("Enter");
     await expect(page).toHaveURL(registerPath);
     await expect(page.getByRole("heading", { name: "Nouveau membre et encaissement" })).toBeVisible();
-    const breadcrumb = page.getByRole("navigation", { name: "Fil d’Ariane" });
-    await expect(breadcrumb.locator('[aria-current="page"]')).toHaveText("Nouveau membre et encaissement");
-    await expect(breadcrumb.getByRole("link", { name: "Membres" })).toHaveAttribute("href", membersPath);
+    await expect(page.getByRole("main").getByRole("link", { name: "Retour aux membres" })).toHaveAttribute("href", membersPath);
     await page.getByLabel("Formule", { exact: true }).selectOption(plan);
     traffic[`${role} registration navigation`] = cashCopyRequests.slice(registerStart);
     if (actor === manager) {

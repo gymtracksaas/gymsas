@@ -8,8 +8,9 @@ import { EmptyState } from "@/components/empty-state";
 import { PageHeader } from "@/components/page-header";
 import { createCustomerApiRequester } from "@/lib/api/customer-api";
 import type { MeContextOrganization } from "@/lib/api/me-context";
-import { MemberSearchCardSkeleton } from "@/app/dashboard/_components/loading-skeletons";
+import { Skeleton } from "@/components/ui/skeleton";
 import { hasAppliedFilter } from "../_lib/applied-filters";
+import { filterBarClass, ReadOnlyNotice } from "../_components/record-ui";
 import { WorkspaceShell } from "../_components/workspace-shell";
 import { WorkspaceRefusal, resolveRefusedWorkspace } from "../_components/workspace-refusal";
 import { MembershipFailure } from "./_components/membership-state";
@@ -68,21 +69,21 @@ export default async function MembershipsPage({ searchParams }: { searchParams: 
   // control is offered only with the live create capability.
   const canWrite = canCreateMembership(organization);
   const canFilterByMember = canFilterMembershipsByMember(organization);
-  return <WorkspaceShell organization={organization} workspace={result.workspace} trail={[{ label: "Abonnements" }]}>
+  return <WorkspaceShell organization={organization} workspace={result.workspace}>
     <PageHeader
       actions={canWrite ? <ActionLink emphasis="primary" href={workspaceHref(`${PATH}/new`, organizationId)} scroll={false}>Créer un abonnement</ActionLink> : null}
       description="Recherchez un membre et consultez ses abonnements, ses formules et ses dates."
       headingId="memberships-heading"
       title="Abonnements"
     />
-    <LiveFilterForm key={organizationId} className="grid gap-4">
-      <ListFilters organization={organization} filters={filters} clearHref={clearHref} />
-      <Suspense fallback={<MemberSearchCardSkeleton />}>
+    <LiveFilterForm key={organizationId} className={filterBarClass}>
+      <Suspense fallback={<div aria-busy="true" className="min-w-60 flex-[2] self-start"><p className="sr-only" role="status">Chargement de la recherche de membres</p><Skeleton className="mt-6.5 h-11 w-full rounded-lg" /></div>}>
         {canFilterByMember ? <MemberFilter organizationId={organizationId} filters={filters} request={request} /> :
-          <p className="rounded-2xl border border-border bg-card p-4 text-sm text-muted-foreground">{MEMBERSHIP_MEMBER_FILTER_UNAVAILABLE}</p>}
+          <p className="min-w-60 flex-[2] text-sm text-muted-foreground">{MEMBERSHIP_MEMBER_FILTER_UNAVAILABLE}</p>}
       </Suspense>
+      <ListFilters organization={organization} filters={filters} clearHref={clearHref} />
     </LiveFilterForm>
-    {organization.status !== "active" ? <p className="rounded-lg border border-warning-border bg-warning/40 p-4 text-sm text-warning-foreground">Les abonnements ne peuvent pas être modifiés tant que cette salle n’est pas active.</p> : null}
+    {organization.status !== "active" ? <ReadOnlyNotice>Les abonnements ne peuvent pas être modifiés tant que cette salle n’est pas active.</ReadOnlyNotice> : null}
     {data.items.length ? <MembershipList items={data.items} organizationId={organizationId} /> :
       <EmptyState description="Les abonnements autorisés apparaîtront ici." title={status || siteId || memberId ? "Aucun abonnement ne correspond" : "Aucun abonnement pour le moment"} />}
     <MembershipPagination count={data.items.length} hasMore={data.hasMore} limit={MEMBERSHIP_PAGE_SIZE} offset={offset}
@@ -90,11 +91,11 @@ export default async function MembershipsPage({ searchParams }: { searchParams: 
   </WorkspaceShell>;
 }
 function ListFilters({ organization, filters, clearHref }: { organization: MeContextOrganization; filters: ReturnType<typeof membershipFilters>; clearHref?: string }) {
-  return <div className="flex flex-wrap items-end gap-4 rounded-2xl border border-border bg-card p-5">
+  return <>
     <input name="organization" type="hidden" value={organization.id} />
     <input name="memberId" type="hidden" value={filters.memberId} />
     {canFilterBySite(organization) ? (
-      <label className="w-full text-sm font-medium text-foreground sm:w-auto" htmlFor="siteId">Site
+      <label className="min-w-36 flex-1 text-sm font-medium text-foreground sm:max-w-56" htmlFor="siteId">Site
         <NativeSelect className="mt-1.5 block" defaultValue={filters.siteId} id="siteId" name="siteId">
           <option value="">Tous les sites autorisés</option>
           {organization.sites.map((site) => <option key={site.id} value={site.id}>{site.name}</option>)}
@@ -103,12 +104,12 @@ function ListFilters({ organization, filters, clearHref }: { organization: MeCon
     ) : (
       <p className="w-full text-sm text-muted-foreground sm:w-auto">Aucun choix de site n’est disponible. Les fiches autorisées restent visibles.</p>
     )}
-    <label className="w-full text-sm font-medium text-foreground sm:w-auto" htmlFor="status">Statut actuel
+    <label className="min-w-36 flex-1 text-sm font-medium text-foreground sm:max-w-56" htmlFor="status">Statut actuel
       <NativeSelect className="mt-1.5 block" defaultValue={filters.status} id="status" name="status">
         <option value="">Tous les statuts</option>
         {EFFECTIVE_MEMBERSHIP_STATUSES.map((value) => <option key={value} value={value}>{membershipStatusLabel(value)}</option>)}
       </NativeSelect>
     </label>
-    {clearHref ? <Link data-clear-filters className={workspaceLinkClass} href={clearHref} prefetch={false}>Réinitialiser</Link> : null}
-  </div>;
+    {clearHref ? <div className="basis-full"><Link data-clear-filters className={workspaceLinkClass} href={clearHref} prefetch={false}>Réinitialiser</Link></div> : null}
+  </>;
 }

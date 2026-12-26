@@ -50,7 +50,7 @@ export default function NewOrganizationPage() {
       </Link>
 
       <div className="mt-4">
-        <p className="text-sm font-semibold uppercase tracking-widest text-primary">
+        <p className="text-sm font-medium text-muted-foreground">
           Organization onboarding
         </p>
         <h1
@@ -76,7 +76,7 @@ export default function NewOrganizationPage() {
           className="rounded-2xl border border-border bg-background/60 p-6"
         >
           <h2
-            className="text-sm font-semibold uppercase tracking-widest text-muted-foreground"
+            className="text-sm font-medium text-muted-foreground"
             id="create-organization-notes-heading"
           >
             Before you submit

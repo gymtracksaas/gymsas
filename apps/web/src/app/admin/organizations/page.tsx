@@ -25,7 +25,7 @@ export const metadata: Metadata = {
  * The page's primary action, matching the directory's empty-state action.
  */
 const CREATE_ORGANIZATION_CLASS =
-  "inline-flex min-h-11 shrink-0 items-center justify-center rounded-lg bg-primary px-4 py-2 font-semibold text-primary-foreground transition-colors hover:bg-primary/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
+  "inline-flex min-h-11 shrink-0 items-center justify-center rounded-full bg-primary px-4 py-2 font-semibold text-primary-foreground transition-colors hover:bg-primary/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
 
 /**
  * Organization list (GYM-32).
@@ -57,8 +57,7 @@ export default async function OrganizationsPage({
       <div className="flex flex-col gap-5 border-b border-border pb-6 sm:flex-row sm:items-end sm:justify-between sm:gap-8">
         <div className="min-w-0">
           <div className="flex items-center gap-3">
-            <span aria-hidden="true" className="h-px w-8 shrink-0 bg-primary" />
-            <p className="text-xs font-semibold uppercase tracking-[0.2em] text-primary">
+            <p className="text-sm font-medium text-muted-foreground">
               Admin overview
             </p>
           </div>

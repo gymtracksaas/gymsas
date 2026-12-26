@@ -187,9 +187,9 @@ function render(navigation, collapsed, extra = {}) {
       collapsed,
       navigation,
       neutral: false,
-      onToggleCollapse: () => {},
       organizationName: "Atlas Gym",
       roleLabel: "Propriétaire",
+      siteSummary: "2 sites",
       ...extra,
     }),
   );
@@ -206,7 +206,7 @@ test("#636 AC-05: no native title tooltip remains on sidebar links", () => {
 test("#636 AC-05: expanded sidebar and mobile sheet render no tooltip markup", () => {
   const expanded = render(ownerNav, false);
   assert.doesNotMatch(expanded, /role="tooltip"|data-state=/);
-  const sheet = render(ownerNav, false, { onClose: () => {}, onToggleCollapse: undefined });
+  const sheet = render(ownerNav, false, { onClose: () => {} });
   assert.doesNotMatch(sheet, /role="tooltip"|data-state=/);
   assert.match(sheet, /Membres/);
 });
@@ -220,7 +220,6 @@ test("#636 AC-04: collapsed links keep one name and no aria-label duplicate", ()
     }
   }
   assert.doesNotMatch(html, /<a[^>]*aria-label=/);
-  assert.match(html, /aria-label="Déplier le menu"/);
 });
 
 test("#636: names are dynamic over the navigation passed in, so filtered pages never reappear", () => {

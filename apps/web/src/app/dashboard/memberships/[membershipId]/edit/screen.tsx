@@ -42,22 +42,16 @@ export async function EditMembershipScreen({ params, searchParams, inDialog = fa
   }
   if (membershipResult.data.id.toLowerCase() !== membershipId.toLowerCase()) return <MembershipFailure failure="contract-error" />;
   const membership = membershipResult.data;
-  const membershipsHref = `/dashboard/memberships?organization=${encodeURIComponent(membershipResult.organizationId)}`;
   const membershipHref = `/dashboard/memberships/${encodeURIComponent(membership.id)}?organization=${encodeURIComponent(membershipResult.organizationId)}`;
-  const trail = [
-    { label: "Abonnements", href: membershipsHref },
-    { label: "Détails de l’abonnement", href: membershipHref },
-    { label: "Modifier l’abonnement" },
-  ];
   // The write capability is checked before the dependent plan choices are
   // fetched: a permission revoked after the list loaded lands here with a
   // read-only screen instead of a plan request the API would deny anyway, and
   // the update Server Action re-checks the live context again before writing.
   if (!canUpdateMembershipAtSite(membershipResult.organization, membership.siteId)) {
-    return <FormWorkspace organization={membershipResult.organization} workspace={membershipResult.workspace} trail={trail}>
+    return <FormWorkspace organization={membershipResult.organization} workspace={membershipResult.workspace}>
       <section aria-labelledby="edit-membership-state-heading" className="flex flex-col gap-3">
-        <h1 className="text-3xl font-semibold tracking-tight break-words sm:text-4xl" id="edit-membership-state-heading">Modifier l’abonnement</h1>
-        <p className="max-w-3xl text-[15px] leading-relaxed text-muted-foreground">Les abonnements de cette salle ou de ce site sont en lecture seule.</p>
+        <h1 className="text-2xl font-semibold tracking-tight break-words sm:text-3xl" id="edit-membership-state-heading">Modifier l’abonnement</h1>
+        <p className="max-w-3xl text-sm leading-relaxed text-muted-foreground">Les abonnements de cette salle ou de ce site sont en lecture seule.</p>
       </section>
       <Card className="max-w-2xl gap-4 rounded-2xl p-5">
         <ActionLink emphasis="secondary" href={membershipHref}>Voir l’abonnement</ActionLink>
@@ -100,11 +94,11 @@ export async function EditMembershipScreen({ params, searchParams, inDialog = fa
   }
   if (membership.organizationId.toLowerCase() !== membershipResult.organizationId || plans.some((plan) => plan.organizationId.toLowerCase() !== membershipResult.organizationId)) return <MembershipFailure failure="contract-error" />;
   plans = membershipPlanOptions(plans, membership.planId);
-  return <FormWorkspace organization={membershipResult.organization} workspace={membershipResult.workspace} trail={trail}>
+  return <FormWorkspace organization={membershipResult.organization} workspace={membershipResult.workspace} back={{ href: membershipHref, label: "Retour à l’abonnement" }}>
     <section aria-labelledby="edit-membership-heading" className="flex flex-col gap-3">
-      <h1 className="text-3xl font-semibold tracking-tight break-words sm:text-4xl" id="edit-membership-heading">Modifier l’abonnement</h1>
-      <p className="max-w-3xl text-[15px] leading-relaxed text-muted-foreground">Le membre, le site et la salle ne changent pas. Les dates restent celles que vous saisissez : la durée de la formule ne les modifie pas.</p>
-      {agreementLocked ? <p className="max-w-3xl text-[15px] leading-relaxed text-muted-foreground">Ce rôle peut modifier seulement le statut enregistré. La formule et les dates d’un abonnement existant ne changent pas, car ce rôle ne peut pas voir les règlements liés.</p> : null}
+      <h1 className="text-2xl font-semibold tracking-tight break-words sm:text-3xl" id="edit-membership-heading">Modifier l’abonnement</h1>
+      <p className="max-w-3xl text-sm leading-relaxed text-muted-foreground">Le membre, le site et la salle ne changent pas. Les dates restent celles que vous saisissez : la durée de la formule ne les modifie pas.</p>
+      {agreementLocked ? <p className="max-w-3xl text-sm leading-relaxed text-muted-foreground">Ce rôle peut modifier seulement le statut enregistré. La formule et les dates d’un abonnement existant ne changent pas, car ce rôle ne peut pas voir les règlements liés.</p> : null}
     </section>
     <Card className="max-w-2xl gap-4 rounded-2xl p-5">
       <MembershipValidityView membership={membership} />

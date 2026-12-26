@@ -17,7 +17,6 @@ import { RegisterCollectWorkspace } from "../_components/register-collect-worksp
 import { PendingRegistrationReceipt } from "../_components/pending-registration-receipt";
 import { MemberFailure } from "../_components/member-state";
 import { MembersWorkspace } from "../_components/members-workspace";
-import { REGISTER_COLLECT_LABEL } from "../register-contract";
 import { selectedOrganization } from "@/app/dashboard/_lib/selected-organization";
 import { dashboardReturnHref } from "@/app/dashboard/_lib/page-access";
 
@@ -67,7 +66,6 @@ export default async function RegisterCollectPage({ searchParams }: { searchPara
   }
 
   const listHref = `/dashboard/members?organization=${encodeURIComponent(organization.id)}`;
-  const trail = [{ label: "Membres", href: listHref }, { label: REGISTER_COLLECT_LABEL }];
 
   if (!canRegisterAndCollect(organization)) {
     const reason = organization.status !== "active"
@@ -78,12 +76,12 @@ export default async function RegisterCollectPage({ searchParams }: { searchPara
           ? "Ce rôle ne permet pas d’inscrire un membre avec encaissement. Demandez au propriétaire de la salle de vérifier les droits de votre rôle."
           : "Aucun site actif autorisé n’est disponible pour l’inscription. Demandez au propriétaire de la salle de vérifier votre accès aux sites.";
     return (
-      <MembersWorkspace organization={organization} workspace={workspace} trail={trail}>
+      <MembersWorkspace organization={organization} workspace={workspace}>
         <section aria-labelledby="register-state-heading" className="flex flex-col gap-3">
-          <h1 className="text-3xl font-semibold tracking-tight break-words sm:text-4xl" id="register-state-heading">
+          <h1 className="text-2xl font-semibold tracking-tight break-words sm:text-3xl" id="register-state-heading">
             Inscription indisponible
           </h1>
-          <p className="max-w-3xl text-[15px] leading-relaxed text-muted-foreground">{reason}</p>
+          <p className="max-w-3xl text-sm leading-relaxed text-muted-foreground">{reason}</p>
         </section>
         <Card className="gap-4 rounded-2xl p-5">
           <div className="flex flex-wrap gap-3">
@@ -108,8 +106,8 @@ export default async function RegisterCollectPage({ searchParams }: { searchPara
   if (plansResult.data.items.length === 0) {
     const isOwner = organization.role === "owner";
     return (
-      <MembersWorkspace organization={organization} workspace={workspace} trail={trail}>
-        <h1 className="text-3xl font-semibold tracking-tight break-words sm:text-4xl">
+      <MembersWorkspace organization={organization} workspace={workspace}>
+        <h1 className="text-2xl font-semibold tracking-tight break-words sm:text-3xl">
           Nouveau membre et encaissement
         </h1>
         {recovery}
@@ -138,13 +136,13 @@ export default async function RegisterCollectPage({ searchParams }: { searchPara
   }
 
   return (
-    <MembersWorkspace organization={organization} workspace={workspace} trail={trail}>
+    <MembersWorkspace organization={organization} workspace={workspace} back={{ href: listHref, label: "Retour aux membres" }}>
       <CheckoutWorkspace capabilities={checkoutCapabilities(organization)}>
       <section aria-labelledby="register-heading" className="flex flex-col gap-3">
-        <h1 className="text-3xl font-semibold tracking-tight break-words sm:text-4xl" id="register-heading">
+        <h1 className="text-2xl font-semibold tracking-tight break-words sm:text-3xl" id="register-heading">
           Nouveau membre et encaissement
         </h1>
-        <p className="max-w-3xl text-[15px] leading-relaxed text-muted-foreground">
+        <p className="max-w-3xl text-sm leading-relaxed text-muted-foreground">
           Un seul écran : informations du membre, formule et confirmation de l’encaissement. Le reçu apparaît après la confirmation.
         </p>
       </section>

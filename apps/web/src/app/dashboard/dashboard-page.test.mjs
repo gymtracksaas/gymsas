@@ -65,11 +65,12 @@ function assertOrder(html, landmarks) {
 test("an Owner starts with the member search and ends with the account details, in one request", async () => {
   const { html, paths } = await dashboard(owner, { organizationCount: 2 });
   assertOrder(html, [
-    'id="dashboard-heading"', "Nouveau membre et encaissement", 'id="dashboard-member-search"', 'id="overdue-deadlines-heading"', 'id="expiring-deadlines-heading"',
-    'id="expired-deadlines-heading"', 'id="cash-overview-heading"', 'aria-label="Accès rapide"', "<details", 'id="sites-heading"',
+    'id="dashboard-heading"', "Nouveau membre et encaissement", 'id="dashboard-member-search"', 'id="cash-overview-heading"', 'id="overdue-deadlines-heading"', 'id="expiring-deadlines-heading"',
+    'id="expired-deadlines-heading"', 'id="cash-details-heading"', 'aria-label="Accès rapide"', "<details", 'id="sites-heading"',
     'id="role-heading"', 'id="lifecycle-heading"', 'id="access-heading"', 'href="/select-organization"',
   ]);
   assert.deepEqual(shortcuts(html), ["members", "memberships", "plans", "staff", "roles"]);
+  assert.match(html, new RegExp(`<nav aria-label="Accès rapide".*?href="/dashboard/members\\?organization=${owner.id}".*?</nav>`));
   assert.match(html, /Africa\/Casablanca/);
   assert.match(html, /staff@example\.test/);
   assert.deepEqual(paths, ["/dashboard-overview"]);
@@ -79,7 +80,7 @@ test("a cashier without a cash code reads the message above the search", async (
   const { html } = await dashboard({ ...cashier, cashPinRequired: true });
   assertOrder(html, ["Nouveau membre et encaissement", 'id="cash-setup-heading"', 'id="dashboard-member-search"', 'id="overdue-deadlines-heading"', 'id="expiring-deadlines-heading"']);
   assert.deepEqual(shortcuts(html), ["members", "memberships", "plans"]);
-  assert.doesNotMatch(html, /id="cash-overview-heading"/);
+  assert.doesNotMatch(html, /id="cash-(?:overview|details)-heading"/);
 });
 
 test("a suspended gym shows its status above the search and offers no registration", async () => {
@@ -90,12 +91,27 @@ test("a suspended gym shows its status above the search and offers no registrati
 
 test("a role that only reads cash totals gets the totals and the access details, with no search or shortcuts", async () => {
   const { html } = await dashboard(custom(["payments.summary.read"]));
-  assertOrder(html, ['id="dashboard-heading"', 'id="cash-overview-heading"', "<details"]);
+  assertOrder(html, ['id="dashboard-heading"', 'id="cash-overview-heading"', 'id="cash-details-heading"', "<details"]);
   assert.doesNotMatch(html, /dashboard-member-search|Accès rapide|Nouveau membre et encaissement|deadlines-heading/);
 });
 
 test("a role with one page gets one shortcut", async () => {
   assert.deepEqual(shortcuts((await dashboard(custom(["plans.read"]))).html), ["plans"]);
+});
+
+test("staff keep their page tiles on wide screens, and the access details open when there is nothing else to show", async () => {
+  const tiles = (html) => html.match(/<nav aria-label="Accès rapide"[^>]*>/)?.[0] ?? "";
+  const accessOpen = (html) => /<details[^>]*\sopen=""/.test(html);
+  const coach = (await dashboard(custom(["members.read"]))).html;
+  assert.doesNotMatch(tiles(coach), /lg:hidden/);
+  assert.equal(accessOpen(coach), true);
+  assert.doesNotMatch(coach, /Votre rôle n’ouvre encore aucune page/);
+  assert.match(tiles((await dashboard(owner)).html), /lg:hidden/);
+  assert.equal(accessOpen((await dashboard(owner)).html), false);
+  assert.equal(accessOpen((await dashboard(cashier)).html), false);
+  const noPages = (await dashboard(custom([]))).html;
+  assert.equal(tiles(noPages), "");
+  assert.match(noPages, /Votre rôle n’ouvre encore aucune page/);
 });
 
 const overdueSection = (html) => html.match(/<section aria-labelledby="overdue-deadlines-heading".*?<\/section>/)?.[0];

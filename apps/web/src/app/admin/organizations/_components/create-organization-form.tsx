@@ -22,7 +22,7 @@ const controlClass =
   "mt-1 h-11 w-full rounded-lg border border-border bg-background px-3 py-2 text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none";
 
 const buttonClass =
-  "min-h-11 rounded-lg bg-primary px-4 py-2 font-semibold text-primary-foreground transition hover:bg-primary/90 disabled:cursor-wait disabled:opacity-60";
+  "min-h-11 rounded-full bg-primary px-4 py-2 font-semibold text-primary-foreground transition hover:bg-primary/90 disabled:cursor-wait disabled:opacity-60";
 
 function fieldId(name: CreateOrganizationFieldName): string {
   return `create-organization-${name}`;

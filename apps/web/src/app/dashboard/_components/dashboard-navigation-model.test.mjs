@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { dashboardNavigation, matchesWorkspaceSelection, receivedAnnouncementSummary, receivedBefore, sameWorkspaceProjection } from "./dashboard-navigation-model.ts";
+import { dashboardNavigation, quickNavigation, matchesWorkspaceSelection, receivedAnnouncementSummary, receivedBefore, sameWorkspaceProjection } from "./dashboard-navigation-model.ts";
 import { allowedWorkspacePages, canReadMembers, canReadMemberships, canReadPlans, canViewDeadlines } from "../_lib/page-access.ts";
 
 const ORGANIZATION = "00000000-0000-4000-8000-000000000001";
@@ -11,15 +11,15 @@ const keysOf = (navigation) =>
 
 test("the owner navigation carries the Caisse ledger entry with the selected organization", () => {
   const navigation = dashboardNavigation({ organizationId: ORGANIZATION, role: "owner", allowedPages: allowedWorkspacePages({ role: "owner", status: "active" }) });
-  const organizationGroup = navigation.groups.find((group) => group.id === "organization");
-  const payments = organizationGroup?.items.find((item) => item.key === "payments");
+  const dailyGroup = navigation.groups.find((group) => group.id === "daily");
+  const payments = dailyGroup?.items.find((item) => item.key === "payments");
   assert.ok(payments, "the Owner sidebar has a Caisse entry");
   assert.equal(payments.label, "Caisse");
   assert.equal(payments.href, `/dashboard/payments?organization=${encodeURIComponent(ORGANIZATION)}`,
     "the entry preserves the verified organization selection");
 });
 
-test("non-owner roles have no Caisse entry and no organization group", () => {
+test("non-owner roles have no Caisse entry and no administration group", () => {
   for (const role of ["manager", "custom"]) {
     const navigation = dashboardNavigation({ organizationId: ORGANIZATION, role, allowedPages: allowedWorkspacePages({ role, status: "active" }) });
     assert.equal(
@@ -28,7 +28,7 @@ test("non-owner roles have no Caisse entry and no organization group", () => {
       `${role} never sees the ledger entry`,
     );
     assert.equal(
-      navigation.groups.some((group) => group.id === "organization"),
+      navigation.groups.some((group) => group.id === "administration"),
       false,
     );
   }
@@ -220,6 +220,15 @@ test("sameWorkspaceProjection detects allowedPages permission changes", () => {
   assert.equal(sameWorkspaceProjection(projection, { ...projection, allowedPages: ["dashboard", "members"] }), true);
   assert.equal(sameWorkspaceProjection(projection, { ...projection, allowedPages: ["dashboard"] }), false);
   assert.equal(sameWorkspaceProjection(projection, { ...projection, allowedPages: ["dashboard", "members", "plans"] }), false);
+});
+
+test("the phone bar keeps up to four daily links and never adds a page the menu does not allow", () => {
+  const owner = dashboardNavigation({ organizationId: ORGANIZATION, role: "owner", allowedPages: allowedWorkspacePages({ role: "owner", status: "active" }) });
+  assert.deepEqual(quickNavigation(owner).map((item) => item.key), ["dashboard", "members", "deadlines", "payments"]);
+  const manager = dashboardNavigation({ organizationId: ORGANIZATION, role: "manager", allowedPages: allowedWorkspacePages({ role: "manager", status: "active" }) });
+  assert.deepEqual(quickNavigation(manager).map((item) => item.key), ["dashboard", "members", "deadlines", "memberships"]);
+  const closed = dashboardNavigation({ organizationId: ORGANIZATION, role: "custom" });
+  assert.deepEqual(quickNavigation(closed), []);
 });
 
 test("an omitted allowedPages list fails closed to the Dashboard only", () => {

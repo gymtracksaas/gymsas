@@ -12,12 +12,12 @@ test("appearance persists across navigation, reloads and tabs with readable form
   const dialog = page.getByRole("dialog", { name: "Ajouter un membre" });
   await expect(dialog).toBeVisible();
   await expect(dialog).toHaveCSS("background-color", "rgb(255, 255, 255)");
-  await expect(dialog.getByLabel("Prénom", { exact: true })).toHaveCSS("color", "rgb(24, 33, 29)");
+  await expect(dialog.getByLabel("Prénom", { exact: true })).toHaveCSS("color", "rgb(11, 11, 12)");
   await page.reload();
   await expect(page.locator("html")).not.toHaveClass(/dark/);
   await page.goto(`${LOCAL_WEB_URL}/dashboard/plans/new?organization=${owner.organizationId}`);
   const currency = page.getByLabel("Devise", { exact: true });
-  await expect(currency).toHaveCSS("color", "rgb(24, 33, 29)");
+  await expect(currency).toHaveCSS("color", "rgb(11, 11, 12)");
   const second = await page.context().newPage();
   await second.goto(`${LOCAL_WEB_URL}/login`);
   await second.getByRole("button", { name: "Mode sombre", exact: true }).click();
@@ -29,6 +29,7 @@ test("appearance persists across navigation, reloads and tabs with readable form
   await expect(page.locator("html")).not.toHaveClass(/dark/);
   await page.getByRole("button", { name: "Ouvrir le menu", exact: true }).click();
   const navigation = page.getByRole("dialog", { name: "Navigation" });
-  await expect(navigation).toHaveCSS("background-color", "rgb(255, 255, 255)");
+  await expect(navigation).toHaveCSS("background-color", "rgb(243, 243, 241)");
+  await expect(navigation).toHaveCSS("color", "rgb(11, 11, 12)");
   await second.close();
 });

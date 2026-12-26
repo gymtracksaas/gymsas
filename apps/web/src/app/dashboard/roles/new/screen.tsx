@@ -42,7 +42,6 @@ export async function NewRoleScreen({
   }
 
   const rolesHref = roleListHref(selection.organizationId);
-  const trail = [{ label: "Rôles", href: rolesHref }, { label: "Créer un rôle" }];
 
   // Direct-URL guard: the form is only offered to an active Owner. The Server
   // Action re-checks the fresh context and the API re-resolves the live Owner
@@ -57,19 +56,18 @@ export async function NewRoleScreen({
       <FormWorkspace
         organization={selection.organization}
         workspace={selection.result.workspace}
-        trail={trail}
       >
         <section
           aria-labelledby="role-creation-state-heading"
           className="flex flex-col gap-3"
         >
           <h1
-            className="text-3xl font-semibold tracking-tight break-words sm:text-4xl"
+            className="text-2xl font-semibold tracking-tight break-words sm:text-3xl"
             id="role-creation-state-heading"
           >
             Création de rôle indisponible
           </h1>
-          <p className="max-w-3xl text-[15px] leading-relaxed text-muted-foreground">
+          <p className="max-w-3xl text-sm leading-relaxed text-muted-foreground">
             {lead}
           </p>
         </section>
@@ -90,11 +88,11 @@ export async function NewRoleScreen({
     <FormWorkspace
       organization={selection.organization}
       workspace={catalog.workspace}
-      trail={trail}
+      back={{ href: rolesHref, label: "Retour aux rôles" }}
     >
       <section aria-labelledby="create-role-heading" className="flex flex-col gap-3">
         <h1
-          className="text-3xl font-semibold tracking-tight break-words sm:text-4xl"
+          className="text-2xl font-semibold tracking-tight break-words sm:text-3xl"
           id="create-role-heading"
         >
           Créer un rôle

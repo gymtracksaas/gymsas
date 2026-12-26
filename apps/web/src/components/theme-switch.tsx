@@ -56,8 +56,8 @@ export function ThemeSwitch({ locale = "fr" }: { locale?: keyof typeof LABELS })
       onClick={() => selectTheme(light ? "light" : "dark")}
       type="button"
     >
-      <span className="inline-flex size-8 items-center justify-center rounded-full border border-border bg-card shadow-xs transition-colors group-hover:border-primary/40">
-        <Icon aria-hidden="true" className="size-4" strokeWidth={1.6} />
+      <span className="inline-flex size-8 items-center justify-center rounded-full transition-colors group-hover:bg-foreground/5">
+        <Icon aria-hidden="true" className="size-4" strokeWidth={1.8} />
       </span>
     </Button>
   );

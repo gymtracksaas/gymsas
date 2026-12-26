@@ -24,8 +24,12 @@ import { WorkspaceShell } from "./_components/workspace-shell";
 import { canOpenWorkspacePage } from "./_lib/page-access";
 import { DirectLoginCanonicalUrl, DirectLoginInvitation, DirectLoginOverview } from "./_components/direct-login-invitation";
 import DashboardLoading from "./loading";
+import { cn } from "@/lib/utils";
+import { EmptyState } from "@/components/empty-state";
 import { QuickAccessTile } from "./_components/overview/quick-access-tile";
-import { CashWidgetSkeleton, DASHBOARD_LINK_CLASS, dashboardWidgetLayout, dashboardWidgets, Row, WidgetSkeleton } from "./_components/overview/overview-widgets";
+import { CashDetailsSkeleton, CashTotalsSkeleton } from "./_components/overview/cash-overview";
+import { DASHBOARD_LINK_CLASS } from "./_components/overview/overview-styles";
+import { dashboardWidgetLayout, dashboardWidgets, Row, WidgetSkeleton } from "./_components/overview/overview-widgets";
 import { QuickMemberSearch } from "./_components/quick-member-search";
 import { checkoutCapabilities } from "./deadlines/checkout-capabilities";
 import { CheckoutWorkspace } from "./deadlines/checkout-workspace";
@@ -266,6 +270,7 @@ async function renderReadyWorkspace({
   const { showCash, showDeadlines, showOverdue } = overviewSections(organization);
   const shortcuts = (["members", "memberships", "plans", "staff", "roles"] as const)
     .filter((shortcut) => canOpenWorkspacePage(organization, shortcut));
+  const hasOverview = showCash || showDeadlines || showOverdue;
   const organizationId = organization.id;
   const widgetOptions = { organizationId, identityId, showCash, showDeadlines, showOverdue, ledgerHref };
   async function openOverview() {
@@ -282,13 +287,13 @@ async function renderReadyWorkspace({
         announcementSummary,
         accessFingerprint,
       }}
-      trail={[{ label: "Tableau de bord" }]}
     >
               <CheckoutWorkspace capabilities={checkoutCapabilities(organization)} key={organization.id}>
-              <section aria-labelledby="dashboard-heading" className="flex flex-col gap-3">
-                <div className="flex flex-wrap items-center gap-x-3.5 gap-y-2">
+              <section aria-labelledby="dashboard-heading" className="flex flex-col gap-4 pb-2 wide:flex-row wide:items-end wide:justify-between">
+                <div className="flex min-w-0 flex-col gap-2">
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
                   <h1
-                    className="max-w-full text-3xl font-semibold tracking-tight break-words sm:text-4xl"
+                    className="max-w-full text-3xl leading-tight font-semibold tracking-[-0.038em] break-words sm:text-4xl"
                     id="dashboard-heading"
                   >
                     {view.organizationName}
@@ -296,13 +301,14 @@ async function renderReadyWorkspace({
                   <StatusPill label={view.role.label} tone={view.role.tone} />
                   <StatusPill label={view.lifecycle.label} tone={view.lifecycle.tone} />
                 </div>
-                <p className="max-w-3xl text-[15px] leading-relaxed text-muted-foreground">
+                <p className="max-w-3xl text-[15px] leading-relaxed text-balance text-muted-foreground">
                   {view.role.description}
                 </p>
+                </div>
                 {registerHref || canCollectCash(organization) ? (
-                  <div className="flex min-w-0 flex-wrap items-center gap-2">
+                  <div className="flex min-w-0 flex-wrap items-center gap-2 wide:shrink-0">
                     {registerHref ? (
-                      <Button asChild className="min-h-11">
+                      <Button asChild className="min-h-11 px-5">
                         <Link href={registerHref} prefetch={false}>Nouveau membre et encaissement</Link>
                       </Button>
                     ) : null}
@@ -328,8 +334,8 @@ async function renderReadyWorkspace({
               ) : null}
 
               {canOpenWorkspacePage(organization, "members") ? (
-                <Card aria-labelledby="front-desk-heading" className="gap-4 rounded-2xl p-5">
-                  <h2 className="text-base font-semibold" id="front-desk-heading">
+                <Card aria-labelledby="front-desk-heading" className="relative mb-2 gap-0 rounded-3xl bg-muted p-4 ring-0 sm:px-5">
+                  <h2 className="sr-only" id="front-desk-heading">
                     Accueil
                   </h2>
                   <QuickMemberSearch organizationId={organization.id} />
@@ -338,64 +344,45 @@ async function renderReadyWorkspace({
 
               {directLogin ? <DirectLoginCanonicalUrl organizationId={organization.id} /> : null}
               {directLogin && !startedOverview ? (
-                <DirectLoginOverview openOverview={openOverview} fallback={dashboardWidgetLayout(
-                  showDeadlines ? <WidgetSkeleton title="Abonnements bientôt expirés" /> : null,
-                  showDeadlines ? <WidgetSkeleton title="Abonnements expirés" /> : null,
-                  showCash ? <CashWidgetSkeleton /> : null,
-                  showOverdue ? <WidgetSkeleton title="Paiements en retard" /> : null,
-                )} />
+                <DirectLoginOverview openOverview={openOverview} fallback={dashboardWidgetLayout({
+                  cashTotals: showCash ? <CashTotalsSkeleton /> : null,
+                  overdue: showOverdue ? <WidgetSkeleton title="Paiements en retard" /> : null,
+                  upcoming: showDeadlines ? <WidgetSkeleton title="Abonnements bientôt expirés" /> : null,
+                  expired: showDeadlines ? <WidgetSkeleton title="Abonnements expirés" /> : null,
+                  cashDetails: showCash ? <CashDetailsSkeleton /> : null,
+                })} />
               ) : dashboardWidgets({ ...widgetOptions, overview: startedOverview })}
 
               {shortcuts.length ? (
                 <nav
                   aria-label="Accès rapide"
-                  className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:hidden"
+                  className={cn("grid grid-cols-2 gap-2 sm:grid-cols-3", isOwner ? "lg:hidden" : "lg:auto-cols-fr lg:grid-flow-col lg:grid-cols-none lg:gap-3")}
                 >
-                  {shortcuts.includes("members") ? (
+                  {shortcuts.map((shortcut) => (
                     <QuickAccessTile
-                      href={`/dashboard/members?organization=${encodeURIComponent(organization.id)}`}
-                      label="Membres"
-                      navKey="members"
+                      href={`/dashboard/${shortcut}?organization=${organizationQuery}`}
+                      key={shortcut}
+                      navKey={shortcut}
+                      variant={isOwner ? "compact" : showCash ? "quiet" : "focal"}
                     />
-                  ) : null}
-                  {shortcuts.includes("memberships") ? (
-                    <QuickAccessTile
-                      href={`/dashboard/memberships?organization=${encodeURIComponent(organization.id)}`}
-                      label="Abonnements"
-                      navKey="memberships"
-                    />
-                  ) : null}
-                  {shortcuts.includes("plans") ? (
-                    <QuickAccessTile
-                      href={`/dashboard/plans?organization=${encodeURIComponent(organization.id)}`}
-                      label="Formules"
-                      navKey="plans"
-                    />
-                  ) : null}
-                  {shortcuts.includes("staff") ? (
-                    <QuickAccessTile
-                      href={`/dashboard/staff?organization=${encodeURIComponent(organization.id)}`}
-                      label="Équipe"
-                      navKey="staff"
-                    />
-                  ) : null}
-                  {shortcuts.includes("roles") ? (
-                    <QuickAccessTile
-                      href={`/dashboard/roles?organization=${encodeURIComponent(organization.id)}`}
-                      label="Rôles"
-                      navKey="roles"
-                    />
-                  ) : null}
+                  ))}
                 </nav>
               ) : null}
 
-              <details className="group rounded-2xl border border-border bg-card">
+              {!shortcuts.length && !hasOverview ? (
+                <EmptyState
+                  description="Demandez au propriétaire de la salle d’ajouter des autorisations à votre rôle."
+                  title="Votre rôle n’ouvre encore aucune page"
+                />
+              ) : null}
+
+              <details open={!hasOverview} className="group rounded-3xl border border-border bg-card">
                 <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 rounded-2xl px-5 py-3 text-base font-semibold focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none [&::-webkit-details-marker]:hidden">
                   Votre accès
                   <ChevronDown aria-hidden="true" className="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-180" />
                 </summary>
-                <div className="grid gap-4 border-t border-border p-5 lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)] lg:items-start">
-                  <Card aria-labelledby="sites-heading" className="gap-4 rounded-2xl p-5">
+                <div className="grid gap-4 border-t border-border p-5 wide:grid-cols-[minmax(0,7fr)_minmax(0,5fr)] wide:items-start">
+                  <Card aria-labelledby="sites-heading" className="gap-4 rounded-2xl bg-muted p-5 ring-0">
                     <div className="flex items-center gap-2">
                       <h2 className="text-base font-semibold" id="sites-heading">
                         Sites
@@ -412,7 +399,7 @@ async function renderReadyWorkspace({
 
                     {sites.kind === "empty" ? (
                       <>
-                        <p className="rounded-xl border border-border bg-background px-4 py-3 text-sm leading-relaxed">
+                        <p className="rounded-xl bg-background px-4 py-3 text-sm leading-relaxed">
                           {sites.summary}
                         </p>
                         <p className="text-sm leading-relaxed text-muted-foreground">
@@ -424,17 +411,17 @@ async function renderReadyWorkspace({
                         <ul className="flex flex-col gap-2">
                           {sites.sites.map((site) => (
                             <li
-                              className="flex items-center gap-3.5 rounded-xl border border-border bg-background px-3.5 py-3.5"
+                              className="flex items-center gap-3.5 rounded-xl bg-background px-3.5 py-3.5"
                               key={site.id}
                             >
-                              <span className="flex size-9 shrink-0 items-center justify-center rounded-xl border border-border bg-card text-primary">
+                              <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-muted text-primary">
                                 <MapPin aria-hidden="true" className="size-[18px]" />
                               </span>
                               <span className="min-w-0 flex-1">
                                 <span className="block text-sm font-semibold break-words">
                                   {site.name}
                                 </span>
-                                <span className="mt-1 block text-xs tracking-[0.04em] text-muted-foreground uppercase">
+                                <span className="mt-1 block text-xs text-muted-foreground">
                                   {sites.siteCaption} · {site.timezone}
                                 </span>
                               </span>
@@ -450,9 +437,9 @@ async function renderReadyWorkspace({
 
                   <div className="flex flex-col gap-4">
                     <div className="grid gap-4 sm:grid-cols-2">
-                      <Card aria-labelledby="role-heading" className="gap-2 rounded-2xl p-5">
+                      <Card aria-labelledby="role-heading" className="gap-2 rounded-2xl bg-muted p-5 ring-0">
                         <h2
-                          className="text-[11px] font-semibold tracking-[0.1em] text-muted-foreground uppercase"
+                          className="text-xs text-muted-foreground"
                           id="role-heading"
                         >
                           Rôle
@@ -465,9 +452,9 @@ async function renderReadyWorkspace({
                         </p>
                       </Card>
 
-                      <Card aria-labelledby="lifecycle-heading" className="gap-2 rounded-2xl p-5">
+                      <Card aria-labelledby="lifecycle-heading" className="gap-2 rounded-2xl bg-muted p-5 ring-0">
                         <h2
-                          className="text-[11px] font-semibold tracking-[0.1em] text-muted-foreground uppercase"
+                          className="text-xs text-muted-foreground"
                           id="lifecycle-heading"
                         >
                           État de la salle
@@ -481,7 +468,7 @@ async function renderReadyWorkspace({
                       </Card>
                     </div>
 
-                    <Card aria-labelledby="access-heading" className="gap-4 rounded-2xl p-5">
+                    <Card aria-labelledby="access-heading" className="gap-4 rounded-2xl bg-muted p-5 ring-0">
                       <h2 className="text-base font-semibold" id="access-heading">
                         Organisation et accès
                       </h2>

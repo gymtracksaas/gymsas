@@ -1,11 +1,12 @@
 "use client";
 
 import { NativeSelect } from "@/components/ui/select";
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogActions, DialogContent, DialogHeader } from "@/components/ui/dialog";
 import { useEffect, useRef, useState, useTransition, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
+import { operationalFieldClass } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { cashCodeCopy } from "./cash-code-copy";
 import { cashRecovery, cashRecoveryNext, checkoutRetryNotice, type CashRecovery } from "./checkout-recovery";
@@ -25,7 +26,6 @@ type Loaded<F extends (...args: never[]) => Promise<unknown>> =
 type CashRead = Extract<CheckoutReadResult, { kind: "cash" }>;
 type Receipt = Loaded<typeof collectCash>;
 type RenewalReceipt = Loaded<typeof renew>["receipt"];
-const selectClass = "h-11 w-full rounded-lg border border-border bg-background px-3";
 const homeLinkClass = "inline-flex min-h-11 items-center text-sm font-semibold text-primary underline-offset-4 hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none";
 export default function CheckoutDialog({ capabilities, task, dismiss, onCloseAutoFocus, onCodeSaved }: {
   capabilities: CheckoutCapabilities;
@@ -218,12 +218,14 @@ export default function CheckoutDialog({ capabilities, task, dismiss, onCloseAut
   const title = showCode ? cashCodeCopy.title : task.kind === "renew" ? "Renouveler l’abonnement" :
     correction ? "Corriger l’encaissement" : receipt ? "Reçu d’encaissement" : "Confirmer l’encaissement";
   return <Dialog open onOpenChange={open => { if (!open && !pending && !lockedFields) dismiss(); }}>
-    <DialogContent onCloseAutoFocus={onCloseAutoFocus} lang="fr-MA" className="max-h-[90dvh] p-6 sm:max-w-md">
-      <DialogTitle className="text-xl font-semibold">{title}</DialogTitle>
-      <DialogDescription className="my-2 text-sm text-muted-foreground">{showCode ?
-        cashCodeCopy.description :
-        task.row.name + (task.row.memberNumber ? " · " + task.row.memberNumber : "") + " · " + task.row.site}</DialogDescription>
-      {!showCode && task.kind === "cash" && period && <p className="my-3 tabular-nums">Espèces · <strong>{formatMad(period.amount)}</strong><br/>
+    <DialogContent onCloseAutoFocus={onCloseAutoFocus} lang="fr-MA" className="sm:max-w-md">
+      <DialogHeader
+        closeLabel={null}
+        description={showCode ? cashCodeCopy.description :
+          task.row.name + (task.row.memberNumber ? " · " + task.row.memberNumber : "") + " · " + task.row.site}
+        title={title}
+      />
+      {!showCode && task.kind === "cash" && period && <p className="mt-1 rounded-xl bg-muted px-4 py-3 text-sm text-muted-foreground tabular-nums">Espèces · <strong className="text-lg font-semibold text-foreground">{formatMad(period.amount)}</strong><br/>
         Du {formatSiteDate(period.from)} au {formatSiteDate(new Date(Date.parse(period.until + "T00:00:00Z") - 86400000).toISOString().slice(0,10))}</p>}
       {!showCode && summary && <ReceiptSummaryCard className="my-3" operation={task.kind === "renew" ? "renewal" : "late-payment"} receipt={summary} timeZone={timeZone} />}
       {!showCode && receipt && !summary && <p className="my-3 break-all text-sm tabular-nums">Reçu {receipt.id}<br/>{receipt.receivedAtText || formatSiteDateTime(receipt.receivedAt, timeZone)}</p>}
@@ -236,11 +238,11 @@ export default function CheckoutDialog({ capabilities, task, dismiss, onCloseAut
       {!showCode && permissionDenied && <div className="my-3 flex flex-col items-start gap-2">
         <Link prefetch={false} className={homeLinkClass} href="/dashboard">{cashCodeCopy.recovery.backHome}</Link>
       </div>}
-      <form onSubmit={submit} className="mt-4 space-y-4">
+      <form onSubmit={submit} className="mt-3 space-y-4">
         {showCode && !done && <>
-          <label className="block">{cashCodeCopy.password}<Input name="password" autoComplete="current-password" type="password" required /></label>
-          <label className="block">{cashCodeCopy.code}<Input name="pin" type="password" inputMode="numeric" pattern="[0-9]{4}" minLength={4} maxLength={4} autoComplete="off" required /></label>
-          <label className="block">{cashCodeCopy.confirmation}<Input name="confirmation" type="password" inputMode="numeric" pattern="[0-9]{4}" maxLength={4} autoComplete="off" required /></label>
+          <label className="block space-y-1.5 text-sm font-medium"><span className="block">{cashCodeCopy.password}</span><Input className={operationalFieldClass} name="password" autoComplete="current-password" type="password" required /></label>
+          <label className="block space-y-1.5 text-sm font-medium"><span className="block">{cashCodeCopy.code}</span><Input className={operationalFieldClass} name="pin" type="password" inputMode="numeric" pattern="[0-9]{4}" minLength={4} maxLength={4} autoComplete="off" required /></label>
+          <label className="block space-y-1.5 text-sm font-medium"><span className="block">{cashCodeCopy.confirmation}</span><Input className={operationalFieldClass} name="confirmation" type="password" inputMode="numeric" pattern="[0-9]{4}" maxLength={4} autoComplete="off" required /></label>
         </>}
         {!showCode && task.kind === "renew" && options && !done && !correction && <>
           {options.isLate && <div className="rounded-lg border border-warning-border bg-warning/40 px-3 py-2 text-sm">
@@ -250,27 +252,27 @@ export default function CheckoutDialog({ capabilities, task, dismiss, onCloseAut
               {start === options.todayStart ? "Commencer le " + formatSiteDate(options.contiguousStart) : "Commencer aujourd’hui"}
             </Button>
           </div>}
-          <label className="block">Formule<NativeSelect required className={selectClass} value={planId} disabled={frozen} onChange={e => setPlan(e.target.value)}>
+          <label className="block space-y-1.5 text-sm font-medium"><span className="block">Formule</span><NativeSelect required value={planId} disabled={frozen} onChange={e => setPlan(e.target.value)}>
             <option value="">Choisir une formule</option>{options.plans.map(p => <option key={p.id} value={p.id}>{p.name} · {formatPrice(p.price)}</option>)}</NativeSelect></label>
-          <label className="block">Date de début<Input type="date" min={options.contiguousStart} required value={start} disabled={frozen} onChange={e=>setStart(e.target.value)} /></label>
+          <label className="block space-y-1.5 text-sm font-medium"><span className="block">Date de début</span><Input className={operationalFieldClass} type="date" min={options.contiguousStart} required value={start} disabled={frozen} onChange={e=>setStart(e.target.value)} /></label>
           {end && <p>Fin de validité le <strong>{formatSiteDate(end)}</strong></p>}
         </>}
-        {!showCode && correction && <label className="block">Motif de correction<Input name="reason" required maxLength={500} readOnly={pending || !!lockedFields} value={reason} onChange={event => setReason(event.target.value)} /></label>}
-        {!showCode && ready && pinShown && !lockedFields && !permissionDenied && <label className="block">Code de caisse
-          <Input ref={pinRef} name="pin" type="password" inputMode="numeric" pattern="[0-9]{4}" minLength={4} maxLength={4} autoComplete="off" required /></label>}
+        {!showCode && correction && <label className="block space-y-1.5 text-sm font-medium"><span className="block">Motif de correction</span><Input className={operationalFieldClass} name="reason" required maxLength={500} readOnly={pending || !!lockedFields} value={reason} onChange={event => setReason(event.target.value)} /></label>}
+        {!showCode && ready && pinShown && !lockedFields && !permissionDenied && <label className="block space-y-1.5 text-sm font-medium"><span className="block">Code de caisse</span>
+          <Input className={operationalFieldClass} ref={pinRef} name="pin" type="password" inputMode="numeric" pattern="[0-9]{4}" minLength={4} maxLength={4} autoComplete="off" required /></label>}
         {!showCode && ready && pinShown && !lockedFields && !hasCashPin && !codeSaved && !permissionDenied &&
           <p className="text-sm text-muted-foreground">Aucun code de caisse n’est encore enregistré pour votre compte.</p>}
-        <p role="status" aria-live="polite">{pending ? cashCodeCopy.saving : notice || (!showCode && !options && !period ? "Chargement…" : "")}</p>
-        <div className="flex flex-wrap gap-2">
-          {ready && !permissionDenied && <Button type="submit" size="operational" disabled={pending}>{showCode ? cashCodeCopy.save :
-            lockedFields ? "Vérifier le résultat" : correction ? "Confirmer la correction" :
-              task.kind === "renew" ? free ? "Confirmer la formule gratuite" : "Confirmer le renouvellement" :
-                "Confirmer les " + formatMad(period!.amount)}</Button>}
+        <p className="text-sm empty:sr-only" role="status" aria-live="polite">{pending ? cashCodeCopy.saving : notice || (!showCode && !options && !period ? "Chargement…" : "")}</p>
+        <DialogActions>
           {codeMode && !done && <Button type="button" size="operational" variant="outline" disabled={pending} onClick={() => {
             setCodeMode(false); setRecovery(null); setNotice("");
           }}>{cashCodeCopy.cancel}</Button>}
           {!codeMode && <Button type="button" size="operational" variant="outline" disabled={pending || !!lockedFields} onClick={dismiss}>{done || receipt && !correction ? cashCodeCopy.close : cashCodeCopy.cancel}</Button>}
-        </div>
+          {ready && !permissionDenied && <Button type="submit" size="operational" disabled={pending}>{showCode ? cashCodeCopy.save :
+            lockedFields ? "Vérifier le résultat" : correction ? "Confirmer la correction" :
+              task.kind === "renew" ? free ? "Confirmer la formule gratuite" : "Confirmer le renouvellement" :
+                "Confirmer les " + formatMad(period!.amount)}</Button>}
+        </DialogActions>
       </form>
     </DialogContent>
   </Dialog>;

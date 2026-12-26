@@ -15,7 +15,7 @@ export default function ForgotPasswordPage() {
       lead="Saisissez l’adresse e-mail de votre compte. Nous vous enverrons un lien pour choisir un nouveau mot de passe."
       title="Mot de passe oublié ?"
     >
-      <div className="rounded-2xl border border-border bg-card p-5 shadow-sm sm:p-6">
+      <div className="rounded-3xl bg-card p-5 sm:p-7">
         <ForgotPasswordForm />
       </div>
     </AppScreen>

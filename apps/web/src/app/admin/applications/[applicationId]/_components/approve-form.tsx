@@ -25,10 +25,10 @@ const FOCUS =
   "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
 
 /** The primary command of this decision, once it is deliberate. */
-const PRIMARY = `inline-flex items-center justify-center rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary/90 disabled:cursor-wait disabled:opacity-60 ${FOCUS}`;
+const PRIMARY = `inline-flex items-center justify-center rounded-full bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary/90 disabled:cursor-wait disabled:opacity-60 ${FOCUS}`;
 
 /** Leaving the confirmation changes nothing. */
-const SECONDARY = `inline-flex items-center justify-center rounded-lg border border-border bg-card px-4 py-2 text-sm font-semibold text-foreground transition-colors hover:border-border hover:text-foreground disabled:cursor-wait disabled:opacity-60 ${FOCUS}`;
+const SECONDARY = `inline-flex items-center justify-center rounded-full border border-border bg-card px-4 py-2 text-sm font-semibold text-foreground transition-colors hover:border-border hover:text-foreground disabled:cursor-wait disabled:opacity-60 ${FOCUS}`;
 
 export function ApproveApplicationForm({
   applicationId,

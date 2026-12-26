@@ -1,9 +1,10 @@
 "use client";
 
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogActions, DialogContent, DialogHeader } from "@/components/ui/dialog";
 import { useEffect, useRef, useState, useTransition, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
+import { operationalFieldClass } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { CodeButton } from "../deadlines/checkout-triggers";
 import { useCheckoutWorkspace } from "../deadlines/checkout-workspace";
@@ -72,35 +73,36 @@ export default function ReversePaymentDialog({ organizationId, paymentId, amount
           event.preventDefault();
           (trigger.isConnected ? trigger : document.getElementById("payments-region"))?.focus();
         }}
-        lang="fr-MA" className="max-h-[90dvh] p-6 sm:max-w-md">
-        <DialogTitle className="text-xl font-semibold">Corriger ce règlement</DialogTitle>
-        <DialogDescription className="my-2 text-sm text-muted-foreground">
-          Espèces · {formatMad(amountMinor) || "Montant indisponible"} · reçu {paymentId}
-        </DialogDescription>
+        lang="fr-MA" className="sm:max-w-md">
+        <DialogHeader
+          closeLabel={null}
+          description={<>Espèces · {formatMad(amountMinor) || "Montant indisponible"} · reçu {paymentId}</>}
+          title="Corriger ce règlement"
+        />
         {needsSetup && !attempt && (
           <div className="my-3 flex min-w-0 flex-col items-start gap-2">
             <p className="text-sm text-muted-foreground">Aucun code de caisse n’est encore enregistré pour votre compte.</p>
             <CodeButton />
           </div>
         )}
-        <form onSubmit={submit} className="mt-4 space-y-4">
-          <label className="block">
-            Motif de correction
-            <Input name="reason" required maxLength={500} readOnly={pending || done || !!attempt} />
+        <form onSubmit={submit} className="mt-2 space-y-4">
+          <label className="block space-y-1.5 text-sm font-medium">
+            <span className="block">Motif de correction</span>
+            <Input className={operationalFieldClass} name="reason" required maxLength={500} readOnly={pending || done || !!attempt} />
           </label>
           {pinShown && !attempt && !done && (
-            <label className="block">
-              Code de caisse
-              <Input name="pin" ref={pinRef} type="password" inputMode="numeric" pattern="[0-9]{4}" minLength={4} maxLength={4} autoComplete="off" required readOnly={pending} />
+            <label className="block space-y-1.5 text-sm font-medium">
+              <span className="block">Code de caisse</span>
+              <Input className={operationalFieldClass} name="pin" ref={pinRef} type="password" inputMode="numeric" pattern="[0-9]{4}" minLength={4} maxLength={4} autoComplete="off" required readOnly={pending} />
             </label>
           )}
-          <p role="status" aria-live="polite">{pending ? "Enregistrement…" : displayNotice}</p>
-          <div className="flex flex-wrap gap-2">
-            {!done && <Button type="submit" disabled={pending}>{attempt ? "Vérifier la correction" : "Confirmer la correction"}</Button>}
+          <p className="text-sm empty:sr-only" role="status" aria-live="polite">{pending ? "Enregistrement…" : displayNotice}</p>
+          <DialogActions>
             <Button type="button" variant="outline" disabled={pending || !!attempt} onClick={() => setOpen(false)}>
               {done ? "Fermer" : "Annuler"}
             </Button>
-          </div>
+            {!done && <Button type="submit" disabled={pending}>{attempt ? "Vérifier la correction" : "Confirmer la correction"}</Button>}
+          </DialogActions>
         </form>
       </DialogContent>
     </Dialog>

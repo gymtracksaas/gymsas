@@ -41,10 +41,10 @@ const FOCUS =
 
 const controlClass = `mt-1.5 w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground transition focus-visible:border-primary ${FOCUS}`;
 
-const secondaryButtonClass = `rounded-lg border border-border px-4 py-2 text-sm font-semibold text-foreground transition hover:border-border hover:bg-muted/60 hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS}`;
+const secondaryButtonClass = `rounded-full border border-border px-4 py-2 text-sm font-semibold text-foreground transition hover:border-border hover:bg-muted/60 hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS}`;
 
 /** The page's primary action, matching the header's Create organization button. */
-const primaryLinkClass = `inline-flex min-h-11 shrink-0 items-center justify-center rounded-lg bg-primary px-4 py-2 font-semibold text-primary-foreground transition-colors hover:bg-primary/90 ${FOCUS}`;
+const primaryLinkClass = `inline-flex min-h-11 shrink-0 items-center justify-center rounded-full bg-primary px-4 py-2 font-semibold text-primary-foreground transition-colors hover:bg-primary/90 ${FOCUS}`;
 
 /** Link treatment that is readable on the dark surface and keyboard-visible. */
 const linkClass = `rounded-sm text-primary transition hover:text-success-foreground ${FOCUS}`;

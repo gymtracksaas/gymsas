@@ -1,5 +1,5 @@
-import Link from "next/link";
 
+import { PageHeader } from "@/components/page-header";
 import { Card } from "@/components/ui/card";
 import { createCustomerApiRequester } from "@/lib/api/customer-api";
 import { formatSiteDateTime, MOROCCO_TIME_ZONE } from "@/lib/format";
@@ -21,9 +21,6 @@ import {
 import { selectedOwnerRead } from "@/app/dashboard/_lib/selected-organization";
 
 export const dynamic = "force-dynamic";
-
-const BACK_LINK_CLASS =
-  "inline-flex min-h-11 items-center rounded-lg border border-border px-4 no-underline text-sm font-medium transition-colors hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none";
 
 export default async function RoleDetailPage({
   params,
@@ -64,26 +61,15 @@ export default async function RoleDetailPage({
     <WorkspaceShell
       organization={selection.organization}
       workspace={selection.result.workspace}
-      trail={[{ label: "Rôles", href: rolesHref }, { label: "Détails du rôle" }]}
     >
-      <section aria-labelledby="role-detail-heading" className="flex flex-col gap-3">
-        <h1
-          className="text-3xl font-semibold tracking-tight break-words sm:text-4xl"
-          id="role-detail-heading"
-        >
-          {role.data.name}
-        </h1>
-        <p className="max-w-3xl text-[15px] leading-relaxed text-muted-foreground">
-          Détails du rôle
-        </p>
-      </section>
+      <PageHeader
+        back={{ href: rolesHref, label: "Retour aux rôles" }}
+        description={`Créé le ${created}`}
+        headingId="role-detail-heading"
+        title={role.data.name}
+      />
 
-      <Card className="max-w-3xl gap-5 rounded-2xl p-5 sm:p-7">
-        <dl className="grid gap-4 sm:grid-cols-2">
-          <Detail label="Nom" value={role.data.name} />
-          <Detail label="Créé le" value={created} />
-        </dl>
-
+      <Card className="max-w-3xl gap-5 rounded-2xl p-5 sm:p-6">
         <section aria-labelledby="role-permissions-heading" className="flex flex-col gap-3">
           <h2
             className="text-lg font-semibold"
@@ -96,7 +82,7 @@ export default async function RoleDetailPage({
               {permissionCountLabel(0)}
             </p>
           ) : (
-            <ul className="space-y-3">
+            <ul className="divide-y divide-border">
               {role.data.permissions.map((key) => {
                 const permission = byKey.get(key);
                 const availability = permission
@@ -107,7 +93,7 @@ export default async function RoleDetailPage({
                   : null;
                 return (
                   <li
-                    className="rounded-xl border border-border bg-muted/40 p-4"
+                    className="py-4 first:pt-0 last:pb-0"
                     key={key}
                   >
                     <p className="font-medium text-foreground">
@@ -139,12 +125,6 @@ export default async function RoleDetailPage({
             </ul>
           )}
         </section>
-
-        <div>
-          <Link className={BACK_LINK_CLASS} href={rolesHref} prefetch={false}>
-            Retour aux rôles
-          </Link>
-        </div>
       </Card>
 
       <RoleEditForm
@@ -155,18 +135,5 @@ export default async function RoleDetailPage({
         sites={selection.organization.sites}
       />
     </WorkspaceShell>
-  );
-}
-
-function Detail({ label, value }: { label: string; value: string }) {
-  return (
-    <div>
-      <dt className="text-[11px] font-semibold tracking-[0.1em] text-muted-foreground uppercase">
-        {label}
-      </dt>
-      <dd className="mt-1 break-words text-sm leading-relaxed text-foreground">
-        {value}
-      </dd>
-    </div>
   );
 }

@@ -35,10 +35,10 @@ const PANEL = "rounded-2xl border border-border bg-card";
 
 /** One micro-label for a card's contents. */
 const CARD_LABEL =
-  "text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground";
+  "text-xs font-medium text-muted-foreground";
 
 /** One field label and its value inside a definition list. */
-const FIELD_LABEL = "text-xs font-semibold uppercase tracking-wide text-muted-foreground";
+const FIELD_LABEL = "text-xs font-medium text-muted-foreground";
 const FIELD_VALUE = "mt-1 text-sm text-foreground";
 
 /** The tone repeats the visible state word; it is never the only signal. */
@@ -171,8 +171,7 @@ export default async function ApplicationDetailPage({
       <div className="mt-5 flex flex-wrap items-start justify-between gap-6">
         <div className="min-w-0">
           <div className="flex items-center gap-3">
-            <span aria-hidden="true" className="h-px w-8 shrink-0 bg-primary" />
-            <p className="text-xs font-semibold uppercase tracking-[0.2em] text-primary">
+            <p className="text-sm font-medium text-muted-foreground">
               Application review
             </p>
           </div>

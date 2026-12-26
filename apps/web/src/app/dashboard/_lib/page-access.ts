@@ -15,7 +15,7 @@ export const WORKSPACE_PAGE_KEYS = [
 
 export type WorkspacePageKey = (typeof WORKSPACE_PAGE_KEYS)[number];
 
-export const WORKSPACE_PAGE_LABELS: Record<WorkspacePageKey, string> = {
+const WORKSPACE_PAGE_LABELS: Record<WorkspacePageKey, string> = {
   dashboard: "Tableau de bord",
   members: "Membres",
   memberships: "Abonnements",

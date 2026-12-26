@@ -5,11 +5,11 @@ import { type ReactNode, useSyncExternalStore } from "react";
 import { cn } from "@/lib/utils";
 import type { DashboardNavKey, DashboardNavigation } from "./dashboard-navigation";
 import { AnnouncementBanner, NotificationBell, useNotifications } from "./notification-bell";
-import type { WorkspaceProjection } from "./dashboard-navigation-model";
+import { quickNavigation, type WorkspaceProjection } from "./dashboard-navigation-model";
 import { MobileNavSheet } from "./mobile-nav-sheet";
-import { SidebarPanel } from "./sidebar-panel";
+import { PhoneNavigation, SidebarPanel } from "./sidebar-panel";
 import { WorkspaceHeader } from "./workspace-header";
-import type { WorkspaceHeaderMeta, WorkspaceHeaderState } from "./workspace-header-model";
+import type { WorkspaceHeaderState } from "./workspace-header-model";
 
 const SIDEBAR_STORAGE_KEY = "gymtrack-sidebar-collapsed";
 const SIDEBAR_CHANGE_EVENT = "gymtrack-sidebar-change";
@@ -55,7 +55,8 @@ export function DashboardFrame({
   activeKey = "dashboard",
   navigation,
   headerState,
-  headerMeta,
+  memberSearch,
+  siteSummary,
   organizationName,
   roleLabel,
   signedInEmail,
@@ -69,7 +70,8 @@ export function DashboardFrame({
   activeKey?: DashboardNavKey;
   navigation: DashboardNavigation;
   headerState: WorkspaceHeaderState;
-  headerMeta: WorkspaceHeaderMeta | null;
+  memberSearch: boolean;
+  siteSummary: string | null;
   organizationName: string;
   roleLabel: string;
   signedInEmail: string | null;
@@ -81,6 +83,10 @@ export function DashboardFrame({
   const bell = notifications && feed.active ? <NotificationBell key={feed.context} {...feed} /> : null;
   const collapsed = useSyncExternalStore(subscribeSidebar, sidebarCollapsed, () => false);
   const neutral = headerState !== "verified";
+  const membersHref = memberSearch
+    ? navigation.groups.flatMap((group) => group.items).find((item) => item.key === "members")?.href ?? null
+    : null;
+  const quickItems = neutral ? [] : quickNavigation(navigation);
 
   return (
     <MobileNavSheet
@@ -89,12 +95,13 @@ export function DashboardFrame({
       neutral={neutral}
       organizationName={organizationName}
       roleLabel={roleLabel}
+      siteSummary={siteSummary}
     >
       <aside
         aria-label="Menu latéral"
         className={cn(
-          "hidden shrink-0 flex-col border-r border-border bg-card/40 lg:sticky lg:top-0 lg:flex lg:h-screen",
-          collapsed ? "w-[76px] p-3" : "w-[248px] p-4",
+          "hidden shrink-0 flex-col bg-sidebar lg:sticky lg:top-0 lg:flex lg:h-screen",
+          collapsed ? "w-[76px] px-3 pb-4" : "w-[248px] px-4 pb-4",
         )}
       >
         <SidebarPanel
@@ -102,15 +109,17 @@ export function DashboardFrame({
           collapsed={collapsed}
           navigation={navigation}
           neutral={neutral}
-          onToggleCollapse={toggleSidebar}
           organizationName={organizationName}
           roleLabel={roleLabel}
+          siteSummary={siteSummary}
         />
       </aside>
-      <div className="min-w-0 flex-1">
+      <div className={cn("min-w-0 flex-1 bg-sidebar lg:pr-2", quickItems.length > 0 && "max-lg:pb-20")}>
         <WorkspaceHeader
           bell={bell}
-          headerMeta={headerMeta}
+          membersHref={membersHref}
+          onToggleSidebar={toggleSidebar}
+          sidebarCollapsed={collapsed}
           organizationCount={organizationCount}
           organizationName={organizationName}
           roleLabel={roleLabel}
@@ -120,8 +129,11 @@ export function DashboardFrame({
           ownPhotoVersion={ownPhotoVersion}
           state={headerState}
         />
+        <div data-workspace-sheet className="min-h-[calc(100dvh-3.5rem)] bg-background lg:min-h-[calc(100dvh-4rem)]">
         {home && feed.important && <AnnouncementBanner key={feed.important.id} item={feed.important} ownerSeesReadings={feed.ownerSeesReadings} markRead={feed.markRead} />}
         {children}
+        </div>
+        {quickItems.length > 0 ? <PhoneNavigation activeKey={activeKey} items={quickItems} /> : null}
       </div>
     </MobileNavSheet>
   );

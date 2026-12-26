@@ -45,13 +45,11 @@ export async function EditMemberScreen({ params, searchParams, inDialog = false 
   // update Server Action re-checks again before writing.
   const canEdit = canEditMemberSite(organization, member.siteId);
   const memberHref = `/dashboard/members/${member.id}?organization=${encodeURIComponent(current.organizationId)}`;
-  const listHref = `/dashboard/members?organization=${encodeURIComponent(current.organizationId)}`;
-  const trail = [{ label: "Membres", href: listHref }, { label: `${member.firstName} ${member.lastName}`, href: memberHref }, { label: "Modifier le membre" }];
 
-  if (!canEdit) return <FormWorkspace organization={organization} workspace={current.workspace} trail={trail}>
+  if (!canEdit) return <FormWorkspace organization={organization} workspace={current.workspace}>
     <section aria-labelledby="edit-member-state-heading" className="flex flex-col gap-3">
-      <h1 className="text-3xl font-semibold tracking-tight break-words sm:text-4xl" id="edit-member-state-heading">Membre en lecture seule</h1>
-      <p className="max-w-3xl text-[15px] leading-relaxed text-muted-foreground">Votre accès actuel à la salle ou au site ne permet pas de modifier ce membre.</p>
+      <h1 className="text-2xl font-semibold tracking-tight break-words sm:text-3xl" id="edit-member-state-heading">Membre en lecture seule</h1>
+      <p className="max-w-3xl text-sm leading-relaxed text-muted-foreground">Votre accès actuel à la salle ou au site ne permet pas de modifier ce membre.</p>
     </section>
     <Card className="gap-4 rounded-2xl p-5">
       <ActionLink emphasis="secondary" href={memberHref}>Voir le membre</ActionLink>
@@ -60,10 +58,10 @@ export async function EditMemberScreen({ params, searchParams, inDialog = false 
 
   const sites = organization.sites;
 
-  return <FormWorkspace organization={organization} workspace={current.workspace} trail={trail}>
+  return <FormWorkspace organization={organization} workspace={current.workspace} back={{ href: memberHref, label: "Retour au membre" }}>
     <section aria-labelledby="edit-member-heading" className="flex flex-col gap-3">
-      <h1 className="text-3xl font-semibold tracking-tight break-words sm:text-4xl" id="edit-member-heading">Modifier le membre</h1>
-      <p className="max-w-3xl text-[15px] leading-relaxed text-muted-foreground">La salle et le site ne changent pas. Un champ de contact laissé vide efface la valeur enregistrée.</p>
+      <h1 className="text-2xl font-semibold tracking-tight break-words sm:text-3xl" id="edit-member-heading">Modifier le membre</h1>
+      <p className="max-w-3xl text-sm leading-relaxed text-muted-foreground">La salle et le site ne changent pas. Un champ de contact laissé vide efface la valeur enregistrée.</p>
     </section>
     <Card className="max-w-2xl gap-4 rounded-2xl p-5 sm:p-7">
       <UnsavedChangesScope>

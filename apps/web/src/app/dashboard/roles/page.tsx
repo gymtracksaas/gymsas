@@ -1,11 +1,8 @@
 import { Pagination } from "@/components/pagination";
-import { workspaceLinkClass } from "@/components/ui/link-styles";
-import Link from "next/link";
 
 import { ActionLink } from "@/components/actions";
 import { EmptyState } from "@/components/empty-state";
 import { PageHeader } from "@/components/page-header";
-import { Card } from "@/components/ui/card";
 import { createCustomerApiRequester } from "@/lib/api/customer-api";
 import { RolesFailure } from "./_components/role-state";
 import { WorkspaceRefusal, resolveRefusedWorkspace } from "../_components/workspace-refusal";
@@ -22,6 +19,7 @@ import {
   type StaffRolePage,
 } from "./contracts";
 import { selectedOwnerRead } from "@/app/dashboard/_lib/selected-organization";
+import { RecordLink, recordListClass } from "../_components/record-ui";
 import { WorkspaceShell } from "../_components/workspace-shell";
 
 export const dynamic = "force-dynamic";
@@ -74,7 +72,6 @@ export default async function RolesPage({
     <WorkspaceShell
       organization={selection.organization}
       workspace={selection.result.workspace}
-      trail={[{ label: "Rôles" }]}
     >
       <PageHeader
         actions={
@@ -115,24 +112,17 @@ function RoleRows({ roles, organizationId, offset }: { roles: { data: StaffRoleP
         title="Aucun rôle personnalisé pour le moment"
       />
     ) : (
-      <Card className="gap-0 overflow-hidden rounded-2xl p-0">
-        <ul className="divide-y divide-border">
+      <ul className={recordListClass}>
           {roles.data.items.map((role) => (
-            <li className="px-5 py-4" key={role.id}>
-              <div className="flex flex-wrap items-center justify-between gap-3">
+            <li className="relative px-4 py-3.5 transition-colors hover:bg-muted/50 sm:px-5" key={role.id}>
+              <div className="flex items-center justify-between gap-3">
                 <div className="min-w-0">
                   <p className="font-medium break-words">{role.name}</p>
-                  <p className="mt-1 text-sm break-words text-muted-foreground">
+                  <p className="mt-0.5 text-sm break-words text-muted-foreground">
                     {permissionCountLabel(role.permissions.length)}
                   </p>
                 </div>
-                <Link
-                  className={workspaceLinkClass}
-                  href={roleDetailHref(role.id, organizationId)}
-                  prefetch={false}
-                >
-                  Voir le rôle
-                </Link>
+                <RecordLink href={roleDetailHref(role.id, organizationId)}>Voir le rôle</RecordLink>
               </div>
               {role.permissions.length === 0 ? null : (
                 <ul className="mt-3 flex flex-wrap gap-2">
@@ -160,7 +150,6 @@ function RoleRows({ roles, organizationId, offset }: { roles: { data: StaffRoleP
             </li>
           ))}
         </ul>
-      </Card>
     )}
 
     <Pagination label="Pages des rôles" previous={previous} next={next}>

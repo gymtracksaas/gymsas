@@ -1,14 +1,15 @@
 import { redirect } from "next/navigation";
 import { ActionLink } from "@/components/actions";
 import { AppScreen } from "@/components/app-screen";
+import { EmptyState } from "@/components/empty-state";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
 import { createCustomerApiRequester } from "@/lib/api/customer-api";
 import { SESSION_INVALIDATED_REAUTH_PATH } from "@/lib/api/workspace-bootstrap";
 import { formatCount } from "@/lib/ui/presentation";
 import { DASHBOARD_EYEBROW } from "@/lib/ui/staff-shell";
 import { WorkspaceScopeClear } from "../_components/dashboard-shell";
+import { recordListClass } from "../_components/record-ui";
 import { WorkspaceShell } from "../_components/workspace-shell";
 import { WorkspaceRefusal, resolveRefusedWorkspace } from "../_components/workspace-refusal";
 import { selectedOrganization } from "@/app/dashboard/_lib/selected-organization";
@@ -63,7 +64,7 @@ export default async function SitesPage({ searchParams }: {
   );
 
   return (
-    <WorkspaceShell organization={selected} workspace={result.workspace} trail={[{ label: "Sites" }]}>
+    <WorkspaceShell organization={selected} workspace={result.workspace}>
       <SiteFormController key={organizationId} organizationId={organizationId}>
         <section id="sites-region" tabIndex={-1} aria-labelledby="sites-heading" className="flex flex-col gap-5">
           <PageHeader
@@ -73,13 +74,12 @@ export default async function SitesPage({ searchParams }: {
             title="Sites"
           />
 
-          <Card className="gap-0 overflow-hidden rounded-2xl p-0">
             {items.length === 0 ? (
-              <p className="p-5 text-sm text-muted-foreground">Aucun site pour le moment.</p>
+              <EmptyState title="Aucun site pour le moment." />
             ) : (
-              <ul className="divide-y divide-border">
+              <ul className={recordListClass}>
                 {items.map((site) => (
-                  <li className="flex flex-wrap items-center justify-between gap-3 px-5 py-4" key={site.id}>
+                  <li className="flex items-center justify-between gap-3 px-4 py-3.5 sm:px-5" key={site.id}>
                     <div className="min-w-0">
                       <p className="font-medium break-words">{site.name}</p>
                       <p className="mt-1 text-sm text-muted-foreground">{site.timezone}</p>
@@ -89,7 +89,6 @@ export default async function SitesPage({ searchParams }: {
                 ))}
               </ul>
             )}
-          </Card>
         </section>
       </SiteFormController>
     </WorkspaceShell>

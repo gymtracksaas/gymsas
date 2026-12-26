@@ -20,7 +20,7 @@ import {
 const SEARCH_BUTTON_CLASS = "min-h-11 rounded-md border border-current px-3 font-medium focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none";
 
 const INPUT_CLASS =
-  "h-11 w-full rounded-lg border border-border bg-background py-2 pr-11 pl-9 text-base text-foreground shadow-xs transition-colors placeholder:text-muted-foreground focus:border-primary focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none aria-invalid:border-danger-foreground disabled:cursor-not-allowed disabled:opacity-60 sm:text-sm";
+  "h-11 w-full rounded-lg border border-border bg-background py-2 pr-9 pl-9 text-base text-foreground transition-colors placeholder:text-muted-foreground focus:border-primary focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none aria-invalid:border-danger-foreground disabled:cursor-not-allowed disabled:opacity-60 sm:text-sm";
 
 interface Option {
   value: string;

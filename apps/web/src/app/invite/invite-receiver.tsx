@@ -147,7 +147,7 @@ function InvitationDetails({ details }: { details: readonly InvitationDetail[] }
           key={detail.label}
           className="flex flex-col gap-1 px-4 py-3 sm:flex-row sm:items-baseline sm:gap-4"
         >
-          <dt className="text-xs font-semibold uppercase tracking-wide text-muted-foreground sm:w-40 sm:shrink-0">
+          <dt className="text-xs font-medium text-muted-foreground sm:w-40 sm:shrink-0">
             {detail.label}
           </dt>
           <dd className="break-words text-sm font-medium text-foreground">{detail.value}</dd>

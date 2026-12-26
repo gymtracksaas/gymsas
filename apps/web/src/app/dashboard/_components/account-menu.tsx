@@ -81,7 +81,7 @@ export function AccountMenu({
         >
           <span
             aria-hidden="true"
-            className="relative flex size-[34px] shrink-0 items-center justify-center overflow-hidden rounded-full border border-border bg-success text-xs font-bold text-primary shadow-xs transition-colors group-hover:border-primary/40"
+            className="relative flex size-[34px] shrink-0 items-center justify-center overflow-hidden rounded-full bg-success text-xs font-bold text-success-foreground"
           >
             {photoUrl ? (
               <Image

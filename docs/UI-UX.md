@@ -48,10 +48,11 @@ The Platform Admin organization detail offers **Create Owner account** while the
   still asks after a refused or uncertain save, and the question never claims
   that nothing was saved. Dialog forms ask on Cancel, the close button and
   Escape, while clicking outside does nothing. Full-page workspace forms
-  (**Nouveau membre et encaissement**, **Annonces**, and the
+  (**Nouveau membre et encaissement**, **Annonces**,
+  **Modifier le rôle et les sites**, and the
   six dialog forms when opened directly as a page) share the workspace-shell
   guard (`useUnsavedChanges({ beforeUnload: true })`): internal links
-  (sidebar, organization switch, breadcrumbs, registration **Annuler** and
+  (sidebar, member search, organization switch, back links, registration **Annuler** and
   **Vérifier la liste des membres** during an uncertain registration) ask before
   leaving (closing the mobile navigation sheet first), modified/new-tab clicks
   and clicks on the already open page never ask, and `beforeunload` is armed
@@ -163,7 +164,7 @@ The Platform Admin organization detail offers **Create Owner account** while the
   styles or `!important` overrides. Do not reintroduce raw `slate-*`, `emerald-*`,
   `gray-*` or hex values in components; the theme owns both light and dark.
 - Merge conditional or caller-supplied class names with `cn()` from `@/lib/utils`.
-- Use `PageHeader` (`components/page-header.tsx`) for a screen's eyebrow, `h1`,
+- Use `PageHeader` (`components/page-header.tsx`) for a screen's `h1`,
   description and primary actions, and `EmptyState` (`components/empty-state.tsx`)
   for a heading-plus-description empty result. Keep screen-specific layout in the
   screen; these components only encode the repeated, stable meaning.
@@ -174,7 +175,7 @@ The Platform Admin organization detail offers **Create Owner account** while the
   state without false success or duplicate submission. Reuse current validation;
   installing shadcn does not require React Hook Form or Zod.
 - A member detail shows a private circular photo or the member's initial. Users with Member update permission at that site choose a JPEG, PNG or WebP picture of up to 25 MB, adjust a square crop by dragging or with labelled sliders, and save. They can also change or remove it. The dialog stays open with a French reason when a save fails. A staff detail shows the account photo to an Owner. The staff account owner edits it on **Mon profil**, reached from the account menu; the personal page is available even without a selected organization.
-- Returning from a member profile with the breadcrumb or Back to Members
+- Returning from a member profile with Back to Members
   restores the search, site, status and page carried from the Members list.
   Dashboard and Members search accept the displayed member number as well as
   names and phone numbers.
@@ -246,26 +247,49 @@ The Platform Admin organization detail offers **Create Owner account** while the
 - Use confirmation dialogs for consequential destructive actions. Use inline
   feedback or toasts where appropriate; do not add a toast dependency for every
   successful interaction. Add overlays, tables or form libraries only when needed.
-- Keep the existing font setup. The root layout restores the saved appearance
+- Keep the one self-hosted typeface ([DESIGN.md](../DESIGN.md#3-typography-rules)). The root layout restores the saved appearance
   before paint, with dark as the initial default. `ThemeSwitch` offers light and
   dark modes and stores the choice in browser local storage, synchronized across
   tabs. Use the semantic surface, foreground and status tokens in
   `globals.css` so forms, dialogs and feedback adapt to both modes.
+- Start each popup with `DialogHeader` and end it with `DialogActions`. The
+  header keeps the title and close button visible while the content scrolls.
+  Pass `closeLabel={null}` only when a stray close is unsafe: the cash and
+  reversal popups leave through their own **Annuler** or **Fermer**, which stay
+  blocked while a payment is being recorded.
+- Build list and detail pages from `dashboard/_components/record-ui.tsx`. A list
+  has one filter tray above the rows, and the whole row opens the record. A
+  detail page starts with a `PageHeader` that carries the back link and status.
+- Wide payment and deadline tables keep their **Actions** column in view with
+  `phoneRows.pinned`, so collecting never needs a sideways scroll.
+- The Dashboard uses the [focal tokens](../DESIGN.md#focal-tokens). **Résumé de la caisse** shows only today,
+  this week and this month; its loading state keeps the loaded height so the lists below do not move. **Détail de la
+  caisse** holds **Par encaisseur**, and **Par site** as a cash ticket. Each row leads with
+  today's amount and keeps the week and month below it. From 1408 px (`wide:`), late payments, ending memberships and
+  ended memberships stand side by side; between 1024 and 1408 px, late payments take the full row above the other two.
 - The Dashboard starts with the daily actions: gym name and **Nouveau
-  membre et encaissement**, cash-code or gym-status messages, member search, **Paiements en retard**,
-  the two membership-end lists, the cash totals, then shortcuts and the closed **Votre accès** section. The
-  shortcuts repeat the menu, so they show only below 1024 px, where the sidebar
-  is hidden. A new daily list goes beside the deadline lists, never above the
+  membre et encaissement**, cash-code or gym-status messages, member search, the cash totals, **Paiements en retard**,
+  the two membership-end lists, the cash details, then shortcuts and the closed **Votre accès** section. An
+  Owner's shortcuts show only below 1024 px, where the sidebar is hidden. Other
+  roles see less on this page, so they keep them as large tiles on wide screens.
+  With no lists and no cash, **Votre accès** starts open, and a role without any
+  page is told to ask the Owner. A new daily list goes beside the deadline lists, never above the
   search. **Paiements en retard** has one card per unpaid period with its payment
   due date, a reminder and a link to the membership, and no collection action.
   It is absent for a role that cannot read billing periods.
+- No screen shows a breadcrumb. Pages below a list pass `back` to
+  `PageHeader` or `WorkspaceShell`, and that link asks before typed values are lost.
 - Every `/dashboard` workspace page shares one `WorkspaceHeader` holding the
-  breadcrumb trail, factual site label, notification bell (with badge text
+  menu button, a compact member search, notification bell (with badge text
   hidden from screen readers so the button's accessible name matches WCAG 2.2
   Label in Name), `ThemeSwitch`, and keyboard-accessible `AccountMenu` (with
   **Changer d’organisation** only when the user belongs to multiple organizations,
   and `POST /logout` closing announcement realtime). The sidebar and mobile
   drawer hold navigation only.
+- `dashboard-navigation-model.ts` owns the menu groups: **Au quotidien**,
+  **Gestion** and **Administration**. Below 1024 px, `PhoneNavigation` shows up
+  to four daily pages the role can open in a bottom bar. It uses the same
+  unsaved-changes guard as the menu.
 - After a tab return of 60 seconds or more, `SessionCheckScreen` covers the
   workspace while access is checked. The content is hidden from the first
   instant and the cover stays blank for 400 ms, so a quick check shows no text.

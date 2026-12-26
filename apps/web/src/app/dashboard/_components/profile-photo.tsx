@@ -118,7 +118,7 @@ export function ProfilePhoto({ kind, id, organizationId, label, photoVersion, ed
       <p className="text-sm font-medium">Photo de profil</p>
       <input accept={PHOTO_ACCEPT} aria-label="Fichier de la photo de profil" hidden onChange={(event) => choose(event.target.files?.[0])} ref={fileInput} type="file" />
       <div className="flex flex-wrap gap-2">
-        <Button className="min-h-11" disabled={pending} onClick={() => fileInput.current?.click()} ref={chooser} type="button">{removable ? "Changer la photo" : "Choisir une photo"}</Button>
+        <Button className="min-h-11" disabled={pending} onClick={() => fileInput.current?.click()} ref={chooser} type="button" variant="outline">{removable ? "Changer la photo" : "Choisir une photo"}</Button>
         {removable ? <Button className="min-h-11" disabled={pending} onClick={remove} ref={remover} type="button" variant="outline">Supprimer la photo</Button> : null}
       </div>
       <p className="text-xs text-muted-foreground">JPEG, PNG ou WebP, jusqu’à 25 Mo. Vous pourrez la recadrer.</p>

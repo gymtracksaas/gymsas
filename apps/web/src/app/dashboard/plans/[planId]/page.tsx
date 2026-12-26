@@ -1,8 +1,8 @@
-import Link from "next/link";
-import type { ReactNode } from "react";
 
 import { ActionLink } from "@/components/actions";
-import { Card } from "@/components/ui/card";
+import { PageHeader } from "@/components/page-header";
+import { StatusPill } from "@/components/status";
+import { Detail, DetailCard, DetailList, ReadOnlyNotice } from "../../_components/record-ui";
 import { createCustomerApiRequester } from "@/lib/api/customer-api";
 import { formatPrice } from "@/lib/format";
 import { canReadPlans, planReadDeniedMessage, validateMembershipPlan, validPlanUuid } from "../contracts";
@@ -12,9 +12,6 @@ import { WorkspaceShell } from "../../_components/workspace-shell";
 import { WorkspaceRefusal, resolveRefusedWorkspace } from "../../_components/workspace-refusal";
 
 export const dynamic = "force-dynamic";
-
-const BACK_LINK_CLASS =
-  "inline-flex min-h-11 items-center rounded-lg border border-border px-4 no-underline text-sm font-medium transition-colors hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none";
 
 export default async function PlanDetailPage({ params, searchParams }: {
   params: Promise<{ planId: string }>;
@@ -51,30 +48,23 @@ export default async function PlanDetailPage({ params, searchParams }: {
   return <WorkspaceShell
     organization={result.organization}
     workspace={result.workspace}
-    trail={[{ label: "Formules", href: plansHref }, { label: "Détails de la formule" }]}
   >
-    <section aria-labelledby="plan-heading" className="flex flex-col gap-3">
-      <h1 className="text-3xl font-semibold tracking-tight break-words sm:text-4xl" id="plan-heading">{plan.name}</h1>
-      <p className="max-w-3xl text-[15px] leading-relaxed text-muted-foreground">Prix, durée et statut de cette formule.</p>
-    </section>
+    <PageHeader
+      actions={canWrite ? <ActionLink emphasis="primary" href={`/dashboard/plans/${encodeURIComponent(plan.id)}/edit?organization=${encodeURIComponent(result.organizationId)}`} scroll={false}>Modifier la formule</ActionLink> : null}
+      back={{ href: plansHref, label: "Retour aux formules" }}
+      headingId="plan-heading"
+      title={plan.name}
+    />
 
-    {result.organization.status !== "active" ? <p className="rounded-lg border border-border bg-muted/40 p-4 text-sm text-foreground">Cette salle est en lecture seule. Les formules restent visibles selon votre accès.</p> : null}
+    {result.organization.status !== "active" ? <ReadOnlyNotice>Cette salle est en lecture seule. Les formules restent visibles selon votre accès.</ReadOnlyNotice> : null}
 
-    <Card className="max-w-3xl gap-5 rounded-2xl p-5 sm:p-7">
-      <dl className="grid gap-4 sm:grid-cols-2">
-        <Detail label="Statut">{plan.isActive ? "Active" : "Inactive"}</Detail>
+    <DetailCard className="max-w-3xl">
+      <DetailList>
         <Detail label="Prix">{formatPrice(plan.price, plan.currency)}</Detail>
         <Detail label="Durée">{plan.durationMonths} mois</Detail>
+        <Detail label="Statut"><StatusPill label={plan.isActive ? "Active" : "Inactive"} tone={plan.isActive ? "positive" : "neutral"} /></Detail>
         <Detail label="Description">{plan.description || "Sans description"}</Detail>
-      </dl>
-      <div className="flex flex-wrap gap-3">
-        {canWrite ? <ActionLink emphasis="primary" href={`/dashboard/plans/${encodeURIComponent(plan.id)}/edit?organization=${encodeURIComponent(result.organizationId)}`} scroll={false}>Modifier la formule</ActionLink> : null}
-        <Link className={BACK_LINK_CLASS} href={plansHref} prefetch={false}>Retour aux formules</Link>
-      </div>
-    </Card>
+      </DetailList>
+    </DetailCard>
   </WorkspaceShell>;
-}
-
-function Detail({ label, children }: { label: string; children: ReactNode }) {
-  return <div><dt className="text-[11px] font-semibold tracking-[0.1em] text-muted-foreground uppercase">{label}</dt><dd className="mt-1 break-words text-sm leading-relaxed text-foreground">{children}</dd></div>;
 }

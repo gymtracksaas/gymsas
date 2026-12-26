@@ -49,17 +49,17 @@ export async function NewMembershipScreen({ searchParams, inDialog = false }: { 
  * Page chrome for the creation screen. Rendered only after the caller has a
  * verified organization from live context; presentation only.
  */
-function CreationWorkspace({ organization, workspace, organizationId, children, inDialog }: {
-  organization: MeContextOrganization; workspace?: SelectedWorkspace; organizationId: string; children: ReactNode; inDialog: boolean;
+function CreationWorkspace({ organization, workspace, children, inDialog }: {
+  organization: MeContextOrganization; workspace?: SelectedWorkspace; children: ReactNode; inDialog: boolean;
 }) {
   const FormWorkspace = inDialog ? FormDialogBody : WorkspaceShell;
   return <FormWorkspace
     organization={organization}
     workspace={workspace}
-    trail={[{ label: "Abonnements", href: workspaceHref("/dashboard/memberships", organizationId) }, { label: "Créer un abonnement" }]}
+    back={{ href: workspaceHref("/dashboard/memberships", organization.id), label: "Retour aux abonnements" }}
   >
     <section aria-labelledby="membership-creation-heading" className="flex flex-col gap-3">
-      <h1 className="text-3xl font-semibold tracking-tight break-words sm:text-4xl" id="membership-creation-heading">Créer un abonnement</h1>
+      <h1 className="text-2xl font-semibold tracking-tight break-words sm:text-3xl" id="membership-creation-heading">Créer un abonnement</h1>
     </section>
     {children}
   </FormWorkspace>;
@@ -95,22 +95,22 @@ async function StandardCreation({ organizationId, filters, inDialog, request }: 
     };
   }
   if (!canCreateMembership(contextOrganization)) {
-    return <CreationWorkspace inDialog={inDialog} organization={contextOrganization} workspace={workspace} organizationId={organizationId}><p className="rounded-lg border border-warning-border bg-warning/40 p-4 text-sm text-warning-foreground">{contextOrganization.status !== "active" ? "Cette salle est en lecture seule tant qu’elle n’est pas active." : contextOrganization.role === "custom" ? "Ce rôle ne permet pas de créer un abonnement." : "Aucun site actif autorisé n’est disponible pour créer un abonnement."}</p></CreationWorkspace>;
+    return <CreationWorkspace inDialog={inDialog} organization={contextOrganization} workspace={workspace}><p className="rounded-lg border border-warning-border bg-warning/40 p-4 text-sm text-warning-foreground">{contextOrganization.status !== "active" ? "Cette salle est en lecture seule tant qu’elle n’est pas active." : contextOrganization.role === "custom" ? "Ce rôle ne permet pas de créer un abonnement." : "Aucun site actif autorisé n’est disponible pour créer un abonnement."}</p></CreationWorkspace>;
   }
   if (!plansResult.ok) return <MembershipFailure failure={plansResult.failure} />;
   const wrongPlans = plansResult.data.items.some((item) => item.organizationId.toLowerCase() !== organizationId || !item.isActive);
   if (wrongPlans) return <MembershipFailure failure="contract-error" />;
   const organization = plansResult.organization;
-  if (organization.status !== "active") return <CreationWorkspace inDialog={inDialog} organization={organization} workspace={workspace} organizationId={organizationId}><p className="rounded-lg border border-warning-border bg-warning/40 p-4 text-sm text-warning-foreground">Cette salle est en lecture seule tant qu’elle n’est pas active.</p></CreationWorkspace>;
-  return <CreationWorkspace inDialog={inDialog} organization={organization} workspace={workspace} organizationId={organizationId}>
+  if (organization.status !== "active") return <CreationWorkspace inDialog={inDialog} organization={organization} workspace={workspace}><p className="rounded-lg border border-warning-border bg-warning/40 p-4 text-sm text-warning-foreground">Cette salle est en lecture seule tant qu’elle n’est pas active.</p></CreationWorkspace>;
+  return <CreationWorkspace inDialog={inDialog} organization={organization} workspace={workspace}>
     <UnsavedChangesScope>
       <ChoiceFilters organization={organization} filters={filters} inDialog={inDialog} />
       <MembershipMemberSearch key={`${organization.id}:${filters.siteId}`} initialQuery={filters.memberQ}>
         <CreationForm organization={organization} filters={filters} plans={plansResult.data.items} />
       </MembershipMemberSearch>
-      <div>
+      {inDialog ? <div>
         <FormCancelLink className={workspaceLinkClass} href={workspaceHref("/dashboard/memberships", organizationId)}>Retour aux abonnements</FormCancelLink>
-      </div>
+      </div> : null}
     </UnsavedChangesScope>
     {plansResult.data.hasMore ? <p className="text-sm text-muted-foreground">Plus de 100 formules correspondent. Précisez la recherche pour voir d’autres choix.</p> : null}
   </CreationWorkspace>;

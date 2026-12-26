@@ -1,3 +1,4 @@
+import { outlinedLinkClass } from "@/components/ui/link-styles";
 import { cache, Suspense } from "react";
 
 import Link from "next/link";
@@ -84,7 +85,7 @@ const dividerClass = "mt-5 border-t border-border/80 pt-5";
 
 /** One micro-label for the controls nested inside a section. */
 const subheadingClass =
-  "text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground";
+  "text-xs font-medium text-muted-foreground";
 
 function UnavailableState({ message }: { message: string }) {
   return (
@@ -101,7 +102,7 @@ function UnavailableState({ message }: { message: string }) {
       </p>
       <p className="mt-3 text-sm text-muted-foreground">{message}</p>
       <Link
-        className="mt-6 inline-flex items-center gap-2 rounded-lg border border-border px-4 py-2 text-sm font-semibold text-foreground transition-colors hover:border-border hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+        className={`${outlinedLinkClass} mt-6 gap-2`}
         href="/admin/organizations"
         prefetch={false}
       >
@@ -157,11 +158,7 @@ export default async function OrganizationDetailPage({
       <div className="mt-5 flex flex-wrap items-start justify-between gap-6">
         <div className="min-w-0">
           <div className="flex items-center gap-3">
-            <span
-              aria-hidden="true"
-              className="h-px w-8 shrink-0 bg-primary"
-            />
-            <p className="text-xs font-semibold uppercase tracking-[0.2em] text-primary">
+            <p className="text-sm font-medium text-muted-foreground">
               Organization workspace
             </p>
           </div>
@@ -174,7 +171,7 @@ export default async function OrganizationDetailPage({
           </p>
         </div>
         <div className="rounded-xl border border-border bg-card px-4 py-3">
-          <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+          <p className="text-xs font-medium text-muted-foreground">
             Lifecycle status
           </p>
           <p className="mt-2">

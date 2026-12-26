@@ -53,6 +53,7 @@ const presentationModules = new Map([
   ["../_components/loading-skeletons", "export const ListRowsSkeleton = ({ label }) => label; export const Skeleton = () => null"],
   ["../_components/live-filter-form", "export const LiveFilterForm = ({ children }) => children"],
   ["@/app/dashboard/_components/live-filter-form", "export const LiveFilterForm = ({ children }) => children"],
+  ["../_components/record-ui", "export const InitialsMark = () => null; export const RecordLink = ({ children }) => children; export const filterBarClass = ''; export const recordListClass = ''; export const recordRowClass = ''"],
   ["../_components/workspace-shell", "export const WorkspaceShell = ({ children }) => children"],
   ["./workspace-shell", "export const WorkspaceShell = ({ children }) => children"],
   ["./dashboard-form-dialog", "export const FormDialogBody = ({ children }) => children"],

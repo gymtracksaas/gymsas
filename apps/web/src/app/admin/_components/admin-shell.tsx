@@ -3,7 +3,6 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { ThemeSwitch } from "@/components/theme-switch";
 
-import { AdminBreadcrumbs } from "./admin-breadcrumbs";
 import { AdminNavigation } from "./admin-navigation";
 import {
   ADMIN_LANDING_PATH,
@@ -19,11 +18,6 @@ import {
  * boundary: it reads the canonical context, maps the decision with the shared
  * `adminShellState()`, and never reaches this file for an unauthenticated,
  * denied or unverified visitor.
- *
- * The shell therefore claims nothing about the visitor: the "Platform Admin"
- * breadcrumb and the section navigation only exist on the authorized branch.
- * `AdminUnavailableState()` renders without them, because an access check that
- * could not complete is not an access grant.
  */
 
 /** One focus treatment for every control in the shell. */
@@ -31,7 +25,7 @@ const FOCUS =
   "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
 
 /** Shared treatment for the low-emphasis header controls (link and button). */
-const secondaryControlClass = `rounded-lg border border-border px-3 py-2 text-sm font-semibold text-foreground transition hover:border-border hover:text-foreground ${FOCUS}`;
+const secondaryControlClass = `rounded-full border border-border px-3 py-2 text-sm font-semibold text-foreground transition hover:border-border hover:text-foreground ${FOCUS}`;
 
 /**
  * The existing logout flow, unchanged: a POST to the `/logout` route handler.
@@ -50,21 +44,17 @@ function AdminLogoutForm() {
 
 /**
  * Workspace identity plus the two actions that leave the Admin workspace.
- *
- * "Gymtrack / Platform Admin" is stated in a breadcrumb and repeated in one plain
- * sentence, because a person who is also a gym Owner must not have to guess which
- * workspace a screen belongs to.
  */
 function AdminWorkspaceHeader() {
   return (
     <header className="border-b border-border bg-background">
       <div className="mx-auto flex w-full max-w-7xl flex-col gap-4 px-4 py-4 sm:px-6 lg:flex-row lg:items-center lg:justify-between lg:gap-8">
         <div className="min-w-0">
-          <AdminBreadcrumbs
-            label="Workspace"
-            items={[{ label: "Gymtrack", href: "/" }, { label: "Platform Admin" }]}
-          />
-          <p className="mt-1 text-sm text-muted-foreground">
+          <p className="flex items-center gap-2.5 font-semibold">
+            <AdminMark />
+            Platform Admin
+          </p>
+          <p className="mt-1.5 text-sm text-muted-foreground">
             Organization onboarding for every gym on Gymtrack. This is not a gym
             workspace.
           </p>
@@ -78,6 +68,17 @@ function AdminWorkspaceHeader() {
         </div>
       </div>
     </header>
+  );
+}
+
+function AdminMark() {
+  return (
+    <span
+      aria-hidden="true"
+      className="flex size-[30px] shrink-0 items-center justify-center rounded-[9px] bg-primary text-[15px] font-extrabold text-primary-foreground"
+    >
+      G
+    </span>
   );
 }
 
@@ -105,18 +106,16 @@ export function AdminShell({ children }: { children: ReactNode }) {
 /**
  * The access check could not be completed: an outage, an unconfigured API, or a
  * malformed capability. No organization data was loaded, so none is shown.
- *
- * This is deliberately not the access-denied page. It says so in its own copy,
- * offers a retry, and claims no Platform Admin identity: no section navigation,
- * no "Platform Admin" breadcrumb. A visitor whose access check failed learns
- * that the service is the problem and nothing about their own entitlements.
  */
 export function AdminUnavailableState() {
   return (
     <div className="flex min-h-screen flex-col bg-background text-foreground" lang="en">
       <header className="border-b border-border">
         <div className="mx-auto flex w-full max-w-7xl items-center justify-between gap-4 px-4 py-4 sm:px-6">
-          <AdminBreadcrumbs label="Workspace" items={[{ label: "Gymtrack" }]} />
+          <p className="flex items-center gap-2.5 font-semibold">
+            <AdminMark />
+            Gymtrack
+          </p>
           <ThemeSwitch locale="en" />
         </div>
       </header>
@@ -147,7 +146,7 @@ export function AdminUnavailableState() {
           <div className="mt-6 flex flex-wrap items-center gap-3">
             <Link
               href={ADMIN_LANDING_PATH}
-              className={`rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground transition hover:bg-primary/90 ${FOCUS}`}
+              className={`rounded-full bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground transition hover:bg-primary/90 ${FOCUS}`}
               prefetch={false}
             >
               Retry

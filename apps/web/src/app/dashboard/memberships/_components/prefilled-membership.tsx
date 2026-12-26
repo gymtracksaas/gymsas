@@ -31,10 +31,9 @@ export async function PrefilledMembership(props: { organizationId: string; membe
   return <FormWorkspace
     organization={organization}
     workspace={workspace}
-    trail={[{ label: "Abonnements", href: workspaceHref("/dashboard/memberships", props.organizationId) }, { label: "Créer un abonnement" }]}
   >
     <section aria-labelledby="create-membership-heading" className="flex flex-col gap-3">
-      <h1 className="text-3xl font-semibold tracking-tight break-words sm:text-4xl" id="create-membership-heading">Créer un abonnement</h1>
+      <h1 className="text-2xl font-semibold tracking-tight break-words sm:text-3xl" id="create-membership-heading">Créer un abonnement</h1>
     </section>
     <UnsavedChangesScope>
       <section className="flex flex-col gap-4 rounded-2xl border border-border bg-card p-5 sm:p-6">

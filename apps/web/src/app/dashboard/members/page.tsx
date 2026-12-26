@@ -7,7 +7,6 @@ import Link from "next/link";
 import { EmptyState } from "@/components/empty-state";
 import { PageHeader } from "@/components/page-header";
 import { StatusPill } from "@/components/status";
-import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { createCustomerApiRequester } from "@/lib/api/customer-api";
@@ -18,6 +17,7 @@ import { MemberFailure } from "./_components/member-state";
 import { WorkspaceRefusal, resolveRefusedWorkspace } from "../_components/workspace-refusal";
 import { canReadMembers, pageRefusalMessage } from "../_lib/page-access";
 import { hasAppliedFilter } from "../_lib/applied-filters";
+import { filterBarClass, InitialsMark, RecordLink, recordListClass, recordRowClass } from "../_components/record-ui";
 import { MembersWorkspace } from "./_components/members-workspace";
 import { canRegisterAndCollect } from "../deadlines/contracts";
 import { checkoutCapabilities } from "../deadlines/checkout-capabilities";
@@ -129,17 +129,17 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
         </p>
       ) : null}
 
-      <Card className="gap-4 rounded-2xl p-5">
+      <section aria-labelledby="member-filters-heading">
         <h2 className="sr-only" id="member-filters-heading">
           Filtrer les membres
         </h2>
         <LiveFilterForm
           key={organizationId}
           aria-labelledby="member-filters-heading"
-          className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4"
+          className={filterBarClass}
         >
           <input name="organization" type="hidden" value={organizationId} />
-          <div className="flex flex-col gap-1.5 sm:col-span-2">
+          <div className="flex w-full flex-col gap-1.5 sm:w-auto sm:min-w-72 sm:flex-[2]">
             <Label htmlFor="member-search">Rechercher des membres</Label>
             <Input
               className="h-11 rounded-lg border-border bg-background px-3 dark:bg-background"
@@ -151,7 +151,7 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
             />
           </div>
           {canFilterBySite(organization) ? (
-            <div className="flex flex-col gap-1.5">
+            <div className="flex min-w-36 flex-1 flex-col gap-1.5">
               <Label htmlFor="member-site">Site</Label>
               <NativeSelect defaultValue={siteId} id="member-site" name="siteId">
                 <option value="">Tous les sites autorisés</option>
@@ -163,12 +163,12 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
               </NativeSelect>
             </div>
           ) : (
-            <p className="flex flex-col gap-1.5 text-sm">
+            <p className="flex min-w-36 flex-1 flex-col gap-1.5 text-sm">
               <span className="font-medium">Site</span>
               <span className="leading-relaxed text-muted-foreground">Aucun choix de site n’est disponible. Les fiches autorisées restent visibles.</span>
             </p>
           )}
-          <div className="flex flex-col gap-1.5">
+          <div className="flex min-w-36 flex-1 flex-col gap-1.5">
             <Label htmlFor="member-status">Statut</Label>
             <NativeSelect defaultValue={status} id="member-status" name="status">
               <option value="">Tous les statuts</option>
@@ -177,14 +177,14 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
             </NativeSelect>
           </div>
           {clearHref ? (
-            <div className="flex flex-wrap items-center gap-x-5 gap-y-2 sm:col-span-2 lg:col-span-4">
+            <div className="basis-full">
               <Link data-clear-filters className={workspaceLinkClass} href={clearHref} prefetch={false}>
                 Réinitialiser
               </Link>
             </div>
           ) : null}
         </LiveFilterForm>
-      </Card>
+      </section>
 
       <MemberRows page={result.data} organization={organization} canCreate={canCreate} filters={filters} offset={offset} />
       </CheckoutWorkspace>
@@ -214,46 +214,34 @@ function MemberRows({ page, organization, canCreate, filters, offset }: { page: 
         title={filters.q || filters.siteId || filters.status ? "Aucun membre ne correspond" : "Aucun membre pour le moment"}
       />
     ) : (
-      <Card className="gap-0 overflow-hidden rounded-2xl p-0">
-        <ul className="divide-y divide-border">
-          {page.items.map((member) => (
-            <li
-              className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 px-5 py-4"
-              key={member.id}
-            >
-              <div className="min-w-0">
-                <p className="break-words">
-                  <span className="font-medium">
-                    {member.firstName} {member.lastName}
-                  </span>
-                  {member.memberNumber ? (
-                    <>
-                      {" "}
-                      <span className="text-sm whitespace-nowrap text-muted-foreground tabular-nums">{member.memberNumber}</span>
-                    </>
-                  ) : null}
-                </p>
-                <p className="mt-1 text-sm break-words text-muted-foreground">
-                  {member.phone ?? "Sans téléphone"} · {memberSiteName(organization, member.siteId)}
-                </p>
-              </div>
-              <div className="flex items-center gap-4">
-                <StatusPill
-                  label={member.status === "active" ? "Actif" : "Inactif"}
-                  tone={member.status === "active" ? "positive" : "neutral"}
-                />
-                <Link
-                  className={workspaceLinkClass}
-                  href={memberDetailHref(member.id, organizationId, profileFilters)}
-                  prefetch={false}
-                >
-                  Voir le membre
-                </Link>
-              </div>
-            </li>
-          ))}
-        </ul>
-      </Card>
+      <ul className={recordListClass}>
+        {page.items.map((member) => (
+          <li className={recordRowClass} key={member.id}>
+            <InitialsMark name={`${member.firstName} ${member.lastName}`} />
+            <div className="min-w-0 flex-1 lg:flex lg:items-center lg:gap-6">
+              <p className="min-w-0 break-words lg:flex-1">
+                <span className="font-medium">
+                  {member.firstName} {member.lastName}
+                </span>
+                {member.memberNumber ? (
+                  <>
+                    {" "}
+                    <span className="text-sm whitespace-nowrap text-muted-foreground tabular-nums">{member.memberNumber}</span>
+                  </>
+                ) : null}
+              </p>
+              <p className="mt-0.5 min-w-0 text-sm break-words text-muted-foreground tabular-nums lg:mt-0 lg:flex-1">
+                {member.phone ?? "Sans téléphone"} · {memberSiteName(organization, member.siteId)}
+              </p>
+            </div>
+            <StatusPill
+              label={member.status === "active" ? "Actif" : "Inactif"}
+              tone={member.status === "active" ? "positive" : "neutral"}
+            />
+            <RecordLink href={memberDetailHref(member.id, organizationId, profileFilters)}>Voir le membre</RecordLink>
+          </li>
+        ))}
+      </ul>
     )}
 
     <Pagination label="Pages des membres" previous={previous} next={next}>

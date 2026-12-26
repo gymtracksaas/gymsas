@@ -1,4 +1,5 @@
 import type { MeContextOrganization } from "@/lib/api/me-context";
+import type { StatusTone } from "@/lib/ui/presentation";
 
 import { canViewDeadlines } from "../_lib/page-access.ts";
 import { customGrantedPermissions } from "../members/contracts.ts";
@@ -32,6 +33,14 @@ export const paymentLabels = {
   exempt: "Exonéré",
   review: "À vérifier",
 } as const;
+
+export const paymentTones: Record<keyof typeof paymentLabels, StatusTone> = {
+  paid: "positive",
+  unpaid: "neutral",
+  overdue: "critical",
+  exempt: "neutral",
+  review: "caution",
+};
 
 export type Deadline = {
   membershipId: string;

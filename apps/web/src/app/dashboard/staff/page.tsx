@@ -5,6 +5,7 @@ import { cookies } from "next/headers";
 
 import { EmptyState } from "@/components/empty-state";
 import { PageHeader } from "@/components/page-header";
+import { StatusPill } from "@/components/status";
 import { Card } from "@/components/ui/card";
 import { createCustomerApiRequester } from "@/lib/api/customer-api";
 import { SESSION_REVISION_COOKIE } from "@/lib/auth/session-revision";
@@ -15,6 +16,7 @@ import { createStaffAction } from "./actions";
 import { CashPinToggle } from "../payments/pin-controls";
 import { staffDetailHref, staffPageResponseValidator, staffRowRoleLabel, staffRows, staffSiteAccessLabel, staffStateLabel, type StaffPage } from "./contracts";
 import { selectedOrganization } from "@/app/dashboard/_lib/selected-organization";
+import { InitialsMark, recordListClass } from "../_components/record-ui";
 import { WorkspaceShell } from "../_components/workspace-shell";
 
 export const dynamic = "force-dynamic";
@@ -89,29 +91,28 @@ export default async function StaffPage({ searchParams }: { searchParams: Promis
           title="Aucune personne dans l’équipe"
         />
       ) : (
-        <Card className="gap-0 overflow-hidden rounded-2xl p-0">
-          <ul aria-label="Personnes de l’équipe" className="divide-y divide-border">
+        <ul aria-label="Personnes de l’équipe" className={recordListClass}>
             {staffRows(items).map(({ staff, name, email }) => (
               <li key={staff.id}>
                 <Link
-                  className="flex min-h-16 items-center gap-3 px-5 py-4 no-underline transition-colors hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset"
+                  className="flex min-h-16 items-center gap-3 px-4 py-3.5 no-underline sm:gap-4 sm:px-5 transition-colors hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset"
                   href={staffDetailHref(staff.id, result.organizationId)}
                   prefetch={false}
                 >
+                  <InitialsMark name={name} />
                   <span className="min-w-0 flex-1">
                     <span className="block font-medium break-words">{name}</span>{" "}
-                    {email ? <><span className="mt-1 block text-sm break-all text-muted-foreground">{email}</span>{" "}</> : null}
-                    <span className="mt-1 block text-sm break-words text-muted-foreground">
+                    {email ? <><span className="mt-0.5 block text-sm break-all text-muted-foreground">{email}</span>{" "}</> : null}
+                    <span className="mt-0.5 block text-sm break-words text-muted-foreground">
                       {staffRowRoleLabel(staff)} · {staffSiteAccessLabel(staff, result.organization.sites, ROW_SITES)}
                     </span>
                   </span>{" "}
-                  <span className="shrink-0 rounded-full border border-border px-3 py-1 text-sm">{staffStateLabel(staff)}</span>
+                  <StatusPill label={staffStateLabel(staff)} tone={staff.status === "deactivated" ? "neutral" : "positive"} />
                   <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
                 </Link>
               </li>
             ))}
           </ul>
-        </Card>
       )}
 
       {items.length > 0 || offset > 0 ? (
@@ -123,7 +124,7 @@ export default async function StaffPage({ searchParams }: { searchParams: Promis
       {canManage ? (
         <Card className="gap-3 rounded-2xl p-5">
           <section aria-labelledby="cash-pin-heading" className="flex flex-col gap-3">
-            <h2 className="text-lg font-semibold" id="cash-pin-heading">Code de caisse</h2>
+            <h2 className="text-base font-semibold" id="cash-pin-heading">Code de caisse</h2>
             <CashPinToggle key={result.organizationId} cashPinRequired={result.organization.cashPinRequired} organizationId={result.organizationId} />
           </section>
         </Card>
@@ -132,7 +133,7 @@ export default async function StaffPage({ searchParams }: { searchParams: Promis
   );
 
   return (
-    <WorkspaceShell organization={result.organization} workspace={result.workspace} trail={[{ label: "Équipe" }]}>
+    <WorkspaceShell organization={result.organization} workspace={result.workspace}>
       {canManage ? (
         <AddStaffProvider action={createStaffAction} key={result.organizationId} organizationId={result.organization.id} sessionRevision={sessionRevision} sites={result.organization.sites}>
           {content}

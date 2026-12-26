@@ -12,6 +12,7 @@ const ACCOUNT_MENU_URL = new URL("./account-menu.tsx", import.meta.url).href;
 const WORKSPACE_HEADER_URL = new URL("./workspace-header.tsx", import.meta.url).href;
 const SIDEBAR_PANEL_URL = new URL("./sidebar-panel.tsx", import.meta.url).href;
 const NOTIFICATION_BELL_URL = new URL("./notification-bell.tsx", import.meta.url).href;
+const HEADER_SEARCH_URL = new URL("./header-member-search.tsx", import.meta.url).href;
 const DASHBOARD_BRAND_URL = new URL("./dashboard-brand.tsx", import.meta.url).href;
 const DASHBOARD_NAV_URL = new URL("./dashboard-navigation.tsx", import.meta.url).href;
 const DASHBOARD_NAV_MODEL_URL = new URL("./dashboard-navigation-model.ts", import.meta.url).href;
@@ -20,6 +21,7 @@ const TRANSPILED = new Set([
   HEADER_MODEL_URL,
   ACCOUNT_MENU_URL,
   WORKSPACE_HEADER_URL,
+  HEADER_SEARCH_URL,
   SIDEBAR_PANEL_URL,
   NOTIFICATION_BELL_URL,
   DASHBOARD_BRAND_URL,
@@ -67,6 +69,7 @@ const stubs = new Map([
      export const Menu = Icon("Menu");
      export const PanelLeft = Icon("PanelLeft");
      export const PanelLeftClose = Icon("PanelLeftClose");
+     export const Search = Icon("Search");
      export const ShieldCheck = Icon("ShieldCheck");
      export const UserRound = Icon("UserRound");
      export const Users = Icon("Users");
@@ -99,6 +102,11 @@ const stubs = new Map([
     `import { createElement } from ${JSON.stringify(REACT_URL)};
      export const Button = ({ children, asChild, size, variant, ...props }) =>
        asChild ? children : createElement("button", { "data-size": size, "data-variant": variant, ...props }, children);`,
+  ],
+  [
+    "@/components/ui/input",
+    `import { createElement } from ${JSON.stringify(REACT_URL)};
+     export const Input = (props) => createElement("input", props);`,
   ],
   [
     "@/components/ui/tooltip",
@@ -151,6 +159,7 @@ module.registerHooks({
     }
     if (context.parentURL && TRANSPILED.has(context.parentURL)) {
       if (specifier === "./workspace-header-model") return { url: HEADER_MODEL_URL, shortCircuit: true };
+      if (specifier === "./header-member-search") return { url: HEADER_SEARCH_URL, shortCircuit: true };
       if (specifier === "./account-menu") return { url: ACCOUNT_MENU_URL, shortCircuit: true };
       if (specifier === "./dashboard-brand") return { url: DASHBOARD_BRAND_URL, shortCircuit: true };
       if (specifier === "./dashboard-navigation") return { url: DASHBOARD_NAV_URL, shortCircuit: true };
@@ -174,9 +183,7 @@ module.registerHooks({
 
 const {
   accountInitials,
-  headerMetaForPath,
-  sameWorkspaceHeaderMeta,
-  workspaceSiteLabel,
+  workspaceSiteSummary,
 } = await import("./workspace-header-model.ts");
 const { WorkspaceHeader } = await import("./workspace-header.tsx");
 const { SidebarPanel } = await import("./sidebar-panel.tsx");
@@ -187,18 +194,18 @@ const { WORKSPACE_PAGE_KEYS } = await import("../_lib/page-access.ts");
 
 const ORG_ID = "00000000-0000-4000-8000-000000000001";
 
-test("workspaceSiteLabel reports single site name, multi-site count, and hides empty or provisioning", () => {
+test("the site summary reports single site name, multi-site count, and hides empty or provisioning", () => {
   assert.deepEqual(
-    workspaceSiteLabel({
+    workspaceSiteSummary({
       status: "active",
       role: "owner",
       sites: [{ id: "s1", name: "Casablanca Centre", timezone: "Africa/Casablanca" }],
     }),
-    { kind: "single", name: "Casablanca Centre", timezone: "Africa/Casablanca" },
+    "Casablanca Centre",
   );
 
   assert.deepEqual(
-    workspaceSiteLabel({
+    workspaceSiteSummary({
       status: "active",
       role: "custom",
       sites: [
@@ -206,12 +213,12 @@ test("workspaceSiteLabel reports single site name, multi-site count, and hides e
         { id: "s2", name: "Site B", timezone: "Africa/Casablanca" },
       ],
     }),
-    { kind: "count", summary: "2 sites" },
+    "2 sites",
   );
 
-  assert.equal(workspaceSiteLabel({ status: "active", role: "owner", sites: [] }), null);
+  assert.equal(workspaceSiteSummary({ status: "active", role: "owner", sites: [] }), null);
   assert.equal(
-    workspaceSiteLabel({
+    workspaceSiteSummary({
       status: "provisioning",
       role: "owner",
       sites: [{ id: "s1", name: "A", timezone: "Africa/Casablanca" }],
@@ -219,7 +226,7 @@ test("workspaceSiteLabel reports single site name, multi-site count, and hides e
     null,
   );
   assert.equal(
-    workspaceSiteLabel({
+    workspaceSiteSummary({
       status: "suspended",
       role: "manager",
       sites: [{ id: "s1", name: "A", timezone: "Africa/Casablanca" }],
@@ -227,59 +234,27 @@ test("workspaceSiteLabel reports single site name, multi-site count, and hides e
     null,
   );
   assert.deepEqual(
-    workspaceSiteLabel({
+    workspaceSiteSummary({
       status: "suspended",
       role: "owner",
       sites: [{ id: "s1", name: "A", timezone: "Africa/Casablanca" }],
     }),
-    { kind: "single", name: "A", timezone: "Africa/Casablanca" },
+    "A",
   );
 });
 
-test("accountInitials and sameWorkspaceHeaderMeta handle edge cases", () => {
+test("account initials handle a missing address", () => {
   assert.equal(accountInitials("owner@gym.ma"), "OW");
   assert.equal(accountInitials("  ab@gym.ma"), "AB");
   assert.equal(accountInitials(null), "GT");
   assert.equal(accountInitials(""), "GT");
-
-  const meta = {
-    pathname: "/dashboard/members/m1",
-    trail: [{ label: "Membres", href: "/dashboard/members" }, { label: "Ali" }],
-    siteLabel: { kind: "count", summary: "2 sites" },
-  };
-  assert.equal(sameWorkspaceHeaderMeta(null, meta), false);
-  assert.equal(sameWorkspaceHeaderMeta(meta, { ...meta, trail: [...meta.trail] }), true);
-  assert.equal(
-    sameWorkspaceHeaderMeta(meta, { ...meta, siteLabel: { kind: "count", summary: "3 sites" } }),
-    false,
-  );
-  assert.equal(sameWorkspaceHeaderMeta(meta, { ...meta, pathname: "/dashboard/members/m2" }), false);
-});
-
-test("the page path never names the previous page while another one loads or fails", () => {
-  const meta = {
-    pathname: "/dashboard/members",
-    trail: [{ label: "Membres" }],
-    siteLabel: { kind: "count", summary: "2 sites" },
-  };
-  assert.equal(headerMetaForPath(meta, "/dashboard/members"), meta);
-  assert.deepEqual(headerMetaForPath(meta, "/dashboard/plans"), {
-    pathname: "/dashboard/plans",
-    trail: [],
-    siteLabel: { kind: "count", summary: "2 sites" },
-  });
-  assert.equal(headerMetaForPath(null, "/dashboard/plans"), null);
 });
 
 test("header links to another page keep the unsaved changes warning", () => {
   const html = renderToStaticMarkup(
     createElement(WorkspaceHeader, {
       state: "verified",
-      headerMeta: {
-        pathname: "/dashboard/members/register",
-        trail: [{ label: "Membres", href: "/dashboard/members" }, { label: "Nouveau membre et encaissement" }],
-        siteLabel: null,
-      },
+      membersHref: null,
       organizationName: "Atlas Gym",
       roleLabel: "Propriétaire",
       signedInEmail: "owner@atlas.ma",
@@ -288,7 +263,6 @@ test("header links to another page keep the unsaved changes warning", () => {
       showMobileMenu: true,
     }),
   );
-  assert.match(html, /<a href="\/dashboard\/members" data-unsaved-guard="true"/);
   assert.match(html, /<a href="\/select-organization" data-unsaved-guard="true"/);
   for (const [tag] of html.matchAll(/<a [^>]*>/g)) assert.match(tag, /data-unsaved-guard="true"/);
 });
@@ -296,9 +270,9 @@ test("header links to another page keep the unsaved changes warning", () => {
 test("a form dialog that changes the address does not register the announcements again", () => {
   const shell = readFileSync(new URL("./dashboard-shell.tsx", import.meta.url), "utf8");
   const scope = shell.slice(shell.indexOf("export function WorkspaceScope("));
-  const register = scope.slice(scope.indexOf("registration.register("), scope.indexOf("registration.describe("));
+  const register = scope.slice(scope.indexOf("registration.register("), scope.indexOf("registration.unregister("));
   assert.match(register, /announcementSummary/);
-  assert.doesNotMatch(register.slice(0, register.lastIndexOf("useLayoutEffect")), /pathname|trail|siteLabel/);
+  assert.doesNotMatch(register.slice(0, register.lastIndexOf("useLayoutEffect")), /pathname|searchParams/);
 });
 
 test("a page that fails before access is verified still offers Log out", () => {
@@ -313,7 +287,7 @@ test("AC-07: checking state hides email, role, gym, and bell while showing a neu
   const html = renderToStaticMarkup(
     createElement(WorkspaceHeader, {
       state: "checking",
-      headerMeta: { trail: [{ label: "Membres" }], siteLabel: { kind: "count", summary: "2 sites" } },
+      membersHref: null,
       bell: createElement("button", { type: "button", "aria-label": "Notifications (1)" }),
       organizationName: "Secret Gym",
       roleLabel: "Propriétaire",
@@ -337,7 +311,7 @@ test("AC-07: refused/cleared state keeps Theme and Log out usable with zero iden
   const html = renderToStaticMarkup(
     createElement(WorkspaceHeader, {
       state: "cleared",
-      headerMeta: null,
+      membersHref: null,
       bell: createElement("button", { type: "button", "aria-label": "Notifications (1)" }),
       organizationName: "Secret Gym",
       roleLabel: "Propriétaire",
@@ -357,14 +331,13 @@ test("AC-07: refused/cleared state keeps Theme and Log out usable with zero iden
   assert.doesNotMatch(html, /Changer d’organisation/);
 });
 
-test("AC-01, AC-03, AC-04: verified header renders breadcrumb, site label, bell, theme, and account menu", () => {
+test("AC-01, AC-03, AC-04: verified header renders the menu button, member search, bell, theme, and account menu", () => {
   const html = renderToStaticMarkup(
     createElement(WorkspaceHeader, {
       state: "verified",
-      headerMeta: {
-        trail: [{ label: "Membres" }],
-        siteLabel: { kind: "single", name: "Anfa Club", timezone: "Africa/Casablanca" },
-      },
+      membersHref: "/dashboard/members?organization=gym",
+      sidebarCollapsed: false,
+      onToggleSidebar: () => {},
       bell: createElement("button", { type: "button", "aria-label": "Notifications (2)" }),
       organizationName: "Atlas Gym",
       roleLabel: "Propriétaire",
@@ -375,11 +348,10 @@ test("AC-01, AC-03, AC-04: verified header renders breadcrumb, site label, bell,
     }),
   );
 
-  assert.equal(html.match(/aria-label="Fil d’Ariane"/g)?.length, 1);
-  assert.equal(html.match(/Anfa Club<\/span>/g)?.length, 1);
+  assert.doesNotMatch(html, /Fil d’Ariane/);
+  assert.match(html, /aria-expanded="true"[^>]*aria-label="Replier le menu"/);
+  assert.match(html, /aria-label="Rechercher un membre"/);
   assert.match(html, /Atlas Gym/);
-  assert.match(html, /Membres/);
-  assert.match(html, /Anfa Club/);
   assert.match(html, /Notifications \(2\)/);
   assert.match(html, /aria-label="Mode clair"/);
   assert.match(html, /aria-label="Menu du compte"/);
@@ -390,7 +362,7 @@ test("AC-01, AC-03, AC-04: verified header renders breadcrumb, site label, bell,
   const singleGymHtml = renderToStaticMarkup(
     createElement(WorkspaceHeader, {
       state: "verified",
-      headerMeta: { trail: [{ label: "Échéances" }], siteLabel: null },
+      membersHref: null,
       bell: createElement("button", { type: "button", "aria-label": "Notifications" }),
       organizationName: "Solo Gym",
       roleLabel: "Caissier",
@@ -400,6 +372,7 @@ test("AC-01, AC-03, AC-04: verified header renders breadcrumb, site label, bell,
       showMobileMenu: true,
     }),
   );
+  assert.doesNotMatch(singleGymHtml, /Rechercher un membre/);
   assert.doesNotMatch(singleGymHtml, /Changer d’organisation/);
   assert.match(singleGymHtml, /cashier@solo.ma/);
   assert.match(singleGymHtml, /Caissier/);
@@ -420,12 +393,13 @@ test("AC-05: sidebar contains navigation only — no bell, theme, account card, 
         collapsed,
         navigation,
         neutral: false,
-        onToggleCollapse: () => {},
         organizationName: "Atlas Gym",
         roleLabel: "Propriétaire",
+        siteSummary: "2 sites",
       }),
     );
 
+    assert.match(html, /Propriétaire · 2 sites/);
     assert.doesNotMatch(html, /Mode clair/);
     assert.doesNotMatch(html, /Notifications/);
     assert.doesNotMatch(html, /Changer d’organisation/);
@@ -482,7 +456,7 @@ test("the bell names each unread announcement and tells staff that the owner see
   assert.doesNotMatch(read, /non lue|Aucune annonce active/);
 });
 
-test("AC-06: Dashboard page uses shared WorkspaceShell and has no duplicated breadcrumb markup", () => {
+test("AC-06: Dashboard page uses shared WorkspaceShell and has no page path", () => {
   const pageSrc = readFileSync(new URL("../page.tsx", import.meta.url), "utf8");
   assert.match(pageSrc, /<WorkspaceShell\b/);
   assert.doesNotMatch(pageSrc, /aria-label="Fil d’Ariane"/);

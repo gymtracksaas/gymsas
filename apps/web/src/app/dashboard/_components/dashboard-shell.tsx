@@ -40,14 +40,7 @@ import {
   type DashboardNavKey,
   type DashboardNavigation,
 } from "./dashboard-navigation";
-import {
-  headerMetaForPath,
-  sameWorkspaceHeaderMeta,
-  type WorkspaceBreadcrumbItem,
-  type WorkspaceHeaderMeta,
-  type WorkspaceHeaderState,
-  type WorkspaceSiteLabel,
-} from "./workspace-header-model";
+import type { WorkspaceHeaderState } from "./workspace-header-model";
 
 /**
  * Persistent staff workspace shell.
@@ -63,7 +56,6 @@ import {
 
 interface WorkspaceRegistration {
   register: (projection: WorkspaceProjection, token: symbol) => void;
-  describe: (headerMeta: WorkspaceHeaderMeta) => void;
   unregister: (token: symbol) => void;
   clear: () => void;
   fail: () => void;
@@ -378,7 +370,6 @@ function SessionStaleGate({
 
 export function DashboardShellProvider({ children }: { children: ReactNode }) {
   const [projection, setProjection] = useState<WorkspaceProjection | null>(null);
-  const [headerMeta, setHeaderMeta] = useState<WorkspaceHeaderMeta | null>(null);
   const [cleared, setCleared] = useState(false);
   const currentToken = useRef<symbol | null>(null);
   const [renderedRevision, setRenderedRevision] = useState<string | null>(null);
@@ -420,10 +411,6 @@ export function DashboardShellProvider({ children }: { children: ReactNode }) {
     setProjection(previous => sameWorkspaceProjection(previous, next) ? previous : next);
   }, []);
 
-  const describe = useCallback((next: WorkspaceHeaderMeta) => {
-    setHeaderMeta(previous => sameWorkspaceHeaderMeta(previous, next) ? previous : next);
-  }, []);
-
   const unregister = useCallback((token: symbol) => {
     // Keep the last verified projection while a route fallback replaces the
     // page: the same-tenant sidebar must survive the loading boundary. A new
@@ -435,15 +422,14 @@ export function DashboardShellProvider({ children }: { children: ReactNode }) {
   const clear = useCallback(() => {
     currentToken.current = null;
     setProjection(null);
-    setHeaderMeta(null);
     setCleared(true);
   }, []);
 
   const fail = useCallback(() => setCleared(true), []);
 
   const contextValue = useMemo(
-    () => ({ register, describe, unregister, clear, fail }),
-    [register, describe, unregister, clear, fail],
+    () => ({ register, unregister, clear, fail }),
+    [register, unregister, clear, fail],
   );
 
   return (
@@ -453,7 +439,7 @@ export function DashboardShellProvider({ children }: { children: ReactNode }) {
           <SessionStaleGate renderedRevision={renderedRevision} registered={registered} contentGeneration={contentGeneration} access={projection} onProtectedStateLost={resetProtectedState} onLogout={bypassUnsaved}>
             <UnsavedChangesProvider guard={pageUnsaved}>
               <div className="lg:flex">
-                <WorkspaceFrameScope cleared={cleared} headerMeta={headerMeta} projection={projection}>{children}</WorkspaceFrameScope>
+                <WorkspaceFrameScope cleared={cleared} projection={projection}>{children}</WorkspaceFrameScope>
               </div>
               <DiscardChangesDialog guard={pageUnsaved} />
             </UnsavedChangesProvider>
@@ -466,12 +452,10 @@ export function DashboardShellProvider({ children }: { children: ReactNode }) {
 
 function WorkspaceFrameScope({
   cleared,
-  headerMeta,
   projection,
   children,
 }: {
   cleared: boolean;
-  headerMeta: WorkspaceHeaderMeta | null;
   projection: WorkspaceProjection | null;
   children: ReactNode;
 }) {
@@ -480,7 +464,6 @@ function WorkspaceFrameScope({
   const headerState: WorkspaceHeaderState = verified ? "verified" : cleared ? "cleared" : "checking";
   return (
     <WorkspaceFrame
-      headerMeta={verified ? headerMeta : null}
       headerState={headerState}
       projection={verified ? projection : null}
     >
@@ -490,12 +473,10 @@ function WorkspaceFrameScope({
 }
 
 const WorkspaceFrame = memo(function WorkspaceFrame({
-  headerMeta,
   headerState,
   projection,
   children,
 }: {
-  headerMeta: WorkspaceHeaderMeta | null;
   headerState: WorkspaceHeaderState;
   projection: WorkspaceProjection | null;
   children: ReactNode;
@@ -517,7 +498,8 @@ const WorkspaceFrame = memo(function WorkspaceFrame({
       activeKey={activeKey}
       navigation={navigation}
       headerState={headerState}
-      headerMeta={headerMetaForPath(headerMeta, pathname)}
+      memberSearch={pathname !== "/dashboard" && pathname !== "/dashboard/members"}
+      siteSummary={projection?.siteSummary ?? null}
       organizationName={projection?.organizationName ?? ""}
       roleLabel={projection ? staffRoleLabel(projection.role, projection.customRoleName) : ""}
       signedInEmail={projection?.signedInEmail ?? null}
@@ -562,16 +544,12 @@ export function WorkspaceScope({
   ownPhotoVersion,
   sessionRevision,
   siteScope,
-  trail,
-  siteLabel,
+  siteSummary,
 }: WorkspaceProjection & {
   children: ReactNode;
   sessionRevision: string | null;
-  trail?: readonly WorkspaceBreadcrumbItem[];
-  siteLabel?: WorkspaceSiteLabel | null;
 }) {
   const registration = useContext(WorkspaceContext);
-  const pathname = usePathname();
   const browserRevision = useSyncExternalStore(
     observeSessionRevision,
     currentSessionRevision,
@@ -590,6 +568,7 @@ export function WorkspaceScope({
         customRoleName,
         sessionRevision,
         siteScope,
+        siteSummary,
         signedInEmail,
         ownPhotoVersion,
         organizationCount,
@@ -605,6 +584,7 @@ export function WorkspaceScope({
     registration,
     sessionRevision,
     siteScope,
+    siteSummary,
     organizationId,
     organizationName,
     role,
@@ -617,11 +597,6 @@ export function WorkspaceScope({
     accessFingerprint,
     allowedPages,
   ]);
-
-  useLayoutEffect(() => {
-    if (!registration || !verified) return;
-    registration.describe({ pathname, trail: trail ?? [], siteLabel: siteLabel ?? null });
-  }, [registration, verified, pathname, trail, siteLabel]);
 
   return (
     <div data-gymtrack-protected-content hidden={!verified} style={{ display: verified ? "contents" : "none" }}>

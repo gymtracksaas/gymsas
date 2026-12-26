@@ -40,13 +40,13 @@ export function DeactivateStaffSection({
   ) : null;
 
   if (!showForm) {
-    return <div className="max-w-3xl">{result}</div>;
+    return <div>{result}</div>;
   }
 
   return (
     <section aria-labelledby="deactivate-staff-title">
-      <Card className="max-w-3xl gap-4 rounded-2xl p-5 sm:p-7">
-        <h2 className="text-lg font-semibold" id="deactivate-staff-title">Désactiver l’accès</h2>
+      <Card className="gap-4 rounded-2xl p-5 sm:p-6">
+        <h2 className="text-base font-semibold" id="deactivate-staff-title">Désactiver l’accès</h2>
         <p className="text-sm leading-relaxed text-muted-foreground">
           Cette personne perd immédiatement l’accès à cette salle. Son compte, son accès à d’autres salles et son historique sont conservés.
         </p>

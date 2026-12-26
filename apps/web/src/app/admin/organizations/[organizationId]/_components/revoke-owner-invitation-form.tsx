@@ -23,7 +23,7 @@ export function RevokeOwnerInvitationForm({
       <ActionError message={state.error} />
       {confirming ? (
         <ConfirmationPrompt
-          confirmButtonClass="rounded-lg border border-danger-border px-3 py-1.5 text-sm font-semibold text-danger-foreground transition hover:bg-danger disabled:cursor-wait disabled:opacity-60"
+          confirmButtonClass="rounded-full border border-danger-border px-3 py-1.5 text-sm font-semibold text-danger-foreground transition hover:bg-danger disabled:cursor-wait disabled:opacity-60"
           confirmLabel="Confirm revoke"
           confirmRef={confirmRef}
           consequence="The pending invitation stops working immediately and its link can no longer be used. Issue a replacement if the Owner still needs one."
@@ -34,7 +34,7 @@ export function RevokeOwnerInvitationForm({
         />
       ) : (
         <Button variant="unstyled"
-          className="rounded-lg border border-danger-border px-3 py-1.5 text-sm font-semibold text-danger-foreground transition hover:bg-danger disabled:cursor-wait disabled:opacity-60"
+          className="rounded-full border border-danger-border px-3 py-1.5 text-sm font-semibold text-danger-foreground transition hover:bg-danger disabled:cursor-wait disabled:opacity-60"
           onClick={confirmation.request}
           ref={triggerRef}
           type="button"

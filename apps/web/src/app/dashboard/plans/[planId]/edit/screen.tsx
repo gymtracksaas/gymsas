@@ -15,14 +15,6 @@ import { PlanFailure } from "../../_components/plan-state";
 import { selectedOrganization } from "@/app/dashboard/_lib/selected-organization";
 
 
-function planTrail(organizationId: string, planId: string) {
-  return [
-    { label: "Formules", href: `/dashboard/plans?organization=${encodeURIComponent(organizationId)}` },
-    { label: "Détails de la formule", href: `/dashboard/plans/${encodeURIComponent(planId)}?organization=${encodeURIComponent(organizationId)}` },
-    { label: "Modifier la formule" },
-  ];
-}
-
 export async function EditPlanScreen({ params, searchParams, inDialog = false }: { inDialog?: boolean;
   params: Promise<{ planId: string }>;
   searchParams: Promise<{ organization?: string | string[] }>;
@@ -62,10 +54,10 @@ export async function EditPlanScreen({ params, searchParams, inDialog = false }:
     };
     if (organization.role === "owner") return <PlanFailure failure="forbidden" />;
   }
-  if (organization.role !== "owner") return <FormWorkspace organization={organization} workspace={workspace} trail={planTrail(organization.id, planId)}>
+  if (organization.role !== "owner") return <FormWorkspace organization={organization} workspace={workspace}>
     <section aria-labelledby="edit-plan-state-heading" className="flex flex-col gap-3">
-      <h1 className="text-3xl font-semibold tracking-tight break-words sm:text-4xl" id="edit-plan-state-heading">Modification de la formule indisponible</h1>
-      <p className="max-w-3xl text-[15px] leading-relaxed text-muted-foreground">Seul un propriétaire peut gérer les formules.</p>
+      <h1 className="text-2xl font-semibold tracking-tight break-words sm:text-3xl" id="edit-plan-state-heading">Modification de la formule indisponible</h1>
+      <p className="max-w-3xl text-sm leading-relaxed text-muted-foreground">Seul un propriétaire peut gérer les formules.</p>
     </section>
     <Card className="max-w-2xl gap-4 rounded-2xl p-5">
       <ActionLink emphasis="secondary" href={`/dashboard/plans/${encodeURIComponent(planId)}?organization=${encodeURIComponent(organization.id)}`}>Retour à la formule</ActionLink>
@@ -77,9 +69,9 @@ export async function EditPlanScreen({ params, searchParams, inDialog = false }:
     return <PlanFailure failure="contract-error" />;
   }
 
-  return <FormWorkspace organization={result.organization} workspace={result.workspace} trail={planTrail(result.organizationId, planId)}>
+  return <FormWorkspace organization={result.organization} workspace={result.workspace} back={{ href: `/dashboard/plans/${encodeURIComponent(planId)}?organization=${encodeURIComponent(result.organizationId)}`, label: "Retour à la formule" }}>
     <section aria-labelledby="edit-plan-heading" className="flex flex-col gap-3">
-      <h1 className="text-3xl font-semibold tracking-tight break-words sm:text-4xl" id="edit-plan-heading">Modifier la formule</h1>
+      <h1 className="text-2xl font-semibold tracking-tight break-words sm:text-3xl" id="edit-plan-heading">Modifier la formule</h1>
     </section>
     <Card className="max-w-2xl gap-4 rounded-2xl p-5 sm:p-7">
       <p className="text-sm leading-relaxed text-muted-foreground">Les modifications s’appliquent à la formule. Les abonnements existants gardent leurs dates enregistrées.</p>

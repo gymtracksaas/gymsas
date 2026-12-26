@@ -7,11 +7,11 @@ const FOCUS_RING =
   "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background";
 
 const BUTTON_BASE =
-  "inline-flex items-center justify-center rounded-lg px-4 py-2.5 text-center font-semibold no-underline transition disabled:cursor-wait disabled:opacity-60";
+  "inline-flex items-center min-h-11 justify-center rounded-full px-5 py-2.5 text-center text-sm font-medium no-underline transition-[color,background-color,border-color,transform] duration-150 ease-out active:scale-[0.98] disabled:cursor-wait disabled:opacity-60";
 
-const PRIMARY_SURFACE = "bg-primary text-primary-foreground hover:bg-primary";
+const PRIMARY_SURFACE = "bg-primary text-primary-foreground hover:bg-primary/85";
 const SECONDARY_SURFACE =
-  "border border-border text-foreground hover:border-border hover:bg-muted";
+  "border border-border bg-background text-foreground hover:border-foreground/25 hover:bg-muted";
 
 export const PRIMARY_ACTION_CLASS = `${BUTTON_BASE} w-full ${PRIMARY_SURFACE} sm:w-auto ${FOCUS_RING}`;
 

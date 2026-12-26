@@ -151,14 +151,9 @@ test("logout stays a POST form and is reachable from both shell states", () => {
 
 test("the unavailable state grants no Platform Admin identity and no navigation", () => {
   const unavailable = UNAVAILABLE_BRANCH;
-  // The whole point: an access check that could not complete asserts nothing. No
-  // section navigation, and the breadcrumb stops at the product name.
   assert.equal(/<AdminNavigation/.test(unavailable), false);
-  assert.equal(/label: "Platform Admin"/.test(unavailable), false);
-  assert.deepEqual(
-    [...unavailable.matchAll(/label: "([^"]+)"/g)].map((match) => match[1]),
-    ["Gymtrack"],
-  );
+  assert.doesNotMatch(code(unavailable), /<\/span>\s*Platform Admin|>\s*Platform Admin\s*</);
+  assert.match(unavailable, /<AdminMark \/>\s*Gymtrack\s*</);
 });
 
 test("the unavailable state is an alert with a retry, and says it is a service problem", () => {

@@ -26,7 +26,7 @@ export function SectionNav({
     >
       <div className="flex items-center gap-3">
         <span aria-hidden="true" className="h-px w-6 shrink-0 bg-accent" />
-        <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">
+        <p className="text-xs font-medium text-muted-foreground">
           On this page
         </p>
       </div>
