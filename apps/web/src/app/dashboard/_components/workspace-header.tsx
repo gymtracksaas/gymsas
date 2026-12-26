@@ -43,7 +43,7 @@ export function WorkspaceHeader({
   const verified = state === "verified";
 
   return (
-    <header className="sheet-corners sticky top-0 z-30 bg-sidebar">
+    <header className="sticky top-0 z-30 bg-sidebar after:pointer-events-none after:absolute after:inset-x-0 after:top-full after:h-6 after:sheet-corners">
       <div className="flex h-14 items-center gap-2 px-3 sm:px-6 lg:h-16 lg:gap-3 lg:pr-4 lg:pl-2">
         <div className="flex min-w-0 shrink-0 items-center lg:hidden">
           <DashboardBrand />
