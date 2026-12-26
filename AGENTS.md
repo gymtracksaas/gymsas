@@ -86,7 +86,7 @@ Run from the repository root with the Node and pnpm versions declared in `packag
 | Test-hygiene lint rules (flake-killing checks) | `pnpm lint:tests` |
 | Test-delta advisory (Keep Bar check against base) | `pnpm test:delta` |
 | Dead-export & unused-code check | `pnpm knip` |
-| Web lint / typecheck | `pnpm lint:web` / `pnpm typecheck:web` |
+| Web lint (all files / changed files) / typecheck | `pnpm lint:web` / `pnpm lint:web:changed` / `pnpm typecheck:web` |
 | API lint / typecheck | `pnpm lint:api` / `pnpm typecheck:api` |
 | E2E lint / typecheck | `pnpm lint:e2e` / `pnpm typecheck:e2e` |
 | OpenAPI contract validation | `pnpm check:contract` |

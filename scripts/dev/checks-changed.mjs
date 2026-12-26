@@ -206,7 +206,7 @@ export function makePlan(cwd, options) {
   }
   if (final && decisions.some(d => d.scope === 'web lint/types' && d.status === 'RUN')) {
     const standards = decisions.find(d => d.scope === 'diff standards');
-    if (standards) Object.assign(standards, { status: 'INCLUDED', reason: 'Already run by pnpm lint:web with the same base.', commands: [] });
+    if (standards) Object.assign(standards, { status: 'INCLUDED', reason: 'Already run by pnpm lint:web:changed with the same base.', commands: [] });
   }
   const missingScopes = final ? ['api', 'web'].filter(scope =>
     changes.paths.some(path => path.startsWith(`apps/${scope}/src/`) && /\.(?:ts|tsx|mjs)$/.test(path) && !testKind(path)) &&
@@ -237,7 +237,7 @@ export function commandDecisions(paths, files, options = {}) {
   const manifestInputs = paths.some(path => /(^|\/)(package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml)$/.test(path));
   const shared = manifestInputs || paths.some(path => /(^|\/)tsconfig[^/]*\.json$/.test(path));
   for (const [scope, prefix, commands] of [
-    ['web lint/types', 'apps/web/', ['pnpm lint:web', 'pnpm typecheck:web']],
+    ['web lint/types', 'apps/web/', ['pnpm lint:web:changed', 'pnpm typecheck:web']],
     ['api lint/types', 'apps/api/', ['pnpm lint:api', 'pnpm typecheck:api']],
     ['browser lint/types', 'tests/e2e/', ['pnpm lint:e2e', 'pnpm typecheck:e2e']],
   ]) {

@@ -9,6 +9,7 @@
     "analyze": "next analyze --output",
     "start": "next start",
     "lint": "node ../../scripts/dev/check-diff-standards.mjs && node ../../scripts/dev/check-test-hygiene.mjs src/ test-support/ && oxlint",
+    "lint:changed": "node ../../scripts/dev/check-diff-standards.mjs && node ../../scripts/dev/check-test-hygiene.mjs src/ test-support/ && node ../../scripts/dev/lint-web-changed.mjs",
     "typecheck": "next typegen && tsc --noEmit",
     "test": "node ../../scripts/dev/require-test-files.mjs \"src/**/*.test.mjs\" && node --experimental-strip-types --import ./test-support/server-only-hook.mjs --test \"src/**/*.test.mjs\"",
     "test:browser": "node --test --test-concurrency=1 \"test-support/*.browser.test.mjs\""

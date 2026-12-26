@@ -52,6 +52,9 @@ pnpm checks:changed --test tests/e2e/member-permissions/owner-journey.spec.ts --
   test changes, and contract checks for changed API YAML. Otherwise those
   commands are listed separately.
   `pnpm lint:standards` enforces diff comment/TODO, API DB/pool (`.prepare()`, `prepare: true`, direct `database.db`), web low-call/caching (`revalidatePath(..., "layout")`, `"use cache"`, `unstable_cache`, dashboard `setInterval`), new SQL RLS (`InitPlan` `current_setting()`, no row-parameterized `private.*` helpers in `FOR SELECT`), and web CSS, overflow and raw-amount guards.
+- Local verification runs `pnpm lint:web:changed`, which gives Oxlint only the changed web files. It lints every web file
+  when lint configuration, dependencies or TypeScript settings change, when a page or route is added, or above 200
+  changed files. `pnpm lint:web` and CI always lint everything.
 - `pnpm typecheck:e2e` reuses TypeScript state in `.cache/e2e-check.tsbuildinfo`. A fresh checkout runs a cold check.
 - Web unit tests use Node `--test` with `--import ./apps/web/test-support/server-only-hook.mjs`;
   opt-in isolated React client-component browser tests run via
