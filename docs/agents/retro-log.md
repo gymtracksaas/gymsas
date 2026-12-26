@@ -17,6 +17,7 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 - **Friction** Reading one pull request took about six GitHub calls, and agents wrote their own wait loops. The first version of the new command could not read real job logs, because GitHub CLI refuses color codes and the test used clean text.
 - **Root cause** No shared command covered pull request status. The fake GitHub client did not copy that refusal.
 - **Guardrail proposal** None (one-off). The test now covers logs with color codes.
+- **Review (2026-12-26, Codex)** PR #759 accepted green CI from an old base. It now compares the merge commit CI tested with the current base and head.
 
 ### 2026-12-26 — Issue #752 (shared application and tooling code)
 - **Lane & models** Standard, GPT-6.2 Sol low and Codex review.

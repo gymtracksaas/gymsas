@@ -22,13 +22,14 @@ const usage = 'usage: pnpm pr:status <pull-request-number> [--wait]';
 
 const COMMIT_FIELDS = `oid statusCheckRollup { contexts(first: 100) { pageInfo { hasNextPage } nodes {
   __typename
-  ... on CheckRun { databaseId name status conclusion checkSuite { workflowRun { databaseId event workflow { name } } } }
+  ... on CheckRun { databaseId name status conclusion checkSuite { status workflowRun { databaseId event workflow { name } } } }
   ... on StatusContext { context state }
 } } }`;
 const QUERY = `query($number: Int!) { repository(owner: "${OWNER}", name: "${NAME}") { pullRequest(number: $number) {
-  number title state isDraft baseRefName headRefName headRefOid mergeStateStatus reviewDecision
+  number title state isDraft baseRefName baseRef { target { oid } } headRefName headRefOid mergeStateStatus reviewDecision
   reviewThreads(first: 100) { pageInfo { hasNextPage } nodes { isResolved path line comments(first: 1) { nodes { author { login } body } } } }
   commits(last: 1) { nodes { commit { ${COMMIT_FIELDS} } } }
+  potentialMergeCommit { oid parents(first: 3) { nodes { oid } } }
   mergeCommit { ${COMMIT_FIELDS} }
 } } }`;
 
@@ -57,6 +58,7 @@ function readCheck(node) {
     workflow: run?.workflow?.name ?? null,
     runId: run?.databaseId ?? null,
     event: run?.event ?? null,
+    runDone: node.checkSuite?.status === 'COMPLETED',
     done,
     ok: done && GOOD_CONCLUSIONS.has(node.conclusion),
     result: done ? node.conclusion : node.status,
@@ -79,9 +81,9 @@ function latestChecks(checks) {
 }
 
 function gateVerdict(gate, gateChecks) {
-  if (gateChecks.some(check => check.done && !check.ok)) return 'FAILED';
+  if (gateChecks.some(check => check.done && !check.ok && (check.runDone || check.name !== gate.check))) return 'FAILED';
   const result = gateChecks.find(check => check.name === gate.check);
-  return result?.result === 'SUCCESS' && gateChecks.every(check => check.done) ? 'PASSED' : 'PENDING';
+  return result?.result === 'SUCCESS' && gateChecks.every(check => check.done && check.runDone) ? 'PASSED' : 'PENDING';
 }
 
 export function evaluate(pull) {
@@ -92,15 +94,19 @@ export function evaluate(pull) {
   const checks = latestChecks((contexts?.nodes ?? []).map(readCheck));
   const event = merged ? 'push' : 'pull_request';
   const gateChecks = gate ? checks.filter(check => check.workflow === gate.workflow && check.event === event) : [];
+  const base = merged ? null : pull.baseRef?.target?.oid ?? null;
   let limitation = null;
   if (!commit?.oid) limitation = 'GitHub returned no commit for this pull request';
   else if (!merged && commit.oid !== pull.headRefOid) limitation = 'the listed commit is not the current head; run the command again';
+  else if (!merged && !base) limitation = 'GitHub returned no current commit for the base branch';
   else if (!gate) limitation = `no CI gate is defined for base ${oneLine(pull.baseRefName)}`;
   else if (contexts?.pageInfo?.hasNextPage) limitation = 'more than 100 checks were reported, so the list is incomplete';
   return {
     pull,
     merged,
     sha: commit?.oid ?? null,
+    base,
+    candidate: null,
     gate,
     runId: gateChecks[0]?.runId ?? null,
     checks,
@@ -120,14 +126,16 @@ export function logExcerpt(log) {
 function formatReport({ report, alerts, logs }) {
   const { pull, checks } = report;
   const failed = checks.filter(check => check.done && !check.ok);
+  const count = result => checks.filter(check => check.result === result).length;
   const pending = checks.filter(check => !check.done);
   const threads = pull.reviewThreads?.nodes?.filter(thread => !thread.isResolved) ?? [];
   const label = check => `${oneLine(check.workflow ?? 'status', 60)} / ${oneLine(check.name, 80)} ${check.result}`;
   const lines = [
     `PR #${pull.number} ${pull.state}${pull.isDraft ? ' DRAFT' : ''} | ${oneLine(pull.headRefName, 100)} -> ${oneLine(pull.baseRefName, 100)} | ${oneLine(pull.title)}`,
     `${report.merged ? 'merge commit' : 'head'} ${report.sha ?? 'unknown'}`,
+    ...(report.merged ? [] : [`base ${report.base ?? 'unknown'}, tested merge ${report.candidate ?? 'not verified'}`]),
     `gate ${report.gate?.check ?? 'none'}${report.runId ? ` in run ${report.runId}` : ''}: ${report.verdict}`,
-    `checks ${checks.length - failed.length - pending.length} passed, ${failed.length} failed, ${pending.length} pending`,
+    `checks ${count('SUCCESS')} passed, ${count('SKIPPED')} skipped, ${count('NEUTRAL')} neutral, ${failed.length} failed, ${pending.length} pending`,
     ...failed.map(check => `  failed: ${label(check)}`),
     ...pending.map(check => `  pending: ${label(check)}`),
   ];
@@ -212,6 +220,37 @@ async function readLogs(checks, gh) {
   }));
 }
 
+async function readCandidate(number, report, gh) {
+  const run = JSON.parse(await gh(['api', `repos/${OWNER}/${NAME}/actions/runs/${report.runId}`]));
+  if (run?.id !== report.runId || run.event !== 'pull_request' || run.head_sha !== report.sha) throw new Error('the CI run does not match the current head');
+  const workflows = Array.isArray(run.referenced_workflows) ? run.referenced_workflows : [];
+  const commits = new Set(workflows.map(workflow => workflow.sha));
+  const [oid] = commits;
+  if (commits.size !== 1 || !/^[0-9a-f]{40}$/.test(oid) || workflows.some(workflow => workflow.ref !== `refs/pull/${number}/merge`)) {
+    throw new Error('the CI run does not name one merge commit of this pull request');
+  }
+  const known = report.pull.potentialMergeCommit;
+  const parents = known?.oid === oid
+    ? known.parents?.nodes?.map(parent => parent.oid)
+    : JSON.parse(await gh(['api', `repos/${OWNER}/${NAME}/git/commits/${oid}`])).parents?.map(parent => parent.sha);
+  return { oid, parents: Array.isArray(parents) ? parents : [] };
+}
+
+async function verifyCandidate(number, report, gh) {
+  if (report.merged || !report.runId || !['PASSED', 'PENDING'].includes(report.verdict)) return report;
+  const unverified = limitation => ({ ...report, verdict: 'UNVERIFIED', limitation });
+  let candidate;
+  try {
+    candidate = await readCandidate(number, report, gh);
+  } catch (error) {
+    return report.verdict === 'PENDING' ? report : unverified(`cannot confirm which merge commit CI tested: ${oneLine(error.message)}`);
+  }
+  const [base, head, ...others] = candidate.parents;
+  if (head !== report.sha || others.length) return unverified(`CI tested merge ${candidate.oid}, which does not belong to the current head`);
+  if (base !== report.base) return unverified(`CI tested base ${oneLine(base, 40)}, but ${oneLine(report.pull.baseRefName, 100)} is now ${report.base}; update the branch and run CI again`);
+  return { ...report, candidate: candidate.oid };
+}
+
 async function waitForGate(number, first, { gh, sleep, now }) {
   const deadline = now() + WAIT_LIMIT_MS;
   let report = first;
@@ -230,6 +269,9 @@ async function waitForGate(number, first, { gh, sleep, now }) {
     if (next.sha !== first.sha) {
       return { ...next, verdict: 'UNVERIFIED', limitation: `the commit changed from ${first.sha} while waiting; run the command again` };
     }
+    if (next.base !== first.base) {
+      return { ...next, verdict: 'UNVERIFIED', limitation: `the base changed from ${first.base} while waiting; update the branch and run CI again` };
+    }
     report = next;
   }
   return report;
@@ -238,9 +280,16 @@ async function waitForGate(number, first, { gh, sleep, now }) {
 export async function main(argv, { gh = runGh, sleep = ms => new Promise(done => setTimeout(done, ms)), now = Date.now } = {}) {
   try {
     const { number, wait } = parseArgs(argv);
-    let report = evaluate(await readPull(number, gh));
-    if (wait && report.verdict === 'PENDING') report = await waitForGate(number, report, { gh, sleep, now });
-    const [alerts, logs] = await Promise.all([report.merged ? null : readAlerts(number, gh), readLogs(report.checks, gh)]);
+    let current = evaluate(await readPull(number, gh));
+    if (wait && current.verdict === 'PENDING') {
+      current = await verifyCandidate(number, current, gh);
+      if (current.verdict === 'PENDING') current = await waitForGate(number, current, { gh, sleep, now });
+    }
+    const [report, alerts, logs] = await Promise.all([
+      verifyCandidate(number, current, gh),
+      current.merged ? null : readAlerts(number, gh),
+      readLogs(current.checks, gh),
+    ]);
     return { exitCode: EXIT_CODES[report.verdict], output: formatReport({ report, alerts, logs }) };
   } catch (error) {
     return { exitCode: EXIT_CODES.UNVERIFIED, output: `pr:status UNVERIFIED: ${oneLine(error.message, 400)}` };
