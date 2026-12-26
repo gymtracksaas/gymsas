@@ -9,8 +9,8 @@ import { git } from './local-git.mjs';
 const root = resolve(import.meta.dirname, '../..');
 const web = 'apps/web/';
 const MAX_TARGETS = 200;
-const lintConfiguration = /^(?:apps\/web\/)?(?:package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|\.npmrc|\.gitignore|\.eslintignore|\.oxlintrc[^/]*|oxlint[^/]*|tsconfig[^/]*\.json)$/;
-const linkedRoute = /^apps\/web\/(?:src\/)?app\/(?:.+\/)?(?:page|route)\.[jt]sx?$/;
+const lintConfiguration = /^(?:apps\/web\/(?:.+\/)?)?(?:package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|\.npmrc|\.gitignore|\.eslintignore|\.oxlintrc[^/]*|oxlint[^/]*|tsconfig[^/]*\.json)$/;
+const possibleRoute = /^apps\/web\/(?:src\/)?(?:app|pages)\/(?!(?:.+\/)?_).+\.[jt]sx?$/;
 const lintable = /\.(?:[cm]?[jt]s|[jt]sx)$/;
 
 export function webLintTargets(cwd, base) {
@@ -18,7 +18,7 @@ export function webLintTargets(cwd, base) {
   if (paths.some(path => lintConfiguration.test(path))) return null;
   const targets = paths.filter(path => path.startsWith(web) && lintable.test(path) && existsSync(resolve(cwd, path)));
   if (targets.length > MAX_TARGETS) return null;
-  const routes = targets.filter(path => linkedRoute.test(path));
+  const routes = targets.filter(path => possibleRoute.test(path));
   if (routes.length) {
     const known = new Set(git(cwd, ['--literal-pathspecs', 'ls-tree', '-r', '--name-only', '-z', mergeBase, '--', ...routes]).split('\0'));
     if (routes.some(path => !known.has(path))) return null;
@@ -32,9 +32,9 @@ function main() {
     console.log('No changed web source files to lint.');
     return 0;
   }
-  console.log(targets ? `Linting ${targets.length} changed web file(s). CI lints all of them.` : 'Linting all web files because lint inputs or routes changed.');
+  console.log(targets ? `Linting ${targets.length} changed web file(s). CI lints all of them.` : 'Linting all web files because lint inputs changed, a route file was added or the change is large.');
   const manifest = createRequire(resolve(root, web, 'package.json')).resolve('oxlint/package.json');
-  const result = spawnSync(process.execPath, [resolve(dirname(manifest), 'bin/oxlint'), ...(targets ?? [])], { cwd: resolve(root, web), stdio: 'inherit' });
+  const result = spawnSync(process.execPath, [resolve(dirname(manifest), 'bin/oxlint'), ...(targets ? ['--', ...targets] : [])], { cwd: resolve(root, web), stdio: 'inherit' });
   if (result.error) throw result.error;
   return result.status ?? 1;
 }
