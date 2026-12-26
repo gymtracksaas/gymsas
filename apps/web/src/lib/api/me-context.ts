@@ -215,6 +215,8 @@ function normalizeOrganizationFlag(value: unknown): boolean | null {
   return typeof value === "boolean" ? value : null;
 }
 
+let lastSupportedTimezone: string | undefined;
+
 /**
  * A supported timezone is a non-empty, whitespace-free named IANA identifier
  * accepted by Intl.DateTimeFormat (including UTC). Numeric offsets are not
@@ -226,7 +228,9 @@ export function isSupportedSiteTimezone(value: unknown): value is string {
   }
   if (/^[+-]\d{2}(?::?\d{2})?$/.test(value)) return false;
   try {
+    if (value === lastSupportedTimezone) return true;
     new Intl.DateTimeFormat("en-US", { timeZone: value });
+    lastSupportedTimezone = value;
     return true;
   } catch {
     return false;
