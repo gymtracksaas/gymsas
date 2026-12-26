@@ -177,9 +177,11 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
             </NativeSelect>
           </div>
           {clearHref ? (
-            <Link data-clear-filters className={workspaceLinkClass} href={clearHref} prefetch={false}>
-              Réinitialiser
-            </Link>
+            <div className="basis-full">
+              <Link data-clear-filters className={workspaceLinkClass} href={clearHref} prefetch={false}>
+                Réinitialiser
+              </Link>
+            </div>
           ) : null}
         </LiveFilterForm>
       </section>
@@ -217,7 +219,7 @@ function MemberRows({ page, organization, canCreate, filters, offset }: { page: 
           <li className={recordRowClass} key={member.id}>
             <InitialsMark name={`${member.firstName} ${member.lastName}`} />
             <div className="min-w-0 flex-1 lg:flex lg:items-center lg:gap-6">
-              <p className="break-words lg:flex-1">
+              <p className="min-w-0 break-words lg:flex-1">
                 <span className="font-medium">
                   {member.firstName} {member.lastName}
                 </span>
@@ -228,7 +230,7 @@ function MemberRows({ page, organization, canCreate, filters, offset }: { page: 
                   </>
                 ) : null}
               </p>
-              <p className="mt-0.5 text-sm break-words text-muted-foreground tabular-nums lg:mt-0 lg:flex-1">
+              <p className="mt-0.5 min-w-0 text-sm break-words text-muted-foreground tabular-nums lg:mt-0 lg:flex-1">
                 {member.phone ?? "Sans téléphone"} · {memberSiteName(organization, member.siteId)}
               </p>
             </div>

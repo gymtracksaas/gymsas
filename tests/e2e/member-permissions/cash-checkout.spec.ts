@@ -23,7 +23,13 @@ async function expectPhoneCard(page: Page, row: Locator, controls: string[]) {
   const original = page.viewportSize();
   for (const width of [390, 320]) {
     await page.setViewportSize({ width, height: 844 });
-    await expect(page.getByRole("columnheader")).toHaveCount(0);
+    const header = page.locator("thead").filter({ has: page.getByRole("columnheader") });
+    await expect(header.getByRole("columnheader"), "every cell keeps its accessible header").toHaveCount(await row.locator("td").count());
+    await expect(header).toHaveCSS("position", "absolute");
+    await expect(header).toHaveCSS("overflow", "hidden");
+    const headerBox = (await header.boundingBox())!;
+    expect(headerBox.width, `the header takes no visible width at ${width}px`).toBeLessThanOrEqual(1);
+    expect(headerBox.height, `the header takes no visible height at ${width}px`).toBeLessThanOrEqual(1);
     await expect(row.locator("a, button")).toHaveText(controls);
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth))
       .toBeLessThanOrEqual(1);

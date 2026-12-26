@@ -48,7 +48,8 @@ The Platform Admin organization detail offers **Create Owner account** while the
   still asks after a refused or uncertain save, and the question never claims
   that nothing was saved. Dialog forms ask on Cancel, the close button and
   Escape, while clicking outside does nothing. Full-page workspace forms
-  (**Nouveau membre et encaissement**, **Annonces**, and the
+  (**Nouveau membre et encaissement**, **Annonces**,
+  **Modifier le rôle et les sites**, and the
   six dialog forms when opened directly as a page) share the workspace-shell
   guard (`useUnsavedChanges({ beforeUnload: true })`): internal links
   (sidebar, member search, organization switch, back links, registration **Annuler** and

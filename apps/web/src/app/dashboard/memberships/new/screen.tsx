@@ -56,6 +56,7 @@ function CreationWorkspace({ organization, workspace, children, inDialog }: {
   return <FormWorkspace
     organization={organization}
     workspace={workspace}
+    back={{ href: workspaceHref("/dashboard/memberships", organization.id), label: "Retour aux abonnements" }}
   >
     <section aria-labelledby="membership-creation-heading" className="flex flex-col gap-3">
       <h1 className="text-2xl font-semibold tracking-tight break-words sm:text-3xl" id="membership-creation-heading">Créer un abonnement</h1>
@@ -107,9 +108,9 @@ async function StandardCreation({ organizationId, filters, inDialog, request }: 
       <MembershipMemberSearch key={`${organization.id}:${filters.siteId}`} initialQuery={filters.memberQ}>
         <CreationForm organization={organization} filters={filters} plans={plansResult.data.items} />
       </MembershipMemberSearch>
-      <div>
+      {inDialog ? <div>
         <FormCancelLink className={workspaceLinkClass} href={workspaceHref("/dashboard/memberships", organizationId)}>Retour aux abonnements</FormCancelLink>
-      </div>
+      </div> : null}
     </UnsavedChangesScope>
     {plansResult.data.hasMore ? <p className="text-sm text-muted-foreground">Plus de 100 formules correspondent. Précisez la recherche pour voir d’autres choix.</p> : null}
   </CreationWorkspace>;

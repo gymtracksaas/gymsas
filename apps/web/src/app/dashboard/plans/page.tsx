@@ -127,9 +127,11 @@ export default async function PlansPage({ searchParams }: { searchParams: Promis
             </NativeSelect>
           </div>
           {clearHref ? (
-            <Link data-clear-filters className={workspaceLinkClass} href={clearHref} prefetch={false}>
-              Réinitialiser
-            </Link>
+            <div className="basis-full">
+              <Link data-clear-filters className={workspaceLinkClass} href={clearHref} prefetch={false}>
+                Réinitialiser
+              </Link>
+            </div>
           ) : null}
         </LiveFilterForm>
       </section>
@@ -165,7 +167,7 @@ function PlanRows({ result, offset, q, status, canWrite }: { result: { data: Mem
         {result.data.items.map((plan) => (
           <li className={recordRowClass} key={plan.id}>
             <div className="min-w-0 flex-1 sm:flex sm:items-center sm:gap-6">
-              <p className="font-medium break-words sm:flex-1">{plan.name}</p>
+              <p className="min-w-0 font-medium break-words sm:flex-1">{plan.name}</p>
               <p className="mt-0.5 text-sm text-muted-foreground sm:mt-0 sm:w-24">{plan.durationMonths} mois</p>
               <p className="mt-0.5 text-sm font-medium tabular-nums sm:mt-0 sm:w-32 sm:text-right">{formatPrice(plan.price, plan.currency)}</p>
             </div>

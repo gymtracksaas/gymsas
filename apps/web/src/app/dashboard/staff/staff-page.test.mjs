@@ -111,6 +111,28 @@ test("a full page and later pages keep an exact range", async () => {
   assert.match(text(second), /Page précédente \| Résultats 26–26/);
 });
 
+test("the person page returns to the team and exposes the role and every site to the unsaved-changes check", async () => {
+  const role = (n, name) => ({ id: id(n), organizationId: owner.id, name, catalogVersion: 7, permissions: [], createdAt: "2026-10-20T09:00:00.000Z" });
+  const data = {
+    [`/staff/${id(21)}`]: person(21),
+    "/staff-roles": { items: [role(9, "Front desk"), role(8, "Coach")], limit: 100, offset: 0, hasMore: false, catalog: { catalogVersion: 7, items: [] } },
+  };
+  globalThis.fetch = async (url) => Response.json({
+    data: data[new URL(String(url)).pathname],
+    workspace: { user, organization: owner, organizationCount: 1, platformAdmin: false },
+  }, { headers: { "x-gymtrack-workspace": "selected" } });
+  const html = await renderDashboardFile("staff/[staffMembershipId]/page.tsx", "default", {
+    params: Promise.resolve({ staffMembershipId: id(21) }),
+    searchParams: Promise.resolve({ organization: owner.id }),
+  });
+  assert.equal(count(html, "Retour à l’équipe"), 1);
+
+  assert.match(html, /<select[^>]*name="customRoleId"/);
+  for (const site of owner.sites) {
+    assert.match(html, new RegExp(`<input(?=[^>]*name="siteIds")(?=[^>]*value="${site.id}")`));
+  }
+});
+
 const entry = (overrides = {}) => {
   const data = new FormData();
   const values = {

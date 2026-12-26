@@ -11,7 +11,7 @@ export const recordListClass = "divide-y divide-border overflow-hidden rounded-3
 
 export const recordRowClass = "group/row relative flex items-center gap-3 px-4 py-3.5 text-sm transition-colors hover:bg-muted/60 sm:gap-4 sm:px-5 sm:*:data-[slot=badge]:min-w-18 sm:*:data-[slot=badge]:justify-center";
 
-export const recordInnerLinkClass = "relative z-10 rounded-sm text-foreground underline-offset-4 hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none";
+export const recordInnerLinkClass = "relative z-10 rounded-sm break-words text-foreground underline-offset-4 hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none";
 
 export function RecordLink({ href, label, children }: { href: string; label?: string; children: ReactNode }) {
   return (

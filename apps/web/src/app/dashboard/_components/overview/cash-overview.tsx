@@ -48,7 +48,7 @@ export function CashTotalsSkeleton() {
         {cashPeriods.map(({ key, title, tone }) => (
           <Card aria-hidden="true" className={cn(CASH_BUCKET_CLASS, bucketSizes[tone].card)} key={key}>
             <span className={CASH_LABEL_CLASS}>{title}</span>
-            <div className={CASH_AMOUNT_CLASS}><Skeleton className="h-8 w-28 max-w-full" /></div>
+            <div className={CASH_AMOUNT_CLASS}><Skeleton className="h-10 w-28 max-w-full" /></div>
             <div className={CASH_COUNT_CLASS}><Skeleton className="h-5 w-24 max-w-full" /></div>
             <div className={bucketSizes[tone].reversal} />
           </Card>

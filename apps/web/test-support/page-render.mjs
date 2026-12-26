@@ -21,9 +21,9 @@ const stubs = new Map([
   ["next/image", `import { createElement } from ${JSON.stringify(import.meta.resolve("react"))};
     export default ({ src, alt, className }) => createElement("img", { src, alt, className });`],
   ["workspace-shell", `import { createElement } from ${JSON.stringify(import.meta.resolve("react"))};
-    export const WorkspaceShell = ({ children, organization }) => createElement("div", {
+    export const WorkspaceShell = ({ back, children, organization }) => createElement("div", {
       "data-shell": organization.id,
-    }, children);`],
+    }, back ? createElement("a", { href: back.href }, back.label) : null, children);`],
   ["dashboard-shell", `import { createElement } from ${JSON.stringify(import.meta.resolve("react"))};
     export const WorkspaceScopeClear = () => createElement("i", { "data-cleared": true });
     export const WorkspaceScope = ({ children }) => children;`],

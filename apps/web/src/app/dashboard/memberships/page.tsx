@@ -110,6 +110,6 @@ function ListFilters({ organization, filters, clearHref }: { organization: MeCon
         {EFFECTIVE_MEMBERSHIP_STATUSES.map((value) => <option key={value} value={value}>{membershipStatusLabel(value)}</option>)}
       </NativeSelect>
     </label>
-    {clearHref ? <Link data-clear-filters className={workspaceLinkClass} href={clearHref} prefetch={false}>Réinitialiser</Link> : null}
+    {clearHref ? <div className="basis-full"><Link data-clear-filters className={workspaceLinkClass} href={clearHref} prefetch={false}>Réinitialiser</Link></div> : null}
   </>;
 }

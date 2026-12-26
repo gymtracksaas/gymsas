@@ -7,6 +7,7 @@ import { ArrowRight, CheckCircle2, MinusCircle, PlusCircle } from "lucide-react"
 import { useEffect, useRef, useState, useTransition } from "react";
 
 import { PRIMARY_ACTION_CLASS, SECONDARY_ACTION_CLASS } from "@/components/actions";
+import { useSurroundingUnsavedChanges } from "@/components/unsaved-changes";
 import {
   confirmAssignmentAction,
   previewAssignmentAction,
@@ -42,6 +43,7 @@ export function AssignStaffForm({
   sites: { id: string; name: string }[];
   permissions: StaffRolePermission[];
 }) {
+  const guard = useSurroundingUnsavedChanges();
   const [roleId, setRoleId] = useState(currentRoleId ?? "");
   const [siteIds, setSiteIds] = useState<string[]>(currentSiteIds);
   const [preview, setPreview] = useState<StaffAssignmentPreview | null>(null);
@@ -99,6 +101,7 @@ export function AssignStaffForm({
           intent,
         });
         if (response.ok) {
+          guard?.saved();
           setPhase({ kind: "applied", message: response.message });
           setResult({ tone: "success", title: "Accès mis à jour", message: response.message });
           setPreview(null);
@@ -135,12 +138,13 @@ export function AssignStaffForm({
   const losesLastSite = preview !== null && preview.proposedSiteIds.length === 0 && preview.removedSiteIds.length > 0;
 
   return (
-    <div className="grid gap-4">
+    <div className="grid gap-4" ref={guard?.track}>
       <label className="grid gap-1 text-sm">
         Nouveau rôle personnalisé
         <NativeSelect
           className="rounded-lg border border-border bg-background px-3 py-2"
           disabled={pending || unknown}
+          name="customRoleId"
           onChange={(event) => { setRoleId(event.target.value); setPreview(null); }}
           value={roleId}
         >
@@ -160,8 +164,10 @@ export function AssignStaffForm({
             <input
               checked={siteIds.includes(site.id)}
               disabled={pending || unknown}
+              name="siteIds"
               onChange={() => toggleSite(site.id)}
               type="checkbox"
+              value={site.id}
             />
             {site.name}
           </label>

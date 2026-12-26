@@ -1,12 +1,15 @@
 import "./staff-feedback-stubs/process-shim.ts";
 import { createRoot } from "react-dom/client";
 import { useEffect, useState } from "react";
+import { AppRouterContext, type AppRouterInstance } from "next/dist/shared/lib/app-router-context.shared-runtime";
 
 import { AddStaffButton, AddStaffProvider } from "@/app/dashboard/staff/_components/add-staff-dialog";
 import { AssignStaffForm } from "@/app/dashboard/staff/_components/assign-staff";
 import { DeactivateStaffSection } from "@/app/dashboard/staff/_components/deactivate-staff";
 import type { CreateStaffAction, DeactivateStaffAction } from "@/app/dashboard/staff/actions";
 import type { StaffRoleDefinition, StaffRolePermission } from "@/app/dashboard/roles/contracts";
+import { BackLink } from "@/components/page-header";
+import { DiscardChangesDialog, UnsavedChangesProvider, useUnsavedChanges } from "@/components/unsaved-changes";
 import { ViewDataProvider } from "@/lib/view-data/view-data-context";
 import { createViewDataStore } from "@/lib/view-data/view-data-store";
 
@@ -62,23 +65,7 @@ const deactivateAction: DeactivateStaffAction = async (_state, data) => {
 const store = createViewDataStore();
 
 function Harness() {
-  if (view === "assign") {
-    return (
-      <main className="p-4">
-        <h1 className="text-2xl font-semibold">Sara Demo</h1>
-        <AssignStaffForm
-          currentRoleId={ROLE_A}
-          currentSiteIds={[NORTH]}
-          organizationId={ORG}
-          permissions={permissions}
-          roles={roles}
-          sites={sites}
-          staffMembershipId={STAFF}
-          staffName="Sara Demo"
-        />
-      </main>
-    );
-  }
+  if (view === "assign") return <AssignPage />;
   if (view === "deactivate") return <DeactivatePage />;
 
   return (
@@ -89,6 +76,40 @@ function Harness() {
         </AddStaffProvider>
       </main>
     </ViewDataProvider>
+  );
+}
+
+const router = {
+  push: (href: string) => calls.push(`push ${href}`),
+  replace: () => {},
+  refresh: () => {},
+  prefetch: () => {},
+  back: () => {},
+  forward: () => {},
+} as unknown as AppRouterInstance;
+
+function AssignPage() {
+  const guard = useUnsavedChanges({ beforeUnload: true });
+  return (
+    <AppRouterContext.Provider value={router}>
+      <UnsavedChangesProvider guard={guard}>
+        <main className="p-4">
+          <BackLink href="/dashboard/staff?organization=gym" label="Retour à l’équipe" />
+          <h1 className="text-2xl font-semibold">Sara Demo</h1>
+          <AssignStaffForm
+            currentRoleId={ROLE_A}
+            currentSiteIds={[NORTH]}
+            organizationId={ORG}
+            permissions={permissions}
+            roles={roles}
+            sites={sites}
+            staffMembershipId={STAFF}
+            staffName="Sara Demo"
+          />
+        </main>
+        <DiscardChangesDialog guard={guard} />
+      </UnsavedChangesProvider>
+    </AppRouterContext.Provider>
   );
 }
 

@@ -42,7 +42,6 @@ export async function EditMembershipScreen({ params, searchParams, inDialog = fa
   }
   if (membershipResult.data.id.toLowerCase() !== membershipId.toLowerCase()) return <MembershipFailure failure="contract-error" />;
   const membership = membershipResult.data;
-  const membershipsHref = `/dashboard/memberships?organization=${encodeURIComponent(membershipResult.organizationId)}`;
   const membershipHref = `/dashboard/memberships/${encodeURIComponent(membership.id)}?organization=${encodeURIComponent(membershipResult.organizationId)}`;
   // The write capability is checked before the dependent plan choices are
   // fetched: a permission revoked after the list loaded lands here with a

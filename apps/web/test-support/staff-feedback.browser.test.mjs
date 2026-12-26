@@ -32,7 +32,7 @@ async function bundle() {
         cwd: webRoot,
         platform: "browser",
         plugins: [stubServerModules],
-        resolve: { alias: { "@": resolve(webRoot, "src") }, conditionNames: ["browser", "import", "default"] },
+        resolve: { alias: { "@": resolve(webRoot, "src"), "next/link": resolve(webRoot, "test-support/app-link-stub.tsx") }, conditionNames: ["browser", "import", "default"] },
         transform: { define: { "process.env.NODE_ENV": '"test"' } },
         onwarn() {},
       });
@@ -300,6 +300,51 @@ test("conflict asks for a new review and an unknown result blocks confirmation, 
   await unknown.page.keyboard.press("Escape");
   await expect(unknown.page.getByRole("button", { name: "Voir la modification exacte" })).toBeDisabled();
   await unknown.close();
+});
+
+test("leaving the person asks only about unsaved role and site changes", async () => {
+  const screen = await mount("?view=assign");
+  const { page } = screen;
+  const back = page.getByRole("link", { name: "Retour à l’équipe" });
+  const role = page.getByLabel("Nouveau rôle personnalisé");
+  const south = page.getByRole("checkbox", { name: "South site", exact: true });
+  const question = page.getByRole("alertdialog", { name: "Abandonner vos modifications ?" });
+  const pushed = async () => (await screen.calls()).filter((call) => call.startsWith("push ")).length;
+
+  await back.click();
+  assert.equal(await pushed(), 1, "an unchanged form leaves at once");
+
+  for (const [change, restore] of [
+    [() => role.selectOption("00000000-0000-4000-8000-000000000202"), () => role.selectOption("00000000-0000-4000-8000-000000000201")],
+    [() => south.check(), () => south.uncheck()],
+  ]) {
+    const before = await pushed();
+    await change();
+    await back.click();
+    await expect(question).toBeVisible();
+    await question.getByRole("button", { name: "Continuer la saisie" }).click();
+    await expect(question).toHaveCount(0);
+    assert.equal(await pushed(), before);
+    await restore();
+    await back.click();
+    await expect(question).toHaveCount(0);
+    assert.equal(await pushed(), before + 1, "restored values leave at once");
+  }
+
+  await openReview(page);
+  await page.getByRole("dialog").getByRole("button", { name: "Confirmer la modification" }).click();
+  await page.getByRole("dialog", { name: "Accès mis à jour" }).getByRole("button", { name: "Fermer", exact: true }).click();
+  const saved = await pushed();
+  await back.click();
+  await expect(question).toHaveCount(0);
+  assert.equal(await pushed(), saved + 1, "saved values leave at once");
+
+  await role.selectOption("00000000-0000-4000-8000-000000000201");
+  await back.click();
+  await question.getByRole("button", { name: "Abandonner" }).click();
+  assert.equal(await pushed(), saved + 2);
+  assert.deepEqual(screen.errors, []);
+  await screen.close();
 });
 
 test("deactivation keeps its confirmation and styles its result", async () => {
