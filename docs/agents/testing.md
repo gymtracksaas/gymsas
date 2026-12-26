@@ -53,6 +53,8 @@ pnpm checks:changed --test tests/e2e/member-permissions/owner-journey.spec.ts --
   commands are listed separately.
   `pnpm lint:standards` enforces diff comment/TODO, API DB/pool (`.prepare()`, `prepare: true`, direct `database.db`), web low-call/caching (`revalidatePath(..., "layout")`, `"use cache"`, `unstable_cache`, dashboard `setInterval`), new SQL RLS (`InitPlan` `current_setting()`, no row-parameterized `private.*` helpers in `FOR SELECT`), and web CSS, overflow and raw-amount guards.
 - `pnpm typecheck:e2e` reuses TypeScript state in `.cache/e2e-check.tsbuildinfo`. A fresh checkout runs a cold check.
+- `pnpm test:web` and `pnpm test:delivery` run two test files at a time on a two-core machine with 2 GB of free memory.
+  Node alone would run one. Larger machines, including CI, keep the Node default of one worker less than the core count.
 - Web unit tests use Node `--test` with `--import ./apps/web/test-support/server-only-hook.mjs`;
   opt-in isolated React client-component browser tests run via
   `pnpm test:web:browser` (`apps/web/test-support/*.browser.test.mjs`, not part
