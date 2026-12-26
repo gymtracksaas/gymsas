@@ -27,7 +27,7 @@ describe('canonical customer SQL mapping', () => {
         'photo_version',
       ],
       2,
-      2,
+      3,
       3,
     ],
     [

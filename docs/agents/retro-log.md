@@ -12,6 +12,12 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 
 ## Entries (newest first)
 
+### 2026-12-26 — Issue #760 (10WH runtime measurements)
+- **Lane & models** Delusional Perf, Codex and independent investigators.
+- **Friction** Uniform fixtures understated the cost of filtering members by a quiet site.
+- **Root cause** The organization-wide order scanned 90,002 newer rows before reaching that site.
+- **Guardrail proposal** None (one-off). Compare quiet and busy sites and verify identical pages under RLS.
+
 ### 2026-12-26 — Issue #752 (shared application and tooling code)
 - **Lane & models** Standard, GPT-6.2 Sol low and Codex review.
 - **Friction** Sonar counts historical migration text and independently runnable preview queries.
@@ -130,10 +136,3 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 - **Friction / mistake observed:** The first answer said a paid plan was needed to scan PRs into `develop`; the vendor docs allow renaming the project's main branch on the Free plan.
 - **Root cause:** The plan table was read without checking how Sonar defines its main branch.
 - **Guardrail proposal:** None (one-off).
-
-### 2026-12-23 — Issue #193 (Infisical first, local env otherwise)
-- **Lane & model(s):** Standard — Claude Opus, solo.
-- **Friction / mistake observed:** After the first Infisical change, `pnpm dev:api` and `pnpm dev:web` refused machines that still used local env files, and several guides still named `.env.dev` as the only source.
-- **Root cause:** The launcher treated Infisical as mandatory, and the first docs pass updated setup pages without searching every env mention.
-- **Review (2026-12-25, Codex):** Old checkout remotes, shared env links and a retired migration workflow could mislead agents. Verify the GitHub base and use named DEV keys.
-- **Guardrail status:** Cover local and mixed sources, target and credential isolation, linked worktrees, Observe and real Git operations including non-current refs and CI skips.
