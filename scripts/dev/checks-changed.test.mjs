@@ -766,7 +766,7 @@ test('smart quick defers expensive acceptance and final restores discovery along
   const final = makePlan(f.root, { base, smart: true, test: [extra] });
   for (const path of [unit, extra, ...heavy]) assert.ok(final.files.includes(path));
   const commands = final.decisions.filter(d => d.status === 'RUN').flatMap(d => d.commands);
-  assert.ok(commands.includes('pnpm lint:web'));
+  assert.ok(commands.includes('pnpm lint:web:changed'));
   assert.ok(!commands.includes('pnpm lint:standards'));
   assert.ok(commands.includes('pnpm lint:tests'));
   assert.ok(commands.includes('pnpm typecheck:api'));

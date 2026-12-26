@@ -14,6 +14,7 @@
     "dev:web": "node scripts/dev/infisical.mjs web",
     "dev:api": "node scripts/dev/infisical.mjs api",
     "lint:web": "pnpm --filter web lint",
+    "lint:web:changed": "pnpm --filter web lint:changed",
     "lint:standards": "node scripts/dev/check-diff-standards.mjs",
     "lint:tests": "node scripts/dev/check-test-hygiene.mjs",
     "test:delta": "node scripts/test-delta.cjs",
