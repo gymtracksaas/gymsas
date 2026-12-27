@@ -1226,7 +1226,10 @@ components:
       type: [string, "null"]
       description: >-
         Trim, then ignore spaces (also non-breaking), dots, hyphens and
-        parentheses. A leading 00 means +, and (0) after a country code is dropped.
+        parentheses. A leading 00 means +. A 0 after the country code, with or
+        without parentheses, is dropped for 31, 32, 33, 41, 44 and 49, where it is
+        never part of the number. Other foreign numbers keep a plain 0, and are
+        rejected when it is written (0), because it can be read in two ways.
         A Moroccan number is nine digits starting with 5, 6 or 7, alone or after
         0, 212, +212 or 00212, with an optional 0 after 212. It becomes +212 plus
         these nine digits. Any other number needs its country code with + or 00
