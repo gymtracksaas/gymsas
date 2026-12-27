@@ -6,7 +6,7 @@ GymTrack helps Moroccan gym operators manage sites, staff, members, memberships 
 
 ## Develop locally
 
-Use Node 24.24.x and pnpm 11.15.0 as declared in [package.json](package.json). With dependencies and DEV access already set up, run these commands from the repository root.
+Use Node 24.24.x and pnpm 11.15.0 as declared in [package.json](package.json). With dependencies and DEV access already set up, run these commands from the repository root. Agents start the apps, browsers or journeys only when the owner explicitly requests it; see [local verification](AGENTS.md#local-verification).
 
 ```sh
 pnpm env:check
@@ -62,9 +62,9 @@ npm install -g @infisical/cli@0.46.4
 pnpm agent:setup
 ```
 
-`agent:setup` installs dependencies and Chromium before checking DEV access. If only credentials are missing, use isolated journeys. On fresh Linux systems install browser libraries with `pnpm exec playwright install-deps chromium`. The launchers strip Infisical credentials before starting either app.
+`agent:setup` installs dependencies and Chromium before checking DEV access. If only credentials are missing, requested browser checks can use isolated journeys. On fresh Linux systems install browser libraries with `pnpm exec playwright install-deps chromium`. The launchers strip Infisical credentials before starting either app.
 
-- **Default to `pnpm qa:journeys`.** It uses a disposable database and synthetic accounts and needs PostgreSQL 17. Use shared DEV only when the change needs real Supabase Auth or DEV data.
+- **When the owner requests browser checks, default to `pnpm qa:journeys`.** It uses a disposable database and synthetic accounts and needs PostgreSQL 17. Use shared DEV only when the change needs real Supabase Auth or DEV data.
 - **Viewer can read all project environments**, including migration and CI keys. Keep production credentials out of this project. Access does not grant [authorization](AGENTS.md#standing-authorization).
 
 - To remove an agent, delete its machine identity and rotate the values it could read.
@@ -117,6 +117,6 @@ Shared DEV and production use separate targets. Check the [environment registry]
 
 ## Validate and ship
 
-Run `pnpm verify:smart --plan` to select [focused checks](docs/agents/testing.md). For isolated browser journeys, see the [end-to-end guide](tests/e2e/README.md). Follow the [migration procedure](docs/database-migrations.md) for SQL changes.
+Run `pnpm verify:smart --plan` to list [focused checks](docs/agents/testing.md), then choose the ones that fit. Agents stay within [local verification](AGENTS.md#local-verification). For isolated browser journeys, see the [end-to-end guide](tests/e2e/README.md). Follow the [migration procedure](docs/database-migrations.md) for SQL changes.
 
 Open application pull requests against `develop`. Check the [review requirements](REVIEW.md) and [CI gates](docs/ci-cd.md). A merge into `main` can deploy production. Follow the [release procedure](docs/production/rollout.md) only with authorization for the specific candidate.

@@ -22,9 +22,18 @@ Make two separate passes over the full diff (`<base>...HEAD`). Fix the findings 
    | Identity & lifecycle | Owner, Manager, Custom-role (both stored grant and `RBAC_CUSTOM_ROLE_ACTIONS` activation), Platform Admin; assigned/unassigned sites, revocation, suspension |
    | State transitions | Entry, permitted reversal/recovery, refresh/persistence, failure without false success |
    | Contract & data | Web validator/transport, API input/output allowlists, SQL/RLS, and config agree |
-   | UI & accessibility *(if UI changed)* | Real-browser desktop/mobile layout, keyboard/focus order, and loading/empty/error/denied states |
+   | UI & accessibility *(if UI changed)* | Read the code for responsive layout, keyboard/focus order, and loading/empty/error/denied states. Use a browser only when the owner asked for it |
 
-2. **Performance, standards and proof:** check reuse, quality, efficiency and whether each change sits at the right layer. Compare the diff with the [performance and database rules](../../CODE-STANDARDS.md#3-performance-by-default) and the stated budget. Run the [required proof](../../.agents/skills/verify/SKILL.md) once.
+2. **Performance, standards and proof:** check reuse, quality, efficiency and whether each change sits at the right layer. Compare the diff with the [performance and database rules](../../CODE-STANDARDS.md#3-performance-by-default) and the stated budget. Run the [local checks](#local-checks) below.
+
+### Local checks
+
+[Local verification](../../AGENTS.md#local-verification) limits agents to code quality and performance checks by default.
+
+- **Run without asking:** diff review, static checks such as lint and types, and focused pure unit tests that need no runtime setup.
+- **Run only when the owner explicitly requests that activity:** the app, servers, builds, browser or UI checks, screenshots, runtime tests, databases, external services and benchmarks. A UI edit or a general request to verify is not such a request.
+- **Select by hand:** use `pnpm verify:smart --plan`, then run only the safe checks it lists. Do not run `--quick` or `--final` automatically, because they can start runtime checks.
+- **Do not prompt for permission as a routine step.** List the proof you did not run and hand off the code. Missing runtime proof does not block an ordinary code handoff. CI, approval, merge and release gates still apply.
 
 ## 3. Execution, delegation and shell rules
 
@@ -37,7 +46,7 @@ Make two separate passes over the full diff (`<base>...HEAD`). Fix the findings 
 
 ### Heavy commands and OS/shell rules
 
-- Run one heavy command at a time per machine (installs, builds, isolated PostgreSQL, Playwright), through the host's shared slot when it has one. Cheap reads, edits and small tests can run alongside.
+- These rules apply once a heavy command is [allowed](#local-checks). Run one at a time per machine (installs, builds, isolated PostgreSQL, Playwright), through the host's shared slot when it has one. Cheap reads, edits and static checks can run alongside.
 - Use `pnpm install --frozen-lockfile` only when dependencies are absent or changed. Never change another worktree's `node_modules` or share one between Windows and Linux.
 - WSL is not supported. On Windows PowerShell, capture `$LASTEXITCODE` immediately, and do not use `&&` in PowerShell 5.1.
 - Wait for the real exit status instead of sleeping. Stop only processes that you started.
@@ -71,7 +80,7 @@ Every box must be true before you open a pull request or mark it ready:
 - [ ] Changed queries, policies, transactions and screen requests follow the [performance and database rules](../../CODE-STANDARDS.md#3-performance-by-default) and stay within budget.
 - [ ] Every automated finding available for the final SHA has a [recorded disposition](../../REVIEW.md#automated-findings), or the tool that gave no result is named.
 - [ ] Decisions that the issue did not settle are disclosed in `## Outcome`.
-- [ ] Both self-review passes are complete on the final SHA, and every acceptance criterion has observed proof or a named blocker in `## Outcome`.
+- [ ] Both self-review passes are complete on the final SHA, and every acceptance criterion has observed proof, proof listed as not run, or a named blocker in `## Outcome`.
 
 Before a merge, verify `validation-gate` for `develop` or `release-gate` for `main` on the current pull request. After it, check the separate push run.
 
@@ -89,7 +98,7 @@ Before a merge, verify `validation-gate` for `develop` or `release-gate` for `ma
 - Tie each result to the exact SHA and environment. Record the command, the outcome and a non-zero test count.
 - Keep local, CI and live DEV evidence separate. None of them proves another.
 - Record a result once, in the pull request, and link to it from elsewhere. Do not add plan, audit or report files under `docs/`.
-- Leave out empty fields and routine detail. Never leave out a failure, a skipped required check or a gap.
+- Leave out empty fields and routine detail. Never leave out a failure, a required check that was not run, or a gap.
 
 ### Retro by exception
 

@@ -10,7 +10,7 @@ Refs #<issue-number>
 
 <!-- What the user or operator gets, and the surfaces affected. -->
 
-| Acceptance criterion | Actor / path | Observed evidence or blocker |
+| Acceptance criterion | Actor / path | Observed evidence, proof not run, or blocker |
 |---|---|---|
 | AC1: | | |
 
@@ -29,9 +29,9 @@ Refs #<issue-number>
 - Independent reviewer and reviewed SHA, or explicit owner exception for this PR and SHA:
 - 2-pass self-review completed on the final SHA: yes / no
 - Local checks with results and test counts:
-- Required checks not run, and why:
+- Checks and runtime proof not run, and why (agents run runtime checks only when the owner requests them):
 - Automated findings on the final SHA (CodeQL, Sonar, optional CodeRabbit): each one as fixed / false positive / deferred with its reason, "none", or the tool that gave no result and why ([rules](https://github.com/gymtracksaas/gymsas/blob/develop/REVIEW.md#automated-findings)):
-- Screenshots for UI changes, and before/after or EXPLAIN evidence for hot-path SQL, RLS or high-traffic screens, or N/A:
+- Screenshots, or before/after or EXPLAIN evidence for hot-path SQL, RLS or high-traffic screens, if requested or already available; otherwise "not run" or N/A:
 - Subagents or agent reviewers used, who authorized them and their open findings, or "None":
 
 ## Security checklist

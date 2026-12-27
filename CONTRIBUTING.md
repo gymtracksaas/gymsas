@@ -25,11 +25,11 @@ Run from the repository root with the Node and pnpm versions declared in `packag
 ```bash
 pnpm install --frozen-lockfile  # only for absent or stale dependencies
 pnpm verify:smart --plan
-pnpm verify:smart --quick       # while editing
-pnpm verify:smart --final       # once before handoff
 ```
 
-Complete applicable boundary checks. Leave full suites to CI unless diagnosing a wider failure. See the [verification guide](docs/agents/testing.md).
+The plan only lists checks. Run the static checks and focused unit tests that fit your change. Contributors can also run `pnpm verify:smart --quick` while editing and `--final` before handoff; both can start runtime checks such as builds, databases or browsers.
+
+Agents follow [local verification](AGENTS.md#local-verification): code quality and performance checks only, unless the owner explicitly requests a runtime activity. List checks you did not run in the pull request. Leave full suites to CI unless diagnosing a wider failure. See the [verification guide](docs/agents/testing.md).
 
 ## Pull requests, review, and CI
 

@@ -20,7 +20,7 @@ Start with [local setup](../README.md#develop-locally) or [contributing](../CONT
 | Find endpoint behavior and contracts | [API domain index](api-notes.md) |
 | Change the database | [Migration procedure](database-migrations.md) |
 | Decide which tests to keep | [Regression coverage policy](TESTING.md) |
-| Run checks or write a journey | [Verification guide](agents/testing.md) and [browser tests](../tests/e2e/README.md) |
+| Run checks or write a journey | [Local verification limits for agents](../AGENTS.md#local-verification), [verification guide](agents/testing.md) and [browser tests](../tests/e2e/README.md) |
 | Review a change | [Review criteria](../REVIEW.md) and [CI gates](ci-cd.md) |
 
 ## Operate GymTrack
