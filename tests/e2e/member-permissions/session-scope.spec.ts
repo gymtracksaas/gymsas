@@ -618,7 +618,11 @@ test.describe("session expiry", () => {
         expect(await refused.json()).toMatchObject({ code: "SESSION_INVALIDATED" });
       }
       await page.reload();
+      await expect(page.getByText("Votre session est terminée. Reconnectez-vous.", { exact: true })).toBeVisible();
+      await expect(page.getByRole("heading", { name: "Membres", exact: true })).toHaveCount(0);
+      await page.getByRole("link", { name: "Se connecter", exact: true }).click();
       await expect(page).toHaveURL((url) => url.pathname === "/login");
+      await expect(page.getByRole("button", { name: "Se connecter", exact: true })).toBeVisible();
     } finally {
       acceptance.harness.adminSql(`UPDATE auth.sessions SET created_at = now() WHERE user_id = '${owner.userId}'`);
     }
