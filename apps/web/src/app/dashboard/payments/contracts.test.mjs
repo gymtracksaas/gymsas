@@ -43,6 +43,14 @@ test("ledger retains collector identity and accepts older API responses", () => 
   assert.equal(result.items[1].recordedBy.identified, false);
 });
 
+test("ledger payments carry the member code only when the API sends one", () => {
+  const read = (overrides) => ledgerPage({ items: [payment(overrides)], hasMore: false }).items[0].memberCode;
+  assert.equal(read({ memberCode: "124" }), "124");
+  assert.equal(read({ memberCode: null }), null, "the reader may not see the member");
+  assert.equal(read({}), null, "the previous API sends no code");
+  for (const memberCode of ["099", "GT-1", 124, ""]) assert.throws(() => read({ memberCode }), JSON.stringify(memberCode));
+});
+
 test("ledger distinguishes an omitted selected collector from an explicit unavailable one", () => {
   assert.equal("selectedCollector" in ledgerPage({ items: [], hasMore: false }), false);
   assert.equal(ledgerPage({ items: [], hasMore: false, selectedCollector: null }).selectedCollector, null);

@@ -14,7 +14,7 @@ import { assertCustomerPermission, customerPredicate, readCustomerScope, resolve
 import { organizationHeader, uuid } from '../customer-domain/validation/scalars.js';
 import { requireMemberSite } from './member-site-access.js';
 import { normalizePhone } from '../customer-domain/validation/phone.js';
-import { displayedMemberNumber, literalPrefixPattern, phoneLastDigits } from '../customer-domain/validation/query.js';
+import { displayedMemberNumber, literalPrefixPattern, memberCodeTerm, phoneLastDigits } from '../customer-domain/validation/query.js';
 
 /**
  * `members.read` is the GYM-81 custom-role canary route binding, completed for
@@ -60,6 +60,7 @@ export class MembersReadService {
           const memberNumber = displayedMemberNumber(query.q);
           const phone = normalizePhone(query.q);
           const lastDigits = phoneLastDigits(query.q);
+          const memberCode = memberCodeTerm(query.q);
           const search = memberNumber === undefined
             ? or(
                 sql`${customers.firstName} ILIKE ${pattern} ESCAPE '!'`,
@@ -67,6 +68,7 @@ export class MembersReadService {
                 sql`${customers.phone} ILIKE ${pattern} ESCAPE '!'`,
                 phone === null ? undefined : eq(customers.phone, phone),
                 lastDigits === undefined ? undefined : sql`${customers.phone} LIKE ${`%${lastDigits}`}`,
+                memberCode === undefined ? undefined : eq(customers.memberCode, memberCode),
               )
             : eq(customers.memberNumber, memberNumber);
           if (search) predicates.push(search);

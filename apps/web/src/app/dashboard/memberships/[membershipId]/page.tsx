@@ -72,6 +72,7 @@ export default async function MembershipDetailPage({ params, searchParams }: { p
   const cashTarget = {
     membershipId: membership.id,
     name: memberResult.ok ? `${memberResult.data.firstName} ${memberResult.data.lastName}` : "",
+    memberCode: null,
     memberNumber: "",
     site: site?.name ?? "",
   };

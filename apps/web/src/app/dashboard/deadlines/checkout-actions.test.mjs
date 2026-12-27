@@ -102,7 +102,7 @@ beforeEach(() => {
           membershipId: id(70),
           paymentId: id(41),
           exempt: false,
-          member: { id: id(3), firstName: "Amina", lastName: "Idrissi", phone: "0612345678", memberNumber: "GT-000123" },
+          member: { id: id(3), firstName: "Amina", lastName: "Idrissi", phone: "0612345678", memberCode: "124", memberNumber: "GT-000123" },
           site: { id: SITE_ID, name: "Centre" },
           plan: { id: id(60), name: "Mensuel", durationMonths: 1 },
           startDate: "2026-11-01",
@@ -214,7 +214,7 @@ test("cash confirmations and renewal receipts carry the time formatted by the we
     ? contextFor(organization)
     : Response.json({ id: id(70), periodId: id(71), receipt: {
       membershipId: id(70), paymentId: id(41), exempt: false,
-      member: { id: id(3), firstName: "Amina", lastName: "Idrissi", phone: null, memberNumber: "GT-000123" },
+      member: { id: id(3), firstName: "Amina", lastName: "Idrissi", phone: null, memberCode: "124", memberNumber: "GT-000123" },
       site: { id: SITE_ID, name: "Centre" }, plan: { id: id(60), name: "Mensuel", durationMonths: 1 },
       startDate: "2026-12-31", endDate: "2027-01-30", nextPaymentDate: "2027-01-30",
       amountMinor: "30000", currency: "MAD", recordedAt: "2026-12-31T23:30:00.000Z",

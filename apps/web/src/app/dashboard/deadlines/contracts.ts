@@ -1,6 +1,7 @@
 import type { MeContextOrganization } from "@/lib/api/me-context";
 import type { StatusTone } from "@/lib/ui/presentation";
 
+import { parseMemberCode } from "../../../lib/member-code.ts";
 import { canViewDeadlines } from "../_lib/page-access.ts";
 import { customGrantedPermissions } from "../members/contracts.ts";
 import { DATE, UUID } from "./response-fields.ts";
@@ -49,6 +50,7 @@ export type Deadline = {
   siteId: string;
   periodId: string | null;
   name: string;
+  memberCode: string | null;
   memberNumber: string;
   phone: string | null;
   site: string;
@@ -132,7 +134,7 @@ export function deadlinePage(value: unknown): { items: Deadline[]; hasMore: bool
 
 function deadline(value: unknown): Deadline {
   if (!value || typeof value !== "object") throw new Error("Invalid deadline");
-  const { membershipId, memberId, siteId, periodId, name, memberNumber, phone, site, plan, date, amountMinor, paymentState } = value as Record<string, unknown>;
+  const { membershipId, memberId, siteId, periodId, name, memberCode, memberNumber, phone, site, plan, date, amountMinor, paymentState } = value as Record<string, unknown>;
   if (typeof membershipId !== "string" || typeof memberId !== "string" || !UUID.test(memberId) ||
     typeof siteId !== "string" || !UUID.test(siteId) ||
     !(amountMinor === null || (typeof amountMinor === "string" && /^\d+$/.test(amountMinor))) || !(periodId === null || typeof periodId === "string") ||
@@ -143,7 +145,7 @@ function deadline(value: unknown): Deadline {
     typeof paymentState !== "string" || !Object.hasOwn(paymentLabels, paymentState)) {
     throw new Error("Invalid deadline");
   }
-  return { membershipId, memberId, siteId, periodId, name, memberNumber, phone, site, plan, date, amountMinor, paymentState: paymentState as keyof typeof paymentLabels };
+  return { membershipId, memberId, siteId, periodId, name, memberCode: parseMemberCode(memberCode), memberNumber, phone, site, plan, date, amountMinor, paymentState: paymentState as keyof typeof paymentLabels };
 }
 
 export function deadlineExport(value: unknown): ReadableStream<Uint8Array> {

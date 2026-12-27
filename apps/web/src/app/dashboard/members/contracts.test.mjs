@@ -24,6 +24,7 @@ const MEMBER = {
   id: "00000000-0000-4000-8000-000000000055",
   organizationId: ORG,
   siteId: SITE_A,
+  memberCode: "111",
   memberNumber: "GT-000011",
   firstName: "Ranya",
   lastName: "Idrissi",
@@ -58,6 +59,15 @@ test("a response from the previous API has no member number and stays valid", ()
     { ...MEMBER, memberNumber: null }, MEMBER,
   ]);
   assert.equal(validateMember({ ...MEMBER, memberNumber: "GT-9223372036854775807" }).memberNumber, "GT-9223372036854775807");
+});
+
+test("a member keeps its short code, and an API without codes stays valid", () => {
+  assert.equal(validateMember(MEMBER).memberCode, "111");
+  const { memberCode: _absent, ...previous } = MEMBER;
+  for (const response of [previous, { ...MEMBER, memberCode: null }]) {
+    assert.deepEqual(validateMember(response), { ...MEMBER, memberCode: null });
+  }
+  for (const memberCode of ["099", "GT-1", 124, ""]) assert.throws(() => validateMember({ ...MEMBER, memberCode }), JSON.stringify(memberCode));
 });
 
 test("a member site is named from the authorized sites of the page", () => {

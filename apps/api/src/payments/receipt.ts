@@ -23,6 +23,7 @@ export type CashReceipt = {
     lastName: string;
     phone: string | null;
     memberNumber: string;
+    memberCode: string;
   };
   site: { id: string; name: string };
   plan: { id: string; name: string; durationMonths: number };
@@ -41,6 +42,7 @@ export function buildImmediateCashReceipt(input: {
     lastName: string;
     phone: string | null;
     memberNumber: bigint | number | string;
+    memberCode: number;
   };
   site: { id: string; name: string };
   plan: { id: string; name: string; durationMonths: number };
@@ -59,6 +61,7 @@ export function buildImmediateCashReceipt(input: {
       lastName: input.member.lastName,
       phone: input.member.phone,
       memberNumber: formatMemberNumber(input.member.memberNumber),
+      memberCode: String(input.member.memberCode),
     },
     site: { id: input.site.id, name: input.site.name },
     plan: {
@@ -107,6 +110,7 @@ export async function readCashResult(tx: DatabaseTransaction, scope: CustomerSco
     member: {
       id: member.id, firstName: member.firstName, lastName: member.lastName,
       phone: member.phone, memberNumber: formatMemberNumber(member.memberNumber),
+      memberCode: String(member.memberCode),
     },
     site: { id: site.id, name: site.name },
     plan: { id: plan.id, name: plan.name, durationMonths: plan.durationMonths },

@@ -200,13 +200,24 @@ test("membership period page keeps the membership's collectable periods and drop
 
 test("deadline rows need the member, the site and an exact amount still owed", () => {
   const row = {
-    membershipId: id(70), memberId: id(72), siteId: id(2), periodId: id(71), name: "Amina Idrissi", memberNumber: "GT-000123",
+    membershipId: id(70), memberId: id(72), siteId: id(2), periodId: id(71), name: "Amina Idrissi", memberCode: "124", memberNumber: "GT-000123",
     phone: null, site: "Centre", plan: null, date: "2026-11-30", amountMinor: "20000", paymentState: "unpaid",
   };
   assert.deepEqual(deadlinePage({ items: [row], hasMore: false }).items, [row]);
   for (const wrong of [{ memberId: undefined }, { memberId: "x" }, { siteId: null }, { amountMinor: undefined }, { amountMinor: 20000 }, { amountMinor: "200.00" }, { amountMinor: "-1" }]) {
     assert.throws(() => deadlinePage({ items: [{ ...row, ...wrong }], hasMore: false }), JSON.stringify(wrong));
   }
+});
+
+test("deadline rows keep the short code, and an API without codes stays valid", () => {
+  const previous = {
+    membershipId: id(70), memberId: id(72), siteId: id(2), periodId: id(71), name: "Amina Idrissi", memberNumber: "GT-000123",
+    phone: null, site: "Centre", plan: null, date: "2026-11-30", amountMinor: "20000", paymentState: "unpaid",
+  };
+  const read = (row) => deadlinePage({ items: [row], hasMore: false }).items[0];
+  assert.equal(read({ ...previous, memberCode: "124" }).memberCode, "124");
+  for (const row of [previous, { ...previous, memberCode: null }]) assert.deepEqual(read(row), { ...previous, memberCode: null });
+  for (const memberCode of ["099", "GT-1", 124, ""]) assert.throws(() => read({ ...previous, memberCode }), JSON.stringify(memberCode));
 });
 
 test("each profile section follows its own read right, also in a read-only gym", () => {

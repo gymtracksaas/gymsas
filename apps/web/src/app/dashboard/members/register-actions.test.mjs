@@ -104,7 +104,7 @@ const receipt = {
   membershipId: membership.id,
   paymentId: id(21),
   exempt: false,
-  member: { id: MEMBER_ID, firstName: "Amina", lastName: "Idrissi", phone: "0612345678", memberNumber: "GT-000123" },
+  member: { id: MEMBER_ID, firstName: "Amina", lastName: "Idrissi", phone: "0612345678", memberCode: "124", memberNumber: "GT-000123" },
   site: { id: SITE_ID, name: "Downtown" },
   plan: { id: PLAN_ID, name: "Mensuel", durationMonths: 1 },
   startDate: "2026-11-01",
@@ -209,6 +209,7 @@ test("a paid registration dispatches one idempotent POST and shows the receipt s
   assert.equal(state.outcomeUnknown, undefined);
   assert.equal(state.memberId, MEMBER_ID);
   assert.equal(state.receipt.amountMinor, "30000");
+  assert.equal(state.receipt.member.memberCode, "124");
   assert.equal(state.receipt.member.memberNumber, "GT-000123");
   assert.deepEqual(probe.redirects, []);
   assert.deepEqual(probe.revalidated, [], "a confirmed registration never re-renders the register page or reloads its plans");

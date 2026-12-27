@@ -105,6 +105,9 @@ page shape.
   read filtered by collector also returns `selectedCollector` (display name and role, or
   `null` when the organization has none; never an email or membership ID) from the same
   transaction, so the Caisse needs no Staff read for its label.
+- **Member code:** each payment carries the member's short `memberCode`, joined in the
+  same statement. RLS on `app.customers` decides: a caller who cannot read the member
+  gets `null`, never an error.
 - **Site:** each item carries `collectedSiteId`. The Caisse shows received and reversal
   times in that site's timezone and keeps the membership site label.
 
@@ -121,7 +124,8 @@ authorized `workspace` frame, then one `ledger` frame.
 Query rules:
 
 - The unfiltered first Owner page uses the `private.payment_ledger_first_page` invoker
-  plan under runtime RLS. Filtered pages keep the Drizzle joins.
+  plan under runtime RLS. Its repeated `LIMIT` tells the planner how few rows join the
+  members. Filtered pages keep the Drizzle joins.
 - Ledger queries must not add an `amount_minor > 0` predicate. It makes the planner
   choose the partial summary index and sort every matching row.
 - Keep the page-local lateral collector lookup until the exact ledger SQL under the

@@ -6,15 +6,17 @@ import { createRequire } from 'node:module';
 import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { resolve, join } from 'node:path';
 import { createServer } from 'node:net';
+import { setTimeout as delay } from 'node:timers/promises';
 import { inspectCatalog, latestRegisteredCatalog, pg17CreatorFixture, registeredMigrationVersions } from './verify-state.mjs';
 
 const binaries = process.env.GYMTRACK_CUSTOMER_TEST_PG_BIN;
 const enabled = Boolean(binaries);
 const migration = '20261004120849';
 const memberNumberMigration = '20261122230156';
+const memberCodeMigration = '20261227230805';
 const names = ['customers', 'membership_plans', 'memberships'];
 const id = n => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
-let sql, runtime, directory, started = false, port, backfilledMember;
+let sql, runtime, connectRuntime, directory, started = false, port, backfilledMember, backfilledCodes;
 const rootUser = process.platform !== 'win32' && process.getuid?.() === 0;
 const command = (name, args) => {
   const program = join(binaries, name + (process.platform === 'win32' ? '.exe' : ''));
@@ -53,12 +55,39 @@ before(async () => {
           VALUES ('${id(992)}','${id(990)}','${id(991)}','Before','Migration');
       `);
     }
+    if (version === memberCodeMigration) {
+      await sql.unsafe(`
+        INSERT INTO app.organizations(id,name,slug,status) VALUES
+          ('${id(980)}','Large','large','active'),('${id(981)}','Medium','medium','active');
+        INSERT INTO app.sites(id,organization_id,name) VALUES
+          ('${id(982)}','${id(980)}','North'),('${id(983)}','${id(980)}','South'),('${id(984)}','${id(981)}','Only');
+        INSERT INTO app.customers(organization_id,site_id,first_name,last_name,created_at)
+          SELECT '${id(980)}', CASE WHEN n % 2 = 0 THEN '${id(982)}'::uuid ELSE '${id(983)}'::uuid END, 'Large', n::text,
+            timestamptz '2026-01-01' + (n * 7919 % 500) * interval '1 minute' FROM generate_series(1, 1000) AS n;
+        INSERT INTO app.customers(organization_id,site_id,first_name,last_name,created_at)
+          SELECT '${id(981)}', '${id(984)}', 'Medium', n::text,
+            timestamptz '2026-01-01' + (n * 7919 % 100) * interval '1 minute' FROM generate_series(1, 200) AS n;
+      `);
+    }
     await sql.unsafe(readFileSync(`supabase/migrations/${filename}`, 'utf8'));
     await sql`INSERT INTO supabase_migrations.schema_migrations VALUES (${version})`;
     if (version === memberNumberMigration) {
       [backfilledMember] = await sql`SELECT id,first_name,last_name,member_number::text AS number FROM app.customers WHERE id=${id(992)}`;
       await sql`DELETE FROM app.customers WHERE id=${id(992)}`;
       await sql`DELETE FROM app.organizations WHERE id=${id(990)}`;
+    }
+    if (version === memberCodeMigration) {
+      backfilledCodes = {};
+      for (const [name, org, site] of [['large', 980, 982], ['medium', 981, 984]]) {
+        const existing = await sql`SELECT member_code FROM app.customers WHERE organization_id=${id(org)} ORDER BY created_at, id`;
+        const [next] = await sql`INSERT INTO app.customers(organization_id,site_id,first_name,last_name)
+          VALUES (${id(org)},${id(site)},'After','Migration') RETURNING member_code`;
+        backfilledCodes[name] = { existing: existing.map(row => row.member_code), next: next.member_code };
+      }
+      await sql`DELETE FROM app.customers WHERE organization_id IN (${id(980)},${id(981)})`;
+      await sql`DELETE FROM app.organizations WHERE id IN (${id(980)},${id(981)})`;
+      const [counters] = await sql`SELECT count(*)::int AS count FROM private.member_code_counters`;
+      backfilledCodes.remainingCounters = counters.count;
     }
   }
   await sql.unsafe(`INSERT INTO auth.users VALUES ('${id(10)}'),('${id(11)}'),('${id(12)}'),('${id(13)}'),('${id(14)}');
@@ -78,7 +107,14 @@ before(async () => {
       ('${id(61)}','${id(1)}','${id(21)}','${id(41)}','${id(50)}','2026-10-01','2026-11-01'),
       ('${id(62)}','${id(2)}','${id(22)}','${id(42)}','${id(51)}','2026-10-01','2026-11-01');
     ALTER ROLE gymtrack_runtime LOGIN;`);
-  runtime = postgres({ host: '127.0.0.1', port, database: 'postgres', user: 'gymtrack_runtime', max: 1, onnotice: () => {} });
+  await sql.unsafe(`INSERT INTO auth.users VALUES ('${id(15)}'),('${id(16)}');
+    INSERT INTO app.organizations(id,name,slug,status) VALUES ('${id(3)}','Codes','codes','active'),('${id(4)}','Other codes','other-codes','active');
+    INSERT INTO app.sites(id,organization_id,name) VALUES
+      ('${id(23)}','${id(3)}','One'),('${id(24)}','${id(3)}','Two'),('${id(25)}','${id(4)}','Only');
+    INSERT INTO app.staff_memberships(id,organization_id,auth_user_id,role) VALUES
+      ('${id(34)}','${id(3)}','${id(15)}','owner'),('${id(35)}','${id(4)}','${id(16)}','owner');`);
+  connectRuntime = () => postgres({ host: '127.0.0.1', port, database: 'postgres', user: 'gymtrack_runtime', max: 1, onnotice: () => {} });
+  runtime = connectRuntime();
 }, { timeout: 120000 });
 
 after(async () => {
@@ -87,16 +123,30 @@ after(async () => {
   if (started) command('pg_ctl', ['-D', join(directory, 'data'), '-m', 'immediate', '-w', 'stop']);
   if (directory && directory.startsWith(resolve('.cache') + (process.platform === 'win32' ? '\\' : '/'))) rmSync(directory, { recursive: true, force: true });
 });
-const asUser = (user, action) => runtime.begin(async tx => {
+const asUser = (user, action, connection = runtime) => connection.begin(async tx => {
   await tx`SELECT set_config('gymtrack.auth_user_id', ${user ? id(user) : ''}, true)`;
   return action(tx);
 });
+const addMember = async (tx, organization, site) => {
+  const [row] = await tx`INSERT INTO app.customers(organization_id,site_id,first_name,last_name)
+    VALUES (${id(organization)},${id(site)},'Synthetic','Code') RETURNING id, member_code`;
+  return row;
+};
 const check = (name, fn) => test(name, { skip: !enabled }, fn);
 
 check('existing members receive a number while retaining their record', () => {
   assert.deepEqual({ id: backfilledMember?.id, firstName: backfilledMember?.first_name, lastName: backfilledMember?.last_name },
     { id: id(992), firstName: 'Before', lastName: 'Migration' });
   assert.match(backfilledMember?.number ?? '', /^[1-9][0-9]*$/);
+});
+
+check('existing members receive codes from 100 in creation order and the counters continue', () => {
+  const codes = count => Array.from({ length: count }, (_, index) => 100 + index);
+  assert.deepEqual(backfilledCodes, {
+    large: { existing: codes(1000), next: 1100 },
+    medium: { existing: codes(200), next: 300 },
+    remainingCounters: 0,
+  });
 });
 
 check('catalog preserves customer policies and restricts credential-gated access', async () => {
@@ -224,4 +274,77 @@ check('suspension preserves reads but blocks inserts and updates; revocation rem
   assert.equal((await asUser(11, tx => tx`SELECT id FROM app.customers`)).length, 0);
   await sql`UPDATE app.staff_memberships SET revoked_at=now() WHERE id=${id(31)}`;
   assert.equal((await asUser(11, tx => tx`SELECT id FROM app.membership_plans`)).length, 0);
+});
+check('each gym starts at 100 and its sites share one series', async () => {
+  const first = await asUser(15, tx => addMember(tx, 3, 23));
+  const otherGym = await asUser(16, tx => addMember(tx, 4, 25));
+  const otherSite = await asUser(15, tx => addMember(tx, 3, 24));
+  assert.deepEqual([first.member_code, otherGym.member_code, otherSite.member_code], [100, 100, 101]);
+});
+check('two registrations at the same time wait for each other and get different codes', async () => {
+  const connections = [connectRuntime(), connectRuntime()];
+  let release;
+  const released = new Promise(resolve => { release = resolve; });
+  let running = [];
+  try {
+    let announce;
+    const inserted = new Promise(resolve => { announce = resolve; });
+    const first = asUser(15, async tx => {
+      const row = await addMember(tx, 3, 23);
+      announce();
+      await released;
+      return row.member_code;
+    }, connections[0]);
+    running = [first];
+    await Promise.race([inserted, first]);
+    const [{ pid }] = await connections[1]`SELECT pg_backend_pid() AS pid`;
+    const second = asUser(15, async tx => (await addMember(tx, 3, 24)).member_code, connections[1]);
+    running.push(second);
+    const deadline = Date.now() + 10000;
+    let blockers = 0;
+    while (blockers === 0 && Date.now() < deadline) {
+      [{ blockers }] = await sql`SELECT cardinality(pg_blocking_pids(${pid}::int)) AS blockers`;
+      if (blockers === 0) await delay(20);
+    }
+    assert.equal(blockers, 1);
+    release();
+    const [firstCode, secondCode] = await Promise.all(running);
+    assert.equal(secondCode, firstCode + 1);
+  } finally {
+    release();
+    await Promise.allSettled(running);
+    await Promise.all(connections.map(connection => connection.end()));
+  }
+});
+check('a code is never given twice after a rollback or a deletion', async () => {
+  await assert.rejects(asUser(15, async tx => {
+    await addMember(tx, 3, 23);
+    throw new Error('Synthetic rollback');
+  }), /Synthetic rollback/);
+  await asUser(15, tx => addMember(tx, 3, 23));
+  const highest = await asUser(15, tx => addMember(tx, 3, 23));
+  const [codes] = await sql`SELECT count(*)::int AS members, count(DISTINCT member_code)::int AS codes, max(member_code) AS highest
+    FROM app.customers WHERE organization_id=${id(3)}`;
+  assert.equal(codes.codes, codes.members);
+  assert.equal(codes.highest, highest.member_code);
+  await sql`DELETE FROM app.customers WHERE id=${highest.id}`;
+  assert.equal((await asUser(15, tx => addMember(tx, 3, 23))).member_code, highest.member_code + 1);
+});
+check('the runtime role cannot choose, change or count a member code', async () => {
+  const denied = { code: '42501' };
+  await assert.rejects(asUser(15, tx => tx`INSERT INTO app.customers(organization_id,site_id,first_name,last_name,member_code)
+    VALUES (${id(3)},${id(23)},'Synthetic','Chosen',5000)`), denied);
+  await assert.rejects(asUser(15, tx => tx`UPDATE app.customers SET member_code=5000 WHERE organization_id=${id(3)}`), denied);
+  for (const statement of [
+    'SELECT * FROM private.member_code_counters',
+    `INSERT INTO private.member_code_counters VALUES ('${id(3)}', 100)`,
+    'UPDATE private.member_code_counters SET last_code=100',
+    'DELETE FROM private.member_code_counters',
+    'SELECT private.assign_member_code()',
+  ]) await assert.rejects(asUser(15, tx => tx.unsafe(statement)), denied);
+  const [submitted] = await sql`INSERT INTO app.customers(organization_id,site_id,first_name,last_name,member_code)
+    VALUES (${id(3)},${id(23)},'Synthetic','Submitted',5000) RETURNING member_code`;
+  assert.notEqual(submitted.member_code, 5000);
+  await assert.rejects(sql`UPDATE app.customers SET member_code=99 WHERE organization_id=${id(4)}`, { code: '23514' });
+  await assert.rejects(sql`UPDATE app.customers SET member_code=100 WHERE organization_id=${id(3)}`, { code: '23505' });
 });

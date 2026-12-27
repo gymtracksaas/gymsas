@@ -16,6 +16,7 @@ import { parseCheckoutRead, type CheckoutReadResult } from "./checkout-response"
 import { checkoutMutationFields, checkoutOperation, type CheckoutMutationFields } from "./checkout-flow";
 import { captureRenewalAttempt, type RenewalAttempt } from "./renewal-attempt";
 import { formatMad, formatPrice, formatSiteDate, formatSiteDateTime, MOROCCO_TIME_ZONE } from "@/lib/format";
+import { memberReference } from "@/lib/member-code";
 import { membershipWindow } from "./receipt";
 import { collectionReceipt } from "./collection-receipt";
 import { PrepareReceipt } from "./prepare-receipt";
@@ -235,7 +236,7 @@ export default function CheckoutDialog({ capabilities, task, dismiss, onCloseAut
   const target = task.kind === "cash" ? task.row : null;
   const sendable = done && !correction && receipt && !receipt.reversed && !summary && period &&
     target?.membershipId && target.memberNumber && target.phone !== undefined
-    ? { membershipId: target.membershipId, phone: target.phone, memberNumber: target.memberNumber, site: target.site, payment: receipt, period }
+    ? { membershipId: target.membershipId, phone: target.phone, memberCode: target.memberCode, memberNumber: target.memberNumber, site: target.site, payment: receipt, period }
     : null;
   const title = showCode ? cashCodeCopy.title : task.kind === "renew" ? "Renouveler l’abonnement" :
     correction ? "Corriger l’encaissement" : receipt ? "Reçu d’encaissement" : "Confirmer l’encaissement";
@@ -244,7 +245,7 @@ export default function CheckoutDialog({ capabilities, task, dismiss, onCloseAut
       <DialogHeader
         closeLabel={null}
         description={showCode ? cashCodeCopy.description :
-          task.row.name + (task.row.memberNumber ? " · " + task.row.memberNumber : "") + " · " + task.row.site}
+          [task.row.name, memberReference(task.row), task.row.site].filter(Boolean).join(" · ")}
         title={title}
       />
       {!showCode && task.kind === "cash" && period && <p className="mt-1 rounded-xl bg-muted px-4 py-3 text-sm text-muted-foreground tabular-nums">Espèces · <strong className="text-lg font-semibold text-foreground">{formatMad(period.amount)}</strong><br/>

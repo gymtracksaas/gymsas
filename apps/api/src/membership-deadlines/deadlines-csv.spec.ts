@@ -7,6 +7,7 @@ const row: DeadlineRow = {
   periodId: null,
   name: 'Équipe',
   memberNumber: 'GT-000123',
+  memberCode: '124',
   phone: '+212600000000',
   site: 'Site',
   plan: 'Formule',
@@ -26,7 +27,7 @@ describe('deadlines CSV', () => {
   it.each([' =1+2', '+1', '-1', '@SUM(A1)', '\ttext', '＝1'])(
     'neutralizes the formula prefix in %j',
     (name) => {
-      expect(deadlinesCsv([{ ...row, name }])).toContain(`\r\n"'${name}";"GT-000123";`);
+      expect(deadlinesCsv([{ ...row, name }])).toContain(`\r\n"'${name}";"124";`);
     },
   );
 
@@ -54,13 +55,18 @@ describe('deadlines CSV', () => {
   it('quotes embedded delimiters, quotes and line breaks and exports only display columns', () => {
     expect(deadlinesCsv([{ ...row, name: 'Équipe; "A"\nB' }], 'upcoming')).toBe(
       '\uFEFF"Nom complet";"Matricule";"Site";"Formule";"Fin d\'abonnement";"Règlement"\r\n' +
-      '"Équipe; ""A""\nB";"GT-000123";"Site";"Formule";"2026-11-23";"À vérifier"\r\n',
+      '"Équipe; ""A""\nB";"124";"Site";"Formule";"2026-11-23";"À vérifier"\r\n',
     );
+  });
+
+  it('exports the short code while the row keeps its GT number', () => {
+    expect(row.memberNumber).toMatch(/^GT-\d{6,}$/);
+    expect(deadlinesCsv([row])).not.toContain(row.memberNumber);
   });
 
   it('exports an empty plan cell when the plan is not readable', () => {
     expect(deadlinesCsv([{ ...row, plan: null }])).toContain(
-      ';"GT-000123";"Site";"";"2026-11-23";',
+      ';"124";"Site";"";"2026-11-23";',
     );
   });
 });

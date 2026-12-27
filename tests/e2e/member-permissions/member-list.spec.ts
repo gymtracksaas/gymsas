@@ -15,12 +15,12 @@ const test = ownerFunctionalTest.extend<{}, { listRequests: string[] }>({
   },
 });
 
-test('finds a member number from the dashboard and members list', async ({ page, acceptance }) => {
+test('finds a member by old number and short code from the dashboard and members list', async ({ page, acceptance }) => {
   const owner = JOURNEY_FIXTURES.owner;
   const memberId = randomUUID();
   const twinId = randomUUID();
   const number = '987654321012345';
-  const displayed = 'GT-' + number;
+  const oldNumber = 'GT-' + number;
   acceptance.harness.adminSql(`
     INSERT INTO app.customers (id, organization_id, site_id, first_name, last_name, phone, status, member_number)
     OVERRIDING SYSTEM VALUE
@@ -28,32 +28,46 @@ test('finds a member number from the dashboard and members list', async ({ page,
       ('${memberId}', '${owner.organizationId}', '${JOURNEY_SITES.primary.id}', 'NumberSearch', 'Fixture', '+212612345678', 'active', ${number}),
       ('${twinId}', '${owner.organizationId}', '${JOURNEY_SITES.secondary.id}', 'NumberSearch', 'Fixture-${'e'.repeat(60)}', NULL, 'inactive', 987654321012346);
   `);
+  const codes = new Map(acceptance.harness.queryRows(`SELECT id::text, member_code::text AS code FROM app.customers WHERE id IN ('${memberId}', '${twinId}')`)
+    .map((row) => [String(row.id), String(row.code)]));
+  const code = codes.get(memberId)!;
+  const twinCode = codes.get(twinId)!;
   try {
+    expect(code).toMatch(/^[1-9][0-9]{2,}$/);
+    expect(twinCode).not.toBe(code);
     await page.goto(`${LOCAL_WEB_URL}/dashboard?organization=${encodeURIComponent(owner.organizationId)}`);
-    await page.getByRole('searchbox', { name: 'Rechercher un membre' }).fill('  ' + displayed.toLowerCase() + '  ');
+    await page.getByRole('searchbox', { name: 'Rechercher un membre' }).fill('  ' + oldNumber.toLowerCase() + '  ');
     await page.getByRole('button', { name: 'Rechercher', exact: true }).click();
     await expect(page.getByRole('link', { name: 'Voir le membre', exact: true })).toHaveCount(1);
     await expect(page.getByText('NumberSearch Fixture')).toBeVisible();
     await page.getByRole('link', { name: 'Voir le membre', exact: true }).click();
     await expect(page).toHaveURL(new RegExp(memberId));
     await page.goto(membersUrl(owner.organizationId));
-    await page.getByLabel('Rechercher des membres', { exact: true }).fill(displayed);
-    await expect(page).toHaveURL((url) => url.searchParams.get('q') === displayed);
+    await page.getByLabel('Rechercher des membres', { exact: true }).fill(oldNumber);
+    await expect(page).toHaveURL((url) => url.searchParams.get('q') === oldNumber);
     await expect(page.getByRole('status').filter({ hasText: 'Actualisation des résultats…' })).toHaveCount(0);
     await expect(page.getByRole('link', { name: 'Voir le membre', exact: true })).toHaveCount(1);
     await expect(page.getByText('NumberSearch Fixture')).toBeVisible();
-    await expect(page.getByRole('listitem').filter({ hasText: displayed })).toContainText(`+212612345678 · ${JOURNEY_SITES.primary.name}`);
+    await expect(page.getByRole('listitem').filter({ has: page.getByText(code, { exact: true }) })).toContainText(`+212612345678 · ${JOURNEY_SITES.primary.name}`);
     await page.getByRole('link', { name: 'Voir le membre', exact: true }).click();
     await expect(page).toHaveURL(new RegExp(memberId));
-    await expect(page.getByRole('dialog', { name: 'Fiche du membre', exact: true }).getByText(displayed, { exact: true })).toBeVisible();
+    await expect(page.getByRole('dialog', { name: 'Fiche du membre', exact: true }).getByText(code, { exact: true })).toBeVisible();
+
+    await page.goto(membersUrl(owner.organizationId));
+    await page.getByLabel('Rechercher des membres', { exact: true }).fill(code);
+    await expect(page).toHaveURL((url) => url.searchParams.get('q') === code);
+    await expect(page.getByRole('status').filter({ hasText: 'Actualisation des résultats…' })).toHaveCount(0);
+    await expect(page.getByRole('listitem').filter({ hasText: 'NumberSearch' })).toHaveCount(1);
+    await expect(page.getByRole('listitem').filter({ hasText: 'NumberSearch' }).getByText(code, { exact: true })).toBeVisible();
+    await expect(page.getByRole('main').getByText(/GT-/)).toHaveCount(0);
 
     await expectContainedViewport(page, { path: `${membersUrl(owner.organizationId)}&q=NumberSearch`, width: 390, height: 844 });
     await expect(page.getByRole('link', { name: 'Voir le membre', exact: true })).toHaveCount(2);
-    const twin = page.getByRole('listitem').filter({ hasText: 'GT-987654321012346' });
+    const twin = page.getByRole('listitem').filter({ has: page.getByText(twinCode, { exact: true }) });
     await expect(twin).toContainText(`Sans téléphone · ${JOURNEY_SITES.secondary.name}`);
     await expect(twin.getByText('Inactif', { exact: true })).toBeVisible();
     await expectContainedViewport(page, { path: memberUrl(twinId, owner.organizationId), width: 390, height: 844 });
-    await expect(page.getByRole('main').getByText('GT-987654321012346', { exact: true })).toBeVisible();
+    await expect(page.getByRole('main').getByText(twinCode, { exact: true })).toBeVisible();
   } finally {
     acceptance.harness.adminSql(`DELETE FROM app.customers WHERE id IN ('${memberId}', '${twinId}');`);
   }

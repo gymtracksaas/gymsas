@@ -213,6 +213,19 @@ describe('financial read authorization (GYM-93)', () => {
     expect(payment).toMatchObject({ id: paymentId, amountMinor: '35000' });
   });
 
+  it('publishes the member code as a string on receipts, and null when the member is not visible', async () => {
+    const fixture = legacyFixture('owner');
+    const { service } = readService(fixture);
+    for (const [memberCode, published] of [[124, '124'], [null, null]] as const) {
+      fixture.payments = [paymentRow({ memberCode })];
+      const list = await service.payments(user, organizationId, query);
+      expect(list.items[0]?.memberCode).toBe(published);
+      const ledger = await service.payments(user, organizationId, { ...query, view: 'ledger' });
+      expect(ledger.items[0]?.memberCode).toBe(published);
+      expect((await service.payment(user, organizationId, paymentId)).memberCode).toBe(published);
+    }
+  });
+
   it('keeps the legacy Manager behaviour: only the assigned sites, and an empty list rather than a denial', async () => {
     const fixture = legacyFixture('manager', [siteId]);
     fixture.periods = [

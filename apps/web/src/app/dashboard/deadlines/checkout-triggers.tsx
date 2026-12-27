@@ -37,8 +37,8 @@ export function RowActions({ row }: { row: Deadline }) {
   if (!workspace) return null;
   return <div className="flex flex-wrap items-center gap-2 sm:flex-nowrap">
     <PeriodCashButton paymentState={row.paymentState}
-      target={{ membershipId: row.membershipId, periodId: row.periodId, name: row.name, memberNumber: row.memberNumber, phone: row.phone, site: row.site }} />
+      target={{ membershipId: row.membershipId, periodId: row.periodId, name: row.name, memberCode: row.memberCode, memberNumber: row.memberNumber, phone: row.phone, site: row.site }} />
     {row.paymentState === "review" && <small>Période de règlement manquante</small>}
-    {workspace.canRenew && <RenewButton membership={{ membershipId: row.membershipId, name: row.name, memberNumber: row.memberNumber, site: row.site }} />}
+    {workspace.canRenew && <RenewButton membership={{ membershipId: row.membershipId, name: row.name, memberCode: row.memberCode, memberNumber: row.memberNumber, site: row.site }} />}
   </div>;
 }

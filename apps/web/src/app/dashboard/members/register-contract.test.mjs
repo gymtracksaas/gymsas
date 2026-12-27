@@ -40,7 +40,7 @@ const receipt = {
   membershipId: membership.id,
   paymentId: id(21),
   exempt: false,
-  member: { id: MEMBER_ID, firstName: "Amina", lastName: "Idrissi", phone: "0612345678", memberNumber: "GT-000123" },
+  member: { id: MEMBER_ID, firstName: "Amina", lastName: "Idrissi", phone: "0612345678", memberCode: "124", memberNumber: "GT-000123" },
   site: { id: SITE_ID, name: "Downtown" },
   plan: { id: id(12), name: "Mensuel", durationMonths: 1 },
   startDate: "2026-11-01",

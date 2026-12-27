@@ -599,12 +599,17 @@ async function visibleColumn(
       [paymentAtlasOne, paymentAtlasTwo].sort(),
     );
 
+    expect(list.body.items.map((item: { memberCode: string | null }) => item.memberCode)).toEqual([null, null]);
+    const owner = await api(app, 'owner').get(`/payments/${paymentAtlasOne}`).expect(200);
+    expect(owner.body.memberCode).toMatch(/^[1-9]\d{2,}$/);
+
     // The settlement-derived state is truthful for a settled receipt ...
     const settled = await api(app, 'paymentsRead')
       .get(`/payments/${paymentAtlasOne}`)
       .expect(200);
     expect(settled.body).toMatchObject({
       id: paymentAtlasOne,
+      memberCode: null,
       amountMinor: '25000',
       currency: 'MAD',
       method: 'cash',

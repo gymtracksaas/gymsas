@@ -31,6 +31,8 @@ matches them.
   [database performance rule](agents/architecture.md#design-principles-yagni-kiss-dry).
 - Public demo intake and invitation account eligibility use one database slot per API
   instance, wait at most one second for it and queue at most eight callers.
+- Members have a short `memberCode` per organization beside the old `GT-` `memberNumber`.
+  Responses send both ([rules](api/members.md#member-code-and-member-number)).
 
 ## Bounded reads
 

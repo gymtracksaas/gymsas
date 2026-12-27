@@ -3,7 +3,7 @@ import type { customers } from '../../database/schema/index.js';
 import type { Membership, MembershipPlan, Member, Page } from './resources.js';
 import { toMember } from './resources.js';
 import { formatMemberNumber } from './member-number.js';
-import { displayedMemberNumber } from '../validation/query.js';
+import { displayedMemberNumber, memberCodeTerm } from '../validation/query.js';
 
 /**
  * Compile-time proof of the frozen list envelope.
@@ -28,6 +28,7 @@ type PublicMemberKey =
   | 'organizationId'
   | 'siteId'
   | 'memberNumber'
+  | 'memberCode'
   | 'firstName'
   | 'lastName'
   | 'phone'
@@ -42,6 +43,7 @@ type CustomerRow = typeof customers.$inferSelect;
 
 const memberRow: CustomerRow = {
   memberNumber: 1n,
+  memberCode: 124,
   id: '00000000-0000-4000-8000-000000000001',
   organizationId: '00000000-0000-4000-8000-000000000002',
   siteId: '00000000-0000-4000-8000-000000000003',
@@ -111,7 +113,7 @@ describe('frozen list envelope', () => {
 });
 
 describe('member public projection', () => {
-  it('publishes exactly the twelve public keys and drops unknown row properties', () => {
+  it('publishes exactly the thirteen public keys and drops unknown row properties', () => {
     const member = toMember(rowWithInternalField);
     expect(Object.keys(member).sort()).toEqual([
       'createdAt',
@@ -119,6 +121,7 @@ describe('member public projection', () => {
       'firstName',
       'id',
       'lastName',
+      'memberCode',
       'memberNumber',
       'organizationId',
       'phone',
@@ -141,6 +144,13 @@ describe('member public projection', () => {
     expect(member.memberNumber).toBe(displayed);
     expect(displayedMemberNumber(member.memberNumber)).toBe(memberNumber);
     expect(formatMemberNumber(member.memberNumber)).toBe(displayed);
+  });
+
+  it('publishes the short code as a string next to the unchanged GT number', () => {
+    const member = toMember(memberRow);
+    expect(member.memberCode).toBe('124');
+    expect(memberCodeTerm(member.memberCode)).toBe(124);
+    expect(member.memberNumber).toMatch(/^GT-\d{6,}$/);
   });
 
   it('keeps nullable contacts null and converts timestamps to ISO strings', () => {
@@ -168,6 +178,7 @@ describe('member public projection', () => {
       'firstName',
       'id',
       'lastName',
+      'memberCode',
       'memberNumber',
       'organizationId',
       'phone',

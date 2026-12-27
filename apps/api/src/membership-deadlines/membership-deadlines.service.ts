@@ -3,7 +3,7 @@ import { and, asc, desc, eq, gt, isNull, lt, lte, ne, sql } from 'drizzle-orm';
 import type { AuthenticatedUser } from '../auth/auth-user.js';
 import { CredentialGateReadException, CredentialGateService } from '../auth/credential-gate.service.js';
 import { RbacRolloutState } from '../authorization/rbac-rollout.js';
-import { CustomerDomainError, memberNumberSql, type Pagination } from '../customer-domain/index.js';
+import { CustomerDomainError, memberCodeSql, memberNumberSql, type Pagination } from '../customer-domain/index.js';
 import { assertCustomerCoGrant, assertCustomerPermission, customerPredicate, isCustomerPermissionEffective, readCustomerScope, resolveScope, type CustomerScope } from '../customer-domain/scope/customer-scope.js';
 import { translateCustomerDatabaseError } from '../customer-domain/errors/database-errors.js';
 import { DatabaseService, type DatabaseTransaction, type IdentityReadBudget } from '../database/database.service.js';
@@ -25,6 +25,7 @@ export type DeadlineRow = {
   periodId: string | null;
   name: string;
   memberNumber: string;
+  memberCode: string;
   phone: string | null;
   site: string;
   plan: string | null;
@@ -86,6 +87,7 @@ function deadlineRows(tx: DatabaseTransaction, scope: CustomerScope, filters: De
     periodId: membershipPeriods.id,
     name: sql<string>`${customers.firstName} || ' ' || ${customers.lastName}`,
     memberNumber: memberNumberSql,
+    memberCode: memberCodeSql,
     phone: customers.phone,
     site: sites.name,
     plan: membershipPlans.name,
@@ -341,6 +343,7 @@ function previewDetails(planEffective: boolean, periodEffective: boolean) {
       ${periodSelect},
       ${customers.firstName} || ' ' || ${customers.lastName} AS name,
       ${memberNumberSql} AS "memberNumber",
+      ${memberCodeSql} AS "memberCode",
       ${customers.phone} AS phone,
       page.site_name AS site,
       ${planSelect},
@@ -538,9 +541,9 @@ export class MembershipDeadlinesService {
           const query = deadlineRows(tx, scope, filters, this.rbacRollout).limit(DEADLINE_EXPORT_MAX_ROWS + 1);
           await reserveReadStatement(tx, budget);
           await tx.execute(sql`DECLARE deadline_export NO SCROLL CURSOR FOR
-            SELECT name, "memberNumber", site, plan, date, "paymentState"
+            SELECT name, "memberCode", site, plan, date, "paymentState"
             FROM (${query.getSQL()}) AS deadlines(
-              membership_id, period_id, name, "memberNumber", phone, site, plan, plan_id, date, "paymentState",
+              membership_id, period_id, name, "memberNumber", "memberCode", phone, site, plan, plan_id, date, "paymentState",
               member_id, site_id, amount_minor
             )`);
           return boundedDeadlineExport(async () => {

@@ -16,6 +16,10 @@ export function displayedMemberNumber(term: string): bigint | undefined {
   return number;
 }
 
+export function memberCodeTerm(term: string): number | undefined {
+  return /^[1-9][0-9]{2,8}$/.test(term) ? Number(term) : undefined;
+}
+
 export function phoneLastDigits(term: string): string | undefined {
   const digits = term.replace(/[ \u00a0\u202f.()-]/g, '');
   return /^[0-9]{4,15}$/.test(digits) ? digits : undefined;

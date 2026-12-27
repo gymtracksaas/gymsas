@@ -46,7 +46,7 @@ and date corrections with `403`.
   sites; custom roles need `memberships.read` and `members.read`, plus
   `periods.read` for `overdue`. An inaccessible `siteId` returns `403`.
 - **Item fields:** `membershipId`, nullable `periodId`, `name`, `memberNumber`,
-  nullable `phone`, `site`, nullable `plan`, `planId`, `date`, `paymentState`
+  `memberCode`, nullable `phone`, `site`, nullable `plan`, `planId`, `date`, `paymentState`
   (`paid`, `unpaid`, `overdue`, `exempt`, `review`), `memberId`, `siteId` and nullable
   `amountMinor` (the price of a period that is still to pay).
 - **Independent gates:** plan name needs effective `plans.read` and the period
@@ -73,7 +73,8 @@ runtime role shows a measured gain.
 `siteId`.
 
 - It streams `text/csv; charset=utf-8` as an attachment: UTF-8 BOM, semicolons, six
-  French columns and formula neutralization. It omits `phone`, internal IDs and
+  French columns and formula neutralization. `Matricule` holds the short
+  `memberCode`. It omits `phone`, internal IDs and
   amounts.
 - The date column is `Paiement dû le` for `overdue` and `Fin d'abonnement` for the
   other views.

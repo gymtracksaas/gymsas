@@ -39,7 +39,7 @@ import { ReversePaymentController, ReversePaymentTrigger } from "./reverse-dialo
 
 export const dynamic = "force-dynamic";
 
-const columns = ["Reçu le", "Montant", "Site", "Encaissé par", "État"];
+const columns = ["Reçu le", "Montant", "Membre", "Site", "Encaissé par", "État"];
 
 interface PageParams {
   searchParams: Promise<LedgerSearchParams>;
@@ -162,6 +162,11 @@ function LedgerRow({ item, organizationId, siteName, timeZone, canReverse }: {
     <tr aria-label={`${formatMad(item.amountMinor)} · ${received}`} className={phoneRows.row}>
       <td className={`${phoneRows.cell} ${phoneRows.wide} sm:whitespace-nowrap`}><time dateTime={item.receivedAt}>{received}</time></td>
       <td className={`${phoneRows.cell} font-semibold tabular-nums max-sm:order-first max-sm:text-base sm:text-right sm:whitespace-nowrap`}>{formatMad(item.amountMinor)}</td>
+      {item.memberCode ? (
+        <td className={`${phoneRows.cell} ${phoneRows.wide} tabular-nums`}><span className={phoneRows.label}>Membre </span>{item.memberCode}</td>
+      ) : (
+        <td className={`${phoneRows.cell} max-sm:hidden`}><span aria-hidden="true">—</span><span className="sr-only">Code non disponible</span></td>
+      )}
       <td className={`${phoneRows.cell} ${phoneRows.wide} sm:min-w-32`}>{siteName}</td>
       <td className={`${phoneRows.cell} ${phoneRows.wide}`}><span className={phoneRows.label}>Encaissé par </span>{item.recordedBy.displayName?.trim() || (item.recordedBy.role === "owner" ? "Propriétaire" : item.recordedBy.identified ? "Assistant" : "Auteur inconnu")}</td>
       {item.reversal ? (

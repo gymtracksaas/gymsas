@@ -12,5 +12,12 @@
       "data rewrite"
     ],
     "reason": "Fills only empty Owner names and emails, from the one application that created the same membership. Never overwrites a value, and a second run changes nothing."
+  },
+  "20261227230805_member_codes.sql": {
+    "checksum": "a935c0f3a31a798eb5f95c1b0fb536e0d74bd973893417aa51a9a12a6163e907",
+    "risks": [
+      "data rewrite"
+    ],
+    "reason": "Fills only the new member_code column of app.customers, once, from 100 in creation order inside each organization. No existing value changes, and the previous API keeps registering members because a trigger assigns the code."
   }
 }

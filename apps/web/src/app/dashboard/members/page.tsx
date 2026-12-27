@@ -11,6 +11,7 @@ import { StatusPill } from "@/components/status";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { createCustomerApiRequester } from "@/lib/api/customer-api";
+import { memberReference } from "@/lib/member-code";
 import { createMemberAction } from "./actions";
 import { AddMemberDialog } from "./_components/add-member-dialog";
 import { MemberForm } from "./_components/member-form";
@@ -148,7 +149,7 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
               id="member-search"
               maxLength={100}
               name="q"
-              placeholder="Nom, téléphone ou matricule"
+              placeholder="Nom, téléphone ou code"
             />
           </div>
           {canFilterBySite(organization) ? (
@@ -224,10 +225,10 @@ function MemberRows({ page, organization, canCreate, filters, offset }: { page: 
                 <span className="font-medium">
                   {member.firstName} {member.lastName}
                 </span>
-                {member.memberNumber ? (
+                {memberReference(member) ? (
                   <>
                     {" "}
-                    <span className="text-sm whitespace-nowrap text-muted-foreground tabular-nums">{member.memberNumber}</span>
+                    <span className="text-sm whitespace-nowrap text-muted-foreground tabular-nums">{memberReference(member)}</span>
                   </>
                 ) : null}
               </p>

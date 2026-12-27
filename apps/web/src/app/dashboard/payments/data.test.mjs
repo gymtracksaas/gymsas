@@ -1227,7 +1227,7 @@ after(() => {
 test("the overdue section is delivered, attributed and kept apart from its siblings", async () => {
   const fallback = respond;
   const overdueRow = {
-    membershipId: id(70), memberId: id(72), siteId: id(2), amountMinor: "30000", periodId: id(71), name: "Late Member", memberNumber: "GT-000123", phone: null,
+    membershipId: id(70), memberId: id(72), siteId: id(2), amountMinor: "30000", periodId: id(71), name: "Late Member", memberCode: "124", memberNumber: "GT-000123", phone: null,
     site: "Centre", plan: null, date: "2026-11-22", paymentState: "overdue",
   };
   const page = { items: [], hasMore: false };

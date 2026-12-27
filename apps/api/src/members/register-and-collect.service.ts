@@ -161,6 +161,7 @@ export class RegisterAndCollectService {
             organizationId: string;
             siteId: string;
             memberNumber: bigint | string;
+            memberCode: number;
             firstName: string;
             lastName: string;
             phone: string | null;
@@ -176,7 +177,7 @@ export class RegisterAndCollectService {
               ${values.lastName}, ${values.phone}, ${values.email}, ${values.status}
             )
             RETURNING id, organization_id AS "organizationId", site_id AS "siteId",
-              member_number AS "memberNumber", first_name AS "firstName",
+              member_number AS "memberNumber", member_code AS "memberCode", first_name AS "firstName",
               last_name AS "lastName", phone, email, status,
               created_at AS "createdAt", updated_at AS "updatedAt"
           `));

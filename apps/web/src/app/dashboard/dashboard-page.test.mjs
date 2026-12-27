@@ -27,7 +27,7 @@ const bucket = { count: 1, netAmountMinor: "30000", reversedCount: 0, reversedAm
 const empty = { items: [], hasMore: false };
 
 const lateRow = (n, overrides = {}) => ({
-  membershipId: id(70), memberId: id(72), siteId: id(2), amountMinor: "30000", periodId: id(80 + n), name: "Late Member", memberNumber: "GT-000123", phone: "+212600000001",
+  membershipId: id(70), memberId: id(72), siteId: id(2), amountMinor: "30000", periodId: id(80 + n), name: "Late Member", memberCode: "124", memberNumber: "GT-000123", phone: "+212600000001",
   site: "Centre", plan: "Quarterly", date: `2026-11-${10 + n}`, paymentState: "overdue", ...overrides,
 });
 
@@ -117,13 +117,14 @@ test("staff keep their page tiles on wide screens, and the access details open w
 const overdueSection = (html) => html.match(/<section aria-labelledby="overdue-deadlines-heading".*?<\/section>/)?.[0];
 
 test("the overdue list shows one card per unpaid period with its due date and opens the same list in Échéances", async () => {
-  const { html, paths } = await dashboard(owner, {}, { items: [lateRow(1), lateRow(2)], hasMore: true });
+  const { html, paths } = await dashboard(owner, {}, { items: [lateRow(1), lateRow(2, { memberCode: undefined })], hasMore: true });
   const section = overdueSection(html);
   assert.equal(section.match(/<li/g).length, 2);
   assert.ok(section.indexOf('dateTime="2026-11-11"') < section.indexOf('dateTime="2026-11-12"'));
   assert.match(section, /Paiement dû le/);
   assert.match(section, /Late Member/);
-  assert.match(section.replaceAll("<!-- -->", ""), /GT-000123 · Centre · Quarterly · En retard/);
+  assert.match(section.replaceAll("<!-- -->", ""), />124 · Centre · Quarterly · En retard/);
+  assert.match(section.replaceAll("<!-- -->", ""), />GT-000123 · Centre · Quarterly · En retard/, "the previous API sends no code");
   assert.match(section, new RegExp(`aria-label="Voir tout : paiements en retard"[^>]*href="/dashboard/deadlines\\?organization=${owner.id}&amp;view=overdue"`));
   assert.match(section, new RegExp(`href="/dashboard/memberships/${id(70)}\\?organization=${owner.id}"`));
   assert.doesNotMatch(section, /Renouveler|Encaisser/);

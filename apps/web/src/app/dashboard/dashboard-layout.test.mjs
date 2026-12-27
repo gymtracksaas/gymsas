@@ -193,7 +193,7 @@ test("an Owner’s shortcuts are hidden from the permanent sidebar width and the
 test("member search stacks its button below the field on phones", () => {
   const search = readFileSync(new URL("./_components/quick-member-search.tsx", import.meta.url), "utf8");
   assert.match(search, /flex min-w-0 flex-col items-stretch gap-3 sm:flex-row/);
-  assert.match(search, /placeholder="Nom, téléphone ou matricule"/);
+  assert.match(search, /placeholder="Nom, téléphone ou code"/);
 });
 
 test("loading and widget skeletons keep the same card shells", () => {

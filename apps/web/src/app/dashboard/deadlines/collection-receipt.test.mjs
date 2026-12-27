@@ -38,7 +38,7 @@ test("a member or a plan the role may not read gives no receipt", () => {
 test("a collected receipt names the paid period, not the whole membership", () => {
   const receipt = collectionReceipt({
     membership: expected,
-    target: { phone: "+212612345678", memberNumber: "GT-000042", site: "Centre" },
+    target: { phone: "+212612345678", memberCode: "142", memberNumber: "GT-000042", site: "Centre" },
     payment: { id: id(20), amount: "25000", receivedAt: "2026-02-15T10:00:00.000Z", receivedAtText: "15/02/2026 11:00" },
     period: { from: "2026-02-15", until: "2026-03-15" },
   });
@@ -46,11 +46,21 @@ test("a collected receipt names the paid period, not the whole membership", () =
   assert.equal(receipt.endDate, "2026-12-14");
   assert.deepEqual(receiptText(receipt, "Africa/Casablanca", "late-payment").split("\n"), [
     "Reçu d’encaissement — Centre",
-    "Membre : Hamza Alami (GT-000042)",
+    "Membre : Hamza Alami (142)",
     "Formule : Mensuel · 1 mois",
     "Période : 15/02/2026 – 14/03/2026",
     "Fin d'abonnement : 14/12/2026",
     `Montant : ${formatMad("25000")}`,
     `Reçu ${id(20)} · Encaissé le 15/02/2026 11:00`,
   ]);
+});
+
+test("a collected receipt shows the old number when the member has no code", () => {
+  const receipt = collectionReceipt({
+    membership: expected,
+    target: { phone: null, memberCode: null, memberNumber: "GT-000042", site: "Centre" },
+    payment: { id: id(20), amount: "25000", receivedAt: "2026-02-15T10:00:00.000Z" },
+    period: { from: "2026-02-15", until: "2026-03-15" },
+  });
+  assert.match(receiptText(receipt), /Membre : Hamza Alami \(GT-000042\)/);
 });

@@ -12,12 +12,31 @@ number, case-insensitively. The organization and site scope still applies.
 Phone search uses the same rule as saving (`customer-domain/validation/phone.ts`),
 so `0612345678`, `06.12.34.56.78` and `612345678` all find `+212612345678`. A term
 of 4 to 15 digits also finds every visible member whose phone ends with these
-digits. All of this runs in the one existing list statement.
+digits. A term of 3 to 9 digits that does not start with `0` also finds the member
+with exactly that short code. All of this runs in the one existing list statement.
 
-Every member response (list, detail, create, update and registration) carries
-`memberNumber` in the `GT-000123` form also used by receipts and Échéances.
-`contracts/member-number.ts` owns this form. The value comes from the member row
-already read, so it adds no statement.
+## Member code and member number
+
+Every member response (list, detail, create, update and registration), receipt and
+Échéances row carries two values. Both come from the member row already read, so they
+add no statement.
+
+- `memberCode` is the short code that staff use, sent as a string such as `"124"`. It
+  is unique inside one organization, across its sites, and starts at `100`.
+- `memberNumber` is the old reference in the `GT-000123` form, unique across all gyms.
+  `contracts/member-number.ts` owns this form. Keep it: the web app in production
+  requires it, and staff can still search it.
+
+Only the database gives a code. The trigger `customers_assign_member_code` takes the
+next value from `private.member_code_counters` in the insert transaction and replaces
+any submitted value. The runtime role cannot write a code or reach the counter. A code
+never changes and is never given to another member, even after a deletion.
+
+A registration adds one counter upsert inside the insert trigger and no API statement;
+the counter row stays locked until commit, so registrations of one gym run one after
+the other.
+
+Migration `20261227230805` must be applied before the API that reads the column.
 
 ## Paging
 

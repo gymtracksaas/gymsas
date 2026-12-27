@@ -1396,6 +1396,16 @@ describe('issue 62 cash ledger filters (AC3)', () => {
     const regular = await api(app, 'owner').get('/payments?limit=25').expect(200);
     const first = await api(app, 'owner').get('/payments?view=ledger&limit=25').expect(200);
     expect(first.body).toEqual(regular.body);
+    const members = await admin`SELECT p.id, c.member_code::text AS code FROM app.payments p
+      JOIN app.membership_periods mp ON mp.organization_id = p.organization_id AND mp.id = p.membership_period_id
+      JOIN app.customers c ON c.organization_id = mp.organization_id AND c.id = mp.customer_id
+      WHERE p.organization_id = ${atlas}`;
+    const codes = new Map(members.map((row) => [row.id, row.code]));
+    expect(first.body.items.length).toBeGreaterThan(0);
+    for (const item of first.body.items as Array<{ id: string; memberCode: string }>) {
+      expect(item.memberCode).toMatch(/^[1-9]\d{2,}$/);
+      expect(item.memberCode).toBe(codes.get(item.id));
+    }
   });
 
   it('seeks both ways and applies reversal filters before pagination', async () => {
@@ -1738,6 +1748,8 @@ describe('issue 62 expired deadlines (AC4)', () => {
       (item: { membershipId: string }) => item.membershipId === membershipExpiredPaid,
     );
     expect(expiredPaid).toMatchObject({
+      memberNumber: expect.stringMatching(/^GT-\d{6,}$/) as string,
+      memberCode: expect.stringMatching(/^[1-9]\d{2,}$/) as string,
       phone: '+212610000003',
       planId: planDeadlines,
       plan: 'Deadlines Monthly',

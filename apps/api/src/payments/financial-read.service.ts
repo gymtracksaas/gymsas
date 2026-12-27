@@ -14,6 +14,7 @@ import {
 } from '../database/database.service.js';
 import { reserveReadStatement } from '../database/read-budget.js';
 import {
+  customers,
   membershipPeriods,
   payments,
   periodSettlements,
@@ -160,36 +161,41 @@ function periodRows(
 async function firstLedgerPage(tx: DatabaseTransaction, organizationId: string, limit: number): Promise<PaymentRow[]> {
   const rows = await tx.select({
     payment: {
-      id: sql<string>`id`,
-      organizationId: sql<string>`organization_id`,
-      membershipPeriodId: sql<string>`membership_period_id`,
-      amountMinor: sql`amount_minor`.mapWith(payments.amountMinor),
-      currency: sql<string>`currency`,
-      method: sql<'cash'>`method`,
-      receivedAt: sql`received_at`.mapWith(payments.receivedAt),
-      recordedAt: sql`recorded_at`.mapWith(payments.recordedAt),
-      recordedByAuthUserId: sql<string>`recorded_by_auth_user_id`,
-      collectedSiteId: sql<string>`collected_site_id`,
-      backdateReason: sql<string | null>`backdate_reason`,
+      id: sql<string>`ledger.id`,
+      organizationId: sql<string>`ledger.organization_id`,
+      membershipPeriodId: sql<string>`ledger.membership_period_id`,
+      amountMinor: sql`ledger.amount_minor`.mapWith(payments.amountMinor),
+      currency: sql<string>`ledger.currency`,
+      method: sql<'cash'>`ledger.method`,
+      receivedAt: sql`ledger.received_at`.mapWith(payments.receivedAt),
+      recordedAt: sql`ledger.recorded_at`.mapWith(payments.recordedAt),
+      recordedByAuthUserId: sql<string>`ledger.recorded_by_auth_user_id`,
+      collectedSiteId: sql<string>`ledger.collected_site_id`,
+      backdateReason: sql<string | null>`ledger.backdate_reason`,
     },
-    siteId: sql<string>`site_id`,
-    memberId: sql<string>`member_id`,
-    membershipId: sql<string>`membership_id`,
-    state: sql<PaymentState>`period_state`,
+    siteId: sql<string>`ledger.site_id`,
+    memberId: sql<string>`ledger.member_id`,
+    membershipId: sql<string>`ledger.membership_id`,
+    memberCode: customers.memberCode,
+    state: sql<PaymentState>`ledger.period_state`,
     reversal: {
-      id: sql<string>`reversal_id`,
-      organizationId: sql<string>`organization_id`,
-      paymentId: sql<string>`id`,
-      reversedByAuthUserId: sql<string>`reversed_by_auth_user_id`,
-      reason: sql<string>`reason`,
-      reversedAt: sql`reversed_at`.mapWith(paymentReversals.reversedAt),
+      id: sql<string>`ledger.reversal_id`,
+      organizationId: sql<string>`ledger.organization_id`,
+      paymentId: sql<string>`ledger.id`,
+      reversedByAuthUserId: sql<string>`ledger.reversed_by_auth_user_id`,
+      reason: sql<string>`ledger.reason`,
+      reversedAt: sql`ledger.reversed_at`.mapWith(paymentReversals.reversedAt),
     },
-    recordedByEmail: sql<string | null>`contact_email`,
-    recordedByName: sql<string | null>`display_name`,
-    recordedByRole: sql<'owner' | 'manager' | null>`collector_role`,
-    recordedByMembershipId: sql<string | null>`collector_id`,
-  }).from(sql`private.payment_ledger_first_page(${organizationId}::uuid, ${limit}::integer)`)
-    .orderBy(sql`recorded_at DESC, id DESC`);
+    recordedByEmail: sql<string | null>`ledger.contact_email`,
+    recordedByName: sql<string | null>`ledger.display_name`,
+    recordedByRole: sql<'owner' | 'manager' | null>`ledger.collector_role`,
+    recordedByMembershipId: sql<string | null>`ledger.collector_id`,
+  }).from(sql`(SELECT * FROM private.payment_ledger_first_page(${organizationId}::uuid, ${limit}::integer) LIMIT ${limit}::integer) AS ledger`)
+    .leftJoin(customers, and(
+      sql`${customers.organizationId} = ledger.organization_id`,
+      sql`${customers.id} = ledger.member_id`,
+    ))
+    .orderBy(sql`ledger.recorded_at DESC, ledger.id DESC`);
   return rows.map(row => ({ ...row, reversal: row.reversal?.id ? row.reversal : null }));
 }
 
@@ -289,6 +295,7 @@ function ledgerPage(tx: DatabaseTransaction, scope: CustomerScope, query: Paymen
       siteId: membershipPeriods.siteId,
       memberId: membershipPeriods.customerId,
       membershipId: membershipPeriods.membershipId,
+      memberCode: customers.memberCode,
       state: periodState(),
       reversal: paymentReversals,
       recordedByEmail: collector.contactEmail,
@@ -330,6 +337,13 @@ function ledgerPage(tx: DatabaseTransaction, scope: CustomerScope, query: Paymen
       and(
         eq(paymentReversals.organizationId, rows.payment.organizationId),
         eq(paymentReversals.paymentId, rows.payment.id),
+      ),
+    )
+    .leftJoin(
+      customers,
+      and(
+        eq(customers.organizationId, membershipPeriods.organizationId),
+        eq(customers.id, membershipPeriods.customerId),
       ),
     )
     .leftJoinLateral(collector, sql`true`)
@@ -389,6 +403,7 @@ function paymentRows(
       siteId: membershipPeriods.siteId,
       memberId: membershipPeriods.customerId,
       membershipId: membershipPeriods.membershipId,
+      memberCode: customers.memberCode,
       state: periodState(),
       reversal: paymentReversals,
       recordedByEmail: collector.contactEmail,
@@ -432,6 +447,13 @@ function paymentRows(
         eq(paymentReversals.paymentId, payments.id),
       ),
     )
+    .leftJoin(
+      customers,
+      and(
+        eq(customers.organizationId, membershipPeriods.organizationId),
+        eq(customers.id, membershipPeriods.customerId),
+      ),
+    )
     .leftJoinLateral(collector, sql`true`)
     .where(paymentFilters(scope, query));
 }
@@ -448,6 +470,7 @@ type PaymentRow = {
   siteId: string;
   memberId: string;
   membershipId: string;
+  memberCode: number | null;
   state: PaymentState;
   reversal: typeof paymentReversals.$inferSelect | null;
   recordedByEmail: string | null;
@@ -487,6 +510,7 @@ function paymentResource(row: PaymentRow) {
     siteId: row.siteId,
     memberId: row.memberId,
     membershipId: row.membershipId,
+    memberCode: row.memberCode?.toString() ?? null,
     periodState: row.state,
     reversal:
       row.reversal === null

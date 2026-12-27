@@ -211,7 +211,7 @@ describe('AC1 atomic register-and-collect for a paid plan', () => {
       .expect(201);
 
     const body = result.body as Record<string, unknown>;
-    const member = body.member as { id: string; memberNumber: string };
+    const member = body.member as { id: string; memberNumber: string; memberCode: string };
     const receipt = body.receipt as Record<string, Record<string, unknown> | string | boolean>;
     expect(Object.keys(body).sort()).toEqual(['member', 'membership', 'periodId', 'receipt']);
     const membership = body.membership as Record<string, unknown>;
@@ -226,6 +226,7 @@ describe('AC1 atomic register-and-collect for a paid plan', () => {
         lastName: 'Bennis',
         phone: '+212601020304',
         memberNumber: member.memberNumber,
+        memberCode: member.memberCode,
       },
       site: { id: siteOne, name: 'Atlas One' },
       plan: { id: paidPlan, name: 'Mensuel', durationMonths: 1 },
@@ -236,7 +237,10 @@ describe('AC1 atomic register-and-collect for a paid plan', () => {
       currency: 'MAD',
       recordedAt: receipt.recordedAt,
     });
-    expect(receipt.member).toMatchObject({ memberNumber: expect.stringMatching(/^GT-\d{6,}$/) as string });
+    expect(receipt.member).toMatchObject({
+      memberNumber: expect.stringMatching(/^GT-\d{6,}$/) as string,
+      memberCode: expect.stringMatching(/^[1-9]\d{2,}$/) as string,
+    });
     expect(receipt.recordedAt).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
 
     const memberships = await harness.admin`
@@ -709,6 +713,10 @@ describe('register-and-collect replay and rollback on the real ledger', () => {
     expect([first.status, second.status, third.status, rif.status]).toEqual([201, 201, 201, 201]);
     expect(second.body).toEqual(first.body);
     expect(third.body).toEqual(first.body);
+    expect(await harness.admin`SELECT member_code::text AS code FROM app.customers
+      WHERE organization_id = ${orgA} AND first_name = 'Rachid' AND last_name = 'Tazi'`)
+      .toEqual([{ code: first.body.member.memberCode }]);
+    expect(first.body.receipt.member.memberCode).toBe(first.body.member.memberCode);
     expect(first.body.receipt).toMatchObject({ amountMinor: '25000', exempt: false, site: { id: siteOne } });
     expect(rif.body.receipt).toMatchObject({ amountMinor: '25000', exempt: false, site: { id: f.rifOnly } });
     expect(rif.body.receipt.paymentId).not.toBe(first.body.receipt.paymentId);
@@ -1180,6 +1188,7 @@ describe('deadline lateness at the site local midnight', () => {
         starts_on, ends_on_exclusive, due_date, price_minor)
       VALUES (${period}, ${orgA}, ${site}, ${customer}, ${membership}, ${dueClock.day}::date,
         (${dueClock.day}::date + interval '1 month')::date, ${dueClock.day}::date, 25000)`;
+    const [member] = await harness.admin`SELECT member_code::text AS code FROM app.customers WHERE id = ${customer}`;
     const overdue = () => api('owner').get(`/membership-deadlines?view=overdue&siteId=${site}`).expect(200);
     const exported = () => api('owner').get(`/membership-deadlines/export?view=overdue&siteId=${site}`).expect(200);
 
@@ -1188,10 +1197,14 @@ describe('deadline lateness at the site local midnight', () => {
 
     await harness.admin`UPDATE app.sites SET timezone = ${afterMidnight} WHERE id = ${site}`;
     expect((await overdue()).body.items).toEqual([
-      expect.objectContaining({ periodId: period, date: dueClock.day, paymentState: 'overdue' }),
+      expect.objectContaining({
+        periodId: period, date: dueClock.day, paymentState: 'overdue',
+        memberNumber: expect.stringMatching(/^GT-\d{6,}$/) as string, memberCode: member.code,
+      }),
     ]);
     const csv = (await exported()).text;
-    expect(csv).toContain('"Minuit Echeance"');
+    expect(csv).toContain(`"Minuit Echeance";"${member.code}";`);
+    expect(csv).not.toContain('GT-');
     expect(csv).toContain(`"${dueClock.day}";"En retard"`);
   });
 });

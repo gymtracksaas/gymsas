@@ -49,7 +49,7 @@ function dayBefore(isoDate: string): string {
 
 export function collectionReceipt({ membership, target, payment, period }: {
   membership: ReceiptMembership;
-  target: { phone: string | null; memberNumber: string; site: string };
+  target: { phone: string | null; memberCode: string | null; memberNumber: string; site: string };
   payment: { id: string; amount: string; receivedAt: string; receivedAtText?: string };
   period: { from: string; until: string };
 }): ReceiptSummary {
@@ -58,7 +58,7 @@ export function collectionReceipt({ membership, target, payment, period }: {
     ...agreement,
     paymentId: payment.id,
     exempt: false,
-    member: { ...member, phone: target.phone, memberNumber: target.memberNumber },
+    member: { ...member, phone: target.phone, memberCode: target.memberCode, memberNumber: target.memberNumber },
     site: { id: siteId, name: target.site },
     paidPeriod: { startDate: period.from, endDate: dayBefore(period.until) },
     nextPaymentDate: membership.endDate,
