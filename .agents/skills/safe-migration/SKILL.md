@@ -5,14 +5,14 @@ description: Author and check Gymtrack SQL migrations, and apply them safely to 
 
 # Author and apply a Gymtrack SQL migration
 
-Follow [docs/database-migrations.md](../../../docs/database-migrations.md). Under the [local verification rule](../../../AGENTS.md#local-verification), author, register and review SQL by default. Local database runs, `EXPLAIN` and any DEV connection need the owner's explicit request. The gates below still block an apply or a merge when their proof is missing.
+Follow [docs/database-migrations.md](../../../docs/database-migrations.md). Under the [local verification rule](../../../AGENTS.md#local-verification), author and review SQL by default. Local database runs, `EXPLAIN` and any DEV connection need the owner's explicit request. The gates below still block an apply or a merge when their proof is missing.
 
 1. **Protect migration history and the shared DEV slot:**
    - Ordered SQL under `supabase/migrations/` and its `manifest.json` is the only schema history. Never generate Drizzle migrations, never edit/rename/reapply applied SQL, and never bypass history with dashboard SQL.
    - Confirm no other applied-but-unmerged migration currently holds the single shared DEV slot before applying.
 2. **Author and register:**
    - Create forward-only, backward-compatible SQL with `pnpm db:new <name>` (use Expand -> Deploy -> Contract for drops or renames).
-   - Run `pnpm db:register` and inspect `manifest.json` checksums and the generated catalog. Update `reviewedSelectColumns` in `scripts/db/runtime-contract.mjs` when runtime columns change.
+   - Registration can start PostgreSQL. Only when the owner requests that database work, run `pnpm db:register` and inspect `manifest.json` checksums and the generated catalog. Update `reviewedSelectColumns` in `scripts/db/runtime-contract.mjs` when runtime columns change.
    - Never attach `SECURITY DEFINER` helpers to `SELECT` policies. A `private.*` `INSERT ... WITH CHECK` helper must pin `search_path`, fail closed on a `NULL` actor, call `private.credential_gate_allows_business_access()`, join the migration-gated allowlist in `scripts/db/verify-state.mjs` (its script tests run in CI), and have direct-call negative tests under `gymtrack_runtime`.
    - Every new/altered RLS policy must wrap `current_setting(...)` in a scalar `(SELECT ...)` InitPlan, name explicit target roles (`TO gymtrack_runtime` / `TO authenticated`), and have B-tree index coverage for its filter columns. Avoid correlated `EXISTS` subplans on high-row tables (`payments`, `membership_periods`, `customers`) without proving both selective and scan plans via `EXPLAIN (ANALYZE, BUFFERS)`; if that was not requested, avoid the pattern or record the missing proof as a merge blocker. Check DDL/index lock impact on live tables (`app.payments`, `app.customers`) and keep `SET LOCAL lock_timeout` / `statement_timeout` bounded.
 3. **Require isolated PostgreSQL 17 acceptance before DEV:**
@@ -29,5 +29,5 @@ Follow [docs/database-migrations.md](../../../docs/database-migrations.md). Unde
 
 ## Done when
 
-- Forward-only SQL is registered with verified checksums and isolated acceptance is green locally or in CI, or named as not run (risky changes also need both GitHub database checks and SQL review before DEV apply).
+- Report pending registration and hold the merge until forward-only SQL is registered with verified checksums and isolated acceptance is green locally or in CI, or named as not run (risky changes also need both GitHub database checks and SQL review before DEV apply).
 - After a requested DEV apply: shared DEV slot, compatibility check, restricted-runtime verification (or explicit Draft/hold merge blocker), and preserved secret-free receipt summary are mapped to the exact PR SHA with zero secrets printed or committed.

@@ -4,7 +4,7 @@ Moroccan gym operator app and SQL, GitHub `gymtracksaas/gymsas`. PRs target `dev
 
 ## Local verification
 
-Prioritize code quality and performance. **Code checks only by default:** no app, dev servers, builds, browser/UI checks, screenshots, runtime tests, databases, external services or benchmarks unless the owner explicitly requests that activity; a UI edit is no request. Do not ask routinely; report unrun proof. [Allowed checks](CODE-STANDARDS.md#local-checks-code-only-by-default).
+Prioritize code quality and performance. **Code checks only by default:** no app, dev servers, builds, browser/UI checks, screenshots, runtime tests, databases, external services or benchmarks unless the owner explicitly requests that activity; a UI edit alone does not count. Report gaps without prompting. [Allowed checks](CODE-STANDARDS.md#local-checks-code-only-by-default).
 
 ## Boundaries
 
