@@ -167,7 +167,16 @@ nothing extends the eight-hour limit.
 - **Deadline recovery.** When local deadlines are missing or unusable, the
   browser hides protected content and makes one uncached `GET /session/activity`
   through the web relay. The API reads the remaining times in a gated read-only
-  transaction. Failure ends the session locally. There is no idle polling.
+  transaction. Only a `401` ends the session. After an outage or a timeout the
+  page stays hidden and the browser tries again after 5, 15 and 30 seconds, then
+  only on **Réessayer**, a return to the tab or a restored connection, with at
+  most one automatic check per 5 seconds. There is no idle polling.
+- **Several tabs.** Each tab keeps the later confirmed idle time and the earlier
+  8-hour limit of its own memory and `localStorage`. A renewal that cannot be
+  stored removes the old copy instead. A tab whose idle time ends without a
+  stored copy that confirms it hides the page and asks the server once before it
+  ends the shared session. If the browser refuses both the write and the removal,
+  another open tab can still end the session on the old copy.
 - **Renewal.** Only `POST /session/activity` renews. The browser sends it after
   a real key press, click, touch or wheel, never for page loads, token
   refreshes, access checks, Realtime events or other automatic requests. An
@@ -184,6 +193,13 @@ nothing extends the eight-hour limit.
   so the web client rewrites it from the signed token
   (`src/lib/supabase/token-expiry-fetch.ts`). Without the hosted hook, API
   checks still hold, but refresh keeps issuing tokens that the API refuses.
+- **Refresh near the end.** A refresh cannot move a capped `exp` until activity
+  is renewed, yet Supabase refreshes on every read in the last 90 seconds. For
+  a token issued with 120 seconds or less, the same file answers a refresh with
+  the unchanged stored session until half of that life is left. One client
+  therefore sends at most seven refreshes before the end instead of one per
+  read, and a renewed session gets a longer token before the old one expires.
+  Requests that refresh at the same moment still each send their own.
 - **Realtime.** Restrictive policies check the signed user and session against
   `auth.sessions`. Until the hook or a renewal creates the activity row,
   creation time starts the idle window. Channel checks never extend it. Realtime caches channel

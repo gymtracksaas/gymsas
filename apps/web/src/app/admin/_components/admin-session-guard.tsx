@@ -18,6 +18,10 @@ const ENGLISH_COPY: SessionExpiryCopy = {
   endedTitle: "Your session has ended",
   endedDetail: "Sign in again to continue.",
   signIn: "Sign in again",
+  unavailableTitle: "Your session could not be checked",
+  unavailableDetail: "Check your connection, then try again. Your page stays hidden until then.",
+  retry: "Try again",
+  retrying: "Checking…",
 };
 
 export function AdminSessionGuard({ children }: { children: ReactNode }) {

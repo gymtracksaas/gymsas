@@ -105,6 +105,8 @@ export async function cookies() {
  * answers and counts how many times a client was actually constructed.
  */
 const SUPABASE_SSR_STUB = `
+export const combineChunks = async () => null;
+export const stringFromBase64URL = (value) => value;
 export function createServerClient(url, publishableKey, options) {
   const probe = globalThis.__gymtrackSupabaseProbe;
   probe.counts.client += 1;

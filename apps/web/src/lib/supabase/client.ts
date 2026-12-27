@@ -1,4 +1,4 @@
-import { createBrowserClient } from "@supabase/ssr";
+import { createBrowserClient, parseCookieHeader } from "@supabase/ssr";
 
 import { withSignedTokenExpiry } from "./token-expiry-fetch.ts";
 
@@ -31,6 +31,6 @@ function getPublicEnv() {
 export function createBrowserSupabaseClient() {
   const { url, publishableKey } = getPublicEnv();
   return createBrowserClient(url, publishableKey, {
-    global: { fetch: withSignedTokenExpiry((input, init) => fetch(input, init)) },
+    global: { fetch: withSignedTokenExpiry((input, init) => fetch(input, init), () => parseCookieHeader(document.cookie)) },
   });
 }

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  latestDeadlines,
   monitorSessionExpiry,
   nextLocalCheck,
   parseSessionDeadlines,
@@ -56,6 +57,21 @@ test("stored limits are refused for another session, a wrong shape or an impossi
   assert.equal(parseSessionDeadlines(null, "first", START), null);
 });
 
+test("the latest confirmed limits of one session win over an older copy", () => {
+  const older = deadlines(START + HOUR, START + 8 * HOUR);
+  const newer = deadlines(START + 90 * MINUTE, START + 8 * HOUR - 5_000);
+  const now = START + 31 * MINUTE;
+  assert.deepEqual(latestDeadlines(newer, older, now), newer);
+  assert.deepEqual(latestDeadlines(older, newer, now), newer);
+  assert.deepEqual(latestDeadlines({ ...newer, confirmed: false }, older, now), older);
+  assert.deepEqual(latestDeadlines(deadlines(START + 5 * HOUR, START + 8 * HOUR), older, now), older);
+});
+
+const settle = () => new Promise((resolve) => setImmediate(resolve));
+const failStorageWrites = () => {
+  localStorage.setItem = () => { throw new Error("quota"); };
+};
+
 function browser(t, { answer } = {}) {
   t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: START });
   const stored = new Map();
@@ -68,6 +84,7 @@ function browser(t, { answer } = {}) {
   define("localStorage", {
     getItem: (key) => stored.get(key) ?? null,
     setItem: (key, value) => stored.set(key, value),
+    removeItem: (key) => stored.delete(key),
   });
   const page = { answer: answer ?? (() => Response.json({ idleRemainingMs: HOUR, absoluteRemainingMs: 7 * HOUR })) };
   define("fetch", async (path, init) => {
@@ -158,11 +175,117 @@ test("a remount without storage restores the original deadline without renewing"
   assert.deepEqual(page.requests, [`GET ${SESSION_ACTIVITY_PATH}`]);
 });
 
-test("unknown deadlines never expose the page when the server is unavailable", async (t) => {
+for (const [name, outage] of [
+  ["a 503 answer", () => new Response(null, { status: 503 })],
+  ["a timeout", () => { throw new DOMException("timed out", "TimeoutError"); }],
+]) {
+  test(`${name} keeps an unknown session locked, retries three times, then waits for the person`, async (t) => {
+    const page = browser(t, { answer: outage });
+    const { phases, monitor } = page.open();
+    await settle();
+    for (let second = 0; second < 600; second += 1) {
+      t.mock.timers.tick(1_000);
+      await settle();
+    }
+    assert.deepEqual(phases, [{ kind: "checking" }, { kind: "unavailable" }]);
+    assert.deepEqual(page.requests, Array(4).fill(`GET ${SESSION_ACTIVITY_PATH}`));
+    await page.input();
+    assert.equal(page.requests.length, 4, "input on the locked page is not a retry");
+    page.answer = () => Response.json({ idleRemainingMs: 30 * MINUTE, absoluteRemainingMs: 7 * HOUR });
+    await Promise.all([monitor.retry(), monitor.retry()]);
+    assert.equal(page.requests.length, 5);
+    assert.deepEqual(phases.at(-1), { kind: "active" });
+  });
+}
+
+test("a locked page recovers by itself and a confirmed invalid session ends it", async (t) => {
+  for (const [status, last] of [[200, "active"], [401, "expired"]]) {
+    await t.test(String(status), async (st) => {
+      const page = browser(st, { answer: () => new Response(null, { status: 503 }) });
+      const { phases } = page.open();
+      await settle();
+      page.answer = () => status === 200
+        ? Response.json({ idleRemainingMs: HOUR, absoluteRemainingMs: 7 * HOUR })
+        : new Response(null, { status });
+      st.mock.timers.tick(5_000);
+      await settle();
+      assert.deepEqual(phases.map(({ kind }) => kind), ["checking", "unavailable", last]);
+      assert.equal(page.requests.length, 2);
+    });
+  }
+});
+
+test("repeated focus on a locked page sends at most one check per five seconds", async (t) => {
   const page = browser(t, { answer: () => new Response(null, { status: 503 }) });
+  page.open();
+  await settle();
+  for (let turn = 0; turn < 40; turn += 1) {
+    window.dispatchEvent(new Event("focus"));
+    t.mock.timers.tick(250);
+    await settle();
+  }
+  assert.equal(page.requests.length, 3);
+});
+
+test("renewals survive failed storage writes without extra requests or a false end", async (t) => {
+  for (const removable of [true, false]) {
+    await t.test(removable ? "stale copy removed" : "stale copy still readable", async (st) => {
+      const page = browser(st);
+      recordSessionStart();
+      const { phases } = page.open();
+      failStorageWrites();
+      if (!removable) localStorage.removeItem = () => { throw new Error("blocked"); };
+      for (let minute = 1; minute < 60; minute += 1) {
+        st.mock.timers.setTime(START + minute * MINUTE);
+        if (minute >= 6) await page.input();
+      }
+      st.mock.timers.setTime(START + HOUR);
+      window.dispatchEvent(new Event("focus"));
+      await settle();
+      assert.deepEqual(page.requests, Array(9).fill(`POST ${SESSION_ACTIVITY_PATH}`));
+      assert.deepEqual(phases, []);
+      assert.equal(page.stored.has(SESSION_EXPIRY_KEY), !removable);
+    });
+  }
+});
+
+test("a stale tab asks the server before ending when another tab could not store its renewal", async (t) => {
+  const page = browser(t);
+  recordSessionStart();
+  const active = page.open();
+  const stale = page.open();
+  t.mock.timers.setTime(START + 50 * MINUTE);
+  failStorageWrites();
+  assert.equal(await active.monitor.renew(), "renewed");
+  page.answer = () => Response.json({ idleRemainingMs: 50 * MINUTE, absoluteRemainingMs: 7 * HOUR });
+  t.mock.timers.setTime(START + HOUR);
+  window.dispatchEvent(new Event("focus"));
+  await settle();
+  assert.deepEqual(active.phases, []);
+  assert.deepEqual(stale.phases, [{ kind: "checking" }, { kind: "active" }]);
+  assert.deepEqual(page.requests, [`POST ${SESSION_ACTIVITY_PATH}`, `GET ${SESSION_ACTIVITY_PATH}`]);
+});
+
+test("a tab opened on an expired copy checks once instead of ending the session", async (t) => {
+  const page = browser(t);
+  recordSessionStart();
+  t.mock.timers.setTime(START + 2 * HOUR);
   const { phases } = page.open();
-  await new Promise((resolve) => setImmediate(resolve));
-  assert.deepEqual(phases, [{ kind: "checking" }, { kind: "expired" }]);
+  await settle();
+  assert.deepEqual(phases, [{ kind: "checking" }, { kind: "active" }]);
+  assert.deepEqual(page.requests, [`GET ${SESSION_ACTIVITY_PATH}`]);
+});
+
+test("the eight hour limit ends the page at once even when storage writes fail", async (t) => {
+  const page = browser(t, { answer: () => Response.json({ idleRemainingMs: HOUR, absoluteRemainingMs: 10 * MINUTE }) });
+  recordSessionStart();
+  const { phases, monitor } = page.open();
+  failStorageWrites();
+  await monitor.renew();
+  t.mock.timers.setTime(START + 10 * MINUTE);
+  window.dispatchEvent(new Event("focus"));
+  assert.deepEqual(phases, [{ kind: "expired" }]);
+  assert.deepEqual(page.requests, [`POST ${SESSION_ACTIVITY_PATH}`]);
 });
 
 test("another tab's renewal closes the warning without a request", (t) => {
@@ -249,9 +372,19 @@ test("the page still ends when browser storage is blocked", async (t) => {
   const page = browser(t);
   localStorage.getItem = () => { throw new Error("blocked"); };
   localStorage.setItem = () => { throw new Error("blocked"); };
-  const { phases } = page.open();
-  await new Promise((resolve) => setImmediate(resolve));
-  t.mock.timers.setTime(START + HOUR);
-  window.dispatchEvent(new Event("focus"));
-  assert.deepEqual(phases, [{ kind: "checking" }, { kind: "active" }, { kind: "expired" }]);
+  for (const answer of [
+    () => Response.json({ idleRemainingMs: 200, absoluteRemainingMs: 6 * HOUR }),
+    () => new Response(null, { status: 401 }),
+  ]) {
+    page.answer = () => Response.json({ idleRemainingMs: HOUR, absoluteRemainingMs: 7 * HOUR });
+    t.mock.timers.setTime(START);
+    const tab = page.open();
+    await settle();
+    page.answer = answer;
+    t.mock.timers.setTime(START + HOUR);
+    window.dispatchEvent(new Event("focus"));
+    await settle();
+    assert.deepEqual(tab.phases.map(({ kind }) => kind), ["checking", "active", "checking", "expired"]);
+    tab.monitor.stop();
+  }
 });

@@ -24,6 +24,10 @@ export interface SessionExpiryCopy {
   endedTitle: string;
   endedDetail: string;
   signIn: string;
+  unavailableTitle: string;
+  unavailableDetail: string;
+  retry: string;
+  retrying: string;
 }
 
 const FRENCH_COPY: SessionExpiryCopy = {
@@ -40,6 +44,10 @@ const FRENCH_COPY: SessionExpiryCopy = {
   endedTitle: "Votre session est terminée",
   endedDetail: "Reconnectez-vous pour continuer.",
   signIn: "Se reconnecter",
+  unavailableTitle: "Votre session n’a pas pu être vérifiée",
+  unavailableDetail: "Vérifiez votre connexion, puis réessayez. Votre page reste masquée en attendant.",
+  retry: "Réessayer",
+  retrying: "Vérification…",
 };
 
 function SessionEndedScreen({ copy, revision }: { copy: SessionExpiryCopy; revision: string | null }) {
@@ -72,6 +80,35 @@ function SessionEndedScreen({ copy, revision }: { copy: SessionExpiryCopy; revis
       <form ref={form} method="POST" action="/logout">
         <Button size="operational" type="submit">{copy.signIn}</Button>
       </form>
+    </div>,
+    document.body,
+  );
+}
+
+function SessionUnavailableScreen({ copy, onRetry }: { copy: SessionExpiryCopy; onRetry: () => Promise<void> }) {
+  const [retrying, setRetrying] = useState(false);
+
+  async function retry() {
+    if (retrying) return;
+    setRetrying(true);
+    await onRetry();
+    setRetrying(false);
+  }
+
+  return createPortal(
+    <div className="pointer-events-auto fixed inset-0 z-60 flex flex-col items-center justify-center gap-6 bg-background px-6 text-center text-foreground" lang={copy.language}>
+      <div role="alert">
+        <p className="text-xl font-semibold tracking-tight">{copy.unavailableTitle}</p>
+        <p className="mt-2 text-muted-foreground">{copy.unavailableDetail}</p>
+      </div>
+      <div className="flex flex-col gap-2 sm:flex-row-reverse">
+        <Button aria-disabled={retrying} size="operational" type="button" onClick={() => void retry()}>
+          {retrying ? copy.retrying : copy.retry}
+        </Button>
+        <form method="POST" action="/logout">
+          <Button className="w-full" size="operational" type="submit" variant="outline">{copy.logout}</Button>
+        </form>
+      </div>
     </div>,
     document.body,
   );
@@ -165,9 +202,11 @@ export function SessionExpiryGuard({ children, copy = FRENCH_COPY, reloadOnSessi
     });
   }, [reloadOnSessionChange]);
 
+  const retry = useCallback(async () => monitor.current?.retry(), []);
   const stay = useCallback(async () => await monitor.current?.renew() !== "failed", []);
 
   if (phase.kind === "checking") return null;
+  if (phase.kind === "unavailable") return <SessionUnavailableScreen copy={copy} onRetry={retry} />;
   if (phase.kind === "expired") return <SessionEndedScreen copy={copy} revision={endedRevision} />;
   return (
     <>

@@ -330,6 +330,10 @@ The Platform Admin organization detail offers **Create Owner account** while the
   Offline, the cover stays until the connection returns. The same check runs
   when a tab is shown again, a computer wakes up or a page returns from the
   browser history. Extending or ending the session applies to every open tab.
+- When the limits are unknown and the server does not answer, **Votre session
+  n’a pas pu être vérifiée** covers the page with **Réessayer** and **Se
+  déconnecter**. The page returns after a successful check. An outage alone
+  never signs the person out.
 - Admin pages show the same dialog in English.
 
 ## Vercel UI SDK pilot

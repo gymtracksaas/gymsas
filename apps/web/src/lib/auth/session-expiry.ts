@@ -10,6 +10,8 @@ const WARNING_MS = 2 * MINUTE;
 const RENEW_AFTER_MS = 5 * MINUTE + 15_000;
 const LOCAL_CHECK_MS = 30_000;
 const RETRY_AFTER_MS = 30_000;
+const CHECK_GAP_MS = 5_000;
+const CHECK_RETRIES_MS = [5_000, 15_000, 30_000];
 const REQUEST_TIMEOUT_MS = 10_000;
 const CLOCK_TOLERANCE_MS = MINUTE;
 
@@ -22,6 +24,7 @@ export interface SessionDeadlines {
 
 export type SessionPhase =
   | { kind: "checking" }
+  | { kind: "unavailable" }
   | { kind: "active" }
   | { kind: "warning"; cause: "idle" | "absolute"; endsAt: number }
   | { kind: "expired" };
@@ -38,6 +41,10 @@ function freshDeadlines(revision: string, now: number, confirmed: boolean): Sess
   return { revision, idleAt: now + IDLE_LIMIT_MS, absoluteAt: now + ABSOLUTE_LIMIT_MS, confirmed };
 }
 
+function withinLimits({ idleAt, absoluteAt }: Pick<SessionDeadlines, "idleAt" | "absoluteAt">, now: number): boolean {
+  return idleAt <= now + IDLE_LIMIT_MS + CLOCK_TOLERANCE_MS && absoluteAt <= now + ABSOLUTE_LIMIT_MS + CLOCK_TOLERANCE_MS;
+}
+
 export function parseSessionDeadlines(raw: string | null, revision: string, now: number): SessionDeadlines | null {
   let value: unknown;
   try {
@@ -49,7 +56,7 @@ export function parseSessionDeadlines(raw: string | null, revision: string, now:
   const { idleAt, absoluteAt } = value;
   if (value.revision !== revision || typeof idleAt !== "number" || typeof absoluteAt !== "number") return null;
   if (!Number.isFinite(idleAt) || !Number.isFinite(absoluteAt)) return null;
-  if (idleAt > now + IDLE_LIMIT_MS + CLOCK_TOLERANCE_MS || absoluteAt > now + ABSOLUTE_LIMIT_MS + CLOCK_TOLERANCE_MS) return null;
+  if (!withinLimits({ idleAt, absoluteAt }, now)) return null;
   return { revision, idleAt, absoluteAt, confirmed: true };
 }
 
@@ -58,6 +65,16 @@ export function sessionPhase({ idleAt, absoluteAt }: SessionDeadlines, now: numb
   if (now >= endsAt) return { kind: "expired" };
   if (now < endsAt - WARNING_MS) return ACTIVE;
   return { kind: "warning", cause: absoluteAt <= idleAt ? "absolute" : "idle", endsAt };
+}
+
+export function latestDeadlines(tracked: SessionDeadlines, stored: SessionDeadlines, now: number): SessionDeadlines {
+  if (!tracked.confirmed) return sessionPhase(stored, now).kind === "expired" ? tracked : stored;
+  if (!withinLimits(tracked, now)) return stored;
+  return {
+    ...stored,
+    idleAt: Math.max(tracked.idleAt, stored.idleAt),
+    absoluteAt: Math.min(tracked.absoluteAt, stored.absoluteAt),
+  };
 }
 
 export function renewalDue({ idleAt, absoluteAt, confirmed }: SessionDeadlines, now: number): boolean {
@@ -79,10 +96,18 @@ function readDeadlines(revision: string, now: number): SessionDeadlines | null {
   }
 }
 
+function discardDeadlines() {
+  try {
+    localStorage.removeItem(SESSION_EXPIRY_KEY);
+  } catch {
+  }
+}
+
 function writeDeadlines({ revision, idleAt, absoluteAt }: SessionDeadlines) {
   try {
     localStorage.setItem(SESSION_EXPIRY_KEY, JSON.stringify({ revision, idleAt, absoluteAt }));
   } catch {
+    discardDeadlines();
   }
 }
 
@@ -103,6 +128,7 @@ function samePhase(left: SessionPhase, right: SessionPhase): boolean {
 
 export interface SessionExpiryMonitor {
   renew: () => Promise<RenewalOutcome>;
+  retry: () => Promise<void>;
   stop: () => void;
 }
 
@@ -111,6 +137,9 @@ export function monitorSessionExpiry(onPhase: (phase: SessionPhase) => void): Se
   let phase: SessionPhase = ACTIVE;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let checking: string | null = null;
+  let pendingCheck: Promise<void> = Promise.resolve();
+  let failedChecks = 0;
+  let lastCheck = Number.NEGATIVE_INFINITY;
   let renewing: Promise<RenewalOutcome> | null = null;
   let lastAttempt = Number.NEGATIVE_INFINITY;
   let stopped = false;
@@ -126,11 +155,51 @@ export function monitorSessionExpiry(onPhase: (phase: SessionPhase) => void): Se
     publish({ kind: "expired" });
   }
 
+  function resetChecks() {
+    failedChecks = 0;
+    lastCheck = Number.NEGATIVE_INFINITY;
+  }
+
   function sync(now: number) {
     const revision = currentRevision();
+    if (tracked.revision !== revision) {
+      tracked = freshDeadlines(revision, now, false);
+      resetChecks();
+    }
     const stored = readDeadlines(revision, now);
-    if (stored) tracked = stored;
-    else if (tracked.revision !== revision) tracked = freshDeadlines(revision, now, false);
+    if (stored) tracked = latestDeadlines(tracked, stored, now);
+    const idleEndUnverified = tracked.confirmed && now >= tracked.idleAt && now < tracked.absoluteAt
+      && (stored === null || stored.idleAt < tracked.idleAt);
+    if (idleEndUnverified) tracked = { ...tracked, confirmed: false };
+  }
+
+  function check() {
+    const { revision } = tracked;
+    checking = revision;
+    lastCheck = Date.now();
+    pendingCheck = Promise.resolve().then(async () => {
+      if (stopped || checking !== revision) return;
+      const result = await requestDeadlines("GET");
+      if (stopped || checking !== revision) return;
+      checking = null;
+      if (currentRevision() !== revision) evaluate();
+      else if (result === "failed" && !tracked.confirmed) scheduleCheck();
+    });
+  }
+
+  function scheduleCheck() {
+    const delay = CHECK_RETRIES_MS[failedChecks];
+    failedChecks += 1;
+    publish({ kind: "unavailable" });
+    if (delay !== undefined) timer = setTimeout(evaluate, delay);
+  }
+
+  function recover(now: number) {
+    if (checking === tracked.revision) return;
+    if (phase.kind !== "unavailable") publish({ kind: "checking" });
+    const wait = lastCheck + CHECK_GAP_MS - now;
+    if (wait > 0 && wait <= CHECK_GAP_MS) timer = setTimeout(evaluate, wait);
+    else check();
   }
 
   function evaluate() {
@@ -139,21 +208,11 @@ export function monitorSessionExpiry(onPhase: (phase: SessionPhase) => void): Se
     const now = Date.now();
     sync(now);
     if (!tracked.confirmed) {
-      publish({ kind: "checking" });
-      const revision = tracked.revision;
-      if (checking === revision) return;
-      checking = revision;
-      void Promise.resolve().then(async () => {
-        if (stopped || checking !== revision) return;
-        const result = await requestDeadlines("GET");
-        if (stopped || checking !== revision) return;
-        checking = null;
-        if (currentRevision() !== revision) evaluate();
-        else if (result === "failed" && !tracked.confirmed) end();
-      });
+      recover(now);
       return;
     }
     checking = null;
+    resetChecks();
     const next = sessionPhase(tracked, now);
     if (next.kind === "expired") {
       end();
@@ -185,13 +244,19 @@ export function monitorSessionExpiry(onPhase: (phase: SessionPhase) => void): Se
     }
     if (stopped || currentRevision() !== revision || !isActivityAnswer(answer)) return "failed";
     if (method === "GET" && checking !== revision) return "failed";
-    const known = readDeadlines(revision, Date.now());
+    const now = Date.now();
+    const known = readDeadlines(revision, now);
+    const lapsedAt = Math.min(tracked.idleAt, tracked.absoluteAt);
     tracked = {
       revision,
       idleAt: Math.max(known?.idleAt ?? 0, startedAt + answer.idleRemainingMs),
       absoluteAt: startedAt + answer.absoluteRemainingMs,
       confirmed: true,
     };
+    if (now >= lapsedAt && Math.min(tracked.idleAt, tracked.absoluteAt) <= lapsedAt + CLOCK_TOLERANCE_MS) {
+      end();
+      return "ended";
+    }
     writeDeadlines(tracked);
     evaluate();
     return "renewed";
@@ -204,8 +269,17 @@ export function monitorSessionExpiry(onPhase: (phase: SessionPhase) => void): Se
     return renewing;
   }
 
+  async function retry() {
+    if (stopped || tracked.confirmed || phase.kind === "expired") return;
+    if (checking === null) {
+      clearTimeout(timer);
+      check();
+    }
+    await pendingCheck;
+  }
+
   function onActivity(event: Event) {
-    if (!event.isTrusted || phase.kind === "expired" || ("repeat" in event && event.repeat === true)) return;
+    if (!event.isTrusted || !tracked.confirmed || phase.kind === "expired" || ("repeat" in event && event.repeat === true)) return;
     const now = Date.now();
     const overdue = sessionPhase(tracked, now).kind === "expired";
     if (!overdue && !renewalDue(tracked, now)) return;
@@ -230,6 +304,7 @@ export function monitorSessionExpiry(onPhase: (phase: SessionPhase) => void): Se
 
   return {
     renew,
+    retry,
     stop: () => {
       stopped = true;
       clearTimeout(timer);
