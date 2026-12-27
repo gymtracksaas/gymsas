@@ -61,7 +61,7 @@ test("over-long fields are rejected instead of truncated", () => {
 });
 
 test("the phone validator accepts Moroccan local and E.164 forms", () => {
-  for (const phone of ["0612345678", "06 12 34 56 78", "+212612345678", "+212 6 12 34 56 78"]) {
+  for (const phone of ["0612345678", "06.12.34.56.78", "612345678", "+212 (0)6 12 34 56 78", "+33 6 12 34 56 78"]) {
     assert.equal(validateDemoValues({ ...VALID, phone }).ok, true, phone);
   }
 });

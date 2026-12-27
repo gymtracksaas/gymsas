@@ -1,6 +1,6 @@
 import type { CustomerFailure, ResponseValidator } from "@/lib/api/customer-api";
 
-import { validateMember, type Member } from "./contracts.ts";
+import { INVALID_MEMBER_PHONE_MESSAGE, validateMember, type Member } from "./contracts.ts";
 import { validateMembership, type Membership } from "../memberships/contracts.ts";
 import { cashCodeCopy } from "../deadlines/cash-code-copy.ts";
 import { cashRecovery } from "../deadlines/checkout-recovery.ts";
@@ -150,7 +150,7 @@ export function registerCollectFailureMessage(failure: CustomerFailure, code?: s
   }
   if (recovery) return cashCodeCopy.recovery[recovery];
   switch (code) {
-    case "INVALID_MEMBER_PHONE": return "Saisissez un numéro marocain de 10 chiffres commençant par 05, 06 ou 07, ou un numéro international commençant par +. Vous pouvez aussi laisser le champ Téléphone vide.";
+    case "INVALID_MEMBER_PHONE": return INVALID_MEMBER_PHONE_MESSAGE;
     case "INVALID_MEMBER_EMAIL": return "Saisissez une adresse e-mail valide, par exemple nom@exemple.com, ou laissez le champ E-mail vide.";
   }
   switch (failure) {

@@ -236,8 +236,17 @@ test("member failure messages include a safe fallback", () => {
 });
 
 
+test("a refused phone keeps every other value typed in the member form", () => {
+  const form = readFileSync(new URL("./_components/member-form.tsx", import.meta.url), "utf8");
+  assert.match(form, /event\.preventDefault\(\)/, "a submit handled by the form action makes React reset the site and status selects");
+  assert.match(form, /startTransition\(\(\) => formAction\(data\)\)/);
+  for (const field of ["siteId", "firstName", "lastName", "phone", "email", "status"]) {
+    assert.ok(form.includes(`{...controlled("${field}")}`), field);
+  }
+});
+
 test("member contact failures give safe correction guidance only for validation", () => {
-  assert.match(memberFailureMessage("validation", "INVALID_MEMBER_PHONE"), /10 chiffres commençant par 05, 06 ou 07/);
+  assert.match(memberFailureMessage("validation", "INVALID_MEMBER_PHONE"), /06 12 34 56 78 ou \+212 6 12 34 56 78, ou un numéro étranger/);
   assert.match(memberFailureMessage("validation", "INVALID_MEMBER_EMAIL"), /adresse e-mail valide/);
   assert.equal(memberFailureMessage("validation", "UNRECOGNIZED"), memberFailureMessage("validation"));
   assert.equal(memberFailureMessage("forbidden", "INVALID_MEMBER_PHONE"), memberFailureMessage("forbidden"));

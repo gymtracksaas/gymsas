@@ -206,6 +206,13 @@ test("a selected site or plan survives only while it is still authorized", () =>
   assert.equal(authorizedChoice("", options), "");
 });
 
+test("a refused phone keeps every other value typed in the registration form", () => {
+  const form = readFileSync(new URL("./_components/register-collect-form.tsx", import.meta.url), "utf8");
+  for (const field of ["firstName", "lastName", "phone", "email", "startDate"]) {
+    assert.ok(form.includes(`value={draft.${field}}`), field);
+  }
+});
+
 test("a rejected cash code keeps the registration choices and always clears the code", () => {
   const form = readFileSync(new URL("./_components/register-collect-form.tsx", import.meta.url), "utf8");
   assert.doesNotMatch(form, /<form[^>]*\baction=\{/, "a form action prop makes React reset the plan and site selects after each attempt");

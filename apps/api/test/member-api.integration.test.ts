@@ -425,9 +425,7 @@ describe('Member HTTP API through real restricted-role PostgreSQL', () => {
     expect(underscore.body.items.map((item: { id: string }) => item.id)).toEqual([id(56)]);
     const storedPhone = await api().get('/members?q=%2B212600000001').expect(200);
     expect(storedPhone.body.items.map((item: { id: string }) => item.id)).toContain(id(50));
-    const unnormalizedPhone = await api().get('/members?q=0600000001').expect(200);
-    expect(unnormalizedPhone.body.items).toEqual([]);
-    for (const term of ['tlas', 'teral', '600000001', '%25', '%5F']) {
+    for (const term of ['tlas', 'teral', '001', '%25', '%5F', '%250001', '%2B0001']) {
       const middleOfField = await api().get('/members?q=' + term).expect(200);
       expect(middleOfField.body.items).toEqual([]);
     }
@@ -439,6 +437,38 @@ describe('Member HTTP API through real restricted-role PostgreSQL', () => {
       .toEqual(unfiltered.body.items.map((item: { id: string }) => item.id));
     const emailOnly = await api().get('/members?q=member-only-search%40example.test').expect(200);
     expect(emailOnly.body.items).toEqual([]);
+  });
+
+  it('finds a member by any phone format or last digits, only inside the authorized scope', async () => {
+    const search = async (q: string, token = 'owner', organizationId = id(1)): Promise<string[]> => {
+      const response = await api(token, organizationId).get('/members').query({ q }).expect(200);
+      return response.body.items.map((item: { id: string }) => item.id).sort();
+    };
+    for (const q of [
+      '0600000001', '06 00 00 00 01', '06-00-00-00-01', '06.00.00.00.01', '600000001',
+      '+212600000001', '+212 (0)6 00 00 00 01', '00212600000001', '212600000001',
+    ]) {
+      expect(await search(q), q).toEqual([id(50)]);
+      expect(await search(q, 'manager', id(2)), q).toEqual([]);
+    }
+    expect(await search('0600000002', 'manager')).toEqual([]);
+    expect(await search('0600000003')).toEqual([]);
+
+    await admin`INSERT INTO app.customers(id,organization_id,site_id,first_name,last_name,phone,status) VALUES
+      (${id(58)},${id(1)},${id(21)},'Shared','Digits','+212712340001','active'),
+      (${id(59)},${id(2)},${id(22)},'Foreign','Digits','+212512340001','active')`;
+    try {
+      for (const q of ['0001', '00 01']) {
+        expect(await search(q), q).toEqual([id(50), id(58)]);
+        expect(await search(q, 'manager'), q).toEqual([id(50)]);
+        expect(await search(q, 'manager', id(2)), q).toEqual([id(59)]);
+        expect(await search(q, 'zeroSiteManager'), q).toEqual([]);
+      }
+      await api('platformOnly').get('/members').query({ q: '0001' }).expect(403);
+      await api('noStaff').get('/members').query({ q: '0001' }).expect(403);
+    } finally {
+      await admin`DELETE FROM app.customers WHERE id IN (${id(58)}, ${id(59)})`;
+    }
   });
 
   it('finds an exact displayed member number within the authorized organization and site', async () => {

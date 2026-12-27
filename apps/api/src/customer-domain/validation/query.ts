@@ -16,6 +16,11 @@ export function displayedMemberNumber(term: string): bigint | undefined {
   return number;
 }
 
+export function phoneLastDigits(term: string): string | undefined {
+  const digits = term.replace(/[ \u00a0\u202f.()-]/g, '');
+  return /^[0-9]{4,15}$/.test(digits) ? digits : undefined;
+}
+
 export function literalPrefixPattern(term: string): string {
   return `${term.replace(/[!%_]/g, (character) => `!${character}`)}%`;
 }

@@ -980,11 +980,13 @@ components:
         Optional search term owned by GYM-40. Trimmed before validation, maximum
         100 characters after trim; blank or omitted means no search and omits the
         filter. Search is a case-insensitive literal prefix over firstName,
-        lastName and the stored normalized phone, or an exact displayed member
-        number (GT- followed by at least six digits). An exact member number uses
-        number matching only. Both searches apply the authorized
-        organization/site predicate. Email and notes are never
-        searched, and the term is not phone-normalized. The SQL implementation
+        lastName and the stored normalized phone. It also finds the phone when
+        the term is a full number in any format the Phone schema accepts, or when
+        it is 4 to 15 digits that end the stored phone. Spaces, dots, hyphens and
+        parentheses between these digits are ignored. An exact displayed member
+        number (GT- followed by at least six digits) uses number matching only.
+        Every search applies the authorized organization/site predicate. Email
+        and notes are never searched. The SQL implementation
         must treat % and _ as literal user characters by escaping LIKE wildcards
         and must use parameterized statements only. Repeated q is 400.
       schema: { $ref: "#/components/schemas/SearchTerm" }
@@ -1223,10 +1225,18 @@ components:
     Phone:
       type: [string, "null"]
       description: >-
-        Trim then remove only ASCII spaces, hyphens and parentheses. Local
-        0[5-7] plus eight digits becomes +212 plus the final nine digits.
-        Otherwise require + followed by 8-15 digits, first nonzero. Reject blank,
-        letters, extensions and unprefixed international numbers. Output normalized.
+        Trim, then ignore spaces (also non-breaking), dots, hyphens and
+        parentheses. A leading 00 means +. A 0 after the country code, with or
+        without parentheses, is dropped for 31, 32, 33, 41, 44 and 49, where it is
+        never part of the number. Other foreign numbers keep a plain 0, and are
+        rejected when it is written (0), because it can be read in two ways.
+        A Moroccan number is nine digits starting with 5, 6 or 7, alone or after
+        0, 212, +212 or 00212, with an optional 0 after 212. It becomes +212 plus
+        these nine digits. Any other number needs its country code with + or 00
+        and 8-15 digits, first nonzero, and is kept as + and digits. Reject blank,
+        letters, extensions, foreign numbers without + or 00, other +212 numbers,
+        and 00 followed directly by a nine-digit Moroccan number, because it can
+        be read in two ways. Output normalized.
         Invalid non-null input returns 400 INVALID_MEMBER_PHONE.
     Email:
       type: [string, "null"]

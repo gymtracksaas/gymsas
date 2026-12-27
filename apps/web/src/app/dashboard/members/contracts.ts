@@ -102,12 +102,14 @@ export function validUuid(value: string | undefined): value is string {
   return value !== undefined && UUID.test(value);
 }
 
+export const INVALID_MEMBER_PHONE_MESSAGE = "Saisissez un numéro marocain, comme 06 12 34 56 78 ou +212 6 12 34 56 78, ou un numéro étranger commençant par + et l’indicatif du pays. Vous pouvez aussi laisser le champ Téléphone vide.";
+
 export function memberFailureMessage(failure: CustomerFailure, code?: string): string {
   switch (failure) {
     case "unauthenticated": return "Votre session est terminée. Reconnectez-vous.";
     case "forbidden": return "Vous n’avez pas accès à cette salle ou à ce site.";
     case "validation":
-      if (code === "INVALID_MEMBER_PHONE") return "Saisissez un numéro marocain de 10 chiffres commençant par 05, 06 ou 07, ou un numéro international commençant par +. Vous pouvez aussi laisser le champ Téléphone vide.";
+      if (code === "INVALID_MEMBER_PHONE") return INVALID_MEMBER_PHONE_MESSAGE;
       if (code === "INVALID_MEMBER_EMAIL") return "Saisissez une adresse e-mail valide, par exemple nom@exemple.com, ou laissez le champ E-mail vide.";
       return "Vérifiez les informations du membre, puis réessayez.";
     case "not-found": return "Ce membre n’est pas disponible dans la salle sélectionnée.";

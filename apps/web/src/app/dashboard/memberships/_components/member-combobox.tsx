@@ -63,7 +63,7 @@ export function MemberCombobox({
       loadingLabel="Recherche des membres…"
       countLabel={(count) => formatCount(count, "membre")}
       emptyLabel={(query) => query ? `Aucun membre actif ne correspond à « ${query} ».` : "Aucun membre actif sur ce site."}
-      hint="La recherche porte sur le début du prénom, du nom ou du numéro de téléphone. Saisissez un seul terme à la fois. Seuls les membres actifs du site sélectionné sont proposés."
+      hint="La recherche porte sur le début du prénom ou du nom, sur un numéro de téléphone ou sur ses 4 derniers chiffres. Saisissez un seul terme à la fois. Seuls les membres actifs du site sélectionné sont proposés."
       leading={<UserRound className="size-3.5" />}
       load={load}
       defaultQuery={defaultQuery}
