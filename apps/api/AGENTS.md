@@ -1,6 +1,6 @@
 # API engineering guidance
 
-Read [root guidance](../../AGENTS.md), [code standards](../../CODE-STANDARDS.md) and the matching part of the [API reference](../../docs/agents/architecture.md#api-implementation-reference) before editing.
+Read [root guidance](../../AGENTS.md), [code standards](../../CODE-STANDARDS.md) and the matching part of the [API reference](../../docs/agents/architecture.md#api-implementation-reference) before editing. Read this whole file, even if a loaded copy was truncated.
 
 ## Critical rules
 
@@ -24,9 +24,9 @@ Read [root guidance](../../AGENTS.md), [code standards](../../CODE-STANDARDS.md)
 ## Verify
 
 1. Name the behavior and its failing case first: invalid input, missing identity, tenant/site denial, custom-role grant (`RBAC_CUSTOM_ROLE_ACTIONS`), conflict or rollback.
-2. Run `pnpm verify:smart --quick` while editing and `--final` once. Report commands and non-zero counts.
-3. Any business-table access change needs real PostgreSQL/RLS proof (`pnpm test:database`), even without SQL edits. Mocks cannot prove policy safety.
-4. Schema, grant or RLS changes follow the [migration runbook](../../docs/database-migrations.md). Run DEV with restricted `DATABASE_URL`, never migration credentials.
+2. Run [code checks only](../../CODE-STANDARDS.md#local-checks-code-only-by-default): `pnpm lint:api`, `pnpm typecheck:api`, `pnpm lint:standards` and focused pure unit specs. HTTP, e2e and database tests, builds and servers need an explicit owner request.
+3. Any business-table access change needs real PostgreSQL/RLS proof, even without SQL edits. Mocks cannot prove policy safety. Leave `pnpm test:database` to CI and report it as unrun unless requested.
+4. Schema, grant or RLS changes follow the [migration runbook](../../docs/database-migrations.md). When DEV work is requested, use the restricted `DATABASE_URL`, never migration credentials.
 5. Leave `pnpm check:api` and full suites to CI. `/health` and `/health/database` are not functional acceptance.
 
 [Verification details](../../docs/agents/architecture.md#api-verification) · [API notes and contracts](../../docs/api-notes.md)

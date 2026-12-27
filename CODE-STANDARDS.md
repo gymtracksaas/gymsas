@@ -24,7 +24,7 @@ Read this before writing or modifying code. Start with [security](#4-security-an
 
 ## 3. Performance by default
 
-Optimize from evidence on every change: target **one user action → one primary API request → one short database transaction**. State the call/query/index impact before editing and keep `pnpm lint:standards` + `screen-requests.spec.ts` budgets green.
+Optimize from evidence on every change: target **one user action → one primary API request → one short database transaction**. State the call/query/index impact before editing, keep `pnpm lint:standards` green and stay within the `screen-requests.spec.ts` budgets that CI runs. Review performance in the code by default. Query plans, database tests and benchmarks named below run only [on explicit owner request](#local-checks-code-only-by-default); otherwise report them as unrun proof.
 
 ### Request, caching and UI discipline
 
@@ -48,7 +48,7 @@ Optimize from evidence on every change: target **one user action → one primary
 - **Read the caller's gyms and sites through `private.actor_*_ids()`:** `SELECT` policies on business tables use `organization_id = ANY ((SELECT private.actor_owner_organization_ids())::uuid[])` and its site and permission siblings instead of repeating an `app.staff_memberships` subquery. Nested membership subqueries caused most of the measured dashboard planner memory. See the [helper rules](docs/agents/architecture.md#design-principles-yagni-kiss-dry).
 - **Pick the page before joining, and test a missing row on its join column:** A paged list selects the page's ids first and joins members, plans or settlements to those rows only. Filter "has no settlement" with `isNull` on the joined key (`periodSettlements.membershipPeriodId`), so the planner can recognize an anti-join, and check the plan with `EXPLAIN`.
 - **Preserve pre-computed projections:** Dashboard cash summaries read `dashboard_cash_daily` / `dashboard_cash_collectors` / `dashboard_cash_site_state` (with guarded fallback only when a site is not ready). Do not add full-table scans over `app.payments` for dashboard views.
-- **Register new private functions:** Add every new `private.*` function to the migration-gated allowlist in `scripts/db/verify-state.mjs` and run `pnpm test:delivery`.
+- **Register new private functions:** Add every new `private.*` function to the migration-gated allowlist in `scripts/db/verify-state.mjs`; CI proves it with `pnpm test:delivery`.
 - **No `SECURITY DEFINER` in `SELECT` policies:** Definer helpers hide selectivity from the planner and regress scale-tier reads. Single-row `INSERT ... WITH CHECK` definer helpers are allowed only when they pin `search_path`, fail closed on a `NULL` actor and enforce `private.credential_gate_allows_business_access()` themselves.
 - **Skip `RETURNING` on RLS inserts when values are known:** `RETURNING` forces PostgreSQL to evaluate `SELECT` policies too; omit it when client UUIDs and transaction `now()` already supply the needed values.
 - **One write transaction, fixed lock order, realistic timestamps:** Never split a write into a preflight transaction plus a write transaction. Take `organization_mutex` before any `FOR UPDATE` on `private.staff_cash_pins`. Remember `now()` is transaction start time, so concurrent transactions never guarantee ordering like `reversed_at >= received_at`. Prove hot-path SQL/RLS changes at 10k/100k tiers with `pnpm perf:database`.
@@ -69,14 +69,26 @@ Optimize from evidence on every change: target **one user action → one primary
 
 ## 6. Testing and verification
 
+### Local checks: code only by default
+
+Spend local effort on code quality and performance: read the diff, trace callers, and count requests, queries and transactions.
+
+- **Allowed without asking:** diff review, lint, typecheck, `pnpm lint:standards`, `pnpm lint:tests`, `pnpm check:contract`, `pnpm docs:check`, and focused, isolated pure unit tests that need no runtime setup (no server, browser, database, network or env values).
+- **Only when the owner explicitly requests that specific activity:** running the app or a dev server, builds, browser or UI checks, screenshots, runtime tests (HTTP, integration, e2e, journeys), any database, external services (hosted apps, provider dashboards, telemetry) and benchmarks. Reading the task's GitHub issue, PR and CI results stays normal work. One request does not cover another activity, and a UI edit never implies one.
+- **Select checks by hand:** run `pnpm verify:smart --plan --base <target-sha>`, which executes nothing, then run only the allowed checks it lists. Do not run `--quick` or `--final` by default: both can launch runtime work.
+- **Do not prompt routinely** for permission to run the rest. List each required check that did not run and what stays unproven. Never describe it as passed.
+- **Gates stay.** Required CI, review, merge, migration and release rules still apply. This limits local execution, not the proof a merge needs. An explicit request does not waive [authorization](AGENTS.md#standing-authorization).
+
+### Test design and evidence
+
 - Follow the [Testing Keep Bar](docs/TESTING.md): proof of a fix is not automatically a permanent CI test. Delete temporary proof tests before commit unless types, schemas, lint, and existing tests would miss a hotfix-worthy or Sacred Keep List regression; prefer extending an existing test file before adding a new one.
 - Test observable behavior across four paths whenever applicable: happy path, invalid input, unauthorized or cross-tenant denial, and failure/recovery edge cases. Name tests for the behavior they prove, not internal function names.
-- Build features and fixes in small vertical slices (Red → Green → Refactor): write one failing behavior test for the real boundary, make it pass with minimal code, then clean up. Avoid writing a speculative batch of tests before the first slice runs.
+- Build features and fixes in small vertical slices (Red → Green → Refactor): write one failing behavior test for the real boundary, make it pass with minimal code, then clean up. When that test needs a runtime, write it, leave its run to CI and say so. Avoid writing a speculative batch of tests before the first slice runs.
 - Wait on observable state (rendered element, HTTP response, stored row), never on arbitrary sleeps or inflated timeouts to mask flakiness.
 - Use real integration or database tests for persistence, constraints and authorization policies; mocks alone cannot prove database security.
 - Add regression tests for fixed defects and structural assertions (such as fixed query/request counts or boundary checks) on performance-sensitive paths.
 - Never weaken tests, assertions, type checks, database constraints, grants or security policies to make a check pass.
-- Before editing, name the acceptance check: a command, count, status, query plan or visible state that would fail without the change. Afterwards report the exact command, environment, SHA and result, including non-zero test counts. Measure performance before and after on the same data and host.
+- Before editing, name the acceptance check: a command, count, status, query plan or visible state that would fail without the change. Afterwards report the exact command, environment, SHA and result, including non-zero test counts. When a benchmark is requested, measure before and after on the same data and host.
 - State what did not run and why. Local, CI, shared DEV and hosted results are separate evidence; never present one as another.
 
 ## 7. Documentation and retrospectives

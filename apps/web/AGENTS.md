@@ -10,7 +10,7 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 
 ## Gymtrack web rules
 
-Read [root guidance](../../AGENTS.md), [code standards](../../CODE-STANDARDS.md) and the matching part of the [web reference](../../docs/agents/architecture.md#web-implementation-reference). For UI, read the [UI/UX guide](../../docs/UI-UX.md).
+Read [root guidance](../../AGENTS.md), [code standards](../../CODE-STANDARDS.md) and the matching part of the [web reference](../../docs/agents/architecture.md#web-implementation-reference). For UI, read the [UI/UX guide](../../docs/UI-UX.md). Read this whole file, even if a loaded copy was truncated.
 
 ### Critical rules
 
@@ -31,9 +31,9 @@ Read [root guidance](../../AGENTS.md), [code standards](../../CODE-STANDARDS.md)
 
 ### Verify
 
-1. Name the visible result and request budget first. Run `pnpm verify:smart --quick` while editing, `--final` once; report non-zero counts.
-2. Dashboard, Register, Staff or Caisse reads: run `screen-requests.spec.ts`.
-3. UI: run one focused `pnpm qa:journeys`, with desktop/mobile, keyboard, role/site, stale and denied states, plus screenshots.
-4. Leave `pnpm check:web` and full suites to CI. Hosted checks stay with the owner unless [authorized](../../AGENTS.md#standing-authorization).
+1. Name the visible result and request budget first. Run [code checks only](../../CODE-STANDARDS.md#local-checks-code-only-by-default): `pnpm lint:web:changed`, `pnpm typecheck:web` and focused pure unit tests.
+2. Dashboard, Register, Staff or Caisse reads: count requests in the code and keep the `screen-requests.spec.ts` budgets current. CI runs that spec.
+3. UI: review desktop/mobile, keyboard, role/site, stale and denied states in code. A UI edit never permits a dev server, browser, `pnpm qa:journeys` or screenshots; run one only when the owner explicitly requests it. Otherwise report the visual result as unverified.
+4. Leave `pnpm check:web` and full suites to CI. Hosted checks stay with the owner unless requested and [authorized](../../AGENTS.md#standing-authorization).
 
 [Verification details](../../docs/agents/architecture.md#web-verification)
