@@ -29,6 +29,7 @@ Do not guess framework or platform behavior. Look it up when you change it, or w
 ### Stage 1: Intake
 
 - Check `git status`, the branch, the remote and the target. Read the issue, its acceptance criteria and blockers. Trace the callers, contracts and tests.
+- [Claim the issue](../../../docs/agents/workflow.md#claim-the-issue-first) before you edit. Stop if someone else has it.
 - Pick a lane:
   - **`Simple`:** docs, copy or an isolated setting.
   - **`Standard`:** a feature, bug fix or migration.
@@ -49,9 +50,9 @@ Follow the [local verification rule](../../../AGENTS.md#local-verification) and 
 
 ### Stage 5: Checkpoint
 
-Send the Status / Proof / Next block. Stop before a push, CI or merge that the task has not authorized. For `Standard` and `Delusional Perf` work you may offer one independent review, following the [delegation rules](../../../docs/agents/workflow.md#subagents-are-opt-in). Start it only after the owner agrees.
+Send the Status / Proof / Next block. Continue to the pull request and merge that [standing authorization](../../../AGENTS.md#standing-authorization) allows, and stop before anything it does not. For `Standard` and `Delusional Perf` work you may offer one independent review, following the [delegation rules](../../../docs/agents/workflow.md#subagents-are-opt-in). Start it only after the owner agrees.
 
-### Stage 6: Ship, when authorized
+### Stage 6: Ship
 
 Follow [ship](../ship/SKILL.md) for `develop`. Production follows the [automated release](../../../docs/production/rollout.md#automated-release) and needs its own authority.
 

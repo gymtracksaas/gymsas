@@ -14,7 +14,7 @@ The `production` job is the enforced backstop: it needs `release-gate` of the me
 gh api repos/gymtracksaas/gymsas/rules/branches/main --jq '.[] | select(.type == "required_status_checks" or .type == "pull_request") | .parameters | {checks: [.required_status_checks[]?.context], reviews: .required_approving_review_count}'
 ```
 
-A required review stays required. An owner exception covers only the pull request it names, only when GitHub permits it, and is recorded there as an exception, not as a human review ([how](../ci-cd.md#record-review-or-an-owner-exception)). It never replaces `release-gate`.
+The approval on `main` stays required. Only the owner's explicit OK for this release lets an admin merge without it, recorded on the pull request and never as a human review ([how](../ci-cd.md#record-review-or-an-owner-exception)). It never replaces `release-gate`.
 
 ## 2. Exact PR CI
 

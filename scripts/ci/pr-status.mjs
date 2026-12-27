@@ -40,7 +40,7 @@ export function parseArgs(argv) {
   return { number: Number(rest[0]), wait };
 }
 
-function oneLine(value, limit = 200) {
+export function oneLine(value, limit = 200) {
   const text = String(value ?? '').replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\s]+/gu, ' ').trim();
   return text.length > limit ? `${text.slice(0, limit)}…` : text;
 }
@@ -169,7 +169,7 @@ function findGh() {
   throw new Error('GitHub CLI is not installed. Install gh and run gh auth login.');
 }
 
-function runGh(args) {
+export function runGh(args) {
   return new Promise((done, reject) => {
     const child = spawn(findGh(), args, { stdio: ['ignore', 'pipe', 'pipe'], timeout: REQUEST_TIMEOUT_MS });
     const output = { stdout: [], stderr: [] };

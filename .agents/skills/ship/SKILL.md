@@ -13,9 +13,7 @@ description: Prepare, validate, and ship a Gymtrack pull request (PR or MR) to d
 2. **Open or update the PR** into `develop` with the [template](../../../.github/pull_request_template.md). Fill the sections that apply, disclose your decisions and link the issue both ways. Every push makes earlier CI and review evidence stale.
 3. **Check the gate** on the current head with `pnpm pr:status <number>`. `validation-gate` must pass.
 4. **Settle automated findings** on that head: read CodeQL and `pnpm sonar:pr <number>`, and record each [disposition](../../../REVIEW.md#automated-findings). Name an advisory tool that is down, stale or skipped, then continue.
-5. **Merge only with authority.** A green gate authorizes nothing. Merge needs one of these at the exact SHA, [recorded in the PR](../../../docs/ci-cd.md#record-review-or-an-owner-exception):
-   - an independent human review and permission to merge, or
-   - the owner's explicit authorization in this conversation for autonomous `develop` merges, with exact-head CI and the self-check passed. Never present it as human approval.
+5. **Merge.** `develop` needs no approval. Merge your own finished pull request when steps 1 to 4 hold at the exact SHA, [recorded in the PR](../../../docs/ci-cd.md#record-review-or-an-owner-exception). Leave another person's pull request to them unless the owner asks. If GitHub blocks the merge, fix the reason; never use an admin bypass on `develop`.
 
    Required DEV SQL is applied through [safe-migration](../safe-migration/SKILL.md) before the merge. A migration hold blocks the merge.
 6. **After the merge:**
@@ -25,5 +23,5 @@ description: Prepare, validate, and ship a Gymtrack pull request (PR or MR) to d
 
 ## Done when
 
-- The PR records the final `HEAD` SHA, the CI run URL and the SHA it tested, the gate result, and the review or owner authorization.
-- After an authorized merge, the run on the merged commit passed and DEV behavior is checked on request or reported as not checked.
+- The PR records the final `HEAD` SHA, the CI run URL and the SHA it tested, the gate result, and the review or "no human review".
+- After the merge, the run on the merged commit passed and DEV behavior is checked on request or reported as not checked.

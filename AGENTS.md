@@ -15,12 +15,12 @@ Prioritize code quality and performance. **Code checks only by default:** no app
 
 ## Standing authorization
 
-- **Work:** continue reversible in-scope work and code checks without asking. Stop for missing product decisions or authority, uncertain targets or conflicting migration ownership.
+- **Work:** continue reversible in-scope work and code checks without asking. For your task you may claim its issue, push its branch and open its PR. Stop for missing decisions or authority, uncertain targets or conflicting migration ownership.
 - **DEV:** only on explicit request, inspect data, operate the app, read telemetry or apply migrations. Verify the target and follow the [procedure](docs/database-migrations.md#author-and-apply), including interactive `APPLY DEV`. Shared resets, provider settings, merges and deployments need separate authority.
-- **PROD:** requested read-only checks only (`read_only: true` for SQL). Every write, migration, rollout or provider change needs an owner-named target or SHA.
-- **Merge to `develop`:** only when the user authorizes merging in this conversation. Require exact-head CI and the [self-check](docs/agents/workflow.md#fail-closed-pre-mr-self-check), record the authorization and SHA in the PR, then verify the merged commit's run. Only explicit authorization for autonomous execution and merging waives external review on `develop`.
-- **Release:** the owner must name the PR or SHA each time. Follow the [automated release](docs/production/rollout.md#automated-release) through tag and record; stop on failure, mismatch or candidate change. Without current authority, resume is read-only. Assess writes nothing remote; prepare never merges or enables production, and touches a draft only if asked. A [manual release](docs/production/emergency-recovery.md#manual-release) must be requested by name.
-- A GitHub-required review still blocks unless the owner excepts that PR and GitHub permits it. Never fabricate approval. Permission never carries to another PR, SHA or release.
+- **PROD:** requested read-only checks only (`read_only: true` for SQL). Every write, migration, rollout or provider change outside an authorized release needs an owner-named target or SHA.
+- **Merge to `develop`:** merge your own finished PR without asking or an approval once exact-head CI and the [self-check](docs/agents/workflow.md#fail-closed-pre-mr-self-check) pass. Record the SHA, then verify the merged run. Never use an admin bypass here.
+- **Merge to `main`:** only after the owner explicitly says OK here, such as "OK, you can handle the work". That OK covers this work's release PR, an admin bypass of its missing approval, and the [automated release](docs/production/rollout.md#automated-release) through tag and record. Stop on failure, mismatch or candidate change. Without it, only assess or prepare. A [manual release](docs/production/emergency-recovery.md#manual-release) must be requested by name.
+- Never bypass a CI gate or fabricate approval. An OK never carries to other work or another release.
 
 ## Env variables
 
@@ -32,14 +32,14 @@ Work alone. Before any subagent or review thread, suggest one live-catalog model
 
 ## Start here
 
-1. Verify the GitHub remote (never print credentials), branch and status. Preserve unrelated edits. Start new work from updated `develop`.
+1. Verify the GitHub remote (never print credentials), branch and status. Claim the issue with `pnpm issue:start <number>` and work in [its worktree](docs/agents/workflow.md#claim-the-issue-first). Stop if it is not free. Preserve unrelated edits.
 2. Read the issue and [code standards](CODE-STANDARDS.md). Open the full [API](apps/api/AGENTS.md) or [Web](apps/web/AGENTS.md) guide for each app you touch, even if loaded (it may be truncated). Use Factory when installed and the [workflow](.agents/skills/workflow/SKILL.md). Trace code and check docs before editing.
 3. Name the outcome and its proof. Deliver one small slice.
 4. Run `pnpm verify:smart --plan --base <target-sha>`, then only its safe checks by hand, not `--quick`/`--final` (they can launch runtime). Report gaps; zero tests is not proof.
 5. Explain meaningful choices and alternatives.
 6. Answer first: **Status / Proof / Next** in 3–5 lines.
 
-Run `pnpm docs:check` for docs changes. Use real issue numbers and no explanatory code comments. Update [owning docs](CODE-STANDARDS.md#7-documentation-and-retrospectives).
+Run `pnpm docs:check` for docs changes. Use real issue numbers, no explanatory code comments. Update [owning docs](CODE-STANDARDS.md#7-documentation-and-retrospectives).
 
 ## Routes
 

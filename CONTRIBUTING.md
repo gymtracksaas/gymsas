@@ -9,7 +9,7 @@ Start with [local setup](README.md#develop-locally) and the [documentation map](
 
 ## Branching
 
-- Start new work from an updated `develop` branch.
+- Claim the issue with `pnpm issue:start <number>`. It assigns you and opens a worktree from the latest `develop` ([details](docs/agents/workflow.md#claim-the-issue-first)). If someone else has the issue, pick another one.
 - Name the branch `<type>/<issue-number>-<short_description>`, for example `fix/229-web_proxy_hardening`, using the real issue number.
 - Open pull requests against `develop`. `main` is reserved for production releases.
 
@@ -35,7 +35,7 @@ Agents follow [local verification](AGENTS.md#local-verification): code quality a
 
 - Use the [PR template](.github/pull_request_template.md) to record the issue, changes, evidence and remaining gaps. Check the [documentation impact map](docs/agents/workflow.md#docs-impact-trigger-map).
 - Follow the [review criteria](REVIEW.md) and [CI gates](docs/ci-cd.md) for the final commit. Record any applicable owner exception explicitly.
-- Passing checks do not grant [merge or release authority](AGENTS.md#standing-authorization).
+- `develop` needs green CI and no approval. `main` needs an approval or the owner's explicit OK ([rules](docs/ci-cd.md#record-review-or-an-owner-exception)).
 - Follow the [migration procedure](docs/database-migrations.md) for database changes.
 
 ## Security

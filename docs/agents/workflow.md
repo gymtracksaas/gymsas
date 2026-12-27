@@ -86,8 +86,34 @@ Before a merge, verify `validation-gate` for `develop` or `release-gate` for `ma
 
 ## 5. GitHub issues, branches and handoff
 
+### Claim the issue first
+
+Two people and their agents share this backlog. Claim an issue before you edit, so nobody works on it twice. The command needs only `git` and a signed-in `gh`, so it works the same in every agent, editor or terminal.
+
+```bash
+pnpm issue:start <number>
+```
+
+1. **It checks.** It stops, and changes nothing on GitHub, when the issue is closed, blocked, assigned to someone else, marked in progress or in review without an assignee, or has an open pull request or a branch without one. Pick another issue or ask that person. Never remove their claim.
+2. **It claims.** It assigns you, reads the issue again, and withdraws if someone else claimed it at the same time. Then it creates the branch on GitHub, which only one session can do, and sets `status::in-progress`.
+3. **It isolates.** It opens a worktree from the latest `develop` in `<main checkout>-worktrees/`. Use one worktree per issue, and never edit in the main checkout or in another person's worktree.
+
+Push the first commit early and open a **draft** pull request, so the other person sees the work.
+
+| Option | Use it when |
+| --- | --- |
+| `--here` | Your tool already made a clean worktree for this task |
+| `--another` | An issue you hold needs one more branch. It never overrides another person |
+| `--type`, `--name` | The branch name from the labels and title does not fit |
+
+[Issue status](../../.github/workflows/issue-status.yml) then follows the pull request into `develop`: draft is `status::in-progress`, ready is `status::in-review`, and a merge removes both. The assignee stays until the issue closes. To give an issue back, remove your assignment, set `status::ready`, and delete the branch if it has no work.
+
+See who has what: `gh issue list --search "assignee:*"`.
+
+### Issue and pull request rules
+
 - **Templates:** [Engineering task](../../.github/ISSUE_TEMPLATE/03-task.yml), [Bug report](../../.github/ISSUE_TEMPLATE/01-bug.yml), [Feature request](../../.github/ISSUE_TEMPLATE/02-feature.yml) and [pull request](../../.github/pull_request_template.md).
-- **Branches:** `<type>/<issue-number>-<description_with_underscores>`. Never invent an issue number.
+- **Branches:** `<type>/<issue-number>-<description_with_underscores>`. Never invent an issue number. The status labels depend on this name.
 - **Links:** put `Refs #<issue-number>` in every pull request for an issue, and add the pull request URL to the issue. Use `Closes` only when the merge meets the full completion boundary. A merge into `develop` does not close an issue by itself.
 - **Size:** split large work into pull requests that can each be verified alone.
 - **Shared DEV migration slot:** only one applied-but-unmerged migration may exist. [Coordinate it](../database-migrations.md#shared-dev-coordination) in the issue or pull request before you apply SQL.

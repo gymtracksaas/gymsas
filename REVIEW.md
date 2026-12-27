@@ -51,7 +51,7 @@ disable a rule to get a clean result.
 Every review must emit two blocks:
 
 1. **Code Verdict (`PASS` / `HOLD`):** `HOLD` for P0–P2 defects and any P3 finding that violates a mandatory acceptance criterion; record non-blocking P3 follow-ups in GitHub without triggering an unnecessary correction cycle. Re-reviews inspect only the delta plus previously open findings.
-2. **Merge Checklist (`READY` / `BLOCKED`):** `READY` needs a passing `validation-gate` for `develop` or `release-gate` for `main` on the current pull request, complete required evidence with unrun local proof listed, and independent approval or an explicit owner exception.
+2. **Merge Checklist (`READY` / `BLOCKED`):** `READY` needs a passing `validation-gate` for `develop` or `release-gate` for `main` on the current pull request, and complete required evidence with unrun local proof listed. `main` also needs independent approval or the owner's explicit OK.
 
 ## Fix and converge
 
@@ -59,4 +59,4 @@ Authors fix each substantive finding or record why it does not apply. Recheck th
 
 When automated reviewers are explicitly requested, use fresh context and bounded scope. After three fix/review rounds, stop repeating patches and reassess the approach with the task owner. Do not install other review automation or spawn agents merely because review is required.
 
-Independent human approval is the default for the exact final revision. Follow [Git/CI shipping](docs/ci-cd.md#record-review-or-an-owner-exception) to record the reviewer or an explicit owner exception. Record agent review separately from human approval. Every later push needs renewed evidence.
+`develop` needs no approval. `main` needs independent human approval of the exact final revision, or the owner's explicit OK. Follow [Git/CI shipping](docs/ci-cd.md#record-review-or-an-owner-exception) to record either one. Record agent review separately from human approval. Every later push needs renewed evidence.

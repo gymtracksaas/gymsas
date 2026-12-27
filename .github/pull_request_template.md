@@ -26,7 +26,7 @@ Refs #<issue-number>
 
 - Final source SHA:
 - GitHub Actions run URL, commit SHA and result of `validation-gate` for `develop` or `release-gate` for `main`:
-- Independent reviewer and reviewed SHA, or explicit owner exception for this PR and SHA:
+- Reviewer and reviewed SHA, or "no human review" (`develop` needs none; for `main` add who gave the explicit OK):
 - 2-pass self-review completed on the final SHA: yes / no
 - Local checks with results and test counts:
 - Checks and runtime proof not run, and why (agents run runtime checks only when the owner requests them):
