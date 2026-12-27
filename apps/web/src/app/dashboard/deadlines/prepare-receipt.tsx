@@ -7,10 +7,11 @@ import type { ReceiptMembership } from "./collection-receipt";
 
 const FAILURE = "Le reçu n’a pas pu être préparé. Le paiement est bien enregistré.";
 
-export function PrepareReceipt({ organizationId, membershipId, onReady }: {
+export function PrepareReceipt({ organizationId, membershipId, onReady, onRefused }: {
   organizationId: string;
   membershipId: string;
   onReady: (membership: ReceiptMembership) => void;
+  onRefused: () => void;
 }) {
   const [loading, setLoading] = useState(false);
   const [notice, setNotice] = useState("");
@@ -36,6 +37,7 @@ export function PrepareReceipt({ organizationId, membershipId, onReady }: {
       const result = parseCheckoutRead(payload);
       if (controller.signal.aborted) return;
       if (result.ok && result.kind === "receipt") return onReady(result.membership);
+      if (!result.ok && result.failure === "forbidden") onRefused();
       setNotice(FAILURE);
     } catch {
       if (!controller.signal.aborted) setNotice(FAILURE);

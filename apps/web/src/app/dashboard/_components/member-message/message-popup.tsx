@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState, useTransition, type FormEvent, type MouseEvent } from "react";
 import { DiscardChangesDialog, useUnsavedChanges } from "@/components/unsaved-changes";
 import { Button } from "@/components/ui/button";
@@ -92,6 +93,8 @@ export default function MessagePopup({ subject, scope, onClose, onCloseAutoFocus
   const openButton = useRef<HTMLButtonElement>(null);
   const addPhoneButton = useRef<HTMLButtonElement>(null);
   const phoneSaved = useRef(false);
+  const accessRefused = useRef(false);
+  const router = useRouter();
 
   useEffect(() => {
     if (saving || !phoneSaved.current) return;
@@ -129,6 +132,11 @@ export default function MessagePopup({ subject, scope, onClose, onCloseAutoFocus
   const canOpen = usablePhone && !stopped && message !== "" && !saving;
   const lang = messageLanguages.find((item) => item.key === language)?.lang;
   const isCurrent = () => currentSessionRevision() === revision;
+
+  function close() {
+    onClose();
+    if (accessRefused.current) router.refresh();
+  }
 
   function clearOutcome() {
     setNotice("");
@@ -177,10 +185,12 @@ export default function MessagePopup({ subject, scope, onClose, onCloseAutoFocus
       setBlockedHref(result.href);
       setNotice(BLOCKED_WINDOW_MESSAGE);
     } else {
-      const answered = answeredState(state, result.outcome);
+      const { outcome } = result;
+      accessRefused.current = outcome.result === "details-hidden" || (outcome.result === "denied" && outcome.reason === "access");
+      const answered = answeredState(state, outcome);
       setState(answered.state);
       setNotice(answered.notice);
-      setRetry(result.outcome.result === "unavailable");
+      setRetry(outcome.result === "unavailable");
       if (answered.state.lock === "denied") {
         setDraft(null);
         setPhoneForm(false);
@@ -220,11 +230,11 @@ export default function MessagePopup({ subject, scope, onClose, onCloseAutoFocus
 
   if (lock === "denied") {
     return (
-      <Dialog open onOpenChange={(next) => { if (!next) onClose(); }}>
+      <Dialog open onOpenChange={(next) => { if (!next) close(); }}>
         <DialogContent aria-describedby={undefined} lang="fr-MA" nested onCloseAutoFocus={onCloseAutoFocus}>
           <DialogHeader title="Message WhatsApp" />
           <p className="mt-2 text-sm" role="alert">{notice}</p>
-          <div className="mt-5"><DialogActions><Button onClick={onClose} size="operational" type="button" variant="outline">Fermer</Button></DialogActions></div>
+          <div className="mt-5"><DialogActions><Button onClick={close} size="operational" type="button" variant="outline">Fermer</Button></DialogActions></div>
         </DialogContent>
       </Dialog>
     );
@@ -241,7 +251,7 @@ export default function MessagePopup({ subject, scope, onClose, onCloseAutoFocus
   }
 
   return (
-    <Dialog open onOpenChange={(next) => { if (!next) onClose(); }}>
+    <Dialog open onOpenChange={(next) => { if (!next) close(); }}>
       <DialogContent
         lang="fr-MA"
         nested

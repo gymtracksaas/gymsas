@@ -252,7 +252,8 @@ export default function CheckoutDialog({ capabilities, task, dismiss, onCloseAut
       {!showCode && summary && <ReceiptSummaryCard className="my-3" operation={task.kind === "renew" ? "renewal" : "late-payment"} receipt={summary} timeZone={timeZone} />}
       {!showCode && receipt && !summary && <p className="my-3 break-all text-sm tabular-nums">Reçu {receipt.id}<br/>{receipt.receivedAtText || formatSiteDateTime(receipt.receivedAt, timeZone)}</p>}
       {!showCode && sendable && <PrepareReceipt organizationId={org} membershipId={sendable.membershipId}
-        onReady={membership => setSummary(collectionReceipt({ membership, target: sendable, payment: sendable.payment, period: sendable.period }))} />}
+        onReady={membership => setSummary(collectionReceipt({ membership, target: sendable, payment: sendable.payment, period: sendable.period }))}
+        onRefused={() => { accessRefused.current = true; }} />}
       {!showCode && capabilities.canReverse && receipt && !receipt.reversed && !correction && <Button type="button" variant="outline" onClick={() => {
         setCorrection(true); setDone(false); setNotice("");
       }}>Corriger ce règlement</Button>}
