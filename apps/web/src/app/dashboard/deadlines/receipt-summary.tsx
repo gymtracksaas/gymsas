@@ -5,7 +5,7 @@ import { formatSiteDate } from "@/lib/format";
 import { Button } from "@/components/ui/button";
 import { MessageButton } from "../_components/member-message/message-button";
 
-import { receiptAmountLine, receiptLabels, receiptRecordedAt, receiptRenewalFrom, receiptText, type ReceiptOperation, type ReceiptSummary } from "./receipt";
+import { receiptAmountLine, receiptLabels, receiptPeriodLine, receiptRecordedAt, receiptRenewalFrom, receiptText, type ReceiptOperation, type ReceiptSummary } from "./receipt";
 
 export function ReceiptSummaryCard({ receipt, operation, timeZone, className }: {
   receipt: ReceiptSummary;
@@ -22,7 +22,7 @@ export function ReceiptSummaryCard({ receipt, operation, timeZone, className }: 
     [receiptLabels.member, `${receipt.member.firstName} ${receipt.member.lastName} · ${receipt.member.memberNumber}`],
     [receiptLabels.site, receipt.site.name],
     [receiptLabels.plan, `${receipt.plan.name} · ${receipt.plan.durationMonths} mois`],
-    [receiptLabels.period, `${formatSiteDate(receipt.startDate)} – ${formatSiteDate(receipt.endDate)}`],
+    [receiptLabels.period, receiptPeriodLine(receipt)],
     [receiptLabels.membershipEnds, formatSiteDate(receipt.endDate)],
     ...(renewalFrom ? [[receiptLabels.renewalFrom, formatSiteDate(renewalFrom)] as [string, string]] : []),
     [receiptLabels.amount, receiptAmountLine(receipt)],

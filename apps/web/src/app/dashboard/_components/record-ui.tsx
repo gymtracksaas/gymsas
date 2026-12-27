@@ -13,13 +13,14 @@ export const recordRowClass = "group/row relative flex items-center gap-3 px-4 p
 
 export const recordInnerLinkClass = "relative z-10 rounded-sm break-words text-foreground underline-offset-4 hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none";
 
-export function RecordLink({ href, label, children }: { href: string; label?: string; children: ReactNode }) {
+export function RecordLink({ href, label, scroll, children }: { href: string; label?: string; scroll?: boolean; children: ReactNode }) {
   return (
     <Link
       aria-label={label}
       className="flex min-h-11 shrink-0 items-center gap-1 text-sm font-medium text-muted-foreground no-underline after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-ring focus-visible:after:ring-inset"
       href={href}
       prefetch={false}
+      scroll={scroll}
     >
       <span className="sr-only">{children}</span>
       <ChevronRight aria-hidden="true" className="size-4 shrink-0 transition-transform duration-200 ease-out group-hover/row:translate-x-0.5 group-hover/row:text-foreground motion-reduce:transition-none" />

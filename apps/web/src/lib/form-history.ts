@@ -1,0 +1,55 @@
+export interface FormHistoryBrowser {
+  push(): void;
+  go(delta: number): void;
+  isChanged(): boolean;
+  ask(leave: () => void): void;
+}
+
+export function createFormHistory({ push, go, isChanged, ask }: FormHistoryBrowser) {
+  let duplicated = false;
+  let settling = false;
+  let leaving = false;
+
+  function leave() {
+    if (leaving) return;
+    leaving = true;
+    const steps = duplicated ? -2 : -1;
+    duplicated = false;
+    go(steps);
+  }
+
+  return {
+    leave,
+    isLeaving: () => leaving,
+    edited() {
+      if (duplicated || settling || leaving || !isChanged()) return;
+      duplicated = true;
+      push();
+    },
+    settle() {
+      if (!duplicated || leaving) return;
+      duplicated = false;
+      settling = true;
+      go(-1);
+    },
+    traversed(stillOpen: boolean) {
+      if (settling) {
+        settling = false;
+        return;
+      }
+      if (!stillOpen) return;
+      if (leaving) {
+        go(-1);
+        return;
+      }
+      if (!duplicated) return;
+      if (isChanged()) {
+        push();
+        ask(leave);
+        return;
+      }
+      duplicated = false;
+      leave();
+    },
+  };
+}

@@ -1,6 +1,6 @@
 import { FormCancelLink, FormDialogBody } from "@/app/dashboard/_components/dashboard-form-dialog";
 
-import { ActionLink } from "@/components/actions";
+import { SECONDARY_ACTION_CLASS } from "@/components/actions";
 import { Card } from "@/components/ui/card";
 import { UnsavedChangesScope } from "@/components/unsaved-changes";
 import { createCustomerApiRequester } from "@/lib/api/customer-api";
@@ -20,8 +20,8 @@ export async function EditMemberScreen({ params, searchParams, inDialog = false 
   const FormWorkspace = inDialog ? FormDialogBody : MembersWorkspace;
   const [{ memberId }, query] = await Promise.all([params, searchParams]);
   const selection = await selectedOrganization(query.organization, `/dashboard/members/${encodeURIComponent(memberId)}/edit`);
-  if ("failure" in selection) return <MemberFailure failure={selection.failure} />;
-  if (typeof selection.organizationId !== "string" || !validUuid(memberId)) return <MemberFailure failure="validation" />;
+  if ("failure" in selection) return <MemberFailure failure={selection.failure} inDialog={inDialog} />;
+  if (typeof selection.organizationId !== "string" || !validUuid(memberId)) return <MemberFailure failure="validation" inDialog={inDialog} />;
 
   const request = createCustomerApiRequester();
   const current = await request<Member>({
@@ -36,7 +36,7 @@ export async function EditMemberScreen({ params, searchParams, inDialog = false 
         return <WorkspaceRefusal organization={refused.organization} workspace={refused.workspace} page="members" title="Membres indisponibles" inDialog={inDialog} />;
       }
     }
-    return <MemberFailure failure={current.failure} />;
+    return <MemberFailure failure={current.failure} inDialog={inDialog} />;
   }
   const member = current.data;
   const organization = current.organization;
@@ -52,13 +52,13 @@ export async function EditMemberScreen({ params, searchParams, inDialog = false 
       <p className="max-w-3xl text-sm leading-relaxed text-muted-foreground">Votre accès actuel à la salle ou au site ne permet pas de modifier ce membre.</p>
     </section>
     <Card className="gap-4 rounded-2xl p-5">
-      <ActionLink emphasis="secondary" href={memberHref}>Voir le membre</ActionLink>
+      <FormCancelLink fullPage className={SECONDARY_ACTION_CLASS} href={memberHref}>Voir le membre</FormCancelLink>
     </Card>
   </FormWorkspace>;
 
   const sites = organization.sites;
 
-  return <FormWorkspace organization={organization} workspace={current.workspace} back={{ href: memberHref, label: "Retour au membre" }}>
+  return <FormWorkspace organization={organization} workspace={current.workspace} back={{ href: memberHref, label: "Retour au membre", fullPage: true }}>
     <section aria-labelledby="edit-member-heading" className="flex flex-col gap-3">
       <h1 className="text-2xl font-semibold tracking-tight break-words sm:text-3xl" id="edit-member-heading">Modifier le membre</h1>
       <p className="max-w-3xl text-sm leading-relaxed text-muted-foreground">La salle et le site ne changent pas. Un champ de contact laissé vide efface la valeur enregistrée.</p>
@@ -67,7 +67,7 @@ export async function EditMemberScreen({ params, searchParams, inDialog = false 
       <UnsavedChangesScope>
         <MemberForm action={updateMemberAction} organizationId={current.organizationId} sites={sites.map(({ id, name }) => ({ id, name }))} member={member} />
         <div>
-          <FormCancelLink className="inline-flex min-h-11 items-center text-sm font-semibold text-primary transition-colors hover:text-success-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none" href={memberHref}>Annuler</FormCancelLink>
+          <FormCancelLink fullPage className="inline-flex min-h-11 items-center text-sm font-semibold text-primary transition-colors hover:text-success-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none" href={memberHref}>Annuler</FormCancelLink>
         </div>
       </UnsavedChangesScope>
     </Card>

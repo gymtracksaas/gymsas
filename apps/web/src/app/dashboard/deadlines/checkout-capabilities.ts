@@ -26,6 +26,6 @@ export function checkoutCapabilities(organization: MeContextOrganization): Check
   };
 }
 
-type CheckoutPeriodTarget = Pick<Deadline, "membershipId" | "periodId" | "name" | "memberNumber" | "site">;
+type CheckoutPeriodTarget = Pick<Deadline, "periodId" | "name" | "memberNumber" | "site"> & Partial<Pick<Deadline, "membershipId" | "phone">>;
 export type CheckoutTask = { kind: "code" } | { kind: "cash"; row: CheckoutPeriodTarget } | { kind: "renew"; row: RenewalTarget };
 export type RenewalTarget = { membershipId: string; name: string; memberNumber: string | null; site: string };

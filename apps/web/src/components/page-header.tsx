@@ -4,9 +4,9 @@ import { ArrowLeft } from "lucide-react";
 import { WorkspaceLink } from "@/components/unsaved-changes";
 import { workspaceLinkClass } from "@/components/ui/link-styles";
 
-export function BackLink({ href, label }: { href: string; label: string }) {
+export function BackLink({ href, label, fullPage }: { href: string; label: string; fullPage?: boolean }) {
   return (
-    <WorkspaceLink className={`${workspaceLinkClass} -my-1.5 gap-1.5 self-start text-muted-foreground hover:text-foreground`} href={href} prefetch={false}>
+    <WorkspaceLink className={`${workspaceLinkClass} -my-1.5 gap-1.5 self-start text-muted-foreground hover:text-foreground`} fullPage={fullPage} href={href} prefetch={false}>
       <ArrowLeft aria-hidden="true" className="size-4" />
       {label}
     </WorkspaceLink>

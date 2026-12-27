@@ -13,6 +13,7 @@ export interface ReceiptSummary {
   plan: { id: string; name: string; durationMonths: number };
   startDate: string;
   endDate: string;
+  paidPeriod?: { startDate: string; endDate: string };
   nextPaymentDate: string;
   amountMinor: string;
   currency: "MAD";
@@ -134,6 +135,11 @@ export const receiptLabels = {
   copyFailed: "Copie impossible. Sélectionnez le texte du reçu.",
 } as const;
 
+export function receiptPeriodLine(receipt: ReceiptSummary): string {
+  const { startDate, endDate } = receipt.paidPeriod ?? receipt;
+  return `${formatSiteDate(startDate)} – ${formatSiteDate(endDate)}`;
+}
+
 export function receiptAmountLine(receipt: ReceiptSummary, language: MessageLanguage = "fr"): string {
   const amount = formatMad(receipt.amountMinor);
   return receipt.exempt ? `${amount} (${receiptWords[language].free})` : amount;
@@ -171,7 +177,7 @@ export function receiptText(
     ...(cancelled ? [copy.cancelled] : []),
     line(copy.member, `${receipt.member.firstName} ${receipt.member.lastName} (${receipt.member.memberNumber})`),
     line(copy.plan, `${receipt.plan.name} · ${receipt.plan.durationMonths} ${copy.months(receipt.plan.durationMonths)}`),
-    line(copy.period, `${formatSiteDate(receipt.startDate)} – ${formatSiteDate(receipt.endDate)}`),
+    line(copy.period, receiptPeriodLine(receipt)),
     line(copy.membershipEnds, formatSiteDate(receipt.endDate)),
     ...(renewalFrom ? [line(copy.renewalFrom, formatSiteDate(renewalFrom))] : []),
     line(copy.amount, receiptAmountLine(receipt, language)),

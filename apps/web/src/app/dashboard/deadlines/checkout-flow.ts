@@ -1,6 +1,6 @@
 type CheckoutTask =
   | { kind: "code" }
-  | { kind: "cash"; row: { membershipId: string; periodId: string | null } }
+  | { kind: "cash"; row: { membershipId?: string; periodId: string | null } }
   | { kind: "renew"; row: { membershipId: string } };
 
 export type CheckoutOperation = "code" | "correction" | "renewal" | "collection" | "none";

@@ -5,14 +5,14 @@ import { createPortal } from "react-dom";
 import { Skeleton } from "@/components/ui/skeleton";
 import { FormFieldsSkeleton } from "./loading-skeletons";
 
-function PendingForm({ reveal }: { reveal: () => void }) {
+function PendingForm({ label, reveal }: { label: string; reveal: () => void }) {
   useEffect(() => {
     const timer = setTimeout(reveal, 300);
     return () => clearTimeout(timer);
   }, [reveal]);
 
   return <div className="space-y-4">
-    <p className="sr-only" role="status">Chargement du formulaire</p>
+    <p className="sr-only" role="status">{label}</p>
     <div aria-hidden="true">
       <Skeleton className="mb-4 h-7 w-56 max-w-full" />
       <FormFieldsSkeleton fields={4} />
@@ -25,8 +25,9 @@ function ReadyForm({ reveal, children }: { reveal: () => void; children: ReactNo
   return children;
 }
 
-export function DeferredFormDialog({ children, onDismiss, renderDialog }: {
+export function DeferredFormDialog({ children, pendingLabel = "Chargement du formulaire", onDismiss, renderDialog }: {
   children: ReactNode;
+  pendingLabel?: string;
   onDismiss: () => void;
   renderDialog: (open: boolean, content: ReactNode) => ReactNode;
 }) {
@@ -53,7 +54,7 @@ export function DeferredFormDialog({ children, onDismiss, renderDialog }: {
   return <>
     <span hidden ref={createHost} />
     {host && createPortal(
-      <Suspense fallback={<PendingForm reveal={reveal} />}>
+      <Suspense fallback={<PendingForm label={pendingLabel} reveal={reveal} />}>
         <ReadyForm reveal={reveal}>{children}</ReadyForm>
       </Suspense>,
       host,

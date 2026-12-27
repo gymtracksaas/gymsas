@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 
 import { renderDashboardFile, signInForPageRender } from "../../../../test-support/page-render.mjs";
@@ -26,22 +27,25 @@ const member = (n, overrides = {}) => ({
 });
 const page = (items) => ({ items, limit: 25, offset: 0, hasMore: false });
 
-async function render(file, responses) {
+async function render(file, responses, { name = "default", workspaceOrganization = organization, query = {}, ...props } = {}) {
   const paths = [];
+  const queries = {};
   globalThis.fetch = async (url) => {
-    const { pathname } = new URL(String(url));
+    const { pathname, searchParams } = new URL(String(url));
     paths.push(pathname);
+    queries[pathname] = Object.fromEntries(searchParams);
     return Response.json({
       data: responses[pathname],
-      workspace: { user, organization, organizationCount: 1, platformAdmin: false },
+      workspace: { user, organization: workspaceOrganization, organizationCount: 1, platformAdmin: false },
     }, { headers: { "x-gymtrack-workspace": "selected" } });
   };
-  const html = await renderDashboardFile(file, "default", {
+  const html = await renderDashboardFile(file, name, {
+    ...props,
     params: Promise.resolve({ memberId: id(51) }),
-    searchParams: Promise.resolve({ organization: organization.id }),
+    searchParams: Promise.resolve({ organization: organization.id, ...query }),
   });
   const text = html.split("<").map((part) => part.slice(part.indexOf(">") + 1)).join(" ").replace(/\s+/g, " ");
-  return { text, paths };
+  return { html, text, paths, queries };
 }
 
 test("members with the same name are told apart by number, phone and site in one request", async () => {
@@ -63,10 +67,11 @@ test("the member page shows the number beside the name and keeps its other detai
   const { text, paths } = await render("members/[memberId]/page.tsx", {
     [`/members/${id(51)}`]: member(1),
     "/memberships": page([]),
+    "/membership-periods": page([]),
   });
   assert.match(text, /Amine Demo GT-000001 Actif/);
   assert.match(text, /Téléphone \+212600000011 E-mail amine@example\.test Site Centre/);
-  assert.deepEqual(paths.sort(), [`/members/${id(51)}`, "/memberships"]);
+  assert.deepEqual(paths.sort(), [`/members/${id(51)}`, "/membership-periods", "/memberships"]);
 });
 
 test("both pages work with the previous API, which sends no member number", async () => {
@@ -74,7 +79,104 @@ test("both pages work with the previous API, which sends no member number", asyn
   delete previous.memberNumber;
   const list = await render("members/page.tsx", { "/members": page([previous]) });
   assert.match(list.text, /Amine Demo \+212600000011 · Centre Actif Voir le membre/);
-  const detail = await render("members/[memberId]/page.tsx", { [`/members/${id(51)}`]: previous, "/memberships": page([]) });
+  const detail = await render("members/[memberId]/page.tsx", { [`/members/${id(51)}`]: previous, "/memberships": page([]), "/membership-periods": page([]) });
   assert.match(detail.text, /Amine Demo Actif/);
   for (const { text } of [list, detail]) assert.doesNotMatch(text, /GT-/);
+});
+
+const membership = (n, status, startDate, endDate, localDate = "2026-12-20") => ({
+  id: id(70 + n), organizationId: organization.id, siteId: id(2), memberId: id(51), planId: id(5),
+  startDate, endDate, status: "active", createdAt: "2026-10-12T12:00:00.000Z", updatedAt: "2026-10-12T12:00:00.000Z",
+  validity: { status, localDate, timezone: "Africa/Casablanca", evaluatedAt: `${localDate}T12:00:00.000Z` },
+  member: { id: id(51), firstName: "Amine", lastName: "Demo" }, plan: { id: id(5), name: "Mensuel" },
+});
+const period = (n, overrides = {}) => ({
+  id: id(80 + n), membershipId: id(71), memberId: id(51), siteId: id(2), startsOn: "2026-12-01", endsOnExclusive: "2027-01-01",
+  dueDate: "2026-12-01", priceMinor: "30000", state: "overdue", ...overrides,
+});
+const customOrganization = (permissions) => ({
+  ...organization, role: "custom", customRole: { id: id(9), name: "Accueil", permissions },
+});
+const profile = (options) => render("members/[memberId]/screen.tsx", {
+  [`/members/${id(51)}`]: member(1),
+  "/memberships": page([membership(1, "active", "2026-12-01", "2026-12-31")]),
+  "/membership-periods": { items: [period(1), period(2, { state: "paid", dueDate: "2026-11-01", startsOn: "2026-11-01", endsOnExclusive: "2026-12-01" })], limit: 12, offset: 0, hasMore: true },
+}, { name: "MemberProfileScreen", ...options });
+const count = (text, wanted) => text.split(wanted).length - 1;
+
+test("the popup and the page show the same sections from the same reads", async () => {
+  const [full, popup] = [await profile({ inDialog: false }), await profile({ inDialog: true })];
+  for (const { text, paths, queries } of [full, popup]) {
+    assert.deepEqual(paths.sort(), [`/members/${id(51)}`, "/membership-periods", "/memberships"]);
+    assert.deepEqual(queries["/membership-periods"], { memberId: id(51), limit: "12", offset: "0" });
+    assert.match(text, /Amine Demo GT-000001 Actif/);
+    assert.match(text, /300,00\sMAD En retard Paiement dû le 01\/12\/2026 Encaisser Rappel WhatsApp/);
+    assert.match(text, /300,00\sMAD Payé Paiement dû le 01\/11\/2026 Voir le reçu/);
+    assert.match(text, /Paiements Voir les paiements/);
+    assert.equal(count(text, "Rappel WhatsApp"), 2, "one overdue period and the latest membership");
+    assert.match(text, /Page suivante/);
+  }
+  assert.match(full.text, /Retour aux membres/);
+  assert.doesNotMatch(popup.text, /Retour aux membres/);
+});
+
+test("the page links of one section keep the place of the other", async () => {
+  const { html } = await profile({ inDialog: true, query: { q: "Amine", periodOffset: "12" } });
+  assert.match(html, /q=Amine&amp;periodOffset=24/);
+  const { text, paths } = await profile({ query: { periodOffset: "x" } });
+  assert.match(text, /Page de règlements invalide/);
+  assert.ok(!paths.includes("/membership-periods"));
+});
+
+test("a role that only reads members gets three short texts, no other read and no action", async () => {
+  const { text, paths } = await profile({ inDialog: true, workspaceOrganization: customOrganization(["members.read"]) });
+  assert.deepEqual(paths, [`/members/${id(51)}`]);
+  for (const refused of ["les abonnements de cette salle", "les règlements", "les paiements"]) {
+    assert.match(text, new RegExp(`Votre rôle ne permet pas de voir ${refused}\\.`));
+  }
+  assert.doesNotMatch(text, /MAD|Modifier le membre|Créer un abonnement|Renouveler|Encaisser|Voir le reçu|Voir les paiements|Rappel WhatsApp/);
+});
+
+test("the cashier collects, renews and reminds without past payments, receipts or edition", async () => {
+  const { text } = await profile({ inDialog: true, workspaceOrganization: customOrganization([
+    "members.create", "members.read", "memberships.create", "memberships.read", "payments.collect", "periods.generate", "periods.read", "plans.read",
+  ]) });
+  for (const action of [/Renouveler/, /Encaisser/, /Rappel WhatsApp/]) assert.match(text, action);
+  assert.match(text, /Votre rôle ne permet pas de voir les paiements\./);
+  assert.doesNotMatch(text, /Voir les paiements|Voir le reçu|Modifier le membre/);
+});
+
+test("a read-only gym keeps its notice and shows no action", async () => {
+  const { text } = await profile({ workspaceOrganization: { ...organization, status: "suspended" } });
+  assert.match(text, /Cette salle est en lecture seule/);
+  assert.doesNotMatch(text, /Modifier le membre|Créer un abonnement|Renouveler|Encaisser|Voir le reçu|Rappel WhatsApp/);
+});
+
+test("the page and the popup use one profile screen and links return to the right place", () => {
+  const source = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
+  const popup = source("../@formDialog/(.)members/[memberId]/page.tsx");
+  assert.match(source("./[memberId]/page.tsx"), /<MemberProfileScreen params=\{params\} searchParams=\{searchParams\} \/>/);
+  assert.match(popup, /<DashboardFormDialog title="Fiche du membre" record wide>/);
+  assert.match(popup, /<MemberProfileScreen [^>]*inDialog \/>/);
+  assert.match(source("./page.tsx"), /<RecordLink href=\{memberDetailHref\([^>]*scroll=\{false\}>/);
+  for (const path of ["../memberships/_components/membership-list.tsx", "../memberships/[membershipId]/page.tsx"]) {
+    assert.match(source(path), /\/dashboard\/members\/\$\{membership\.memberId\}`[^>]*scroll=\{false\}>/, path);
+  }
+  assert.match(source("./[memberId]/screen.tsx"), /inDialog \? "replace" : "document"/);
+  const pagination = source("../../../components/pagination.tsx");
+  assert.match(pagination, /replace: \{ replace: true, scroll: false \}/);
+  assert.equal(pagination.match(/<Link \{\.\.\.mode\}/g)?.length, 4);
+  assert.match(source("./_components/register-collect-form.tsx"), /replace=\{dismiss !== null\}\s+scroll=\{false\}/);
+  assert.match(source("./_components/pending-registration-receipt.tsx"), /if \(dismiss\) router\.replace\(href, \{ scroll: false \}\)/);
+  const edit = source("./[memberId]/edit/screen.tsx");
+  assert.equal(edit.match(/<FormCancelLink fullPage/g)?.length, 2);
+  assert.match(edit, /label: "Retour au membre", fullPage: true/);
+});
+
+test("another member starts with the same site and one submit runs at a time", () => {
+  const source = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
+  const form = source("./_components/member-form.tsx");
+  assert.match(form, /sites\.some\(\(site\) => site\.id === keptSite\) \? keptSite : ""/);
+  assert.match(form, /if \(pending \|\| unresolved \|\| inFlight\.current\) return;\s+inFlight\.current = true;/);
+  assert.match(source("./_components/register-collect-form.tsx"), /sites\.find\(\(site\) => site\.id === keptSiteId\)/);
 });

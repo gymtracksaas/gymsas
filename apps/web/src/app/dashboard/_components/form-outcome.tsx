@@ -8,7 +8,8 @@ import { DialogActions, DialogClose, DialogHeader, firstField } from "@/componen
 import { useSurroundingUnsavedChanges } from "@/components/unsaved-changes";
 
 type Creation = { title: string; another: string; view: string; href: string };
-const Complete = createContext<((result: Creation | string) => void) | null>(null);
+const Complete = createContext<((result: Creation | string, siteId: string) => void) | null>(null);
+const KeptSite = createContext("");
 const Notify = createContext<(message: string) => void>(() => undefined);
 
 export function SaveFeedback({ children }: { children: ReactNode }) {
@@ -30,6 +31,10 @@ export function useSaveFeedback() {
   return useContext(Notify);
 }
 
+export function useKeptSite() {
+  return useContext(KeptSite);
+}
+
 export function useDialogAction<State extends { savedHref?: string; message: string | null }>(
   action: (state: State, data: FormData) => Promise<State>,
   outcome: Omit<Creation, "href"> | string,
@@ -39,23 +44,26 @@ export function useDialogAction<State extends { savedHref?: string; message: str
   return async (state: State, data: FormData) => {
     data.set("inDialog", "true");
     const result = await action(state, data);
-    if (result.savedHref) complete(typeof outcome === "string" ? outcome : { ...outcome, href: result.savedHref });
+    const siteId = data.get("siteId");
+    if (result.savedHref) complete(typeof outcome === "string" ? outcome : { ...outcome, href: result.savedHref }, typeof siteId === "string" ? siteId : "");
     return result;
   };
 }
 
-export function FormOutcome({ children, dismiss }: { children: (confirmation: ReactNode) => ReactNode; dismiss: () => void }) {
+export function FormOutcome({ children, dismiss, onView }: { children: (confirmation: ReactNode) => ReactNode; dismiss: () => void; onView?: () => void }) {
+  const [keptSite, setKeptSite] = useState("");
   const [created, setCreated] = useState<Creation | null>(null);
   const guard = useSurroundingUnsavedChanges();
   const notify = useSaveFeedback();
   const heading = useRef<HTMLDivElement>(null);
 
-  function complete(result: Creation | string) {
+  function complete(result: Creation | string, siteId: string) {
     guard?.saved();
     if (typeof result === "string") {
       notify(result);
       dismiss();
     } else {
+      setKeptSite(siteId);
       setCreated(result);
     }
   }
@@ -73,7 +81,7 @@ export function FormOutcome({ children, dismiss }: { children: (confirmation: Re
       <DialogHeader icon={<Check />} title={created.title} />
       <DialogActions>
         <DialogClose asChild><Button variant="ghost" type="button">Fermer</Button></DialogClose>
-        <Button asChild variant="outline"><Link href={created.href} prefetch={false}>{created.view}</Link></Button>
+        <Button asChild variant="outline"><Link href={created.href} onNavigate={onView} prefetch={false} scroll={onView ? false : undefined}>{created.view}</Link></Button>
         <Button type="button" onClick={() => {
           const dialog = heading.current?.closest('[role="dialog"]');
           setCreated(null);
@@ -83,5 +91,5 @@ export function FormOutcome({ children, dismiss }: { children: (confirmation: Re
     </div>
   ) : null;
 
-  return <Complete.Provider value={complete}>{children(confirmation)}</Complete.Provider>;
+  return <Complete.Provider value={complete}><KeptSite.Provider value={keptSite}>{children(confirmation)}</KeptSite.Provider></Complete.Provider>;
 }

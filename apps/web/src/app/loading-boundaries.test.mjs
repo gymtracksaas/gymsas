@@ -80,6 +80,7 @@ test("intercepted form routes keep loading inside the form dialog", () => {
   assert.equal(existsSync(join(APP_DIR, slot, "[...dismiss]/loading.tsx")), false);
 
   for (const segment of [
+    "(.)members/[memberId]",
     "(.)members/[memberId]/edit",
     "(.)members/register",
     "(.)memberships/[membershipId]/edit",

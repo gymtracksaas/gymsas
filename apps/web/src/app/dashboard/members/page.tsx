@@ -239,7 +239,7 @@ function MemberRows({ page, organization, canCreate, filters, offset }: { page: 
               label={member.status === "active" ? "Actif" : "Inactif"}
               tone={member.status === "active" ? "positive" : "neutral"}
             />
-            <RecordLink href={memberDetailHref(member.id, organizationId, profileFilters)}>Voir le membre</RecordLink>
+            <RecordLink href={memberDetailHref(member.id, organizationId, profileFilters)} scroll={false}>Voir le membre</RecordLink>
           </li>
         ))}
       </ul>

@@ -17,6 +17,8 @@ import { checkoutMutationFields, checkoutOperation, type CheckoutMutationFields 
 import { captureRenewalAttempt, type RenewalAttempt } from "./renewal-attempt";
 import { formatMad, formatPrice, formatSiteDate, formatSiteDateTime, MOROCCO_TIME_ZONE } from "@/lib/format";
 import { membershipWindow } from "./receipt";
+import { collectionReceipt } from "./collection-receipt";
+import { PrepareReceipt } from "./prepare-receipt";
 import { ReceiptSummaryCard } from "./receipt-summary";
 import { currentSessionRevision } from "@/lib/auth/session-revision";
 import { markDashboardDataChanged } from "@/lib/view-data/route-freshness";
@@ -27,12 +29,13 @@ type CashRead = Extract<CheckoutReadResult, { kind: "cash" }>;
 type Receipt = Loaded<typeof collectCash>;
 type RenewalReceipt = Loaded<typeof renew>["receipt"];
 const homeLinkClass = "inline-flex min-h-11 items-center text-sm font-semibold text-primary underline-offset-4 hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none";
-export default function CheckoutDialog({ capabilities, task, dismiss, onCloseAutoFocus, onCodeSaved }: {
+export default function CheckoutDialog({ capabilities, task, dismiss, onCloseAutoFocus, onCodeSaved, onRecorded }: {
   capabilities: CheckoutCapabilities;
   task: CheckoutTask;
   dismiss: () => void;
   onCloseAutoFocus: (event: Event) => void;
   onCodeSaved?: () => void;
+  onRecorded?: () => void;
 }) {
   const router = useRouter();
   const { organizationId: org, cashPinRequired, hasCashPin } = capabilities;
@@ -57,6 +60,7 @@ export default function CheckoutDialog({ capabilities, task, dismiss, onCloseAut
   const [recovery, setRecovery] = useState<CashRecovery | null>(null);
   const pinRef = useRef<HTMLInputElement>(null);
   const maybeRecorded = useRef(false);
+  const accessRefused = useRef(false);
   const plan = options?.plans.find(item => item.id === planId);
   const free = plan?.price === "0.00";
   const end = plan && start ? membershipWindow(start, plan.months).endDate : "";
@@ -85,15 +89,21 @@ export default function CheckoutDialog({ capabilities, task, dismiss, onCloseAut
       const payload: unknown = await response.json();
       const result = parseCheckoutRead(payload);
       if (controller.signal.aborted) return;
-      if (!result.ok) return setNotice(result.message);
+      if (!result.ok) {
+        accessRefused.current = result.failure === "forbidden";
+        return setNotice(result.message);
+      }
       if (result.kind === "renew") {
         setOptions(result.options);
         setStart(result.options.start);
         setPlan(result.options.plans.some(plan => plan.id === result.options.planId) ? result.options.planId : "");
-      } else {
+      } else if (result.kind === "cash") {
         setPeriod(result.period);
         if (result.receipt?.ok) setReceipt(result.receipt.data);
-        else if (result.receipt) setNotice(result.receipt.message);
+        else if (result.receipt) {
+          accessRefused.current = result.receipt.failure === "forbidden";
+          setNotice(result.receipt.message);
+        }
       }
     }
     load().catch(() => {
@@ -101,6 +111,11 @@ export default function CheckoutDialog({ capabilities, task, dismiss, onCloseAut
     });
     return () => controller.abort();
   }, [org, task]);
+
+  function close() {
+    dismiss();
+    if (accessRefused.current) router.refresh();
+  }
 
   function openCode() {
     setRecovery(null);
@@ -118,6 +133,7 @@ export default function CheckoutDialog({ capabilities, task, dismiss, onCloseAut
     setLockedFields(null);
     const kind = cashRecovery(result);
     setRecovery(kind);
+    if (kind === "permission") accessRefused.current = true;
     setNotice(checkoutRetryNotice(result, maybeRecorded.current));
     if (!kind) return;
     const next = cashRecoveryNext(kind);
@@ -204,6 +220,7 @@ export default function CheckoutDialog({ capabilities, task, dismiss, onCloseAut
         setDone(true);
         markDashboardDataChanged({ sessionRevision: currentSessionRevision(), organizationId: org });
         router.refresh();
+        onRecorded?.();
       } catch {
         maybeRecorded.current = true;
         setLockedFields(fields);
@@ -215,9 +232,14 @@ export default function CheckoutDialog({ capabilities, task, dismiss, onCloseAut
   const timeZone = period?.timeZone ?? (summary ? capabilities.siteTimeZones[summary.site.id.toLowerCase()] : undefined) ?? MOROCCO_TIME_ZONE;
   const canCollect = capabilities.canCollect && period && !receipt && !period.paymentId && ["unpaid", "overdue"].includes(period.state);
   const ready = !done && (showCode || !!canCollect || correction || (task.kind === "renew" && !!plan && !!end));
+  const target = task.kind === "cash" ? task.row : null;
+  const sendable = done && !correction && receipt && !receipt.reversed && !summary && period &&
+    target?.membershipId && target.memberNumber && target.phone !== undefined
+    ? { membershipId: target.membershipId, phone: target.phone, memberNumber: target.memberNumber, site: target.site, payment: receipt, period }
+    : null;
   const title = showCode ? cashCodeCopy.title : task.kind === "renew" ? "Renouveler l’abonnement" :
     correction ? "Corriger l’encaissement" : receipt ? "Reçu d’encaissement" : "Confirmer l’encaissement";
-  return <Dialog open onOpenChange={open => { if (!open && !pending && !lockedFields) dismiss(); }}>
+  return <Dialog open onOpenChange={open => { if (!open && !pending && !lockedFields) close(); }}>
     <DialogContent onCloseAutoFocus={onCloseAutoFocus} lang="fr-MA" className="sm:max-w-md">
       <DialogHeader
         closeLabel={null}
@@ -229,6 +251,9 @@ export default function CheckoutDialog({ capabilities, task, dismiss, onCloseAut
         Du {formatSiteDate(period.from)} au {formatSiteDate(new Date(Date.parse(period.until + "T00:00:00Z") - 86400000).toISOString().slice(0,10))}</p>}
       {!showCode && summary && <ReceiptSummaryCard className="my-3" operation={task.kind === "renew" ? "renewal" : "late-payment"} receipt={summary} timeZone={timeZone} />}
       {!showCode && receipt && !summary && <p className="my-3 break-all text-sm tabular-nums">Reçu {receipt.id}<br/>{receipt.receivedAtText || formatSiteDateTime(receipt.receivedAt, timeZone)}</p>}
+      {!showCode && sendable && <PrepareReceipt organizationId={org} membershipId={sendable.membershipId}
+        onReady={membership => setSummary(collectionReceipt({ membership, target: sendable, payment: sendable.payment, period: sendable.period }))}
+        onRefused={() => { accessRefused.current = true; }} />}
       {!showCode && capabilities.canReverse && receipt && !receipt.reversed && !correction && <Button type="button" variant="outline" onClick={() => {
         setCorrection(true); setDone(false); setNotice("");
       }}>Corriger ce règlement</Button>}
@@ -267,7 +292,7 @@ export default function CheckoutDialog({ capabilities, task, dismiss, onCloseAut
           {codeMode && !done && <Button type="button" size="operational" variant="outline" disabled={pending} onClick={() => {
             setCodeMode(false); setRecovery(null); setNotice("");
           }}>{cashCodeCopy.cancel}</Button>}
-          {!codeMode && <Button type="button" size="operational" variant="outline" disabled={pending || !!lockedFields} onClick={dismiss}>{done || receipt && !correction ? cashCodeCopy.close : cashCodeCopy.cancel}</Button>}
+          {!codeMode && <Button type="button" size="operational" variant="outline" disabled={pending || !!lockedFields} onClick={close}>{done || receipt && !correction ? cashCodeCopy.close : cashCodeCopy.cancel}</Button>}
           {ready && !permissionDenied && <Button type="submit" size="operational" disabled={pending}>{showCode ? cashCodeCopy.save :
             lockedFields ? "Vérifier le résultat" : correction ? "Confirmer la correction" :
               task.kind === "renew" ? free ? "Confirmer la formule gratuite" : "Confirmer le renouvellement" :

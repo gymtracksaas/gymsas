@@ -14,6 +14,7 @@ import {
 } from '../src/payments/financial.controller.js';
 import { FinancialReadService } from '../src/payments/financial-read.service.js';
 import { FinancialWriteService } from '../src/payments/financial-write.service.js';
+import { cashierRolePreset } from '../src/staff-roles/cashier-role-preset.js';
 import {
   customerFixture,
   expectDatabaseCode,
@@ -22,6 +23,7 @@ import {
   type CustomerPostgresHarness,
 } from './support/customer-postgres-harness.js';
 import {
+  buildRbacTestApp,
   forbiddenBody,
   inactiveBody,
   memberApi,
@@ -1315,5 +1317,215 @@ describe('GYM-93 financial trigger invariants under a custom role', () => {
       currency: 'MAD',
     });
     expect(await agreementTerms(membershipAtlasOne)).toEqual(captured);
+  });
+});
+
+describe('member profile sections for each role (#791)', () => {
+  const users = { cashier: id(500), membersOnly: id(501), receipts: id(502), otherGym: id(503) };
+  const roles = { cashier: id(510), membersOnly: id(511), receipts: id(512) };
+  const staff = { cashier: id(520), membersOnly: id(521), receipts: id(522), otherGym: id(523) };
+  const plan = id(530);
+  const ownSite = { member: id(540), membership: id(550), period: id(560), payment: id(571) };
+  const newer = { period: id(561), payment: id(570) };
+  const unpaidPeriod = id(562);
+  const refusedPeriod = id(563);
+  const neighbour = { member: id(541), membership: id(551), period: id(564), payment: id(572) };
+  const otherSite = { member: id(542), membership: id(552), period: id(565), payment: id(573) };
+  const tokens: Record<string, string> = {
+    owner: atlasOwner,
+    manager: atlasManager,
+    ...users,
+  };
+  const receiptKeys = ['members.read', 'memberships.read', 'periods.read', 'payments.read', 'payments.collect'];
+  let profileApp: INestApplication;
+
+  beforeAll(async () => {
+    await admin`INSERT INTO auth.users VALUES
+      (${users.cashier}),(${users.membersOnly}),(${users.receipts}),(${users.otherGym})`;
+    await admin`INSERT INTO app.staff_roles(id, organization_id, name, catalog_version) VALUES
+      (${roles.cashier},${atlas},${cashierRolePreset.name},1),
+      (${roles.membersOnly},${atlas},'Members only',1),
+      (${roles.receipts},${atlas},'Profile receipts',1)`;
+    for (const [role, keys] of [
+      [roles.cashier, cashierRolePreset.permissionKeys],
+      [roles.membersOnly, ['members.read']],
+      [roles.receipts, receiptKeys],
+    ] as const) {
+      for (const key of keys) {
+        await admin`INSERT INTO app.staff_role_permissions(staff_role_id, permission_key) VALUES (${role}, ${key})`;
+      }
+    }
+    await admin`INSERT INTO app.staff_memberships(id, organization_id, auth_user_id, role, custom_role_id) VALUES
+      (${staff.cashier},${atlas},${users.cashier},NULL,${roles.cashier}),
+      (${staff.membersOnly},${atlas},${users.membersOnly},NULL,${roles.membersOnly}),
+      (${staff.receipts},${atlas},${users.receipts},NULL,${roles.receipts}),
+      (${staff.otherGym},${rif},${users.otherGym},'manager',NULL)`;
+    await admin`INSERT INTO app.site_assignments(id, organization_id, staff_membership_id, site_id) VALUES
+      (${id(580)},${atlas},${staff.cashier},${atlasOne}),
+      (${id(581)},${atlas},${staff.membersOnly},${atlasOne}),
+      (${id(582)},${atlas},${staff.receipts},${atlasOne}),
+      (${id(583)},${rif},${staff.otherGym},${rifOnly})`;
+    await admin`INSERT INTO app.membership_plans(id, organization_id, name, duration_months, price)
+      VALUES (${plan},${atlas},'Profile monthly',1,250)`;
+    await admin`INSERT INTO app.customers(id,organization_id,site_id,first_name,last_name,phone,status) VALUES
+      (${ownSite.member},${atlas},${atlasOne},'Profile','Own','+212600000791','active'),
+      (${neighbour.member},${atlas},${atlasOne},'Profile','Neighbour','+212600000792','active'),
+      (${otherSite.member},${atlas},${atlasTwo},'Profile','Other','+212600000793','active')`;
+    await admin`INSERT INTO app.memberships(id,organization_id,site_id,customer_id,membership_plan_id,start_date,end_date) VALUES
+      (${ownSite.membership},${atlas},${atlasOne},${ownSite.member},${plan},'2026-01-15','2026-12-31'),
+      (${neighbour.membership},${atlas},${atlasOne},${neighbour.member},${plan},'2026-01-15','2026-12-31'),
+      (${otherSite.membership},${atlas},${atlasTwo},${otherSite.member},${plan},'2026-01-15','2026-12-31')`;
+    await admin`INSERT INTO app.membership_periods(id,organization_id,site_id,customer_id,membership_id,starts_on,ends_on_exclusive,due_date,price_minor,status) VALUES
+      (${ownSite.period},${atlas},${atlasOne},${ownSite.member},${ownSite.membership},'2026-01-15','2026-02-15','2026-01-15',25000,'expected'),
+      (${newer.period},${atlas},${atlasOne},${ownSite.member},${ownSite.membership},'2026-02-15','2026-03-15','2026-02-15',25000,'expected'),
+      (${unpaidPeriod},${atlas},${atlasOne},${ownSite.member},${ownSite.membership},'2026-03-15','2026-04-15','2026-03-15',25000,'expected'),
+      (${refusedPeriod},${atlas},${atlasOne},${ownSite.member},${ownSite.membership},'2026-04-15','2026-05-15','2026-04-15',25000,'expected'),
+      (${neighbour.period},${atlas},${atlasOne},${neighbour.member},${neighbour.membership},'2026-01-15','2026-02-15','2026-01-15',25000,'expected'),
+      (${otherSite.period},${atlas},${atlasTwo},${otherSite.member},${otherSite.membership},'2026-01-15','2026-02-15','2026-01-15',25000,'expected')`;
+    await admin`INSERT INTO app.payments(id,organization_id,membership_period_id,amount_minor,received_at,recorded_at,recorded_by_auth_user_id,collected_site_id) VALUES
+      (${ownSite.payment},${atlas},${ownSite.period},25000,'2026-01-15T10:00:00Z','2026-01-15T10:00:00Z',${atlasOwner},${atlasOne}),
+      (${newer.payment},${atlas},${newer.period},25000,'2026-02-15T10:00:00Z','2026-02-15T10:00:00Z',${atlasOwner},${atlasOne}),
+      (${neighbour.payment},${atlas},${neighbour.period},25000,'2026-03-15T10:00:00Z','2026-03-15T10:00:00Z',${atlasOwner},${atlasOne}),
+      (${otherSite.payment},${atlas},${otherSite.period},25000,'2026-01-15T10:00:00Z','2026-01-15T10:00:00Z',${atlasOwner},${atlasTwo})`;
+    await admin`INSERT INTO app.period_settlements(organization_id,membership_period_id,payment_id) VALUES
+      (${atlas},${ownSite.period},${ownSite.payment}),
+      (${atlas},${newer.period},${newer.payment}),
+      (${atlas},${neighbour.period},${neighbour.payment}),
+      (${atlas},${otherSite.period},${otherSite.payment})`;
+    profileApp = await buildRbacTestApp({
+      database,
+      rollout: new RbacRolloutState([...cashierRolePreset.permissionKeys, 'members.update', 'payments.read']),
+      verifyJwt: async (token) => {
+        const userId = tokens[token];
+        if (!userId) throw new Error('Invalid synthetic JWT');
+        return { id: userId };
+      },
+    });
+  }, 60_000);
+
+  afterAll(async () => {
+    if (profileApp) await profileApp.close();
+  });
+
+  type Answer = 'shown' | 'empty' | 'forbidden' | 'missing';
+  const everything: Answer[] = ['shown', 'shown', 'shown', 'shown', 'shown', 'shown'];
+  const outsideSite: Answer[] = ['missing', 'missing', 'empty', 'empty', 'missing', 'missing'];
+  const nothing: Answer[] = Array.from({ length: 6 }, () => 'forbidden' as const);
+
+  it.each([
+    { who: 'owner', where: 'one site', token: 'owner', org: atlas, target: ownSite, answers: everything },
+    { who: 'owner', where: 'another site', token: 'owner', org: atlas, target: otherSite, answers: everything },
+    { who: 'manager', where: 'their site', token: 'manager', org: atlas, target: ownSite, answers: everything },
+    { who: 'manager', where: 'another site', token: 'manager', org: atlas, target: otherSite, answers: outsideSite },
+    { who: 'preset cashier', where: 'their site', token: 'cashier', org: atlas, target: ownSite,
+      answers: ['shown', 'shown', 'shown', 'forbidden', 'forbidden', 'forbidden'] as Answer[] },
+    { who: 'preset cashier', where: 'another site', token: 'cashier', org: atlas, target: otherSite,
+      answers: ['missing', 'missing', 'empty', 'forbidden', 'forbidden', 'forbidden'] as Answer[] },
+    { who: 'role with only members.read', where: 'their site', token: 'membersOnly', org: atlas, target: ownSite,
+      answers: ['shown', 'forbidden', 'forbidden', 'forbidden', 'forbidden', 'forbidden'] as Answer[] },
+    { who: 'manager of another gym', where: 'this gym', token: 'otherGym', org: atlas, target: ownSite, answers: nothing },
+    { who: 'manager of another gym', where: 'their own gym header', token: 'otherGym', org: rif, target: ownSite, answers: outsideSite },
+  ])('answers the $who for a member of $where', async ({ token, org, target, answers }) => {
+    const client = api(profileApp, token, org);
+    const [before] = await admin`SELECT last_name FROM app.customers WHERE id = ${target.member}`;
+    const calls = [
+      { send: () => client.get(`/members/${target.member}`), shown: { id: target.member, phone: expect.stringMatching(/^\+212/) } },
+      { send: () => client.get(`/memberships?memberId=${target.member}&include=relations`), limit: 25,
+        shown: { items: [expect.objectContaining({ id: target.membership, plan: { id: plan, name: 'Profile monthly' } })] } },
+      { send: () => client.get(`/membership-periods?memberId=${target.member}&limit=12`), limit: 12,
+        shown: { items: expect.arrayContaining([
+          expect.objectContaining({ id: target.period, state: 'paid', dueDate: '2026-01-15', priceMinor: '25000' }),
+        ]) } },
+      { send: () => client.get(`/payments?memberId=${target.member}&limit=25`), limit: 25,
+        shown: { items: expect.arrayContaining([
+          expect.objectContaining({ id: target.payment, amountMinor: '25000' }),
+        ]) } },
+      { send: () => client.get(`/payments/${target.payment}`), shown: { id: target.payment, amountMinor: '25000' } },
+      { send: () => client.patch(`/members/${target.member}`).send({ lastName: 'Edited' }),
+        shown: { id: target.member, lastName: 'Edited' } },
+    ];
+    for (const [index, { send, shown, limit }] of calls.entries()) {
+      const response = await send();
+      switch (answers[index]) {
+        case 'shown':
+          expect(response.status).toBe(200);
+          expect(response.body).toMatchObject(shown);
+          break;
+        case 'empty':
+          expect(response.status).toBe(200);
+          expect(response.body).toEqual({ items: [], limit, offset: 0, hasMore: false });
+          break;
+        case 'forbidden':
+          expect(response.status).toBe(403);
+          expect(response.body).toEqual(forbiddenBody);
+          break;
+        case 'missing':
+          expect(response.status).toBe(404);
+          expect(response.body).toEqual(notFoundBody);
+          break;
+        default:
+          expect.unreachable('unknown expected answer');
+      }
+    }
+    const [after] = await admin`SELECT last_name FROM app.customers WHERE id = ${target.member}`;
+    expect(after.last_name).toBe(answers[5] === 'shown' ? 'Edited' : before.last_name);
+    await admin`UPDATE app.customers SET last_name = ${before.last_name} WHERE id = ${target.member}`;
+  });
+
+  it('lists the payments of one member only, newest first and limited', async () => {
+    const client = api(profileApp, 'manager');
+    const all = await client.get(`/payments?memberId=${ownSite.member}&limit=25`).expect(200);
+    expect(all.body.items.map((item: { id: string }) => item.id)).toEqual([newer.payment, ownSite.payment]);
+    expect(all.body.hasMore).toBe(false);
+    const first = await client.get(`/payments?memberId=${ownSite.member}&limit=1`).expect(200);
+    expect(first.body.items.map((item: { id: string }) => item.id)).toEqual([newer.payment]);
+    expect(first.body).toMatchObject({ limit: 1, hasMore: true });
+  });
+
+  it('gives the cashier the receipt they just collected but no payment read', async () => {
+    const client = api(profileApp, 'cashier');
+    const collected = await client.post('/payments')
+      .set('Idempotency-Key', idempotencyKey())
+      .send({ periodId: unpaidPeriod, amountMinor: '25000' })
+      .expect(201);
+    expect(collected.body).toMatchObject({
+      memberId: ownSite.member,
+      membershipPeriodId: unpaidPeriod,
+      amountMinor: '25000',
+      periodState: 'paid',
+      reversal: null,
+    });
+    for (const path of [
+      `/payments?memberId=${ownSite.member}&limit=25`,
+      `/payments/${collected.body.id}`,
+      `/payments/${ownSite.payment}`,
+    ]) {
+      const refused = await client.get(path).expect(403);
+      expect(refused.body).toEqual(forbiddenBody);
+    }
+    const periods = await client.get(`/membership-periods?memberId=${ownSite.member}&limit=12`).expect(200);
+    expect(periods.body.items).toContainEqual(expect.objectContaining({ id: unpaidPeriod, state: 'paid' }));
+  });
+
+  it('refuses the next payment read and collection after each right is removed', async () => {
+    const client = api(profileApp, 'receipts');
+    const payments = `/payments?memberId=${ownSite.member}&limit=25`;
+    await client.get(payments).expect(200);
+    await admin`DELETE FROM app.staff_role_permissions
+      WHERE staff_role_id = ${roles.receipts} AND permission_key = 'payments.read'`;
+    for (const path of [payments, `/payments/${ownSite.payment}`]) {
+      const refused = await client.get(path).expect(403);
+      expect(refused.body).toEqual(forbiddenBody);
+    }
+    await client.get(`/membership-periods?memberId=${ownSite.member}&limit=12`).expect(200);
+
+    await admin`DELETE FROM app.staff_role_permissions
+      WHERE staff_role_id = ${roles.receipts} AND permission_key = 'payments.collect'`;
+    const refused = await client.post('/payments')
+      .set('Idempotency-Key', idempotencyKey())
+      .send({ periodId: refusedPeriod, amountMinor: '25000' })
+      .expect(403);
+    expect(refused.body).toEqual(forbiddenBody);
+    expect(await admin`SELECT id FROM app.payments WHERE membership_period_id = ${refusedPeriod}`).toHaveLength(0);
   });
 });

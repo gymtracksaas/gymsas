@@ -266,15 +266,25 @@ Forms ask before discarding typed values, through
 ## Members, plans and memberships
 
 - A member detail shows a private circular photo or the member's initial. Users with Member update permission at that site choose a JPEG, PNG or WebP picture of up to 25 MB, adjust a square crop by dragging or with labelled sliders, and save. They can also change or remove it. The dialog stays open with a French reason when a save fails. A staff detail shows the account photo to an Owner. The staff account owner edits it on **Mon profil**, reached from the account menu; the personal page is available even without a selected organization.
-- Returning from a member profile with Back to Members
-  restores the search, site, status and page carried from the Members list.
-  Dashboard and Members search accept the displayed member number as well as
+- Choosing a member anywhere in the dashboard opens the profile in a popup: centered on a computer,
+  full screen on a phone. Closing it goes back in the browser history, to the same page, filters,
+  search and scroll position. A refresh or a shared link opens the same profile as a full page, where
+  **Retour aux membres** restores the search, site, status and page carried from the Members list.
+- The profile has three sections, each with its own right: **Abonnements**, **Règlements** (state, due
+  date and amount) and **Paiements**. Past payments load only after **Voir les paiements**, at most 25,
+  newest first. Without the right, the section makes no request and a short text says that the role
+  does not allow it.
+- Staff edit, collect, renew, open a receipt or prepare a WhatsApp message from the profile. After a payment,
+  **Préparer le reçu WhatsApp** makes one read and shows a receipt that names the paid period. Show one
+  popup at a time: the profile is hidden while another popup is open and comes back when it closes.
+  Escape, the close button and the browser back button ask before an unfinished edit is lost.
+- Dashboard and Members search accept the displayed member number as well as
   names and phone numbers.
   A Members row shows the name and number, then the phone (or **Sans téléphone**) and
-  the site, then the status. The member page shows the number beside the name and
+  the site, then the status. The profile shows the number beside the name and
   keeps the email. A site outside the reader's authorized sites is
   **Ancien site autorisé** on both pages.
-  A profile opened directly returns to the default Members view.
+  For a profile opened from a shared link without filters, **Retour aux membres** opens the default Members view.
 - In the Members action row, **Mon code de caisse** opens personal code setup and
   **Nouveau membre et encaissement** opens registration. The registration form uses
   the same setup label when it asks for a cash code.

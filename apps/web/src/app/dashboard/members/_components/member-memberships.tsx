@@ -1,28 +1,29 @@
-import type { CustomerApiRequester } from "@/lib/api/customer-api";
-import { membershipRelationsPageValidator } from "../../memberships/relations";
+import type { ReactNode } from "react";
+import type { PaginationNavigation } from "@/components/pagination";
 import { membershipFailureMessage } from "../../memberships/contracts";
-import { MEMBERSHIP_PAGE_SIZE, pageOffset } from "../../memberships/navigation";
+import { MEMBERSHIP_PAGE_SIZE } from "../../memberships/navigation";
+import type { MembershipWithRelations } from "../../memberships/relations";
 import { MembershipList, MembershipPagination } from "../../memberships/_components/membership-list";
-import { memberDetailHref, type MemberListFilters } from "../contracts";
+import type { MemberMembershipsRead, MemberPeriodsRead } from "../member-profile-reads";
+import { membershipReminder, type ReminderChoice } from "../member-reminders";
 
-export async function MemberMemberships({ request, organizationId, memberId, offsetValue, listFilters, rowAction }: {
-  request: CustomerApiRequester;
-  organizationId: string; memberId: string; offsetValue?: string | string[];
-  listFilters: MemberListFilters;
-  rowAction?: Parameters<typeof MembershipList>[0]["rowAction"];
+export async function MemberMemberships({ organizationId, membershipsRead, periodsRead, offset, href, navigation, rowAction }: {
+  organizationId: string;
+  membershipsRead: MemberMembershipsRead | null;
+  periodsRead: MemberPeriodsRead | null;
+  offset: number;
+  href: (offset: number) => string;
+  navigation: PaginationNavigation;
+  rowAction: (membership: MembershipWithRelations, reminder: ReminderChoice | null) => ReactNode;
 }) {
-  let offset: number;
-  try { offset = pageOffset(offsetValue); }
-  catch { return <p role="alert">Page d’abonnements invalide. Rouvrez la fiche du membre pour recommencer.</p>; }
-  const query = new URLSearchParams({ memberId, limit: String(MEMBERSHIP_PAGE_SIZE), offset: String(offset), include: "relations" });
-  const result = await request({
-    path: `/memberships?${query}`, organizationId,
-    validateResponse: membershipRelationsPageValidator(organizationId, { memberId, limit: MEMBERSHIP_PAGE_SIZE, offset }),
-  });
+  if (!membershipsRead) return <p role="alert">Page d’abonnements invalide. Rouvrez la fiche du membre pour recommencer.</p>;
+  const [result, periods] = await Promise.all([membershipsRead, periodsRead]);
   if (!result.ok) return <p className="text-sm text-danger-foreground" role="alert">{membershipFailureMessage(result.failure)} Rechargez la page pour réessayer.</p>;
+  const { items, hasMore } = result.data;
+  const reminder = offset === 0 ? membershipReminder(items, periods?.ok ? periods.data.items : []) : null;
   return <div className="space-y-4">
-    {result.data.items.length ? <MembershipList items={result.data.items} organizationId={organizationId} rowAction={rowAction} showMember={false} /> : <p className="text-sm text-muted-foreground">Aucun abonnement sur cette page.</p>}
-    <MembershipPagination count={result.data.items.length} hasMore={result.data.hasMore} limit={MEMBERSHIP_PAGE_SIZE} offset={offset}
-      href={(membershipOffset) => memberDetailHref(memberId, organizationId, listFilters, membershipOffset)} />
+    {items.length ? <MembershipList items={items} organizationId={organizationId} rowAction={(membership) =>
+      rowAction(membership, reminder?.membershipId === membership.id ? reminder : null)} showMember={false} /> : <p className="text-sm text-muted-foreground">Aucun abonnement sur cette page.</p>}
+    <MembershipPagination count={items.length} hasMore={hasMore} limit={MEMBERSHIP_PAGE_SIZE} offset={offset} href={href} navigation={navigation} />
   </div>;
 }

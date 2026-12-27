@@ -12,7 +12,7 @@ export function MembersWorkspace({
 }: {
   organization: MeContextOrganization;
   workspace?: SelectedWorkspace;
-  back?: { href: string; label: string };
+  back?: { href: string; label: string; fullPage?: boolean };
   children: ReactNode;
 }) {
   return (

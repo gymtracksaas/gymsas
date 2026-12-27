@@ -146,10 +146,11 @@ export function memberSiteName(organization: MeContextOrganization, siteId: stri
 }
 
 export function memberDetailHref(
-  memberId: string, organizationId: string, filters: MemberListFilters = {}, membershipOffset?: number,
+  memberId: string, organizationId: string, filters: MemberListFilters = {}, membershipOffset?: number, periodOffset?: number,
 ): string {
   const query = memberNavigationQuery(organizationId, filters);
   if (membershipOffset !== undefined) query.set("membershipOffset", String(membershipOffset));
+  if (periodOffset !== undefined) query.set("periodOffset", String(periodOffset));
   return `/dashboard/members/${encodeURIComponent(memberId)}?${query}`;
 }
 

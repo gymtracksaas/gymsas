@@ -50,7 +50,7 @@ export async function PrefilledMembership(props: { organizationId: string; membe
         {result.hasMore ? <p className="text-sm text-muted-foreground">Plus de 100 formules correspondent. Précisez la recherche pour en trouver une autre.</p> : null}
       </section>
       <div>
-        <FormCancelLink className={workspaceLinkClass} href={workspaceHref(`/dashboard/members/${member.id}`, props.organizationId)}>Retour au membre</FormCancelLink>
+        <FormCancelLink fullPage className={workspaceLinkClass} href={workspaceHref(`/dashboard/members/${member.id}`, props.organizationId)}>Retour au membre</FormCancelLink>
       </div>
     </UnsavedChangesScope>
   </FormWorkspace>;

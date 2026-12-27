@@ -271,6 +271,43 @@ test("a checkout read returns period and receipt privately from one verified con
 });
 
 
+test("the receipt of a collected payment takes one membership read and needs the plan right", async () => {
+  const membershipId = id(80);
+  const cashier = ["payments.collect", "periods.read", "memberships.read", "members.read"];
+  const granted = { access: "granted", id: id(60), organizationId: ORGANIZATION_ID, name: "Mensuel", price: "250.00", currency: "MAD", durationMonths: 1 };
+  let plan = granted;
+  respond = ({ url }) => url.endsWith("/v1/me/context") ? contextFor(organization) : Response.json({
+    id: membershipId, organizationId: ORGANIZATION_ID, siteId: SITE_ID, startDate: "2026-11-01", endDate: "2026-11-30",
+    relations: { member: { access: "granted", id: id(3), organizationId: ORGANIZATION_ID, siteId: SITE_ID, firstName: "Amina", lastName: "Idrissi" }, plan },
+  });
+  const read = async () => {
+    calls.length = 0;
+    const response = await readCheckout(new Request("https://web.example.test/dashboard/deadlines/checkout-read", {
+      method: "POST", body: JSON.stringify({ organizationId: ORGANIZATION_ID, kind: "receipt", id: membershipId }),
+    }));
+    assert.equal(response.headers.get("Cache-Control"), "private, no-store");
+    return parseCheckoutRead(await response.json());
+  };
+  const businessReads = () => calls.filter(({ url }) => !url.endsWith("/v1/me/context")).map(({ url }) => url.replace(API_URL, ""));
+
+  organization = { ...organization, role: "custom", customRole: customRole([...cashier, "plans.read"]) };
+  assert.deepEqual(await read(), { ok: true, kind: "receipt", membership: {
+    membershipId, siteId: SITE_ID, member: { id: id(3), firstName: "Amina", lastName: "Idrissi" },
+    plan: { id: id(60), name: "Mensuel", durationMonths: 1 }, startDate: "2026-11-01", endDate: "2026-11-30",
+  } });
+  assert.deepEqual(businessReads(), [`/memberships/${membershipId}?include=relations`]);
+
+  plan = { access: "denied" };
+  const planRefused = await read();
+  plan = granted;
+  organization = { ...organization, customRole: customRole(["members.read", "memberships.read", "plans.read"]) };
+  const collectRefused = await read();
+  for (const refused of [planRefused, collectRefused]) {
+    assert.equal(refused.ok, false);
+    assert.doesNotMatch(JSON.stringify(refused), /Amina|Mensuel|2026-11/, "a refused receipt names nothing");
+  }
+});
+
 test("closing a checkout read cancels the upstream request before it can load a receipt", async () => {
   const controller = new AbortController();
   const entered = Promise.withResolvers();

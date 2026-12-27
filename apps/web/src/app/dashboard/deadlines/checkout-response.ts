@@ -3,7 +3,8 @@ import type { MeContextOrganization } from "@/lib/api/me-context";
 import { formatSiteDateTime } from "../../../lib/format.ts";
 import { cashCodeCopy } from "./cash-code-copy.ts";
 import { cashRecovery } from "./checkout-recovery.ts";
-import { parseRenewalOptions } from "./renewal-contract";
+import { receiptMembership } from "./collection-receipt.ts";
+import { parseRenewalOptions } from "./renewal-contract.ts";
 
 export type CheckoutOutcome<T> = { ok: true; data: T } | { ok: false; message: string; code?: string; failure?: CustomerFailure; uncertain?: true };
 
@@ -81,7 +82,7 @@ export function checkoutPeriod(value: unknown) {
 }
 
 function failure(row: Record<string, unknown>) {
-  return { ok: false as const, message: string(row.message) };
+  return { ok: false as const, message: string(row.message), ...(row.failure === "forbidden" ? { failure: "forbidden" as const } : {}) };
 }
 
 function checkoutReceipt(value: unknown) {
@@ -106,6 +107,9 @@ export function parseCheckoutRead(value: unknown) {
   if (row.ok === true && row.kind === "cash") {
     return { ok: true as const, kind: "cash" as const, period: checkoutPeriod(row.period),
       receipt: row.receipt === null ? null : checkoutReceipt(row.receipt) };
+  }
+  if (row.ok === true && row.kind === "receipt") {
+    return { ok: true as const, kind: "receipt" as const, membership: receiptMembership(row.membership) };
   }
   throw Error("Invalid checkout read");
 }
