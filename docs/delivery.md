@@ -12,7 +12,7 @@ For PROD releases, use [production/rollout.md](production/rollout.md).
   (`main`), owning SOPS-encrypted values, `variables.json`, and target
   definitions ([workflow guide](https://github.com/trackgym101/-gymsas-config/blob/main/docs/WORKFLOW.md),
   [environment guide](https://github.com/trackgym101/-gymsas-config/blob/main/docs/ENVIRONMENTS.md)).
-  It is private. If the link fails, ask the owner for access or its current
+  If the link fails, ask the owner for access or its current
   location, and do not guess another repository.
 - **CI and deployment:** GitHub Actions validates PRs and both branches. Vercel builds DEV from develop. A merge into `main` can start the [automated release](production/rollout.md#automated-release). GitHub Actions owns config-only
   DEV sync gated by `CONFIG_DEV_DELIVERY_ENABLED=true`.
@@ -25,8 +25,8 @@ For PROD releases, use [production/rollout.md](production/rollout.md).
 | Change | Repository & target | Delivery consequence |
 | --- | --- | --- |
 | Web/API or SQL | App pull request into `develop` | GitHub Actions (`validation-gate`) + exact-SHA review or a recorded [owner exception](ci-cd.md#record-review-or-an-owner-exception). The merge deploys DEV |
-| DEV config/vars | `pnpm config:edit dev web\|api` → config `main` | Config-only DEV sync when enabled; does not migrate SQL or prove app deployment |
-| PROD config/vars | `pnpm config:edit prod web\|api` → config `main` | Config change only; PROD app deployment stays owner-controlled |
+| DEV config/vars | Config repository → `main` (DEV web or API) | Config-only DEV sync when enabled; does not migrate SQL or prove app deployment |
+| PROD config/vars | Config repository → `main` (PROD web or API) | Config change only; PROD app deployment stays owner-controlled |
 | PROD release | Reviewed `develop` → `main` | The merge can deploy PROD on its own. Follow the [automated release](production/rollout.md#automated-release) and [standing authorization](../AGENTS.md#standing-authorization) |
 
 `DATABASE_URL` is API-only runtime config (`gymtrack_runtime`).

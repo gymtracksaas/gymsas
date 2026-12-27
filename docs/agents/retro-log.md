@@ -14,11 +14,18 @@ Keep these here, with their entries, until each one has its own GitHub issue or 
 
 | Entry | Proposal | State |
 |---|---|---|
+| [86820fb6](#2026-12-27-documentation-checks) | Run the documentation checker in CI | Proposed locally |
 | [#649](#2026-12-24--issue-649-sign-in-access-équipe-rôles-and-sites-in-french) | On every pull request, check that each fixed text used as a journey selector exists in the web source | Waiting for owner approval |
 | [#645](#2026-12-24--issue-645-who-has-read-an-announcement) | Check that every table a migration creates in `app` is in `inspectedBusinessTables` | Waiting for owner approval |
 | [#735](#2026-12-25--issue-735-sonarqube-first-batch) | Keep loopback and production cases together in configuration tests | No decision recorded |
 
 ## Entries (newest first)
+
+### 2026-12-27 Documentation checks
+- **Lane & models** Standard, Codex and six Claude Opus agents.
+- **Friction** Consolidating monitoring left links to a deleted page in the architecture and Vercel guides.
+- **Root cause** Each agent checked its own checkout before integration.
+- **Guardrail proposal** Run `pnpm docs:check` on the combined change in CI (86820fb6). Review command behavior and external links separately.
 
 ### 2026-12-27 — Issue #779 (session expiry)
 - **Lane & model(s):** Standard — Codex, then Claude Opus.
@@ -138,9 +145,3 @@ Keep these here, with their entries, until each one has its own GitHub issue or 
 - **Friction / mistake observed:** The first catalog snapshot missed the new table, because the list of inspected tables is written by hand. A page restored from the browser history also brought back the old unread number.
 - **Root cause:** `inspectedBusinessTables` does not follow the migrations. The bell trusted every page summary as new, although a restored page carries an old one.
 - **Guardrail proposal:** Propose a check that every table created in `app` by a migration is in `inspectedBusinessTables`. Waiting for owner approval.
-
-### 2026-12-24 — Issue #650 (owner and staff sign-in emails)
-- **Lane & model(s):** Standard — Claude Opus, solo.
-- **Friction / mistake observed:** The browser test mail server finds the password by its English label, so a change of text alone would have stopped every sign-in journey. Those journeys do not run on a pull request.
-- **Root cause:** The text and HTML versions, and the test mail server, each repeated the words. Nothing compared them.
-- **Guardrail proposal:** None (one-off). A unit test now checks that every line of the text version is also in the HTML version.

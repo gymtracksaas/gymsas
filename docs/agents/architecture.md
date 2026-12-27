@@ -246,7 +246,7 @@ This is an ESM/NodeNext app: runtime relative imports use `.js`; decorator injec
 ### API modules and entry points
 
 - Controllers validate/map HTTP; injectable services implement operations. Export dependencies explicitly through domain modules. Reuse existing helpers before introducing a repository layer/shared package; do not import the web app.
-- Customer operations start in `src/customer-domain`, `src/members`, `src/membership-plans`, `src/memberships` and [their contract](../customer-domain-api-contract.yaml). Calendar/financial work uses `src/payments`, [its scope](../api-notes.md) and [contract](../payment-periods-api.yaml). `cash-command.controller.ts` owns cash recording, reversals, cash-code issuance and cash PIN policy commands.
+- Customer operations start in `src/customer-domain`, `src/members`, `src/membership-plans`, `src/memberships` and [their contract](../customer-domain-api-contract.yaml). Calendar/financial work uses `src/payments`, [its scope](../api/payments.md) and [contract](../payment-periods-api.yaml). `cash-command.controller.ts` owns cash recording, reversals, cash-code issuance and cash PIN policy commands.
 - Module map: `src/auth` verifies identity, `src/me` resolves live access context, `src/platform-admin` guards platform capability, `src/admin-*` implement Admin Lite operations, `src/owner-invitations` handles invitations and `src/database` owns the restricted connection, schema mappings and transaction helpers.
 - Reuse platform-admin guard/provisioning/lifecycle contracts for admin work. The canonical Admin Lite SQL foundation is existing history, not a migration to recreate. New application routes omit `/v1`; moving existing `/v1/me/context` requires coordinated caller/tests. Supabase `/auth/v1` is unrelated.
 
@@ -361,7 +361,7 @@ Gymtrack rules or its stack: `coding-standards`, `typescript-strict`,
 | CI and shipping | [fix-ci](../../.agents/skills/fix-ci/SKILL.md), [ship](../../.agents/skills/ship/SKILL.md), [CI/CD](../ci-cd.md), [delivery](../delivery.md) |
 | SQL, RLS, grants, indexes | [safe-migration](../../.agents/skills/safe-migration/SKILL.md), [migration runbook](../database-migrations.md) |
 | Production release or resume | [rollout](../production/rollout.md), after checking [authority](../../AGENTS.md#standing-authorization) |
-| API behavior and OpenAPI contracts | [API notes](../api-notes.md) |
+| API behavior and OpenAPI contracts | [Domain pages and contracts](../api-notes.md), including [profile photos](../profile-photos-api.yaml) |
 | UI, design, scope, domain terms | [UI/UX](../UI-UX.md), [DESIGN](../../DESIGN.md), [PRODUCT](../../PRODUCT.md), [CONTEXT](../../CONTEXT.md) |
 | Hosted errors, regressions, latency | [Grafana](../observability/grafana-agent.md), [Sentry](../observability/sentry-agent.md), [Supabase](../observability/supabase-agent.md), [runtime](../observability/runtime-monitoring.md) |
 | Setup, keys, startup errors | [README](../../README.md#develop-locally) |

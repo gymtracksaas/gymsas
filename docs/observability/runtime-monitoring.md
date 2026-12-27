@@ -257,7 +257,7 @@ Each finished response or observed connection close writes one `http.server.requ
 | `read_connect_timeouts` | Admitted, but checkout or connect did not finish in time |
 | `read_lock_timeouts`, `read_statement_timeouts` | PostgreSQL lock or statement timeout |
 | `read_budget_exhausted` | No useful budget left for the next statement |
-| `read_deadline_exceeded`, `read_cancelled` | The 8-second deadline of a [bounded read](../api-notes.md) fired, or the client closed first |
+| `read_deadline_exceeded`, `read_cancelled` | The 8-second deadline of a [bounded read](../api-notes.md#bounded-reads) fired, or the client closed first |
 | `read_overshoot_ms` | Longest time a bounded read finished past its budget |
 
 **Dashboard sections** returned as `null` while the request is live are counted by cause:

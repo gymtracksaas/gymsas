@@ -56,9 +56,9 @@ Update the owning docs in the **same pull request**. `node scripts/dev/checks-ch
 | `supabase/migrations/*`, `scripts/db/*` | [docs/database-migrations.md](../database-migrations.md), [docs/production/database-release.md](../production/database-release.md), `reviewedSelectColumns` in `scripts/db/runtime-contract.mjs` |
 | `package.json` scripts or `scripts/dev/*` | [AGENTS.md](../../AGENTS.md) (`## Commands`), [docs/agents/testing.md](testing.md) |
 | `scripts/dev/infisical.mjs`, `.githooks/*`, `apps/*/.env.example` | [README.md](../../README.md#develop-locally), [AGENTS.md](../../AGENTS.md#env-variables) |
-| `apps/api/src/**` (routes, DTOs, auth, contracts) | Matching OpenAPI in `docs/*-api*.yaml`, [docs/api-notes.md](../api-notes.md), [CONTEXT.md](../../CONTEXT.md) |
+| `apps/api/src/**` (routes, DTOs, auth, contracts) | Matching OpenAPI in `docs/*-api*.yaml`, the relevant `docs/api/<domain>.md` page and [API index](../api-notes.md), [CONTEXT.md](../../CONTEXT.md) |
 | `apps/web/src/app/**` or UI patterns | [apps/web/AGENTS.md](../../apps/web/AGENTS.md), [docs/UI-UX.md](../UI-UX.md) |
-| `apps/*/vercel.json`, `docs/environments.json`, prod scripts | [docs/production/rollout.md](../production/rollout.md), [docs/production/vercel-controls.md](../production/vercel-controls.md) |
+| `apps/*/vercel.json`, `docs/environments.json`, prod scripts | [docs/production/rollout.md](../production/rollout.md), [emergency recovery](../production/emergency-recovery.md), [docs/production/vercel-controls.md](../production/vercel-controls.md) |
 
 ### Fail-closed pre-MR self-check
 

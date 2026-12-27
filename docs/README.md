@@ -31,6 +31,7 @@ Start with [local setup](../README.md#develop-locally) or [contributing](../CONT
 | Coordinate DEV | [Delivery](delivery.md) and [environment registry](environments.json) |
 | Assess a production candidate | [Release gate](production/main-release-gate.md) |
 | Start or resume an authorized release | [Rollout](production/rollout.md), [database safeguards](production/database-release.md), [Vercel controls](production/vercel-controls.md) and [release record](production/release-record.md) |
+| Recover a stopped release | [Resume table](production/rollout.md#resume-an-interrupted-release) and [emergency recovery](production/emergency-recovery.md) |
 | Report a vulnerability | [Private reporting](../SECURITY.md) |
 
 ## Check documentation changes

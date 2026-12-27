@@ -11,7 +11,7 @@ Never run a manual step while an automated release is running or unfinished. The
 
 ## Automated release
 
-**A merge into `main` can deploy production on its own.** It does so when `release-gate` passes and `PRODUCTION_ENABLED` is `true`. Nobody approves again after the merge, even though the generated pull request checklist mentions an approval. You verify, merge, follow the run and prove the result. The `production` job builds, migrates, promotes, checks and tags.
+**A merge into `main` can deploy production on its own.** It does so when `release-gate` passes and `PRODUCTION_ENABLED` is `true`. Obtain owner authorization before merging. There is no second approval after the merge. You verify, merge, follow the run and prove the result. The `production` job builds, migrates, promotes, checks and tags.
 
 ### Start or resume here
 
