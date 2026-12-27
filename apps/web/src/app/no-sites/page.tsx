@@ -1,13 +1,11 @@
-import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 
 import { ActionLink } from "@/components/actions";
 import { RecoveryFrame } from "@/components/recovery-frame";
 import { PersonalProfileDialog } from "@/components/personal-profile-dialog";
-import { ProfileSession } from "@/components/profile-session";
+import { ProfileSessionBoundary } from "@/components/profile-session-boundary";
 import { StateCardView } from "@/components/state-card";
 import { Button } from "@/components/ui/button";
-import { SESSION_REVISION_COOKIE } from "@/lib/auth/session-revision";
 import {
   getWorkspaceBootstrap,
   isSessionInvalidated,
@@ -79,7 +77,6 @@ export default async function NoSitesPage({
   }
 
   const screen = noSitesState();
-  const revision = (await cookies()).get(SESSION_REVISION_COOKIE)?.value ?? null;
   return (
     <RecoveryFrame eyebrow={screen.eyebrow} lead={screen.lead}>
       <StateCardView headingId="no-sites-recovery" headingLevel={1} state={screen.state} />
@@ -87,9 +84,9 @@ export default async function NoSitesPage({
         <ActionLink emphasis="primary" href={organizationHref(organization.id)}>
           Retour à l’espace de la salle
         </ActionLink>
-        <ProfileSession revision={revision}><PersonalProfileDialog email={result.context.user.email ?? "Compte Gymtrack"} photoVersion={result.context.user.photoVersion ?? null}>
+        <ProfileSessionBoundary><PersonalProfileDialog email={result.context.user.email ?? "Compte Gymtrack"} photoVersion={result.context.user.photoVersion ?? null}>
           <Button className="ml-3 min-h-11" type="button" variant="outline">Mon profil</Button>
-        </PersonalProfileDialog></ProfileSession>
+        </PersonalProfileDialog></ProfileSessionBoundary>
       </div>
     </RecoveryFrame>
   );

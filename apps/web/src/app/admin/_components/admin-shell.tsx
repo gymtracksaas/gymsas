@@ -3,6 +3,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { ThemeSwitch } from "@/components/theme-switch";
 import { PersonalProfileDialog } from "@/components/personal-profile-dialog";
+import { ProfileSessionBoundary } from "@/components/profile-session-boundary";
 
 import { AdminNavigation } from "./admin-navigation";
 import {
@@ -62,9 +63,9 @@ function AdminWorkspaceHeader({ profile }: { profile?: { email: string; photoVer
           <Link href={SWITCH_WORKSPACE_PATH} className={secondaryControlClass} prefetch={false}>
             Switch workspace
           </Link>
-          {profile ? <PersonalProfileDialog email={profile.email} photoVersion={profile.photoVersion ?? null}>
+          {profile ? <ProfileSessionBoundary><PersonalProfileDialog email={profile.email} photoVersion={profile.photoVersion ?? null}>
             <Button className={secondaryControlClass} type="button" variant="unstyled">My profile</Button>
-          </PersonalProfileDialog> : null}
+          </PersonalProfileDialog></ProfileSessionBoundary> : null}
           <Link href="/forgot-password?intent=change" className={secondaryControlClass} prefetch={false}>Change password</Link>
           <AdminLogoutForm />
         </div>

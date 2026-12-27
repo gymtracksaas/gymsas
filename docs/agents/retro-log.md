@@ -14,9 +14,9 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 
 ### 2026-12-27 - Issue #781 (personal profile dialog)
 - **Lane & model(s):** Standard, Codex, solo.
-- **Friction / mistake observed:** The earlier profile PR merged while this follow-up was being prepared; the local browser journey requires Node 24.24.x, which this machine lacks.
-- **Root cause:** The follow-up began from the older feature checkout instead of the merged `develop` branch.
-- **Guardrail proposal:** None (one-off). Moved the change to a new issue branch from `develop` and kept the existing password recovery flow.
+- **Friction / mistake observed:** The earlier profile PR merged while this follow-up was being prepared; exact-SHA review found that the Admin popup lacked the session revision guard. The Windows smart runner also rejects its absolute reporter path.
+- **Root cause:** The follow-up began from the older feature checkout, and the revision guard was copied only to non-Admin screens.
+- **Guardrail proposal:** A focused Admin architecture test now checks the revision boundary; no shared rule edit.
 
 ### 2026-12-26 — Issue #773 (daily work in popups)
 - **Lane & models** Standard, Codex then Claude Opus, solo.
