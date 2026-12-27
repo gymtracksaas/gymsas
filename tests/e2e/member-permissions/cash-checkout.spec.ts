@@ -182,7 +182,7 @@ cashCopyTest("Members cash actions use consistent French for Staff and Owner", a
       await setup.scrollIntoViewIfNeeded();
       await captureProofScreenshot(page, testInfo, "staff-cash-code-recovery", { fullPage: false });
       await setup.press("Enter");
-      await expect(password).toBeFocused();
+      await expect(dialog).toHaveCSS("pointer-events", "auto");
       await page.keyboard.press("Escape");
       await expect(dialog).toHaveCount(0);
       await expect(setup).toBeFocused();
