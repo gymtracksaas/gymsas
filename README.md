@@ -46,7 +46,7 @@ pnpm env:check
 
 ### Run from an agent's own machine
 
-On a machine that already has local files, run `pnpm env:check` first. Skip the CLI and identity setup when local DEV works. Use `pnpm agent:setup` on a fresh checkout.
+Skip identity setup if `pnpm env:check` finds working local DEV settings.
 
 For Infisical, the owner creates one machine identity per agent in **GymTrack → Access control → Machine identities**, with the **Viewer** role and Universal Auth. Set both access token TTLs to `3600`, and give the client secret an expiry and unlimited uses. Store these in the agent's private environment settings, never in Git, a prompt or an issue:
 
@@ -62,10 +62,11 @@ npm install -g @infisical/cli@0.46.4
 pnpm agent:setup
 ```
 
-`agent:setup` installs dependencies and Chromium, then checks the DEV settings this machine can use. If that last check finds neither Infisical nor local env files, the installation is still complete; use `pnpm qa:journeys`. On a fresh Linux machine also run `pnpm exec playwright install-deps chromium`. Then start `pnpm dev:api` and `pnpm dev:web`. The apps never receive the Infisical credentials.
+`agent:setup` installs dependencies and Chromium before checking DEV access. If only credentials are missing, use isolated journeys. On fresh Linux systems install browser libraries with `pnpm exec playwright install-deps chromium`. The launchers strip Infisical credentials before starting either app.
 
 - **Default to `pnpm qa:journeys`.** It uses a disposable database and synthetic accounts and needs PostgreSQL 17. Use shared DEV only when the change needs real Supabase Auth or DEV data.
-- **Viewer can read every folder and environment in the project**, including migration, CI and operations keys, because [custom roles need a paid plan](https://infisical.com/docs/documentation/platform/access-controls/role-based-access-controls). Holding a key is not permission to use it: [standing authorization](AGENTS.md#standing-authorization) still applies. Keep production values out of this project.
+- **Viewer can read all project environments**, including migration and CI keys. Keep production credentials out of this project. Access does not grant [authorization](AGENTS.md#standing-authorization).
+
 - To remove an agent, delete its machine identity and rotate the values it could read.
 
 ### Use a key the apps do not load
@@ -76,25 +77,23 @@ The launchers select runtime settings from each app’s `.env.example`. Keep ope
 pnpm env:run MIGRATION_DATABASE_URL pnpm db:plan:dev
 ```
 
-`env:run` looks up each name in the current shell, then across Infisical DEV folders, then in the checkout’s root `.env.dev` (or the primary worktree’s copy). It does not read app files or `.env.prod`. Use a clean DEV shell and a trusted command, which inherits your other shell variables except Infisical credentials. If a required name is missing, report that gap and continue independent checks.
+`env:run` checks the shell, Infisical DEV, then root `.env.dev` (including the primary worktree fallback). It skips app files and `.env.prod`. Run trusted commands in a clean DEV shell. If a key is missing, report the gap and continue independent checks.
 
 Use `/api` and `/web` for app settings, `/migration` for `MIGRATION_DATABASE_URL`, and `/observability` for monitoring tools such as Sonar. Confirm the destination with the owner for CI and operations keys. Never upload a local file. After an authorized change, verify the key with its consumer without displaying the value. Restart affected apps. If access is revoked, rotate exposed credentials and verify that the old identity cannot fetch new values.
 
 ### Pull and push
 
-`pnpm install` enables advisory hooks unless you already have hooks configured. They skip CI and Vercel. A merge or rebase reports changes since `ORIG_HEAD`. An up-to-date pull may run no hook. A push compares each outgoing branch with its previous remote commit, or the merge base with that remote’s local `develop` ref for a new branch. Missing history skips the comparison. Only new variable names are shown.
+Unless hooks are already configured, `pnpm install` enables advisory Git hooks. They report changed variable names when history is available, skip CI and Vercel, and never synchronize values or block Git operations. Review outside contributions before running hooks. Use `pnpm env:check` to verify access.
 
-The offline hint checks for the CLI and project ID or local files. It cannot verify login or access. Use `pnpm env:check` for the actual source. Git never syncs secret values. Hook errors do not block Git. Hooks execute code from the checked-out branch, so review outside contributions first.
-
-The hook installer, advisory comparisons, and linked-worktree fallback use Git from standard system locations on Linux, system or Homebrew locations on macOS, and the system-wide Git for Windows installation. With Git installed only in a custom location, configure hooks manually and keep local env files in the current worktree.
+Custom Git installations may require manual hook setup and worktree-local DEV files. The helpers look for Git in standard system locations, including Homebrew on macOS and system-wide Git for Windows.
 
 The API requires HTTPS for remote `SUPABASE_URL` values. Only `localhost`, `127.0.0.1` and `[::1]` can use HTTP when `NODE_ENV` is unset or set to `development` or `test`.
 
 ### Add or change a variable
 
-1. **Change a value:** edit it in Infisical, then restart the app. Everyone gets it on their next start.
-2. **Add a variable:** add its name to `apps/api/.env.example` or `apps/web/.env.example` in your PR, and its value to `/api` or `/web` in Infisical. Viewer access cannot add values, so ask the owner. If you use local env files, add the value there too. Branches without the name skip it with a warning.
-3. Hosted DEV and PROD do not read Infisical. Follow the authorized [delivery process](docs/delivery.md) for hosted changes.
+1. Add new runtime names to the appropriate app’s `.env.example`. Never include real values.
+2. Have an authorized maintainer update Infisical DEV or the local configuration, then restart. Viewer access is read-only.
+3. Hosted DEV and PROD use the [delivery process](docs/delivery.md) separately.
 
 ### If startup fails
 
