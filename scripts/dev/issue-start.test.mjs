@@ -112,7 +112,7 @@ test('--here reuses only a clean linked worktree', async () => {
 });
 
 test('validates arguments and builds short branch names', () => {
-  for (const argv of [[], ['0'], ['1', '2'], ['1;id'], ['12', '--type', 'x'], ['12', '--name', '../x']]) assert.throws(() => readArgs(argv));
+  for (const argv of [[], ['0'], ['1', '2'], ['1;id'], ['12', '--type', 'x'], ['12', '--type', ''], ['12', '--name', '../x']]) assert.throws(() => readArgs(argv));
   assert.equal(branchName({ number: 7, name: 'part_two', type: 'perf' }, { title: 'x', labels: [] }), 'perf/7-part_two');
   assert.equal(branchName({ number: 7 }, { title: '[Task]: ', labels: ['chore'] }), 'chore/7-work');
   assert.ok(branchName({ number: 7 }, { title: 'long '.repeat(40), labels: [] }).length < 50);
