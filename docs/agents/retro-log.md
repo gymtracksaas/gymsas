@@ -12,6 +12,12 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 
 ## Entries (newest first)
 
+### 2026-12-27 - Issue #781 (personal profile dialog)
+- **Lane & model(s):** Standard, Codex, solo.
+- **Friction / mistake observed:** The earlier profile PR merged while this follow-up was being prepared; the local browser journey requires Node 24.24.x, which this machine lacks.
+- **Root cause:** The follow-up began from the older feature checkout instead of the merged `develop` branch.
+- **Guardrail proposal:** None (one-off). Moved the change to a new issue branch from `develop` and kept the existing password recovery flow.
+
 ### 2026-12-26 — Issue #773 (daily work in popups)
 - **Lane & models** Standard, Codex then Claude Opus, solo.
 - **Friction** Repeating registration after a cash policy change hid the required code field.
@@ -130,9 +136,3 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 - **Friction / mistake observed:** The browser test mail server finds the password by its English label, so a change of text alone would have stopped every sign-in journey. Those journeys do not run on a pull request.
 - **Root cause:** The text and HTML versions, and the test mail server, each repeated the words. Nothing compared them.
 - **Guardrail proposal:** None (one-off). A unit test now checks that every line of the text version is also in the HTML version.
-
-### 2026-12-24 — Issue #652, PR #692 (API warning levels)
-- **Lane & source:** Standard. Started by Amine8M (Codex), finished by Claude Opus.
-- **Friction / mistake observed:** The first version kept a revoked session in INFO. Its category ends in `_denied` like the role refusals, but its status is 401.
-- **Root cause:** Completion logs always used INFO, and the mail adapter returned failures without a log event. The category name alone does not separate a rejected sign-in from a refused action.
-- **Guardrail proposal:** None (one-off). The level follows the status, and the telemetry test covers both statuses of `credential_gate_denied`.

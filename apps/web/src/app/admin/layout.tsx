@@ -71,9 +71,10 @@ export default async function AdminLayout({ children }: LayoutProps<"/admin">) {
 
   if (state.kind === "redirect") redirect(state.href);
 
-  return state.kind === "unavailable" ? (
-    <AdminUnavailableState />
-  ) : (
-    <AdminShell>{children}</AdminShell>
-  );
+  if (state.kind === "unavailable") return <AdminUnavailableState />;
+  const profile = bootstrap.kind === "ready" ? {
+    email: bootstrap.context.user.email ?? "Compte Gymtrack",
+    photoVersion: bootstrap.context.user.photoVersion,
+  } : undefined;
+  return <AdminShell profile={profile}>{children}</AdminShell>;
 }

@@ -171,7 +171,13 @@ test('an operator crops, saves, reuses and removes a large member photo', async 
 
 test('an account photo appears in the account menu and on the staff page on a phone', async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto(`${LOCAL_WEB_URL}/profile`);
+  await page.goto(`${LOCAL_WEB_URL}/dashboard`);
+  const menu = page.getByRole('button', { name: 'Menu du compte' });
+  await menu.click();
+  await expect(page.getByRole('link', { name: 'Changer le mot de passe' })).toBeVisible();
+  await page.getByRole('menuitem', { name: 'Mon profil' }).click();
+  const profile = page.getByRole('dialog', { name: 'Mon profil' });
+  await expect(profile).toBeVisible();
   await expect(page.getByRole('img', { name: 'Aucune photo de profil' })).toBeVisible();
   const revisionReload = page.waitForEvent('framenavigated', (frame) => frame === page.mainFrame());
   await page.evaluate(() => {
@@ -179,6 +185,8 @@ test('an account photo appears in the account menu and on the staff page on a ph
     window.dispatchEvent(new Event('focus'));
   });
   await revisionReload;
+  await page.getByRole('button', { name: 'Menu du compte' }).click();
+  await page.getByRole('menuitem', { name: 'Mon profil' }).click();
   await expect(page.getByRole('button', { name: 'Choisir une photo' })).toBeVisible();
   await choose(page, await phonePhoto(page));
   const dialog = page.getByRole('dialog', { name: 'Ajuster la photo' });
@@ -197,8 +205,7 @@ test('an account photo appears in the account menu and on the staff page on a ph
   await expect(dialog).toBeHidden({ timeout: 20_000 });
   await expectLoadedPhoto(page, `Photo de ${owner.email}`);
 
-  await page.getByRole('link', { name: 'Retour au tableau de bord' }).click();
-  const menu = page.getByRole('button', { name: 'Menu du compte' });
+  await page.getByRole('button', { name: 'Fermer le profil' }).click();
   await expect(menu.locator('img')).toHaveAttribute('src', /\/api\/profile-photos\/me\?v=/);
   await expect.poll(() => menu.locator('img').evaluate((image: HTMLImageElement) => image.naturalWidth)).toBe(256);
   await page.goto(`${LOCAL_WEB_URL}/dashboard/staff/${owner.staffMembershipId}?organization=${owner.organizationId}`);

@@ -2,10 +2,11 @@
 
 import Image from "next/image";
 import { useRef, useState } from "react";
-import { Building2, LogOut, UserRound } from "lucide-react";
+import { Building2, KeyRound, LogOut, UserRound } from "lucide-react";
 import { DropdownMenu } from "radix-ui";
 
 import { Button } from "@/components/ui/button";
+import { PersonalProfileDialog } from "@/components/personal-profile-dialog";
 import { WorkspaceLink as Link } from "@/components/unsaved-changes";
 import { accountInitials, type WorkspaceHeaderState } from "./workspace-header-model";
 
@@ -32,7 +33,10 @@ export function AccountMenu({
   organizationCount,
 }: AccountMenuProps) {
   const logoutFormRef = useRef<HTMLFormElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
   const [failedPhoto, setFailedPhoto] = useState<string | null>(null);
+  const [profileOpen, setProfileOpen] = useState(false);
+  const [changedPhoto, setChangedPhoto] = useState<{ email: string | null; source: string | undefined; version: string | null } | null>(null);
 
   if (state === "checking") {
     return (
@@ -64,13 +68,16 @@ export function AccountMenu({
   }
 
   const initials = accountInitials(signedInEmail);
-  const photoUrl = ownPhotoVersion && ownPhotoVersion !== failedPhoto ? `/api/profile-photos/me?v=${encodeURIComponent(ownPhotoVersion)}` : null;
+  const currentPhotoVersion = changedPhoto?.email === signedInEmail && changedPhoto.source === ownPhotoVersion
+    ? changedPhoto.version : ownPhotoVersion;
+  const photoUrl = currentPhotoVersion && currentPhotoVersion !== failedPhoto ? `/api/profile-photos/me?v=${encodeURIComponent(currentPhotoVersion)}` : null;
   const switchLabel =
     organizationCount && organizationCount > 1
       ? `Changer d’organisation (${organizationCount})`
       : "Changer d’organisation";
 
   return (
+    <>
     <DropdownMenu.Root>
       <DropdownMenu.Trigger asChild>
         <Button
@@ -78,6 +85,7 @@ export function AccountMenu({
           className="group inline-flex size-11 shrink-0 items-center justify-center rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
           type="button"
           variant="unstyled"
+          ref={triggerRef}
         >
           <span
             aria-hidden="true"
@@ -89,7 +97,7 @@ export function AccountMenu({
                 className="object-cover"
                 fill
                 key={photoUrl}
-                onError={() => setFailedPhoto(ownPhotoVersion ?? null)}
+                onError={() => setFailedPhoto(currentPhotoVersion ?? null)}
                 sizes="34px"
                 src={photoUrl}
                 unoptimized
@@ -135,11 +143,9 @@ export function AccountMenu({
 
           <DropdownMenu.Separator className="my-1 h-px bg-border" />
 
-          <DropdownMenu.Item asChild className={MENU_ITEM_CLASS}>
-            <Link href="/profile" prefetch={false}>
-              <UserRound aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
-              <span>Mon profil</span>
-            </Link>
+          <DropdownMenu.Item className={MENU_ITEM_CLASS} onSelect={() => setProfileOpen(true)}>
+            <UserRound aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+            <span>Mon profil</span>
           </DropdownMenu.Item>
 
           {showSwitchOrganization ? (
@@ -150,6 +156,13 @@ export function AccountMenu({
               </Link>
             </DropdownMenu.Item>
           ) : null}
+
+          <DropdownMenu.Item asChild className={MENU_ITEM_CLASS}>
+            <Link href="/forgot-password?intent=change" prefetch={false}>
+              <KeyRound aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+              <span>Changer le mot de passe</span>
+            </Link>
+          </DropdownMenu.Item>
 
           <form ref={logoutFormRef} action="/logout" method="POST" className="contents">
             <DropdownMenu.Item
@@ -166,5 +179,14 @@ export function AccountMenu({
         </DropdownMenu.Content>
       </DropdownMenu.Portal>
     </DropdownMenu.Root>
+    <PersonalProfileDialog
+      email={signedInEmail ?? "Compte Gymtrack"}
+      photoVersion={currentPhotoVersion ?? null}
+      onPhotoVersionChange={(version) => setChangedPhoto({ email: signedInEmail, source: ownPhotoVersion, version })}
+      open={profileOpen}
+      onOpenChange={setProfileOpen}
+      onCloseAutoFocus={(event) => { event.preventDefault(); triggerRef.current?.focus(); }}
+    />
+    </>
   );
 }

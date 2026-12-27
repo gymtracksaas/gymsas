@@ -63,6 +63,7 @@ const stubs = new Map([
      export const CalendarClock = Icon("CalendarClock");
      export const CreditCard = Icon("CreditCard");
      export const IdCard = Icon("IdCard");
+     export const KeyRound = Icon("KeyRound");
      export const LayoutDashboard = Icon("LayoutDashboard");
      export const LogOut = Icon("LogOut");
      export const Megaphone = Icon("Megaphone");
@@ -149,6 +150,10 @@ const stubs = new Map([
   [
     "./load-notifications",
     `export const loadNotifications = async () => null; export const loadNotificationCount = async () => null; export const markAnnouncementRead = async () => false;`,
+  ],
+  [
+    "@/components/personal-profile-dialog",
+    `export const PersonalProfileDialog = () => null;`,
   ],
 ]);
 
@@ -469,4 +474,14 @@ test("the account menu requests a photo only when the workspace reports a versio
   assert.match(menu({ ownPhotoVersion: ORG_ID }), new RegExp(`src="/api/profile-photos/me\\?v=${ORG_ID}"`));
   assert.doesNotMatch(menu({}), /profile-photos/);
   assert.match(menu({}), />OW</);
+});
+
+test("the account menu opens the profile in place and offers password change before sign-out", () => {
+  const html = renderToStaticMarkup(createElement(AccountMenu, {
+    state: "verified", signedInEmail: "owner@atlas.ma", roleLabel: "Owner", organizationName: "Atlas", showSwitchOrganization: false,
+  }));
+  assert.doesNotMatch(html, /href="\/profile"/);
+  assert.match(html, /href="\/forgot-password\?intent=change"/);
+  assert.ok(html.indexOf("Mon profil") < html.indexOf("Changer le mot de passe"));
+  assert.ok(html.indexOf("Changer le mot de passe") < html.indexOf("Se déconnecter"));
 });

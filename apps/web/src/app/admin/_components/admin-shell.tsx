@@ -2,6 +2,7 @@ import { Button } from "@/components/ui/button";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { ThemeSwitch } from "@/components/theme-switch";
+import { PersonalProfileDialog } from "@/components/personal-profile-dialog";
 
 import { AdminNavigation } from "./admin-navigation";
 import {
@@ -42,10 +43,7 @@ function AdminLogoutForm() {
   );
 }
 
-/**
- * Workspace identity plus the two actions that leave the Admin workspace.
- */
-function AdminWorkspaceHeader() {
+function AdminWorkspaceHeader({ profile }: { profile?: { email: string; photoVersion?: string } }) {
   return (
     <header className="border-b border-border bg-background">
       <div className="mx-auto flex w-full max-w-7xl flex-col gap-4 px-4 py-4 sm:px-6 lg:flex-row lg:items-center lg:justify-between lg:gap-8">
@@ -64,6 +62,10 @@ function AdminWorkspaceHeader() {
           <Link href={SWITCH_WORKSPACE_PATH} className={secondaryControlClass} prefetch={false}>
             Switch workspace
           </Link>
+          {profile ? <PersonalProfileDialog email={profile.email} photoVersion={profile.photoVersion ?? null}>
+            <Button className={secondaryControlClass} type="button" variant="unstyled">My profile</Button>
+          </PersonalProfileDialog> : null}
+          <Link href="/forgot-password?intent=change" className={secondaryControlClass} prefetch={false}>Change password</Link>
           <AdminLogoutForm />
         </div>
       </div>
@@ -83,7 +85,7 @@ function AdminMark() {
 }
 
 /** The authorized Admin workspace: banner, section nav, and one main landmark. */
-export function AdminShell({ children }: { children: ReactNode }) {
+export function AdminShell({ children, profile }: { children: ReactNode; profile?: { email: string; photoVersion?: string } }) {
   return (
     <div className="flex min-h-screen flex-col bg-background text-foreground" lang="en">
       <a
@@ -92,7 +94,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
       >
         Skip to main content
       </a>
-      <AdminWorkspaceHeader />
+      <AdminWorkspaceHeader profile={profile} />
       <div className="mx-auto grid w-full max-w-7xl flex-1 grid-cols-1 gap-6 px-4 py-6 sm:px-6 lg:grid-cols-[14rem_minmax(0,1fr)] lg:gap-10 lg:py-10">
         <AdminNavigation />
         <main id="admin-content" className="min-w-0">

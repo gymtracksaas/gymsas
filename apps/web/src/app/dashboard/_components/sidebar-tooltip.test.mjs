@@ -61,6 +61,7 @@ const stubs = new Map([
      export const CalendarClock = Icon("CalendarClock");
      export const CreditCard = Icon("CreditCard");
      export const IdCard = Icon("IdCard");
+     export const KeyRound = Icon("KeyRound");
      export const LayoutDashboard = Icon("LayoutDashboard");
      export const LogOut = Icon("LogOut");
      export const Megaphone = Icon("Megaphone");
@@ -140,6 +141,10 @@ const stubs = new Map([
   [
     "./load-notifications",
     `export const loadNotifications = async () => null; export const loadNotificationCount = async () => null; export const markAnnouncementRead = async () => false;`,
+  ],
+  [
+    "@/components/personal-profile-dialog",
+    `export const PersonalProfileDialog = () => null;`,
   ],
 ]);
 
