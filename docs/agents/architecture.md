@@ -200,6 +200,10 @@ nothing extends the eight-hour limit.
   therefore sends at most seven refreshes before the end instead of one per
   read, and a renewed session gets a longer token before the old one expires.
   Requests that refresh at the same moment still each send their own.
+  A stored lifetime that disagrees with a correct `expires_at` is corrected when
+  the token arrives, so reuse never extends the window. Identical session cookies
+  are not written again. The Supabase client still emits `TOKEN_REFRESHED` for
+  each reused answer; with an unchanged token, Realtime sends nothing.
 - **Realtime.** Restrictive policies check the signed user and session against
   `auth.sessions`. Until the hook or a renewal creates the activity row,
   creation time starts the idle window. Channel checks never extend it. Realtime caches channel

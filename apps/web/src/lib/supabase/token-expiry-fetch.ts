@@ -69,12 +69,14 @@ export function withSignedTokenExpiry(fetcher: typeof fetch, readCookies: () => 
     if (!response.ok || !sessionRequest) return response;
     const session: unknown = await response.clone().json().catch(() => null);
     const expiresAt = isRecord(session) ? signedExpiry(session.access_token) : null;
-    if (!isRecord(session) || expiresAt === null || session.expires_at === expiresAt) return response;
+    if (!isRecord(session) || expiresAt === null) return response;
+    const remaining = Math.max(0, expiresAt - Math.floor(Date.now() / 1000));
+    if (session.expires_at === expiresAt && (remaining === 0 || session.expires_in === remaining)) return response;
     const headers = new Headers(response.headers);
     headers.delete("content-length");
     headers.delete("content-encoding");
     return Response.json(
-      { ...session, expires_at: expiresAt, expires_in: Math.max(0, expiresAt - Math.floor(Date.now() / 1000)) },
+      { ...session, expires_at: expiresAt, expires_in: remaining },
       { status: response.status, statusText: response.statusText, headers },
     );
   };

@@ -493,6 +493,16 @@ test("the cookie store is read once per render", async () => {
   assert.equal(probe.counts.cookieStore, 1, "cookies() read once per render");
 });
 
+test("the request cookie store is written only when a session cookie changes", async () => {
+  probe.cookies = [{ name: "sb-session", value: "current" }];
+  const { cookieOptions } = await createServerSupabaseClient();
+  cookieOptions.setAll([{ name: "sb-session", value: "current", options: {} }, { name: "sb-session.1", value: "", options: {} }]);
+  assert.equal(probe.counts.cookieWrites, 0);
+  cookieOptions.setAll([{ name: "sb-session", value: "rotated", options: {} }]);
+  cookieOptions.setAll([{ name: "sb-session", value: "", options: {} }]);
+  assert.equal(probe.counts.cookieWrites, 2);
+});
+
 test("the memoized helper is a cache wrapper, not the raw resolver", () => {
   assert.equal(typeof getVerifiedAuth, "function");
   assert.notEqual(
