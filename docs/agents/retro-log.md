@@ -1,14 +1,22 @@
 # Agent self-improvement retro log
 
-Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill](../../.agents/skills/workflow/SKILL.md#stage-7-self-recognition-and-self-improvement-mini-retro) to spot recurring mistakes and turn them into small, permanent guardrails without bloating `AGENTS.md`.
+Lessons from recent tasks. Add an entry only when a [retro trigger](workflow.md#retro-by-exception) applies. Most tasks add none.
 
 ## Rules
 
-- **Strict cap: 20 newest entries.** When adding entry #21, delete the oldest entry so this file stays compact and fast to scan.
-- **Facts before conclusions:** Record exact MR/issue/SHA, observed friction (or `None`), honest root cause, and a concrete guardrail proposal. Never fabricate counts, timings, or coverage.
-- **Anti-bloat threshold:**
-  - **One-off friction:** record `Guardrail proposal: None (one-off)` and change no shared rule.
-  - **Recurring pattern (2+ entries with the same root cause) or a high-impact security/DB/CI bug:** propose **one smallest reversible fix** (automated diff guard or test first; 1-line doc/skill rule only when automation cannot express it) and **wait for owner approval** before applying.
+- **Facts first:** record the issue, pull request or SHA, what happened, the root cause and the proposal. Never invent counts, timings or coverage.
+- **Approval:** a proposal changes no shared rule or check until the owner approves it.
+- **Cap: 20 entries.** When you add one above the cap, delete the oldest entry that has no open proposal. Never delete an entry listed below.
+
+## Open proposals
+
+Keep these here, with their entries, until each one has its own GitHub issue or an owner decision.
+
+| Entry | Proposal | State |
+|---|---|---|
+| [#649](#2026-12-24--issue-649-sign-in-access-équipe-rôles-and-sites-in-french) | On every pull request, check that each fixed text used as a journey selector exists in the web source | Waiting for owner approval |
+| [#645](#2026-12-24--issue-645-who-has-read-an-announcement) | Check that every table a migration creates in `app` is in `inspectedBusinessTables` | Waiting for owner approval |
+| [#735](#2026-12-25--issue-735-sonarqube-first-batch) | Keep loopback and production cases together in configuration tests | No decision recorded |
 
 ## Entries (newest first)
 

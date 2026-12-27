@@ -24,10 +24,10 @@ Follow [docs/database-migrations.md](../../../docs/database-migrations.md).
    - Preserve each `migration-dev-receipt.json` before a later apply replaces it. Stop immediately on any failed, timed-out, or partial result and inspect live history/catalog before retrying or writing a forward correction.
 5. **Verify and record evidence (with merge hold):**
    - Verify `/health/database`, affected allow/deny paths under `gymtrack_runtime`, and compatibility with the deployed API.
-   - If live shared-DEV restricted-runtime verification is unavailable or blocked after SQL is applied, keep the MR **Draft or on hold** and record the missing verification as a merge blocker until it passes or the owner explicitly reconciles it.
-   - Record versions, checksums, applied SHA, and secret-free `migration-dev-receipt.json` summary in the MR `## Database migration` section. PROD migrations remain strictly owner-controlled ([author and apply](../../../docs/database-migrations.md#author-and-apply)).
+   - If live shared-DEV restricted-runtime verification is unavailable or blocked after SQL is applied, keep the PR **Draft or on hold** and record the missing verification as a merge blocker until it passes or the owner explicitly reconciles it.
+   - Record versions, checksums, applied SHA, and secret-free `migration-dev-receipt.json` summary in the PR `## Database migration` section. PROD migrations remain strictly owner-controlled ([author and apply](../../../docs/database-migrations.md#author-and-apply)).
 
 ## Done when
 
 - Forward-only SQL is registered with verified checksums and `pnpm test:database` is green (plus both GitHub database checks and SQL review before DEV apply for risky changes).
-- Shared DEV slot, compatibility check, restricted-runtime verification (or explicit Draft/hold merge blocker), and preserved secret-free receipt summary are mapped to the exact MR SHA with zero secrets printed or committed.
+- Shared DEV slot, compatibility check, restricted-runtime verification (or explicit Draft/hold merge blocker), and preserved secret-free receipt summary are mapped to the exact PR SHA with zero secrets printed or committed.

@@ -1,51 +1,48 @@
+<!-- Fill every section that applies. Write "None" or "N/A" with a short reason where a field asks for one. Delete a section marked "delete" when it does not apply. Never paste secrets: this repository is public. -->
+
 ## Related issues
 
-<!-- Required for issue implementation: replace with the real iid, or full cross-project issue URL. Link every issue implemented and add this PR URL to each issue. Use Closes only when merge meets all required acceptance. Never invent an issue number. -->
+<!-- Use the real issue number and add this PR's URL to the issue. Use Closes only when the merge meets the full completion boundary. A merge into develop does not close an issue by itself. -->
 
 Refs #<issue-number>
 
-## Security checklist
-
-- [ ] No secrets, tokens, credentials, or private config values appear in this diff, comments, or screenshots.
-- [ ] New workflow or automation changes use least-privilege `permissions`, SHA-pinned actions, and do not use `pull_request_target` with untrusted code.
-- [ ] Dependency or Actions updates were reviewed for supply-chain risk (or N/A).
-
 ## Outcome
 
-<!-- GitHub currently defaults to main. A PR into develop does not automatically close its issue; close manually only after its completion boundary is met. Link the real GitHub issue. Use `Closes #<issue-number>` only when merging meets the issue's completion boundary. Features still awaiting required hosted acceptance must remain open. Explain the user-visible result and affected surfaces. -->
+<!-- What the user or operator gets, and the surfaces affected. -->
 
 | Acceptance criterion | Actor / path | Observed evidence or blocker |
 |---|---|---|
 | AC1: | | |
-| AC2: | | |
 
-**Multi-session / handoff note (when applicable):** Exact HEAD SHA, owned fixtures/processes, and next concrete action.
+- Decisions the issue did not settle (what, why, how to undo), or "None":
 
 ## Docs impact
 
-<!-- Update owning docs in this same PR whenever commands, workflows, CI, migrations, API contracts or user journeys change (see docs/agents/workflow.md#docs-impact-trigger-map). Write "None — <reason>" only when no documented surface changed. -->
+<!-- See docs/agents/workflow.md#docs-impact-trigger-map -->
 
-- Owning docs updated:
-- If none, why no doc update is required:
+- Owning docs updated, or "None" and why:
 
 ## Validation and review
 
 - Final source SHA:
-- GitHub Actions run URL, commit SHA and `validation-gate` for `develop` or `release-gate` for `main` result:
+- GitHub Actions run URL, commit SHA and result of `validation-gate` for `develop` or `release-gate` for `main`:
 - Independent reviewer and reviewed SHA, or explicit owner exception for this PR and SHA:
-- 2-pass self-review completed on final SHA (Pass 1 correctness/boundaries/clarity, Pass 2 perf/standards/proof): yes / no
+- 2-pass self-review completed on the final SHA: yes / no
+- Local checks with results and test counts:
+- Required checks not run, and why:
 - Automated findings on the final SHA (CodeQL, Sonar, optional CodeRabbit): each one as fixed / false positive / deferred with its reason, "none", or the tool that gave no result and why ([rules](https://github.com/gymtracksaas/gymsas/blob/develop/REVIEW.md#automated-findings)):
-- Visual / real-behavior proof (1–2 screenshots for UI changes, or N/A):
-- Local checks and checks not run:
-- Performance / EXPLAIN evidence (if touching hot-path SQL, RLS, or high-traffic screens):
-- Local test selection/rationale, deliberately omitted full local suites, and remaining required browser/DEV/security acceptance:
-- Local OS/shell, source/dirty state, command results (including timeout/cancellation), durations and private log locations (no secrets):
-- Subagents: none by default / explicit human request or task-prompt authorization, count/roles, integration/final-validation owner and unresolved findings:
-- For shared-machine heavy checks: manual coordination or verified shared mechanism; enforcement/platform limitations:
+- Screenshots for UI changes, and before/after or EXPLAIN evidence for hot-path SQL, RLS or high-traffic screens, or N/A:
+- Subagents or agent reviewers used, who authorized them and their open findings, or "None":
+
+## Security checklist
+
+- [ ] No secrets, tokens, credentials, or private config values appear in this diff, comments, or screenshots.
+- [ ] New workflow or automation changes use least-privilege `permissions`, SHA-pinned actions, and do not use `pull_request_target` with untrusted code (or N/A).
+- [ ] Dependency or Actions updates were reviewed for supply-chain risk (or N/A).
 
 ## Database migration
 
-<!-- Write "No schema change" for API/web-only work. Otherwise complete these fields. Never paste credentials. -->
+<!-- Write "No schema change" and delete the fields when no SQL changed. Otherwise complete every field. -->
 
 - Migration owner and coordinating GitHub issue:
 - Risk: routine compatible / risky (grants, RLS, destructive changes, data rewrite or potentially blocking DDL):
@@ -63,17 +60,15 @@ Refs #<issue-number>
 ## Acceptance
 
 - Issue completion boundary met (hosted acceptance not pending): yes / no
-- If no, issue remains open and reason:
-- Unresolved findings or deferred scope:
+- If no, what remains, including deferred scope and unresolved findings:
 
 ## Recovery
 
-- Rollback / forward-correction owner:
-- Recovery method and compatibility limits:
+- Owner, method (rollback or forward correction) and compatibility limits:
 
 ## Delivery evidence
 
-<!-- CI success is not deployment proof. Use "Not deployed" when appropriate. -->
+<!-- CI success is not deployment proof. Write "Not deployed" when that is the case, and complete this after the merge. -->
 
 - Target, deployed SHA and deployment URL:
 - Post-merge CI and hosted smoke result:
@@ -81,10 +76,7 @@ Refs #<issue-number>
 
 ## Mini-retro
 
-<!-- Required on non-trivial tasks; also append 1 compact entry to docs/agents/retro-log.md (max 20 entries). Propose rule changes only for recurring (2+) or high-impact issues, and wait for owner approval. -->
+<!-- Delete unless a trigger in docs/agents/workflow.md#retro-by-exception applies. If one does, also add an entry to docs/agents/retro-log.md. -->
 
-- Lane & model(s):
-- Friction or mistakes observed (or None):
-- Root cause:
-- Logged to `docs/agents/retro-log.md`: yes / no
-- Guardrail proposal (None if one-off; requires owner approval):
+- What happened and the root cause:
+- Smallest guardrail proposal (needs owner approval):
