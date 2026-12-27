@@ -82,7 +82,7 @@ Optimize from evidence on every change: target **one user action → one primary
 ## 7. Documentation and retrospectives
 
 - **One owner per rule:** `README` setup, `PRODUCT` product scope, `DESIGN` visual system, `CONTEXT` domain, this file coding rules, `AGENTS` critical rules and routing, `REVIEW` defects. Link to the owner instead of copying. Update it in the same PR using the [docs impact map](docs/agents/workflow.md#docs-impact-trigger-map), prune stale text and check links and anchors.
-- Keep every `AGENTS.md` under 5,000 bytes with critical rules first. `CLAUDE.md` files stay one-line imports of the adjacent `AGENTS.md`. Preserve Next.js-managed markers.
+- Aim for fewer than 5,000 bytes per `AGENTS.md` with critical rules first. `CLAUDE.md` files stay one-line imports of the adjacent `AGENTS.md`. Preserve Next.js-managed markers.
 - Keep task history and evidence in the GitHub issue or PR; never add one-off plan, audit or ticket files under `docs/`. Follow the [branch and issue rules](docs/agents/workflow.md#5-github-issues-branches-and-handoff).
 - **Disclose meaningful decisions** in the PR and handoff when a choice changes behavior, security, data, scope, cost or a public contract: the choice, reason, rejected alternative and how to reverse it. Leave out routine choices.
-- **Retrospectives are exceptions:** add a [retro log](docs/agents/retro-log.md) entry only for a repeated root cause, a high-impact security, database or CI defect, or a lesson that needs a guardrail. Otherwise write nothing. Record facts, cause and one smallest guardrail; shared rule changes need owner approval. Keep outstanding entries and proposals until the owner resolves them or an issue tracks them.
+- Follow [retro by exception](docs/agents/workflow.md#retro-by-exception). Preserve unresolved proposals in the [retro log](docs/agents/retro-log.md) until the owner decides or an issue tracks them.
