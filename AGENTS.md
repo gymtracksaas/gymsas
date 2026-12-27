@@ -35,7 +35,7 @@ Work alone. Before any subagent or review thread, suggest one live-catalog model
 5. Explain meaningful choices the user left open, why and alternatives considered. Skip routine ones.
 6. Answer first, briefly: **Status / Proof / Next** in 3–5 lines; quick answers in 5 or fewer.
 
-Use real issue numbers and no explanatory code comments. Update [owning docs](CODE-STANDARDS.md#7-documentation-and-retrospectives); log retrospectives only by exception.
+Run `pnpm docs:check` for documentation changes. Use real issue numbers and no explanatory code comments. Update [owning docs](CODE-STANDARDS.md#7-documentation-and-retrospectives); log retrospectives only by exception.
 
 ## Commands and routes
 

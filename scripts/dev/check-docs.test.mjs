@@ -104,7 +104,7 @@ test('rejects invalid skill metadata', t => {
 test('byte budgets and command drift warn without failing', t => {
   const { root } = fixture(t, {
     'AGENTS.md': `# Guide\n\n## Start here\n\n${'é'.repeat(BYTE_BUDGETS.instructions / 2)}\n`,
-    'apps/web/AGENTS.md': `${'x'.repeat(BYTE_BUDGETS.instructions)}`,
+    'apps/web/AGENTS.md': `${'x'.repeat(BYTE_BUDGETS.chain)}`,
     'apps/web/CLAUDE.md': '@AGENTS.md\n',
     'apps/web/package.json': '{"name":"web","scripts":{"build":"true"}}',
     'docs/commands.md': '`pnpm gone` `pnpm --filter web lint:docs` `pnpm --filter web build` `pnpm install`\n\n```sh\npnpm env:gone NAME pnpm lint:docs # pnpm comment\nnode --test scripts/gone.mjs\n```\n',
@@ -112,9 +112,9 @@ test('byte budgets and command drift warn without failing', t => {
   const { findings } = checkDocs(root);
   assert.ok(findings.every(({ level }) => level === 'warning'));
   assert.deepEqual(findings.map(({ file, line }) => `${file}:${line}`), [
-    'AGENTS.md:1', 'apps/web/AGENTS.md:1', 'docs/commands.md:4', 'docs/commands.md:5', 'docs/commands.md:1', 'docs/commands.md:1',
+    'AGENTS.md:1', 'apps/web/AGENTS.md:1', 'apps/web/AGENTS.md:1', 'docs/commands.md:4', 'docs/commands.md:5', 'docs/commands.md:1', 'docs/commands.md:1',
   ]);
-  assert.deepEqual(findings.slice(2).map(({ message }) => message), [
+  assert.deepEqual(findings.slice(3).map(({ message }) => message), [
     'pnpm script "env:gone" does not exist',
     'command refers to a missing file: scripts/gone.mjs',
     'pnpm script "gone" does not exist',

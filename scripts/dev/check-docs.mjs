@@ -8,7 +8,7 @@ import { git } from './local-git.mjs';
 const defaultRoot = resolve(import.meta.dirname, '../..');
 const CHECKER = 'scripts/dev/check-docs.mjs';
 const KIB = 1024;
-export const BYTE_BUDGETS = { instructions: 16 * KIB, chain: 32 * KIB, skill: 10 * KIB };
+export const BYTE_BUDGETS = { instructions: 5_000, chain: 32 * KIB, skill: 10 * KIB };
 const PNPM_BUILTINS = new Set([
   'add', 'approve-builds', 'audit', 'config', 'create', 'dedupe', 'deploy', 'dlx', 'env', 'exec', 'fetch', 'i', 'import',
   'init', 'install', 'licenses', 'link', 'list', 'ls', 'outdated', 'pack', 'patch', 'patch-commit', 'prune', 'publish',

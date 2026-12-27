@@ -32,3 +32,7 @@ Start with [local setup](../README.md#develop-locally) or [contributing](../CONT
 | Assess a production candidate | [Release gate](production/main-release-gate.md) |
 | Start or resume an authorized release | [Rollout](production/rollout.md), [database safeguards](production/database-release.md), [Vercel controls](production/vercel-controls.md) and [release record](production/release-record.md) |
 | Report a vulnerability | [Private reporting](../SECURITY.md) |
+
+## Check documentation changes
+
+Run `pnpm docs:check` from the repository root. To limit findings to a change, use `pnpm docs:check --changed --base <sha>`. Both modes read the full link graph so a renamed heading can surface a broken link in an unchanged file. Check external URLs and command behavior separately.
