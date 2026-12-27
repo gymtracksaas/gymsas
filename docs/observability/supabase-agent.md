@@ -6,7 +6,7 @@ Never apply schema migrations, DDL, or writes through Supabase MCP or Management
 
 ## Access Supabase (priority fallback order)
 
-Check live Supabase diagnostics only when a task requests database diagnostics or investigates hosted DEV/PROD slowness, lock contention, pool pressure, or Postgres/Auth errors. Routine local code work never needs hosted Supabase access.
+Use live diagnostics only when the owner requests them. Follow [local verification](../../AGENTS.md#local-verification) for code work. Permission to inspect telemetry does not include running the app or benchmarks.
 
 Use the first available path on the machine:
 
@@ -21,7 +21,7 @@ Use the first available path on the machine:
 4. **Graceful fallback when no Supabase access exists:**
    A teammate or fresh checkout may have neither MCP, CLI, nor `SUPABASE_ACCESS_TOKEN`. If all paths above are unavailable or return auth errors, **do not fail the whole task or invent telemetry**:
    - Report clearly that live Supabase diagnostics are unavailable from this environment (mark only the live DB check as `BLOCKED`).
-   - Continue all independent work (SQL/RLS code tracing, local `pnpm test:database`, and `pnpm perf:database` with `EXPLAIN (ANALYZE, BUFFERS)`).
+   - Continue tracing the code and reviewing queries or tests. Report unavailable measurements. Do not start a local runtime as a fallback.
 
 ## Projects and environments
 

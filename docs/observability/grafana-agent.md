@@ -6,7 +6,7 @@ See [DEV and PROD runtime monitoring](runtime-monitoring.md) for the dashboard, 
 
 ## Access Grafana (priority fallback order)
 
-Check live access only when the task requests Grafana or investigates hosted DEV/PROD latency, errors, or runtime health. Skip this check for routine code changes, code review, and local tests.
+Use live diagnostics only when the owner requests them. Follow [local verification](../../AGENTS.md#local-verification) for code work. Permission to inspect telemetry does not include running the app or benchmarks.
 
 Gymtrack uses a hosted Grafana Cloud stack ([https://mintkitchen2093.grafana.net](https://mintkitchen2093.grafana.net)) shared by DEV (`deployment_environment_name="development"`) and PROD (`deployment_environment_name="production"`). Use the first available path on the machine:
 
@@ -30,7 +30,7 @@ Gymtrack uses a hosted Grafana Cloud stack ([https://mintkitchen2093.grafana.net
    ```
 
 4. **Graceful fallback when no Grafana access exists:**
-   A teammate or fresh machine may not have MCP, GCX, or `GRAFANA_TOKEN`. If all paths above fail, stop only the Grafana-dependent work, report clearly that live Grafana access is unavailable on this environment (`BLOCKED` for live Grafana only), and continue all independent code, test, or local reproduction work. The developer can set up MCP, GCX or a read-only `GRAFANA_TOKEN` in Infisical or their ignored env file, and ask you to retry. Without stack access, they ask a Gymtrack Grafana administrator for the role.
+   A teammate or fresh machine may not have MCP, GCX, or `GRAFANA_TOKEN`. If all paths above fail, stop only the Grafana-dependent work, report clearly that live Grafana access is unavailable on this environment (`BLOCKED` for live Grafana only), and continue with code inspection and static checks. The developer can set up MCP, GCX or a read-only `GRAFANA_TOKEN` in Infisical or their ignored env file, and ask you to retry. Without stack access, they ask a Gymtrack Grafana administrator for the role.
 
 ### Set up GCX for terminal and agent access
 

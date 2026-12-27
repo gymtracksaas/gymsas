@@ -2,6 +2,8 @@
 
 This is the current, authoritative guide: the guarded manual premerge DEV procedure plus the owner-controlled PROD release. Independent exact-revision review follows [REVIEW.md](../REVIEW.md); coordinate work through the GitHub issue or pull request per [agents/workflow.md](agents/workflow.md). The only schema history is the ordered SQL under [supabase/migrations](../supabase/migrations/) and its `manifest.json`; Drizzle maps and queries runtime data but owns no second history.
 
+Agents follow [local verification](../AGENTS.md#local-verification). Review SQL, grants, RLS and query paths from source by default. App startup, database access and registration that starts PostgreSQL require an explicit request. Report pending checks and keep migration gates in place.
+
 ## Local application development
 
 Local web and API use shared Supabase DEV Auth and PostgreSQL. No local PostgreSQL, Supabase stack or Docker is required. API runs at `http://localhost:3001`; web at `http://localhost:3000`.
@@ -14,7 +16,7 @@ Local web and API use shared Supabase DEV Auth and PostgreSQL. No local PostgreS
 
 ## Author and apply
 
-This is the routine agent path for DEV. See [PROD releases](#prod-releases-owner-controlled) for production authority.
+Use this procedure for authorized DEV migration work. See [PROD releases](#prod-releases-owner-controlled) for production authority.
 
 1. Read the tracker issue/PR, dependencies and active shared-DEV blockers; coordinate the single applied-but-unmerged candidate in the GitHub issue or pull request per [agents/workflow.md](agents/workflow.md).
 2. Create SQL with `pnpm db:new <name>`, write forward-only SQL plus application changes, then `pnpm db:register`. Registration updates `manifest.json` and auto-generates an unpublished catalog snapshot locally with PG 17 when available (seeding a prior catalog fallback when PG 17 is absent locally; real regeneration and CI verification remain required). Review checksums and catalog — registration does not prove correctness.

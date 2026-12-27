@@ -54,7 +54,7 @@ config. Browser `NEXT_PUBLIC_*` variables are public.
 5. **Post-merge & handoff:** Verify `validation-gate` on the merged `develop`
    SHA, or `release-gate` on `main`. Hand the owner
    the exact app/config/SQL tuple, CI links, receipt, and compatibility notes
-   for hosted verification. After the DEV deployment, run the
+   for hosted verification. When the owner requests hosted checks after DEV deployment, run the
    [clock data checks](production/rollout.md#clock-data-checks) with the DEV
    API's `DATABASE_URL`. Finish any hosted DEV step of the change, such as the
    [photo bucket](database-migrations.md#profile-photo-storage) or the

@@ -158,7 +158,7 @@ Rules for changing the legacy query:
   `EXISTS` gate. Keep that shape, so selective ledger pages keep primary-key probes.
 - The `invoker` candidate in
   `apps/api/test/performance/cash-summary-invoker-candidate.sql` is test support only.
-  Measure with `pnpm perf:database` and change production only on evidence.
+  Run `pnpm perf:database` only when the owner requests a benchmark. A production change needs evidence and separate authorization.
 
 ## Clock data
 

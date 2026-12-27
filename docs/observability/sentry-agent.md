@@ -6,7 +6,7 @@ Activation and environment variables are in [runtime monitoring](runtime-monitor
 
 ## Access Sentry (priority fallback order)
 
-Check live Sentry data only when a task requests Sentry or investigates hosted DEV/PROD web errors, regressions, or browser performance. Routine local code changes never require Sentry.
+Use live diagnostics only when the owner requests them. Follow [local verification](../../AGENTS.md#local-verification) for code work. Permission to inspect telemetry does not include running the app or benchmarks.
 
 Use the first available path in this order:
 
@@ -21,7 +21,7 @@ Use the first available path in this order:
 4. **Graceful fallback when no Sentry access exists:**
    A teammate or fresh checkout may have neither MCP, CLI, nor `SENTRY_API_TOKEN`. If all paths above are unavailable or return auth errors, **do not fail the whole task or invent telemetry**:
    - Report clearly that live Sentry access is unavailable from this environment (mark only the Sentry verification part as `BLOCKED`).
-   - Continue all independent work (code tracing, local reproduction, tests, fixes, or alternative diagnosis).
+   - Continue tracing the code and reviewing queries or tests. Report unavailable measurements. Do not start a local runtime as a fallback.
 
 ## Organization, region, and environments
 

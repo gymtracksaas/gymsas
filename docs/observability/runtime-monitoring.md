@@ -1,6 +1,6 @@
 # DEV and PROD runtime monitoring
 
-Open [DEV operations](https://mintkitchen2093.grafana.net/d/gymtrack-operations?var-environment=development) or [PROD operations](https://mintkitchen2093.grafana.net/d/gymtrack-operations?var-environment=production) for API traffic, errors, latency, database transactions and external checks.
+For owner-requested telemetry checks, open [DEV operations](https://mintkitchen2093.grafana.net/d/gymtrack-operations?var-environment=development) or [PROD operations](https://mintkitchen2093.grafana.net/d/gymtrack-operations?var-environment=production) for API traffic, errors, latency, database transactions and external checks.
 
 This guide owns telemetry configuration, activation, privacy rules, dashboards, alerts and external checks. For access and queries use the [Grafana](grafana-agent.md), [Sentry](sentry-agent.md) or [Supabase](supabase-agent.md) guide.
 
