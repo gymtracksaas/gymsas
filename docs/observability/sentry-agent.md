@@ -1,10 +1,10 @@
-# Gymtrack — Sentry Agent Operations Guide
+# Sentry guide
 
 Use Sentry to inspect Next.js browser and server errors, release grouping, stack traces (Debug IDs / symbolicated frames), and opt-in browser tracing spans (Web Vitals and route-template timings). Correlate Sentry events with application code, Git SHAs, and [Grafana API telemetry](grafana-agent.md).
 
-See [pre-production monitoring](monitoring-preproduction.md#web-error-contract-sentry) for Gymtrack's privacy/redaction contract, allowed tags, and browser tracing rules.
+Activation and environment variables are in [runtime monitoring](runtime-monitoring.md#telemetry-activation).
 
-## 1. Access Sentry (priority fallback order)
+## Access Sentry (priority fallback order)
 
 Check live Sentry data only when a task requests Sentry or investigates hosted DEV/PROD web errors, regressions, or browser performance. Routine local code changes never require Sentry.
 
@@ -23,7 +23,7 @@ Use the first available path in this order:
    - Report clearly that live Sentry access is unavailable from this environment (mark only the Sentry verification part as `BLOCKED`).
    - Continue all independent work (code tracing, local reproduction, tests, fixes, or alternative diagnosis).
 
-## 2. Organization, region, and environments
+## Organization, region, and environments
 
 | Setting | Value |
 | --- | --- |
@@ -35,15 +35,92 @@ Use the first available path in this order:
 
 Always confirm the project list and filter queries by `environment` and `release` (40-character Git SHA) when separating DEV (`preproduction`) from PROD (`production`).
 
-## 3. Gymtrack sanitized event contract
+## Web error contract (Sentry)
 
-Keep Gymtrack's privacy rules in mind when reading Sentry data (see [Web error contract](monitoring-preproduction.md#web-error-contract-sentry)):
+This is what Gymtrack sends. When you read an event, expect the message
+`Application error (details withheld)`: diagnose from the exception type, stack
+frames, release SHA and tags. Replay, logs, metrics, sessions, breadcrumbs and
+server tracing stay disabled.
 
-- **Placeholder exception messages:** Exception messages are intentionally replaced with `Application error (details withheld)` to prevent PII leaks. Diagnose using exception type, stack frames / Debug IDs, release SHA, and tags rather than expecting raw error text.
-- **Allowlisted tags:** `error_class` (`hydration`, `chunk_load`, `network`, `render`, `runtime`, `unknown`), `route_template` (App Router template, `unknown_route`, or `external_request`; paths are percent-decoded per segment like the App Router, malformed encodings give `unknown_route`, and relative query-only or hash-only navigation and fetch targets resolve against the current same-origin page), `error_boundary` (`global`, `root`, `dashboard`, `admin`, `unhandled`), and `viewport_bucket` (`mobile` or `desktop`).
-- **Browser spans:** Named by route template for pageload/navigation and `<METHOD> <route_template>` for `http.client` spans; carry Web Vitals (LCP, INP, CLS, FCP, TTFB) and timing attributes without raw URLs, user info, or trace-propagation headers.
+Sentry covers browser handlers, React error boundaries, and Next.js
+request-error hooks. Default integrations are disabled; only explicit browser
+error integrations are installed. Node/edge request failures use Next.js
+instrumentation, not NestJS. The browser's final SDK filter drops
+digest-bearing Next.js server error copies so only the server hook captures
+them. Error boundaries initialize the SDK before capture, so a boundary that
+fires before `instrumentation-client` finishes loading still reports.
 
-## 4. Common queries
+Every runtime uses the SDK v11 `dataCollection` baseline: `userInfo`,
+`cookies`, `httpHeaders`, `urlQueryParams`, `databaseQueryData`, `queues`, and
+`stackFrameVariables` are `false`. `httpBodies` is `[]`, and
+`frameContextLines` is `0`. `graphQL`, `genAI`, and `mcp` inputs and outputs are
+`false`. `beforeSendLog`, `beforeSendMetric`, and `beforeBreadcrumb` drop
+everything, and `tracePropagationTargets` is empty, so no `sentry-trace`,
+`baggage`, or `traceparent` header leaves the browser. With `userInfo: false`,
+span envelopes ask Sentry not to infer IP or user agent. Error-event IP storage
+is a project setting: enable **Prevent Storing of IP Addresses** in the Sentry
+project.
+
+Outgoing events are reconstructed from exception type, safe source locations,
+release/environment, trace and span IDs, source-map Debug IDs, and four
+allowlisted tags. Exception messages become a generic placeholder. Requests,
+users, cookies, headers, breadcrumbs, other tags, contexts, extras, frame
+variables, and function names are excluded. Frames with a matching Debug ID use
+`app:///sentry/<debug-id>.js`; frames without one keep only numeric positions.
+Filename-based source-map fallback is unavailable. Handled business failures
+are not exceptions, and there is no test-error route or UI control.
+
+| Tag | Values |
+| --- | --- |
+| `error_class` | `hydration` (React `#418`/`#419`/`#422`/`#423`/`#425` or hydration text), `chunk_load`, `network` (exact fetch-failure messages), `render`, `runtime`, `unknown` |
+| `route_template` | An App Router template such as `/dashboard/members/[memberId]`, else `unknown_route` (also for a malformed encoding), or `external_request` for cross-origin URLs |
+| `error_boundary` | `global`, `root`, `dashboard`, `admin`, `unhandled` |
+| `viewport_bucket` | Browser only: `mobile` (< 768 px) or `desktop` |
+
+The normalizer's route table must equal the real `page.tsx`/`route.ts`
+inventory. `sentry.test.mjs` fails when a route is added without updating it.
+Query strings and fragments, including `/invite#token=…`, never leave the
+browser.
+
+### Browser tracing (opt-in)
+
+Tracing runs only in the browser when Sentry is enabled, the environment is
+approved, and `NEXT_PUBLIC_SENTRY_TRACING_ENABLED=true`. Default sample rates
+are `0.2` for preproduction (`develop` previews), `0.1` for production, and `0`
+for development. Development traces only with an explicit override; CI and
+other previews never trace. An invalid override fails closed and disables
+tracing. While tracing is off, `tracesSampleRate` and `tracesSampler` are
+omitted entirely. Node/edge never trace: server init also clears an ambient
+`SENTRY_TRACES_SAMPLE_RATE`, which the SDK would otherwise read.
+
+The browser adds `browserTracingIntegration()` with long-task and
+long-animation-frame spans disabled. `onRouterTransitionStart` names navigation
+spans from route templates. `ignoreSpans` drops health and `__nextjs_` requests.
+SDK v11 streams spans, and the streamed-span `beforeSendSpan` contract is
+fail-closed:
+
+- Pageload and navigation names must be known route templates; `http.client`
+  spans become `<METHOD> <route_template>`; every other span is named by its op.
+- Kept attributes are SDK op, origin, source, release, environment, segment and
+  trace IDs; Web Vitals values (LCP, INP, CLS, FCP, FP, TTFB);
+  navigation/resource/HTTP timings and sizes; status codes; protocol; and
+  connection type. String values must be short tokens. `navigation.type` and
+  `sentry.status.message` must be fixed SDK values, and `sentry.previous_trace`
+  must be `<trace-id>-<span-id>-<0|1>`.
+- Every other attribute, including `url.*`, `user*`, `user_agent.original`,
+  `device.*`, `server.address`, LCP/CLS/INP element selectors, IDs, and
+  component names, is dropped, as are span links.
+- The SDK sends a span unmodified when `beforeSendSpan` throws, so the scrubber
+  never throws. On unexpected input it returns only IDs, timestamps, status,
+  and `unknown_span` with no attributes. An opaque or invalid app origin
+  normalizes every URL to `unknown_route`.
+
+Custom business spans, Replay, logs, metrics, sessions, and backend Sentry
+tracing are out of scope. The free plan's quotas (5k errors and 5M spans per
+month) are shared by DEV and PROD, so set usage alerts before raising sample
+rates.
+
+## Common queries
 
 ### Via Sentry MCP (preferred)
 
@@ -79,6 +156,6 @@ For issue details, latest event stacktrace, or releases, query:
 - `GET /organizations/gymtrack-y2/releases/?per_page=10`
 - `GET /organizations/gymtrack-y2/events/?dataset=spans&field=span.op&field=span.description&field=span.duration&field=timestamp&statsPeriod=14d&per_page=20`
 
-## 5. Permissions and evidence
+## Permissions and evidence
 
-Read-only queries (`find_*`, `get_*`, `search_*`, and `GET` REST calls) may run autonomously. Mutating actions (`update_issue`, alert rules, monitors, projects, DSNs, or deleting resources) require explicit task authorization. Never copy secrets, tokens, or raw sensitive values into issues, MRs, or docs.
+Read-only queries (`find_*`, `get_*`, `search_*`, and `GET` REST calls) may run autonomously. Mutating actions (`update_issue`, alert rules, monitors, projects, DSNs, or deleting resources) require explicit task authorization. Never copy secrets, tokens, or raw sensitive values into issues, pull requests, or docs.

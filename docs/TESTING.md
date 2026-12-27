@@ -1,10 +1,14 @@
-# Testing Keep Bar and Hygiene
+# Test policy
 
-This guide sets the bar for what belongs in permanent CI tests across Gymtrack (`apps/web`, `apps/api`, `scripts`, and `tests/e2e`). Operational commands and verification paths live in [docs/agents/testing.md](agents/testing.md); coding standards live in [CODE-STANDARDS.md](../CODE-STANDARDS.md).
+This guide decides what belongs in permanent CI tests across `apps/web`, `apps/api`, `scripts` and `tests/e2e`, and how those tests must behave.
+
+- Which command to run: [testing commands](agents/testing.md).
+- How to write and run browser journeys: [browser tests](../tests/e2e/README.md).
+- Coding rules: [CODE-STANDARDS.md](../CODE-STANDARDS.md).
 
 ## Core rule: proof of a fix is not automatically a permanent CI test
 
-Every bug fix or feature needs **proof** in the MR verification section (a reproduction command, temporary test, trace, SQL check, or before/after screenshot). Temporary proof tests are **deleted before commit** unless the test passes **both** Keep Bar criteria:
+Every bug fix or feature needs **proof** in the pull request's validation section: a reproduction command, temporary test, trace, SQL check, or before/after screenshot. **Delete temporary proof tests before commit** unless the test passes **both** Keep Bar criteria:
 
 1. **Non-redundant detection:** TypeScript, OpenAPI/runtime schemas, linters, and existing tests would miss the regression.
 2. **Real consequence:** Normal users would hit the bug and force a hotfix, **or** the test guards a [Sacred Keep List](#sacred-keep-list) boundary.
@@ -13,7 +17,7 @@ Every bug fix or feature needs **proof** in the MR verification section (a repro
 
 Never delete the sole guard for any of these high-consequence boundaries:
 
-- **Auth & identity:** Supabase JWT verification, temporary-password / credential-onboarding gate, owner invitation expiry/replay/revocation, web session/middleware/logout and identity-keyed state isolation.
+- **Auth & identity:** Supabase JWT verification, temporary-password / credential-onboarding gate, owner invitation expiry/replay/revocation, web session/middleware/logout, server-side [session expiry](agents/architecture.md#session-expiry) and revocation, and identity-keyed state isolation.
 - **Permissions, RBAC & tenancy:** Live entitlement resolution, cross-tenant / unassigned-site / revoked-staff / suspended-organization denials, platform-admin separation, and custom-role deny-by-default / `RBAC_CUSTOM_ROLE_ACTIONS` activation gates.
 - **Database security, RLS, grants & migrations:** `gymtrack_runtime` role boundaries, transaction-local identity (`tx`), RLS policies, grants, catalog/runtime-contract guards, and migration history/checksum/lock-scope/cutover safety.
 - **Secrets & server-only boundaries:** Credential/token/env redaction, server-only transport isolation, and mail/auth-admin secret handling.
@@ -23,28 +27,31 @@ Never delete the sole guard for any of these high-consequence boundaries:
 
 ## What to leave out of permanent CI
 
-Do not commit permanent tests for:
-
-- **Type/schema-redundant checks:** Assertions that merely restate TypeScript types, enum exhaustiveness, or static schema defaults already enforced by `tsc` or contract checks.
+- **Type/schema-redundant checks:** Assertions that restate TypeScript types, enum exhaustiveness, or static schema defaults already enforced by `tsc` or contract checks.
 - **Trivial wrappers & pass-throughs:** One-line delegators, constant re-exports, or identity formatters with no branching or boundary logic.
-- **Smoke runs without behavioral assertions:** Tests that only assert a component renders, a module imports, or a handler returns truthy without checking a contract or failure path.
-- **Mock-call mirrors:** Tests that assert internal helper call order or exact mock arguments rather than observable outputs, state transitions, or side effects.
-- **Callback wiring:** Checking that passing `onChange={fn}` invokes `fn` on click when the component does not transform or guard the event.
-- **Static markup, copy, layout, focus, or scroll nits:** Pixel positions, static French labels/headings, CSS class names, or incidental focus/scroll behavior unless tied to an accessibility or regression contract.
-- **Exotic edges with harmless outcomes:** Contrived input combinations that cannot occur in production or degrade harmlessly without data loss or security impact.
-- **Redundant `.each` / table rows:** Multiple table rows exercising the exact same branch with slightly different literals; keep one representative row per distinct branch or boundary.
+- **Smoke runs without behavioral assertions:** Tests that only assert a component renders, a module imports, or a handler returns truthy.
+- **Mock-call mirrors:** Tests that assert internal call order or exact mock arguments rather than observable outputs, state transitions, or side effects.
+- **Callback wiring:** Checking that `onChange={fn}` invokes `fn` when the component does not transform or guard the event.
+- **Static markup, copy, layout, focus, or scroll nits:** Pixel positions, static French labels, CSS class names, or incidental focus/scroll behavior unless tied to an accessibility or regression contract.
+- **Exotic edges with harmless outcomes:** Input combinations that cannot occur in production or degrade without data loss or security impact.
+- **Redundant `.each` / table rows:** Keep one representative row per distinct branch or boundary.
 
-## Extend before adding
+## How permanent tests must behave
 
-Prefer extending the nearest existing test file (adding a case or table row) over creating a new standalone test file. This is especially important for browser/E2E specs (`tests/e2e/**/*.spec.ts`), where every new file adds module-load, browser-context, and CI shard overhead.
+- **Extend before adding.** Add a case to the nearest existing test file. A new `tests/e2e/**/*.spec.ts` file adds module-load, browser-context and CI shard cost.
+- **Use the real changed boundary.** Reproduce the defect there before fixing it. Do not test a duplicate mock object.
+- **Assert observable results:** exact response keys, no write after a denial, values preserved after a failure.
+- **Prove database access both ways.** Show allowed and denied paths under `gymtrack_runtime` on an isolated PostgreSQL 17. Never run integration or reset commands against shared DEV or PROD.
+- **Never make a gate green by weakening it.** No looser assertions, grants or policies, no arbitrary sleeps, no retries.
+- **Clean up shared state.** API unit, HTTP and database test files share worker processes (`isolate: false`). Restore every global, environment value, timer and mock a file changes. Await `ConfigModule.forRoot` before restoring the environment, because it writes `process.env` late.
 
 ## Review rule
 
-- Any reviewer requesting a new permanent test must name the **exact future regression** it prevents and **why existing checks** (types, lint, schemas, or current tests) would miss it.
+- A reviewer who requests a new permanent test must name the **exact future regression** it prevents and **why existing checks** (types, lint, schemas, or current tests) would miss it.
 - Authors may decline cosmetic, mock-mirror, or exotic-edge coverage nits by citing this Keep Bar.
 
 ## Automated guardrails
 
-- **Test-delta advisory (`pnpm test:delta` / `scripts/test-delta.cjs`):** Reports net added/removed tests and test lines by category (`unit`, `integration`, `database`, `e2e`) and newly added test or browser files, surfacing a Keep Bar reminder whenever a branch adds `>= 8` net tests, `>= 150` net test lines, or any new test file. Browser files under `apps/web/test-support/` also get the browser module-load advisory.
-- **Flake-killing lint rules (`pnpm lint:tests` / `scripts/dev/check-test-hygiene.mjs` + `pnpm lint:e2e`):** Scoped to test files, banning per-test timeout overrides, test retries (`retry`), wall-clock timing assertions (`Date.now()` / `performance.now()` deltas), real-time sleeps / `requestAnimationFrame` / `transitionend` waits in browser tests, `.only`, and unreasoned `.skip` (`.skip` requires `// quarantine: #<issue> <reason>` on the line above).
-- **Dead-export & unused-code check (`pnpm knip` / `knip.jsonc`):** Keeps exported TypeScript types as contracts (`"types": "off"`, `"nsTypes": "off"`) while flagging value exports left behind only by deleted tests.
+- **Test-delta advisory (`pnpm test:delta`):** Reports added and removed tests and test lines by category, and prints a Keep Bar reminder when a branch adds `>= 8` net tests, `>= 150` net test lines, or any new test file. Browser files under `apps/web/test-support/` also get the browser module-load advisory.
+- **Test-hygiene rules (`pnpm lint:tests` and `pnpm lint:e2e`):** Scoped to test files. They ban per-test timeout overrides, test retries (`retry`), wall-clock timing assertions (`Date.now()` / `performance.now()` deltas), real-time sleeps / `requestAnimationFrame` / `transitionend` waits in browser tests, `.only`, and unreasoned `.skip`. A `.skip` needs `// quarantine: #<issue> <reason>` on the line above.
+- **Unused code (`pnpm knip`):** Keeps exported TypeScript types as contracts (`"types": "off"`, `"nsTypes": "off"`) and flags value exports left behind only by deleted tests.
