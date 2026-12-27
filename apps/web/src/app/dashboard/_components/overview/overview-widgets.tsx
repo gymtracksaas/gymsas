@@ -4,6 +4,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { ReminderButtons } from "../../deadlines/reminder-buttons";
 import { cn } from "@/lib/utils";
 import { formatSiteDate } from "@/lib/format";
+import { memberReference } from "@/lib/member-code";
 import { loadDashboardOverview } from "../../payments/data";
 import { CashDetails, CashDetailsSkeleton, CashTotals, CashTotalsSkeleton } from "./cash-overview";
 import { DASHBOARD_LINK_CLASS, SECTION_TITLE_CLASS } from "./overview-styles";
@@ -208,7 +209,7 @@ function DeadlineList({ list, view, organizationId }: {
                 </span>
               </div>
               <p className="min-w-0 text-xs break-words text-muted-foreground tabular-nums">
-                {item.memberNumber} · {item.site} · {item.plan ?? PLAN_UNKNOWN_LABEL} · {paymentLabels[item.paymentState]}
+                {memberReference(item)} · {item.site} · {item.plan ?? PLAN_UNKNOWN_LABEL} · {paymentLabels[item.paymentState]}
               </p>
               <div className="flex min-w-0 flex-wrap items-start gap-2">
                 {view === "overdue" ? null : (
@@ -218,6 +219,7 @@ function DeadlineList({ list, view, organizationId }: {
                     membership={{
                       membershipId: item.membershipId,
                       name: item.name,
+                      memberCode: item.memberCode,
                       memberNumber: item.memberNumber,
                       site: item.site,
                     }}

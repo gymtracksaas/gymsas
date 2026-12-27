@@ -658,6 +658,13 @@ test("ledger credits the original collector after the owner corrects the assista
   await expect(assistantRow).not.toContainText("Auteur inconnu");
   await expect(ownerRow).toContainText("Propriétaire");
   await expect(ownerRow).not.toContainText("Auteur inconnu");
+  const paidCodes = harness.queryRows(`SELECT p.amount_minor::text AS amount, c.member_code::text AS code
+    FROM app.payments p JOIN app.membership_periods mp ON mp.id = p.membership_period_id JOIN app.customers c ON c.id = mp.customer_id
+    WHERE p.organization_id = '${org}'`);
+  for (const [row, amount] of [[assistantRow, "10000"], [ownerRow, "30000"]] as const) {
+    const code = String(paidCodes.find(paid => paid.amount === amount)?.code);
+    await expect(row.getByRole("cell", { name: code, exact: true }), "the payment shows the code of its member").toBeVisible();
+  }
   await expectPhoneCard(page, ownerRow, ["Corriger", "Voir l’abonnement"]);
 
   await assistantRow.getByRole("button", { name: "Corriger", exact: true }).click();

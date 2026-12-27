@@ -387,6 +387,7 @@ describe('financial route contract over HTTP (GYM-93)', () => {
         memberId,
         membershipId,
         state: 'paid',
+        memberCode: 124,
         recordedByEmail: 'collector@example.test',
         reversal: {
           id: reversalId,
@@ -421,6 +422,7 @@ describe('financial route contract over HTTP (GYM-93)', () => {
           siteId,
           memberId,
           membershipId,
+          memberCode: '124',
           periodState: 'paid',
           recordedBy: {
             id: authUserId,

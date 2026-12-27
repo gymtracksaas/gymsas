@@ -23,7 +23,7 @@ export type Member = Pick<
   | 'status'
   | 'photoVersion'
 > &
-  PublicTimestamps & { memberNumber: string };
+  PublicTimestamps & { memberNumber: string; memberCode: string };
 export type MembershipPlan = Omit<
   typeof membershipPlans.$inferSelect,
   keyof PublicTimestamps | 'calendarRuleId'
@@ -80,6 +80,7 @@ export function toMember(row: typeof customers.$inferSelect): Member {
     organizationId: row.organizationId,
     siteId: row.siteId,
     memberNumber: formatMemberNumber(row.memberNumber),
+    memberCode: String(row.memberCode),
     firstName: row.firstName,
     lastName: row.lastName,
     phone: row.phone,

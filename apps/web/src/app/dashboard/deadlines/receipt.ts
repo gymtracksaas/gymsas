@@ -1,4 +1,5 @@
 import { formatMad, formatSiteDate, formatSiteDateTime, MOROCCO_TIME_ZONE } from "../../../lib/format.ts";
+import { memberReference, parseMemberCode } from "../../../lib/member-code.ts";
 import { receiptWords, type MessageLanguage } from "../_components/member-message/texts.ts";
 import type { ResponseValidator } from "@/lib/api/customer-api";
 
@@ -8,7 +9,7 @@ export interface ReceiptSummary {
   membershipId: string;
   paymentId: string | null;
   exempt: boolean;
-  member: { id: string; firstName: string; lastName: string; phone: string | null; memberNumber: string };
+  member: { id: string; firstName: string; lastName: string; phone: string | null; memberCode: string | null; memberNumber: string };
   site: { id: string; name: string };
   plan: { id: string; name: string; durationMonths: number };
   startDate: string;
@@ -61,6 +62,7 @@ export const parseReceiptSummary: ResponseValidator<ReceiptSummary> = (value) =>
       firstName: string(member.firstName),
       lastName: string(member.lastName),
       phone: member.phone,
+      memberCode: parseMemberCode(member.memberCode),
       memberNumber,
     },
     site: { id: uuid(site.id), name: string(site.name) },
@@ -175,7 +177,7 @@ export function receiptText(
   return [
     `${title} — ${receipt.site.name}`,
     ...(cancelled ? [copy.cancelled] : []),
-    line(copy.member, `${receipt.member.firstName} ${receipt.member.lastName} (${receipt.member.memberNumber})`),
+    line(copy.member, `${receipt.member.firstName} ${receipt.member.lastName} (${memberReference(receipt.member)})`),
     line(copy.plan, `${receipt.plan.name} · ${receipt.plan.durationMonths} ${copy.months(receipt.plan.durationMonths)}`),
     line(copy.period, receiptPeriodLine(receipt)),
     line(copy.membershipEnds, formatSiteDate(receipt.endDate)),

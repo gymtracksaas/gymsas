@@ -384,9 +384,11 @@ async function seedFixture() {
       (${customAssignment}, ${atlas}, ${customMembership}, ${atlasOne}),
       (${summaryAllAssignmentOne}, ${atlas}, ${summaryAllMembership}, ${atlasOne}),
       (${summaryAllAssignmentTwo}, ${atlas}, ${summaryAllMembership}, ${atlasTwo})`;
+    await tx`SET LOCAL session_replication_role = origin`;
     await tx`INSERT INTO app.customers(id, organization_id, site_id, first_name, last_name, status) VALUES
       (${projectionCustomerOne}, ${atlas}, ${atlasOne}, 'Projection', 'One', 'active'),
       (${projectionCustomerTwo}, ${atlas}, ${atlasTwo}, 'Projection', 'Two', 'active')`;
+    await tx`SET LOCAL session_replication_role = replica`;
     await tx`INSERT INTO app.memberships(id, organization_id, site_id, customer_id, membership_plan_id,
         start_date, end_date, status, price_minor, interval_months, currency, calendar_rule_id) VALUES
       (${projectionMembershipOne}, ${atlas}, ${atlasOne}, ${projectionCustomerOne}, ${id(60)},
@@ -433,9 +435,11 @@ async function seedFixture() {
       VALUES (${edgePlan}, ${edgeOrg}, 'Edge Monthly', 1, 250)`;
     await tx`INSERT INTO app.staff_memberships(id, organization_id, auth_user_id, role, contact_email)
       VALUES (${edgeOwnerMembership}, ${edgeOrg}, ${edgeOwner}, 'owner', 'edge.owner@edge.test')`;
+    await tx`SET LOCAL session_replication_role = origin`;
     await tx`INSERT INTO app.customers(id, organization_id, site_id, first_name, last_name, status) VALUES
       (${edgeBoundaryCustomer}, ${edgeOrg}, ${edgeBoundarySite}, 'Edge', 'Boundary', 'active'),
       (${edgeDstCustomer}, ${edgeOrg}, ${edgeDstSite}, 'Edge', 'DST', 'active')`;
+    await tx`SET LOCAL session_replication_role = replica`;
     await tx`INSERT INTO app.memberships(id, organization_id, site_id, customer_id, membership_plan_id,
         start_date, end_date, status, price_minor, interval_months, currency, calendar_rule_id) VALUES
       (${edgeBoundaryMembership}, ${edgeOrg}, ${edgeBoundarySite}, ${edgeBoundaryCustomer}, ${edgePlan},

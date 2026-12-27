@@ -23,6 +23,7 @@ const receipt = {
     firstName: "Amina",
     lastName: "Idrissi",
     phone: "0612345678",
+    memberCode: "124",
     memberNumber: "GT-000123",
   },
   site: { id: "00000000-0000-4000-8000-000000000003", name: "Downtown" },
@@ -63,11 +64,24 @@ test("a malformed receipt summary is rejected instead of partially shown", () =>
     { ...receipt, recordedAt: "2026-11-01 10:30" },
     { ...receipt, member: { ...receipt.member, phone: 6 } },
     { ...receipt, member: { ...receipt.member, memberNumber: "123" } },
+    { ...receipt, member: { ...receipt.member, memberCode: "099" } },
+    { ...receipt, member: { ...receipt.member, memberCode: "GT-1" } },
+    { ...receipt, member: { ...receipt.member, memberCode: 124 } },
+    { ...receipt, member: { ...receipt.member, memberCode: "" } },
     { ...receipt, plan: { ...receipt.plan, durationMonths: 0 } },
     { ...receipt, startDate: "2026-11-1" },
     { ...receipt, site: { name: "Downtown" } },
   ]) {
     assert.throws(() => parseReceiptSummary(bad), JSON.stringify(bad)?.slice(0, 60));
+  }
+});
+
+test("a receipt from an API without codes parses and shows the old number", () => {
+  const { memberCode: _absent, ...member } = receipt.member;
+  for (const previous of [member, { ...member, memberCode: null }]) {
+    const parsed = parseReceiptSummary({ ...receipt, member: previous });
+    assert.deepEqual(parsed, { ...receipt, member: { ...member, memberCode: null } });
+    assert.match(receiptText(parsed), /Membre : Amina Idrissi \(GT-000123\)/);
   }
 });
 
@@ -85,6 +99,8 @@ test("a free-plan receipt parses with a null payment id and zero amount", () => 
 
 test("the wa.me link carries the digits and the encoded receipt text", () => {
   const message = receiptText(receipt, "Africa/Casablanca", "renewal");
+  assert.match(message, /\(124\)/);
+  assert.doesNotMatch(message, /GT-/);
   assert.equal(
     whatsappHref("06 12 34 56 78", message),
     "https://wa.me/212612345678?text=" + encodeURIComponent(message),
@@ -158,7 +174,7 @@ test("receiptRenewalFrom follows site collection day and hides renewal on past-e
 test("the receipt text names the end of the membership and a conditional renewal date, never a next payment", () => {
   const fr = receiptText(receipt, "Africa/Casablanca", "renewal");
   assert.match(fr, /Reçu d’encaissement — Downtown/);
-  assert.match(fr, /Membre : Amina Idrissi \(GT-000123\)/);
+  assert.match(fr, /Membre : Amina Idrissi \(124\)/);
   assert.match(fr, /Formule : Mensuel · 1 mois/);
   assert.match(fr, /Période : 01\/11\/2026 – 30\/11\/2026/);
   assert.match(fr, /Fin d'abonnement : 30\/11\/2026/);
@@ -210,7 +226,7 @@ test("the receipt lines sent to a member follow the chosen language and keep the
     const lines = receiptText(receipt, "Africa/Casablanca", "renewal", { language }).split("\n");
     assert.equal(lines[0], `${title} — Downtown`);
     assert.ok(lines.includes(`${amount}300,00\u00a0MAD`));
-    for (const fact of ["Amina Idrissi (GT-000123)", "Mensuel · 1 ", "01/11/2026 – 30/11/2026", receipt.paymentId]) {
+    for (const fact of ["Amina Idrissi (124)", "Mensuel · 1 ", "01/11/2026 – 30/11/2026", receipt.paymentId]) {
       assert.ok(lines.some((line) => line.includes(fact)), `${language} ${fact}`);
     }
   }

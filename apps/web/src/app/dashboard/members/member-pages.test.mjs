@@ -21,7 +21,7 @@ const organization = {
   hasCashPin: false,
 };
 const member = (n, overrides = {}) => ({
-  id: id(50 + n), organizationId: organization.id, siteId: id(2), memberNumber: `GT-${String(n).padStart(6, "0")}`,
+  id: id(50 + n), organizationId: organization.id, siteId: id(2), memberCode: String(99 + n), memberNumber: `GT-${String(n).padStart(6, "0")}`,
   firstName: "Amine", lastName: "Demo", phone: "+212600000011", email: "amine@example.test", status: "active",
   createdAt: "2026-10-12T12:00:00.000Z", updatedAt: "2026-10-12T12:00:00.000Z", ...overrides,
 });
@@ -48,7 +48,7 @@ async function render(file, responses, { name = "default", workspaceOrganization
   return { html, text, paths, queries };
 }
 
-test("members with the same name are told apart by number, phone and site in one request", async () => {
+test("members with the same name are told apart by code, phone and site in one request", async () => {
   const { text, paths } = await render("members/page.tsx", {
     "/members": page([
       member(11),
@@ -56,26 +56,37 @@ test("members with the same name are told apart by number, phone and site in one
       member(1234567, { id: id(60), siteId: id(4), status: "inactive" }),
     ]),
   });
-  assert.match(text, /Amine Demo GT-000011 \+212600000011 · Centre Actif Voir le membre/);
-  assert.match(text, /Amine Demo GT-000012 Sans téléphone · Marina Actif Voir le membre/);
-  assert.match(text, /Amine Demo GT-1234567 \+212600000011 · Ancien site autorisé Inactif Voir le membre/);
-  assert.doesNotMatch(text, /amine@example\.test/);
+  assert.match(text, /Amine Demo 110 \+212600000011 · Centre Actif Voir le membre/);
+  assert.match(text, /Amine Demo 111 Sans téléphone · Marina Actif Voir le membre/);
+  assert.match(text, /Amine Demo 1234666 \+212600000011 · Ancien site autorisé Inactif Voir le membre/);
+  assert.doesNotMatch(text, /amine@example\.test|GT-/);
   assert.deepEqual(paths, ["/members"]);
 });
 
-test("the member page shows the number beside the name and keeps its other details", async () => {
+test("the member page shows the code beside the name and keeps its other details", async () => {
   const { text, paths } = await render("members/[memberId]/page.tsx", {
     [`/members/${id(51)}`]: member(1),
     "/memberships": page([]),
     "/membership-periods": page([]),
   });
-  assert.match(text, /Amine Demo GT-000001 Actif/);
+  assert.match(text, /Amine Demo 100 Actif/);
+  assert.doesNotMatch(text, /GT-/);
   assert.match(text, /Téléphone \+212600000011 E-mail amine@example\.test Site Centre/);
   assert.deepEqual(paths.sort(), [`/members/${id(51)}`, "/membership-periods", "/memberships"]);
 });
 
-test("both pages work with the previous API, which sends no member number", async () => {
+test("both pages show the old number when the API sends no code", async () => {
   const previous = member(1);
+  delete previous.memberCode;
+  const list = await render("members/page.tsx", { "/members": page([previous]) });
+  assert.match(list.text, /Amine Demo GT-000001 \+212600000011 · Centre Actif Voir le membre/);
+  const detail = await render("members/[memberId]/page.tsx", { [`/members/${id(51)}`]: previous, "/memberships": page([]), "/membership-periods": page([]) });
+  assert.match(detail.text, /Amine Demo GT-000001 Actif/);
+});
+
+test("both pages work with an API that sends no member code or number", async () => {
+  const previous = member(1);
+  delete previous.memberCode;
   delete previous.memberNumber;
   const list = await render("members/page.tsx", { "/members": page([previous]) });
   assert.match(list.text, /Amine Demo \+212600000011 · Centre Actif Voir le membre/);
@@ -109,7 +120,7 @@ test("the popup and the page show the same sections from the same reads", async 
   for (const { text, paths, queries } of [full, popup]) {
     assert.deepEqual(paths.sort(), [`/members/${id(51)}`, "/membership-periods", "/memberships"]);
     assert.deepEqual(queries["/membership-periods"], { memberId: id(51), limit: "12", offset: "0" });
-    assert.match(text, /Amine Demo GT-000001 Actif/);
+    assert.match(text, /Amine Demo 100 Actif/);
     assert.match(text, /300,00\sMAD En retard Paiement dû le 01\/12\/2026 Encaisser Rappel WhatsApp/);
     assert.match(text, /300,00\sMAD Payé Paiement dû le 01\/11\/2026 Voir le reçu/);
     assert.match(text, /Paiements Voir les paiements/);

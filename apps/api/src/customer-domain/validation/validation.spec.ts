@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { CustomerDomainError } from '../errors/customer-domain.error.js';
 import * as scalar from './scalars.js';
-import { displayedMemberNumber, phoneLastDigits, rawCustomerQuery } from './query.js';
+import { displayedMemberNumber, memberCodeTerm, phoneLastDigits, rawCustomerQuery } from './query.js';
 import {
   createMember,
   createPlan,
@@ -330,6 +330,22 @@ describe('displayed member numbers', () => {
   it.each(['GT-000000', 'GT-0000010', 'GT-10', 'GT-9223372036854775808', 'GT-000010%', 'GT-'])(
     'rejects a noncanonical or invalid number %s', (input) => {
       expect(displayedMemberNumber(input)).toBeUndefined();
+    },
+  );
+});
+
+describe('short member code search', () => {
+  it.each([
+    ['100', 100],
+    ['124', 124],
+    ['1099', 1099],
+    ['999999999', 999999999],
+  ])('reads %s as a code', (term, code) => {
+    expect(memberCodeTerm(term)).toBe(code);
+  });
+  it.each(['', '12', '099', '0124', '1000000000', '12a', '124%', '+124', '12 4', '-124', 'GT-000124'])(
+    'does not read %j as a code', (term) => {
+      expect(memberCodeTerm(term)).toBeUndefined();
     },
   );
 });

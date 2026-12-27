@@ -104,7 +104,7 @@ function setup(fixture: FinancialFixture, rollout = RbacRolloutState.disabled())
 function newMemberRow() {
   return {
     id: newMemberId, organizationId, siteId, firstName: 'Nouvelle', lastName: 'Personne',
-    phone: '+212600000009', email: null, status: 'active' as const, memberNumber: '1',
+    phone: '+212600000009', email: null, status: 'active' as const, memberNumber: '1', memberCode: 100,
     createdAt: new Date('2026-01-15T10:00:00.000Z'), updatedAt: new Date('2026-01-15T10:00:00.000Z'),
   };
 }
@@ -218,7 +218,7 @@ describe('register-and-collect PIN gate', () => {
 
     const result = await register(body({ pin: '1234' })) as Record<string, unknown>;
     expect(result.member).toMatchObject({
-      id: newMemberId, firstName: 'Nouvelle', phone: '+212600000009', memberNumber: 'GT-000001',
+      id: newMemberId, firstName: 'Nouvelle', phone: '+212600000009', memberNumber: 'GT-000001', memberCode: '100',
     });
     expect(result.membership).toMatchObject({ id: membershipId, memberId: newMemberId, planId });
     expect(result.periodId).toBe(periodId);
@@ -228,7 +228,7 @@ describe('register-and-collect PIN gate', () => {
       exempt: false,
       member: {
         id: newMemberId, firstName: 'Nouvelle', lastName: 'Personne',
-        phone: '+212600000009', memberNumber: 'GT-000001',
+        phone: '+212600000009', memberNumber: 'GT-000001', memberCode: '100',
       },
       site: { id: siteId, name: 'Atlas One' },
       plan: { id: planId, name: 'Mensuel', durationMonths: 1 },

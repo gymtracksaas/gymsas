@@ -12,6 +12,7 @@ import { PageHeader } from "@/components/page-header";
 import { StatusPill } from "@/components/status";
 import { Card } from "@/components/ui/card";
 import { formatSiteDate } from "@/lib/format";
+import { memberReference } from "@/lib/member-code";
 import { WorkspaceScopeClear } from "../_components/dashboard-shell";
 import { WorkspaceRefusal, resolveRefusedWorkspace } from "../_components/workspace-refusal";
 import { pageRefusalMessage } from "../_lib/page-access";
@@ -126,12 +127,12 @@ function DeadlineRows({ result, organizationId, filters, offset, canOperate, rem
             </thead>
             <tbody className={phoneRows.body}>
               {data.items.map(item => (
-                <tr key={item.periodId ?? item.membershipId} aria-label={`${item.name} ${item.memberNumber}`} className={phoneRows.row}>
+                <tr key={item.periodId ?? item.membershipId} aria-label={`${item.name} ${memberReference(item)}`} className={phoneRows.row}>
                   <td className={`${phoneRows.cell} max-sm:-order-2`}>
                     <Link prefetch={false} className="font-medium text-foreground underline-offset-4 hover:underline"
                       href={`/dashboard/memberships/${item.membershipId}?organization=${organizationId}`}
                     >{item.name}</Link>
-                    <span className="block whitespace-nowrap text-muted-foreground tabular-nums">{item.memberNumber}</span>
+                    <span className="block whitespace-nowrap text-muted-foreground tabular-nums">{memberReference(item)}</span>
                   </td>
                   <td className={`${phoneRows.cell} ${phoneRows.wide}`}>
                     <span className="block">{item.plan ?? PLAN_UNKNOWN_LABEL}</span>

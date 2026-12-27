@@ -1,4 +1,5 @@
 import { validUtcTimestamp } from "../../../lib/api/timestamp.ts";
+import { parseMemberCode } from "../../../lib/member-code.ts";
 import type { CustomerFailure, ResponseValidator } from "@/lib/api/customer-api";
 import type { MeContextOrganization } from "@/lib/api/me-context";
 
@@ -6,6 +7,7 @@ export interface Member {
   id: string;
   organizationId: string;
   siteId: string;
+  memberCode: string | null;
   memberNumber: string | null;
   firstName: string;
   lastName: string;
@@ -47,6 +49,7 @@ export const validateMember: ResponseValidator<Member> = (value) => {
     id: record.id,
     organizationId: record.organizationId,
     siteId: record.siteId,
+    memberCode: parseMemberCode(record.memberCode),
     memberNumber,
     firstName: record.firstName,
     lastName: record.lastName,

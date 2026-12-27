@@ -70,7 +70,7 @@ shadcn/ui copies component source into this repository; we own that source.
   installing shadcn does not require React Hook Form or Zod.
 - Use 32px controls in dense rows, 40px controls for standard forms and 44px
   controls for primary operational or touch actions. Use tabular numbers for
-  amounts, counts, dates and member numbers in tables and overview widgets.
+  amounts, counts, dates and member codes in tables and overview widgets.
 - Use `apps/web/src/lib/format.ts` for site-local dates and timestamps and for
   MAD amounts in exact minor units. Format a calendar date as a date and
   use the record’s site time zone for timestamps.
@@ -278,10 +278,13 @@ Forms ask before discarding typed values, through
   **Préparer le reçu WhatsApp** makes one read and shows a receipt that names the paid period. Show one
   popup at a time: the profile is hidden while another popup is open and comes back when it closes.
   Escape, the close button and the browser back button ask before an unfinished edit is lost.
-- Dashboard and Members search accept the displayed member number as well as
-  names and phone numbers.
-  A Members row shows the name and number, then the phone (or **Sans téléphone**) and
-  the site, then the status. The profile shows the number beside the name and
+- Every screen, receipt and export shows the short member code, such as `124`, without
+  `GT-` or leading zeros. Dashboard and Members search accept this code and the old
+  `GT-000123` number as well as names and phone numbers.
+  The web app never calculates a code. When the API sends none, it shows the old number,
+  and Caisse shows « — ».
+  A Members row shows the name and code, then the phone (or **Sans téléphone**) and
+  the site, then the status. The profile shows the code beside the name and
   keeps the email. A site outside the reader's authorized sites is
   **Ancien site autorisé** on both pages.
   For a profile opened from a shared link without filters, **Retour aux membres** opens the default Members view.

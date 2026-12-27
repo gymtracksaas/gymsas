@@ -4,6 +4,7 @@ import { ActionLink } from "@/components/actions";
 import { PageHeader } from "@/components/page-header";
 import type { PaginationNavigation } from "@/components/pagination";
 import { StatusPill } from "@/components/status";
+import { memberReference } from "@/lib/member-code";
 import { cn } from "@/lib/utils";
 import { FormDialogBody } from "../../_components/dashboard-form-dialog";
 import { Detail, DetailCard, DetailList, ReadOnlyNotice } from "../../_components/record-ui";
@@ -77,7 +78,8 @@ export async function MemberProfileScreen({ params, searchParams, inDialog = fal
 
   const memberName = `${member.firstName} ${member.lastName}`;
   const site = organization.sites.find((entry) => entry.id.toLowerCase() === member.siteId.toLowerCase());
-  const checkoutMember = { name: memberName, memberNumber: member.memberNumber ?? "", site: site?.name ?? "" };
+  const reference = memberReference(member);
+  const checkoutMember = { name: memberName, memberCode: member.memberCode, memberNumber: member.memberNumber ?? "", site: site?.name ?? "" };
   const navigation: PaginationNavigation = inDialog ? "replace" : "document";
   const sectionHref = (memberships: number | null, periods: number | null) =>
     memberDetailHref(member.id, organizationId, query, memberships || undefined, periods || undefined);
@@ -96,7 +98,7 @@ export async function MemberProfileScreen({ params, searchParams, inDialog = fal
         back={inDialog ? undefined : { href: memberListHref(organizationId, query), label: "Retour aux membres" }}
         headingId="member-heading"
         status={<>
-          {member.memberNumber ? <span className="text-sm text-muted-foreground tabular-nums">{member.memberNumber}</span> : null}
+          {reference ? <span className="text-sm text-muted-foreground tabular-nums">{reference}</span> : null}
           {" "}
           <StatusPill label={member.status === "active" ? "Actif" : "Inactif"} tone={member.status === "active" ? "positive" : "neutral"} />
         </>}

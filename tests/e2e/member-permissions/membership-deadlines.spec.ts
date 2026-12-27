@@ -115,7 +115,7 @@ test("Owner views local membership deadlines, exports all matching rows and sees
     expect(download.suggestedFilename()).toBe("gymtrack-echeances.csv");
     expect(content).toMatch(/^\uFEFF"Nom complet";"Matricule";"Site";"Formule";/);
     expect(content.trimEnd().split("\r\n")).toHaveLength(28);
-    expect(content).toMatch(/"'=1\+2 \u00c9quipe";"GT-\d{6,}"/);
+    expect(content).toMatch(/"'=1\+2 \u00c9quipe";"[1-9]\d{2,}"/);
     expect(content).not.toContain("Today elsewhere");
 
     const exportPath = "**/dashboard/deadlines/export?**";
@@ -243,20 +243,21 @@ test("Owner views local membership deadlines, exports all matching rows and sees
     `);
     const repeatedMember = await request.get(`${api}?siteId=${siteId}&limit=100`, { headers });
     expect(repeatedMember.status()).toBe(200);
-    const rows = (await repeatedMember.json()).items as Array<{ name: string; membershipId: string; memberNumber: string }>;
+    const rows = (await repeatedMember.json()).items as Array<{ name: string; membershipId: string; memberCode: string }>;
     const matching = rows.filter(item => item.name === "Today 1 Équipe");
     expect(matching).toHaveLength(2);
     expect(new Set(matching.map(item => item.membershipId)).size).toBe(2);
-    expect(new Set(matching.map(item => item.memberNumber)).size).toBe(1);
+    expect(new Set(matching.map(item => item.memberCode)).size).toBe(1);
+    expect(matching[0]?.memberCode).toMatch(/^[1-9]\d{2,}$/);
 
     const creations = await Promise.all(["Concurrent one", "Concurrent two"].map(firstName =>
       request.post(`${LOCAL_API_URL}/members`, { headers, data: { siteId, firstName, lastName: "Deadline" } })));
     expect(creations.map(result => result.status())).toEqual([201, 201]);
-    const numbers = harness.queryRows(`SELECT id,member_number::text AS number FROM app.customers WHERE organization_id='${organizationId}' AND first_name LIKE 'Concurrent %'`);
-    expect(new Set(numbers.map(row => row.number)).size).toBe(2);
-    harness.adminSql(`UPDATE app.customers SET first_name='Renamed',site_id='${otherSiteId}' WHERE id='${numbers[0]?.id}'`);
-    const after = harness.queryRows(`SELECT member_number::text AS number FROM app.customers WHERE id='${numbers[0]?.id}'`);
-    expect(after[0]?.number).toBe(numbers[0]?.number);
+    const codes = harness.queryRows(`SELECT id,member_code::text AS code FROM app.customers WHERE organization_id='${organizationId}' AND first_name LIKE 'Concurrent %'`);
+    expect(new Set(codes.map(row => row.code)).size).toBe(2);
+    harness.adminSql(`UPDATE app.customers SET first_name='Renamed',site_id='${otherSiteId}' WHERE id='${codes[0]?.id}'`);
+    const after = harness.queryRows(`SELECT member_code::text AS code FROM app.customers WHERE id='${codes[0]?.id}'`);
+    expect(after[0]?.code).toBe(codes[0]?.code);
 
     await site.selectOption(otherSiteId);
     await expect(page.getByText("Aucune échéance", { exact: true })).toBeVisible();

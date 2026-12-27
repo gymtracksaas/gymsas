@@ -4,6 +4,7 @@ import {
   check,
   foreignKey,
   index,
+  integer,
   pgSchema,
   text,
   timestamp,
@@ -37,6 +38,7 @@ export const customers = pgSchema('app').table(
       .defaultNow(),
     memberNumber: bigint('member_number', { mode: 'bigint' }).generatedAlwaysAsIdentity(),
     photoVersion: uuid('photo_version'),
+    memberCode: integer('member_code').notNull(),
   },
   (t) => [
     foreignKey({
@@ -45,6 +47,7 @@ export const customers = pgSchema('app').table(
       foreignColumns: [organizations.id],
     }).onDelete('restrict'),
     unique('customers_member_number_key').on(t.memberNumber),
+    unique('customers_organization_member_code_key').on(t.organizationId, t.memberCode),
     unique('customers_org_site_id_key').on(t.organizationId, t.siteId, t.id),
     foreignKey({
       name: 'customers_site_fkey',
@@ -53,6 +56,7 @@ export const customers = pgSchema('app').table(
     }).onDelete('restrict'),
     check('customers_first_name_check', sql`btrim(${t.firstName}) <> ''`),
     check('customers_last_name_check', sql`btrim(${t.lastName}) <> ''`),
+    check('customers_member_code_check', sql`${t.memberCode} >= 100`),
     check('customers_status_check', sql`${t.status} IN ('active', 'inactive')`),
     index('customers_org_site_status_idx').on(
       t.organizationId,

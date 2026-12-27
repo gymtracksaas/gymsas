@@ -25,10 +25,11 @@ describe('canonical customer SQL mapping', () => {
         'updated_at',
         'member_number',
         'photo_version',
+        'member_code',
       ],
       2,
       3,
-      3,
+      4,
     ],
     [
       membershipPlans,
@@ -99,6 +100,8 @@ describe('canonical customer SQL mapping', () => {
       '9999999999.99',
     );
     expect(customers.memberNumber.generatedIdentity?.type).toBe('always');
+    expect(customers.memberCode.getSQLType()).toBe('integer');
+    expect(customers.memberCode.notNull).toBe(true);
     expect(customers.phone.notNull).toBe(false);
     expect(customers.email.notNull).toBe(false);
     expect(membershipPlans.description.notNull).toBe(false);
@@ -126,6 +129,7 @@ describe('canonical customer SQL mapping', () => {
       toMember({
         ...base,
         memberNumber: 1n,
+        memberCode: 100,
         photoVersion: null,
         siteId: 'site',
         firstName: 'A',

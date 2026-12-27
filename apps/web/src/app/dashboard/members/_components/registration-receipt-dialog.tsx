@@ -5,11 +5,12 @@ import { X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { memberReference } from "@/lib/member-code";
 import type { ReceiptSummary } from "../../deadlines/receipt";
 import { ReceiptSummaryCard } from "../../deadlines/receipt-summary";
 
 export function formatRegisteredMemberLabel(receipt: ReceiptSummary): string {
-  return `${receipt.member.firstName} ${receipt.member.lastName} · ${receipt.member.memberNumber}`;
+  return `${receipt.member.firstName} ${receipt.member.lastName} · ${memberReference(receipt.member)}`;
 }
 
 type ReceiptProps = {

@@ -1,8 +1,10 @@
 import type { ResponseValidator } from "@/lib/api/customer-api";
 import type { MeContextOrganization } from "@/lib/api/me-context";
+import { parseMemberCode } from "../../../lib/member-code.ts";
 
 export interface LedgerPayment {  id: string;
   membershipId: string;
+  memberCode: string | null;
   siteId: string;
   collectedSiteId: string;
   amountMinor: string;
@@ -107,6 +109,7 @@ function payment(value: unknown): LedgerPayment {
   return {
     id: row.id,
     membershipId: row.membershipId,
+    memberCode: parseMemberCode(row.memberCode),
     siteId: row.siteId,
     collectedSiteId: row.collectedSiteId,
     amountMinor: row.amountMinor,

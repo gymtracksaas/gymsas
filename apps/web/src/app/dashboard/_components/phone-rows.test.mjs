@@ -23,11 +23,11 @@ const viewer = {
 };
 
 const deadline = (n, overrides) => ({
-  membershipId: id(n), memberId: id(n + 200), siteId: id(2), amountMinor: null, periodId: id(n + 100), name: `Member ${n}`, memberNumber: `GT-00000${n}`,
+  membershipId: id(n), memberId: id(n + 200), siteId: id(2), amountMinor: null, periodId: id(n + 100), name: `Member ${n}`, memberCode: `${100 + n}`, memberNumber: `GT-00000${n}`,
   phone: null, site: "Centre", plan: "Mensuel", date: "2026-12-02", paymentState: "overdue", ...overrides,
 });
 const payment = (n, overrides) => ({
-  id: id(n), membershipId: id(n + 100), siteId: id(2), collectedSiteId: id(2), amountMinor: `${n}0000`,
+  id: id(n), membershipId: id(n + 100), memberCode: "124", siteId: id(2), collectedSiteId: id(2), amountMinor: `${n}0000`,
   receivedAt: "2026-12-22T09:05:12Z",
   recordedBy: { id: id(10), email: null, displayName: "Sara Demo", role: "owner", identified: true },
   reversal: null, ...overrides,
@@ -63,15 +63,17 @@ const count = (text, label) => text.split(" | ").filter((part) => part === label
 test("Échéances renders each member once with a named row and the actions of the role", async () => {
   const items = [
     deadline(1, { phone: "+212600000001" }),
-    deadline(2, { periodId: null, plan: null, paymentState: "review" }),
+    deadline(2, { memberCode: undefined, periodId: null, plan: null, paymentState: "review" }),
     deadline(3, { paymentState: "paid" }),
   ];
   const [unpaid, review, paid, ...rest] = await rows("deadlines/page.tsx", owner, items);
   assert.deepEqual(rest, []);
-  assert.deepEqual([unpaid.name, unpaid.role], ["Member 1 GT-000001", undefined]);
-  for (const part of ["Member 1", "GT-000001", "Centre", "Mensuel", "02/12/2026", "En retard", "Encaisser", "Renouveler", "Rappel WhatsApp"]) {
+  assert.deepEqual([unpaid.name, unpaid.role], ["Member 1 101", undefined]);
+  for (const part of ["Member 1", "101", "Centre", "Mensuel", "02/12/2026", "En retard", "Encaisser", "Renouveler", "Rappel WhatsApp"]) {
     assert.equal(count(unpaid.text, part), 1, part);
   }
+  assert.doesNotMatch(unpaid.text, /GT-/);
+  assert.equal(review.name, "Member 2 GT-000002", "the previous API sends no code");
   assert.match(review.text, /Formule inconnue.*À vérifier.*Période de règlement manquante/);
   assert.equal(count(review.text, "Encaisser"), 0);
   assert.equal(count(review.text, "Rappel WhatsApp"), 1, "a member without a phone number keeps the reminder");
@@ -80,21 +82,23 @@ test("Échéances renders each member once with a named row and the actions of t
   assert.equal(count(paid.text, "Voir le reçu"), 1);
 
   const [limited] = await rows("deadlines/page.tsx", viewer, items);
-  assert.equal(limited.name, "Member 1 GT-000001");
+  assert.equal(limited.name, "Member 1 101");
   for (const action of ["Encaisser", "Renouveler", "Voir le reçu"]) assert.equal(count(limited.text, action), 0, action);
 });
 
 test("Caisse renders each payment once and offers no action on a cancelled payment", async () => {
   const [collected, cancelled, ...rest] = await rows("payments/page.tsx", owner, [
     payment(1),
-    payment(2, { reversal: { reason: "Montant saisi deux fois", reversedAt: "2026-12-22T10:00:00Z" } }),
+    payment(2, { memberCode: null, reversal: { reason: "Montant saisi deux fois", reversedAt: "2026-12-22T10:00:00Z" } }),
   ]);
   assert.deepEqual(rest, []);
   assert.equal(collected.role, undefined);
   assert.match(collected.name, /^100,00\u00a0MAD · .*22\/12\/2026/);
-  for (const part of ["100,00\u00a0MAD", "Centre", "Sara Demo", "Encaissé", "Corriger", "Voir l’abonnement"]) {
+  for (const part of ["100,00\u00a0MAD", "Membre ", "124", "Centre", "Sara Demo", "Encaissé", "Corriger", "Voir l’abonnement"]) {
     assert.equal(count(collected.text, part), 1, part);
   }
+  assert.equal(count(cancelled.text, "Code non disponible"), 1);
+  assert.equal(count(cancelled.text, "Membre "), 0);
   assert.match(cancelled.name, /^200,00\u00a0MAD · /);
   assert.match(cancelled.text, /Inversé.*Montant saisi deux fois/);
   for (const action of ["Corriger", "Voir l’abonnement"]) assert.equal(count(cancelled.text, action), 0, action);

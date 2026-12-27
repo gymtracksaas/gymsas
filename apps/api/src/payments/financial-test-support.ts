@@ -112,6 +112,7 @@ export type FakePaymentRow = {
   siteId: string;
   memberId: string;
   membershipId: string;
+  memberCode?: number | null;
   state: PaymentState;
   reversal: FakeReversal | null;
   recordedByEmail?: string | null;
@@ -163,6 +164,7 @@ export type FakeCustomerRow = {
   email: string | null;
   status: 'active' | 'inactive';
   memberNumber: string;
+  memberCode: number;
   createdAt: Date;
   updatedAt: Date;
 };
@@ -274,7 +276,7 @@ function selectBuilder(
       return sql`SELECT 1`;
     }
     from(next: unknown) {
-      if (next instanceof SQL && dialect.sqlToQuery(next).sql.startsWith('private.payment_ledger_first_page(')) {
+      if (next instanceof SQL && dialect.sqlToQuery(next).sql.includes('private.payment_ledger_first_page(')) {
         table = 'payments';
         return this;
       }
@@ -575,6 +577,7 @@ export function financialHarness(fixture: FinancialFixture): FinancialHarness {
             email,
             status: status as 'active' | 'inactive',
             memberNumber: (fixture.nextMemberNumber ?? 1n).toString(),
+            memberCode: 100,
             createdAt: instant,
             updatedAt: instant,
           };
