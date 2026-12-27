@@ -25,9 +25,10 @@ export function readArgs(argv) {
   });
   const [number, ...rest] = positionals;
   if (rest.length || !/^[1-9]\d{0,8}$/.test(number ?? '')) throw new Error(usage);
-  if (values.type && !TYPES.includes(values.type)) throw new Error(usage);
+  const type = TYPES.find(item => item === values.type);
+  if (values.type !== undefined && !type) throw new Error(usage);
   if (values.name && !/^[a-z0-9]+(?:_[a-z0-9]+)*$/.test(values.name)) throw new Error('--name uses lowercase letters, numbers and single underscores.');
-  return { number: Number(number), type: values.type, name: values.name, here: Boolean(values.here), another: Boolean(values.another) };
+  return { number: Number(number), type, name: values.name, here: Boolean(values.here), another: Boolean(values.another) };
 }
 
 export function branchName({ number, type, name }, { title, labels }) {
