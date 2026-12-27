@@ -1,6 +1,8 @@
 # SQL migration workflow
 
-This is the current, authoritative guide: the guarded manual premerge DEV procedure plus the owner-controlled PROD release. Independent exact-revision review follows [REVIEW.md](../REVIEW.md); coordinate work through the GitHub issue/PR per [agents/workflow.md](agents/workflow.md). The only schema history is the ordered SQL under [supabase/migrations](../supabase/migrations/) and its `manifest.json`; Drizzle maps and queries runtime data but owns no second history.
+This is the current, authoritative guide: the guarded manual premerge DEV procedure plus the owner-controlled PROD release. Independent exact-revision review follows [REVIEW.md](../REVIEW.md); coordinate work through the GitHub issue or pull request per [agents/workflow.md](agents/workflow.md). The only schema history is the ordered SQL under [supabase/migrations](../supabase/migrations/) and its `manifest.json`; Drizzle maps and queries runtime data but owns no second history.
+
+Agents follow [local verification](../AGENTS.md#local-verification). Review SQL, grants, RLS and query paths from source by default. App startup, database access and registration that starts PostgreSQL require an explicit request. Report pending checks and keep migration gates in place.
 
 ## Local application development
 
@@ -14,29 +16,31 @@ Local web and API use shared Supabase DEV Auth and PostgreSQL. No local PostgreS
 
 ## Author and apply
 
-This is the routine agent path for DEV. See [PROD releases](#prod-releases-owner-controlled) for production authority.
+Use this procedure for authorized DEV migration work. See [PROD releases](#prod-releases-owner-controlled) for production authority.
 
-1. Read the tracker issue/PR, dependencies and active shared-DEV blockers; coordinate the single applied-but-unmerged candidate in the GitHub issue/PR per [agents/workflow.md](agents/workflow.md).
-2. Create SQL with `pnpm db:new <name>`, write forward-only SQL plus application changes, then `pnpm db:register`. Registration updates `manifest.json` and auto-generates an unpublished catalog snapshot locally with PG 17 when available (seeding a prior catalog fallback when PG 17 is absent locally; real regeneration and CI verification remain required). Review checksums and catalog — registration does not prove correctness.
-3. Run relevant local checks, commit and push the candidate. Open/update the MR and inspect required CI. Risky changes (grants, RLS, destructive changes, heavy locks) need successful isolated database CI and SQL review before application; a new SQL/catalog revision invalidates that evidence. Use [focused checks](agents/testing.md#changed-test-runner-and-focused-checks) while editing.
-4. Preview with `pnpm env:run MIGRATION_DATABASE_URL pnpm db:plan:dev`, then apply interactively with `pnpm env:run MIGRATION_DATABASE_URL pnpm db:apply:dev` and enter `APPLY DEV` when prompted ([key lookup](../README.md#use-a-key-the-apps-do-not-load), DEV-only `hlycqcypnlycidpgkkyb`, single `postgres.js` executor, secret-free `migration-dev-receipt.json`). Do not bypass confirmation with `--yes` during routine agent runs. If the plan flags a staged cutover / writer-lock migration, implicit apply refuses to cross it: retire and drain legacy writers first, then apply with an explicit `--through <version>` boundary. Under [standing authorization](../AGENTS.md#standing-authorization) an agent may apply task-required migrations to the verified DEV target and enter `APPLY DEV`; all checks and slot requirements still apply. Preserve each receipt before a later apply replaces it.
-5. After applying in DEV, verify `/health/database`, affected success and denial paths with owned synthetic fixtures under restricted `gymtrack_runtime`, and compatibility with the deployed app. Run disposable PostgreSQL acceptance as well. If live shared-DEV runtime verification is blocked or unavailable, keep the MR draft or on hold and record the missing verification as a merge blocker until it is completed or explicitly reconciled by the owner. Stop on any failed, timed-out or partial result and inspect live history and catalog before retrying or writing a forward correction. Attach the receipt summary (commit SHA, versions/checksums, DEV target, verification) to the MR, map it to the exact final MR SHA if merge changes it, and merge to `develop` only after the verification gate and other merge requirements are satisfied. The merge records the applied migration without reapplying it.
+1. Read the tracker issue/PR, dependencies and active shared-DEV blockers; coordinate the single applied-but-unmerged candidate in the GitHub issue or pull request per [agents/workflow.md](agents/workflow.md).
+2. Create SQL with `pnpm db:new <name>`, write forward-only SQL plus application changes, then run `pnpm db:register` only when the owner requests database work. Registration updates `manifest.json` and auto-generates an unpublished catalog snapshot locally with PG 17 when available (seeding a prior catalog fallback when PG 17 is absent locally; real regeneration and CI verification remain required). Review checksums and catalog — registration does not prove correctness.
+3. Run relevant local checks, commit and push the candidate. Open/update the pull request and inspect required CI. Risky changes (grants, RLS, destructive changes, heavy locks) need successful isolated database CI and SQL review before application; a new SQL/catalog revision invalidates that evidence. Use [focused checks](agents/testing.md#changed-test-runner-and-focused-checks) while editing.
+4. Preview with `pnpm env:run MIGRATION_DATABASE_URL pnpm db:plan:dev`, then apply interactively with `pnpm env:run MIGRATION_DATABASE_URL pnpm db:apply:dev` and enter `APPLY DEV` when prompted ([key lookup](../README.md#use-a-key-the-apps-do-not-load), DEV-only `hlycqcypnlycidpgkkyb`, single `postgres.js` executor, secret-free `migration-dev-receipt.json`). Do not bypass confirmation with `--yes` during routine agent runs. If the plan flags a staged cutover / writer-lock migration, implicit apply refuses to cross it: retire and drain legacy writers first, then apply with an explicit `--through <version>` boundary. Under [standing authorization](../AGENTS.md#standing-authorization) an agent may apply explicitly requested migrations to the verified DEV target and enter `APPLY DEV`; all checks and slot requirements still apply. Preserve each receipt before a later apply replaces it.
+5. After applying in DEV, verify `/health/database`, affected success and denial paths with owned synthetic fixtures under restricted `gymtrack_runtime`, and compatibility with the deployed app. Run disposable PostgreSQL acceptance as well. If live shared-DEV runtime verification is blocked or unavailable, keep the pull request draft or on hold and record the missing verification as a merge blocker until it is completed or explicitly reconciled by the owner. Stop on any failed, timed-out or partial result and inspect live history and catalog before retrying or writing a forward correction. Attach the receipt summary (commit SHA, versions/checksums, DEV target, verification) to the pull request, map it to the exact final pull request SHA if merge changes it, and merge to `develop` only after the verification gate and other merge requirements are satisfied. The merge records the applied migration without reapplying it.
 
 ### Risk policy and MR evidence
 
-Use the [standard MR template](../.github/pull_request_template.md) to record migration ownership, versions/checksums, receipt and compatibility evidence. This is a team review policy; the CLI cannot infer SQL risk or enforce a remote CI approval.
+Use the [standard pull request template](../.github/pull_request_template.md) to record migration ownership, versions/checksums, receipt and compatibility evidence. This is a team review policy, not an enforced gate: the DEV command cannot infer SQL risk or check a remote CI approval, and the [production check](production/database-release.md#review-risky-sql) finds only some risks. It does not see grants, RLS or locks.
 
 - **Routine compatible:** small additive changes reviewed to preserve supported app versions; follow steps 1–5.
-- **Risky:** grants/RLS, destructive changes, data rewrites or DDL with material locks; push a draft MR first, obtain isolated database CI and SQL review, then apply under the agreed compatibility/recovery plan. Passing CI alone does not authorize destructive shared-DEV writes.
+- **Risky:** grants/RLS, destructive changes, data rewrites or DDL with material locks; push a draft pull request first, obtain isolated database CI and SQL review, then apply under the agreed compatibility/recovery plan. Passing CI alone does not authorize destructive shared-DEV writes.
 - **No SQL change:** API/web-only work applies no migration; business-table API changes still require database acceptance in CI.
 
 ## Profile photo storage
 
-The profile-photo migration `20261225100557` adds `app.customers.photo_version`, `private.account_photos` and a restrictive `storage.objects` policy that blocks direct client access to the `gymtrack-profile-photos` bucket even beside a broader permissive policy. It does not create the bucket, because Supabase manages Storage records through the Storage API. For each environment, before deploying the API:
+The profile-photo migration `20261225100557` adds `app.customers.photo_version`, `private.account_photos` and a restrictive `storage.objects` policy that blocks direct client access to the `gymtrack-profile-photos` bucket even beside a broader permissive policy. It does not create the bucket, because Supabase manages Storage records through the Storage API. For each environment:
 
-1. Apply the migration. Every workspace and member read uses the new columns, so an API deployed first fails.
+1. Apply the migration before the API is deployed. Every workspace and member read uses the new columns, so an API deployed first fails.
 2. Run `node --env-file=<env file> scripts/db/profile-photo-bucket.mjs --apply <Supabase host>`. It creates or corrects the private bucket (`image/webp`, 50 000 bytes). `--check` only reports. `SUPABASE_URL` must use HTTPS, except on a loopback host.
 3. Confirm that the API has `SUPABASE_SECRET_KEY`, and that a signed-in client cannot read the bucket directly.
+
+On DEV, finish these steps before the merge deploys the API. On PROD, the [automated release](production/rollout.md#steps-outside-the-job) does step 1 and deploys the API in one run, so steps 2 and 3 follow once it is live. Creating the PROD bucket needs the owner's authorization for that change. No release check looks for the bucket: run `--check` and record the result.
 
 A missing bucket or key makes photo writes answer 503 and does not affect other features. The isolated PostgreSQL fixture models only the Storage catalog that the policy needs.
 
@@ -57,11 +61,11 @@ The additive migration `20261219090000_dashboard_cash_projection.sql` adds the d
 
 ## PROD releases (owner-controlled)
 
-The owner authorizes each production release ([standing authorization](../AGENTS.md#standing-authorization)). An authorized merge of `develop` into `main` can then apply the waiting reviewed migrations, as one step of the [automated release](production/rollout.md#automated-release). Nobody runs PROD SQL by hand next to it. Gates, rehearsal and recovery are in [production/database-release.md](production/database-release.md).
+The owner authorizes each production release ([standing authorization](../AGENTS.md#standing-authorization)). An authorized merge of `develop` into `main` can then apply the waiting reviewed migrations, as one step of the [automated release](production/rollout.md#automated-release). Nobody runs PROD SQL by hand next to it. If it stops, SQL by hand needs a [separate owner authorization](production/emergency-recovery.md#what-each-authorization-covers). Gates, rehearsal and recovery are in [production/database-release.md](production/database-release.md).
 
 - SQL must stay backward-compatible with the live app. Use Expand -> Deploy -> Contract for renames and drops.
 - Risky SQL needs a [review entry](production/database-release.md#review-risky-sql) in the pull request that adds it.
-- `pnpm db:plan:prod` and `pnpm db:apply:prod` belong to the [manual release](production/rollout.md#manual-release). Both need a tag on the live `main` SHA, so they cannot plan an automated release before it is published.
+- `pnpm db:plan:prod` and `pnpm db:apply:prod` belong to the [manual release](production/emergency-recovery.md#manual-release). Both need a tag on the live `main` SHA, so they cannot plan an automated release before it is published.
 
 ## Shared DEV coordination
 
@@ -97,28 +101,39 @@ See [security](agents/architecture.md#database-and-authorization-boundary) and [
 ## Session-expiry migration and hook
 
 [Session expiry](agents/architecture.md#session-expiry) needs three steps in
-this order, for DEV and for PROD:
+this order, on each environment. Code in `develop` does not show which steps an
+environment has: read its ledger, served revision and hosted Auth setting.
 
-1. Apply both migrations in order through `20261227133956`. Do not pause
-   between them. The first policy requires an activity row, so joins can fail
-   until the second migration restores access for valid pre-hook sessions.
-   Verify a fresh sign-in can join a private channel before enabling the hook.
-   The first migration aborts if `realtime.messages` or the
-   `supabase_auth_admin` role is missing. The API that is already running keeps
-   working, because `private.bootstrap_identity_read` stays.
-2. Deploy the API followed by the web client. Its readiness check requires the new functions, so an API
-   deployed too early answers `503` on `/health/database`. From this step,
+| Step | DEV | PROD |
+|---|---|---|
+| 1. Both migrations, through `20261227133956` | `pnpm db:apply:dev`, before the merge | The `migrate` step of the [automated release](production/rollout.md#automated-release) |
+| 2. API, then web | The merge into `develop` deploys both. Vercel does not order them, so check both | The `promote` step moves the API, then the web |
+| 3. Auth hook | By hand, with the owner's authorization for DEV | By hand, after the release is live, with the owner's [separate authorization](production/rollout.md#steps-outside-the-job) for PROD |
+
+1. **Migrations.** Do not pause between the two. The first policy requires an
+   activity row, so joins can fail until the second migration restores access
+   for valid pre-hook sessions. The first one aborts if `realtime.messages` or
+   the `supabase_auth_admin` role is missing. The API that is already running
+   keeps working, because `private.bootstrap_identity_read` stays. Before you
+   enable the hook, verify that a fresh sign-in can join a private channel.
+2. **API and web.** The API readiness check requires the new functions, so an
+   API deployed too early answers `503` on `/health/database`. From this step,
    sessions older than one hour need a new sign-in.
-3. Enable the Custom Access Token hook in the hosted Auth settings with
+3. **Hook.** Enable the Custom Access Token hook in the hosted Auth settings with
    `pg-functions://postgres/public/custom_access_token_hook`. SQL does not
    change hosted settings, and `supabase/config.toml` covers local Supabase
-   only. Never enable it before step 1: Auth would refuse every token.
+   only. Never enable it before step 1: Auth would refuse every token. Until it
+   is on, the API still enforces both limits, but refresh keeps issuing tokens
+   that the API refuses.
 
 Then prove on the hosted project that sign-in and refresh reach the hook, that
 an expired session cannot refresh, and that an open private Realtime channel
-closes at the token deadline. For rollback, disable the hook and revert the web client
-and API together. Verify a new sign-in can join without an activity row and
-that a revoked session cannot rejoin. The previous API cannot renew activity,
-so the retained policies require fresh sign-in after one hour. If the previous
-Realtime behavior is required, review and apply a forward migration restoring
-the previous policies before reverting the app. Never replay migration history.
+closes at the token deadline. Until then, report the hook as not proven.
+
+**Rollback:** disable the hook first, then revert the web client and API
+together. Verify that a new sign-in can join without an activity row and that a
+revoked session cannot rejoin. The previous API cannot renew activity, so the
+retained policies require a fresh sign-in after one hour. If the previous
+Realtime behavior is required, review and apply a forward migration that
+restores the previous policies before you revert the app. Never replay
+migration history.

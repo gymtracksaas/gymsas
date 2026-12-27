@@ -1,0 +1,172 @@
+# Payment API notes
+
+Periods, cash, receipts, the Caisse ledger and summaries. Request and response shapes:
+[payment-periods-api.yaml](../payment-periods-api.yaml). Registration with collection is
+in [members](members.md#register-and-collect) and renewal in
+[memberships](memberships.md#renewal).
+
+## Routes
+
+| Method and route | Behavior |
+| --- | --- |
+| `POST /membership-periods` | Creates one complete calendar period (`{ membershipId, periodIndex }`, 0–10000; optional `exemptReason` for free plans). Requires a 16–200 character `Idempotency-Key` |
+| `GET /membership-periods`, `GET /membership-periods/:id` | Authorized periods and derived state (`cancelled`, `exempt`, `paid`, `overdue`, `unpaid`) |
+| `GET /membership-periods/:id/checkout` | One period and its linked receipt. The receipt is null without a payment, without permission to read it, or when its query times out. Other errors propagate |
+| `GET /payments`, `GET /payments/:id` | Immutable cash receipts |
+| `GET /payments/ledger-stream` | Owner-only Caisse read; requires `view=ledger` |
+| `GET /payments/summary` | Net cash for today, this week and this month |
+| `POST /payments` | Collects the full price in cash with an `Idempotency-Key`, and the cash PIN when required |
+| `POST /payments/:id/reversals` | Owner-only. Reverses a settlement with a reason, an `Idempotency-Key`, and the cash PIN when required |
+| `POST /payments/cash-code` | Creates or replaces the caller's personal cash PIN after a fresh password check |
+| `PATCH /payments/cash-pin-policy` | Owner-only. Sets whether collection requires a personal cash PIN |
+
+## Financial authorization and custom roles
+
+| Operation | Action | Required co-grants |
+| --- | --- | --- |
+| `GET /membership-periods`, `GET /membership-periods/:id` | `periods.read` | none |
+| `GET /membership-periods/:id/checkout` | `periods.read` | `payments.read` for the receipt only |
+| `GET /payments`, `GET /payments/:id` | `payments.read` | `periods.read` |
+| `GET /payments/summary` | `payments.summary.read` | none |
+| `POST /membership-periods` | `periods.generate` | `periods.read`, `memberships.read`, `members.read` |
+| `POST /payments` | `payments.collect` | `periods.read`, `memberships.read`, `members.read` |
+
+- Custom roles need both the stored grant and activation in `RBAC_CUSTOM_ROLE_ACTIONS`,
+  which is empty by default. A missing grant is `403`. Custom roles see only assigned
+  sites.
+- `view=ledger`, `/payments/ledger-stream`, reversals and the PIN policy are Owner-only
+  whatever the grants. Other roles get `403` before any payment row is read.
+- Legacy Managers receive `403` on `/payments/summary`.
+- `payments.summary.read` alone is enough for the summary. A live site assignment for
+  the collection site grants it, and no member or period details are returned.
+
+## Cash PIN
+
+- The PIN is stored as a salted scrypt verifier.
+- Five wrong attempts lock collection for 15 minutes for that Auth user across all sites
+  of the organization. A failed guess commits its counter before the error is returned.
+- Setup uses two transactions: an authorized read, then password verification and
+  hashing outside any transaction, then a freshly authorized write.
+
+## Money and calendar
+
+- Money is a base-10 integer string in MAD minor units.
+- Period boundaries anchor on the agreement's original start and captured interval, for
+  example `2028-01-31` → `[2028-01-31, 2028-02-29)`, `[2028-02-29, 2028-03-31)`.
+- The due date equals `startsOn`, with no grace period. Overdue means
+  `dueDate < site today`.
+
+## Receipts
+
+- Receipts are immutable. Receipt IDs come from the API, and rows are inserted without
+  `RETURNING`, which would add the `app.payments` SELECT policies to the insert. The
+  response uses the transaction time of the created period, which equals the defaulted
+  `received_at` and `recorded_at`.
+- The INSERT policies of `app.payments` and `app.period_settlements` call
+  `private.can_insert_payment` and `private.can_insert_period_settlement`, SECURITY
+  DEFINER helpers that restate the policy predicates. The restrictive credential-gate
+  policy still applies to both tables, and both helpers return false under a blocked
+  gate.
+- Registration and renewal build a new receipt from the rows their write returned. A
+  retry reads the existing scoped result and never collects again.
+- The web server formats receipt times, so the receipt, its copied text and the Caisse
+  agree even on a device with old time zone data. Collect, reverse, renew and register
+  confirmations use the zone of the site their response names. A checkout reload uses
+  the period's site zone, because its linked receipt names no collection site. The
+  browser formats the time only when the server has no usable zone.
+- Every current payment writer records the period's site as the collection site. A
+  writer that differs must add it to that response.
+- The receipt screen can copy its text or open it in WhatsApp for the staff member to
+  send. The API sends no message.
+
+## Caisse ledger
+
+`GET /payments?view=ledger` and `GET /payments/ledger-stream` share filters, order and
+page shape.
+
+- **Dates:** `dateFrom` and `dateTo` select coverage. `receivedFrom` and `receivedTo` are
+  inclusive calendar dates in the collection site's timezone. A constant UTC range one
+  day wider lets `payments_org_received_at_idx` bound the scan, and the exact
+  collection-local check keeps midnight, clock changes and cross-site collection right.
+- **Other filters:** `recordedByAuthUserId` and `reversal=active|reversed`. The Caisse
+  applies filters on submit.
+- **Paging:** `afterId` and `beforeId` seek older or newer receipts by
+  `(recorded_at, id)` inside the organization. Both return descending order. Send at most
+  one, with offset zero. Older offset links still work.
+- **Collector:** collector identity comes from staff rows visible to the caller. A ledger
+  read filtered by collector also returns `selectedCollector` (display name and role, or
+  `null` when the organization has none; never an email or membership ID) from the same
+  transaction, so the Caisse needs no Staff read for its label.
+- **Site:** each item carries `collectedSiteId`. The Caisse shows received and reversal
+  times in that site's timezone and keeps the membership site label.
+
+The stream sends `application/x-ndjson` with `private, no-store, no-transform`: one
+authorized `workspace` frame, then one `ledger` frame.
+
+- The credential, Owner and site checks run before the first frame, in the same scoped
+  read transaction. No workspace is sent on an authorization failure.
+- An interrupted stream is not an empty page. The web checks the second frame before it
+  shows rows, and does not retry on the JSON route or fetch a second workspace.
+- The stream ignores `X-Gymtrack-Workspace: selected`; the workspace frame is included.
+- Deploy a stream-capable API before its web consumer; reverse that order on rollback.
+
+Query rules:
+
+- The unfiltered first Owner page uses the `private.payment_ledger_first_page` invoker
+  plan under runtime RLS. Filtered pages keep the Drizzle joins.
+- Ledger queries must not add an `amount_minor > 0` predicate. It makes the planner
+  choose the partial summary index and sort every matching row.
+- Keep the page-local lateral collector lookup until the exact ledger SQL under the
+  restricted Owner path shows a lower total cost with the same output.
+
+## Cash summary
+
+`GET /payments/summary` and the Dashboard read
+`FinancialReadService.readDashboardCashSummary`. Buckets use the collection site's
+timezone. Reversed payments are excluded from net totals. Reversal counts and amounts
+use the reversal date, even for older payments. Groups outside every window still appear
+with zero totals.
+
+- **Projection.** When every visible site is ready, one scoped query reads
+  `app.dashboard_cash_collectors` and `app.dashboard_cash_daily` and never scans payment
+  or reversal tables. Write triggers maintain both atomically for the original
+  collection site and collector: a receipt counts on its received local day, and a
+  reversal removes it from that day and counts on the reversal day. A per-site advisory
+  lock orders changes, and a failed write rolls the projection back.
+- **Fallback.** If a visible site is unready or has no readiness row, the projection
+  statement scans no projected rows, and the same request rechecks cancellation and
+  budget before it runs the legacy `summaryRows` query once. Readiness, rebuild and
+  rollback are in the
+  [migration runbook](../database-migrations.md#dashboard-cash-projection-maintenance).
+- **Access.** The projection tables have FORCE RLS, the credential-gate policy,
+  SELECT-only grants to `gymtrack_runtime`, and a policy that admits only a live Owner or
+  a custom role with `payments.summary.read` at a live site assignment.
+
+Rules for changing the legacy query:
+
+- Its window starts at the earliest day, week or month boundary of the visible sites. It
+  reads receipts inside the window, then `app.payment_reversals` once: reversals made
+  inside the window plus every reversal of those receipts. An older payment is read
+  again by primary key only when a reversal in the window names it.
+- Keep `app.payment_reversals` to one reference. Each RLS-protected reference adds its
+  nested policy plans.
+- Only the skip scan over `payments_summary_collector_groups_idx` repeats that index's
+  `amount_minor > 0` predicate.
+- Do not remove the `membership_periods` EXISTS condition from the payments policy: it
+  enforces `periods.read` visibility.
+- `membership_periods_staff_select` uses uncorrelated `IN` subplans inside a single-row
+  `EXISTS` gate. Keep that shape, so selective ledger pages keep primary-key probes.
+- The `invoker` candidate in
+  `apps/api/test/performance/cash-summary-invoker-candidate.sql` is test support only.
+  Run `pnpm perf:database` only when the owner requests a benchmark. A production change needs evidence and separate authorization.
+
+## Clock data
+
+Morocco has kept UTC+0 since 2026-09-20 (IANA 2026c). PostgreSQL computes stored cash
+days and reporting boundaries from its own time zone data; Node.js and the browser
+compute default dates and displayed times from theirs.
+[The shared clock table](../../scripts/db/morocco-clock.json) is checked in Node.js
+(`pnpm test:delivery`), PostgreSQL (database acceptance), Chromium (browser journeys) and
+on a hosted database by
+[`verify-api-runtime.mjs`](../production/rollout.md#clock-data-checks). Sites keep the
+zone name; never replace it with a fixed offset.

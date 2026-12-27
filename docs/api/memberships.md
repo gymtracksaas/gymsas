@@ -1,0 +1,109 @@
+# Membership API notes
+
+Plans, agreements, validity, deadlines and renewal. Request and response shapes:
+[customer-domain-api-contract.yaml](../customer-domain-api-contract.yaml) for plans,
+memberships and deadlines, and
+[payment-periods-api.yaml](../payment-periods-api.yaml) for renewal.
+
+## Membership validity
+
+`status` is the recorded manual state. `validity.status` is the effective state,
+computed on every `GET` from one server instant in the site's current timezone
+(`validity: { status, localDate, timezone, evaluatedAt }`). `POST` (`201`) and
+`PATCH` (`200`) return recorded fields only. Reads never change stored data.
+
+| Recorded status | Site-local date | Effective status |
+| --- | --- | --- |
+| active | Before start date | `scheduled` (Upcoming) |
+| active | Start date through end date inclusive | `active` |
+| active | After end date | `expired` |
+| expired / suspended / cancelled | Any date | Same recorded status |
+
+- `GET /memberships` accepts `limit`, `offset`, `siteId`, `memberId`, `status`,
+  `effectiveStatus` and `include=relations`. Filtering precedes pagination.
+  `include=relations` adds nullable `member: { id, firstName, lastName }` and
+  `plan: { id, name }`.
+- `GET /memberships/{membershipId}` accepts `include=relations`, adding
+  `relations.member` and `relations.plan` with `access: granted|denied|missing`,
+  checked independently.
+- The web validates the returned `localDate` and `status` within one calendar day
+  of `evaluatedAt`, without recomputing site dates locally.
+
+## Agreement terms
+
+An agreement captures its price, interval, calendar rule and currency. Period
+generation never reads the plan's current terms. Once a period exists, plan and
+date edits to that agreement are rejected. Custom roles are always refused plan
+and date corrections with `403`.
+
+## Deadlines list
+
+`GET /membership-deadlines` returns `200 { items, hasMore }`.
+
+- **Query:** `view=today|upcoming|overdue|expired` (default `today`), optional
+  UUID `siteId`, `limit` (1–100, default 25), `offset` (0–100000, default 0).
+- **Authorization:** Owners read the whole organization; Managers read assigned
+  sites; custom roles need `memberships.read` and `members.read`, plus
+  `periods.read` for `overdue`. An inaccessible `siteId` returns `403`.
+- **Item fields:** `membershipId`, nullable `periodId`, `name`, `memberNumber`,
+  nullable `phone`, `site`, nullable `plan`, `planId`, `date`, `paymentState`
+  (`paid`, `unpaid`, `overdue`, `exempt`, `review`).
+- **Independent gates:** plan name needs effective `plans.read` and the period
+  needs effective `periods.read`. Without a gate, the query omits that relation and
+  returns `plan = null`, or `periodId = null` with `paymentState = review`.
+
+| View | Selects | Order |
+| --- | --- | --- |
+| `today` | Recorded-active agreements ending on the site's current date | `date`, `membershipId` ascending, then `periodId` |
+| `upcoming` | Recorded-active agreements ending tomorrow through +7 days | same |
+| `overdue` | Unsettled periods with `dueDate < site today` | same |
+| `expired` | Manually expired or past-end recorded-active agreements, unless another recorded-active agreement for the same organization, site and member ends today or later | `date`, `membershipId` descending, then `periodId` ascending |
+
+`membership_deadline_rows` traces the page read and `membership_deadline_site` the
+optional site check. Neither records filter values or row contents. Keep the site
+check: an inaccessible site is forbidden, while an accessible site can have an
+empty page. Keep the current indexes until the exact query under the restricted
+runtime role shows a measured gain.
+
+## Deadlines export
+
+`GET /membership-deadlines/export` is Owner-only and accepts `view` and optional
+`siteId`.
+
+- It streams `text/csv; charset=utf-8` as an attachment: UTF-8 BOM, semicolons, six
+  French columns and formula neutralization. It omits `phone`, internal IDs and
+  amounts.
+- The date column is `Paiement dû le` for `overdue` and `Fin d'abonnement` for the
+  other views.
+- The API reads up to 2,000 rows at a time and buffers the CSV until it verifies
+  the 60,000-row limit. Overflow fails with `413` `DEADLINE_EXPORT_TOO_LARGE`
+  before the download starts.
+- The dashboard cancels a download in progress when the user leaves the page or
+  changes the export filters.
+
+## Renewal
+
+`GET` and `POST /membership-deadlines/{membershipId}/renewal`.
+
+- **`GET`** returns `{ start, defaultStart, contiguousStart, todayStart, isLate, expiredOn, planId, plans }`.
+  `start` equals `defaultStart`: site today if late, otherwise the day after the old
+  end. Allowed for Owners, assigned Managers, and custom roles with
+  `memberships.create`, `periods.generate`, `memberships.read` and `plans.read`.
+- **`POST`** returns `201`. It requires `planId`, `startDate`, inclusive `endDate`
+  and an exact two-decimal string `price`, plus optional `collectCash` and `pin`.
+  It returns `{ id, periodId }`, or `{ id, periodId, receipt }` with
+  `collectCash: true`, which requires a 16–200 character `Idempotency-Key` and
+  `payments.collect` for custom roles.
+- Under the organization write lock it validates the active plan and price, a start
+  after the old end, the anniversary end date and no overlapping non-cancelled
+  agreement on the same plan.
+- One original membership is renewed at most once, whatever the key. The same key
+  with a different membership or body is a `409`.
+
+## WhatsApp reminders
+
+The web prepares reminders; the API sends nothing and records nothing. Échéances and
+the Dashboard deadline lists build a `wa.me` link from the returned `phone`, name and
+date (`apps/web/src/app/dashboard/deadlines/reminder.ts`). The staff member sends the
+message from WhatsApp. No link is offered without a usable phone number. A local
+Moroccan number gets the `212` prefix; other countries need `+` or `00`.

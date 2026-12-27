@@ -33,7 +33,7 @@ All UI components must use semantic Tailwind tokens (`bg-background`, `text-fore
 | `--foreground` | `#0b0b0c` (Ink) | `#f5f5f7` | Primary body and heading text |
 | `--card` | `#ffffff` | `#111113` | Primary container cards and tables |
 | `--card-foreground` | `#0b0b0c` | `#f5f5f7` | Text inside cards |
-| `--popover` | `#ffffff` | `#141417` | Dropdowns, combobox popups, menus |
+| `--popover` | `#ffffff` | `#141417` | Combobox popups and tooltips |
 | `--popover-foreground` | `#0b0b0c` | `#f5f5f7` | Text inside overlays |
 | `--secondary` | `#f3f3f1` | `#1d1d21` | Secondary buttons and subtle fills |
 | `--secondary-foreground` | `#0b0b0c` | `#f5f5f7` | Text on secondary surfaces |
@@ -46,7 +46,7 @@ All UI components must use semantic Tailwind tokens (`bg-background`, `text-fore
 
 | Token | Light Mode | Dark Mode | Functional Role |
 |---|---|---|---|
-| `--primary` | `#0b0b0c` (Ink) | `#f5f5f7` | Primary CTAs, eyebrows, active links |
+| `--primary` | `#0b0b0c` (Ink) | `#f5f5f7` | Primary CTAs, active links |
 | `--primary-foreground` | `#ffffff` | `#0b0b0c` | High-contrast text on `--primary` |
 | `--ring` | `#2f4bff` (Blue) | `#8b9aff` | Keyboard `focus-visible` outlines (`ring-3 ring-ring/50`) |
 | `--destructive` | `#b42318` (Crimson) | `#f87171` (Coral Red) | Destructive button text/borders and invalid field rings |
@@ -157,7 +157,7 @@ Base token `--radius: 0.75rem` (`12px`):
   - `StateCardView`: Whole-screen denied, outage, or no-access states.
 
 - **Operational Patterns:**
-  - `LiveFilterForm` (`dashboard/_components/live-filter-form.tsx`): URL-synced GET filter bar with hydration-safe fieldset gating, selects applied immediately while text and date edits coalesce into one scheduled navigation (IME composition preserved, superseded drafts cancelled on navigation), transition pending announcement (`role="status"` `"Updating results..."`), and clear-filters reset that returns the focus to the first field.
+  - `LiveFilterForm` (`dashboard/_components/live-filter-form.tsx`): URL-synced GET filter bar with hydration-safe fieldset gating, selects applied immediately while text and date edits coalesce into one scheduled navigation (IME composition preserved, superseded drafts cancelled on navigation), pending announcement (`role="status"`, **Actualisation des résultats…**), and clear-filters reset that returns the focus to the first field. With `manual`, used by the Caisse, hand edits wait for a submit and a message says that they are not applied yet.
   - `MemberCombobox` (`dashboard/memberships/_components/member-combobox.tsx`): Headless `@ui-sdk/react` async combobox styled exclusively with Gymtrack tokens. Do not import `@ui-sdk`'s global stylesheet.
   - Skeletons (`dashboard/_components/loading-skeletons.tsx`): Route-level loading geometry matching final layout to prevent layout shift.
 
@@ -169,7 +169,7 @@ Base token `--radius: 0.75rem` (`12px`):
 - **App Shell (`WorkspaceShell` & `WorkspaceHeader`):**
   - Persistent navigation sidebar lives in the dashboard layout (`--sidebar` surface) and contains navigation only, in three groups: **Au quotidien**, **Gestion** and **Administration**. Below `1024px`, a bottom bar gives up to four daily pages the role can open.
   - Collapsed desktop sidebar: pointing at or keyboard-focusing a page icon shows its name to the right in a portaled Radix tooltip (`bg-popover`, no delay, no animation, `Escape` dismisses). The tooltip is `aria-hidden` and the trigger gets no `aria-describedby`, so the name already on the link is announced once. No `title`. Nothing is added when expanded or in the mobile sheet; names come from the navigation passed to `SidebarPanel`.
-  - Unified sticky `WorkspaceHeader` (`64px` desktop, `56px` phone) sits above all `/dashboard` pages. It holds the menu button, a compact member search (desktop only, absent on the Dashboard and Members list, which have their own), notification bell (for all active staff), `ThemeSwitch`, and `AccountMenu` (Radix DropdownMenu with email, role, organization, conditional `Switch organization`, and `POST /logout`).
+  - Unified sticky `WorkspaceHeader` (`64px` desktop, `56px` phone) sits above all `/dashboard` pages. It holds the menu button, a compact member search (desktop only, absent on the Dashboard and Members list, which have their own), notification bell (for all active staff), `ThemeSwitch`, and `AccountMenu` (Radix DropdownMenu with email, role, organization, conditional **Changer d’organisation**, and `POST /logout`).
   - No screen shows a breadcrumb. The active menu item and the page title say where the user is; pages below a list start with a `BackLink`. The gym name, role and sites are under the logo in the menu.
   - Before access is verified, `WorkspaceHeader` renders a neutral account placeholder with no identity or bell; on lost-access or unavailable pages (`WorkspaceScopeClear`), `ThemeSwitch` and **Se déconnecter** remain usable.
   - The menu and Dashboard shortcuts show only pages the role can open (`_lib/page-access.ts`). A page refused by the role keeps the menu and header, names the missing access and returns to the same gym (`WorkspaceRefusal`).
@@ -192,7 +192,10 @@ Gymtrack avoids heavy box shadows. Hierarchy comes from **three quiet elevation 
 | **Level 0 — Canvas** | `#ffffff` (`--background`) | `#0b0b0c` (`--background`) | Base page ground |
 | **Level 1 — Frame (menu and top bar)** | `#f3f3f1` (`--sidebar`) | `#17171a` (`--sidebar`) | Surface contrast; no line |
 | **Level 2 — Cards & Panels** | `#ffffff` (`--card`) | `#111113` (`--card`) | `ring-1 ring-foreground/10` or `border-border` |
-| **Level 3 — Popovers & Dialogs** | `#ffffff` (`--popover`) | `#141417` (`--popover`) | Border, `shadow-2xl` and a `bg-black/50` backdrop (Radix `Dialog`, `AlertDialog`, `Sheet`) |
+| **Level 3 — Dialogs** | `#ffffff` (`--card`) | `#111113` (`--card`) | Border, `shadow-2xl` and a `bg-black/50` backdrop |
+| **Level 3 — Mobile menu (`Sheet`)** | `#f3f3f1` (`--sidebar`) | `#17171a` (`--sidebar`) | Border, `shadow-2xl` and a `bg-black/50` backdrop |
+| **Level 3 — Account menu** | `#ffffff` (`--card`) | `#111113` (`--card`) | Border and `shadow-xl`, no backdrop |
+| **Level 3 — Combobox popups & tooltips** | `#ffffff` (`--popover`) | `#141417` (`--popover`) | Border and shadow, no backdrop |
 
 ---
 
@@ -207,7 +210,7 @@ Gymtrack avoids heavy box shadows. Hierarchy comes from **three quiet elevation 
 - **Do** verify both dark and light themes and both desktop and mobile viewports.
 
 ### Don't
-- **Don't** use raw Tailwind palette classes (`slate-*`, `emerald-*`, `gray-*`), inline hex colors, inline styles, or `!important` overrides in components (`pnpm lint:standards` guards this).
+- **Don't** use raw Tailwind palette classes (`slate-*`, `emerald-*`, `gray-*`), inline hex colors, inline styles, or `!important` overrides in components.
 - **Don't** convey status by color alone—every pill or message needs a clear text label.
 - **Don't** blur member status (`active`/`inactive`) with membership validity or payment status.
 - **Don't** add a second font, an uppercase label above a heading, animation library, global toast library, or `@ui-sdk` presentation CSS.
@@ -227,27 +230,3 @@ Gymtrack avoids heavy box shadows. Hierarchy comes from **three quiet elevation 
   - Icon-only controls require an explicit accessible name (`aria-label` or `sr-only`).
   - Inline async updates announce via `role="status"`; actionable errors announce via `role="alert"`.
 - **Reduced motion:** `globals.css` enforces a global `@media (prefers-reduced-motion: reduce)` floor (`0.01ms` animations/transitions, `scroll-behavior: auto`). Keep transitions CSS-only.
-
----
-
-## 9. Agent Prompt Guide
-
-### Quick Token Cheat Sheet
-- Canvas: `bg-background text-foreground` (`#ffffff` light / `#0b0b0c` dark)
-- Card: `bg-card text-card-foreground ring-1 ring-foreground/10 rounded-xl`
-- Primary CTA: `<Button>` (`bg-primary text-primary-foreground`, `#0b0b0c` light / `#f5f5f7` dark)
-- Secondary / Utility CTA: `<Button variant="outline">` or `<Button variant="secondary">`
-- Destructive CTA: `<Button variant="destructive">` (or `DESTRUCTIVE_ACTION_CLASS` for confirmed commands)
-- Muted metadata: `text-muted-foreground`
-- Status chips: `<StatusPill tone="positive | caution | critical | neutral | info" label="..." />`
-
-### Ready-to-Use Prompts
-
-**Read-only screen critique:**
-> Review `/dashboard/members` against `PRODUCT.md` and `DESIGN.md` without editing code. Check desktop and mobile layouts in both dark and light themes. Evaluate how fast staff can identify a member, confirm site and status scope (without conflating member status with membership/payment state), and spot the next authorized action. Return the 3 highest-impact findings.
-
-**Design & build a screen slice:**
-> Build/update `<screen>` following `PRODUCT.md`, `DESIGN.md`, and `docs/UI-UX.md`. Compose `WorkspaceShell`, `PageHeader`, `Card`, `StatusPill`, and `EmptyState` using semantic tokens only (no raw palette classes or hex values). Cover loading, empty, filtered-empty, pending, error, denied, and suspended read-only states across mobile and desktop in both dark and light themes.
-
-**Pre-ship visual & accessibility polish:**
-> Audit `<screen>` against `DESIGN.md` Sections 4, 7, and 8: verify semantic token compliance, focus-visible rings, icon accessible names, mobile wrapping (`min-w-0`), `role="alert"`/`role="status"` announcements, and dark/light contrast parity.

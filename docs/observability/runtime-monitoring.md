@@ -1,13 +1,16 @@
 # DEV and PROD runtime monitoring
 
-Open [DEV operations](https://mintkitchen2093.grafana.net/d/gymtrack-operations?var-environment=development) or [PROD operations](https://mintkitchen2093.grafana.net/d/gymtrack-operations?var-environment=production) to see API traffic, errors, latency, telemetry freshness, dependency timings, database transaction outcomes, and external check results. Use the [Grafana operations guide](grafana-agent.md) for CLI access and incident queries.
+For owner-requested telemetry checks, open [DEV operations](https://mintkitchen2093.grafana.net/d/gymtrack-operations?var-environment=development) or [PROD operations](https://mintkitchen2093.grafana.net/d/gymtrack-operations?var-environment=production) for API traffic, errors, latency, database transactions and external checks.
 
-| Signal | Configuration |
+This guide owns telemetry configuration, activation, privacy rules, dashboards, alerts and external checks. For access and queries use the [Grafana](grafana-agent.md), [Sentry](sentry-agent.md) or [Supabase](supabase-agent.md) guide.
+
+| Signal | Source |
 | --- | --- |
-| API metrics, logs, and traces | Use Vercel project-specific exporter settings and check `service_name="gymtrack-api"` and `deployment_environment_name` in Grafana. API throughput, p50/p95, and route rankings use one Loki event per completed request, including requests from short-lived instances. API alerts evaluate p95 above one second or 5xx above 5% for five minutes with at least 20 completed requests per ten-minute window. |
-| Database and pooler metrics | Open the Supabase Project dashboard and select the exact project. DEV and PROD each need their own project feed. Use the [Supabase database operations guide](supabase-agent.md) for read-only `pg_stat_statements`, Advisors, and Postgres/Auth logs. The application's database readiness endpoint checks whether the API can use the database with its runtime role. |
-| External traffic | Five scheduled checks per environment cover the homepage, API health, database readiness, the signed-out web redirect, and API auth rejection. An optional browser check signs into a synthetic organization and opens Members. The dashboard shows the duration of passing runs by probe. |
-| Real app usage and browser errors | [PostHog and Sentry](monitoring-preproduction.md) collect consented screen and workflow events and sanitized browser errors. Use separate projects per environment. |
+| API metrics, logs and traces | Grafana, `service_name="gymtrack-api"`, separated by `deployment_environment_name`. Throughput, p50/p95 and route rankings use one Loki event per completed request |
+| Database and pooler | The Supabase Project dashboard, one feed per project. Use the [Supabase guide](supabase-agent.md) for `pg_stat_statements`, Advisors and logs. The API's `/health/database` checks that the API can use the database with its runtime role |
+| External traffic | [Synthetic checks](#schedule-and-verify-external-checks) for the homepage, API health, database readiness, the signed-out redirect and API auth rejection, plus an optional browser sign-in |
+| App usage | [PostHog](#web-analytics-contract-posthog), consented events only |
+| Browser and web server errors | [Sentry](sentry-agent.md#web-error-contract-sentry), sanitized |
 
 ## Investigate slow or frequent calls
 
@@ -18,105 +21,292 @@ Open [DEV operations](https://mintkitchen2093.grafana.net/d/gymtrack-operations?
 
 The Members journey measures a scheduled test account. Real-user page latency and duplicate calls within a real browser session require browser timing instrumentation. PostHog screen events and Sentry errors cover usage and failures today.
 
-## Screen request budgets and hosting comparisons
+DEV latency is not PROD latency: the DEV database (`eu-west-1`) and the API run in different regions, so each statement pays more network time. Compare DEV with DEV.
 
-`tests/e2e/member-permissions/screen-requests.spec.ts` runs on the disposable
-local stack in `chromium-member-permissions` (desktop) and
-`chromium-journey-mobile` (Pixel 7 emulation). It walks the staff screens in
-three passes, counts every web-to-API call per screen, and fails when a screen
-exceeds its budget. It also checks that six member filter and paging actions
-make six `/members` reads, that a member edit sends one `PATCH`, and that direct
-login skips `/start`.
+### Compare hosting options
 
-The same spec measures staged journey budgets from
-`tests/e2e/member-permissions/request-budget.ts`: real password login to the
-complete owner widgets plus a five-second quiet period, a rejected password,
-five controlled idle minutes, 20-second and five-minute tab returns, sidebar
-dashboard entry, two registrations and logout. It counts request starts,
-finishes and aborts separately for Supabase Auth (every caller, observed at the
-local auth server), Next.js documents, Server Actions and RSC requests, and
-web-to-API calls through the harness proxy. Each budget has a `baseline`
-ceiling, the current shipped behavior, and a `target` from the performance
-plan. Tests enforce `baseline` unless a budget sets `enforce: "target"`; set
-`GYMTRACK_REQUEST_BUDGETS=target` to enforce every target. A `null` ceiling
-only records the value, and timing budgets are advisory. A `minimum` applies in
-every stage and fails a journey whose expected overview, sign-in or registration
-requests were not counted, so a broken recorder cannot pass by counting nothing. Each test attaches
-`request-budgets.json` with the conditions, every budget result, missed targets
-and the redacted request labels (method and path with identifiers replaced).
-Statement counts come from the API journey telemetry, so they appear only with
-`GYMTRACK_PERF_JOURNEY=1`; otherwise they are reported as not measured, which
-fails a statement budget under `GYMTRACK_REQUEST_BUDGETS=target`. An
-improvement that lands below a baseline ceiling must switch that budget to
-`enforce: "target"` so the login test keeps rejecting its real duplicated
-context read, an authorized browser request to `/v1/me/context` added inside the
-measured login window.
+Hosted comparisons need DEV or isolated preview access and are owner-run. Vary one factor at a time, keep Vercel as the control, and record UTC windows, revision and sample counts. `node scripts/observability/hosting-cost-model.mjs <inputs.json>` compares monthly cost from measured `workload` values (`monthlyInvocations`, `cpuMsPerInvocation`, `memoryGb`, `wallMsPerInvocation`, `transferGbPerMonth`) and published `prices`. It rejects a missing measurement or price and never estimates one.
 
-The revenue ledger is one `/payments?view=ledger` read. The API refuses that
-view to every non-Owner before reading a payment row, so the single request
-never retrieves revenue for a role the screen would refuse.
+## Telemetry activation
 
-Three retained follow-up reads are deliberate:
+Every integration is off by default. Manage hosted settings through the reviewed config repository and CLI workflow in [Vercel production controls](../production/vercel-controls.md#identify-the-targets-before-any-action). Keep credentials separate per environment and out of the repository.
 
-- **Dashboard:** password login and an explicit `organization` open only the
-  overview stream; its first line supplies the verified workspace, so neither
-  reads context. The page decides the sections from that workspace and aborts
-  the overview when none are granted. Login falls back to the context
-  bootstrap only after a refusal or an unusable frame, and a scoped
-  provisioning Owner still reads context for onboarding and credential state.
-  The login budget enforces zero context and announcement count reads and the
-  verified organization in the address.
-- **Staff:** reads role options only after the staff read confirms an active
-  Owner.
-- **Registration:** register-and-collect writes without a pre-write context
-  read, then revalidates the dashboard, members and memberships pages. Next.js
-  16.4 re-renders the current page for any Server Action revalidation, so the
-  register screen makes one plans read after a successful collection. It is
-  kept because browser Back and Forward otherwise restore stale totals, and
-  Next.js offers no client-cache purge that skips that render.
+| Integration | Local | `develop` preview | Production | CI and other previews |
+| --- | --- | --- | --- | --- |
+| Grafana OTLP (API) | Opt-in | Opt-in | Opt-in | Off |
+| NestJS Observe (API) | Opt-in | Opt-in | Off, whatever the settings | Off |
+| PostHog and Sentry (web) | Opt-in | Opt-in | Opt-in, with `GYMTRACK_WEB_TELEMETRY_PRODUCTION=true` | Off |
 
-Each run attaches `screen-request-budget.json`. Summarize repeated runs with
-`node scripts/qa/screen-budget-report.mjs <journey-or-test-results-dir>`. The
-report reads attachment files and inline Playwright results. Timings run from
-document navigation to the visible heading and exclude request settling. Pass
-0 is the first visit in the browser session, and later passes are repeat
-visits; neither describes server instance state. The repeat target needs at
-least two repeat samples per screen. The context share covers only the
-measured walkthrough. Local timings are not hosted measurements.
+Grafana export and Observe exclude each other: `OBSERVE_ENABLED=true` turns Grafana export off. Neither changes database pooling, RLS or authentication.
 
-Hosted comparisons need DEV or isolated preview access and are owner-run. Use
-these runs for cold/warm instances, invocation counts, CPU and memory, transfer,
-Morocco-to-region latency, and database acquisition. Vary one factor at a time,
-keep Vercel as the control, and record UTC windows, revision and sample counts.
-`node scripts/observability/hosting-cost-model.mjs <inputs.json>` compares
-monthly cost from measured `workload` values (`monthlyInvocations`,
-`cpuMsPerInvocation`, `memoryGb`, `wallMsPerInvocation`, `transferGbPerMonth`)
-and per-provider published `prices`. A missing measurement or price is rejected,
-never estimated.
+### API
 
-## App configuration
+Set `GYMTRACK_TELEMETRY_MODE=grafana` and the pair for the environment:
 
-Manage hosted settings through the reviewed config repository and CLI workflow in [Vercel production controls](../production/vercel-controls.md#identify-the-targets-before-any-action). Use the private env file for an authorized local smoke or GCX operation.
+| Environment | Endpoint and headers |
+| --- | --- |
+| Local | `GRAFANA_LOCAL_OTLP_ENDPOINT`, `GRAFANA_LOCAL_OTLP_HEADERS` |
+| DEV (`develop` preview) | `GRAFANA_OTLP_ENDPOINT`, `GRAFANA_OTLP_HEADERS` |
+| Production | `GRAFANA_PROD_OTLP_ENDPOINT`, `GRAFANA_PROD_OTLP_HEADERS` |
 
-For the API, set `GYMTRACK_TELEMETRY_MODE=grafana` and `GRAFANA_OTLP_ENDPOINT` and `GRAFANA_OTLP_HEADERS` on the Vercel DEV branch preview. Use `GRAFANA_PROD_OTLP_ENDPOINT` and `GRAFANA_PROD_OTLP_HEADERS` for Production. Provide the exact build SHA through the Vercel system variable `VERCEL_GIT_COMMIT_SHA` or the per-deployment `GYMTRACK_TELEMETRY_RELEASE`. Local development uses the `GRAFANA_LOCAL_OTLP_*` pair. Missing or invalid settings disable export, and export stays off in CI, in other preview branches and when `OBSERVE_ENABLED=true`. Keep tokens in separate project environment settings or private env files. See the [API env template](../../apps/api/.env.example).
+- Missing or invalid settings disable export. Production also needs the exact 40-character build SHA from `VERCEL_GIT_COMMIT_SHA`, or from `GYMTRACK_TELEMETRY_RELEASE` for a CLI build.
+- Traces are sampled at 10% by default (`GYMTRACK_TELEMETRY_TRACE_SAMPLE_RATIO`). See the [API env template](../../apps/api/.env.example).
+- Requests trigger a background flush at most once every 15 seconds per instance. Server errors, aborted requests and late database work flush at once. A short-lived instance may still lose buffered telemetry.
+- Database URLs with `sslmode=require` use `verify-full`. For `*.pooler.supabase.com`, the API uses the [Supabase Root 2021 CA](https://supabase-downloads.s3-ap-southeast-1.amazonaws.com/prod/ssl/prod-ca-2021.crt) bundled in `supabase-root.ts` and verifies the hostname. Refresh it before the provider rotates its CA. Other hosts use the runtime trust store.
 
-For optional server-to-server correlation, configure the same random `GYMTRACK_TRACE_SIGNING_KEY` on the web and API servers in one environment. Use at least 32 random bytes encoded as hex and separate keys for DEV and PROD. Never expose this key to the browser. The web transport creates a trace ID per React render and signs each outbound parent, timestamp and allowlisted caller with HMAC-SHA256. The API accepts signatures within 60 seconds and makes its own sampling decision. Missing, invalid or expired signatures produce an independent API trace without a caller label. Both the trace and caller are diagnostic only. The web process publishes time to response headers on the Node diagnostics channel `gymtrack.web.api`. The Node instrumentation subscriber writes `gymtrack.web.api.headers` events with the caller, trace and span IDs, status, timestamp and elapsed milliseconds. Match the opaque `x-gymtrack-web-id` response header to `requestId` where the proxy handled the request. This does not measure browser rendering.
+### Web
 
-The `gymtrack.web.api.body` and `gymtrack.web.api.stream` events report elapsed time from dispatch to JSON consumption or dashboard stream termination. Subtract the matching headers duration to isolate consumption time. Check the outcome for cancellation or failure. `gymtrack.web.render` measures dashboard page component execution including awaited data. Child widgets may continue streaming after the component returns. `gymtrack.web.response` measures Node request start through response finish for requests carrying the proxy ID. `gymtrack.web.dashboard.section` reports, once per granted dashboard overview section (`upcoming`, `expired` or `summary`), the elapsed time from the overview request start until the section's data was available to its widget, with `outcome` `ok`, `degraded` (the API sent `null` after a failed or out-of-budget query), `invalid` (rejected by the web validator) or `missing` (an authorized overview failed with another status, was interrupted or ended without it). It carries only the validated proxy request ID, never tenant, member or amount data. Nothing is reported for sections the role cannot see or for refused overviews: no verified session, a session identity that differs from the resolved context, an API `401` or `403`, or a context that grants no dashboard section. Duplicate section lines keep the first value and report once. These intervals overlap.
+Set these on the **web project**, scoped to Preview / `develop` or to Production:
 
-`gymtrack.web.auth.jwks` reports each Supabase signing-key read made by the web proxy or server Supabase client: `issuer` (the Supabase origin), `shared` (`false` for the one network fetch, `true` for a caller that joined it), `outcome` (`ok` or `failed`), elapsed milliseconds and the process ID. It never carries a token, subject or email. Supabase Auth keeps one process-wide key set per project for 10 minutes but refetches on every cold or unknown-key miss, so the web joins simultaneous plain `GET` reads of the same JWKS URL in one process to a single in-flight request. Nothing is cached beyond that request: it is dropped as soon as it settles, success or failure, so the next miss retries and freshness, expiry and signature checks stay with Supabase Auth. The API verifier is separate: jose already coalesces concurrent misses per process with its 30-second refresh cooldown and reports `auth_jwks_refreshes`, `auth_jwks_fetch_errors` and `auth_jwks_fetch_ms` on the request telemetry; it still enforces issuer, audience and role.
+| Variable | Source / purpose |
+| --- | --- |
+| `GYMTRACK_WEB_TELEMETRY_PRODUCTION` | Private build switch set to `true` only in Production |
+| `NEXT_PUBLIC_POSTHOG_ENABLED` | Set `true` only after the [analytics checks](#owner-pre-production-acceptance) |
+| `NEXT_PUBLIC_POSTHOG_KEY` | PostHog EU project token; public SDK credential |
+| `NEXT_PUBLIC_POSTHOG_HOST` | `https://eu.i.posthog.com` |
+| `NEXT_PUBLIC_SENTRY_ENABLED` | Set `true` only after the [Sentry checks](#owner-pre-production-acceptance) |
+| `NEXT_PUBLIC_SENTRY_DSN` | Sentry project client key, EU ingest DSN |
+| `NEXT_PUBLIC_SENTRY_TRACING_ENABLED` | Browser tracing switch, default `false`; requires Sentry enabled in an approved environment |
+| `NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE` | Optional override, a decimal in `(0, 1]` such as `0.05`; leave empty for the [defaults](sentry-agent.md#browser-tracing-opt-in) |
+| `SENTRY_AUTH_TOKEN` | Private build credential with source-map upload permissions |
+| `SENTRY_ORG`, `SENTRY_PROJECT` | Sentry organization and project slugs |
 
-An expired checkout records acquisition time once when the caller stops waiting. The transaction can remain pending through rollback. Use the late settlement event to measure work after the response closes.
+Do not add a permanent release SHA to Vercel. The build uses
+`VERCEL_GIT_COMMIT_SHA` and labels allowed previews `preproduction`
+automatically. `NEXT_PUBLIC_TELEMETRY_ALLOWED` is computed by the build, never
+manually enabled. Browser variables are embedded at build time; flag changes
+require a rebuild. Hosted builds need Vercel system environment variables and a
+full lowercase 40-character release SHA. A CLI build without the Vercel Git SHA
+needs a per-deployment `NEXT_PUBLIC_TELEMETRY_RELEASE`. Runtime config validates the SHA, the exact PostHog
+EU host and the German Sentry ingest DSN pattern. Source-map uploads run only for an allowed Sentry-enabled
+build with the private auth token, delete maps after upload, and require both a
+valid SHA and the upload credential.
 
-Database URLs with `sslmode=require` use `verify-full`. For `*.pooler.supabase.com` with required or fully verified TLS, the API uses the [Supabase Root 2021 CA](https://supabase-downloads.s3-ap-southeast-1.amazonaws.com/prod/ssl/prod-ca-2021.crt) bundled in `supabase-root.ts` and verifies the hostname. Refresh the bundled root before provider CA rotation. Other hosts use the runtime trust store.
+Locally, the web app reads these from [Infisical DEV `/web` or local env files](../../README.md#develop-locally).
+Use a current full `git rev-parse HEAD` for `NEXT_PUBLIC_TELEMETRY_RELEASE` when
+explicitly testing local telemetry. Keep the enable switches false otherwise.
+Do not commit env values or expose `SENTRY_AUTH_TOKEN` through browser
+variables. Replay is hard-disabled.
 
-Normal API requests trigger a background telemetry flush at most once every 15 seconds per instance. Server errors, aborted requests and database work settling after a response trigger an immediate flush. A short-lived instance may lose buffered telemetry.
+## Web analytics contract (PostHog)
 
-For the web project, set `GYMTRACK_WEB_TELEMETRY_PRODUCTION=true` only in Vercel Production and use the production-specific PostHog and Sentry values in the [web env template](../../apps/web/.env.example). Use a per-deployment full SHA for a CLI build that does not receive the Vercel Git SHA. Start with both telemetry feature flags disabled and follow the [browser telemetry acceptance checklist](monitoring-preproduction.md#owner-pre-production-acceptance) when enabling one provider.
+Replay, autocapture, feature flags, surveys and PostHog error capture stay
+disabled. The web app uses no PostHog SDK: after opt-in on an approved, successfully
+loaded screen, `apps/web/src/lib/telemetry/analytics.ts` posts each approved
+event straight to the EU capture endpoint.
+Allow and Disable controls remain available there. Consent is a browser/device
+choice; Do Not Track and Global Privacy Control override it. No consent means
+no analytics delivery. Blocked storage or a failed request cannot block a
+business action; a failed event is dropped, not retried.
 
-Release through the [production rollout](../production/rollout.md) and generate one safe request to each API. In Grafana, check that recent series appear under the correct environment and that a completion log carries the approved release SHA. For app usage, verify that an opted-in browser sends an allowlisted event to the expected PostHog project, and verify that declining consent sends no analytics event.
+| Event | Approved fields / trigger |
+| --- | --- |
+| `screen_viewed` | `screen`: `dashboard`, `members_list`, `memberships_list`, `plans_list`, or `first_site` |
+| `first_site_submit_attempted` | First-site form submission |
+| `first_site_completion_observed` | Existing action returns completed, including recovered existing setup |
+| `first_site_submit_failed` | `reason`: `invalid`, `denied`, `blocked`, or `uncertain` |
 
-For Supabase, use the [Grafana Cloud integration](https://supabase.com/docs/guides/observability/metrics/grafana-cloud) with a project-scoped metrics credential and confirm each environment by its exact project feed before relying on the dashboard.
+Every event is reconstructed with only its approved fields, schema version,
+environment, release, public project token, a random in-memory distinct ID, and
+flags disabling person profiles and geolocation. No raw URLs, query strings,
+referrers, names, email, tenant IDs, member data, payments, or form values are
+sent. A no-referrer policy protects outgoing monitoring requests.
+
+PostHog receives the sender's IP address with every request, and the request
+body cannot prevent that. Whether it is stored is a project setting: set **IP
+data capture configuration** (Settings > Project > General) to discard client IP
+data. The per-event geolocation flag only skips GeoIP enrichment.
+
+Consent keys are the only analytics browser storage. IDs reset on verified
+workspace/account changes, route/query selection changes, screen unmount, hiding
+the page, and withdrawal. Each grant stores a fresh random consent revision;
+queued consent transitions invalidate pending outcomes. Auth removal, account
+replacement, storage clearing, and Supabase sign-in/sign-out broadcasts
+invalidate the scope until a successful screen establishes it again (token
+refreshes do not). Auth callbacks and logout handlers rotate a shared
+browser-readable session revision cookie containing only a random invalidation
+marker, checked before capture/dispatch.
+
+Consequently v1 supports aggregate screen usage and within-screen setup
+outcomes; it does **not** establish cross-screen funnels, persistent retention,
+or unique owner counts. There is no batching, queue or beacon; withdrawal,
+hiding the page and identity changes abort the in-flight request.
+
+## Owner pre-production acceptance
+
+### Web (PostHog and Sentry)
+
+1. Keep both flags false for the first preview. Confirm navigation and
+   first-site setup work without monitoring requests, consent UI, or SDK
+   delivery.
+2. Enable PostHog on a `develop` preview. With owned synthetic fixtures, inspect
+   network traffic before opt-in, after Allow, after Disable, during
+   account/org changes, and on direct detail/auth/invitation routes. Verify
+   planted private values never appear in bodies, headers, storage, or the
+   PostHog inspector, and confirm DNT/GPC blocks delivery.
+3. Enable Sentry separately. In an isolated preview, trigger controlled browser
+   and Next.js server failures with planted private fields. Confirm redaction,
+   the four tags, symbolication to an original source line, and issue grouping
+   for the exact deployed SHA.
+4. Enable tracing separately on a `develop` preview: set
+   `NEXT_PUBLIC_SENTRY_TRACING_ENABLED=true` and rebuild. Confirm pageload and
+   navigation spans named by route template, Web Vitals values, sanitized
+   attributes, and no trace headers on API requests.
+5. After the first production deployment that enables analytics, confirm that an
+   opted-in browser sends an allowlisted event to the production PostHog
+   project, and that declining consent sends none.
+6. Set vendor usage alerts/limits before sustained traffic; code does not impose
+   a billing cap.
+
+Rollback: set the affected enable switch (`NEXT_PUBLIC_SENTRY_TRACING_ENABLED`,
+`NEXT_PUBLIC_SENTRY_ENABLED`, or `NEXT_PUBLIC_POSTHOG_ENABLED`) false and
+rebuild. Browser values are inlined at build time, so an env change without a
+rebuild changes nothing. Do not rotate public SDK credentials as a substitute
+for disabling the integration.
+
+### API (Grafana)
+
+After an authorized [rollout](../production/rollout.md), send one safe request to
+each API. Check that recent series appear under the correct environment and that
+a completion log carries the approved release SHA. For Supabase, use the
+[Grafana Cloud integration](https://supabase.com/docs/guides/observability/metrics/grafana-cloud)
+with a project-scoped metrics credential, and confirm each environment by its
+exact project feed.
+
+### API Observe hosted trial evidence
+
+Provision distinct local and hosted DEV Observe applications with separate
+credentials. The SDK is opt-in:
+
+| Runtime | Enablement and credentials |
+| --- | --- |
+| Hosted DEV | `VERCEL_ENV=preview`, `VERCEL_GIT_COMMIT_REF=develop`, `OBSERVE_ENABLED=true`, `OBSERVE_APP_KEY`, `OBSERVE_APP_SECRET` |
+| Local API | `OBSERVE_ENABLED=true`, `OBSERVE_LOCAL_APP_KEY`, `OBSERVE_LOCAL_APP_SECRET` from a separate local Observe application |
+| Production, other previews, CI | Disabled regardless of the switch or credentials |
+| Disposable E2E | Disabled; the runner removes ambient credentials |
+
+Hosted values use the encrypted configuration workflow; local values go in
+[Infisical DEV `/api`](../../README.md#develop-locally). With any local DEV source, `pnpm dev:api` turns Observe off when the local pair is missing. Elsewhere, an explicit enablement with missing
+credentials fails startup in an eligible environment.
+Trace sampling stays at 10%. Observe excludes health paths, redacts query strings
+and keeps HTTP capture, outgoing tracing, runtime metrics and log forwarding
+disabled. A hosted build without a SHA reports `unknown-revision`. Production enablement requires a separately
+approved change.
+Disposable local E2E proves application behavior, not hosted telemetry delivery.
+Freeze a deployed revision and UTC window and record:
+
+| Evidence | Record |
+| --- | --- |
+| Target | Observe app, local/hosted origin, API host, deployed SHA, region, UTC start/end |
+| Traffic | Route templates, synthetic scenario, request and status counts from Vercel (`200`, `401`, `403`, `400`/`404`) |
+| Trace usefulness | Controller/service waterfall and matching release revision (note missing Postgres.js spans without changing the DB client) |
+| Privacy | Inspect exported paths, headers, errors, stack traces, and attributes for tokens, emails, phones, and identifiers |
+| Delivery | Compare Vercel counts with Observe aggregate counts and retained traces separately (10% retained traces are not total requests) |
+| Latency & budget | Cold/warm server duration vs end-to-end, sample counts, and measured events before/after |
+| Disablement | Observe off leaves API behavior/auth unchanged with zero SDK initialization and no further telemetry |
+
+### Focused local checks
+
+```sh
+pnpm checks:changed --test apps/web/src/lib/telemetry/policy.test.mjs --test apps/web/src/lib/telemetry/sentry.test.mjs --test apps/web/src/lib/telemetry/analytics.test.mjs
+node --test apps/web/test-support/telemetry-browser.mjs
+node --test apps/web/test-support/telemetry-lifecycle-browser.mjs
+TEST_TELEMETRY_ENVIRONMENT=production node --test apps/web/test-support/telemetry-browser.mjs
+pnpm --filter web typecheck
+```
+
+The browser checks use real Chromium with the direct PostHog capture and the
+installed Sentry SDK, and intercepted synthetic requests. The Sentry harness bundles the real
+`instrumentation-client.ts` and parses every envelope for planted private
+values, item types, tags, Debug IDs, spans, and Web Vitals across the toggle
+matrix. They do not contact provider projects or prove hosted delivery,
+symbolication, or grouping.
+
+## API events
+
+### Completed requests
+
+Each finished response or observed connection close writes one `http.server.request.completed` record with the route template, method, response class, duration, release, database counters and a trace ID when sampled. No field carries SQL text, parameters, identities or tokens.
+
+| `outcome` | Meaning |
+| --- | --- |
+| `success` | 2xx or 3xx. A partial dashboard is also `success`, with a non-zero section counter |
+| `denied` | 4xx except 408 |
+| `timeout` | 408, 504, or a 5xx after an observed database timeout |
+| `aborted` | The connection closed before the response finished |
+| `error` | Anything else |
+
+| Field | Meaning |
+| --- | --- |
+| `instance_first_request`, `instance_startup_ms` | First request of an API process, and its start time (at most ten minutes). Count cold starts from these |
+| `db_transactions`, `db_repeated_transactions` | Transaction attempts by response close, and repeated ones of the same type |
+| `db_transactions_completed`, `db_transaction_failures` | Settled attempts by close, including failed or rolled back, and failed ones |
+| `db_statements` | Application SQL statements, without transaction control and savepoints |
+| `db_admission_ms` | Wait for bounded read admission |
+| `db_acquire_ms` | Time until each transaction callback starts. It already includes admission, pool checkout and `BEGIN`, so never add the two. A failed attempt counts the time until it failed |
+| `db_connect_ms`, `db_connections_opened` | TCP connects seen during checkout, without TLS and database authentication. Can miss sockets opened elsewhere |
+| `db_pool_in_use_max`, `db_pool_waiting_max` | Application estimates of active transactions and of demand above the four slots, not driver statistics |
+| `auth_jwt_ms` | JWT verification time |
+| `auth_jwks_refreshes`, `auth_jwks_fetch_errors`, `auth_jwks_fetch_ms` | Successful key fetches, failed ones, and time to headers or failure |
+
+**Read failures** are counted by phase, before the credential gate turns them into a `503`:
+
+| Field | Meaning |
+| --- | --- |
+| `db_admission_rejections` | Never admitted: full queue, expiry or abort |
+| `read_connect_timeouts` | Admitted, but checkout or connect did not finish in time |
+| `read_lock_timeouts`, `read_statement_timeouts` | PostgreSQL lock or statement timeout |
+| `read_budget_exhausted` | No useful budget left for the next statement |
+| `read_deadline_exceeded`, `read_cancelled` | The 8-second deadline of a [bounded read](../api-notes.md#bounded-reads) fired, or the client closed first |
+| `read_overshoot_ms` | Longest time a bounded read finished past its budget |
+
+**Dashboard sections** returned as `null` while the request is live are counted by cause:
+
+| Field | Meaning |
+| --- | --- |
+| `dashboard_section_timeouts` | PostgreSQL statement or lock timeout. A user-requested `57014` cancel is not a timeout |
+| `dashboard_section_failures` | Any other section error |
+| `dashboard_sections_skipped` | No request budget left before the next statement |
+| `dashboard_sections_cancelled` | The request was cancelled, with no database error of its own |
+| `dashboard_deadline_exceeded` | `1` when the 8-second request deadline fired. This separates a deadline from a client disconnect |
+| `dashboard_section_recoveries` | Kept for older releases. Current code has no reader that increments it |
+
+### Work after the response
+
+`http.server.request.db_transaction.settled_after_close` records each transaction that settles after close while the process still runs. `db_post_close_settlement_ms` is the delay. `db_started_after_close` means the attempt began after the completion record. `db_timed_out` means a transaction of the request has failed with a database timeout so far.
+
+It repeats the request's route, method, status class and outcome with cumulative counters: read the latest event and do not sum them. Keep these events out of request counts. A missing event leaves the final state unknown, and a platform timeout can stop the runtime before it exports anything.
+
+### Log levels
+
+| Level | Used for |
+| --- | --- |
+| `ERROR` | An unexpected 5xx (`http.server.error`). Its completion line follows separately |
+| `WARN` | A completion line for a rejected sign-in (401 with an `auth_failure`, including an ended session), an unavailable sign-in check (503 with an `auth_failure`, except `read_cancelled`), outcome `timeout`, or a duration of at least one second. Also `mail.delivery.failed` |
+| `INFO` | Every other line, including 403 refusals, missing routes, validation errors, a 5xx without one of the conditions above and a client that leaves within one second |
+
+A request writes one completion line, whatever its level. Event names and fields do not depend on the level, so panels and alerts must keep filtering on them. The scheduled API authentication check sends no token on purpose: expect its `WARN` lines with `missing_bearer`.
+
+An email that is not sent adds one `mail.delivery.failed` line with only the release and the outcome: `rejected`, `unknown` or `unavailable` (not configured). It never contains an address, a name, a password, message content or a provider answer. A sent email adds no line. A failed password-recovery email also keeps its own `ERROR` event with its failure code. Every email goes through `ResendCredentialMailService`, so a new account email follows the same rule.
+
+### Web server timings
+
+These events measure the Next.js server, not browser rendering. Their intervals overlap, so do not add them.
+
+| Event | Measures |
+| --- | --- |
+| `gymtrack.web.api.headers` | Time from dispatch to API response headers |
+| `gymtrack.web.api.body`, `gymtrack.web.api.stream` | Time from dispatch until the JSON is read or the dashboard stream ends. Subtract the headers time to isolate reading |
+| `gymtrack.web.render` | Dashboard page component time, including awaited data. Child widgets can continue after it |
+| `gymtrack.web.response` | Node request start to response finish |
+| `gymtrack.web.dashboard.section` | Time until a granted section (`upcoming`, `expired`, `summary`) was available. `outcome`: `ok`, `degraded` (API sent `null`), `invalid` (rejected by the web validator) or `missing` (failed, interrupted or ended without it). Refused overviews and sections the role cannot see report nothing |
+| `gymtrack.web.auth.jwks` | One Supabase signing-key read: issuer, `shared` (joined a fetch already in progress), outcome, time and process ID |
+
+They carry no token, subject, email, tenant, member or amount data. Match the opaque `x-gymtrack-web-id` response header to `requestId`.
+
+The web joins simultaneous reads of the same key set into one request and caches nothing beyond it, so freshness, expiry and signature checks stay with Supabase Auth. The API verifier is separate and still enforces issuer, audience and role.
+
+**Optional web-to-API correlation:** set the same random `GYMTRACK_TRACE_SIGNING_KEY` (at least 32 random bytes as hex) on the web and API servers of one environment. Use different keys for DEV and PROD, and never expose one to the browser. The API accepts a signature for 60 seconds. A missing, invalid or expired one gives an independent trace. The trace and caller are diagnostic only.
 
 ## Update the dashboard and alert rules
 
@@ -130,13 +320,7 @@ gcx --context gymtrack resources validate dashboards -p "$output/dashboard.json"
 gcx --context gymtrack dashboards update gymtrack-operations --api-version dashboard.grafana.app/v1 -f "$output/dashboard.json"
 ```
 
-Deploy the API completion event before switching its alert rules. After a safe `/health` request to the candidate deployment, set `RELEASE_SHA` to the approved full SHA and confirm the event arrived in the matching environment. The event contains the route template, method, response class, release, duration, database transaction counts, and a trace ID when sampled. Older events still populate API latency and route volume. The repeated database work panel needs the newer transaction fields. Event ingestion volume grows with API traffic.
-
-Each completed response or observed connection close emits one `http.server.request.completed` record. Its `outcome` is `success` for 2xx/3xx, `timeout` for 408/504 or a 5xx after an observed database timeout, `denied` for other 4xx, `aborted` for a connection closed before the response finished, or `error` otherwise. `instance_first_request` is `true` once per API process, on its first request, and that event also carries `instance_startup_ms`: whole milliseconds from process start until the API listened, capped at ten minutes. Settlement events omit both, so count cold starts from completion events. The existing `db_transactions` and `db_repeated_transactions` count attempts by response close. `db_transactions_completed` counts settlements by close, including failed or rolled-back attempts. `db_statements` counts application SQL statements issued through Drizzle by close, excluding transaction control and savepoint statements; each transaction span carries its own `gymtrack.db.statements`. `db_admission_ms` sums time waiting for bounded read admission, and `db_acquire_ms` sums time until each transaction callback starts, which includes admission, pool checkout and `BEGIN`. `db_connect_ms` and `db_connections_opened` track observed TCP connects during transaction checkout. They exclude TLS and database authentication and may miss sockets created outside the checkout context. `db_pool_in_use_max` and `db_pool_waiting_max` estimate active transactions and demand above the four configured slots. They are application counters, not driver queue statistics. `auth_jwt_ms` is JWT verification time and `auth_jwks_refreshes` counts actual HTTP 200 key fetches. `auth_jwks_fetch_errors` counts transport and non-200 failures. `auth_jwks_fetch_ms` measures time to response headers or failure. `db_transaction_failures` counts failed transactions by close. `db_admission_rejections` counts reads rejected before admission, including expiration and abort. For `GET /dashboard-overview`, sections returned as `null` while the request is still live are counted by cause: `dashboard_section_timeouts` (PostgreSQL statement or lock timeout, recognized by SQLSTATE and message, so a user-requested 57014 cancel is not a timeout), `dashboard_section_failures` (any other section error), `dashboard_sections_skipped` (no request budget left before the section's next statement) and `dashboard_sections_cancelled` (the section stopped because the request was cancelled, with no database error of its own). `dashboard_section_recoveries` counts paired deadline attempts that failed with a recoverable internal database SQLSTATE and started the bounded sequential fallback; it is an attempt counter, not confirmation that both deadline sections recovered. The cause is recorded before the cancellation propagates, so a database timeout or failure observed while the request is being cancelled keeps its own counter. `dashboard_deadline_exceeded` is 1 when the 8-second request deadline fired, before or after headers, which separates a deadline abort from a client disconnect (both close with outcome `aborted` after headers). The HTTP `outcome` stays independent: a partial dashboard is `success` with a non-zero section counter. For [bounded read routes](../api-notes.md), `read_deadline_exceeded` is 1 when the 8-second route deadline fired before the read finished and `read_cancelled` is 1 when the client closed first. Failures of any budgeted identity read, including the dashboard transaction, are counted by phase: `db_admission_rejections` (queue), `read_connect_timeouts` (admitted but pool checkout or connect did not finish in time), `read_lock_timeouts` and `read_statement_timeouts` (PostgreSQL lock or statement timeout, recognized by SQLSTATE and message) and `read_budget_exhausted` (the API refused to start the next statement because the useful budget was gone). The phase is recorded before the credential gate translates a pre-decision failure into `503 CREDENTIAL_STATUS_UNAVAILABLE`, so a queue or connection failure stays distinct from a credential denial. `read_overshoot_ms` is the largest time by which a bounded read finished past its 8-second budget; late settlement keeps its own `settled_after_close` event. Failed acquisition contributes elapsed time to acquisition totals. Never add admission and acquisition together. Generated alert manifests also include `gymtrack-<env>-db-swap-pressure` for correlating host swap-in and major page-fault spikes (verify project-scoped Supabase Prometheus metrics labels for DEV and PROD before applying). Sampled transaction spans also carry `gymtrack.db.admission_ms`, and the `credential_gate` operation span times the live credential check. None of these fields carry SQL text, parameters, identities or tokens.
-
-`http.server.request.db_transaction.settled_after_close` records each transaction that settles after close while the process is still running. `db_post_close_settlement_ms` measures elapsed time from response close to settlement. If `db_started_after_close` is true, the attempt began after the completion snapshot. It repeats the original HTTP `route`, `method`, `status_class` and `outcome`, and carries a fresh copy of the request's database counters taken when the transaction settled (including failures and dashboard section counters recorded after close) plus `db_timed_out`, true when any transaction in the request has failed with a database timeout so far. These counters are cumulative per request; read the latest settlement event instead of summing them. Keep settlement events out of request counts. A missing settlement event leaves the transaction's final state unknown. A platform timeout that terminates the runtime may prevent it from exporting telemetry at all.
-
-For an existing dashboard, apply the response-query filters from the generated dashboard and API alert rules before rolling out close telemetry. Those filters preserve the HTTP response latency and 5xx rate populations. The request volume and repeated DB work panels include observed connection closes.
+Deploy the API completion event before switching its alert rules. After a safe `/health` request to the candidate deployment, set `RELEASE_SHA` to the approved full SHA and confirm the event arrived in the matching environment. Event ingestion volume grows with API traffic.
 
 ```bash
 deployment_environment=development # Use production for PROD.
@@ -144,21 +328,30 @@ gcx --context gymtrack logs query -d grafanacloud-logs --since 10m --limit 5 \
   "{service_name=\"gymtrack-api\",deployment_environment_name=\"$deployment_environment\"} |= \"http.server.request.completed\" | json | event=\"http.server.request.completed\" | release=\"$RELEASE_SHA\" | route=\"/health\""
 ```
 
-Keep the existing rules until the matching environment reports completion events from the approved deployment. Review the queries in both matching manifests, then apply each file with `gcx --context gymtrack resources push alertrules -p <file>`. Read back the dashboard and confirm `health=ok` after the rules evaluate. The DEV rules use the `gymtrack-dev-email` contact point and the PROD rules use `gymtrack-prod-email`. Create the PROD contact point in Grafana before you push a PROD rule, keep its address out of the repository, and test delivery in both environments. This Grafana plan sends alert email only to members of the Grafana organization, so the recipient must be a member first.
+Keep the existing rules, including their response filters, until the matching environment reports completion events from the approved deployment. Review the queries in both matching manifests, then apply each file with `gcx --context gymtrack resources push alertrules -p <file>`. Read back the dashboard and confirm `health=ok` after the rules evaluate. The DEV rules use the `gymtrack-dev-email` contact point and the PROD rules use `gymtrack-prod-email`. Create the PROD contact point in Grafana before you push a PROD rule, keep its address out of the repository, and test delivery in both environments. This Grafana plan sends alert email only to members of the Grafana organization, so the recipient must be a member first.
 
-### Log levels
+### Alert rules
 
-| Level | Used for |
+The generator writes one rule per environment for each row. Every condition must hold for five minutes.
+
+| Rule `gymtrack-<env>-…` | Fires when |
 | --- | --- |
-| `ERROR` | An unexpected 5xx (`http.server.error`). Its completion line follows separately |
-| `WARN` | A completion line for a rejected sign-in (401 with an `auth_failure`, including a revoked session), an unavailable sign-in check (503 with an `auth_failure`, except `read_cancelled`), outcome `timeout`, or a duration of at least one second. Also `mail.delivery.failed` |
-| `INFO` | Every other line, including 403 refusals, missing routes, validation errors, a 5xx without one of the conditions above and a client that leaves within one second |
+| `api-5xx` | 5xx above 5% of completed requests in 10 minutes, with at least 20 requests |
+| `api-latency` | p95 above one second in 10 minutes, with at least 20 requests |
+| `auth-dependency-outage` | More than 2 [dependency failures](#diagnose-api-authentication-failures) in 10 minutes. One burst of three is enough |
+| `auth-rejection-spike` | Token or authorization rejections above 25% in 10 minutes, with at least 20 requests. `missing_bearer` and `malformed_bearer` are excluded, so probes do not trigger it |
+| `db-swap-pressure` | Swap-in above 200 pages/s or major page faults above 500/s. The value is the ratio to the exceeded limit |
+| `synthetic` | At least two probes of a check failed every run in 15 minutes, no reporting probe passed, or a check stopped reporting for 20 minutes |
+| `members` | No browser check passed in 25 minutes, or it stopped reporting for 30 minutes |
 
-A request writes one completion line, whatever its level. Event names and fields do not depend on the level, so panels and alerts must keep filtering on them. The scheduled API authentication check sends no token on purpose: expect its `WARN` lines with `missing_bearer`.
-
-An email that is not sent adds one `mail.delivery.failed` line with only the release and the outcome: `rejected`, `unknown` or `unavailable` (not configured). It never contains an address, a name, a password, message content or a provider answer. A sent email adds no line. A failed password-recovery email also keeps its own `ERROR` event with its failure code. Every email goes through `ResendCredentialMailService`, so a new account email follows the same rule.
+- **No data is `Ok` and a query error is `Error`,** so lost telemetry never fires an API rule. Only the [synthetic checks](#schedule-and-verify-external-checks) catch an API that stops answering, once they are scheduled.
+- **A wrong selector never fires.** Supabase host metrics carry `supabase_project_ref`, not `deployment_environment_name`. Verify the labels for both projects and run the generated expression in Grafana before you apply `db-swap-pressure`.
+- **Host pressure and cold starts:** panel `29` shows database memory, swap, swap-in and connections. Panel `30` counts cold starts and shows startup time; it stays empty for releases without those fields.
+- **Recheck thresholds as traffic grows.** The auth and host limits were last checked against the 7 days ending 2026-12-21, when traffic was low.
 
 ## Schedule and verify external checks
+
+The repository defines the checks. Run `sm checks list` below to see which are really scheduled; never assume it from the manifests.
 
 Put `GRAFANA_PROVIDER_SYNTH_SM_URL` and `GRAFANA_PROVIDER_SYNTH_SM_TOKEN` in an ignored, private `.env.grafana-sm` file. The token comes from the [Synthetic Monitoring API](https://grafana.com/docs/grafana-cloud/observe-and-act/testing/synthetic-monitoring/api-reference/). Load only this env file for Synthetic Monitoring commands.
 
@@ -186,7 +379,7 @@ sm checks create -f "$check"
 
 Set `HTTP_PROBES` to two distinct probe names separated by commas. Omit the optional `BROWSER_PROBE` until a browser-capable probe and credentials are available. Review the [billable check executions](https://grafana.com/docs/grafana-cloud/platform/pricing-and-usage/synthetic-monitoring/) before scheduling. The defaults are five minutes for endpoint checks and ten minutes for browser checks. Match existing jobs before creating a new check. If a job already exists, use its resource name with `sm checks update`.
 
-Before scheduling, test a passing scripted check and a temporary copy with an intentionally wrong response expectation. Verify failure in the test result. After scheduling, read back `probe_success` and confirm each job reports healthy from its configured probes. Verify the provider records `probe_success=0` for a failing scripted run before relying on its alerts. Apply only the matching alert manifests from `"$output/synthetic-rules"` after every job referenced by that rule is emitting data. The alert rules detect a check whose reporting probes all fail, including when only one probe is still reporting, and a check with no reporting probes.
+Before scheduling, test a passing scripted check and a temporary copy with an intentionally wrong response expectation. Verify failure in the test result. After scheduling, read back `probe_success` and confirm each job reports healthy from its configured probes. Verify the provider records `probe_success=0` for a failing scripted run before relying on its alerts. Apply only the matching alert manifests from `"$output/synthetic-rules"` after every job referenced by that rule is emitting data.
 
 For a one-time CLI smoke, run `node scripts/observability/grafana-probes.mjs smoke production`. For DEV, run `node --env-file=.env.grafana-dev scripts/observability/grafana-probes.mjs smoke development` with `GYMTRACK_DEV_WEB_BYPASS` and `GYMTRACK_DEV_API_BYPASS` in that private file.
 
@@ -198,7 +391,23 @@ Filter Loki by service and environment, then use the completion event for releas
 sum by (auth_failure, status, route, release) (count_over_time({service_name="gymtrack-api",deployment_environment_name="development"} |= "http.server.request.completed" | json | event="http.server.request.completed" | auth_failure!="" | __error__="" [10m]))
 ```
 
-The OTLP counter `gymtrack.auth.failure.count` counts the same finished responses. Do not add the two totals. The environment and revision are resource attributes. Missing or malformed authorization headers (`missing_bearer`, `malformed_bearer`), rejected JWTs (`invalid_token`, including unknown keys), and verified expiration (`expired_token`) return 401. Scheduled rejection probes contribute missing headers. A signing key fetch failure (`jwks_unavailable`: timeout, non-200 or unreadable key set) and a verifier configuration or unclassified failure (`verification_unavailable`) return 503, so an Auth outage does not sign users out. The response code is `AUTH_SERVICE_UNAVAILABLE`, which customer-domain routes report as `SERVICE_UNAVAILABLE`. A failed credential gate lookup returns 503 as `read_timeout` (statement, lock, connection or acquisition timeout), `read_deadline_exceeded` (the request's read budget expired) or `credential_gate_unavailable` (any other lookup failure). `read_cancelled` records a client disconnect during the gate read and does not indicate an outage. These signals exclude direct Supabase sign-in attempts. Missing data does not establish healthy authentication.
+The OTLP counter `gymtrack.auth.failure.count` counts the same finished responses. Do not add the two totals. The environment and revision are resource attributes. These signals exclude direct Supabase sign-in attempts, and missing data does not establish healthy authentication.
+
+| Category | Status | Meaning |
+| --- | --- | --- |
+| `missing_bearer`, `malformed_bearer` | 401 | No usable authorization header. Scheduled rejection probes send none on purpose |
+| `invalid_token` | 401 | Rejected JWT, including an unknown key |
+| `expired_token` | 401 | Verified expiration |
+| `jwks_unavailable` | 503 | Signing keys could not be fetched or read |
+| `verification_unavailable` | 503 | Verifier configuration or unclassified failure |
+| `read_timeout` | 503 | The credential and session gate hit a statement, lock, connection or acquisition timeout |
+| `read_deadline_exceeded` | 503 | The request's read budget expired in the gate |
+| `credential_gate_unavailable` | 503 | Any other gate failure |
+| `read_cancelled` | 503 | The client left during the gate read. Not an outage |
+
+The 503 categories except `read_cancelled` are the dependency failures. They return 503 so that an outage does not sign users out. The response code is `AUTH_SERVICE_UNAVAILABLE` for the two verifier failures, which customer-domain routes report as `SERVICE_UNAVAILABLE`.
+
+**When an alert fires:** use panel `26` to separate a provider or database outage from client rejections. Then use panel `27`, or the query above, to find the route and release. Panel `25` shows the categories over time and panel `28` lists recent events with a sampled trace ID. Older releases report gate timeouts as `credential_gate_unavailable`.
 
 ### Authorization denials
 
@@ -206,24 +415,12 @@ Use the same query and counter above. Filter by `auth_failure` before calculatin
 
 | Category | Status | Decision |
 | --- | --- | --- |
-| `credential_gate_denied` | 401 or 403 | Session invalidation or a credential restriction at the JWT guard, the customer exception filter or the in-transaction checks on context, customer and Platform Admin routes |
+| `credential_gate_denied` | 401 or 403 | An [ended session](../agents/architecture.md#session-expiry) (`401` `SESSION_INVALIDATED`: logged out, revoked, idle or past the 8-hour limit) or a credential restriction, at the JWT guard, the customer exception filter or the in-transaction checks on context, customer and Platform Admin routes |
 | `organization_denied` | 403 | No matching live staff membership in customer scope |
 | `permission_denied` | 403 | Role or action rejected by the shared customer permission checks |
 | `site_denied` | 403 | Explicit site outside the assigned scope |
 | `platform_admin_denied` | 403 | Platform admin eligibility check returned false |
 
-Keep the 503 categories (`jwks_unavailable`, `verification_unavailable`, `credential_gate_unavailable`, `read_timeout`, `read_deadline_exceeded`) and `read_cancelled` separate from these refusals. Compare by route and release. A denial alone does not identify a regression. Optional field suppression, filtered rows, unrelated 403/503 responses and lifecycle conflicts are outside this breakdown. No identity or scope IDs are exported.
+Keep the 503 categories (`jwks_unavailable`, `verification_unavailable`, `credential_gate_unavailable`, `read_timeout`, `read_deadline_exceeded`) and `read_cancelled` separate from these refusals. Compare by route and release. Idle and 8-hour session limits produce ordinary `credential_gate_denied` responses, so some are expected. A denial alone does not identify a regression. Optional field suppression, filtered rows, unrelated 403/503 responses and lifecycle conflicts are outside this breakdown. No identity or scope IDs are exported.
 
 For hosted DEV acceptance, record the deployed SHA and UTC interval. With approved fixtures compare an allowed request, an unassigned site and a denied action. Verify the category and status once per rejected response. Check a controlled gate failure in an isolated environment or use existing DEV failure evidence without interrupting the shared database.
-
-### Dashboard panels and alerts
-
-`scripts/observability/grafana-operations.mjs` adds four Loki-backed panels (`25`–`28`) to the Operations dashboard using only bounded labels (`auth_failure`, `route`, `release`, `deployment_environment_name`) and two alert rules per environment:
-
-- **Panels**: `25` tracks `auth_failure` categories over rolling 5m windows; `26` separates operational dependency outages (`jwks_unavailable`, `verification_unavailable`, `credential_gate_unavailable`, `read_deadline_exceeded`, `read_timeout`) from authentication failures and expected authorization denials; `27` ranks the top 10 `(auth_failure, route, release)` combinations over `$__range`; `28` lists recent sanitized completion events with `status`, `route`, `release`, and sampled `trace_id`.
-- **`gymtrack-<env>-auth-dependency-outage`**: Fires when the operational dependency failures listed for panel `26` exceed `2` in a 10m window for `5m`. Ordinary 401/403 client denials are excluded so provider or database gate outages stand out. A single burst of three failures is enough because it stays in the 10m window through the 5m hold.
-- **`gymtrack-<env>-auth-rejection-spike`**: Fires when token or authorization rejections (`invalid_token`, `expired_token`, `*_denied`) exceed `25%` of completed responses over a 10m window for `5m`, guarded by at least `20` completed requests. `missing_bearer` and `malformed_bearer` are excluded so scheduled unauthenticated probes do not cause false positives during low traffic.
-- **Triage**: When an alert fires, inspect panel `26` first to distinguish an auth-provider/DB outage from client rejections, then use panel `27` and the LogQL query above to isolate the affected `route` and `release`. `read_deadline_exceeded` and `read_timeout` come from releases that classify credential gate timeouts separately; other releases report those as `credential_gate_unavailable`. `read_cancelled` is a client abort and is neither grouped nor alerted.
-- **No data and thresholds**: Both rules treat no data as `Ok` and query errors as `Error`, so lost telemetry never fires them. An API that stops answering is caught only by the [synthetic checks](#schedule-and-verify-external-checks) once they are scheduled. The thresholds were rechecked against the `gymtrack_auth_failure_count_total` and `gymtrack_http_server_request_count_total` counters for the 7 days ending 2026-12-21. The dependency limit was crossed only by real `credential_gate_unavailable` responses, and token or authorization rejections never stayed above 25% for 5 minutes. Traffic was low, so recheck both when it grows.
-- **Database host pressure**: Panel `29` shows available memory, used swap, swap-in rate and open connections for the selected environment. `db-swap-pressure` opens it and compares each signal with its own limit: swap-in above 200 pages/s or major page faults above 500/s, held for `5m`. A replay over the 7 days ending 2026-12-21 gave 11 alerts on DEV, against 17 with a swap-in limit of 50; an overloaded DEV host measured over 400 pages/s. The alert value is the ratio to the exceeded limit. Over the 7 days ending 2026-12-21, major faults alone passed 50/s in about 41% of minutes on the DEV host and 500/s in under 1%, and never crossed their limit without swap-in crossing its own, so a noisy alert points at real swapping. Supabase host metrics carry `supabase_project_ref` and not `deployment_environment_name`. No data is `Ok`, so a wrong selector never fires; run the generated expression in Grafana before you apply the rule.
-- **Cold starts**: Panel `30` counts events with `instance_first_request` and shows p50 and p95 `instance_startup_ms`. It stays empty until the deployed release reports these fields.

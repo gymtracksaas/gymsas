@@ -17,6 +17,7 @@
     "lint:web:changed": "pnpm --filter web lint:changed",
     "lint:standards": "node scripts/dev/check-diff-standards.mjs",
     "lint:tests": "node scripts/dev/check-test-hygiene.mjs",
+    "docs:check": "node scripts/dev/check-docs.mjs",
     "test:delta": "node scripts/test-delta.cjs",
     "knip": "knip",
     "typecheck:web": "pnpm --filter web typecheck",

@@ -54,7 +54,7 @@ export function formatReleaseBody({ tag, sha, pulls, files, migrations }) {
     '### Before you merge', '',
     '- [ ] `release-gate` is green on this exact version',
     '- [ ] You read the risks and migrations above',
-    '- [ ] You are ready to approve the `production` job after the merge ([what it does](https://github.com/gymtracksaas/gymsas/blob/develop/docs/production/rollout.md#automated-release))',
+    '- [ ] The owner authorized this release PR or SHA before merge. Merging can deploy production automatically ([what it does](https://github.com/gymtracksaas/gymsas/blob/develop/docs/production/rollout.md#automated-release))',
   ].join('\n');
   return body.length > maxBodyLength ? `${body.slice(0, maxBodyLength)}\n\nCut here. The full list is in the commits.` : body;
 }

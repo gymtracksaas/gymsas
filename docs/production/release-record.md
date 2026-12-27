@@ -34,6 +34,7 @@ The `publish` step writes the record from what its own attempt did. After a retr
    - Corrected fields, and items that stay unverified:
    - Independent live checks and time (UTC):
    - Node.js and time zone data versions, web and API:
+   - Steps outside the job (bucket, Auth hook): done with proof, open, or N/A:
    - Not tested: signed-in use, email delivery, backup restore
    ```
 
@@ -49,7 +50,7 @@ If the tag exists without a GitHub Release, pass the [already-live check](rollou
 
 ## Manual release template
 
-Only for a [manual release](rollout.md#manual-release). Copy everything below into the GitHub Release. Write `N/A` with a reason when a field does not apply, and leave no blank cells. Related guides: [CI and merge rules](../ci-cd.md), [migration guidance](../database-migrations.md), [delivery configuration](../delivery.md), [app environment registry](../environments.json).
+Only for a [manual release](emergency-recovery.md#manual-release). Copy everything below into the GitHub Release. Write `N/A` with a reason when a field does not apply, and leave no blank cells. Related guides: [CI and merge rules](../ci-cd.md), [migration guidance](../database-migrations.md), [delivery configuration](../delivery.md), [app environment registry](../environments.json).
 
 ### How to use the decision gates
 
@@ -64,7 +65,7 @@ Each section has a record to fill and a gate to decide. A gate ends in `GO`, `ST
 | Planned window (UTC) | _[fill]_ |
 | Release PR (`develop` → `main`) | _[fill]_ |
 | Reviewer or owner rollout sign-off | _[fill]_ |
-| MR source SHA reviewed | _[fill]_ |
+| Source `develop` SHA reviewed | _[fill]_ |
 | GitHub Actions full-run evidence for the source SHA | _[fill link]_ |
 | Merged `main` SHA | _[fill]_ |
 | Protected `main` CI (`GymTrack release` / `release-gate`) result for the `main` SHA | _[fill link]_ |
@@ -72,7 +73,7 @@ Each section has a record to fill and a gate to decide. A gate ends in `GO`, `ST
 | Config revision SHA | _[fill]_ |
 | App commit SHA built into both deployments | _[fill]_ |
 
-- [ ] The source SHA, reviewer and CI links match the exact MR.
+- [ ] The source SHA, reviewer and CI links match the exact release pull request.
 - [ ] The protected CI set is complete and terminal-success for the merged `main` SHA.
 - [ ] The protected tag points at that `main` SHA and has not moved.
 

@@ -26,7 +26,7 @@ info:
     The Staff page adds excludeOwner=true; the default keeps the Owner. The
     announcement people search also adds activeOnly=true.
     Core customer-domain list responses are {items, limit, offset, hasMore} (the
-    membership-deadlines list in docs/api-notes.md returns {items, hasMore}).
+    membership-deadlines list in docs/api/memberships.md returns {items, hasMore}).
     There is no total: hasMore is computed by fetching one extra authorized row.
     GET /members allows only limit, offset, q, siteId, status.
     GET /membership-plans allows only limit, offset, q, isActive.

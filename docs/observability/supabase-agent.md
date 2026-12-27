@@ -1,12 +1,12 @@
-# Gymtrack — Supabase Database Agent Operations Guide
+# Supabase database guide
 
 Use Supabase read-only diagnostics to inspect PostgreSQL 17 query performance (`extensions.pg_stat_statements`), Performance & Security Advisors, Postgres/Auth/Pooler logs, locks, table sizes, and index usage across DEV and PROD. Correlate database findings with [Grafana API/DB metrics & Tempo traces](grafana-agent.md), [Sentry web telemetry](sentry-agent.md), and local isolated benchmarks (`pnpm perf:database`).
 
 Never apply schema migrations, DDL, or writes through Supabase MCP or Management API shortcuts—all schema changes stay in versioned SQL following [database-migrations.md](../database-migrations.md).
 
-## 1. Access Supabase (priority fallback order)
+## Access Supabase (priority fallback order)
 
-Check live Supabase diagnostics only when a task requests database diagnostics or investigates hosted DEV/PROD slowness, lock contention, pool pressure, or Postgres/Auth errors. Routine local code work never needs hosted Supabase access.
+Use live diagnostics only when the owner requests them. Follow [local verification](../../AGENTS.md#local-verification) for code work. Permission to inspect telemetry does not include running the app or benchmarks.
 
 Use the first available path on the machine:
 
@@ -21,18 +21,18 @@ Use the first available path on the machine:
 4. **Graceful fallback when no Supabase access exists:**
    A teammate or fresh checkout may have neither MCP, CLI, nor `SUPABASE_ACCESS_TOKEN`. If all paths above are unavailable or return auth errors, **do not fail the whole task or invent telemetry**:
    - Report clearly that live Supabase diagnostics are unavailable from this environment (mark only the live DB check as `BLOCKED`).
-   - Continue all independent work (SQL/RLS code tracing, local `pnpm test:database`, and `pnpm perf:database` with `EXPLAIN (ANALYZE, BUFFERS)`).
+   - Continue tracing the code and reviewing queries or tests. Report unavailable measurements. Do not start a local runtime as a fallback.
 
-## 2. Projects and environments
+## Projects and environments
 
-| Environment | Project ref | Project name | Region | PostgreSQL |
-| --- | --- | --- | --- | --- |
-| DEV | `hlycqcypnlycidpgkkyb` | `gym track DB DEV-TEST` | `eu-west-1` | 17.6 |
-| PROD | `jxjdgoleefgdqlfpjsji` | `gym track DB PROD` | `eu-central-1` | 17.6 |
+| Environment | Project ref | Project name | Region |
+| --- | --- | --- | --- |
+| DEV | `hlycqcypnlycidpgkkyb` | `gym track DB DEV-TEST` | `eu-west-1` |
+| PROD | `jxjdgoleefgdqlfpjsji` | `gym track DB PROD` | `eu-central-1` |
 
-Always state which project ref (DEV vs PROD) was queried. Never run write statements, `EXPLAIN ANALYZE` on mutating statements, `pg_stat_statements_reset()`, or session termination on shared DEV or PROD.
+Read the PostgreSQL version live (`SHOW server_version`) when it matters. Always state which project ref (DEV vs PROD) was queried. Never run write statements, `EXPLAIN ANALYZE` on mutating statements, `pg_stat_statements_reset()`, or session termination on shared DEV or PROD.
 
-## 3. Common read-only diagnostics
+## Common read-only diagnostics
 
 ### Via Supabase MCP (preferred)
 
@@ -95,8 +95,8 @@ console.log("pg_stat_statements:", pgss);
 '
 ```
 
-## 4. Permissions, privacy, and evidence
+## Permissions, privacy, and evidence
 
 - Read-only diagnostics (`list_*`, `get_advisors`, `query_logs`, and `read_only: true` SQL against catalog/stats views) may run autonomously.
-- Never query or copy customer/member PII rows into issues, MRs, or reports. Stick to aggregate catalog/stats views (`pg_stat_statements`, `pg_stat_user_tables`, `pg_stat_user_indexes`, `pg_stat_activity`, `pg_locks`, Advisors) and sanitized query fingerprints.
+- Never query or copy customer/member PII rows into issues, pull requests, or reports. Stick to aggregate catalog/stats views (`pg_stat_statements`, `pg_stat_user_tables`, `pg_stat_user_indexes`, `pg_stat_activity`, `pg_locks`, Advisors) and sanitized query fingerprints.
 - Remember `pg_stat_statements` aggregates counters since the last reset (not per-execution p95); combine it with Grafana Tempo DB spans and local `pnpm perf:database` (`EXPLAIN (ANALYZE, BUFFERS)` through `gymtrack_runtime`) before writing an index or SQL migration.
