@@ -826,7 +826,10 @@ export async function inspectCatalog(tx, creatorContract = 'dev') {
             has_schema_privilege('authenticated','realtime_auth','CREATE') AS create`;
           extras.realtimeAuthCatalog = {
             ...(history.some(row => row.version === '20261227133956') ? {
-              sessionFunction: await tx`SELECT pg_get_functiondef('realtime_auth.current_session_active()'::regprocedure) AS definition`,
+              // Resolving a qualified regprocedure would require schema USAGE for the verifier.
+              sessionFunction: await tx`SELECT pg_get_functiondef(p.oid) AS definition
+                FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+                WHERE n.nspname = 'realtime_auth' AND p.proname = 'current_session_active' AND p.pronargs = 0`,
               sessionPolicy: await tx`SELECT permissive, roles, cmd, qual, with_check FROM pg_policies
                 WHERE schemaname='realtime' AND tablename='messages' AND policyname='session_expiry_authenticated_access'`,
             } : {}),
