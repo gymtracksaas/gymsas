@@ -45,7 +45,7 @@ test('finds a member number from the dashboard and members list', async ({ page,
     await expect(page.getByRole('listitem').filter({ hasText: displayed })).toContainText(`+212612345678 · ${JOURNEY_SITES.primary.name}`);
     await page.getByRole('link', { name: 'Voir le membre', exact: true }).click();
     await expect(page).toHaveURL(new RegExp(memberId));
-    await expect(page.getByRole('main').getByText(displayed, { exact: true })).toBeVisible();
+    await expect(page.getByRole('dialog', { name: 'Fiche du membre', exact: true }).getByText(displayed, { exact: true })).toBeVisible();
 
     await expectContainedViewport(page, { path: `${membersUrl(owner.organizationId)}&q=NumberSearch`, width: 390, height: 844 });
     await expect(page.getByRole('link', { name: 'Voir le membre', exact: true })).toHaveCount(2);
@@ -251,9 +251,23 @@ test('member search, site and status filters survive pagination and can be clear
       await expect(next, 'the final page has no next control').toHaveCount(0);
     });
 
-    await test.step('restore the filtered Members page from Back to Members', async () => {
+    await test.step('close the profile popup on the same filtered Members page', async () => {
+      await links.click();
+      const popup = page.getByRole('dialog', { name: 'Fiche du membre', exact: true });
+      await expect(popup.getByRole('heading', { level: 1, name: `${prefix} Active0`, exact: true })).toBeVisible();
+      const before = listRequests.length;
+      await popup.getByRole('button', { name: 'Fermer la fenêtre', exact: true }).click();
+      await expect(popup).toHaveCount(0);
+      await expectRestoredList(page);
+      expect(listRequests.slice(before), 'closing the profile reads no list').toEqual([]);
+    });
+
+    await test.step('restore the filtered Members page from the full page', async () => {
       await links.click();
       await expect(profile).toBeVisible();
+      await page.reload();
+      await expect(profile).toBeVisible();
+      await expect(page.getByRole('dialog')).toHaveCount(0);
       const before = listRequests.length;
       await page.getByRole('link', { name: 'Retour aux membres', exact: true }).click();
       await expect(page.getByRole('heading', { name: 'Membres', exact: true })).toBeVisible();
@@ -268,7 +282,7 @@ test('member search, site and status filters survive pagination and can be clear
       const beforeNativeBack = listRequests.length;
       await page.goBack();
       await expectRestoredList(page);
-      expect([[], [expectedRequest]]).toContainEqual(listRequests.slice(beforeNativeBack));
+      expect(listRequests.slice(beforeNativeBack), 'browser Back closes the popup without a list read').toEqual([]);
     });
 
     await test.step('return from page two to the first page of the same results', async () => {

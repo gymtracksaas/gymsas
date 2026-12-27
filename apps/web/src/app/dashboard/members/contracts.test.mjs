@@ -99,6 +99,8 @@ test("member navigation round-trips only list filters and keeps profile paginati
   const filters = { q: "QA & List + Page", siteId: SITE_A, status: "active", offset: "25" };
   const profile = new URL(memberDetailHref(MEMBER.id, ORG, filters, 50), "https://gym.test");
   assert.deepEqual(Object.fromEntries(profile.searchParams), { organization: ORG, ...filters, membershipOffset: "50" });
+  const both = new URL(memberDetailHref(MEMBER.id, ORG, filters, 50, 12), "https://gym.test");
+  assert.deepEqual(Object.fromEntries(both.searchParams), { organization: ORG, ...filters, membershipOffset: "50", periodOffset: "12" });
   const list = new URL(memberListHref(ORG, {
     ...Object.fromEntries(profile.searchParams), organization: "untrusted", returnTo: "https://other.test",
   }), "https://gym.test");
@@ -221,7 +223,7 @@ test("write-only roles receive no edit surface", () => {
   // The detail and edit routes gate on the same effective capability: a role
   // with members.update but without members.read sees no Edit control and a
   // read-only screen, never an unusable form.
-  const detail = readFileSync(new URL("./[memberId]/page.tsx", import.meta.url), "utf8");
+  const detail = readFileSync(new URL("./[memberId]/screen.tsx", import.meta.url), "utf8");
   assert.match(detail, /canEditMemberSite/);
   const edit = readFileSync(new URL("./[memberId]/edit/screen.tsx", import.meta.url), "utf8");
   assert.match(edit, /canEditMemberSite/);

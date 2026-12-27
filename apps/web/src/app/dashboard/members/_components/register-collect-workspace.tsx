@@ -74,9 +74,10 @@ export function RegisterCollectWorkspace({
     if (receiptContradictsPlanOptions(plans, receipt)) invalidate("plan-changed");
   }, [plans, invalidate]);
 
+  const [keptSiteId, setKeptSiteId] = useState("");
   const [pinRequiredByServer, setPinRequiredByServer] = useState(false);
 
-  function registerAnother(pinDemanded: boolean) {
+  function registerAnother(pinDemanded: boolean, siteId: string) {
     if (status === "loading") return;
     request.current?.abort();
     const controller = new AbortController();
@@ -98,6 +99,7 @@ export function RegisterCollectWorkspace({
       if (controller.signal.aborted) return;
       setPlans(data);
       if (pinDemanded) setPinRequiredByServer(true);
+      setKeptSiteId(siteId);
       setRound((current) => current + 1);
       setStatus("idle");
     }, (error: unknown) => {
@@ -126,6 +128,7 @@ export function RegisterCollectWorkspace({
       attemptScope={attemptScope}
       cashPinRequired={cashPinRequired || pinRequiredByServer}
       hasCashPin={hasCashPin}
+      keptSiteId={keptSiteId}
       listHref={listHref}
       onReceipt={checkReceipt}
       onRegisterAnother={registerAnother}

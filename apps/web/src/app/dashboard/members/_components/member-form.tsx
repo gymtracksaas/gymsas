@@ -1,6 +1,7 @@
 "use client";
 
-import { useDialogAction } from "../../_components/form-outcome";
+import { useDialogDismiss } from "../../_components/dashboard-form-dialog";
+import { useDialogAction, useKeptSite } from "../../_components/form-outcome";
 
 import { operationalFieldClass, FieldLabel } from "@/components/ui/field";
 import { Button } from "@/components/ui/button";
@@ -10,6 +11,8 @@ import Link from "next/link";
 
 import { FORM_SUBMIT_CLASS } from "@/components/actions";
 import { useSurroundingUnsavedChanges } from "@/components/unsaved-changes";
+import { currentSessionRevision } from "@/lib/auth/session-revision";
+import { markDashboardDataChanged } from "@/lib/view-data/route-freshness";
 import type { MemberFormAction } from "../actions";
 import { memberDetailHref, memberListHref, type Member } from "../contracts";
 
@@ -31,7 +34,14 @@ export function MemberForm({
 }) {
   const submitAction = useDialogAction(action, member ? "Membre mis à jour" : { title: "Membre ajouté", another: "Ajouter un autre membre", view: "Voir le membre" });
   const [state, formAction, pending] = useActionState(submitAction, { message: null });
-  const track = useSurroundingUnsavedChanges()?.track;
+  const guard = useSurroundingUnsavedChanges();
+  const track = guard?.track;
+  const dismiss = useDialogDismiss();
+  const keptSite = useKeptSite();
+  const inFlight = useRef(false);
+  useEffect(() => {
+    inFlight.current = false;
+  }, [state]);
 
   const errorSummary = useRef<HTMLParagraphElement>(null);
   useEffect(() => {
@@ -40,7 +50,7 @@ export function MemberForm({
 
   const unresolved = Boolean(state.outcomeUnknown);
   const [draft, setDraft] = useState({
-    siteId: "",
+    siteId: sites.some((site) => site.id === keptSite) ? keptSite : "",
     firstName: member?.firstName ?? "",
     lastName: member?.lastName ?? "",
     phone: member?.phone ?? "",
@@ -55,9 +65,20 @@ export function MemberForm({
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (pending || unresolved) return;
+    if (pending || unresolved || inFlight.current) return;
+    inFlight.current = true;
     const data = new FormData(event.currentTarget);
     startTransition(() => formAction(data));
+  };
+
+  const checkMember = (memberId: string) => {
+    guard?.saved();
+    if (!dismiss) {
+      window.location.assign(memberDetailHref(memberId, organizationId));
+      return;
+    }
+    markDashboardDataChanged({ sessionRevision: currentSessionRevision(), organizationId });
+    dismiss();
   };
 
   const recoveryHref = member
@@ -116,7 +137,10 @@ export function MemberForm({
       <SubmitButton blocked={unresolved} label={member ? "Enregistrer le membre" : "Ajouter le membre"} pending={pending} />
       </fieldset>
       {unresolved ? (
-        <Link className="inline-block text-sm font-semibold text-primary underline" href={recoveryHref} prefetch={false}>{recoveryLabel}</Link>
+        <Link className="inline-block text-sm font-semibold text-primary underline" href={recoveryHref} onNavigate={member ? (event) => {
+          event.preventDefault();
+          checkMember(member.id);
+        } : undefined} prefetch={false}>{recoveryLabel}</Link>
       ) : null}
     </form>
   );

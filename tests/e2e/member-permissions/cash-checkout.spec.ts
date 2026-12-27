@@ -827,6 +827,59 @@ test("Staff sets up a required cash code and recovers the same checkout after ea
   }
 });
 
+defaultActionsTest("a cashier collects from the member popup and prepares only that receipt", async ({ page, acceptance }) => {
+  const { manager: cashier, owner } = JOURNEY_FIXTURES;
+  const { harness } = acceptance;
+  const organizationId = randomUUID(), siteId = randomUUID(), role = randomUUID(), staff = randomUUID();
+  const stamp = randomUUID().slice(0, 8);
+  const member = randomUUID(), plan = randomUUID(), membership = randomUUID(), older = randomUUID(), unpaid = randomUUID(), olderPayment = randomUUID();
+  harness.adminSql(`
+    INSERT INTO app.organizations(id,name,slug,status) VALUES ('${organizationId}','Popup cash test','popup-cash-${organizationId}','active');
+    INSERT INTO app.sites(id,organization_id,name,timezone) VALUES ('${siteId}','${organizationId}','Popup cash site','Africa/Casablanca');
+    INSERT INTO app.staff_roles(id,organization_id,name,catalog_version) VALUES ('${role}','${organizationId}','Caissier',1);
+    INSERT INTO app.staff_role_permissions(staff_role_id,permission_key)
+      SELECT '${role}', unnest(ARRAY['members.create','members.read','memberships.create','memberships.read','payments.collect','periods.generate','periods.read','plans.read']);
+    INSERT INTO app.staff_memberships(id,organization_id,auth_user_id,role,custom_role_id) VALUES ('${staff}','${organizationId}','${cashier.userId}',NULL,'${role}');
+    INSERT INTO app.site_assignments(organization_id,staff_membership_id,site_id) VALUES ('${organizationId}','${staff}','${siteId}');
+    INSERT INTO app.membership_plans(id,organization_id,name,duration_months,price) VALUES ('${plan}','${organizationId}','Popup ${stamp}',1,300);
+    INSERT INTO app.customers(id,organization_id,site_id,first_name,last_name,phone) VALUES ('${member}','${organizationId}','${siteId}','Caisse${stamp}','Member','+212600000791');
+    INSERT INTO app.memberships(id,organization_id,site_id,customer_id,membership_plan_id,start_date,end_date)
+      VALUES ('${membership}','${organizationId}','${siteId}','${member}','${plan}','2020-01-01','2020-02-29');
+    INSERT INTO app.membership_periods(id,organization_id,site_id,customer_id,membership_id,starts_on,ends_on_exclusive,due_date,price_minor) VALUES
+      ('${older}','${organizationId}','${siteId}','${member}','${membership}','2020-01-01','2020-02-01','2020-01-01',30000),
+      ('${unpaid}','${organizationId}','${siteId}','${member}','${membership}','2020-02-01','2020-03-01','2020-02-01',30000);
+    INSERT INTO app.payments(id,organization_id,membership_period_id,amount_minor,received_at,recorded_by_auth_user_id,collected_site_id)
+      VALUES ('${olderPayment}','${organizationId}','${older}',30000,now(),'${owner.userId}','${siteId}');
+    INSERT INTO app.period_settlements(organization_id,membership_period_id,payment_id) VALUES ('${organizationId}','${older}','${olderPayment}');`);
+  try {
+    await signIn(page, cashier);
+    await page.goto(`/dashboard/members?organization=${organizationId}&q=Caisse${stamp}`);
+    await page.getByRole("link", { name: "Voir le membre", exact: true }).click();
+    const profile = page.getByRole("dialog", { name: "Fiche du membre", exact: true });
+    await expect(profile.getByText("Votre rôle ne permet pas de voir les paiements.", { exact: true })).toBeVisible();
+    await expect(profile.getByRole("button", { name: "Voir le reçu", exact: true }), "older receipts are not offered").toHaveCount(0);
+    await profile.getByRole("button", { name: "Encaisser", exact: true }).click();
+
+    const checkout = page.getByRole("dialog").filter({ hasText: "Espèces ·" });
+    await checkout.getByRole("button", { name: "Confirmer les 300,00 MAD" }).click();
+    await expect(checkout.getByText("Paiement enregistré.")).toBeVisible();
+    const [payment] = harness.queryRows(`SELECT id::text FROM app.payments WHERE membership_period_id='${unpaid}'`);
+    await checkout.getByRole("button", { name: "Préparer le reçu WhatsApp", exact: true }).click();
+    const receipt = checkout.getByRole("region", { name: "Reçu d’encaissement", exact: true });
+    await expect(receipt.getByText(String(payment!.id), { exact: true })).toBeVisible();
+    await expect(receipt.getByText("01/02/2020 – 29/02/2020", { exact: true }), "the receipt names the paid period").toBeVisible();
+    await expect(receipt.getByRole("button", { name: "Envoyer le reçu WhatsApp", exact: true })).toBeVisible();
+    await checkout.getByRole("button", { name: "Fermer", exact: true }).click();
+
+    await expect(profile.getByText("Payé", { exact: true }), "the profile shows the new state").toHaveCount(2);
+    await expect(profile.getByRole("button", { name: "Encaisser", exact: true })).toHaveCount(0);
+    await expect(profile.getByRole("button", { name: "Voir le reçu", exact: true })).toHaveCount(0);
+    expect(harness.queryRows(`SELECT id FROM app.payments WHERE membership_period_id='${unpaid}'`)).toHaveLength(1);
+  } finally {
+    harness.adminSql(`UPDATE app.staff_memberships SET revoked_at=now() WHERE organization_id='${organizationId}';`);
+  }
+});
+
 test("reversal offers code setup after a reset leaves the loaded page with a stale configured code", async ({ page, request, acceptance }) => {
   const owner = JOURNEY_FIXTURES.owner;
   const { harness, auth } = acceptance;

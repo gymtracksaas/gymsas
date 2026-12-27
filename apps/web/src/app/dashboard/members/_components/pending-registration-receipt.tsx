@@ -50,7 +50,9 @@ export function PendingRegistrationReceipt({ attemptScope, organizationId, sites
     if (!receipt) return;
     try {
       if (acknowledgeRegistrationAttempt(window.sessionStorage, attemptScope, attemptKey)) {
-        router.push(memberDetailHref(receipt.member.id, organizationId));
+        const href = memberDetailHref(receipt.member.id, organizationId);
+        if (dismiss) router.replace(href, { scroll: false });
+        else window.location.assign(href);
         return;
       }
     } catch {

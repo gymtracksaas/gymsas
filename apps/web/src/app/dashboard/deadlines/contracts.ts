@@ -3,7 +3,7 @@ import type { StatusTone } from "@/lib/ui/presentation";
 
 import { canViewDeadlines } from "../_lib/page-access.ts";
 import { customGrantedPermissions } from "../members/contracts.ts";
-import { UUID } from "./response-fields.ts";
+import { DATE, UUID } from "./response-fields.ts";
 
 export const views = [
   { key: "today", label: "Aujourd’hui" },
@@ -88,6 +88,41 @@ export function membershipPeriodsPage(membershipId: string) {
   };
 }
 
+export type MemberPeriod = {
+  id: string;
+  membershipId: string;
+  startsOn: string;
+  endsOnExclusive: string;
+  dueDate: string;
+  amountMinor: string;
+  paymentState: MembershipPeriod["paymentState"];
+};
+
+export function memberPeriodsPage(memberId: string, limit: number) {
+  return (value: unknown): { items: MemberPeriod[]; hasMore: boolean } => {
+    if (!value || typeof value !== "object") throw new Error("Invalid period page");
+    const { items, hasMore } = value as Record<string, unknown>;
+    if (!Array.isArray(items) || items.length > limit || typeof hasMore !== "boolean") throw new Error("Invalid period page");
+    return {
+      hasMore,
+      items: items.flatMap((item: unknown) => {
+        if (!item || typeof item !== "object") throw new Error("Invalid period");
+        const { id, membershipId, memberId: owner, startsOn, endsOnExclusive, dueDate, priceMinor, state } = item as Record<string, unknown>;
+        if (typeof id !== "string" || !UUID.test(id) || typeof membershipId !== "string" || !UUID.test(membershipId) ||
+          typeof owner !== "string" || owner.toLowerCase() !== memberId.toLowerCase() ||
+          typeof startsOn !== "string" || !DATE.test(startsOn) || typeof endsOnExclusive !== "string" || !DATE.test(endsOnExclusive) ||
+          typeof dueDate !== "string" || !DATE.test(dueDate) || typeof priceMinor !== "string" || !/^\d+$/.test(priceMinor)) {
+          throw new Error("Invalid period");
+        }
+        if (state === "cancelled") return [];
+        const paymentState = periodStates.find(known => known === state);
+        if (!paymentState) throw new Error("Invalid period");
+        return [{ id, membershipId, startsOn, endsOnExclusive, dueDate, amountMinor: priceMinor, paymentState }];
+      }),
+    };
+  };
+}
+
 export function deadlinePage(value: unknown): { items: Deadline[]; hasMore: boolean } {
   if (!value || typeof value !== "object") throw new Error("Invalid deadline page");
   const { items, hasMore } = value as Record<string, unknown>;
@@ -128,7 +163,15 @@ function activeStaff(organization: MeContextOrganization): boolean {
 export { canViewDeadlines };
 
 export function canViewOverduePayments(organization: MeContextOrganization): boolean {
-  return canViewDeadlines(organization) && (organization.role !== "custom" || customRoleHolds(organization, ["periods.read"]));
+  return canViewDeadlines(organization) && canReadPeriods(organization);
+}
+
+export function canReadPeriods(organization: MeContextOrganization): boolean {
+  return organization.role !== "custom" || customRoleHolds(organization, ["periods.read"]);
+}
+
+export function canReadPayments(organization: MeContextOrganization): boolean {
+  return organization.role !== "custom" || customRoleHolds(organization, ["payments.read", "periods.read"]);
 }
 
 export function canReadCashSummary(organization: MeContextOrganization): boolean {

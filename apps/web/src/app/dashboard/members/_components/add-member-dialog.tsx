@@ -36,7 +36,7 @@ export function AddMemberDialog({
           onOpenAutoFocus={focusFirstField}
           onPointerDownOutside={(event) => event.preventDefault()}
         >
-          <FormOutcome dismiss={() => setOpen(false)}>{confirmation => confirmation ?? <>
+          <FormOutcome dismiss={() => setOpen(false)} onView={() => setOpen(false)}>{confirmation => confirmation ?? <>
             <DialogHeader
               closeLabel="Fermer la fenêtre d’ajout de membre"
               description={<>Créez un membre dans {organizationName}, sur l’un de vos sites autorisés.</>}

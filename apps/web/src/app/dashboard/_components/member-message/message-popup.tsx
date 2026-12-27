@@ -15,6 +15,7 @@ import { dateMeaningLabels } from "../../deadlines/contracts";
 import { receiptText, type ReceiptOperation, type ReceiptSummary } from "../../deadlines/receipt";
 import { updateMemberPhoneAction } from "../../members/actions";
 import { memberDetailHref } from "../../members/contracts";
+import { useDialogDismiss } from "../dashboard-form-dialog";
 import { parseMessageCheckOutcome, type MessageCheckOutcome, type MessageCheckRequest } from "./check";
 import { isLongMessage, whatsappDigits } from "./link";
 import type { MessageScope } from "./message-scope";
@@ -72,6 +73,7 @@ export default function MessagePopup({ subject, scope, onClose, onCloseAutoFocus
   onPhoneChange: (phone: string | null) => void;
 }) {
   const fieldId = useId();
+  const inRouteDialog = useDialogDismiss() !== null;
   const [state, setState] = useState<MessageState>({ phone: subject.phone || null, facts: subject.facts, lock: null });
   const [language, setLanguage] = useState<MessageLanguage>("fr");
   const [draft, setDraft] = useState<string | null>(null);
@@ -282,7 +284,20 @@ export default function MessagePopup({ subject, scope, onClose, onCloseAutoFocus
                 <div className="flex flex-wrap gap-2">
                   {phoneUncertain ? (
                     <Button asChild size="operational" variant="outline">
-                      <Link href={memberDetailHref(subject.memberId, scope.organizationId)} prefetch={false}>Voir le membre</Link>
+                      <Link
+                        href={memberDetailHref(subject.memberId, scope.organizationId)}
+                        onNavigate={(event) => {
+                          onClose();
+                          if (inRouteDialog || !window.location.pathname.endsWith(`/dashboard/members/${subject.memberId}`)) return;
+                          event.preventDefault();
+                          window.location.reload();
+                        }}
+                        prefetch={false}
+                        replace={inRouteDialog}
+                        scroll={false}
+                      >
+                        Voir le membre
+                      </Link>
                     </Button>
                   ) : (
                     <>

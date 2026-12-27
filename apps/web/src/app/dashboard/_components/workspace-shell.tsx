@@ -18,7 +18,7 @@ export async function WorkspaceShell({
 }: {
   organization: MeContextOrganization;
   workspace?: Pick<SelectedWorkspace, "organizationCount" | "user" | "announcementSummary" | "accessFingerprint">;
-  back?: { href: string; label: string };
+  back?: { href: string; label: string; fullPage?: boolean };
   children: ReactNode;
 }) {
   return (

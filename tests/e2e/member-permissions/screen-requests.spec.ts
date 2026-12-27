@@ -145,7 +145,7 @@ test("each staff screen stays inside its request budget", async ({ page, accepta
 
   const screens: { path: string; heading: string | RegExp; budget: string[]; bell?: 0 }[] = [
     { path: "/dashboard/members", heading: "Membres", budget: ["GET /members"] },
-    { path: `/dashboard/members/${memberId}`, heading: `Budget${stamp} Member`, budget: ["GET /members/:id", "GET /memberships"] },
+    { path: `/dashboard/members/${memberId}`, heading: `Budget${stamp} Member`, budget: ["GET /members/:id", "GET /memberships", "GET /membership-periods"] },
     { path: `/dashboard/members/${memberId}/edit`, heading: "Modifier le membre", budget: ["GET /members/:id"] },
     { path: "/dashboard/members/register", heading: "Nouveau membre et encaissement", budget: ["GET /membership-plans"] },
     { path: "/dashboard/plans", heading: "Formules", budget: ["GET /membership-plans"], bell: 0 },
@@ -413,6 +413,50 @@ test("a member edit is one scoped PATCH with no pre-write read", async ({ page, 
   const submission = calls.slice(0, calls.findIndex(({ method }) => method === "PATCH") + 1);
   expect(submission.map(({ method, path }) => `${method} ${pathOnly(path)}`)).toEqual(["PATCH /members/:id"]);
   expect(calls.filter(({ method }) => method === "PATCH")).toHaveLength(1);
+});
+
+test("the member popup costs the page reads, one payment read on demand and nothing when it closes", async ({ page, acceptance, completions }) => {
+  const { memberId, membershipId, stamp } = seed(acceptance);
+  const periodId = randomUUID();
+  const paymentId = randomUUID();
+  acceptance.harness.adminSql(`
+    INSERT INTO app.membership_periods (id, organization_id, site_id, customer_id, membership_id, starts_on, ends_on_exclusive, due_date, price_minor)
+    SELECT '${periodId}', organization_id, site_id, customer_id, id, start_date, (start_date + interval '1 month')::date, start_date, 10000
+    FROM app.memberships WHERE id = '${membershipId}';
+    INSERT INTO app.payments (id, organization_id, membership_period_id, amount_minor, received_at, recorded_by_auth_user_id, collected_site_id)
+    VALUES ('${paymentId}', '${owner.organizationId}', '${periodId}', 10000, now(), '${owner.userId}', '${site.id}');
+    INSERT INTO app.period_settlements (organization_id, membership_period_id, payment_id)
+    VALUES ('${owner.organizationId}', '${periodId}', '${paymentId}');
+  `);
+  await signIn(page, owner);
+  await open(page, `/dashboard/members?q=Budget${stamp}`, "Membres");
+  const labels = (calls: Completion[]) => calls.map(({ method, path }) => `${method} ${pathOnly(path)}`).sort();
+  const popup = page.getByRole("dialog", { name: "Fiche du membre", exact: true });
+
+  const opening = await record(completions, async () => {
+    await page.getByRole("link", { name: "Voir le membre", exact: true }).click();
+    await expect(popup.getByRole("heading", { level: 1, name: `Budget${stamp} Member`, exact: true })).toBeVisible();
+    await expect(popup.getByRole("link", { name: new RegExp(`^Voir l’abonnement : Budget ${stamp}`) })).toBeVisible();
+    await expect(popup.getByRole("button", { name: "Voir les paiements", exact: true })).toBeVisible();
+  });
+  expect(labels(opening), "the popup makes the same reads as the page").toEqual(["GET /members/:id", "GET /membership-periods", "GET /memberships"]);
+  expect(opening.filter(({ path }) => pathOnly(path) !== "/members/:id").every(({ path }) => path.includes(`memberId=${memberId}`))).toBe(true);
+
+  const payments = await record(completions, async () => {
+    await popup.getByRole("button", { name: "Voir les paiements", exact: true }).click();
+    await expect.poll(() => completions.some(({ path }) => pathOnly(path) === "/payments")).toBe(true);
+  });
+  expect(labels(payments), "past payments take one read").toEqual(["GET /payments"]);
+  const query = new URLSearchParams(payments[0]!.path.split("?")[1]);
+  expect(query.get("memberId")).toBe(memberId);
+  expect(query.get("limit")).toBe("25");
+
+  const closing = await record(completions, async () => {
+    await popup.getByRole("button", { name: "Fermer la fenêtre", exact: true }).click();
+    await expect(popup).toHaveCount(0);
+    await expect(page.getByRole("heading", { level: 1, name: "Membres", exact: true })).toBeVisible();
+  });
+  expect(labels(closing), "closing an unchanged profile reads nothing").toEqual([]);
 });
 
 test("a WhatsApp message reads nothing when it opens and makes one check per click", async ({ page, acceptance, completions }) => {

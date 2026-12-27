@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { canCollectCash, canReadCashReceipts, canReadCashSummary, canRegisterAndCollect, canRenewWithCollect, canReverseCash, canViewDeadlines, canViewOverduePayments, cashSetupNeeded, deadlinePage, membershipPeriodsPage, PLAN_UNKNOWN_LABEL } from "./contracts.ts";
+import { canCollectCash, canReadCashReceipts, canReadCashSummary, canReadPayments, canReadPeriods, canRegisterAndCollect, canRenewWithCollect, canReverseCash, canViewDeadlines, canViewOverduePayments, cashSetupNeeded, deadlinePage, memberPeriodsPage, membershipPeriodsPage, PLAN_UNKNOWN_LABEL } from "./contracts.ts";
 
 const id = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 
@@ -207,4 +207,33 @@ test("deadline rows need the member, the site and an exact amount still owed", (
   for (const wrong of [{ memberId: undefined }, { memberId: "x" }, { siteId: null }, { amountMinor: undefined }, { amountMinor: 20000 }, { amountMinor: "200.00" }, { amountMinor: "-1" }]) {
     assert.throws(() => deadlinePage({ items: [{ ...row, ...wrong }], hasMore: false }), JSON.stringify(wrong));
   }
+});
+
+test("each profile section follows its own read right, also in a read-only gym", () => {
+  const cashier = ["members.create", "members.read", "memberships.create", "memberships.read", "payments.collect", "periods.generate", "periods.read", "plans.read"];
+  for (const [org, periods, payments] of [
+    [organization(), true, true], [organization({ role: "manager" }), true, true], [organization({ status: "suspended" }), true, true],
+    [custom(cashier), true, false], [custom(["members.read"]), false, false], [custom(["payments.read"]), false, false],
+    [custom(["payments.read", "periods.read"]), true, true],
+  ]) {
+    assert.equal(canReadPeriods(org), periods);
+    assert.equal(canReadPayments(org), payments);
+  }
+});
+
+test("a member period page keeps only the known fields and refuses another member", () => {
+  const row = {
+    id: id(30), membershipId: id(31), memberId: id(32), siteId: id(2), startsOn: "2026-12-01", endsOnExclusive: "2027-01-01",
+    dueDate: "2026-12-05", priceMinor: "30000", state: "unpaid", paymentId: id(33),
+  };
+  const read = memberPeriodsPage(id(32), 12);
+  assert.deepEqual(read({ items: [row, { ...row, state: "cancelled" }], hasMore: true }), { hasMore: true, items: [{
+    id: id(30), membershipId: id(31), startsOn: "2026-12-01", endsOnExclusive: "2027-01-01", dueDate: "2026-12-05", amountMinor: "30000", paymentState: "unpaid",
+  }] });
+  for (const wrong of [
+    { memberId: id(40) }, { membershipId: "x" }, { priceMinor: 30000 }, { priceMinor: "300.00" }, { startsOn: "01/12/2026" },
+    { endsOnExclusive: null }, { dueDate: undefined }, { state: "review" }, { id: null },
+  ]) assert.throws(() => read({ items: [{ ...row, ...wrong }], hasMore: false }), JSON.stringify(wrong));
+  assert.throws(() => read({ items: [] }));
+  assert.throws(() => read({ items: Array(13).fill(row), hasMore: false }));
 });

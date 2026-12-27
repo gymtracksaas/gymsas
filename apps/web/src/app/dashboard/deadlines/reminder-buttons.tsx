@@ -5,7 +5,9 @@ import { MessageButton } from "../_components/member-message/message-button";
 import type { Deadline } from "./contracts";
 import { reminderFacts, type ReminderKind } from "./reminder";
 
-export function ReminderButtons({ row, kind, compact = false }: { row: Deadline; kind: ReminderKind; compact?: boolean }) {
+type ReminderRow = Pick<Deadline, "membershipId" | "memberId" | "siteId" | "periodId" | "name" | "phone" | "date" | "amountMinor">;
+
+export function ReminderButtons({ row, kind, compact = false }: { row: ReminderRow; kind: ReminderKind; compact?: boolean }) {
   return (
     <MessageButton
       className="h-9 px-3 text-sm max-sm:h-11"

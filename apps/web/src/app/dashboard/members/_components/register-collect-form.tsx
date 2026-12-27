@@ -43,6 +43,7 @@ export function RegisterCollectForm({
   hasCashPin,
   anotherStatus,
   restarted,
+  keptSiteId,
   onReceipt,
   onRegisterAnother,
 }: {
@@ -55,8 +56,9 @@ export function RegisterCollectForm({
   hasCashPin: boolean;
   anotherStatus: RegisterAnotherStatus;
   restarted: boolean;
+  keptSiteId: string;
   onReceipt: (receipt: ReceiptSummary) => void;
-  onRegisterAnother: (pinDemanded: boolean) => void;
+  onRegisterAnother: (pinDemanded: boolean, siteId: string) => void;
 }) {
   const router = useRouter();
   const surrounding = useSurroundingUnsavedChanges();
@@ -120,14 +122,16 @@ export function RegisterCollectForm({
   const [lookupPending, startLookup] = useTransition();
   const [lookup, setLookup] = useState<{ key: string; result: Awaited<ReturnType<typeof lookupRegistrationReceiptAction>> }>();
 
+  const initialSite = sites.length === 1 ? sites[0] : sites.find((site) => site.id === keptSiteId);
+  const startsWithSite = initialSite !== undefined;
   const [draft, setDraft] = useState(() => ({
-    siteId: sites.length === 1 ? sites[0]?.id ?? "" : "",
+    siteId: initialSite?.id ?? "",
     firstName: "",
     lastName: "",
     phone: "",
     email: "",
     planId: "",
-    startDate: sites.length === 1 ? siteToday(sites[0]?.timezone ?? "") : "",
+    startDate: initialSite ? siteToday(initialSite.timezone) : "",
   }));
   const update = (key: keyof typeof draft) => (event: { target: { value: string } }) =>
     setDraft((current) => ({ ...current, [key]: event.target.value }));
@@ -201,8 +205,8 @@ export function RegisterCollectForm({
   }, [anotherStatus]);
 
   useEffect(() => {
-    if (restarted) document.getElementById(sites.length === 1 ? "register-firstName" : "register-site")?.focus();
-  }, [restarted, sites.length]);
+    if (restarted) document.getElementById(startsWithSite ? "register-firstName" : "register-site")?.focus();
+  }, [restarted, startsWithSite]);
   const reportReceipt = useEffectEvent(onReceipt);
   useEffect(() => {
     if (!receipt) return;
@@ -224,7 +228,7 @@ export function RegisterCollectForm({
   function handleRegisterAnother() {
     if (!acknowledgeReceipt()) return;
     restartingRef.current = true;
-    onRegisterAnother(pinDemanded);
+    onRegisterAnother(pinDemanded, receipt?.site.id ?? siteId);
   }
 
   function checkPreviousRegistration() {
@@ -287,7 +291,14 @@ export function RegisterCollectForm({
             if (event.button !== 0 || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
             if (!acknowledgeReceipt()) event.preventDefault();
           }}
+          onNavigate={(event) => {
+            if (dismiss) return;
+            event.preventDefault();
+            window.location.assign(memberDetailHref(memberId, organizationId));
+          }}
           prefetch={false}
+          replace={dismiss !== null}
+          scroll={false}
         >
           Voir le membre
         </Link>

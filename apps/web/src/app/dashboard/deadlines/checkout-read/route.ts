@@ -1,5 +1,6 @@
 import { createCustomerApiRequester } from "@/lib/api/customer-api";
 import { checkoutPeriod, invalid, message, linkedReceipt, record, safeId, withReceivedAtText } from "../checkout-response";
+import { grantedReceiptMembership } from "../collection-receipt.ts";
 import { canCollectCash, canReadCashReceipts, canRenewWithCollect } from "../contracts";
 import { parseRenewalOptions } from "../renewal-contract";
 
@@ -13,6 +14,13 @@ async function readCheckout(input: unknown, signal: AbortSignal) {
     const result = await request({ organizationId, signal, authorizeOrganization: canRenewWithCollect,
       path: "/membership-deadlines/" + id + "/renewal", validateResponse: parseRenewalOptions });
     return result.ok ? { ok: true as const, kind, options: result.data } : message(result);
+  }
+  if (kind === "receipt") {
+    const result = await request({ organizationId, signal, authorizeOrganization: canCollectCash,
+      path: "/memberships/" + id + "?include=relations", validateResponse: value => ({ membership: grantedReceiptMembership(value, id) }) });
+    if (!result.ok) return message(result);
+    const { membership } = result.data;
+    return membership ? { ok: true as const, kind, membership } : message({ ok: false, failure: "forbidden" });
   }
   if (kind !== "cash") return invalid;
 
