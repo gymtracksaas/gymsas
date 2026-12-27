@@ -39,6 +39,9 @@ const migrationDir = new URL('../../../supabase/migrations/', import.meta.url);
 const { inspectCatalog, verifySnapshot, verifyLocalMigrations } = await import(
   new URL('../../../scripts/db/verify-state.mjs', import.meta.url).href
 );
+const { sessionPlatformFixture } = await import(
+  new URL('../../../scripts/db/session-platform-fixture.ts', import.meta.url).href
+) as { sessionPlatformFixture: string };
 const { pg17CreatorFixture } = await import(new URL('../../../scripts/db/verify-state.mjs', import.meta.url).href);
 const id = (n: number) =>
   `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
@@ -73,7 +76,7 @@ let migrationClient: ReturnType<typeof postgres>;
 
 beforeAll(async () => {
   await admin.unsafe(`CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;
-    CREATE SCHEMA auth; CREATE TABLE auth.users (id uuid PRIMARY KEY);
+    CREATE SCHEMA auth; CREATE TABLE auth.users (id uuid PRIMARY KEY); ${sessionPlatformFixture}
     CREATE SCHEMA storage;
     CREATE TABLE storage.objects (id uuid PRIMARY KEY, bucket_id text NOT NULL);
     ALTER TABLE storage.objects ENABLE ROW LEVEL SECURITY;
@@ -323,6 +326,7 @@ it('uses the actual restricted login role and has effective RLS on every busines
     roleEditSchemaReady: true,
     staffCreationSchemaReady: true,
     assignmentEditSchemaReady: true,
+    sessionExpirySchemaReady: true,
   });
 });
 
@@ -1652,7 +1656,7 @@ describe('Admin Lite reconciliation paths', () => {
       max: 1,
       onnotice: () => {},
     });
-    await transitional.unsafe(`CREATE SCHEMA auth; CREATE TABLE auth.users (id uuid PRIMARY KEY);
+    await transitional.unsafe(`CREATE SCHEMA auth; CREATE TABLE auth.users (id uuid PRIMARY KEY); ${sessionPlatformFixture}
       CREATE SCHEMA storage;
       CREATE TABLE storage.objects (id uuid PRIMARY KEY, bucket_id text NOT NULL);
       ALTER TABLE storage.objects ENABLE ROW LEVEL SECURITY;

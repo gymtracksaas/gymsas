@@ -289,9 +289,8 @@ sessions. The recovery session stays inside the API.
   its own account: a later `invalid_before`, with every other column unchanged,
   inside a transaction that sets `gymtrack.credential_recovery_self`. Access
   tokens issued before it are refused on their next request.
-- An account without a stored cut-off (no credential gate) keeps an already
-  issued access token until it expires, at most one hour. Its refresh tokens stop
-  at once.
+- Ending the provider sessions also stops their access tokens: the API refuses a
+  token whose session no longer exists, with or without a stored cut-off.
 - A password reset done directly at the provider does not move the cut-off.
   Both first-password-change routes refuse a session that was not signed in with
   a password (`403 PASSWORD_SIGN_IN_REQUIRED`).
@@ -321,6 +320,12 @@ move a cut-off.
   Manager with zero operational sites. Recognizes Owners, Managers, and
   rollout-recognized custom roles. The live credential decision and the context
   projection run on the same read-only identity transaction.
+- **`POST /session/activity`** (no body) records that the signed-in person is
+  using the app and answers `{ idleRemainingMs, absoluteRemainingMs }`. It goes
+  through the same gate as any other write, changes only the caller's own
+  session, stores at most one time per five minutes and never moves the 8-hour
+  limit. An ended session answers `401` `SESSION_INVALIDATED`. No other route
+  renews a session ([rules](agents/architecture.md#session-expiry)).
 - **`GET /access-check`** with `X-Organization-Id` and no query revalidates a
   kept workspace. After the in-transaction credential gate it runs one
   `access_check` statement, the selected-workspace projection without the

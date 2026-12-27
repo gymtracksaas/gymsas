@@ -69,6 +69,7 @@ describe('DatabaseService.checkReadiness', () => {
     credential_gate_rls: true,
     role_edit_rls: true,
     assignment_edit_rls: true,
+    session_expiry_ready: true,
     staff_creation_rls: true,
     onboarding_cutover_allowed: true,
     owns_business_tables: false,
@@ -109,6 +110,7 @@ describe('DatabaseService.checkReadiness', () => {
       roleEditSchemaReady: true,
       staffCreationSchemaReady: true,
       assignmentEditSchemaReady: true,
+      sessionExpirySchemaReady: true,
     });
     expect(begin).toHaveBeenCalledTimes(1);
     expect(begin).toHaveBeenCalledWith('read only', expect.any(Function));

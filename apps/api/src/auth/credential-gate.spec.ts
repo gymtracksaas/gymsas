@@ -23,7 +23,7 @@ import { SupabaseJwtGuard } from './supabase-jwt.guard.js';
 import type { SupabaseJwtService } from './supabase-jwt.service.js';
 import type { AuthenticatedUser } from './auth-user.js';
 import type { DatabaseService } from '../database/database.service.js';
-import type { SessionTimeoutService } from './session-timeout.service.js';
+import { CREDENTIAL_GATE_EXEMPT, CREDENTIAL_GATE_IN_SERVICE } from './credential-gate.decorator.js';
 import type { SQL } from 'drizzle-orm';
 import { PgDialect } from 'drizzle-orm/pg-core';
 
@@ -102,7 +102,7 @@ describe('withAllowedIdentityRead', () => {
     const { service, execute } = serviceWithRows([queryRow({ authUserId: null })]);
     await expect(service.withAllowedIdentityRead(user, async () => 'result')).resolves.toBe('result');
     expect(execute).toHaveBeenCalledOnce();
-    expect(queryText(execute.mock.calls[0]?.[0])).toContain('private.bootstrap_identity_read(');
+    expect(queryText(execute.mock.calls[0]?.[0])).toContain('private.bootstrap_session_read(');
   });
 
   it('falls back to the standalone gate query when the binder is not used', async () => {
@@ -182,6 +182,37 @@ describe('withAllowedIdentityRead', () => {
   });
 });
 
+describe('the live session check', () => {
+  const user = {
+    id: 'user-1', sessionId: '00000000-0000-4000-8000-000000000001', credentialGeneration: 1,
+    issuedAt: Math.floor(NOW.getTime() / 1000) + 1,
+  };
+
+  it('sends the verified session in the existing bootstrap statement', async () => {
+    const { service, execute } = serviceWithRows([queryRow({ authUserId: null, sessionActive: true })]);
+    await expect(service.withAllowedIdentityRead(user, async () => 'result')).resolves.toBe('result');
+    expect(execute).toHaveBeenCalledOnce();
+    expect(new PgDialect().sqlToQuery(execute.mock.calls[0]?.[0] as SQL).params).toEqual([user.id, user.sessionId, null, null]);
+  });
+
+  it.each([false, null, undefined])('denies an inactive session (%s) before work', async (sessionActive) => {
+    const { service } = serviceWithRows([queryRow({ authUserId: null, sessionActive })]);
+    const work = vi.fn();
+    await expect(service.withAllowedIdentityRead(user, work)).rejects.toMatchObject({
+      status: 401, response: { code: SESSION_INVALIDATED_CODE },
+    });
+    await expect(service.evaluate(user)).resolves.toEqual({ kind: 'deny', status: 401, code: SESSION_INVALIDATED_CODE });
+    expect(work).not.toHaveBeenCalled();
+  });
+
+  it.each([[[{ active: true }], true], [[{ active: false }], false], [[], false]] as const)(
+    'reads the session alone for an exempt route (%j)', async (rows, active) => {
+      const { service, execute } = serviceWithRows([...rows]);
+      await expect(service.isSessionActive(user)).resolves.toBe(active);
+      expect(execute).toHaveBeenCalledOnce();
+    });
+});
+
 describe('withAllowedIdentityWrite', () => {
   const user = { id: 'user-1', credentialGeneration: 1, issuedAt: Math.floor(NOW.getTime() / 1000) + 1 };
 
@@ -217,8 +248,8 @@ describe('withAllowedIdentityWrite', () => {
     await expect(service.withAllowedIdentityWrite(user, async () => 'written')).resolves.toBe('written');
     expect(execute).toHaveBeenCalledOnce();
     const query = new PgDialect().sqlToQuery(execute.mock.calls[0]?.[0] as SQL);
-    expect(query.sql).toContain('private.bootstrap_identity_read(');
-    expect(query.params).toEqual([user.id, null, null]);
+    expect(query.sql).toContain('private.bootstrap_session_read(');
+    expect(query.params).toEqual([user.id, null, null, null]);
   });
 
   it('denies a bootstrapped write gate before business work', async () => {
@@ -467,25 +498,30 @@ describe('the identity-level credential gate decision', () => {
   });
 });
 
-function contextFor(request: Record<string, unknown>, exempt = false) {
+function contextFor(request: Record<string, unknown>) {
   return {
     switchToHttp: () => ({ getRequest: () => request }),
     getHandler: () => function handler() {},
     getClass: () => class TestController {},
-    __exempt: exempt,
   };
 }
 
-function reflector(exempt: boolean): Reflector {
+type RouteGate = 'guard' | 'exempt' | 'service';
+
+function reflector(route: RouteGate): Reflector {
   return {
-    getAllAndOverride: () => (exempt ? true : undefined),
+    getAllAndOverride: (key: string) => {
+      if (key === CREDENTIAL_GATE_EXEMPT && route !== 'guard') return true;
+      return key === CREDENTIAL_GATE_IN_SERVICE && route === 'service' ? true : undefined;
+    },
   } as unknown as Reflector;
 }
 
 function guardWith(options: {
   user?: AuthenticatedUser;
   evaluate?: () => Promise<unknown>;
-  exempt?: boolean;
+  isSessionActive?: () => Promise<boolean>;
+  route?: RouteGate;
 }) {
   const jwt = {
     verify: async () => {
@@ -495,12 +531,12 @@ function guardWith(options: {
   } as unknown as SupabaseJwtService;
   const gateService = {
     evaluate: options.evaluate ?? (async () => ({ kind: 'allow' })),
+    isSessionActive: options.isSessionActive ?? (async () => true),
   } as unknown as CredentialGateService;
   return new SupabaseJwtGuard(
     jwt,
     gateService,
-    { recordProtectedRequest: async () => {} } as unknown as SessionTimeoutService,
-    reflector(options.exempt === true),
+    reflector(options.route ?? 'guard'),
   );
 }
 
@@ -565,15 +601,44 @@ describe('the JWT guard credential choke point', () => {
       status: 403 as const,
       code: PASSWORD_CHANGE_REQUIRED_CODE,
     }));
+    const isSessionActive = vi.fn(async () => true);
     const guard = guardWith({
       user: { id: 'user-1' },
       evaluate: evaluate as never,
-      exempt: true,
+      isSessionActive,
+      route: 'exempt',
     });
     await expect(
       guard.canActivate(asContext(request('Bearer token'))),
     ).resolves.toBe(true);
     expect(evaluate).not.toHaveBeenCalled();
+    expect(isSessionActive).toHaveBeenCalledOnce();
+  });
+
+  it('answers 401 on an exempt route when the session has expired', async () => {
+    const guard = guardWith({ user: { id: 'user-1' }, isSessionActive: async () => false, route: 'exempt' });
+    const req = request('Bearer token');
+    await expect(guard.canActivate(asContext(req))).rejects.toMatchObject({
+      status: 401, response: { code: SESSION_INVALIDATED_CODE },
+    });
+    expect(authenticationFailures.get(req)).toBe('credential_gate_denied');
+  });
+
+  it('answers 503 on an exempt route when the session cannot be read', async () => {
+    const guard = guardWith({
+      user: { id: 'user-1' }, route: 'exempt',
+      isSessionActive: async () => { throw new Error('database down'); },
+    });
+    await expect(guard.canActivate(asContext(request('Bearer token')))).rejects.toBeInstanceOf(ServiceUnavailableException);
+  });
+
+  it('adds no guard database call when the service checks the gate and session', async () => {
+    const evaluate = vi.fn();
+    const isSessionActive = vi.fn();
+    const guard = guardWith({ user: { id: 'user-1' }, evaluate, isSessionActive, route: 'service' });
+    await expect(guard.canActivate(asContext(request('Bearer token')))).resolves.toBe(true);
+    expect(evaluate).not.toHaveBeenCalled();
+    expect(isSessionActive).not.toHaveBeenCalled();
   });
 
   it('fails closed with 503 when the gate cannot be read', async () => {

@@ -16,7 +16,7 @@ import { boundedRead } from '../database/read-budget.js';
 
 import type { AuthenticatedUser } from '../auth/auth-user.js';
 import { CurrentUser } from '../auth/current-user.decorator.js';
-import { CredentialGateExempt, CredentialGateInTransaction } from '../auth/auth.module.js';
+import { CredentialGateInService, CredentialGateInTransaction } from '../auth/auth.module.js';
 import {
   CustomerDomainHttp,
   membershipDetailQuery,
@@ -57,7 +57,7 @@ export class MembershipsController {
   }
 
   @Get()
-  @CredentialGateExempt()
+  @CredentialGateInService()
   list(
     @CurrentUser() user: AuthenticatedUser,
     @Headers('x-organization-id') rawOrganizationId: unknown,
@@ -71,7 +71,7 @@ export class MembershipsController {
   }
 
   @Get(':membershipId')
-  @CredentialGateExempt()
+  @CredentialGateInService()
   get(
     @CurrentUser() user: AuthenticatedUser,
     @Headers('x-organization-id') rawOrganizationId: unknown,

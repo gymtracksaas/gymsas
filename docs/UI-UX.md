@@ -313,6 +313,25 @@ The Platform Admin organization detail offers **Create Owner account** while the
   selecting). Screen readers hear the name once; the expanded sidebar and the
   phone menu are unchanged.
 
+### Session end warning
+
+- Sessions end one hour after the last recorded activity and after 8 hours in
+  any case ([limits and timing](agents/architecture.md#session-expiry)). Two
+  minutes before the end, `SessionExpiryGuard` opens an alert dialog over the
+  current page, which stays mounted with its typed values.
+- After inactivity it asks **Êtes-vous toujours là ?** and offers **Rester
+  connecté** or **Se déconnecter**. Moving the mouse or typing elsewhere does
+  not close it. A failed extension keeps the dialog open with a reason.
+- Before the 8-hour end it says **Votre session se termine bientôt**, asks the
+  person to save their work, and offers **J’ai compris**. That end cannot be
+  postponed.
+- At the end the page content is removed before anything else is painted,
+  **Votre session est terminée** covers the screen, and the normal logout runs.
+  Offline, the cover stays until the connection returns. The same check runs
+  when a tab is shown again, a computer wakes up or a page returns from the
+  browser history. Extending or ending the session applies to every open tab.
+- Admin pages show the same dialog in English.
+
 ## Vercel UI SDK pilot
 
 `@ui-sdk/react` and `@ui-sdk/core` are approved for behaviours that the installed

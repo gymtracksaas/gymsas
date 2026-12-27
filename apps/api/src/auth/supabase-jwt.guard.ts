@@ -13,10 +13,11 @@ import {
   CredentialGateService,
   classifyCredentialGateFailure,
   credentialGateException,
+  sessionInvalidated,
+  type CredentialGateDecision,
 } from './credential-gate.service.js';
-import { CREDENTIAL_GATE_EXEMPT } from './credential-gate.decorator.js';
+import { CREDENTIAL_GATE_EXEMPT, CREDENTIAL_GATE_IN_SERVICE } from './credential-gate.decorator.js';
 import type { AuthenticatedUser } from './auth-user.js';
-import { SessionTimeoutService } from './session-timeout.service.js';
 
 export const REQUEST_USER_KEY = 'user';
 
@@ -59,7 +60,6 @@ export class SupabaseJwtGuard implements CanActivate {
   constructor(
     private readonly supabaseJwt: SupabaseJwtService,
     private readonly credentialGate: CredentialGateService,
-    private readonly sessionTimeout: SessionTimeoutService,
     private readonly reflector: Reflector,
   ) {}
 
@@ -90,24 +90,21 @@ export class SupabaseJwtGuard implements CanActivate {
       throw new UnauthorizedException('Not authenticated');
     }
 
-    try {
-      await this.sessionTimeout.recordProtectedRequest(request.user);
-    } catch (error) {
-      authenticationFailures.set(request, error instanceof UnauthorizedException
-        ? 'session_expired'
-        : 'session_status_unavailable');
-      throw error;
-    }
-
     const exempt = this.reflector.getAllAndOverride<boolean>(CREDENTIAL_GATE_EXEMPT, [
       context.getHandler(),
       context.getClass(),
     ]);
-    if (exempt === true) return true;
+    const checkedInService = this.reflector.getAllAndOverride<boolean>(CREDENTIAL_GATE_IN_SERVICE, [
+      context.getHandler(),
+      context.getClass(),
+    ]);
+    if (checkedInService === true) return true;
 
-    let decision;
+    let decision: CredentialGateDecision;
     try {
-      decision = await this.credentialGate.evaluate(request.user);
+      if (exempt !== true) decision = await this.credentialGate.evaluate(request.user);
+      else if (await this.credentialGate.isSessionActive(request.user)) return true;
+      else decision = sessionInvalidated;
     } catch (error) {
       authenticationFailures.set(request, classifyCredentialGateFailure(error));
       throw new ServiceUnavailableException({

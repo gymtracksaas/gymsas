@@ -5,6 +5,7 @@ import type { NextRequest } from "next/server";
 import { decideProxyRoute, isTransientProxyAuthError } from "@/lib/auth/proxy-routing";
 import { buildSessionRedirect } from "@/lib/auth/proxy-response";
 import { coalescedJwksFetch } from "@/lib/supabase/jwks-fetch";
+import { withSignedTokenExpiry } from "@/lib/supabase/token-expiry-fetch";
 
 // Next 16 Proxy convention (renamed from Middleware): refreshes the Supabase
 // session cookies on matching requests and enforces optimistic route guards.
@@ -16,6 +17,7 @@ import { coalescedJwksFetch } from "@/lib/supabase/jwks-fetch";
 // it can be tested without a request context.
 const LOOPBACK_ORIGIN = /^http:\/\/127\.0\.0\.1:\d+$/;
 const RUNTIME_SUPABASE_COOKIE = "gymtrack_runtime_supabase_url";
+const authFetch = withSignedTokenExpiry(coalescedJwksFetch);
 
 export default async function proxy(request: NextRequest) {
   const requestId = (process.env.GYMTRACK_TRACE_SIGNING_KEY?.trim().length ?? 0) >= 32
@@ -46,7 +48,7 @@ export default async function proxy(request: NextRequest) {
   }
 
   const supabase = createServerClient(url, publishableKey, {
-    global: { fetch: coalescedJwksFetch },
+    global: { fetch: authFetch },
     cookies: {
       getAll() {
         return request.cookies.getAll();

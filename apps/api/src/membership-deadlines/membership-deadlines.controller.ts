@@ -5,7 +5,7 @@ import { RenewalService } from './renewal.service.js';
 import type { Request, Response } from 'express';
 import type { AuthenticatedUser } from '../auth/auth-user.js';
 import { CurrentUser } from '../auth/current-user.decorator.js';
-import { CredentialGateExempt, CredentialGateInTransaction } from '../auth/auth.module.js';
+import { CredentialGateInService, CredentialGateInTransaction } from '../auth/auth.module.js';
 import { CustomerDomainHttp, invalidRequest, pagination, queryRecord, rawCustomerQuery, uuid } from '../customer-domain/index.js';
 import { boundedRead, EXPORT_READ_LIMITS } from '../database/read-budget.js';
 import { MembershipDeadlinesService, type DeadlineFilters } from './membership-deadlines.service.js';
@@ -22,7 +22,7 @@ export class MembershipDeadlinesController {
   constructor(private readonly deadlines: MembershipDeadlinesService, private readonly renewals: RenewalService) {}
 
   @Get(':id/renewal')
-  @CredentialGateExempt()
+  @CredentialGateInService()
   options(
     @CurrentUser() user: AuthenticatedUser,
     @Headers('x-organization-id') org: unknown,
@@ -43,7 +43,7 @@ export class MembershipDeadlinesController {
   }
 
   @Get()
-  @CredentialGateExempt()
+  @CredentialGateInService()
   list(@CurrentUser() user: AuthenticatedUser, @Headers('x-organization-id') organization: unknown, @Req() request: Request,
     @Res({ passthrough: true }) response: Response) {
     return boundedRead(response, (budget) => this.deadlines.listForRequest(user, () => {
@@ -55,7 +55,7 @@ export class MembershipDeadlinesController {
   }
 
   @Get('export')
-  @CredentialGateExempt()
+  @CredentialGateInService()
   async export(
     @CurrentUser() user: AuthenticatedUser,
     @Headers('x-organization-id') organization: unknown,

@@ -11,7 +11,7 @@ const spanIdPattern = /^[a-f0-9]{16}$/;
 export const routeTemplates = [
   "/", "/admin", "/admin/applications", "/admin/applications/[applicationId]", "/admin/organizations",
   "/admin/organizations/new", "/admin/organizations/[organizationId]", "/api/profile-photos/me",
-  "/api/profile-photos/members/[memberId]", "/api/profile-photos/staff/[staffMembershipId]", "/auth/callback", "/book-demo", "/book-demo/submit",
+  "/api/profile-photos/members/[memberId]", "/api/profile-photos/staff/[staffMembershipId]", "/api/session/activity", "/auth/callback", "/book-demo", "/book-demo/submit",
   "/dashboard", "/dashboard/announcements", "/dashboard/caisse", "/dashboard/deadlines", "/dashboard/deadlines/checkout-read", "/dashboard/deadlines/export",
   "/dashboard/members", "/dashboard/members/new", "/dashboard/members/register", "/dashboard/members/[memberId]",
   "/dashboard/members/[memberId]/edit", "/dashboard/memberships", "/dashboard/memberships/new",

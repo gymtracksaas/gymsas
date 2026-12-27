@@ -7,6 +7,7 @@ import {
   isSessionInvalidated,
   SESSION_INVALIDATED_REAUTH_PATH,
 } from "@/lib/api/workspace-bootstrap";
+import { AdminSessionGuard } from "./_components/admin-session-guard";
 import { AdminShell, AdminUnavailableState } from "./_components/admin-shell";
 import { adminShellState } from "./_components/admin-shell-model";
 
@@ -74,6 +75,6 @@ export default async function AdminLayout({ children }: LayoutProps<"/admin">) {
   return state.kind === "unavailable" ? (
     <AdminUnavailableState />
   ) : (
-    <AdminShell>{children}</AdminShell>
+    <AdminSessionGuard><AdminShell>{children}</AdminShell></AdminSessionGuard>
   );
 }

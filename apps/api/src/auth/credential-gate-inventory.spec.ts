@@ -21,13 +21,17 @@ import { SitesController } from '../sites/sites.controller.js';
 import { StaffRolesController } from '../staff-roles/staff-roles.controller.js';
 import { StaffController } from '../staff/staff.controller.js';
 import { ProfilePhotosController } from '../profile-photos/profile-photos.controller.js';
-import { CREDENTIAL_GATE_EXEMPT, CREDENTIAL_GATE_IN_TRANSACTION } from './credential-gate.decorator.js';
+import { OwnerOnboardingController } from '../owner-onboarding/owner-onboarding.controller.js';
+import { CredentialsController } from '../credentials/credentials.controller.js';
+import { MeController } from '../me/me.controller.js';
+import { CREDENTIAL_GATE_EXEMPT, CREDENTIAL_GATE_IN_SERVICE, CREDENTIAL_GATE_IN_TRANSACTION } from './credential-gate.decorator.js';
+import { SessionActivityController } from './session-activity.controller.js';
 import { SupabaseJwtGuard } from './supabase-jwt.guard.js';
 
 const controllers = [
   AccessCheckController, AnnouncementManagementController, AnnouncementsController, DashboardOverviewController, MembersController, MembershipDeadlinesController, MembershipPlansController,
   MembershipsController, CashCommandController, MembershipPeriodsController, PaymentsController,
-  SitesController, StaffRolesController, StaffController, ProfilePhotosController,
+  SitesController, StaffRolesController, StaffController, ProfilePhotosController, SessionActivityController,
 ];
 
 const writesGatedInTransaction = [
@@ -42,6 +46,7 @@ const writesGatedInTransaction = [
   'StaffRolesController.create', 'StaffRolesController.previewEdit',
   'ProfilePhotosController.writeMember', 'ProfilePhotosController.removeMember',
   'ProfilePhotosController.writeOwn', 'ProfilePhotosController.removeOwn',
+  'SessionActivityController.renew',
 ];
 
 const guardGated: string[] = [];
@@ -84,6 +89,7 @@ function routes() {
           name: `${controller.name}.${name}`,
           method: Reflect.getMetadata(METHOD_METADATA, handler) as RequestMethod,
           exempt: Reflect.getMetadata(CREDENTIAL_GATE_EXEMPT, handler) === true,
+          inService: Reflect.getMetadata(CREDENTIAL_GATE_IN_SERVICE, handler) === true,
           inTransaction: Reflect.getMetadata(CREDENTIAL_GATE_IN_TRANSACTION, handler) === true,
         };
       });
@@ -95,6 +101,7 @@ describe('customer route credential gate inventory', () => {
     const all = routes();
     expect(all.filter((route) => route.inTransaction).map((route) => route.name).sort()).toEqual([...writesGatedInTransaction].sort());
     expect(all.filter((route) => !route.exempt).map((route) => route.name).sort()).toEqual(guardGated);
+    expect(all.filter((route) => route.exempt && !route.inService)).toEqual([]);
     for (const route of all.filter((route) => route.exempt && !route.inTransaction)) {
       expect(route.method, `${route.name} reads gate inside its read transaction`).toBe(RequestMethod.GET);
     }
@@ -104,9 +111,25 @@ describe('customer route credential gate inventory', () => {
     for (const controller of adminControllers) {
       expect(Reflect.getMetadata(GUARDS_METADATA, controller), controller.name).toContain(SupabaseJwtGuard);
       expect(Reflect.getMetadata(CREDENTIAL_GATE_EXEMPT, controller), controller.name).toBe(true);
+      expect(Reflect.getMetadata(CREDENTIAL_GATE_IN_SERVICE, controller), controller.name).toBe(true);
     }
     const names = adminControllers.flatMap((controller) =>
       handlerNames(controller).map((name) => `${controller.name}.${name}`));
     expect(names.sort()).toEqual([...adminRoutesGatedByTheirService].sort());
+  });
+
+  it('leaves the session check to the guard only on the reviewed exempt routes', () => {
+    const guardChecked = [CredentialsController, OwnerOnboardingController, MeController].flatMap((controller) => {
+      const prototype = controller.prototype as unknown as Record<string, object>;
+      const marked = (key: string, name: string) =>
+        Reflect.getMetadata(key, prototype[name] as object) === true || Reflect.getMetadata(key, controller) === true;
+      return handlerNames(controller)
+        .filter((name) => marked(CREDENTIAL_GATE_EXEMPT, name) && !marked(CREDENTIAL_GATE_IN_SERVICE, name))
+        .map((name) => `${controller.name}.${name}`);
+    });
+    expect(guardChecked.sort()).toEqual([
+      'CredentialsController.change', 'CredentialsController.resume', 'CredentialsController.status',
+      'OwnerOnboardingController.create', 'OwnerOnboardingController.status',
+    ]);
   });
 });

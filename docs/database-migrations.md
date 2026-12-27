@@ -96,32 +96,21 @@ See [security](agents/architecture.md#database-and-authorization-boundary) and [
 
 ## Session-expiry migration and hook
 
-Session expiry uses a forward migration for its server-owned per-session
-activity table, Auth hook function, and Realtime RLS gate. Apply the migration
-before deploying API code that calls it. The Supabase Free plan does not provide
-native time-box or inactivity settings, so the Free-compatible Custom Access
-Token Hook must also be enabled in hosted DEV after the function is present;
-`supabase/config.toml` enables it only for local Supabase and does not alter
-hosted project settings. Verify that a newly issued and refreshed JWT reaches
-the hook, and that hook errors fail token issuance, before treating hosted
-refresh as blocked. Apply the migration, deploy the API, then enable the hosted
-hook. Do not enable it before the migration because Auth token issuance would
-fail closed while the function is absent.
+[Session expiry](agents/architecture.md#session-expiry) needs three steps in
+this order, for DEV and for PROD:
 
-There is no trusted pre-rollout activity history. A legacy session without a
-new activity row is treated as inactive since its Auth creation time; sessions
-older than one hour will require a fresh sign-in. Do not backfill from browser
-or refreshed-token timestamps.
+1. Apply the migration. It aborts as a whole if `realtime.messages` or the
+   `supabase_auth_admin` role is missing. The API that is already running keeps
+   working, because `private.bootstrap_identity_read` stays.
+2. Deploy the API. Its readiness check requires the new functions, so an API
+   deployed too early answers `503` on `/health/database`. From this step,
+   sessions older than one hour need a new sign-in.
+3. Enable the Custom Access Token hook in the hosted Auth settings with
+   `pg-functions://postgres/public/custom_access_token_hook`. SQL does not
+   change hosted settings, and `supabase/config.toml` covers local Supabase
+   only. Never enable it before step 1: Auth would refuse every token.
 
-Session activity is written only by the API after verifying the JWT. The DB
-clock and the signed `session_id` determine creation and last activity. Auth
-refreshes never call the activity writer. Direct authenticated Realtime access
-reads only the current session's row under RLS; browser roles cannot write the
-activity table. Service-role operations and signed URLs remain outside this
-RLS boundary and must not be used as substitutes for an authenticated API
-request.
-The migration requires `realtime.messages` to exist and aborts atomically if
-it does not. The hook caps JWT expiry at the next session deadline so a
-connected private Realtime channel cannot retain cached authorization past
-that token's expiry. Confirm the hosted Realtime disconnect behavior with a
-long-lived DEV subscription before claiming that boundary as verified.
+Then prove on the hosted project that sign-in and refresh reach the hook, that
+an expired session cannot refresh, and that an open private Realtime channel
+closes at the token deadline. To go back, disable the hook first, then deploy
+the previous API; the tables and functions can stay.

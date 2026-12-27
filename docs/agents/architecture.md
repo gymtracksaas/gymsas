@@ -114,8 +114,9 @@ transports. Avoid sibling-controller calls and `forwardRef` cycles.
   at session scope or treat a client-submitted org/site ID as entitlement.
   Credential-gated reads (`withAllowedIdentityRead`) and writes
   (`withAllowedIdentityWrite`, including every `withCustomerWrite`) bind
-  identity, read timeouts (writes pass none) and the live gate row in one
-  statement through the `SECURITY INVOKER` `private.bootstrap_identity_read`,
+  identity, read timeouts (writes pass none), the live gate row and the session
+  check in one statement through the `SECURITY INVOKER`
+  `private.bootstrap_session_read`,
   which runs with full RLS as `gymtrack_runtime`; the gate decision itself
   stays in the API, and the organization mutex and fresh scope read remain
   separate later statements. Apply its migration before deploying the API,
@@ -148,46 +149,55 @@ transports. Avoid sibling-controller calls and `forwardRef` cycles.
 
 ### Session expiry
 
-Session limits are enforced against the signed Supabase `session_id` and the
-server-owned `auth.sessions.created_at`, with a maximum age of eight hours and
-one hour since the last verified protected API request. Every request that
-passes JWT verification and reaches the API guard counts, including protected
-read requests and requests later denied by organization permissions. Auth token
-refreshes, status reads, and client-provided timestamps do not advance activity.
-A request updates only its own session row; activity on another device cannot
-extend it.
-Database errors deny protected requests with `503`, and expired or missing
-session state denies with `401` / `SESSION_INVALIDATED`.
+Every session ends at the earlier of two server limits: eight hours after
+`auth.sessions.created_at`, and one hour after its last recorded activity. The
+signed `session_id` claim selects the session, the database clock decides, and
+nothing extends the eight-hour limit.
 
-Before this enforcement is introduced, there is no trusted activity history to
-backfill. A legacy session without an activity row is treated as inactive since
-its Auth creation time, so sessions older than one hour will require a fresh
-sign-in at cutover. Never backfill activity from browser or refreshed-token
-timestamps.
+- **Enforcement.** `private.session_is_active` runs inside the existing gate
+  statement (`private.bootstrap_session_read`), so a normal read or write adds
+  no transaction, statement, row lock or write. It checks that the session row
+  still exists, belongs to the caller and is inside both limits. A session that
+  was logged out, revoked, expired or belongs to someone else answers `401`
+  `SESSION_INVALIDATED`; a database error answers `503`. A token without a
+  valid `session_id` is refused before any query. Routes marked only
+  `@CredentialGateExempt()` still get the session check in one short read by
+  the guard; `@CredentialGateInService()` says that the service checks the gate
+  and the session itself.
+- **Renewal.** Only `POST /session/activity` renews. The browser sends it after
+  a real key press, click, touch or wheel, never for page loads, token
+  refreshes, access checks, Realtime events or other automatic requests. An
+  API request by itself is therefore not activity. The caller can renew only
+  its own session, and only while it is still active.
+- **Timing tradeoff.** The database rewrites the activity time at most once per
+  five minutes, and the browser asks again after 5 minutes 15 seconds. Input
+  inside that window is not recorded, so an idle session ends 55 to 60 minutes
+  after the last input (54 minutes 45 seconds at worst), never later than 60.
+  This saves one write and row lock per request.
+- **Token refresh.** `public.custom_access_token_hook` refuses to issue or
+  refresh a token after either limit, never renews activity, and caps `exp` at
+  the earlier limit. Supabase Auth computes `expires_at` before the hook runs,
+  so the web client rewrites it from the signed token
+  (`src/lib/supabase/token-expiry-fetch.ts`). Without the hosted hook, API
+  checks still hold, but refresh keeps issuing tokens that the API refuses.
+- **Realtime.** Restrictive policies require a current
+  `realtime_auth.session_activity` row. The hook creates it at sign-in; without
+  the hook it appears at the first recorded activity. Realtime caches channel
+  authorization until the token expires, which is why the hook caps `exp`. The
+  disconnect of an open hosted channel must be proved on DEV; a policy test
+  cannot prove it.
+- **Existing sessions.** There is no trusted history to import. A session
+  without an activity row counts as inactive since its creation, so sessions
+  older than one hour need a new sign-in when the API is deployed. Never fill
+  the table from browser or refresh times.
+- **Outside this boundary.** Service-role and Auth Admin credentials bypass
+  RLS, so user-initiated Storage access must go through the guarded API.
+  Public buckets and signed URLs are not limited by session rows; none are used
+  for private data today, and a new direct-access feature needs its own limit.
 
-The Free-compatible Custom Access Token Hook rejects token issuance and refresh
-after either limit. The migration defines that hook and `supabase/config.toml`
-enables it for local Supabase; the hosted DEV Auth Hook must be configured to
-the same function after the migration exists. A migration alone does not change
-hosted Auth settings. API checks still reject expired sessions if a hosted hook
-has not yet been enabled, but refresh may continue issuing unusable tokens.
-The hook caps each JWT `exp` at the earlier server-owned session deadline,
-rounded down to a whole second. Supabase Realtime caches private-channel
-authorization until a new JWT arrives or the current JWT expires, so a
-connected channel must close or reauthorize by that deadline. Verify this with
-an open DEV channel; a database policy test alone cannot prove the disconnect.
-
-The Data API exposes only `public` and `graphql_public`; Gymtrack business and
-private tables are not directly exposed to browser roles. The authenticated
-announcement Realtime surface is additionally gated by a restrictive policy
-against per-session activity. Private profile photos use server-side Storage
-requests through guarded API routes; the `gymtrack-profile-photos` bucket has a
-restrictive `storage.objects` policy denying browser roles. No signed-URL flow
-or browser RPC to private functions exists in this repository. Server-side
-Storage and Auth Admin credentials bypass user RLS, so user-initiated access
-must pass the API guard. Public buckets and already-issued signed URLs cannot
-be bounded by these session rows; any future direct-access feature needs its
-own expiry boundary.
+The browser behavior is in the [UI guide](../UI-UX.md#session-end-warning) and
+the rollout order in the
+[migration runbook](../database-migrations.md#session-expiry-migration-and-hook).
 
 ## Stack ownership and official docs
 

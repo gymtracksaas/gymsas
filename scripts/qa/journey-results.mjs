@@ -161,7 +161,7 @@ const knownShardWeights = {
   'authenticated-interactions.spec.ts': 25,
   'member-list.spec.ts': 19,
   'admin-onboarding.spec.ts': 18,
-  'session-scope.spec.ts': 17,
+  'session-scope.spec.ts': 19,
   'member-permissions.spec.ts': 17,
   'membership-journey.spec.ts': 15,
   'member-picker.spec.ts': 13,

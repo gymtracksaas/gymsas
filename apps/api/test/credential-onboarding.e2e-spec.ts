@@ -50,10 +50,13 @@ const USER = { id: '00000000-0000-4000-8000-00000000a001' };
 describe('the credential gate HTTP choke point (e2e)', () => {
   let app: INestApplication;
   const evaluate = vi.fn<() => Promise<CredentialGateDecision>>();
+  const isSessionActive = vi.fn<() => Promise<boolean>>();
 
   beforeEach(async () => {
     evaluate.mockReset();
     evaluate.mockResolvedValue({ kind: 'allow' });
+    isSessionActive.mockReset();
+    isSessionActive.mockResolvedValue(true);
     const module = await Test.createTestingModule({
       controllers: [BusinessController, AllowlistedController],
       providers: [
@@ -62,7 +65,7 @@ describe('the credential gate HTTP choke point (e2e)', () => {
           provide: SupabaseJwtService,
           useValue: { verify: vi.fn(async () => USER) },
         },
-        { provide: CredentialGateService, useValue: { evaluate } },
+        { provide: CredentialGateService, useValue: { evaluate, isSessionActive } },
       ],
     }).compile();
     app = module.createNestApplication();
@@ -101,6 +104,15 @@ describe('the credential gate HTTP choke point (e2e)', () => {
       .expect(200);
     // An allowlisted route does not even read the gate.
     expect(evaluate).not.toHaveBeenCalled();
+  });
+
+  it('refuses an expired session even on an allowlisted route', async () => {
+    isSessionActive.mockResolvedValue(false);
+    const answer = await request(app.getHttpServer())
+      .get('/test/onboarding-only')
+      .set('Authorization', 'Bearer synthetic')
+      .expect(401);
+    expect(answer.body.code).toBe('SESSION_INVALIDATED');
   });
 
   it('keeps expired and revoked gates closed with distinct safe codes', async () => {
@@ -168,7 +180,7 @@ describe('the credential onboarding routes (e2e)', () => {
           provide: SupabaseJwtService,
           useValue: { verify: vi.fn(async () => USER) },
         },
-        { provide: CredentialGateService, useValue: { evaluate } },
+        { provide: CredentialGateService, useValue: { evaluate, isSessionActive: async () => true } },
         { provide: CredentialOnboardingService, useValue: onboarding },
       ],
     }).compile();

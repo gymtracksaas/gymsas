@@ -12,7 +12,7 @@ import {
   startCustomerPostgres,
   type CustomerPostgresHarness,
 } from './support/customer-postgres-harness.js';
-import { applyCustomerMigrations } from './support/isolated-customer-db.js';
+import { applyCustomerMigrations, installSessionBootstrap } from './support/isolated-customer-db.js';
 import {
   collectParityMatrix,
   installParityProbes,
@@ -51,6 +51,7 @@ async function compareVersions<T>(
     isolation: 'cluster', throughVersion: previousVersion, runtimeConnections: 2,
   });
   try {
+    await installSessionBootstrap(harness.admin);
     await seedParityFixture(harness.admin);
     const tables = await installParityProbes(harness.admin);
     const previous = {

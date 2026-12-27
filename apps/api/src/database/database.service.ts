@@ -77,6 +77,7 @@ export type DatabaseReadiness = {
   roleEditSchemaReady: boolean;
   staffCreationSchemaReady: boolean;
   assignmentEditSchemaReady: boolean;
+  sessionExpirySchemaReady: boolean;
 };
 
 export type IdentityReadBudget = {
@@ -370,6 +371,10 @@ export class DatabaseService implements OnModuleDestroy {
           AND EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'app'
             AND tablename = 'sites' AND policyname = 'sites_post_onboarding_insert'
             AND permissive = 'RESTRICTIVE' AND cmd = 'INSERT') AS onboarding_cutover_allowed,
+        COALESCE((SELECT bool_and(has_function_privilege(current_user, to_regprocedure(signature), 'EXECUTE'))
+          FROM unnest(ARRAY['private.bootstrap_session_read(uuid,uuid,integer,integer)',
+            'private.session_is_active(uuid)', 'private.renew_session_activity(uuid)']) AS signature
+          HAVING count(to_regprocedure(signature)) = 3), false) AS session_expiry_ready,
         EXISTS (SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
           WHERE n.nspname = 'app' AND c.relkind IN ('r', 'p')
             AND pg_has_role(current_user, c.relowner, 'MEMBER')) AS owns_business_tables,
@@ -402,6 +407,7 @@ export class DatabaseService implements OnModuleDestroy {
       roleEditSchemaReady: role.role_edit_rls === true,
       staffCreationSchemaReady: role.staff_creation_rls === true,
       assignmentEditSchemaReady: role.assignment_edit_rls === true,
+      sessionExpirySchemaReady: role.session_expiry_ready === true,
     };
   }
 

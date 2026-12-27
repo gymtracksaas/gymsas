@@ -1,4 +1,5 @@
 import type { Request, Response } from 'express';
+import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { AdminAuditService } from '../src/admin-provisioning/admin-audit.service.js';
 import { AnnouncementManagementController } from '../src/announcements/announcement-management.controller.js';
@@ -558,7 +559,7 @@ it('leaves announcements published before the reading records untracked', async 
   onTestFinished(close);
   await admin`INSERT INTO app.announcements(id, organization_id, created_by, title, body, priority)
     VALUES (${id(320)}, ${atlas}, ${id(32)}, 'Avant', 'Déjà publiée', 'important')`;
-  await applyCustomerMigrations(admin, { afterVersion: previousVersion, throughVersion: '20261224072227' });
+  await applyCustomerMigrations(admin, { afterVersion: previousVersion });
   const gate = new CredentialGateService(database);
   const management = new AnnouncementManagementController(database, gate, new AdminAuditService());
   const feed = new AnnouncementsController(gate);
@@ -613,20 +614,6 @@ it('authorizes realtime announcement channels and realtime.messages without SECU
   onTestFinished(close);
 
   await admin.unsafe(`
-    CREATE SCHEMA realtime;
-    CREATE TABLE realtime.messages (
-      id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-      topic text NOT NULL,
-      extension text NOT NULL
-    );
-    ALTER TABLE realtime.messages ENABLE ROW LEVEL SECURITY;
-    ALTER TABLE realtime.messages FORCE ROW LEVEL SECURITY;
-    GRANT USAGE ON SCHEMA realtime TO authenticated;
-    GRANT SELECT ON TABLE realtime.messages TO authenticated;
-    CREATE FUNCTION realtime.topic() RETURNS text LANGUAGE sql STABLE AS $$
-      SELECT current_setting('realtime.topic', true)
-    $$;
-    GRANT EXECUTE ON FUNCTION realtime.topic() TO authenticated;
     CREATE TABLE realtime.sent_hints (payload jsonb NOT NULL, event text NOT NULL, topic text NOT NULL, is_private boolean NOT NULL);
     CREATE FUNCTION realtime.send(payload jsonb, event text, topic text, is_private boolean)
     RETURNS void LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog AS $$
@@ -655,12 +642,25 @@ it('authorizes realtime announcement channels and realtime.messages without SECU
            (${foreignOrgTopic}, 'broadcast'),
            (${deskTopic}, 'broadcast')`;
 
-  const canReceive = (
+  const sessions = new Map<string, string>();
+  const sessionFor = async (authUserId: string) => {
+    const known = sessions.get(authUserId);
+    if (known) return known;
+    const sessionId = randomUUID();
+    await admin`INSERT INTO auth.sessions (id, user_id, created_at) VALUES (${sessionId}, ${authUserId}, now())`;
+    await admin`INSERT INTO realtime_auth.session_activity (session_id, auth_user_id, session_created_at, last_activity_at)
+      SELECT id, user_id, created_at, created_at FROM auth.sessions WHERE id = ${sessionId}`;
+    sessions.set(authUserId, sessionId);
+    return sessionId;
+  };
+  const canReceive = async (
     authUserId: string,
     topic: string,
     claims: { iat?: unknown; generation?: unknown } = {},
-  ) => admin.begin(async tx => {
-    const jwtClaims: Record<string, unknown> = { sub: authUserId };
+  ) => {
+    const sessionId = await sessionFor(authUserId);
+    return admin.begin(async tx => {
+    const jwtClaims: Record<string, unknown> = { sub: authUserId, session_id: sessionId };
     if (claims.iat !== undefined) jwtClaims.iat = claims.iat;
     if (claims.generation !== undefined) jwtClaims.app_metadata = { gymtrack_credential_generation: claims.generation };
     await tx`SET LOCAL ROLE authenticated`;
@@ -669,7 +669,8 @@ it('authorizes realtime announcement channels and realtime.messages without SECU
     await tx`SELECT set_config('realtime.topic', ${topic}, true)`;
     return tx<{ topic: string; extension: string }[]>`
       SELECT topic, extension FROM realtime.messages ORDER BY topic, extension`;
-  });
+    });
+  };
 
   expect(await canReceive(atlasOwner, ownerTopic)).toEqual([{ topic: ownerTopic, extension: 'broadcast' }]);
   expect(await canReceive(atlasManager, managerTopic)).toEqual([{ topic: managerTopic, extension: 'broadcast' }]);

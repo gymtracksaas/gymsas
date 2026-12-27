@@ -1,5 +1,7 @@
 import { createBrowserClient } from "@supabase/ssr";
 
+import { withSignedTokenExpiry } from "./token-expiry-fetch.ts";
+
 const LOOPBACK_ORIGIN = /^http:\/\/127\.0\.0\.1:\d+$/;
 const RUNTIME_SUPABASE_COOKIE = "gymtrack_runtime_supabase_url";
 
@@ -28,5 +30,7 @@ function getPublicEnv() {
 
 export function createBrowserSupabaseClient() {
   const { url, publishableKey } = getPublicEnv();
-  return createBrowserClient(url, publishableKey);
+  return createBrowserClient(url, publishableKey, {
+    global: { fetch: withSignedTokenExpiry((input, init) => fetch(input, init)) },
+  });
 }

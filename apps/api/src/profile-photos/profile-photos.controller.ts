@@ -1,6 +1,6 @@
 import { Controller, Delete, Get, Headers, HttpCode, Param, Put, Req, Res, StreamableFile } from '@nestjs/common';
 import type { Request, Response } from 'express';
-import { CredentialGateExempt, CredentialGateInTransaction } from '../auth/auth.module.js';
+import { CredentialGateInService, CredentialGateInTransaction } from '../auth/auth.module.js';
 import { CurrentUser } from '../auth/current-user.decorator.js';
 import type { AuthenticatedUser } from '../auth/auth-user.js';
 import { CustomerDomainHttp } from '../customer-domain/index.js';
@@ -21,7 +21,7 @@ export class ProfilePhotosController {
   constructor(private readonly photos: ProfilePhotosService) {}
 
   @Get('members/:memberId')
-  @CredentialGateExempt()
+  @CredentialGateInService()
   async readMember(@CurrentUser() user: AuthenticatedUser, @Headers('x-organization-id') organizationId: unknown,
     @Param('memberId') memberId: unknown, @Headers('if-none-match') cached: unknown, @Res({ passthrough: true }) response: Response) {
     return photoResponse(await this.photos.readMember(user, organizationId, memberId, cached), response);
@@ -43,14 +43,14 @@ export class ProfilePhotosController {
   }
 
   @Get('staff/:staffMembershipId')
-  @CredentialGateExempt()
+  @CredentialGateInService()
   async readStaff(@CurrentUser() user: AuthenticatedUser, @Headers('x-organization-id') organizationId: unknown,
     @Param('staffMembershipId') staffId: unknown, @Headers('if-none-match') cached: unknown, @Res({ passthrough: true }) response: Response) {
     return photoResponse(await this.photos.readStaff(user, organizationId, staffId, cached), response);
   }
 
   @Get('me')
-  @CredentialGateExempt()
+  @CredentialGateInService()
   async readOwn(@CurrentUser() user: AuthenticatedUser, @Headers('if-none-match') cached: unknown,
     @Res({ passthrough: true }) response: Response) {
     return photoResponse(await this.photos.readOwn(user, cached), response);

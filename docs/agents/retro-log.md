@@ -13,10 +13,10 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 ## Entries (newest first)
 
 ### 2026-12-27 — Issue #779 (session expiry)
-- **Lane & model(s):** Standard — Codex, solo.
-- **Friction / mistake observed:** The prepared SQL version fell behind two new migrations, and local PostgreSQL 17 was unavailable.
-- **Root cause:** The isolated worktree stayed on its original DEV baseline while develop advanced.
-- **Guardrail proposal:** None (one-off); rebase and keep the PR Draft until database acceptance runs.
+- **Lane & model(s):** Standard — Codex, then Claude Opus.
+- **Friction / mistake observed:** The first version wrote to the session row on every protected request and counted automatic requests as activity. Its database fixtures had no `auth.sessions` table, so CI failed.
+- **Root cause:** The limit was added beside the credential gate instead of inside it, and each disposable stack described the Supabase schema on its own.
+- **Guardrail proposal:** Done here. One shared session fixture serves every disposable stack, and the database tests fail if the gate writes or waits for the session row.
 
 ### 2026-12-26 — Issue #773 (daily work in popups)
 - **Lane & models** Standard, Codex then Claude Opus, solo.

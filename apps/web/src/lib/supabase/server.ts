@@ -4,6 +4,9 @@ import { cookies } from "next/headers";
 import { cache } from "react";
 
 import { coalescedJwksFetch } from "./jwks-fetch.ts";
+import { withSignedTokenExpiry } from "./token-expiry-fetch.ts";
+
+const authFetch = withSignedTokenExpiry(coalescedJwksFetch);
 
 export interface VerifiedAuth {
   userId: string;
@@ -60,11 +63,12 @@ export async function createServerSupabaseClient(adapter?: SupabaseCookieAdapter
       }
     },
   };
-  return createServerClient(url, publishableKey, { cookies: cookiesAdapter, global: { fetch: coalescedJwksFetch } });
+  return createServerClient(url, publishableKey, { cookies: cookiesAdapter, global: { fetch: authFetch } });
 }
 
-function isMissingOrInvalidSession(error: { name: string; code?: string }): boolean {
-  return error.name === "AuthSessionMissingError" ||
+function isMissingOrInvalidSession(error: { name: string; code?: string; status?: number }): boolean {
+  return error.status === 401 ||
+    error.name === "AuthSessionMissingError" ||
     error.name === "AuthInvalidJwtError" ||
     error.code === "bad_jwt" ||
     error.code === "refresh_token_not_found" ||

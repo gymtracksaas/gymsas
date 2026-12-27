@@ -10,9 +10,9 @@ import { setActiveTelemetryRuntime, type TelemetryRuntime } from '../telemetry/t
 import { SupabaseJwtService } from './supabase-jwt.service.js';
 import { SupabaseJwtGuard } from './supabase-jwt.guard.js';
 import type { CredentialGateService } from './credential-gate.service.js';
-import type { SessionTimeoutService } from './session-timeout.service.js';
 
 const KEY_ID = 'wave1-test-key';
+const SESSION_ID = '00000000-0000-4000-8000-000000000001';
 
 function stubConfigService(supabaseUrl: string): ConfigService {
   return {
@@ -72,7 +72,7 @@ describe('Supabase JWT authorization boundary', () => {
     baseUrl = `http://127.0.0.1:${port}`;
     issuer = `${baseUrl}/auth/v1`;
     sign = (payload: JWTPayload) =>
-      new SignJWT(payload)
+      new SignJWT({ session_id: SESSION_ID, ...payload })
         .setProtectedHeader({ alg: 'ES256', kid: KEY_ID })
         .setIssuer(issuer)
         .setIssuedAt()
@@ -85,7 +85,6 @@ describe('Supabase JWT authorization boundary', () => {
       {
         evaluate: async () => ({ kind: 'allow' }),
       } as unknown as CredentialGateService,
-      { recordProtectedRequest: async () => {} } as unknown as SessionTimeoutService,
       { getAllAndOverride: () => undefined } as unknown as Reflector,
     );
   });
@@ -174,7 +173,6 @@ describe('Supabase JWT authorization boundary', () => {
       role: 'authenticated',
       sub: 'user-1',
       email: 'owner@example.com',
-      session_id: 'session-1',
     });
     const request = requestWithAuthorization(`Bearer ${token}`);
     await expect(
@@ -183,7 +181,7 @@ describe('Supabase JWT authorization boundary', () => {
     expect(request['user']).toEqual({
       id: 'user-1',
       email: 'owner@example.com',
-      sessionId: 'session-1',
+      sessionId: SESSION_ID,
       issuedAt: expect.any(Number),
     });
   });
@@ -238,6 +236,11 @@ describe('Supabase JWT authorization boundary', () => {
     await expect(service.verify(token)).rejects.toBeInstanceOf(
       UnauthorizedException,
     );
+  });
+
+  it.each([undefined, '', 'session-1', 7, null])('G: rejects a token without a valid session (%s)', async (sessionId) => {
+    const token = await sign({ aud: 'authenticated', role: 'authenticated', sub: 'user-1', session_id: sessionId });
+    await expect(service.verify(token)).rejects.toMatchObject({ category: 'invalid_token', status: 401 });
   });
 });
 
@@ -294,7 +297,7 @@ describe('JWKS fetch instrumentation', () => {
   }
 
   function signToken(sub: string, kid = KEY_ID) {
-    return new SignJWT({ aud: 'authenticated', role: 'authenticated', sub })
+    return new SignJWT({ aud: 'authenticated', role: 'authenticated', sub, session_id: SESSION_ID })
       .setProtectedHeader({ alg: 'ES256', kid })
       .setIssuer(issuer)
       .setIssuedAt()
@@ -372,7 +375,6 @@ describe('JWKS fetch instrumentation', () => {
       const failingGuard = new SupabaseJwtGuard(
         failingService,
         { evaluate: async () => ({ kind: 'allow' }) } as unknown as CredentialGateService,
-        { recordProtectedRequest: async () => {} } as unknown as SessionTimeoutService,
         { getAllAndOverride: () => undefined } as unknown as Reflector,
       );
       const req = requestWithAuthorization(`Bearer ${await signToken('user-1')}`);
