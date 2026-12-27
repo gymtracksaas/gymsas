@@ -5,7 +5,7 @@ description: Analyze a Gymtrack issue and implement the smallest vertical slice 
 
 # Implement a Gymtrack slice
 
-1. **Scope before editing.** Complete [intake](../workflow/SKILL.md#stage-1-intake), including the call/query budget. The target is `0` extra HTTP calls and `0` extra transactions. Read [CODE-STANDARDS.md](../../../CODE-STANDARDS.md) and the [API](../../../apps/api/AGENTS.md) or [Web](../../../apps/web/AGENTS.md) guide. Use the [docs-first lookup](../workflow/SKILL.md#2-official-docs-first-and-teammate-fallback) for framework or platform behavior.
+1. **Claim, then scope.** [Claim the issue](../../../docs/agents/workflow.md#claim-the-issue-first) with `pnpm issue:start <number>` and work in its worktree. Complete [intake](../workflow/SKILL.md#stage-1-intake), including the call/query budget. The target is `0` extra HTTP calls and `0` extra transactions. Read [CODE-STANDARDS.md](../../../CODE-STANDARDS.md) and the [API](../../../apps/api/AGENTS.md) or [Web](../../../apps/web/AGENTS.md) guide. Use the [docs-first lookup](../workflow/SKILL.md#2-official-docs-first-and-teammate-fallback) for framework or platform behavior.
 2. **Trace before writing.** Inspect callers, contracts and tests. Run `git blame` on a defensive guard before you change or remove it.
 3. **Keep it minimal.** Extend the nearest helper, validator, mapper or transaction wrapper. Add no abstraction, flag or package for a single caller, and no unrelated cleanup.
 4. **Hold the boundaries:**

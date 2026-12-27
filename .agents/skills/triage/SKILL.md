@@ -28,7 +28,7 @@ The live list is `gh label list`. Do not create a label without the owner's agre
 3. **Clarify gaps before editing:**
    - If the goal, acceptance criteria, tenant/role behavior, dependencies, or a product decision are missing, ask focused, concrete questions one round at a time instead of guessing.
 4. **Recommend and apply changes with confirmation:**
-   - Present the proposed category, priority, status transition, dependencies, and any comment/edit/close action, and confirm with the user before mutating GitHub (unless explicitly authorized for batch triage).
+   - Present the proposed category, priority, status transition, dependencies, and any comment/edit/close action, and confirm with the user before mutating GitHub (unless explicitly authorized for batch triage, or when you [claim your own task](../../../docs/agents/workflow.md#claim-the-issue-first)).
    - For an actionable issue, align its body with [Engineering task](../../../.github/ISSUE_TEMPLATE/03-task.yml) or [Bug report](../../../.github/ISSUE_TEMPLATE/01-bug.yml) (Goal, Context/evidence, In/Out of scope, testable ACs, Ownership/dependencies, Risk/failure cases, Verification plan, Completion boundary).
    - Move to `status::ready` only when the [Ready checklist](../../../.github/ISSUE_TEMPLATE/03-task.yml) is satisfied and scope fits **one reviewable pull request** (propose splitting larger initiatives into bounded issues).
    - For already-implemented, `duplicate`, `invalid`, or `wontfix` issues, explain the exact code path, duplicate `#<issue-number>`, or reason before closing.

@@ -106,11 +106,11 @@ command in a pipeline fails its step.
 
 A green merge button is not permission, and it does not prove the policy. The middle column was read on 2026-12-27; read it again before you rely on it.
 
-| Topic | GitHub enforces, on develop and main | Policy, which you must check |
+| Topic | GitHub enforces, on develop and main unless named | Policy, which you must check |
 |---|---|---|
 | CI | `validation-gate` from GitHub Actions. Nobody can bypass it | develop: `validation-gate`. main: `release-gate`. Both on the current head and base |
 | Current base | Not enforced: an outdated base can merge | `pnpm pr:status` says PASSED, so CI tested the current head with the current base |
-| Review | One approval, and a new push dismisses it. A repository admin can bypass this rule on a pull request | Independent review of the final SHA, or an [explicit owner exception](#record-review-or-an-owner-exception) |
+| Review | develop: no approval. main: one approval, and a new push dismisses it. A repository admin can bypass this rule on a pull request | develop: the author's self-review. main: independent review of the final SHA, or the [owner's explicit OK](#record-review-or-an-owner-exception) |
 | Review threads | All resolved. The same admin bypass skips this too | Each one is fixed or answered before the merge, also when a bypass is authorized |
 | CodeQL and Sonar | Nothing | Every finding on the final SHA has a [recorded decision](../REVIEW.md#automated-findings) |
 | Merge method | Merge, squash and rebase are all allowed | main: a merge commit only, because `candidate` fails for the others after the merge. develop: a merge commit too, because the release pull request lists only those |
@@ -143,6 +143,10 @@ affected journey locally. GitHub reads the schedule only from the default branch
 scheduled run hours late. To start a full daily run on time from elsewhere, run
 `gh workflow run daily-browser-tests.yml --ref develop -f daily=true`. It reports failures and prepares the
 release like the scheduled run.
+
+### Issue status
+
+[Issue status](../.github/workflows/issue-status.yml) runs [issue-status.mjs](../scripts/ci/issue-status.mjs) when a pull request into `develop` opens, becomes ready or draft, or closes. It reads the issue number from the branch name and keeps the [status label](agents/workflow.md#claim-the-issue-first) correct. It can write issues only, skips forks and Dependabot, and no rule requires it.
 
 ### Release pull request
 
@@ -200,18 +204,23 @@ develop and cannot substitute for the pull request check.
 
 ## Record review or an owner exception
 
-Independent human approval of the exact final revision is the default. Record the reviewer, commit and evidence in the pull request. A later push needs a new review.
-
-**Owner exception, or autonomous `develop` merge.** [Standing authorization](../AGENTS.md#standing-authorization) allows a merge into `develop` without an external review when the owner explicitly authorizes it in the conversation. Before the merge:
+**`develop`: no approval is needed.** The owner removed that rule on 2026-12-27 so finished work merges faster. [Standing authorization](../AGENTS.md#standing-authorization) lets an agent merge its own pull request. Before the merge:
 
 1. `pnpm pr:status <number>` says PASSED for the current head and base, and the fail-closed self-review passed on that head.
 2. Every review thread and automated finding is settled, and required DEV SQL is applied and verified.
-3. The review field of the pull request holds who authorized it, the scope and the exact source SHA. Write "no human review". Never present an agent review or an exception as a human approval.
-4. GitHub still blocks a merge without an approval. An admin bypass (`gh pr merge --admin`) also skips the thread rule, so use it only when the owner's authorization covers merging that pull request without the GitHub approval. If that is unclear, ask once. Pass `--merge --match-head-commit <tested-sha>`.
+3. The review field of the pull request names the reviewer and commit, or says "no human review". Never present an agent review as a human approval.
+4. Merge with `gh pr merge <number> --merge --match-head-commit <tested-sha>`. Never add `--admin` on `develop`: it also skips the thread rule.
 
 After the merge, verify `validation-gate` of the push run on the merge commit. A failure is reported and fixed forward before you call the change merged and verified.
 
-An exception covers only the pull request it names. It grants no production deployment, database or provider authority, and never carries over to `main`. A release pull request follows the [automated release](production/rollout.md#automated-release).
+**`main`: one approval, or the owner's explicit OK.** The owner gives it in the conversation, for example "OK, you can handle the work". It covers the release pull request that ships this work, and an agent may then merge it with `--admin` in place of the missing approval. Before that merge:
+
+1. `release-gate` passed for the exact head and base. No OK replaces it, and GitHub does not check it for you.
+2. Every review thread is answered, because `--admin` skips that rule too.
+3. You told the owner what the release contains. It ships everything on `develop`, including other people's merged work.
+4. The pull request records who gave the OK, its scope and the exact SHA, with "no human review" when that is true.
+
+The OK does not carry over to other work or another release. It grants no manual SQL, provider or setting change. The release follows the [automated release](production/rollout.md#automated-release).
 
 ## One-time production setup
 

@@ -24,7 +24,7 @@ For PROD releases, use [production/rollout.md](production/rollout.md).
 
 | Change | Repository & target | Delivery consequence |
 | --- | --- | --- |
-| Web/API or SQL | App pull request into `develop` | GitHub Actions (`validation-gate`) + exact-SHA review or a recorded [owner exception](ci-cd.md#record-review-or-an-owner-exception). The merge deploys DEV |
+| Web/API or SQL | App pull request into `develop` | GitHub Actions (`validation-gate`) + author self-review, [no approval needed](ci-cd.md#record-review-or-an-owner-exception). The merge deploys DEV |
 | DEV config/vars | Config repository → `main` (DEV web or API) | Config-only DEV sync when enabled; does not migrate SQL or prove app deployment |
 | PROD config/vars | Config repository → `main` (PROD web or API) | Config change only; PROD app deployment stays owner-controlled |
 | PROD release | Reviewed `develop` → `main` | The merge can deploy PROD on its own. Follow the [automated release](production/rollout.md#automated-release) and [standing authorization](../AGENTS.md#standing-authorization) |
@@ -48,8 +48,8 @@ config. Browser `NEXT_PUBLIC_*` variables are public.
    merging (`pnpm env:run MIGRATION_DATABASE_URL pnpm db:plan:dev` → `pnpm env:run MIGRATION_DATABASE_URL pnpm db:apply:dev` with interactive
    `APPLY DEV`), keeping one applied-but-unmerged candidate. Preserve the
    receipt and verify restricted-runtime behavior.
-4. **Merge:** Recheck source SHA, target, conflicts, required CI, and review or
-   authorized exception ([ci-cd.md](ci-cd.md#record-review-or-an-owner-exception)).
+4. **Merge:** Recheck source SHA, target, conflicts, required CI, and the
+   [review rule for the branch](ci-cd.md#record-review-or-an-owner-exception).
    Record the actual merge SHA and applied-SQL mapping.
 5. **Post-merge & handoff:** Verify `validation-gate` on the merged `develop`
    SHA, or `release-gate` on `main`. Hand the owner
