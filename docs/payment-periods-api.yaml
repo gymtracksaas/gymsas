@@ -751,14 +751,18 @@ components:
     ReminderCheck:
       type: object
       additionalProperties: false
-      required: [purpose, phone, periodId, dateKind, date, amountMinor]
-      description: periodId is required (not null) when dateKind is payment-due.
+      required: [purpose, phone, periodId, dateKind, date, ended, amountMinor]
+      description: |
+        periodId is required (not null) when dateKind is payment-due. ended says
+        whether the text calls the membership ended. It is compared only for
+        membership-end when nothing is owed.
       properties:
         purpose: {type: string, const: reminder}
         phone: {$ref: '#/components/schemas/StoredPhone'}
         periodId: {type: [string, 'null'], format: uuid}
         dateKind: {type: string, enum: [membership-end, payment-due]}
         date: {type: string, format: date}
+        ended: {type: boolean}
         amountMinor:
           anyOf:
             - {$ref: '#/components/schemas/MinorUnits'}

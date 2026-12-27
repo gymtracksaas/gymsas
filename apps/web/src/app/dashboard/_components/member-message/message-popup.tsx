@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useId, useRef, useState, useTransition, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, useTransition, type FormEvent, type MouseEvent } from "react";
 import { DiscardChangesDialog, useUnsavedChanges } from "@/components/unsaved-changes";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogActions, DialogContent, DialogHeader, focusFirstField } from "@/components/ui/dialog";
@@ -89,6 +89,13 @@ export default function MessagePopup({ subject, scope, onClose, onCloseAutoFocus
   const { track, run: askBefore, saved: forgetEdit } = guard;
   const openButton = useRef<HTMLButtonElement>(null);
   const addPhoneButton = useRef<HTMLButtonElement>(null);
+  const phoneSaved = useRef(false);
+
+  useEffect(() => {
+    if (saving || !phoneSaved.current) return;
+    phoneSaved.current = false;
+    openButton.current?.focus();
+  }, [saving]);
 
   useEffect(() => {
     const stopObserving = observeSessionRevision(() => {
@@ -147,9 +154,9 @@ export default function MessagePopup({ subject, scope, onClose, onCloseAutoFocus
     }
   }
 
-  async function openWhatsapp() {
+  async function openWhatsapp(event: MouseEvent<HTMLButtonElement>) {
     const check = messageCheckBody(state);
-    if (!check || !canOpen || checking) return;
+    if (!check || !canOpen || checking || event.detail > 1) return;
     clearOutcome();
     setChecking(true);
     const result = await opener.open({
@@ -201,7 +208,7 @@ export default function MessagePopup({ subject, scope, onClose, onCloseAutoFocus
         setPhoneForm(false);
         clearOutcome();
         setNotice("Numéro enregistré.");
-        requestAnimationFrame(() => openButton.current?.focus());
+        phoneSaved.current = true;
       } catch {
         setPhoneError(PHONE_UNCERTAIN_MESSAGE);
         setPhoneUncertain(true);

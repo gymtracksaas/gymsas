@@ -153,7 +153,7 @@ function messageCheckRow(tx: DatabaseTransaction, scope: CustomerScope, id: stri
     membershipStatus: memberships.status,
     startDate: memberships.startDate,
     endDate: memberships.endDate,
-    ended: sql<boolean>`${memberships.endDate} < ${today}`,
+    ended: sql<boolean>`(${memberships.status} = 'expired' OR ${memberships.endDate} < ${today})`,
     hasSuccessor: membershipEnd
       ? sql<boolean>`EXISTS (
         SELECT 1 FROM app.memberships successor

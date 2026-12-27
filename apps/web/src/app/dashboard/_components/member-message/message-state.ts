@@ -47,9 +47,9 @@ export function messageCheckBody({ phone, facts }: MessageState): MessageCheck |
   if (facts.purpose === "receipt") {
     return { purpose: "receipt", phone, paymentId: facts.paymentId, startDate: facts.startDate, endDate: facts.endDate };
   }
-  const { purpose, periodId, dateKind, amountMinor } = facts;
+  const { purpose, periodId, dateKind, ended, amountMinor } = facts;
   const date = dateKind === "payment-due" ? facts.dueDate : facts.endDate;
-  return date ? { purpose, phone, periodId, dateKind, date, amountMinor } : null;
+  return date ? { purpose, phone, periodId, dateKind, date, ended, amountMinor } : null;
 }
 
 function changedFacts(facts: MessageState["facts"], details: ReminderDetails | ReceiptDetails): MessageState["facts"] {

@@ -1,6 +1,6 @@
 import { invalidRequest } from '../customer-domain/errors/customer-domain.error.js';
 import { bodyRecord, required } from '../customer-domain/validation/body.js';
-import { date, enumValue, nullable, uuid } from '../customer-domain/validation/scalars.js';
+import { boolean, date, enumValue, nullable, uuid } from '../customer-domain/validation/scalars.js';
 
 const MAX_STORED_PHONE_LENGTH = 30;
 
@@ -10,6 +10,7 @@ export type ReminderCheck = {
   periodId: string | null;
   dateKind: 'membership-end' | 'payment-due';
   date: string;
+  ended: boolean;
   amountMinor: string | null;
 };
 
@@ -71,7 +72,7 @@ function minorUnits(value: unknown): string {
 }
 
 export function messageCheckInput(value: unknown): MessageCheck {
-  const reminderKeys = ['purpose', 'phone', 'periodId', 'dateKind', 'date', 'amountMinor'];
+  const reminderKeys = ['purpose', 'phone', 'periodId', 'dateKind', 'date', 'ended', 'amountMinor'];
   const receiptKeys = ['purpose', 'phone', 'paymentId', 'startDate', 'endDate'];
   const { purpose } = bodyRecord(value, [...reminderKeys, ...receiptKeys]);
   if (purpose === 'reminder') {
@@ -86,6 +87,7 @@ export function messageCheckInput(value: unknown): MessageCheck {
       periodId,
       dateKind,
       date: date(body.date),
+      ended: boolean(body.ended),
       amountMinor: nullable(minorUnits)(body.amountMinor),
     };
   }
@@ -127,7 +129,8 @@ function decideReminder(row: MessageCheckRow, check: ReminderCheck, rights: Mess
   const dueDate = rights.periods ? row.dueDate : null;
   const status = reminderStatus(row, check.dateKind, amountMinor !== null);
   const currentDate = check.dateKind === 'payment-due' ? dueDate : row.endDate;
-  if (status === 'current' && currentDate === check.date && amountMinor === check.amountMinor) {
+  const sameWording = check.dateKind === 'payment-due' || amountMinor !== null || row.ended === check.ended;
+  if (status === 'current' && currentDate === check.date && sameWording && amountMinor === check.amountMinor) {
     return phoneAnswer(phone, check.phone);
   }
   return {

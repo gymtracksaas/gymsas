@@ -4,10 +4,11 @@ import test from "node:test";
 import { parseMessageCheckAnswer, parseMessageCheckOutcome, parseMessageCheckRequest } from "./check.ts";
 import { answeredState, HIDDEN_CHANGE_MESSAGE, messageCheckBody, stoppedMessage } from "./message-state.ts";
 import { reminderFacts } from "../../deadlines/reminder.ts";
+import { reminderMessage } from "./texts.ts";
 
 const id = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const PHONE = "+212612345678";
-const reminder = { purpose: "reminder", phone: PHONE, periodId: id(3), dateKind: "payment-due", date: "2026-12-02", amountMinor: "20000" };
+const reminder = { purpose: "reminder", phone: PHONE, periodId: id(3), dateKind: "payment-due", date: "2026-12-02", ended: false, amountMinor: "20000" };
 const receipt = { purpose: "receipt", phone: null, paymentId: id(4), startDate: "2026-12-01", endDate: "2026-12-31" };
 const reminderDetails = { purpose: "reminder", status: "current", ended: false, endDate: "2026-12-31", dueDate: "2026-12-05", amountMinor: "15000" };
 const receiptDetails = { purpose: "receipt", status: "cancelled", startDate: "2026-12-01", endDate: "2026-12-31" };
@@ -21,7 +22,7 @@ test("a check request keeps only its exact fields", () => {
   }
   for (const check of [
     { ...reminder, message: "Bonjour" }, { ...reminder, dateKind: "today" }, { ...reminder, date: "02/12/2026" }, { ...reminder, amountMinor: "200.00" },
-    { ...reminder, phone: 6 }, { ...receipt, paymentId: "x" }, { purpose: "receipt" }, { ...receipt, purpose: "other" }, null,
+    { ...reminder, phone: 6 }, { ...reminder, ended: "no" }, { ...receipt, paymentId: "x" }, { purpose: "receipt" }, { ...receipt, purpose: "other" }, null,
   ]) assert.equal(parseMessageCheckRequest({ organizationId: id(1), membershipId: id(2), check }), null, JSON.stringify(check));
   assert.equal(parseMessageCheckRequest({ organizationId: "../x", membershipId: id(2), check: receipt }), null);
   assert.equal(parseMessageCheckRequest(null), null);
@@ -55,6 +56,19 @@ test("the next click submits the new phone and the new details", () => {
   assert.equal(stoppedMessage(changed.state), null);
   const moved = answeredState(receiptState(), { result: "details-changed", phone: PHONE, details: { ...receiptDetails, status: "valid", endDate: "2027-01-05" } });
   assert.equal(messageCheckBody(moved.state).endDate, "2027-01-05");
+});
+
+test("a membership that ended since the page loaded gets the ended text and can then be sent", () => {
+  const shown = { phone: PHONE, facts: reminderFacts({ periodId: null, date: "2026-12-26", amountMinor: null }, "expiring"), lock: null };
+  assert.equal(messageCheckBody(shown).ended, false);
+  const { state: next, notice } = answeredState(shown, {
+    result: "details-changed", phone: PHONE,
+    details: { ...reminderDetails, ended: true, endDate: "2026-12-26", dueDate: null, amountMinor: null },
+  });
+  assert.match(notice, /ont changé/);
+  assert.equal(stoppedMessage(next), null);
+  assert.deepEqual(messageCheckBody(next), { ...messageCheckBody(shown), ended: true });
+  assert.match(reminderMessage("fr", { name: "Amina", gym: "Atlas Gym", ...next.facts }), /a pris fin le 26\/12\/2026/);
 });
 
 test("a settled, renewed or cancelled state explains why nothing can be sent", () => {

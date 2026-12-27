@@ -1,6 +1,8 @@
 import type { MessageCheckOutcome } from "./check.ts";
 import { whatsappHref } from "./link.ts";
 
+export const CHECK_TIMEOUT_MS = 15_000;
+
 export interface MessageWindow {
   opener: unknown;
   readonly closed: boolean;
@@ -45,11 +47,14 @@ export function createWhatsappOpener() {
     const attempt = { controller: new AbortController(), target };
     running = attempt;
 
+    const timer = setTimeout(() => attempt.controller.abort(), CHECK_TIMEOUT_MS);
     let outcome: MessageCheckOutcome;
     try {
       outcome = await check(attempt.controller.signal);
     } catch {
       outcome = { result: "unavailable" };
+    } finally {
+      clearTimeout(timer);
     }
     if (running !== attempt) return { kind: "ignored" };
     running = null;

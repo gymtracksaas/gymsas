@@ -1945,22 +1945,27 @@ describe('reminder check before WhatsApp opens', () => {
   const activePhone = '+212610000005';
   const overduePhone = '+212610000006';
   let endDates: Map<string, string>;
+  let endedStates: Map<string, boolean>;
   let dueDates: Map<string, string>;
 
   beforeAll(async () => {
-    const ends = await admin`SELECT id, end_date::text AS date FROM app.memberships WHERE organization_id = ${atlas}`;
+    const ends = await admin`SELECT membership.id, membership.end_date::text AS date,
+        (membership.status = 'expired' OR membership.end_date < (now() AT TIME ZONE site.timezone)::date) AS ended
+      FROM app.memberships membership JOIN app.sites site ON site.id = membership.site_id
+      WHERE membership.organization_id = ${atlas}`;
     const dues = await admin`SELECT id, due_date::text AS date FROM app.membership_periods WHERE organization_id = ${atlas}`;
     endDates = new Map(ends.map((row) => [row.id as string, row.date as string]));
+    endedStates = new Map(ends.map((row) => [row.id as string, row.ended as boolean]));
     dueDates = new Map(dues.map((row) => [row.id as string, row.date as string]));
   });
 
   const ending = (membershipId: string, phone: string | null, changes: Record<string, unknown> = {}) => ({
     purpose: 'reminder', phone, periodId: null, dateKind: 'membership-end', date: endDates.get(membershipId),
-    amountMinor: null, ...changes,
+    ended: endedStates.get(membershipId), amountMinor: null, ...changes,
   });
   const owing = (periodId: string, phone: string | null, changes: Record<string, unknown> = {}) => ({
     purpose: 'reminder', phone, periodId, dateKind: 'payment-due', date: dueDates.get(periodId),
-    amountMinor: '25000', ...changes,
+    ended: false, amountMinor: '25000', ...changes,
   });
   const check = (token: string, membershipId: string, body: object, organization = atlas) =>
     api(app, token, organization).post(`/membership-deadlines/${membershipId}/message-check`).send(body);
@@ -2006,6 +2011,16 @@ describe('reminder check before WhatsApp opens', () => {
       .toEqual({ result: 'ready', phone: overduePhone });
     expect((await check('deadlines', membershipExpiredPaid, ending(membershipExpiredPaid, '+212610000003')).expect(200)).body)
       .toEqual({ result: 'ready', phone: '+212610000003' });
+  });
+
+  it('refuses a text that says an ended membership is still running', async () => {
+    for (const [membershipId, phone] of [[membershipExpiredPaid, '+212610000003'], [membershipRecordedExpired, '+212610000003']] as const) {
+      const body = ending(membershipId, phone);
+      expect(body.ended).toBe(true);
+      expect((await check('deadlines', membershipId, body).expect(200)).body).toEqual({ result: 'ready', phone });
+      expect((await check('deadlines', membershipId, { ...body, ended: false }).expect(200)).body)
+        .toMatchObject({ result: 'details-changed', details: { status: 'current', ended: true } });
+    }
   });
 
   it('returns the current phone when it changed or was removed', async () => {

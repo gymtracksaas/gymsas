@@ -25,10 +25,10 @@ const exempt: MessageCheckRow = { ...unpaid, periodStatus: 'exempt', priceMinor:
 const noPeriod: MessageCheckRow = { ...unpaid, periodStatus: null, dueDate: null, priceMinor: null };
 
 const due: ReminderCheck = {
-  purpose: 'reminder', phone, periodId, dateKind: 'payment-due', date: '2026-12-01', amountMinor: '20000',
+  purpose: 'reminder', phone, periodId, dateKind: 'payment-due', date: '2026-12-01', ended: false, amountMinor: '20000',
 };
 const end: ReminderCheck = {
-  purpose: 'reminder', phone, periodId: null, dateKind: 'membership-end', date: '2026-12-31', amountMinor: null,
+  purpose: 'reminder', phone, periodId: null, dateKind: 'membership-end', date: '2026-12-31', ended: false, amountMinor: null,
 };
 const receipt: ReceiptCheck = {
   purpose: 'receipt', phone, paymentId, startDate: '2026-12-01', endDate: '2026-12-31',
@@ -38,7 +38,7 @@ describe('reminder decision', () => {
   it('is ready when the phone, the date and the amount are the same', () => {
     expect(decideMessageCheck(unpaid, due, cashier)).toEqual({ result: 'ready', phone });
     expect(decideMessageCheck(unpaid, { ...end, amountMinor: '20000' }, cashier)).toEqual({ result: 'ready', phone });
-    expect(decideMessageCheck({ ...paid, ended: true }, end, cashier)).toEqual({ result: 'ready', phone });
+    expect(decideMessageCheck({ ...paid, ended: true }, { ...end, ended: true }, cashier)).toEqual({ result: 'ready', phone });
   });
 
   it('reports only the phone when nothing else changed', () => {
@@ -72,6 +72,18 @@ describe('reminder decision', () => {
     ['an amount that appeared', unpaid, end, 'current'],
   ])('refuses %s', (_name, row, check, status) => {
     expect(decideMessageCheck(row, check, cashier)).toMatchObject({ result: 'details-changed', phone, details: { status } });
+  });
+
+  it('refuses a renewal text that still says the membership is running after it ended', () => {
+    const ended = { ...paid, ended: true };
+    expect(decideMessageCheck(ended, end, cashier)).toMatchObject({
+      result: 'details-changed', phone, details: { status: 'current', ended: true, endDate: '2026-12-31' },
+    });
+    expect(decideMessageCheck({ ...noPeriod, ended: true }, end, membershipsOnly))
+      .toMatchObject({ result: 'details-changed', details: { ended: true } });
+    expect(decideMessageCheck({ ...unpaid, ended: true }, { ...end, amountMinor: '20000' }, cashier))
+      .toEqual({ result: 'ready', phone });
+    expect(decideMessageCheck({ ...unpaid, ended: true }, due, cashier)).toEqual({ result: 'ready', phone });
   });
 
   it('keeps a renewed member who still owes money as current', () => {
@@ -141,6 +153,7 @@ describe('message check body', () => {
     ['an unknown field', { ...due, message: 'Bonjour' }],
     ['a receipt field on a reminder', { ...due, paymentId }],
     ['a missing field', { ...due, amountMinor: undefined }],
+    ['an ended state that is not a boolean', { ...end, ended: 'no' }],
     ['a payment reminder without a period', { ...due, periodId: null }],
     ['a decimal amount', { ...due, amountMinor: '200.00' }],
     ['a numeric amount', { ...due, amountMinor: 20000 }],

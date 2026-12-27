@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { createWhatsappOpener, popupFeatures } from "./window-flow.ts";
+import { CHECK_TIMEOUT_MS, createWhatsappOpener, popupFeatures } from "./window-flow.ts";
 
 const PHONE = "+212612345678";
 
@@ -101,6 +101,28 @@ test("closing the popup or changing the session closes the window and ignores th
   assert.deepEqual(await other.click(), { kind: "ignored" });
   assert.equal(other.opened[0].closed, true);
   assert.deepEqual(other.opened[0].urls, []);
+});
+
+test("a check that never answers stops, closes the window and can be tried again", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const page = { opener: null, closed: false, close() { this.closed = true; }, location: { replace: () => assert.fail("nothing opens") } };
+  const opener = createWhatsappOpener();
+  const attempt = () => opener.open({
+    message: "Salut",
+    openWindow: () => page,
+    check: (signal) => new Promise((_resolve, reject) => { signal.addEventListener("abort", () => reject(signal.reason)); }),
+    isCurrent: () => true,
+  });
+  const result = attempt();
+  t.mock.timers.tick(CHECK_TIMEOUT_MS - 1);
+  assert.equal(page.closed, false);
+  t.mock.timers.tick(1);
+  assert.deepEqual(await result, { kind: "refused", outcome: { result: "unavailable" } });
+  assert.equal(page.closed, true);
+  page.closed = false;
+  const again = attempt();
+  t.mock.timers.tick(CHECK_TIMEOUT_MS);
+  assert.equal((await again).kind, "refused", "a later click is not ignored");
 });
 
 test("a window closed by the person during the check is not called blocked", async () => {

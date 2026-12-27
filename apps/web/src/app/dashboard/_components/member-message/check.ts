@@ -9,6 +9,7 @@ export type ReminderCheck = {
   periodId: string | null;
   dateKind: "membership-end" | "payment-due";
   date: string;
+  ended: boolean;
   amountMinor: string | null;
 };
 
@@ -82,6 +83,11 @@ function phoneText(value: unknown): string {
   return text;
 }
 
+function flag(value: unknown): boolean {
+  if (typeof value !== "boolean") throw new Error("Invalid message check state");
+  return value;
+}
+
 const identifier = (value: unknown) => matching(value, UUID);
 const minorUnits = (value: unknown) => matching(value, MINOR);
 
@@ -97,13 +103,14 @@ function messageCheck(value: unknown): MessageCheck {
       endDate: date(row.endDate),
     };
   }
-  exactly(row, ["purpose", "phone", "periodId", "dateKind", "date", "amountMinor"]);
+  exactly(row, ["purpose", "phone", "periodId", "dateKind", "date", "ended", "amountMinor"]);
   return {
     purpose: "reminder",
     phone: nullable(row.phone, phoneText),
     periodId: nullable(row.periodId, identifier),
     dateKind: oneOf(row.dateKind, ["membership-end", "payment-due"]),
     date: date(row.date),
+    ended: flag(row.ended),
     amountMinor: nullable(row.amountMinor, minorUnits),
   };
 }
@@ -126,11 +133,10 @@ function messageDetails(value: unknown, purpose: MessageCheck["purpose"]): Remin
     return { purpose, status: oneOf(row.status, ["valid", "cancelled"]), startDate: date(row.startDate), endDate: date(row.endDate) };
   }
   exactly(row, ["purpose", "status", "ended", "endDate", "dueDate", "amountMinor"]);
-  if (typeof row.ended !== "boolean") throw new Error("Invalid message check state");
   return {
     purpose,
     status: oneOf(row.status, ["current", "settled", "renewed", "cancelled"]),
-    ended: row.ended,
+    ended: flag(row.ended),
     endDate: date(row.endDate),
     dueDate: nullable(row.dueDate, date),
     amountMinor: nullable(row.amountMinor, minorUnits),

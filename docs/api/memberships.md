@@ -122,7 +122,9 @@ same route checks [receipts](payments.md#receipts). Shapes are in
   without member data.
 - **`payment-due`** checks the named period. `settled` means nothing is owed any more.
   The debt of a cancelled membership is still owed, as in the overdue view.
-- **`membership-end`** checks the end date and the period that covers it. `renewed` means
+- **`membership-end`** checks the end date, the period that covers it and, when nothing is
+  owed, whether the membership has ended (`ended`), so an old page cannot send the wrong
+  text. `renewed` means
   nothing is owed and the member has an active membership at the same site that ends later.
 - Without `periods.read` the query reads no period. A submitted amount or a `payment-due`
   reminder then gives `details-hidden`.
