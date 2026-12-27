@@ -2,31 +2,28 @@
 
 **Status:** Owner-controlled procedure for the single PROD Supabase project. The supervised command requires verified PROD target and creator records before it can connect. Start from the [production rollout runbook](rollout.md) for the end-to-end release sequence; this document owns the detailed database controls, credential separation, and recovery rules.
 
-**Which parts apply:** the [automated release](rollout.md#automated-release) runs the target, creator, checksum, ledger and runtime checks itself, and tags after the live checks. For it, use [review risky SQL](#review-risky-sql) before the merge and [recover safely](#5-recover-safely) after a failure. Steps that name a tagged SHA, a staged smoke or the supervised command belong to the [manual release](rollout.md#manual-release).
+**Which parts apply:** the [automated release](rollout.md#automated-release) runs the target, creator, checksum, ledger and runtime checks itself, and tags after the live checks. For it, use [review risky SQL](#review-risky-sql) before the merge and [recover safely](#5-recover-safely) after a failure. Steps that name a tagged SHA, a staged smoke, a receipt or the supervised command belong to the [manual release](emergency-recovery.md#manual-release).
 
-**Authority:** the owner authorizes every production release. An authorized merge into `main` can start the automated release, SQL included. Everything else that changes PROD stays owner-controlled. Under [standing authorization](../../AGENTS.md#standing-authorization), an agent may execute the full rollout end-to-end once the user explicitly authorizes the specific production release in the conversation and the agent satisfies all hard gates below (target/creator verification, ordered SQL checksums, live baseline match, and runtime contract verification). A dashboard query, a browser session or a submitted organization/site ID is never database write authorization.
+**Authority:** the owner authorizes every production release. An authorized merge into `main` can start the automated release, SQL included. Everything else that changes PROD stays owner-controlled. Under [standing authorization](../../AGENTS.md#standing-authorization), an agent may execute the full rollout end-to-end once the user explicitly authorizes the specific production release in the conversation and the agent satisfies all hard gates below (target/creator verification, ordered SQL checksums, live baseline match, and runtime contract verification). That covers the SQL of that release, applied by the job or in the phases of an authorized manual release. It does not cover SQL by hand after an automated release stopped, a ledger repair or a restore: each needs the owner's [separate authorization](emergency-recovery.md#what-each-authorization-covers). A dashboard query, a browser session or a submitted organization/site ID is never database write authorization.
 
 **Vocabulary:** the *baseline* is the observed live PROD state at the moment the release is opened. The *candidate* is the reviewed app/config/SQL tuple on the tagged `main` SHA. The *published tuple* is the observed pairing of target, app SHA, config SHA, schema prefix, catalog digest and deployment ID. One release and one published tuple at a time.
 
-Session-expiry releases also need the hosted Auth hook, which no SQL migration
-or database rollback changes. Follow the
-[rollout order](../database-migrations.md#session-expiry-migration-and-hook) and
-record the hook setting in the release evidence.
+Some migrations also need a hosted step that neither SQL nor the job performs, such as the session-expiry Auth hook. Follow the [steps outside the job](rollout.md#steps-outside-the-job) and record them.
 
 ## Authority gates before any PROD database write
 
-Stop before step 1 if any row is false. Record the evidence, not just the assertion.
+Stop before step 1 if any row is false. Record the evidence, not just the assertion. In an automated release `check` and `migrate` verify the target, creator, ledger, checksums and runtime role again; the DEV, review and backup rows stay yours.
 
 | Gate | Evidence |
 |---|---|
-| DEV accepted and release record open | Issue/MR record naming the release owner, reviewed `main` SHA, protected tag, config revision and previous published tuple |
+| DEV accepted and release record open | Issue or release pull request naming the release owner, reviewed `main` SHA, config revision and previous published tuple. Manual only: the protected tag, before SQL |
 | Protected validation of the exact merged SHA | Full unskipped GitHub Actions validation (`release-gate`), attempt 1, and exact `main` SHA per [Git/CI shipping](../ci-cd.md) |
 | Independent review or owner sign-off | Reviewer and reviewed SHA per [REVIEW.md](../../REVIEW.md), or the owner's explicit rollout authorization in the conversation when working solo |
 | Target identity verified | PROD entry in [environment registry](../environments.json) matches the active config repository and the live project |
 | Creator contract verified | Authorized read-only identity, role attributes, PostgreSQL major version and grantor observed and recorded in `scripts/db/prod-creator.json` |
 | Credentials separated and scoped | Distinct migration and runtime identities; deployment tokens scoped to protected jobs/environments; no credential in runtime config or release record |
-| Migration validation & backup policy | DEV Supabase validation plus disposable PostgreSQL 17 CI (`pnpm test:database`) passed for the exact candidate. PROD runs on Supabase Free Tier (no managed PITR); for destructive, locking, or high-risk SQL, take a local `pg_dump` to a private operator directory before applying |
-| Single controlled publisher | Merge and tag leave production domains untouched; Vercel auto-assign is OFF on `main`; competing auto-publish paths identified and denied |
+| Migration validation & backup policy | DEV Supabase validation plus disposable PostgreSQL 17 CI (`pnpm test:database`) passed for the exact candidate. PROD runs on Supabase Free Tier (no managed PITR); for destructive, locking, or high-risk SQL, a manual release takes a local `pg_dump` to a private operator directory before applying. The automated job takes none: name that in the authorization request and let the owner decide before the merge |
+| Single controlled publisher | Automated: only the `production` job publishes. Manual: `PRODUCTION_ENABLED` is off, so merge and tag leave production domains untouched. Both: Vercel auto-assign is OFF on both projects; competing auto-publish paths identified and denied |
 
 ## 1. Record the baseline
 
@@ -34,7 +31,7 @@ Capture this before changing SQL, config or a domain target. Re-read it immediat
 
 | Item | What to observe | Record in the release record |
 |---|---|---|
-| Release identity | Release MR, reviewer, source SHA, merged `main` SHA, protected `prod-v*` tag, config SHA | Exact SHAs and tag; branch names are not release identity |
+| Release identity | Release pull request, reviewer, source SHA, merged `main` SHA, protected `prod-v*` tag, config SHA | Exact SHAs and tag; branch names are not release identity |
 | Target identity | PROD project mapping from the registry and active config repository; API URL, Auth callbacks, API origin and CORS actually configured | Verified target identities; never infer a target from a credential name |
 | Migration history | Ordered applied versions from the live history table; compare with `supabase/migrations/manifest.json`. Record an absent ledger explicitly | Applied head or `empty`, ordered versions, and the registered checksums for the pending SQL |
 | Schema and security snapshot | Business and private catalogs, grants, policies, FORCE RLS, effective RLS, runtime role attributes and memberships; use the reviewed read-only observation path | Snapshot digest and the exact applied catalog version |
@@ -49,7 +46,7 @@ The release operator performs the live read-only observations through the approv
 
 ## 2. Rehearse the migration before touching PROD
 
-Prepare migration artifacts on the feature branch before freezing the release SHA. Generate and review catalogs with the feature branch's GitHub Actions `candidate-catalog` job, register migration hashes with `pnpm db:register`, and commit the reviewed artifacts according to the [migration guide](../database-migrations.md).
+Prepare migration artifacts on the feature branch before freezing the release SHA. `pnpm db:register` registers the hashes and writes the catalog snapshot. Review and commit both according to the [migration guide](../database-migrations.md#author-and-apply). In CI, the step **Generate and verify candidate catalogs** of `validation / database-validation (suites)` regenerates the unpublished catalogs. It prints a difference from the committed files but does not fail on it, so read its output.
 
 1. From the tagged release SHA, verify the committed SQL hashes and catalog artifacts against the release record. Restore or reconstruct the observed PROD baseline in a separate, authorized **disposable PostgreSQL 17** environment. Confirm its migration history and catalog match the recorded baseline before replaying the exact pending SQL in order. Compare the resulting catalog with the candidate's committed expectations and record the rehearsal evidence. If the candidate artifacts are missing or differ, stop and correct them through a new reviewed candidate and tag.
 
@@ -65,7 +62,9 @@ The disposable suite rehearses a fresh target, and an upgrade from the migration
 
 ### Review risky SQL
 
-The automatic production job refuses a pending migration that drops an object, truncates, changes a column type or rewrites rows, unless [reviewed-migrations.json](../../scripts/db/reviewed-migrations.json) names it. An entry records the file's registered checksum, the exact risks it accepts and why they are safe. It covers no other file and no other risk, and there is no setting that skips the check. Read the full SQL, confirm the previous app still works with the result, then add the entry in the pull request that adds the migration.
+**What is enforced:** the automatic production job refuses a pending migration that drops an object, truncates, changes a column type or rewrites rows, unless [reviewed-migrations.json](../../scripts/db/reviewed-migrations.json) names it. An entry records the file's registered checksum, the exact risks it accepts and why they are safe. It covers no other file and no other risk, and there is no setting that skips the check. Read the full SQL, confirm the previous app still works with the result, then add the entry in the pull request that adds the migration.
+
+**What is not:** the check matches SQL patterns. It does not flag grants, RLS policies, security-definer functions or heavy locks, although the [risk policy](../database-migrations.md#risk-policy-and-mr-evidence) treats them as risky. For those, "all reviewed" in the readiness check or "None" on the release pull request proves nothing. Confirm the recorded SQL review and database CI of the pull request that added them.
 
 ### After a PostgreSQL upgrade or a restore
 
@@ -94,39 +93,29 @@ A staging deployment pointed at PROD **is** PROD. There is one database shared b
 
 1. Apply compatible SQL **before** the code switch. Leave removals, privilege revocations and destructive changes for a later release after the old writers have stopped. Confirm the old app tolerates the new schema and that the new app tolerates old rows.
 2. Coordinate the schema and application switch as one reviewed sequence: owners claim the release exclusively; one published tuple is in flight; no two publishers run against PROD. Merge and tag do not publish. Proof that domains stayed put is part of the release record.
-3. From a clean checkout of the reviewed merged `main` SHA, run the supervised command with the migration operator credential loaded from a private file outside the repository. Replace each shell variable below with the reviewed release-record value. Set `APPROVED_BASELINE` to `empty` only when the catalog and history observations confirm a clean bootstrap. Use the observed version for an existing prefix.
-
-   ```bash
-   node --env-file="$MIGRATION_ENV_FILE" scripts/db/manual-prod.mjs \
-     --release "$RELEASE_TAG" --sha "$RELEASE_SHA" \
-     --from "$APPROVED_BASELINE" --through "$APPROVED_BOUNDARY"
-   ```
-
-   The command requires an interactive terminal and exact confirmation. It checks live GitHub `main` and the release tag, then confirms the baseline and creator under the existing database lock. For a fresh install it creates the ledger and records each registered migration before verifying the final catalog. A migration with its own commit can leave schema changes before its ledger row is written. Follow the recovery table if the outcome is uncertain. Save its secret-free success receipt from `.cache/` with the release record. On failure, record the attempt and follow the recovery table. For a first install, verify the restricted runtime role created by the migrations before the owner enables login with a fresh password.
-
-4. Verify the staged pair before promotion: confirm the staged web calls the staged API (`NEXT_PUBLIC_API_URL` binding and server-only protection bypass), verify the restricted runtime against the applied catalog, and run the short team-owned fixture journey. A staged web calling the live API proves only that pairing.
-5. Promote in the reviewed order. Move API first only when the old web, including already-open tabs, works with the new API; otherwise use the reviewed maintenance path. Move web and API separately and re-check the actual domain targets after each move.
-6. After each step, observe `/health/database`, the restricted-runtime catalog (`verify-api-runtime.mjs`) and the affected success/denial paths; repeat the public and authenticated smoke on the real production addresses. A Vercel rollback restores a build and its config, not the schema. An application rollback does not undo SQL or restore revoked privileges.
+3. Apply SQL through one path only: the job's `migrate` step, or [Phase 3](emergency-recovery.md#phase-3--prod-sql-migrations-before-promotion) of an authorized manual release. Verify the restricted runtime against the applied catalog before the apps move.
+4. Move the API first only when the old web, including already-open tabs, works with the new API. `previous-app` proves the old web and API pair on the new schema, not the old web against the new API. A manual release can use the reviewed maintenance path instead; the job always moves the API first.
+5. After each move, check the served IDs, `/health/database` and the affected success and denial paths. A Vercel rollback restores a build and its config. It does not undo SQL or restore revoked privileges.
 
 ## 5. Recover safely
 
-Stop further mutation on any uncertain result; a failed post-apply check may follow a successful SQL write.
+Stop further mutation on any uncertain result; a failed post-apply check may follow a successful SQL write. For an automated release, find the matching row of the [resume table](rollout.md#resume-an-interrupted-release) first: it says when a rerun is safe. This table owns the database part. It grants no authority: SQL by hand, a ledger repair and a restore each need the owner's [separate authorization](emergency-recovery.md#what-each-authorization-covers).
 
 | Observed result | Owner action |
 |---|---|
 | CI, build or staged smoke fails | Stop before promotion. Verify live domains stayed put. If SQL ran, confirm the still-served API works against the resulting schema. |
 | Only one domain moved, or live smoke fails | Pause and record which builds actually serve traffic. Restore the previous compatible web/API pair if its config and credentials still work against the current schema and data; otherwise use the rehearsed maintenance path. |
-| SQL failed before execution | Baseline is unchanged. Fix the cause and retry the same reviewed candidate after re-reading the baseline. |
+| SQL failed before execution | Baseline is unchanged. Re-read the ledger and schema to prove it. Fix the cause and retry the same reviewed candidate. Automated: use the conditions for [a rerun](rollout.md#before-any-rerun). |
 | Uncertain history recording after SQL | Do **not** replay SQL. Inspect live history, catalog and last successful step. Reconcile schema, grants and data changes before touching history. If the history row is absent, only mark it applied through a separately reviewed and authorized PROD procedure after proving all expected effects are present. If effects are missing or uncertain, keep writes stopped and review a fix-forward or restore plan. |
-| Verification failed after SQL and history recording | A failed check may mean the resulting state is wrong. Investigate the discrepancy, then verify the catalog again. Where the ledger already ends at the reviewed boundary, use that version for both `--from` and `--through` to obtain a new receipt without applying SQL. Reconcile unexpected effects under a reviewed recovery plan. |
+| Verification failed after SQL and history recording | A failed check may mean the resulting state is wrong. Investigate the discrepancy, then verify the catalog again. **Automated release:** use the read-only [readiness check](rollout.md#readiness-check). The supervised command cannot run before the job has tagged. **Manual release only:** where the ledger already ends at the reviewed boundary, use that version for both `--from` and `--through` to obtain a new receipt without applying SQL. Reconcile unexpected effects under a reviewed recovery plan. |
 | Data corruption or tenant isolation failure | Close affected access, stop writes and preserve evidence. Assess affected records before repair or restore. Restoring PROD incurs downtime and data loss; record both and how later writes are reconciled. Storage objects need separate recovery. |
 | Candidate, config, target or approval changes | Stop the affected phase and renew the baseline, rehearsal, review and validation that bound the previous identity. |
 
-Never rewrite applied SQL, bypass history with dashboard edits, reset the database, replay a migration blindly, weaken a test/grant/policy to get a pass, or clear a hold on an unverified claim. `GYMTRACK_RECOVERY_JOB_ID` acknowledges a failed previous job; it does not undo one. A local timeout does not cancel a remote operation. Keep the release blocked until the owner records the last confirmed step, unknown outcomes, external operation IDs and the next allowed action.
+Never rewrite applied SQL, bypass history with dashboard edits, reset the database, replay a migration blindly, weaken a test/grant/policy to get a pass, or clear a hold on an unverified claim. A local timeout does not cancel a remote operation. Keep the release blocked until the owner records the last confirmed step, unknown outcomes, external operation IDs and the next allowed action.
 
 ## How PROD SQL is triggered
 
-The `production` job applies PROD SQL after both builds are ready, as one step of the [automated release](rollout.md#automated-release). In a [manual release](rollout.md#manual-release), with `PRODUCTION_ENABLED` off, the operator runs `pnpm db:apply:prod`. Both use the same executor, target check and creator check.
+The `production` job applies PROD SQL after both builds are ready, as one step of the [automated release](rollout.md#automated-release). In a [manual release](emergency-recovery.md#manual-release), with `PRODUCTION_ENABLED` off, the operator runs `pnpm db:apply:prod`. [SQL by hand after a stopped release](emergency-recovery.md#apply-waiting-sql-to-a-live-build) uses that same command, under a separate authorization. All use the same executor, target check and creator check. Never apply PROD SQL in another way.
 
 ## Completion evidence
 

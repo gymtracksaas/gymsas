@@ -77,7 +77,9 @@ and check that the `develop` revision below equals the merged SHA. If the run fa
 curl -s 'https://sonarcloud.io/api/project_branches/list?project=gymtracksaas_gymsas'
 ```
 
-## GitHub cutover
+## Checks and merge gate
+
+<a id="github-cutover"></a>
 
 Two workflows validate PR merge commits and pushes on standard GitHub-hosted `ubuntu-24.04` runners without
 containers: [GymTrack CI](../.github/workflows/ci.yml) for develop and
@@ -98,11 +100,31 @@ command in a pipeline fails its step.
 
 ### Required checks
 
-Require `validation-gate` on develop and `release-gate` on main. A pull request from develop to main has the
-same head commit as the last push to develop, and GitHub matches a required check by name only. That push has
-already reported `validation-gate` without browser tests, so on main this name proves nothing. The release
-workflow still reports it, so that main accepts merges until its rule names `release-gate`. The `production`
-job needs `release-gate` whatever the rule says. [How to check it](production/main-release-gate.md) before a release.
+**Policy:** `validation-gate` on develop and `release-gate` on main, for the exact head and base. GitHub enforces less on main. A pull request from develop to main has the same head commit as the last push to develop, and GitHub matches a required check by name only. That push has already reported `validation-gate` without browser tests, so on main this name proves nothing. The release workflow still reports it, so that main accepts merges until its rule names `release-gate`. The `production` job needs `release-gate` whatever the rule says. [How to check it](production/main-release-gate.md) before a release.
+
+### Policy and GitHub enforcement
+
+A green merge button is not permission, and it does not prove the policy. The middle column was read on 2026-12-27; read it again before you rely on it.
+
+| Topic | GitHub enforces, on develop and main | Policy, which you must check |
+|---|---|---|
+| CI | `validation-gate` from GitHub Actions. Nobody can bypass it | develop: `validation-gate`. main: `release-gate`. Both on the current head and base |
+| Current base | Not enforced: an outdated base can merge | `pnpm pr:status` says PASSED, so CI tested the current head with the current base |
+| Review | One approval, and a new push dismisses it. A repository admin can bypass this rule on a pull request | Independent review of the final SHA, or an [explicit owner exception](#record-review-or-an-owner-exception) |
+| Review threads | All resolved. The same admin bypass skips this too | Each one is fixed or answered before the merge, also when a bypass is authorized |
+| CodeQL and Sonar | Nothing | Every finding on the final SHA has a [recorded decision](../REVIEW.md#automated-findings) |
+| Merge method | Merge, squash and rebase are all allowed | main: a merge commit only, because `candidate` fails for the others after the merge. develop: a merge commit too, because the release pull request lists only those |
+| DEV SQL | Nothing links a merge to the DEV database | Applied and verified on DEV [before the merge](database-migrations.md#author-and-apply) |
+| Production | The `production` environment accepts only `main`. It asks nobody for approval | The owner's [authority for that release](../AGENTS.md#standing-authorization), before the merge |
+| `prod-v*` tags | Cannot be moved or deleted. Anyone with write access can create one | Only an authorized release creates one |
+
+```bash
+gh api repos/gymtracksaas/gymsas/rules/branches/develop   # or main
+gh api repos/gymtracksaas/gymsas/rulesets                 # then /rulesets/<id> for bypass_actors
+gh api repos/gymtracksaas/gymsas/environments/production --jq .protection_rules
+```
+
+Changing a rule is an owner decision and never part of a merge or a release.
 
 ### Browser tests
 
@@ -152,7 +174,7 @@ After rollout, verify that a new feature revision creates no failing web or API
 Vercel deployment check and that both projects deploy the resulting merged
 `develop` SHA. The policy is versioned configuration, not proof of hosted behavior.
 To restore the prior branch policy, revert the configuration change on both
-projects through a reviewed MR; retain `main` Git suppression, because only the
+projects through a reviewed pull request; retain `main` Git suppression, because only the
 [automated release](production/rollout.md#automated-release) may deploy `main`. See [Vercel Git configuration](https://vercel.com/docs/project-configuration/git-configuration).
 
 ## Full GitHub validation
@@ -178,8 +200,18 @@ develop and cannot substitute for the pull request check.
 
 ## Record review or an owner exception
 
-Record reviewer, commit, evidence and any explicit owner exception in the PR.
-A merge exception grants no production deployment or database authority.
+Independent human approval of the exact final revision is the default. Record the reviewer, commit and evidence in the pull request. A later push needs a new review.
+
+**Owner exception, or autonomous `develop` merge.** [Standing authorization](../AGENTS.md#standing-authorization) allows a merge into `develop` without an external review when the owner explicitly authorizes it in the conversation. Before the merge:
+
+1. `pnpm pr:status <number>` says PASSED for the current head and base, and the fail-closed self-review passed on that head.
+2. Every review thread and automated finding is settled, and required DEV SQL is applied and verified.
+3. The review field of the pull request holds who authorized it, the scope and the exact source SHA. Write "no human review". Never present an agent review or an exception as a human approval.
+4. GitHub still blocks a merge without an approval. An admin bypass (`gh pr merge --admin`) also skips the thread rule, so use it only when the owner's authorization covers merging that pull request without the GitHub approval. If that is unclear, ask once. Pass `--merge --match-head-commit <tested-sha>`.
+
+After the merge, verify `validation-gate` of the push run on the merge commit. A failure is reported and fixed forward before you call the change merged and verified.
+
+An exception covers only the pull request it names. It grants no production deployment, database or provider authority, and never carries over to `main`. A release pull request follows the [automated release](production/rollout.md#automated-release).
 
 ## One-time production setup
 
@@ -188,7 +220,7 @@ Set these up once. Read their live values before each release, and change them o
 | Setting | Expected | Where to look |
 |---|---|---|
 | `production` environment | Accepts only `main` and holds the secrets below | GitHub **Settings → Environments** |
-| `main` branch rules | Require `release-gate` and one review. If the rule names another check, follow the [gate policy](production/main-release-gate.md#1-policy-and-the-github-rule) and report it | GitHub **Settings → Rules** |
+| `main` branch rules | Target: require `release-gate` and one review. The rule still named `validation-gate` on 2026-12-27 ([enforcement](#policy-and-github-enforcement)). While it does, follow the [gate policy](production/main-release-gate.md#1-policy-and-the-github-rule) and report it | GitHub **Settings → Rules** |
 | Vercel projects | Automatic production domains are OFF and there are no deploy hooks, for web and API | The [readiness check](production/rollout.md#readiness-check) tests both |
 | Other triggers | Nothing else deploys `main`: `git.deploymentEnabled` in both `vercel.json` files turns it off | [Vercel Git deployments](#vercel-git-deployments) |
 | `PRODUCTION_ENABLED` | `true`. Set it last when you set up a new repository. Turning it off stops future releases, not a running one | `gh variable get PRODUCTION_ENABLED` |
