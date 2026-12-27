@@ -264,7 +264,7 @@ test("a definite refusal keeps its guidance and never revalidates", async () => 
 
   const refused = await registerAndCollectAction({ message: null }, registrationForm());
   assert.equal(refused.outcomeUnknown, undefined);
-  assert.match(refused.message, /10 chiffres commençant par 05, 06 ou 07/);
+  assert.match(refused.message, /06 12 34 56 78 ou \+212 6 12 34 56 78, ou un numéro étranger/);
   assert.equal(registerCalls().length, 1);
   assert.deepEqual(probe.revalidated, []);
 

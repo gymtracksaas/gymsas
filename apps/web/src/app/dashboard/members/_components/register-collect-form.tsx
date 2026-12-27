@@ -415,7 +415,7 @@ export function RegisterCollectForm({
         <div className="grid gap-4 sm:grid-cols-2">
         <div>
           <label className={LABEL} htmlFor="register-phone">Téléphone</label>
-          <p className={HINT} id="register-phone-hint">Facultatif · WhatsApp au Maroc</p>
+          <p className={HINT} id="register-phone-hint">Facultatif · Maroc, ou + et l’indicatif du pays</p>
           <input aria-describedby="register-phone-hint" autoComplete="tel" className={`mt-1.5 ${operationalFieldClass}`} id="register-phone" inputMode="tel" placeholder="0612345678" name="phone" onChange={update("phone")} type="tel" value={draft.phone} />
         </div>
         <div>

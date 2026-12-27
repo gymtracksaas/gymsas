@@ -174,9 +174,9 @@ components:
           maxLength: 40
           description: |
             Raw input is bounded at 40 characters; it is trimmed and normalized
-            to E.164 (max 16 characters). Moroccan local `0[5-7]XXXXXXXX`
-            becomes `+212XXXXXXXXX`. Displayed formatting such as
-            `+212 6 12 34 56 78` is accepted.
+            to E.164 (max 16 characters) with the member phone rule, so
+            `06 12 34 56 78`, `612345678` and `+212 6 12 34 56 78` all become
+            `+212612345678`.
         gymName:
           type: string
           minLength: 1

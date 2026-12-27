@@ -1,4 +1,5 @@
 import { CustomerDomainError, invalidRequest } from '../errors/customer-domain.error.js';
+import { normalizePhone } from './phone.js';
 
 // Canonical hyphenated UUID with a version nibble of 1-8 and an RFC 4122
 // variant nibble of 8/9/a/b. Case-insensitive input, lowercase normalized
@@ -18,13 +19,6 @@ const MAX_SEARCH_LENGTH = 100;
 
 /**
  * Bounded `q` search input for GET /members and GET /membership-plans.
- *
- * GYM-39 freezes only the executable input contract. GYM-40 and GYM-42 own the
- * SQL: a case-insensitive literal prefix over the columns each issue owns
- * (members: firstName, lastName and stored normalized phone; plans: name), where
- * `%` and `_` are literal user characters that the future query must escape and
- * every value must be passed as a bound parameter. Email is never searched, and
- * search input is never phone-normalized.
  *
  * Blank or whitespace-only means "no search" and normalizes to undefined so the
  * key is omitted from the validated query entirely.
@@ -60,9 +54,8 @@ export function nullable<T>(
 }
 export function phone(value: unknown): string {
   if (typeof value !== 'string') throw new CustomerDomainError('INVALID_MEMBER_PHONE');
-  const result = value.trim().replace(/[ ()-]/g, '');
-  if (/^0[5-7][0-9]{8}$/.test(result)) return `+212${result.slice(1)}`;
-  if (!/^\+[1-9][0-9]{7,14}$/.test(result)) throw new CustomerDomainError('INVALID_MEMBER_PHONE');
+  const result = normalizePhone(value);
+  if (result === null) throw new CustomerDomainError('INVALID_MEMBER_PHONE');
   return result;
 }
 

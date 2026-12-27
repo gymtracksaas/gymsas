@@ -5,7 +5,7 @@ import { useDialogAction } from "../../_components/form-outcome";
 import { operationalFieldClass, FieldLabel } from "@/components/ui/field";
 import { Button } from "@/components/ui/button";
 import { NativeSelect } from "@/components/ui/select";
-import { useActionState, useEffect, useRef, useState } from "react";
+import { startTransition, useActionState, useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 
 import { FORM_SUBMIT_CLASS } from "@/components/actions";
@@ -53,12 +53,19 @@ export function MemberForm({
   const controlled = (key: keyof typeof draft) => ({ value: draft[key], onChange: update(key) });
   const inputClass = `mt-1.5 ${operationalFieldClass}`;
 
+  const submit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (pending || unresolved) return;
+    const data = new FormData(event.currentTarget);
+    startTransition(() => formAction(data));
+  };
+
   const recoveryHref = member
     ? memberDetailHref(member.id, organizationId)
     : memberListHref(organizationId);
   const recoveryLabel = member ? "Voir le membre" : "Vérifier la liste des membres";
   return (
-    <form ref={track} action={formAction} aria-busy={pending} className="space-y-5">
+    <form ref={track} action={formAction} onSubmit={submit} aria-busy={pending} className="space-y-5">
       <input name="organizationId" type="hidden" value={organizationId} />
       {member ? <input name="memberId" type="hidden" value={member.id} /> : null}
       {unresolved ? (
@@ -90,7 +97,7 @@ export function MemberForm({
       </div>
       <div>
         <FieldLabel htmlFor="phone">Téléphone</FieldLabel>
-        <p className="mt-1 text-sm text-muted-foreground" id="phone-hint">Facultatif. Saisissez 10 chiffres commençant par 05, 06 ou 07, ou un numéro international commençant par +.</p>
+        <p className="mt-1 text-sm text-muted-foreground" id="phone-hint">Facultatif. Par exemple 06 12 34 56 78 ou +212 6 12 34 56 78. Pour un numéro étranger, commencez par + et l’indicatif du pays.</p>
         <input aria-describedby="phone-hint" autoComplete="tel" className={inputClass} id="phone" name="phone" type="tel" {...controlled("phone")} />
       </div>
       <div>

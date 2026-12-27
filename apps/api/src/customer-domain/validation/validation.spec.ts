@@ -1,7 +1,8 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { CustomerDomainError } from '../errors/customer-domain.error.js';
 import * as scalar from './scalars.js';
-import { displayedMemberNumber, rawCustomerQuery } from './query.js';
+import { displayedMemberNumber, phoneLastDigits, rawCustomerQuery } from './query.js';
 import {
   createMember,
   createPlan,
@@ -17,6 +18,9 @@ import {
 } from './resources.js';
 
 const id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+const phoneNumbers = JSON.parse(
+  readFileSync(new URL('../../../../../tests/fixtures/phone-numbers.json', import.meta.url), 'utf8'),
+) as { accepted: [string, string][]; rejected: string[] };
 describe('customer scalar contracts', () => {
   it('normalizes UUID and validates organization header', () => {
     expect(scalar.uuid(id.toUpperCase())).toBe(id);
@@ -114,27 +118,11 @@ describe('customer scalar contracts', () => {
     'rejects invalid member name %j',
     (value) => expect(() => scalar.memberName(value)).toThrow(),
   );
-  it.each(['05', '06', '07'])('normalizes Moroccan %s numbers', (prefix) =>
-    expect(scalar.phone(` (${prefix})12-34 56 78 `)).toBe(
-      `+212${prefix.slice(1)}12345678`,
-    ),
+  it.each(phoneNumbers.accepted)('normalizes phone %j to %s', (input, stored) =>
+    expect(scalar.phone(input)).toBe(stored),
   );
-  it('preserves international phone', () =>
-    expect(scalar.phone('+33123456789')).toBe('+33123456789'));
-  it.each([
-    '',
-    ' ',
-    '0812345678',
-    '061234567',
-    '+012345678',
-    '33123456789',
-    '+33123456789ext2',
-    '+33123456789x',
-    '+3312\t3456789',
-    '+1234567',
-    '+1234567890123456',
-  ])('rejects phone %j', (value) =>
-    expect(() => scalar.phone(value)).toThrow(),
+  it.each(phoneNumbers.rejected.map((value) => [value]))('rejects phone %j', (value) =>
+    expect(() => scalar.phone(value)).toThrow(CustomerDomainError),
   );
   it('preserves local email case and normalizes domain', () =>
     expect(scalar.email(' Amina.Test@EXAMPLE.COM ')).toBe(
@@ -342,6 +330,26 @@ describe('displayed member numbers', () => {
   it.each(['GT-000000', 'GT-0000010', 'GT-10', 'GT-9223372036854775808', 'GT-000010%', 'GT-'])(
     'rejects a noncanonical or invalid number %s', (input) => {
       expect(displayedMemberNumber(input)).toBeUndefined();
+    },
+  );
+});
+
+describe('phone last digits search', () => {
+  it.each([
+    ['5678', '5678'],
+    ['56 78', '5678'],
+    ['56\u00a078', '5678'],
+    ['56\u202f78', '5678'],
+    ['0612345678', '0612345678'],
+    ['06.12-34 (56) 78', '0612345678'],
+    ['00212612345678', '00212612345678'],
+    ['123456789012345', '123456789012345'],
+  ])('reads %j as %s', (term, digits) => {
+    expect(phoneLastDigits(term)).toBe(digits);
+  });
+  it.each(['678', '1234567890123456', 'Amina', 'Amina 5678', '+5678', '+212612345678', '%5678', '56_78', '5678%', 'GT-005678'])(
+    'does not read %j as last digits', (term) => {
+      expect(phoneLastDigits(term)).toBeUndefined();
     },
   );
 });

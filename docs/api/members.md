@@ -9,6 +9,11 @@ Photos: [profile photos](profile-photos.md).
 `GET /members` searches by name and phone prefix, and by an exact displayed member
 number, case-insensitively. The organization and site scope still applies.
 
+Phone search uses the same rule as saving (`customer-domain/validation/phone.ts`),
+so `0612345678`, `06.12.34.56.78` and `612345678` all find `+212612345678`. A term
+of 4 to 15 digits also finds every visible member whose phone ends with these
+digits. All of this runs in the one existing list statement.
+
 Every member response (list, detail, create, update and registration) carries
 `memberNumber` in the `GT-000123` form also used by receipts and Échéances.
 `contracts/member-number.ts` owns this form. The value comes from the member row

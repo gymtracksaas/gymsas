@@ -1,4 +1,5 @@
 import { formatMad, formatSiteDate, formatSiteDateTime, MOROCCO_TIME_ZONE } from "../../../lib/format.ts";
+import { normalizePhone } from "../../../lib/phone.ts";
 import type { ResponseValidator } from "@/lib/api/customer-api";
 
 import { createResponseReaders, DATE, UUID } from "./response-fields.ts";
@@ -71,16 +72,7 @@ export const parseReceiptSummary: ResponseValidator<ReceiptSummary> = (value) =>
 };
 
 export function whatsappDigits(raw: unknown): string | null {
-  if (typeof raw !== "string") return null;
-  const cleaned = raw.replace(/[\s().-]/g, "");
-  if (!/^\+?[0-9]+$/.test(cleaned)) return null;
-  const international = cleaned.startsWith("+") || cleaned.startsWith("00");
-  let digits = cleaned.startsWith("+") ? cleaned.slice(1) : cleaned;
-  if (digits.startsWith("00")) digits = digits.slice(2);
-  if (/^0[5-7][0-9]{8}$/.test(digits)) digits = "212" + digits.slice(1);
-  if (/^[5-7][0-9]{8}$/.test(digits)) digits = "212" + digits;
-  if (/^212/.test(digits)) return /^212[5-7][0-9]{8}$/.test(digits) ? digits : null;
-  return international && /^\+[1-9][0-9]{7,14}$/.test(cleaned) ? digits : null;
+  return typeof raw === "string" ? normalizePhone(raw)?.slice(1) ?? null : null;
 }
 
 export function whatsappHref(phone: string, message: string): string {
