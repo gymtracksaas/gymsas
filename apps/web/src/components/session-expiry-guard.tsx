@@ -1,7 +1,7 @@
 "use client";
 
 import { AlertDialog } from "radix-ui";
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal, flushSync } from "react-dom";
 
 import { Button } from "@/components/ui/button";
@@ -137,7 +137,7 @@ export function SessionExpiryGuard({ children, copy = FRENCH_COPY, reloadOnSessi
   const [dismissedEnd, setDismissedEnd] = useState<number | null>(null);
   const monitor = useRef<SessionExpiryMonitor | null>(null);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const current = monitorSessionExpiry((next) => {
       if (next.kind !== "expired") {
         setPhase(next);
@@ -167,6 +167,7 @@ export function SessionExpiryGuard({ children, copy = FRENCH_COPY, reloadOnSessi
 
   const stay = useCallback(async () => await monitor.current?.renew() !== "failed", []);
 
+  if (phase.kind === "checking") return null;
   if (phase.kind === "expired") return <SessionEndedScreen copy={copy} revision={endedRevision} />;
   return (
     <>

@@ -164,6 +164,10 @@ nothing extends the eight-hour limit.
   `@CredentialGateExempt()` still get the session check in one short read by
   the guard; `@CredentialGateInService()` says that the service checks the gate
   and the session itself.
+- **Deadline recovery.** When local deadlines are missing or unusable, the
+  browser hides protected content and makes one uncached `GET /session/activity`
+  through the web relay. The API reads the remaining times in a gated read-only
+  transaction. Failure ends the session locally. There is no idle polling.
 - **Renewal.** Only `POST /session/activity` renews. The browser sends it after
   a real key press, click, touch or wheel, never for page loads, token
   refreshes, access checks, Realtime events or other automatic requests. An
@@ -180,9 +184,9 @@ nothing extends the eight-hour limit.
   so the web client rewrites it from the signed token
   (`src/lib/supabase/token-expiry-fetch.ts`). Without the hosted hook, API
   checks still hold, but refresh keeps issuing tokens that the API refuses.
-- **Realtime.** Restrictive policies require a current
-  `realtime_auth.session_activity` row. The hook creates it at sign-in; without
-  the hook it appears at the first recorded activity. Realtime caches channel
+- **Realtime.** Restrictive policies check the signed user and session against
+  `auth.sessions`. Until the hook or a renewal creates the activity row,
+  creation time starts the idle window. Channel checks never extend it. Realtime caches channel
   authorization until the token expires, which is why the hook caps `exp`. The
   disconnect of an open hosted channel must be proved on DEV; a policy test
   cannot prove it.

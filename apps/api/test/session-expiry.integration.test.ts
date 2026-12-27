@@ -87,6 +87,7 @@ describe('live session enforcement', () => {
     await expect(gate.withAllowedIdentityWrite(user, async () => 'allowed')).rejects.toMatchObject(denied);
     await expect(gate.evaluate(user)).resolves.toMatchObject({ kind: 'deny', status: 401 });
     await expect(gate.isSessionActive(user)).resolves.toBe(false);
+    await expect(activity.remaining(user)).rejects.toMatchObject(denied);
     await expect(activity.renew(user)).rejects.toMatchObject(denied);
     await expect(hook(user)).resolves.toEqual(hookDenied);
     expect(await lastActivity(user)).toEqual(before);
@@ -118,6 +119,10 @@ describe('live session enforcement', () => {
       return row?.sessionActive;
     }, { accessMode: 'read only' });
     expect(active).toBe(true);
+    const limits = await activity.remaining(user);
+    expect(limits.idleRemainingMs).toBeGreaterThan(29 * MINUTE);
+    expect(limits.idleRemainingMs).toBeLessThanOrEqual(30 * MINUTE);
+    expect(limits.absoluteRemainingMs).toBeLessThanOrEqual(6 * HOUR);
     await read(user);
     await gate.withAllowedIdentityWrite(user, async () => 'allowed');
     await gate.isSessionActive(user);
@@ -226,11 +231,20 @@ describe('direct database access', () => {
     const live = await openSession({ created: '2 hours', active: '30 minutes' });
     expect(await visible(live)).toEqual({ sessions: 1, channels: 1, messages: 1 });
     for (const ages of [
-      { created: '2 hours', active: '1 hour' }, { created: '8 hours', active: '1 second' }, { created: '1 minute' },
+      { created: '2 hours', active: '1 hour' }, { created: '8 hours', active: '1 second' }, { created: '1 hour' },
     ]) {
       expect(await visible(await openSession(ages))).toEqual({ sessions: 0, channels: 0, messages: 0 });
     }
     expect(await visible({ ...live, id: atlasManager })).toEqual({ sessions: 0, channels: 0, messages: 0 });
+  });
+
+  it('allows a valid pre-hook session without creating or renewing activity', async () => {
+    const user = await openSession({ created: '59 minutes' });
+    expect(await visible(user)).toEqual({ sessions: 0, channels: 1, messages: 1 });
+    expect((await activity.remaining(user)).idleRemainingMs).toBeLessThanOrEqual(MINUTE);
+    expect(await lastActivity(user)).toBeUndefined();
+    await harness.admin`DELETE FROM auth.sessions WHERE id = ${user.sessionId ?? null}`;
+    expect(await visible(user)).toEqual({ sessions: 0, channels: 0, messages: 0 });
   });
 
   it('opens Realtime at login once the hook has run', async () => {

@@ -143,15 +143,26 @@ test("scripted events and held keys never renew", async (t) => {
   assert.deepEqual(page.requests, []);
 });
 
-test("a page without known limits asks the server on its first real input only", async (t) => {
-  const page = browser(t);
-  page.open();
+test("a remount without storage restores the original deadline without renewing", async (t) => {
+  const page = browser(t, { answer: () => Response.json({ idleRemainingMs: MINUTE, absoluteRemainingMs: 7 * HOUR }) });
+  recordSessionStart();
+  const first = page.open();
+  t.mock.timers.tick(59 * MINUTE);
+  first.monitor.stop();
+  page.stored.clear();
+  const { phases } = page.open();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(phases, [{ kind: "checking" }, { kind: "warning", cause: "idle", endsAt: START + HOUR }]);
   t.mock.timers.tick(MINUTE);
-  assert.deepEqual(page.requests, []);
-  await page.input();
-  await page.input();
-  assert.equal(page.requests.length, 1);
-  assert.equal(JSON.parse(page.stored.get(SESSION_EXPIRY_KEY)).absoluteAt, START + MINUTE + 7 * HOUR);
+  assert.deepEqual(phases.at(-1), { kind: "expired" });
+  assert.deepEqual(page.requests, [`GET ${SESSION_ACTIVITY_PATH}`]);
+});
+
+test("unknown deadlines never expose the page when the server is unavailable", async (t) => {
+  const page = browser(t, { answer: () => new Response(null, { status: 503 }) });
+  const { phases } = page.open();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(phases, [{ kind: "checking" }, { kind: "expired" }]);
 });
 
 test("another tab's renewal closes the warning without a request", (t) => {
@@ -234,12 +245,13 @@ test("an answer for a previous login never ends or extends the new one", async (
   assert.equal(JSON.parse(page.stored.get(SESSION_EXPIRY_KEY)).revision, "first");
 });
 
-test("the page still ends when browser storage is blocked", (t) => {
+test("the page still ends when browser storage is blocked", async (t) => {
   const page = browser(t);
   localStorage.getItem = () => { throw new Error("blocked"); };
   localStorage.setItem = () => { throw new Error("blocked"); };
   const { phases } = page.open();
+  await new Promise((resolve) => setImmediate(resolve));
   t.mock.timers.setTime(START + HOUR);
   window.dispatchEvent(new Event("focus"));
-  assert.deepEqual(phases, [{ kind: "expired" }]);
+  assert.deepEqual(phases, [{ kind: "checking" }, { kind: "active" }, { kind: "expired" }]);
 });

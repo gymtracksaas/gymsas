@@ -17,6 +17,16 @@ export type SessionActivityResponse = {
 export class SessionActivityService {
   constructor(private readonly credentialGate: CredentialGateService) {}
 
+  async remaining(user: AuthenticatedUser): Promise<SessionActivityResponse> {
+    return this.credentialGate.withAllowedIdentityRead(user, async (tx) => {
+      const [row] = await tx.execute<SessionActivityResponse>(sql`
+        SELECT * FROM private.session_deadlines(${user.sessionId ?? null}::uuid)
+      `);
+      if (!row) throw credentialGateException(sessionInvalidated);
+      return { idleRemainingMs: row.idleRemainingMs, absoluteRemainingMs: row.absoluteRemainingMs };
+    });
+  }
+
   async renew(user: AuthenticatedUser): Promise<SessionActivityResponse> {
     return this.credentialGate.withAllowedIdentityWrite(user, async (tx) => {
       const [row] = await tx.execute<SessionActivityResponse>(sql`

@@ -99,10 +99,14 @@ See [security](agents/architecture.md#database-and-authorization-boundary) and [
 [Session expiry](agents/architecture.md#session-expiry) needs three steps in
 this order, for DEV and for PROD:
 
-1. Apply the migration. It aborts as a whole if `realtime.messages` or the
+1. Apply both migrations in order through `20261227133956`. Do not pause
+   between them. The first policy requires an activity row, so joins can fail
+   until the second migration restores access for valid pre-hook sessions.
+   Verify a fresh sign-in can join a private channel before enabling the hook.
+   The first migration aborts if `realtime.messages` or the
    `supabase_auth_admin` role is missing. The API that is already running keeps
    working, because `private.bootstrap_identity_read` stays.
-2. Deploy the API. Its readiness check requires the new functions, so an API
+2. Deploy the API followed by the web client. Its readiness check requires the new functions, so an API
    deployed too early answers `503` on `/health/database`. From this step,
    sessions older than one hour need a new sign-in.
 3. Enable the Custom Access Token hook in the hosted Auth settings with
@@ -112,5 +116,9 @@ this order, for DEV and for PROD:
 
 Then prove on the hosted project that sign-in and refresh reach the hook, that
 an expired session cannot refresh, and that an open private Realtime channel
-closes at the token deadline. To go back, disable the hook first, then deploy
-the previous API; the tables and functions can stay.
+closes at the token deadline. For rollback, disable the hook and revert the web client
+and API together. Verify a new sign-in can join without an activity row and
+that a revoked session cannot rejoin. The previous API cannot renew activity,
+so the retained policies require fresh sign-in after one hour. If the previous
+Realtime behavior is required, review and apply a forward migration restoring
+the previous policies before reverting the app. Never replay migration history.

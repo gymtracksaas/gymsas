@@ -21,6 +21,7 @@ export interface SessionDeadlines {
 }
 
 export type SessionPhase =
+  | { kind: "checking" }
   | { kind: "active" }
   | { kind: "warning"; cause: "idle" | "absolute"; endsAt: number }
   | { kind: "expired" };
@@ -109,6 +110,7 @@ export function monitorSessionExpiry(onPhase: (phase: SessionPhase) => void): Se
   let tracked = freshDeadlines(currentRevision(), Date.now(), false);
   let phase: SessionPhase = ACTIVE;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let checking: string | null = null;
   let renewing: Promise<RenewalOutcome> | null = null;
   let lastAttempt = Number.NEGATIVE_INFINITY;
   let stopped = false;
@@ -136,6 +138,22 @@ export function monitorSessionExpiry(onPhase: (phase: SessionPhase) => void): Se
     clearTimeout(timer);
     const now = Date.now();
     sync(now);
+    if (!tracked.confirmed) {
+      publish({ kind: "checking" });
+      const revision = tracked.revision;
+      if (checking === revision) return;
+      checking = revision;
+      void Promise.resolve().then(async () => {
+        if (stopped || checking !== revision) return;
+        const result = await requestDeadlines("GET");
+        if (stopped || checking !== revision) return;
+        checking = null;
+        if (currentRevision() !== revision) evaluate();
+        else if (result === "failed" && !tracked.confirmed) end();
+      });
+      return;
+    }
+    checking = null;
     const next = sessionPhase(tracked, now);
     if (next.kind === "expired") {
       end();
@@ -145,16 +163,17 @@ export function monitorSessionExpiry(onPhase: (phase: SessionPhase) => void): Se
     timer = setTimeout(evaluate, nextLocalCheck(tracked, now, document.hidden));
   }
 
-  async function requestRenewal(): Promise<RenewalOutcome> {
+  async function requestDeadlines(method: "GET" | "POST"): Promise<RenewalOutcome> {
     const startedAt = Date.now();
     const revision = currentRevision();
-    lastAttempt = startedAt;
+    if (method === "POST") lastAttempt = startedAt;
     let answer: unknown;
     try {
       const response = await fetch(SESSION_ACTIVITY_PATH, {
-        method: "POST", cache: "no-store", credentials: "same-origin", signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+        method, cache: "no-store", credentials: "same-origin", signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       });
       if (stopped || currentRevision() !== revision) return "failed";
+      if (method === "GET" && checking !== revision) return "failed";
       if (response.status === 401) {
         end();
         return "ended";
@@ -165,6 +184,7 @@ export function monitorSessionExpiry(onPhase: (phase: SessionPhase) => void): Se
       return "failed";
     }
     if (stopped || currentRevision() !== revision || !isActivityAnswer(answer)) return "failed";
+    if (method === "GET" && checking !== revision) return "failed";
     const known = readDeadlines(revision, Date.now());
     tracked = {
       revision,
@@ -178,7 +198,7 @@ export function monitorSessionExpiry(onPhase: (phase: SessionPhase) => void): Se
   }
 
   function renew(): Promise<RenewalOutcome> {
-    renewing ??= requestRenewal().finally(() => {
+    renewing ??= requestDeadlines("POST").finally(() => {
       renewing = null;
     });
     return renewing;
