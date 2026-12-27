@@ -37,3 +37,29 @@ for (const [name, status, viewport] of [
     assert.deepEqual(screen.pageErrors, []);
   });
 }
+
+for (const [name, status] of [["keeps its content when the server accepts it", 200], ["asks for a new sign-in when the server refuses it", 401]]) {
+  test(`a page that opens without stored limits ${name}`, async () => {
+    await using screen = await mountComponent(fixture);
+    const { page } = screen;
+    const sent = [];
+    const held = Promise.withResolvers();
+    await page.route("**/api/session/activity", async (route) => {
+      await held.promise;
+      await route.fulfill({ status, json: { idleRemainingMs: 3_000_000, absoluteRemainingMs: 20_000_000 } });
+    });
+    page.on("request", (request) => sent.push(`${request.method()} ${new URL(request.url()).pathname}`));
+    await page.reload();
+    const content = page.getByText("Contenu protégé");
+    await expect.poll(() => sent).toContain("GET /api/session/activity");
+    await expect(content).toBeVisible();
+    const original = await content.elementHandle();
+    held.resolve();
+    if (status === 200) {
+      await expect.poll(() => page.evaluate(() => localStorage.getItem("gymtrack-session-expiry"))).not.toBeNull();
+      assert.equal(await original.evaluate((node) => node.isConnected), true);
+    } else await page.waitForURL("**/login?reauth=1");
+    assert.equal(sent.includes("POST /logout"), false);
+    assert.deepEqual(screen.pageErrors, []);
+  });
+}

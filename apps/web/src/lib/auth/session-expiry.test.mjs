@@ -169,7 +169,7 @@ test("a remount without storage restores the original deadline without renewing"
   page.stored.clear();
   const { phases } = page.open();
   await new Promise((resolve) => setImmediate(resolve));
-  assert.deepEqual(phases, [{ kind: "checking" }, { kind: "warning", cause: "idle", endsAt: START + HOUR }]);
+  assert.deepEqual(phases, [{ kind: "warning", cause: "idle", endsAt: START + HOUR }]);
   t.mock.timers.tick(MINUTE);
   assert.deepEqual(phases.at(-1), { kind: "expired" });
   assert.deepEqual(page.requests, [`GET ${SESSION_ACTIVITY_PATH}`]);
@@ -187,7 +187,7 @@ for (const [name, outage] of [
       t.mock.timers.tick(1_000);
       await settle();
     }
-    assert.deepEqual(phases, [{ kind: "checking" }, { kind: "unavailable" }]);
+    assert.deepEqual(phases, [{ kind: "unavailable" }]);
     assert.deepEqual(page.requests, Array(4).fill(`GET ${SESSION_ACTIVITY_PATH}`));
     await page.input();
     assert.equal(page.requests.length, 4, "input on the locked page is not a retry");
@@ -209,7 +209,7 @@ test("a locked page recovers by itself and a confirmed invalid session ends it",
         : new Response(null, { status });
       st.mock.timers.tick(5_000);
       await settle();
-      assert.deepEqual(phases.map(({ kind }) => kind), ["checking", "unavailable", last]);
+      assert.deepEqual(phases.map(({ kind }) => kind), ["unavailable", last]);
       assert.equal(page.requests.length, 2);
     });
   }
@@ -272,7 +272,31 @@ test("a tab opened on an expired copy checks once instead of ending the session"
   t.mock.timers.setTime(START + 2 * HOUR);
   const { phases } = page.open();
   await settle();
-  assert.deepEqual(phases, [{ kind: "checking" }, { kind: "active" }]);
+  assert.deepEqual(phases, []);
+  assert.deepEqual(page.requests, [`GET ${SESSION_ACTIVITY_PATH}`]);
+});
+
+test("a page that just opened stays visible during its first check and hides for a later one", async (t) => {
+  const page = browser(t);
+  const { phases } = page.open();
+  window.dispatchEvent(new Event("pageshow"));
+  assert.deepEqual(phases, []);
+  await settle();
+  assert.deepEqual(phases, []);
+  assert.deepEqual(page.requests, [`GET ${SESSION_ACTIVITY_PATH}`]);
+  document.cookie = `${SESSION_REVISION_COOKIE}=second`;
+  window.dispatchEvent(new Event("focus"));
+  assert.deepEqual(phases, [{ kind: "checking" }]);
+});
+
+test("a session the server refuses on the first check needs a new sign-in and sends nothing more", async (t) => {
+  const page = browser(t, { answer: () => new Response(null, { status: 401 }) });
+  const { phases, monitor } = page.open();
+  await settle();
+  window.dispatchEvent(new Event("focus"));
+  await page.input();
+  await monitor.retry();
+  assert.deepEqual(phases, [{ kind: "refused" }]);
   assert.deepEqual(page.requests, [`GET ${SESSION_ACTIVITY_PATH}`]);
 });
 
@@ -384,7 +408,7 @@ test("the page still ends when browser storage is blocked", async (t) => {
     t.mock.timers.setTime(START + HOUR);
     window.dispatchEvent(new Event("focus"));
     await settle();
-    assert.deepEqual(tab.phases.map(({ kind }) => kind), ["checking", "active", "checking", "expired"]);
+    assert.deepEqual(tab.phases.map(({ kind }) => kind), ["checking", "expired"]);
     tab.monitor.stop();
   }
 });

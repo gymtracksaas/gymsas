@@ -16,7 +16,7 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 - **Lane & model(s):** Standard — Codex, then Claude Opus.
 - **Friction / mistake observed:** The first version wrote to the session row on every protected request and counted automatic requests as activity. Its database fixtures had no `auth.sessions` table, so CI failed.
 - **Root cause:** The limit was added beside the credential gate instead of inside it, and each disposable stack described the Supabase schema on its own.
-- **Guardrail proposal:** Done here. One shared session fixture serves every disposable stack, and the database tests fail if the gate writes or waits for the session row. Test missing browser deadlines across remounts and Realtime access before hook activation. Count requests with failing storage, an unavailable server and a token already capped at the session end.
+- **Guardrail proposal:** Done here. One shared session fixture serves every disposable stack, and the database tests fail if the gate writes or waits for the session row. Test missing browser deadlines across remounts and Realtime access before hook activation. Count requests with failing storage, an unavailable server and a token already capped at the session end. Run the complete browser suite again after each fix round: focused tests missed two regressions in the first page load.
 
 ### 2026-12-26 — Issue #773 (daily work in popups)
 - **Lane & models** Standard, Codex then Claude Opus, solo.

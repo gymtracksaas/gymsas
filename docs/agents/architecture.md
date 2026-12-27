@@ -165,9 +165,12 @@ nothing extends the eight-hour limit.
   the guard; `@CredentialGateInService()` says that the service checks the gate
   and the session itself.
 - **Deadline recovery.** When local deadlines are missing or unusable, the
-  browser hides protected content and makes one uncached `GET /session/activity`
-  through the web relay. The API reads the remaining times in a gated read-only
-  transaction. Only a `401` ends the session. After an outage or a timeout the
+  browser makes one uncached `GET /session/activity` through the web relay. The
+  API reads the remaining times in a gated read-only transaction. A page that
+  just opened stays visible during this check, because the server has just
+  authorized it, and a `401` opens `/login?reauth=1` like the server redirects
+  do. On a page that was already open, the check hides protected content first
+  and a `401` ends the session. After an outage or a timeout the
   page stays hidden and the browser tries again after 5, 15 and 30 seconds, then
   only on **Réessayer**, a return to the tab or a restored connection, with at
   most one automatic check per 5 seconds. There is no idle polling.

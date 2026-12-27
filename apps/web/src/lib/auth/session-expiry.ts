@@ -27,6 +27,7 @@ export type SessionPhase =
   | { kind: "unavailable" }
   | { kind: "active" }
   | { kind: "warning"; cause: "idle" | "absolute"; endsAt: number }
+  | { kind: "refused" }
   | { kind: "expired" };
 
 export type RenewalOutcome = "renewed" | "failed" | "ended";
@@ -135,6 +136,7 @@ export interface SessionExpiryMonitor {
 export function monitorSessionExpiry(onPhase: (phase: SessionPhase) => void): SessionExpiryMonitor {
   let tracked = freshDeadlines(currentRevision(), Date.now(), false);
   let phase: SessionPhase = ACTIVE;
+  let opening = true;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let checking: string | null = null;
   let pendingCheck: Promise<void> = Promise.resolve();
@@ -150,9 +152,13 @@ export function monitorSessionExpiry(onPhase: (phase: SessionPhase) => void): Se
     onPhase(next);
   }
 
-  function end() {
+  function end(kind: "expired" | "refused" = "expired") {
     clearTimeout(timer);
-    publish({ kind: "expired" });
+    publish({ kind });
+  }
+
+  function hasEnded() {
+    return phase.kind === "expired" || phase.kind === "refused";
   }
 
   function resetChecks() {
@@ -164,6 +170,7 @@ export function monitorSessionExpiry(onPhase: (phase: SessionPhase) => void): Se
     const revision = currentRevision();
     if (tracked.revision !== revision) {
       tracked = freshDeadlines(revision, now, false);
+      opening = false;
       resetChecks();
     }
     const stored = readDeadlines(revision, now);
@@ -190,20 +197,21 @@ export function monitorSessionExpiry(onPhase: (phase: SessionPhase) => void): Se
   function scheduleCheck() {
     const delay = CHECK_RETRIES_MS[failedChecks];
     failedChecks += 1;
+    opening = false;
     publish({ kind: "unavailable" });
     if (delay !== undefined) timer = setTimeout(evaluate, delay);
   }
 
   function recover(now: number) {
     if (checking === tracked.revision) return;
-    if (phase.kind !== "unavailable") publish({ kind: "checking" });
+    if (!opening && phase.kind !== "unavailable") publish({ kind: "checking" });
     const wait = lastCheck + CHECK_GAP_MS - now;
     if (wait > 0 && wait <= CHECK_GAP_MS) timer = setTimeout(evaluate, wait);
     else check();
   }
 
   function evaluate() {
-    if (stopped || phase.kind === "expired") return;
+    if (stopped || hasEnded()) return;
     clearTimeout(timer);
     const now = Date.now();
     sync(now);
@@ -212,6 +220,7 @@ export function monitorSessionExpiry(onPhase: (phase: SessionPhase) => void): Se
       return;
     }
     checking = null;
+    opening = false;
     resetChecks();
     const next = sessionPhase(tracked, now);
     if (next.kind === "expired") {
@@ -234,7 +243,7 @@ export function monitorSessionExpiry(onPhase: (phase: SessionPhase) => void): Se
       if (stopped || currentRevision() !== revision) return "failed";
       if (method === "GET" && checking !== revision) return "failed";
       if (response.status === 401) {
-        end();
+        end(method === "GET" && opening ? "refused" : "expired");
         return "ended";
       }
       if (!response.ok) return "failed";
@@ -270,7 +279,7 @@ export function monitorSessionExpiry(onPhase: (phase: SessionPhase) => void): Se
   }
 
   async function retry() {
-    if (stopped || tracked.confirmed || phase.kind === "expired") return;
+    if (stopped || tracked.confirmed || hasEnded()) return;
     if (checking === null) {
       clearTimeout(timer);
       check();
@@ -279,7 +288,7 @@ export function monitorSessionExpiry(onPhase: (phase: SessionPhase) => void): Se
   }
 
   function onActivity(event: Event) {
-    if (!event.isTrusted || !tracked.confirmed || phase.kind === "expired" || ("repeat" in event && event.repeat === true)) return;
+    if (!event.isTrusted || !tracked.confirmed || hasEnded() || ("repeat" in event && event.repeat === true)) return;
     const now = Date.now();
     const overdue = sessionPhase(tracked, now).kind === "expired";
     if (!overdue && !renewalDue(tracked, now)) return;

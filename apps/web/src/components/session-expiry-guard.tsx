@@ -6,6 +6,7 @@ import { createPortal, flushSync } from "react-dom";
 
 import { Button } from "@/components/ui/button";
 import { dialogClass, overlayClass } from "@/components/ui/dialog";
+import { REAUTHENTICATE_PATH } from "@/lib/auth/auth-flow";
 import { monitorSessionExpiry, type SessionExpiryMonitor, type SessionPhase } from "@/lib/auth/session-expiry";
 import { currentSessionRevision, observeSessionRevision } from "@/lib/auth/session-revision";
 import { cn } from "@/lib/utils";
@@ -202,10 +203,14 @@ export function SessionExpiryGuard({ children, copy = FRENCH_COPY, reloadOnSessi
     });
   }, [reloadOnSessionChange]);
 
+  useEffect(() => {
+    if (phase.kind === "refused") window.location.replace(REAUTHENTICATE_PATH);
+  }, [phase.kind]);
+
   const retry = useCallback(async () => monitor.current?.retry(), []);
   const stay = useCallback(async () => await monitor.current?.renew() !== "failed", []);
 
-  if (phase.kind === "checking") return null;
+  if (phase.kind === "checking" || phase.kind === "refused") return null;
   if (phase.kind === "unavailable") return <SessionUnavailableScreen copy={copy} onRetry={retry} />;
   if (phase.kind === "expired") return <SessionEndedScreen copy={copy} revision={endedRevision} />;
   return (

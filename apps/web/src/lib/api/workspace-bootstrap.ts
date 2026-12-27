@@ -2,6 +2,7 @@ import "server-only";
 
 import { cache } from "react";
 
+import { REAUTHENTICATE_PATH } from "../auth/auth-flow.ts";
 import { getCredentialOnboarding, type CredentialOnboardingStatus } from "./credential-onboarding.ts";
 import { getMeContext, type MeContext } from "./me-context.ts";
 
@@ -14,7 +15,7 @@ export type WorkspaceBootstrap =
   | { kind: "session_invalidated" }
   | { kind: "unavailable"; onboardingVerified?: true };
 
-export const SESSION_INVALIDATED_REAUTH_PATH = "/login?reauth=1";
+export const SESSION_INVALIDATED_REAUTH_PATH = REAUTHENTICATE_PATH;
 
 export function isSessionInvalidated(
   bootstrap: WorkspaceBootstrap,
