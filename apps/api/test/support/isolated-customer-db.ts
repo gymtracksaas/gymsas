@@ -46,13 +46,21 @@ export async function applyCustomerMigrations(
 }
 
 export async function prepareCustomerDatabase(admin: ReturnType<typeof postgres>, throughVersion?: string) {
-  await admin.unsafe(`CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;
+  await admin.unsafe(`CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role; CREATE ROLE supabase_auth_admin;
     CREATE SCHEMA auth; CREATE TABLE auth.users(id uuid PRIMARY KEY);
+    CREATE TABLE auth.sessions(id uuid PRIMARY KEY, user_id uuid NOT NULL, created_at timestamptz NOT NULL DEFAULT clock_timestamp());
     CREATE SCHEMA storage;
     CREATE TABLE storage.objects (id uuid PRIMARY KEY, bucket_id text NOT NULL);
     ALTER TABLE storage.objects ENABLE ROW LEVEL SECURITY;
     CREATE SCHEMA supabase_migrations;
     CREATE TABLE supabase_migrations.schema_migrations(version text PRIMARY KEY);`);
+
+  await admin.unsafe(`CREATE SCHEMA realtime;
+      CREATE TABLE realtime.messages(extension text NOT NULL, topic text NOT NULL);
+      ALTER TABLE realtime.messages ENABLE ROW LEVEL SECURITY;
+      GRANT SELECT ON realtime.messages TO authenticated;
+      CREATE FUNCTION realtime.topic() RETURNS text LANGUAGE sql STABLE AS
+        $$ SELECT nullif(current_setting('gymtrack.realtime_topic', true), '') $$;`);
 
   await applyCustomerMigrations(admin, { throughVersion });
   await admin`ALTER ROLE gymtrack_runtime LOGIN`;

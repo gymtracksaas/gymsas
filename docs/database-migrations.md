@@ -93,3 +93,35 @@ Historical Oct 2026 cutover notes (`GYM-77`, `GYM-78/79`, `GYM-90/91`) are prese
 - PROD SQL runs only inside an authorized release. Follow the [production release authority](../AGENTS.md#standing-authorization) for every PROD step. Keep credentials and values out of logs and reports.
 
 See [security](agents/architecture.md#database-and-authorization-boundary) and [delivery](delivery.md). Verify the live PostgreSQL version, creator and target at execution time; CI's PostgreSQL version does not establish the hosted version.
+
+## Session-expiry migration and hook
+
+Session expiry uses a forward migration for its server-owned per-session
+activity table, Auth hook function, and Realtime RLS gate. Apply the migration
+before deploying API code that calls it. The Supabase Free plan does not provide
+native time-box or inactivity settings, so the Free-compatible Custom Access
+Token Hook must also be enabled in hosted DEV after the function is present;
+`supabase/config.toml` enables it only for local Supabase and does not alter
+hosted project settings. Verify that a newly issued and refreshed JWT reaches
+the hook, and that hook errors fail token issuance, before treating hosted
+refresh as blocked. Apply the migration, deploy the API, then enable the hosted
+hook. Do not enable it before the migration because Auth token issuance would
+fail closed while the function is absent.
+
+There is no trusted pre-rollout activity history. A legacy session without a
+new activity row is treated as inactive since its Auth creation time; sessions
+older than one hour will require a fresh sign-in. Do not backfill from browser
+or refreshed-token timestamps.
+
+Session activity is written only by the API after verifying the JWT. The DB
+clock and the signed `session_id` determine creation and last activity. Auth
+refreshes never call the activity writer. Direct authenticated Realtime access
+reads only the current session's row under RLS; browser roles cannot write the
+activity table. Service-role operations and signed URLs remain outside this
+RLS boundary and must not be used as substitutes for an authenticated API
+request.
+The migration requires `realtime.messages` to exist and aborts atomically if
+it does not. The hook caps JWT expiry at the next session deadline so a
+connected private Realtime channel cannot retain cached authorization past
+that token's expiry. Confirm the hosted Realtime disconnect behavior with a
+long-lived DEV subscription before claiming that boundary as verified.

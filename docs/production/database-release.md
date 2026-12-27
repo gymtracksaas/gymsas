@@ -8,6 +8,13 @@
 
 **Vocabulary:** the *baseline* is the observed live PROD state at the moment the release is opened. The *candidate* is the reviewed app/config/SQL tuple on the tagged `main` SHA. The *published tuple* is the observed pairing of target, app SHA, config SHA, schema prefix, catalog digest and deployment ID. One release and one published tuple at a time.
 
+Session-expiry releases also require the Auth Custom Access Token Hook to be
+configured for the released database function. SQL migrations do not change
+that hosted Auth setting. Apply its migration, deploy the API, then enable the
+hook; a database rollback alone does not revert the hook setting. Include the
+setting in the reviewed provider configuration and release evidence before any
+PROD release containing session expiry.
+
 ## Authority gates before any PROD database write
 
 Stop before step 1 if any row is false. Record the evidence, not just the assertion.

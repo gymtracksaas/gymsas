@@ -23,6 +23,7 @@ import { SupabaseJwtGuard } from './supabase-jwt.guard.js';
 import type { SupabaseJwtService } from './supabase-jwt.service.js';
 import type { AuthenticatedUser } from './auth-user.js';
 import type { DatabaseService } from '../database/database.service.js';
+import type { SessionTimeoutService } from './session-timeout.service.js';
 import type { SQL } from 'drizzle-orm';
 import { PgDialect } from 'drizzle-orm/pg-core';
 
@@ -498,6 +499,7 @@ function guardWith(options: {
   return new SupabaseJwtGuard(
     jwt,
     gateService,
+    { recordProtectedRequest: async () => {} } as unknown as SessionTimeoutService,
     reflector(options.exempt === true),
   );
 }

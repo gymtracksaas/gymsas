@@ -146,6 +146,49 @@ transports. Avoid sibling-controller calls and `forwardRef` cycles.
   queue cap and their acquisition deadlines.
 - Keep JWTs, auth headers, tokens, credentials, and raw PII out of logs.
 
+### Session expiry
+
+Session limits are enforced against the signed Supabase `session_id` and the
+server-owned `auth.sessions.created_at`, with a maximum age of eight hours and
+one hour since the last verified protected API request. Every request that
+passes JWT verification and reaches the API guard counts, including protected
+read requests and requests later denied by organization permissions. Auth token
+refreshes, status reads, and client-provided timestamps do not advance activity.
+A request updates only its own session row; activity on another device cannot
+extend it.
+Database errors deny protected requests with `503`, and expired or missing
+session state denies with `401` / `SESSION_INVALIDATED`.
+
+Before this enforcement is introduced, there is no trusted activity history to
+backfill. A legacy session without an activity row is treated as inactive since
+its Auth creation time, so sessions older than one hour will require a fresh
+sign-in at cutover. Never backfill activity from browser or refreshed-token
+timestamps.
+
+The Free-compatible Custom Access Token Hook rejects token issuance and refresh
+after either limit. The migration defines that hook and `supabase/config.toml`
+enables it for local Supabase; the hosted DEV Auth Hook must be configured to
+the same function after the migration exists. A migration alone does not change
+hosted Auth settings. API checks still reject expired sessions if a hosted hook
+has not yet been enabled, but refresh may continue issuing unusable tokens.
+The hook caps each JWT `exp` at the earlier server-owned session deadline,
+rounded down to a whole second. Supabase Realtime caches private-channel
+authorization until a new JWT arrives or the current JWT expires, so a
+connected channel must close or reauthorize by that deadline. Verify this with
+an open DEV channel; a database policy test alone cannot prove the disconnect.
+
+The Data API exposes only `public` and `graphql_public`; Gymtrack business and
+private tables are not directly exposed to browser roles. The authenticated
+announcement Realtime surface is additionally gated by a restrictive policy
+against per-session activity. Private profile photos use server-side Storage
+requests through guarded API routes; the `gymtrack-profile-photos` bucket has a
+restrictive `storage.objects` policy denying browser roles. No signed-URL flow
+or browser RPC to private functions exists in this repository. Server-side
+Storage and Auth Admin credentials bypass user RLS, so user-initiated access
+must pass the API guard. Public buckets and already-issued signed URLs cannot
+be bounded by these session rows; any future direct-access feature needs its
+own expiry boundary.
+
 ## Stack ownership and official docs
 
 Read `package.json` and `pnpm-lock.yaml` for pinned Node/pnpm and package

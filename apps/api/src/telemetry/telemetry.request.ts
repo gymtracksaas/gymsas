@@ -13,6 +13,8 @@ export type AuthenticationFailure =
   | 'malformed_bearer'
   | 'invalid_token'
   | 'expired_token'
+  | 'session_expired'
+  | 'session_status_unavailable'
   | 'jwks_unavailable'
   | 'verification_unavailable'
   | 'credential_gate_unavailable'

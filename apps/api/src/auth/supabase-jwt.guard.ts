@@ -16,6 +16,7 @@ import {
 } from './credential-gate.service.js';
 import { CREDENTIAL_GATE_EXEMPT } from './credential-gate.decorator.js';
 import type { AuthenticatedUser } from './auth-user.js';
+import { SessionTimeoutService } from './session-timeout.service.js';
 
 export const REQUEST_USER_KEY = 'user';
 
@@ -58,6 +59,7 @@ export class SupabaseJwtGuard implements CanActivate {
   constructor(
     private readonly supabaseJwt: SupabaseJwtService,
     private readonly credentialGate: CredentialGateService,
+    private readonly sessionTimeout: SessionTimeoutService,
     private readonly reflector: Reflector,
   ) {}
 
@@ -86,6 +88,15 @@ export class SupabaseJwtGuard implements CanActivate {
         throw error;
       }
       throw new UnauthorizedException('Not authenticated');
+    }
+
+    try {
+      await this.sessionTimeout.recordProtectedRequest(request.user);
+    } catch (error) {
+      authenticationFailures.set(request, error instanceof UnauthorizedException
+        ? 'session_expired'
+        : 'session_status_unavailable');
+      throw error;
     }
 
     const exempt = this.reflector.getAllAndOverride<boolean>(CREDENTIAL_GATE_EXEMPT, [

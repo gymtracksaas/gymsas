@@ -12,6 +12,12 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 
 ## Entries (newest first)
 
+### 2026-12-27 — Issue #779 (session expiry)
+- **Lane & model(s):** Standard — Codex, solo.
+- **Friction / mistake observed:** The prepared SQL version fell behind two new migrations, and local PostgreSQL 17 was unavailable.
+- **Root cause:** The isolated worktree stayed on its original DEV baseline while develop advanced.
+- **Guardrail proposal:** None (one-off); rebase and keep the PR Draft until database acceptance runs.
+
 ### 2026-12-26 — Issue #773 (daily work in popups)
 - **Lane & models** Standard, Codex then Claude Opus, solo.
 - **Friction** Repeating registration after a cash policy change hid the required code field.
@@ -130,9 +136,3 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 - **Friction / mistake observed:** The browser test mail server finds the password by its English label, so a change of text alone would have stopped every sign-in journey. Those journeys do not run on a pull request.
 - **Root cause:** The text and HTML versions, and the test mail server, each repeated the words. Nothing compared them.
 - **Guardrail proposal:** None (one-off). A unit test now checks that every line of the text version is also in the HTML version.
-
-### 2026-12-24 — Issue #652, PR #692 (API warning levels)
-- **Lane & source:** Standard. Started by Amine8M (Codex), finished by Claude Opus.
-- **Friction / mistake observed:** The first version kept a revoked session in INFO. Its category ends in `_denied` like the role refusals, but its status is 401.
-- **Root cause:** Completion logs always used INFO, and the mail adapter returned failures without a log event. The category name alone does not separate a rejected sign-in from a refused action.
-- **Guardrail proposal:** None (one-off). The level follows the status, and the telemetry test covers both statuses of `credential_gate_denied`.

@@ -13,3 +13,7 @@ schema_paths = []
 [db.seed]
 enabled = false
 sql_paths = []
+
+[auth.hook.custom_access_token]
+enabled = true
+uri = "pg-functions://postgres/public/custom_access_token_hook"

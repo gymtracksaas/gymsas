@@ -10,6 +10,7 @@ import { setActiveTelemetryRuntime, type TelemetryRuntime } from '../telemetry/t
 import { SupabaseJwtService } from './supabase-jwt.service.js';
 import { SupabaseJwtGuard } from './supabase-jwt.guard.js';
 import type { CredentialGateService } from './credential-gate.service.js';
+import type { SessionTimeoutService } from './session-timeout.service.js';
 
 const KEY_ID = 'wave1-test-key';
 
@@ -84,6 +85,7 @@ describe('Supabase JWT authorization boundary', () => {
       {
         evaluate: async () => ({ kind: 'allow' }),
       } as unknown as CredentialGateService,
+      { recordProtectedRequest: async () => {} } as unknown as SessionTimeoutService,
       { getAllAndOverride: () => undefined } as unknown as Reflector,
     );
   });
@@ -370,6 +372,7 @@ describe('JWKS fetch instrumentation', () => {
       const failingGuard = new SupabaseJwtGuard(
         failingService,
         { evaluate: async () => ({ kind: 'allow' }) } as unknown as CredentialGateService,
+        { recordProtectedRequest: async () => {} } as unknown as SessionTimeoutService,
         { getAllAndOverride: () => undefined } as unknown as Reflector,
       );
       const req = requestWithAuthorization(`Bearer ${await signToken('user-1')}`);
