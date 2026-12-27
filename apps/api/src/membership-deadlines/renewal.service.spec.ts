@@ -245,6 +245,7 @@ describe('atomic renewal (collectCash true)', () => {
     expect(result.id).toBe(renewedId);
     expect(result.periodId).toBe(periodId);
     expect(result.receipt).toEqual({
+      membershipId: renewedId,
       paymentId: expect.stringMatching(/^[0-9a-f-]{36}$/i),
       exempt: false,
       member: { id: memberId, firstName: 'Atlas', lastName: 'One', phone: '+212600000001', memberNumber: 'GT-000042' },

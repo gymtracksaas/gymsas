@@ -51,6 +51,8 @@ const writesGatedInTransaction = [
 
 const guardGated: string[] = [];
 
+const readsByPost = ['MembershipDeadlinesController.checkMessage'];
+
 const adminControllers = [
   AdminApplicationsController, AdminApprovalController, AdminLifecycleController, AdminProvisioningController,
   FirstOwnerController, OwnerInvitationsController,
@@ -103,7 +105,8 @@ describe('customer route credential gate inventory', () => {
     expect(all.filter((route) => !route.exempt).map((route) => route.name).sort()).toEqual(guardGated);
     expect(all.filter((route) => route.exempt && !route.inService)).toEqual([]);
     for (const route of all.filter((route) => route.exempt && !route.inTransaction)) {
-      expect(route.method, `${route.name} reads gate inside its read transaction`).toBe(RequestMethod.GET);
+      expect(route.method, `${route.name} reads gate inside its read transaction`)
+        .toBe(readsByPost.includes(route.name) ? RequestMethod.POST : RequestMethod.GET);
     }
   });
 

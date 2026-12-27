@@ -223,7 +223,7 @@ describe('deadline preview pagination', () => {
           expect(second.hasMore).toBe(false);
           for (const item of [...first.items, ...second.items]) {
             expect(Object.keys(item).sort()).toEqual([
-              'date', 'memberNumber', 'membershipId', 'name', 'paymentState', 'periodId', 'phone', 'plan', 'planId', 'site',
+              'amountMinor', 'date', 'memberId', 'memberNumber', 'membershipId', 'name', 'paymentState', 'periodId', 'phone', 'plan', 'planId', 'site', 'siteId',
             ]);
             expect(typeof item.membershipId).toBe('string');
             expect(typeof item.date).toBe('string');
@@ -233,6 +233,7 @@ describe('deadline preview pagination', () => {
             if (!actor.periods) {
               expect(item.periodId).toBeNull();
               expect(item.paymentState).toBe('review');
+              expect(item.amountMinor).toBeNull();
             }
           }
           if (actor.periods) {
@@ -407,7 +408,7 @@ describe('dashboard overdue preview', () => {
     const six = (await readLate(ownerUser)).overdue;
     expect(periodsOf(six)).toEqual(ordered);
     expect(six.hasMore).toBe(false);
-    expect(six.items[0]).toMatchObject({ plan: 'Overdue Monthly', paymentState: 'overdue', site: 'Early Site' });
+    expect(six.items[0]).toMatchObject({ plan: 'Overdue Monthly', paymentState: 'overdue', site: 'Early Site', amountMinor: '25000' });
 
     const oldest = await addPeriod(50);
     const seven = (await readLate(ownerUser)).overdue;
@@ -884,7 +885,7 @@ describe('dashboard deadline previews', () => {
         const result = await readAll(actor.userId);
         for (const item of [...result.paired.upcoming.items, ...result.paired.expired.items]) {
           expect(Object.keys(item).sort()).toEqual([
-            'date', 'memberNumber', 'membershipId', 'name', 'paymentState', 'periodId', 'phone', 'plan', 'planId', 'site',
+            'amountMinor', 'date', 'memberId', 'memberNumber', 'membershipId', 'name', 'paymentState', 'periodId', 'phone', 'plan', 'planId', 'site', 'siteId',
           ]);
           expect(item.memberNumber).toMatch(/^GT-\d{6,}$/);
           if (!actor.plans) expect(item.plan).toBeNull();
@@ -892,7 +893,10 @@ describe('dashboard deadline previews', () => {
           if (!actor.periods) {
             expect(item.periodId).toBeNull();
             expect(item.paymentState).toBe('review');
+            expect(item.amountMinor).toBeNull();
           }
+          expect(item.siteId).toBe(site);
+          expect(customerIds).toContain(item.memberId);
         }
         const previewSql = result.sqlText;
         if (actor.plans) expect(previewSql).toContain('membership_plans');
@@ -908,15 +912,15 @@ describe('dashboard deadline previews', () => {
         expect(result.paired.expired.hasMore).toBe(true);
         if (actor.periods) {
           expect(result.paired.upcoming.items.find((item) => item.membershipId === upcoming[0]))
-            .toMatchObject({ periodId: periodUpcomingOverdue, paymentState: 'overdue' });
+            .toMatchObject({ periodId: periodUpcomingOverdue, paymentState: 'overdue', amountMinor: '25000' });
           expect(result.paired.upcoming.items.find((item) => item.membershipId === upcoming[1]))
-            .toMatchObject({ periodId: periodUpcomingPaid, paymentState: 'paid' });
+            .toMatchObject({ periodId: periodUpcomingPaid, paymentState: 'paid', amountMinor: null });
           expect(result.paired.upcoming.items.find((item) => item.membershipId === upcoming[3]))
-            .toMatchObject({ periodId: periodUpcomingExempt, paymentState: 'exempt' });
+            .toMatchObject({ periodId: periodUpcomingExempt, paymentState: 'exempt', amountMinor: null });
           expect(result.paired.upcoming.items.find((item) => item.membershipId === upcoming[4]))
             .toMatchObject({ periodId: null, paymentState: 'review' });
           expect(result.paired.expired.items.find((item) => item.membershipId === expired[0]))
-            .toMatchObject({ periodId: periodExpiredOverdue, paymentState: 'overdue' });
+            .toMatchObject({ periodId: periodExpiredOverdue, paymentState: 'overdue', amountMinor: '25000' });
           expect(result.paired.expired.items.find((item) => item.membershipId === expired[3]))
             .toMatchObject({ periodId: null, paymentState: 'review' });
           expect(result.paired.expired.items.map((item) => item.membershipId)).not.toContain(expired[1]);

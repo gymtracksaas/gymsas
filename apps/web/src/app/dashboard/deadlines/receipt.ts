@@ -1,10 +1,11 @@
 import { formatMad, formatSiteDate, formatSiteDateTime, MOROCCO_TIME_ZONE } from "../../../lib/format.ts";
-import { normalizePhone } from "../../../lib/phone.ts";
+import { receiptWords, type MessageLanguage } from "../_components/member-message/texts.ts";
 import type { ResponseValidator } from "@/lib/api/customer-api";
 
 import { createResponseReaders, DATE, UUID } from "./response-fields.ts";
 
 export interface ReceiptSummary {
+  membershipId: string;
   paymentId: string | null;
   exempt: boolean;
   member: { id: string; firstName: string; lastName: string; phone: string | null; memberNumber: string };
@@ -51,6 +52,7 @@ export const parseReceiptSummary: ResponseValidator<ReceiptSummary> = (value) =>
     throw new Error("Invalid receipt summary");
   }
   return {
+    membershipId: uuid(row.membershipId),
     paymentId: paymentId === null ? null : uuid(paymentId),
     exempt: row.exempt,
     member: {
@@ -70,16 +72,6 @@ export const parseReceiptSummary: ResponseValidator<ReceiptSummary> = (value) =>
     recordedAt: string(row.recordedAt),
   };
 };
-
-export function whatsappDigits(raw: unknown): string | null {
-  return typeof raw === "string" ? normalizePhone(raw)?.slice(1) ?? null : null;
-}
-
-export function whatsappHref(phone: string, message: string): string {
-  const digits = whatsappDigits(phone);
-  if (!digits) return "";
-  return "https://wa.me/" + digits + "?text=" + encodeURIComponent(message);
-}
 
 export function dayAfter(isoDate: string): string {
   if (!DATE.test(isoDate)) return "";
@@ -133,30 +125,18 @@ export function receiptRenewalFrom(
 }
 
 export const receiptLabels = {
-  title: "Reçu d’encaissement",
-  freeTitle: "Reçu d’inscription",
-  member: "Membre",
+  ...receiptWords.fr,
   site: "Site",
-  plan: "Formule",
-  period: "Période",
-  membershipEnds: "Fin d'abonnement",
-  renewalFrom: "Renouvellement à partir du",
-  amount: "Montant",
-  receipt: "Reçu",
-  free: "Formule gratuite",
   cash: "Espèces",
   whatsapp: "Envoyer le reçu WhatsApp",
   copy: "Copier le reçu",
   copied: "Reçu copié.",
   copyFailed: "Copie impossible. Sélectionnez le texte du reçu.",
-  recorded: "Encaissé le",
-  recordedFree: "Enregistré le",
-  exempt: "Exonéré",
 } as const;
 
-export function receiptAmountLine(receipt: ReceiptSummary): string {
+export function receiptAmountLine(receipt: ReceiptSummary, language: MessageLanguage = "fr"): string {
   const amount = formatMad(receipt.amountMinor);
-  return receipt.exempt ? `${amount} (${receiptLabels.free})` : amount;
+  return receipt.exempt ? `${amount} (${receiptWords[language].free})` : amount;
 }
 
 function formatRecordedAt(receipt: ReceiptSummary, timeZone: string): string {
@@ -176,26 +156,25 @@ export function receiptText(
   receipt: ReceiptSummary,
   timeZone = MOROCCO_TIME_ZONE,
   operation: ReceiptOperation = "registration",
+  { language = "fr", cancelled = false }: { language?: MessageLanguage; cancelled?: boolean } = {},
 ): string {
-  const copy = receiptLabels;
-  const member = `${receipt.member.firstName} ${receipt.member.lastName} (${receipt.member.memberNumber})`;
-  const plan = `${receipt.plan.name} · ${receipt.plan.durationMonths} mois`;
-  const period = `${formatSiteDate(receipt.startDate)} – ${formatSiteDate(receipt.endDate)}`;
-  const renewalFrom = receiptRenewalFrom(receipt, operation, timeZone);
-  const recorded = receiptRecordedAt(receipt, timeZone);
+  const copy = receiptWords[language];
+  const line = (label: string, value: string) => `${label}${copy.separator}${value}`;
+  const renewalFrom = cancelled ? undefined : receiptRenewalFrom(receipt, operation, timeZone);
   const title = receipt.exempt ? copy.freeTitle : copy.title;
   const recordedLabel = receipt.exempt ? copy.recordedFree : copy.recorded;
   const reference = receipt.paymentId
     ? `${copy.receipt} ${receipt.paymentId}`
-    : `${copy.exempt} · ${receipt.exempt ? copy.free : copy.cash}`;
+    : `${copy.exempt} · ${receipt.exempt ? copy.free : receiptLabels.cash}`;
   return [
     `${title} — ${receipt.site.name}`,
-    `${copy.member} : ${member}`,
-    `${copy.plan} : ${plan}`,
-    `${copy.period} : ${period}`,
-    `${copy.membershipEnds} : ${formatSiteDate(receipt.endDate)}`,
-    ...(renewalFrom ? [`${copy.renewalFrom} : ${formatSiteDate(renewalFrom)}`] : []),
-    `${copy.amount} : ${receiptAmountLine(receipt)}`,
-    `${reference} · ${recordedLabel} ${recorded}`,
+    ...(cancelled ? [copy.cancelled] : []),
+    line(copy.member, `${receipt.member.firstName} ${receipt.member.lastName} (${receipt.member.memberNumber})`),
+    line(copy.plan, `${receipt.plan.name} · ${receipt.plan.durationMonths} ${copy.months(receipt.plan.durationMonths)}`),
+    line(copy.period, `${formatSiteDate(receipt.startDate)} – ${formatSiteDate(receipt.endDate)}`),
+    line(copy.membershipEnds, formatSiteDate(receipt.endDate)),
+    ...(renewalFrom ? [line(copy.renewalFrom, formatSiteDate(renewalFrom))] : []),
+    line(copy.amount, receiptAmountLine(receipt, language)),
+    `${reference} · ${recordedLabel} ${receiptRecordedAt(receipt, timeZone)}`,
   ].join("\n");
 }

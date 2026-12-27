@@ -113,6 +113,9 @@ test("deadline rows carry the member phone for the WhatsApp reminder", () => {
   const page = deadlinePage({
     items: [{
       membershipId: id(70),
+      memberId: id(72),
+      siteId: id(2),
+      amountMinor: null,
       periodId: id(71),
       name: "Amina Idrissi",
       memberNumber: "GT-000123",
@@ -129,6 +132,9 @@ test("deadline rows carry the member phone for the WhatsApp reminder", () => {
   const withoutPhone = deadlinePage({
     items: [{
       membershipId: id(70),
+      memberId: id(72),
+      siteId: id(2),
+      amountMinor: null,
       periodId: null,
       name: "Sans telephone",
       memberNumber: "GT-000124",
@@ -144,7 +150,7 @@ test("deadline rows carry the member phone for the WhatsApp reminder", () => {
 
   assert.throws(() => deadlinePage({
     items: [{
-      membershipId: id(70), periodId: null, name: "X", memberNumber: "GT-000125",
+      membershipId: id(70), memberId: id(72), siteId: id(2), amountMinor: null, periodId: null, name: "X", memberNumber: "GT-000125",
       phone: 42, site: "Centre", plan: "Mensuel", date: "2026-11-30", paymentState: "unpaid",
     }],
     hasMore: false,
@@ -155,6 +161,9 @@ test("a row without plans.read keeps its plan empty instead of rejecting the pag
   const page = deadlinePage({
     items: [{
       membershipId: id(70),
+      memberId: id(72),
+      siteId: id(2),
+      amountMinor: null,
       periodId: id(71),
       name: "Sans formule",
       memberNumber: "GT-000126",
@@ -171,7 +180,7 @@ test("a row without plans.read keeps its plan empty instead of rejecting the pag
 
   assert.throws(() => deadlinePage({
     items: [{
-      membershipId: id(70), periodId: null, name: "X", memberNumber: "GT-000127",
+      membershipId: id(70), memberId: id(72), siteId: id(2), amountMinor: null, periodId: null, name: "X", memberNumber: "GT-000127",
       phone: null, site: "Centre", plan: 7, date: "2026-11-30", paymentState: "unpaid",
     }],
     hasMore: false,
@@ -187,4 +196,15 @@ test("membership period page keeps the membership's collectable periods and drop
   ]);
   assert.throws(() => read({ items: [period(9, "unpaid", id(10))] }), "a period of another membership is rejected");
   assert.throws(() => read({ items: [period(9, "review")] }), "an unknown period state is rejected");
+});
+
+test("deadline rows need the member, the site and an exact amount still owed", () => {
+  const row = {
+    membershipId: id(70), memberId: id(72), siteId: id(2), periodId: id(71), name: "Amina Idrissi", memberNumber: "GT-000123",
+    phone: null, site: "Centre", plan: null, date: "2026-11-30", amountMinor: "20000", paymentState: "unpaid",
+  };
+  assert.deepEqual(deadlinePage({ items: [row], hasMore: false }).items, [row]);
+  for (const wrong of [{ memberId: undefined }, { memberId: "x" }, { siteId: null }, { amountMinor: undefined }, { amountMinor: 20000 }, { amountMinor: "200.00" }, { amountMinor: "-1" }]) {
+    assert.throws(() => deadlinePage({ items: [{ ...row, ...wrong }], hasMore: false }), JSON.stringify(wrong));
+  }
 });

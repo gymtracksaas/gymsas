@@ -1,5 +1,5 @@
 import { Readable } from 'node:stream';
-import { Body, Controller, Get, Headers, Param, Post, Req, Res, StreamableFile } from '@nestjs/common';
+import { Body, Controller, Get, Headers, HttpCode, Param, Post, Req, Res, StreamableFile } from '@nestjs/common';
 import { organizationHeader } from '../customer-domain/validation/scalars.js';
 import { RenewalService } from './renewal.service.js';
 import type { Request, Response } from 'express';
@@ -9,6 +9,7 @@ import { CredentialGateInService, CredentialGateInTransaction } from '../auth/au
 import { CustomerDomainHttp, invalidRequest, pagination, queryRecord, rawCustomerQuery, uuid } from '../customer-domain/index.js';
 import { boundedRead, EXPORT_READ_LIMITS } from '../database/read-budget.js';
 import { MembershipDeadlinesService, type DeadlineFilters } from './membership-deadlines.service.js';
+import { messageCheckInput } from './message-check.js';
 
 function deadlineFilters(query: Record<string, string>): DeadlineFilters {
   const view = query.view ?? 'today';
@@ -40,6 +41,23 @@ export class MembershipDeadlinesController {
   renew(@CurrentUser() user: AuthenticatedUser, @Headers('x-organization-id') org: unknown, @Param('id') id: unknown,
     @Headers('idempotency-key') key: unknown, @Body() body: unknown) {
     return this.renewals.renew(user, org, id, body, key);
+  }
+
+  @Post(':id/message-check')
+  @HttpCode(200)
+  @CredentialGateInService()
+  checkMessage(
+    @CurrentUser() user: AuthenticatedUser,
+    @Headers('x-organization-id') org: unknown,
+    @Param('id') id: unknown,
+    @Body() body: unknown,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    return boundedRead(response, (budget) => this.deadlines.checkMessageForRequest(user, () => ({
+      organizationId: organizationHeader(org),
+      id: uuid(id),
+      check: messageCheckInput(body),
+    }), budget));
   }
 
   @Get()

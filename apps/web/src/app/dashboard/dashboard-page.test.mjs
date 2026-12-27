@@ -27,7 +27,7 @@ const bucket = { count: 1, netAmountMinor: "30000", reversedCount: 0, reversedAm
 const empty = { items: [], hasMore: false };
 
 const lateRow = (n, overrides = {}) => ({
-  membershipId: id(70), periodId: id(80 + n), name: "Late Member", memberNumber: "GT-000123", phone: "+212600000001",
+  membershipId: id(70), memberId: id(72), siteId: id(2), amountMinor: "30000", periodId: id(80 + n), name: "Late Member", memberNumber: "GT-000123", phone: "+212600000001",
   site: "Centre", plan: "Quarterly", date: `2026-11-${10 + n}`, paymentState: "overdue", ...overrides,
 });
 

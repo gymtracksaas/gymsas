@@ -223,7 +223,7 @@ function DeadlineList({ list, view, organizationId }: {
                     }}
                   />
                 )}
-                <ReminderButtons date={item.date} kind={kind} name={item.name} phone={item.phone} />
+                <ReminderButtons kind={kind} row={item} />
               </div>
             </li>
           ))}

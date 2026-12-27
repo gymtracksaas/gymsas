@@ -3,8 +3,9 @@
 import { useState } from "react";
 import { formatSiteDate } from "@/lib/format";
 import { Button } from "@/components/ui/button";
+import { MessageButton } from "../_components/member-message/message-button";
 
-import { receiptAmountLine, receiptLabels, receiptRecordedAt, receiptRenewalFrom, receiptText, whatsappHref, type ReceiptOperation, type ReceiptSummary } from "./receipt";
+import { receiptAmountLine, receiptLabels, receiptRecordedAt, receiptRenewalFrom, receiptText, type ReceiptOperation, type ReceiptSummary } from "./receipt";
 
 export function ReceiptSummaryCard({ receipt, operation, timeZone, className }: {
   receipt: ReceiptSummary;
@@ -15,7 +16,6 @@ export function ReceiptSummaryCard({ receipt, operation, timeZone, className }: 
   const [copyState, setCopyState] = useState<"idle" | "copied" | "failed">("idle");
   const renewalFrom = receiptRenewalFrom(receipt, operation, timeZone);
   const text = receiptText(receipt, timeZone, operation);
-  const whatsapp = receipt.member.phone ? whatsappHref(receipt.member.phone, text) : "";
   const title = receipt.exempt ? receiptLabels.freeTitle : receiptLabels.title;
   const methodLabel = receipt.exempt ? receiptLabels.free : receiptLabels.cash;
   const rows: Array<[string, string]> = [
@@ -46,7 +46,21 @@ export function ReceiptSummaryCard({ receipt, operation, timeZone, className }: 
     </dl>
     <p className="mt-2 text-xs text-muted-foreground">{methodLabel} · {receiptRecordedAt(receipt, timeZone)}</p>
     <div className="mt-3 flex flex-wrap gap-2">
-      {whatsapp ? <Button asChild size="operational"><a href={whatsapp} rel="noreferrer" target="_blank">{receiptLabels.whatsapp}</a></Button> : null}
+      <MessageButton
+        key={receipt.paymentId ?? receipt.membershipId}
+        size="operational"
+        subject={{
+          membershipId: receipt.membershipId,
+          memberId: receipt.member.id,
+          siteId: receipt.site.id,
+          name: `${receipt.member.firstName} ${receipt.member.lastName}`,
+          phone: receipt.member.phone,
+          facts: { purpose: "receipt", paymentId: receipt.paymentId, status: "valid", startDate: receipt.startDate, endDate: receipt.endDate },
+          receipt,
+          operation,
+          timeZone,
+        }}
+      >{receiptLabels.whatsapp}</MessageButton>
       <Button type="button" variant="outline" size="operational" onClick={copy}>{receiptLabels.copy}</Button>
       <p aria-live="polite" className="w-full text-sm text-muted-foreground empty:hidden">
         {copyState === "copied" ? receiptLabels.copied : copyState === "failed" ? receiptLabels.copyFailed : ""}

@@ -415,6 +415,32 @@ test("a member edit is one scoped PATCH with no pre-write read", async ({ page, 
   expect(calls.filter(({ method }) => method === "PATCH")).toHaveLength(1);
 });
 
+test("a WhatsApp message reads nothing when it opens and makes one check per click", async ({ page, acceptance, completions }) => {
+  const { memberId, membershipId, stamp } = seed(acceptance);
+  acceptance.harness.adminSql(`
+    UPDATE app.customers SET phone = '+212600000792' WHERE id = '${memberId}';
+    UPDATE app.memberships SET start_date = CURRENT_DATE - 40, end_date = CURRENT_DATE - 5 WHERE id = '${membershipId}';
+  `);
+  await page.context().route("https://wa.me/**", (route) => route.fulfill({ contentType: "text/html", body: "<title>WhatsApp</title>" }));
+  await signIn(page, owner);
+  await open(page, `/dashboard/deadlines?view=expired`, "Échéances");
+  const row = page.getByRole("row").filter({ hasText: `Budget${stamp}` });
+  const dialog = page.getByRole("dialog", { name: "Message WhatsApp" });
+  const opening = await record(completions, async () => {
+    await row.getByRole("button", { name: "Rappel WhatsApp", exact: true }).click();
+    await expect(dialog).toBeVisible();
+  });
+  expect(opening).toEqual([]);
+  const checking = await record(completions, async () => {
+    const opened = page.context().waitForEvent("page");
+    await dialog.getByRole("button", { name: "Ouvrir WhatsApp", exact: true }).click();
+    const whatsapp = await opened;
+    await whatsapp.waitForURL(/^https:\/\/wa\.me\/212600000792\?/);
+    await whatsapp.close();
+  });
+  expect(checking.map(({ method, path }) => `${method} ${pathOnly(path)}`)).toEqual(["POST /membership-deadlines/:id/message-check"]);
+});
+
 test("each staff save is authorized by its own write without a context read", async ({ page, acceptance, completions }) => {
   const { memberId, planId, membershipId, stamp } = seed(acceptance);
   await signIn(page, owner);

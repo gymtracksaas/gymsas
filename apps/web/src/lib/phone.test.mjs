@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
-import { whatsappDigits } from "../app/dashboard/deadlines/receipt.ts";
+import { whatsappDigits } from "../app/dashboard/_components/member-message/link.ts";
 import { normalizePhone } from "./phone.ts";
 
 const { accepted, rejected } = JSON.parse(

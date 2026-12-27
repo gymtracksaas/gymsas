@@ -1742,6 +1742,9 @@ describe('issue 62 expired deadlines (AC4)', () => {
       planId: planDeadlines,
       plan: 'Deadlines Monthly',
       paymentState: 'paid',
+      memberId: customerExpired,
+      siteId: atlasOne,
+      amountMinor: null,
       name: 'Expired Paid',
       site: 'Atlas One',
     });
@@ -1771,6 +1774,9 @@ describe('issue 62 expired deadlines (AC4)', () => {
       phone: '+212610000006',
       planId: planDeadlines,
       paymentState: 'overdue',
+      memberId: customerOverdue,
+      siteId: atlasOne,
+      amountMinor: '25000',
     });
   });
 
@@ -1932,6 +1938,169 @@ describe('issue 62 expired deadlines (AC4)', () => {
       .expect(200);
     expect(response.headers['content-type']).toContain('text/csv');
     expect(response.text).toContain('Expired Paid');
+  });
+});
+
+describe('reminder check before WhatsApp opens', () => {
+  const activePhone = '+212610000005';
+  const overduePhone = '+212610000006';
+  let endDates: Map<string, string>;
+  let dueDates: Map<string, string>;
+
+  beforeAll(async () => {
+    const ends = await admin`SELECT id, end_date::text AS date FROM app.memberships WHERE organization_id = ${atlas}`;
+    const dues = await admin`SELECT id, due_date::text AS date FROM app.membership_periods WHERE organization_id = ${atlas}`;
+    endDates = new Map(ends.map((row) => [row.id as string, row.date as string]));
+    dueDates = new Map(dues.map((row) => [row.id as string, row.date as string]));
+  });
+
+  const ending = (membershipId: string, phone: string | null, changes: Record<string, unknown> = {}) => ({
+    purpose: 'reminder', phone, periodId: null, dateKind: 'membership-end', date: endDates.get(membershipId),
+    amountMinor: null, ...changes,
+  });
+  const owing = (periodId: string, phone: string | null, changes: Record<string, unknown> = {}) => ({
+    purpose: 'reminder', phone, periodId, dateKind: 'payment-due', date: dueDates.get(periodId),
+    amountMinor: '25000', ...changes,
+  });
+  const check = (token: string, membershipId: string, body: object, organization = atlas) =>
+    api(app, token, organization).post(`/membership-deadlines/${membershipId}/message-check`).send(body);
+
+  it('answers in one read transaction with one business statement and writes nothing', async () => {
+    const written = async () => (await admin`SELECT
+      (SELECT count(*)::int FROM private.audit_events) AS audits,
+      (SELECT count(*)::int FROM private.idempotency_requests) AS requests,
+      (SELECT max(updated_at) FROM app.customers) AS members,
+      (SELECT max(updated_at) FROM app.memberships) AS memberships`)[0];
+    const before = await written();
+    const previous = getActiveTelemetryRuntime();
+    const operations: Array<{ name: string; statements: number }> = [];
+    let statements = 0;
+    setActiveTelemetryRuntime({
+      reportUnexpectedError: () => undefined,
+      countDatabaseStatement: () => { statements += 1; },
+      async traceDatabaseOperation(name, work) {
+        const start = statements;
+        try {
+          return await work(() => undefined);
+        } finally {
+          operations.push({ name, statements: statements - start });
+        }
+      },
+    });
+    try {
+      const response = await check('deadlines', membershipActive, ending(membershipActive, activePhone)).expect(200);
+      expect(response.body).toEqual({ result: 'ready', phone: activePhone });
+      expect(response.headers['cache-control']).toBe('private, no-store');
+    } finally {
+      setActiveTelemetryRuntime(previous);
+    }
+    expect(operations.filter(({ name }) => name === 'identity_read')).toHaveLength(1);
+    expect(operations.filter(({ name }) => name === 'identity_write')).toEqual([]);
+    expect(operations.filter(({ name }) => name === 'membership_message_check'))
+      .toEqual([{ name: 'membership_message_check', statements: 1 }]);
+    expect(await written()).toEqual(before);
+  });
+
+  it('is ready for an unpaid period and for a paid membership that ended', async () => {
+    expect((await check('deadlines', membershipOverdue, owing(periodOverdue, overduePhone)).expect(200)).body)
+      .toEqual({ result: 'ready', phone: overduePhone });
+    expect((await check('deadlines', membershipExpiredPaid, ending(membershipExpiredPaid, '+212610000003')).expect(200)).body)
+      .toEqual({ result: 'ready', phone: '+212610000003' });
+  });
+
+  it('returns the current phone when it changed or was removed', async () => {
+    const body = ending(membershipActive, activePhone);
+    try {
+      await admin`UPDATE app.customers SET phone = '+212610000055' WHERE id = ${customerActive}`;
+      expect((await check('deadlines', membershipActive, body).expect(200)).body)
+        .toEqual({ result: 'phone-changed', phone: '+212610000055' });
+      await admin`UPDATE app.customers SET phone = NULL WHERE id = ${customerActive}`;
+      expect((await check('deadlines', membershipActive, body).expect(200)).body)
+        .toEqual({ result: 'phone-changed', phone: null });
+    } finally {
+      await admin`UPDATE app.customers SET phone = ${activePhone} WHERE id = ${customerActive}`;
+    }
+  });
+
+  it('returns the new details of a paid, renewed, corrected or cancelled membership', async () => {
+    const paid = await check('deadlines', membershipExpiredPaid, owing(periodExpiredPaid, '+212610000003')).expect(200);
+    expect(paid.body).toEqual({
+      result: 'details-changed', phone: '+212610000003',
+      details: {
+        purpose: 'reminder', status: 'settled', ended: true, endDate: endDates.get(membershipExpiredPaid),
+        dueDate: dueDates.get(periodExpiredPaid), amountMinor: null,
+      },
+    });
+    const renewed = await check('deadlines', membershipSuperseded, ending(membershipSuperseded, '+212610000007')).expect(200);
+    expect(renewed.body).toEqual({
+      result: 'details-changed', phone: '+212610000007',
+      details: {
+        purpose: 'reminder', status: 'renewed', ended: true, endDate: endDates.get(membershipSuperseded),
+        dueDate: null, amountMinor: null,
+      },
+    });
+    const corrected = await check('deadlines', membershipOverdue, owing(periodOverdue, overduePhone, { amountMinor: '20000' })).expect(200);
+    expect(corrected.body).toMatchObject({ result: 'details-changed', details: { status: 'current', amountMinor: '25000' } });
+    const elsewhere = await check('deadlines', membershipActive, owing(periodOverdue, activePhone)).expect(200);
+    expect(elsewhere.body).toMatchObject({
+      result: 'details-changed', details: { status: 'cancelled', dueDate: null, amountMinor: null },
+    });
+    try {
+      await admin`UPDATE app.memberships SET status = 'cancelled' WHERE id = ${membershipActive}`;
+      const cancelled = await check('deadlines', membershipActive, ending(membershipActive, activePhone)).expect(200);
+      expect(cancelled.body).toMatchObject({ result: 'details-changed', details: { status: 'cancelled' } });
+    } finally {
+      await admin`UPDATE app.memberships SET status = 'active' WHERE id = ${membershipActive}`;
+    }
+  });
+
+  it('returns no period data to a role without periods.read', async () => {
+    expect((await check('deadlinesMinimal', membershipActive, ending(membershipActive, activePhone)).expect(200)).body)
+      .toEqual({ result: 'ready', phone: activePhone });
+    for (const body of [
+      owing(periodOverdue, overduePhone),
+      ending(membershipOverdue, overduePhone, { amountMinor: '25000' }),
+    ]) {
+      expect((await check('deadlinesMinimal', membershipOverdue, body).expect(200)).body).toEqual({ result: 'details-hidden' });
+    }
+    await check('deadlinesMinimal', membershipExpiredPaid, {
+      purpose: 'receipt', phone: '+212610000003', paymentId: paymentExpiredSettle,
+      startDate: '2026-01-01', endDate: '2026-01-31',
+    }).expect(403).expect(forbiddenBody);
+  });
+
+  it('denies another site, a revoked site, another gym and a missing right without a phone', async () => {
+    const siteTwoBody = ending(membershipExpiredSiteTwo, '+212610000004');
+    const activeBody = ending(membershipActive, activePhone);
+    expect((await check('owner', membershipExpiredSiteTwo, siteTwoBody).expect(200)).body.result).toBe('ready');
+    const denied = [
+      await check('deadlines', membershipExpiredSiteTwo, siteTwoBody).expect(404),
+      await check('manager', membershipExpiredSiteTwo, siteTwoBody).expect(404),
+      await check('owner', id(987654), activeBody).expect(404),
+      await check('foreign', membershipActive, activeBody, rif).expect(404),
+      await check('foreign', membershipActive, activeBody).expect(403),
+      await check('owner', membershipActive, activeBody, rif).expect(403),
+      await check('revoked', membershipActive, activeBody).expect(403),
+      await check('membershipsOnly', membershipActive, activeBody).expect(403),
+      await check('paymentsRead', membershipActive, activeBody).expect(403),
+    ];
+    try {
+      await admin`UPDATE app.site_assignments SET revoked_at = now() WHERE id = ${aDeadlines}`;
+      denied.push(await check('deadlines', membershipActive, activeBody).expect(404));
+    } finally {
+      await admin`UPDATE app.site_assignments SET revoked_at = NULL WHERE id = ${aDeadlines}`;
+    }
+    for (const response of denied) {
+      expect(Object.keys(response.body).sort()).toEqual(['code', 'error', 'message', 'statusCode']);
+      expect(response.text).not.toContain('+2126');
+    }
+  });
+
+  it('rejects an invalid identifier or body', async () => {
+    const body = ending(membershipActive, activePhone);
+    await check('owner', 'bad', body).expect(400);
+    await check('owner', membershipActive, { ...body, message: 'Bonjour' }).expect(400);
+    await check('owner', membershipActive, { ...body, dateKind: 'payment-due' }).expect(400);
   });
 });
 

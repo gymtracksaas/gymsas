@@ -217,6 +217,34 @@ paths:
                   - {$ref: '#/components/schemas/RenewalSummary'}
                   - {$ref: '#/components/schemas/RenewalReceipt'}
         default: {$ref: '#/components/responses/Error'}
+  /membership-deadlines/{id}/message-check:
+    parameters:
+      - {$ref: '#/components/parameters/Organization'}
+      - {$ref: '#/components/parameters/ResourceId'}
+    post:
+      operationId: checkMemberMessage
+      description: |
+        Compares what a reminder or a receipt shows with the current data, just
+        before WhatsApp opens. id is the membership. It reads one row in one
+        transaction, writes nothing, sends nothing and needs no
+        Idempotency-Key. Requires memberships.read and members.read, and
+        periods.read for a receipt. A lost right, another site or organization,
+        or an unknown membership is a 401, 403 or 404 without member data. The
+        phone to use is the one in the answer.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - {$ref: '#/components/schemas/ReminderCheck'}
+                - {$ref: '#/components/schemas/ReceiptCheck'}
+      responses:
+        '200':
+          description: Whether the message still matches the current data.
+          headers: *cacheHeaders
+          content: {application/json: {schema: {$ref: '#/components/schemas/MessageCheckResult'}}}
+        default: {$ref: '#/components/responses/Error'}
   /payments:
     parameters: [{$ref: '#/components/parameters/Organization'}]
     get:
@@ -716,10 +744,98 @@ components:
         id: {type: string, format: uuid}
         periodId: {type: string, format: uuid}
         receipt: {$ref: '#/components/schemas/ReceiptSummary'}
+    StoredPhone:
+      type: [string, 'null']
+      maxLength: 30
+      description: The stored phone the page showed, not normalized.
+    ReminderCheck:
+      type: object
+      additionalProperties: false
+      required: [purpose, phone, periodId, dateKind, date, amountMinor]
+      description: periodId is required (not null) when dateKind is payment-due.
+      properties:
+        purpose: {type: string, const: reminder}
+        phone: {$ref: '#/components/schemas/StoredPhone'}
+        periodId: {type: [string, 'null'], format: uuid}
+        dateKind: {type: string, enum: [membership-end, payment-due]}
+        date: {type: string, format: date}
+        amountMinor:
+          anyOf:
+            - {$ref: '#/components/schemas/MinorUnits'}
+            - {type: 'null'}
+    ReceiptCheck:
+      type: object
+      additionalProperties: false
+      required: [purpose, phone, paymentId, startDate, endDate]
+      description: paymentId is null for an exempt receipt.
+      properties:
+        purpose: {type: string, const: receipt}
+        phone: {$ref: '#/components/schemas/StoredPhone'}
+        paymentId: {type: [string, 'null'], format: uuid}
+        startDate: {type: string, format: date}
+        endDate: {type: string, format: date}
+    MessageCheckResult:
+      description: |
+        ready means nothing changed and a phone exists. phone-changed means only
+        the phone differs or is missing. details-changed wins over the phone.
+        details-hidden means a detail the caller may not read differs, and it
+        carries no other field.
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [result, phone]
+          properties:
+            result: {type: string, const: ready}
+            phone: {type: string}
+        - type: object
+          additionalProperties: false
+          required: [result, phone]
+          properties:
+            result: {type: string, const: phone-changed}
+            phone: {type: [string, 'null']}
+        - type: object
+          additionalProperties: false
+          required: [result, phone, details]
+          properties:
+            result: {type: string, const: details-changed}
+            phone: {type: [string, 'null']}
+            details:
+              oneOf:
+                - {$ref: '#/components/schemas/ReminderDetails'}
+                - {$ref: '#/components/schemas/ReceiptDetails'}
+        - type: object
+          additionalProperties: false
+          required: [result]
+          properties:
+            result: {type: string, const: details-hidden}
+    ReminderDetails:
+      type: object
+      additionalProperties: false
+      required: [purpose, status, ended, endDate, dueDate, amountMinor]
+      description: dueDate and amountMinor are null when the caller cannot read periods.
+      properties:
+        purpose: {type: string, const: reminder}
+        status: {type: string, enum: [current, settled, renewed, cancelled]}
+        ended: {type: boolean}
+        endDate: {type: string, format: date}
+        dueDate: {type: [string, 'null'], format: date}
+        amountMinor:
+          anyOf:
+            - {$ref: '#/components/schemas/MinorUnits'}
+            - {type: 'null'}
+    ReceiptDetails:
+      type: object
+      additionalProperties: false
+      required: [purpose, status, startDate, endDate]
+      properties:
+        purpose: {type: string, const: receipt}
+        status: {type: string, enum: [valid, cancelled]}
+        startDate: {type: string, format: date}
+        endDate: {type: string, format: date}
     ReceiptSummary:
       type: object
       additionalProperties: false
-      required: [paymentId, exempt, member, site, plan, startDate, endDate, nextPaymentDate, amountMinor, currency, recordedAt]
+      required: [membershipId, paymentId, exempt, member, site, plan, startDate, endDate, nextPaymentDate, amountMinor, currency, recordedAt]
       description: |
         One settled agreement's receipt summary. The financial fields
         (paymentId, exempt, amountMinor, recordedAt) are derived from the
@@ -728,6 +844,7 @@ components:
         recollection keeps reporting the original payment. Member, site and
         plan display fields are live reads of the current rows.
       properties:
+        membershipId: {type: string, format: uuid}
         paymentId: {type: [string, 'null'], format: uuid}
         exempt: {type: boolean}
         member:

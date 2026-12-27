@@ -217,6 +217,7 @@ describe('AC1 atomic register-and-collect for a paid plan', () => {
     const membership = body.membership as Record<string, unknown>;
     expect(membership).toMatchObject({ startDate: '2026-01-31', endDate: '2026-02-27', status: 'active' });
     expect(receipt).toEqual({
+      membershipId: membership.id,
       paymentId: receipt.paymentId,
       exempt: false,
       member: {
@@ -490,6 +491,83 @@ describe('registration receipt lookup', () => {
     } finally {
       await harness.admin`UPDATE app.site_assignments SET site_id = ${siteOne} WHERE id = ${id(340)}`;
     }
+  });
+});
+
+describe('receipt check before WhatsApp opens', () => {
+  type Receipt = {
+    membershipId: string; paymentId: string | null; member: { phone: string | null }; startDate: string; endDate: string;
+  };
+  let sequence = 0;
+  const register = async (planId: string) => {
+    sequence += 1;
+    const created = await api('collector').post('/members/register-and-collect')
+      .set('Idempotency-Key', `message-check-receipt-${String(sequence).padStart(4, '0')}`)
+      .send({ siteId: siteOne, firstName: 'Imane', lastName: 'Recu', phone: '0601020377', planId, startDate: '2026-01-31' })
+      .expect(201);
+    return created.body.receipt as Receipt;
+  };
+  const shown = (receipt: Receipt, changes: Record<string, unknown> = {}) => ({
+    purpose: 'receipt', phone: receipt.member.phone, paymentId: receipt.paymentId,
+    startDate: receipt.startDate, endDate: receipt.endDate, ...changes,
+  });
+  const check = (token: string, receipt: Receipt, changes?: Record<string, unknown>, org = orgA) =>
+    api(token, org).post(`/membership-deadlines/${receipt.membershipId}/message-check`).send(shown(receipt, changes));
+  const expectNothingRead = (text: string) => {
+    for (const value of ['601020377', '25000', '2026-01-31', '2026-02-27', 'cancelled', 'valid']) {
+      expect(text).not.toContain(value);
+    }
+  };
+
+  it('is ready for a paid and an exempt receipt and shows changed dates to a cashier', async () => {
+    const paid = await register(paidPlan);
+    const exempt = await register(freePlan);
+    const before = await businessRowCounts(orgA);
+    const ready = await check('collector', paid).expect(200);
+    expect(ready.body).toEqual({ result: 'ready', phone: '+212601020377' });
+    expect(ready.headers['cache-control']).toBe('private, no-store');
+    expect(exempt.paymentId).toBeNull();
+    expect((await check('collector', exempt).expect(200)).body).toEqual({ result: 'ready', phone: '+212601020377' });
+    expect((await check('collector', paid, { phone: '+212601020300' }).expect(200)).body)
+      .toEqual({ result: 'phone-changed', phone: '+212601020377' });
+    expect((await check('collector', paid, { endDate: '2026-03-31' }).expect(200)).body).toEqual({
+      result: 'details-changed', phone: '+212601020377',
+      details: { purpose: 'receipt', status: 'valid', startDate: '2026-01-31', endDate: '2026-02-27' },
+    });
+    expect((await check('collector', paid, { paymentId: null }).expect(200)).body).toEqual({ result: 'details-hidden' });
+    expect(await businessRowCounts(orgA)).toEqual(before);
+  });
+
+  it('tells a cashier only that something changed after the owner cancels the payment', async () => {
+    const receipt = await register(paidPlan);
+    const other = await register(paidPlan);
+    expect((await check('collector', receipt, { paymentId: other.paymentId }).expect(200)).body)
+      .toEqual({ result: 'details-hidden' });
+    await harness.admin`INSERT INTO app.payment_reversals(organization_id, payment_id, reversed_by_auth_user_id, reason)
+      VALUES (${orgA}, ${receipt.paymentId}, ${f.atlasOwner}, 'Synthetic correction')`;
+    const cashier = await check('collector', receipt).expect(200);
+    expect(cashier.body).toEqual({ result: 'details-hidden' });
+    expectNothingRead(cashier.text);
+    expect((await check('owner', receipt).expect(200)).body).toEqual({
+      result: 'details-changed', phone: '+212601020377',
+      details: { purpose: 'receipt', status: 'cancelled', startDate: '2026-01-31', endDate: '2026-02-27' },
+    });
+  });
+
+  it('returns no phone, amount, date or state after the site, the right or the gym is lost', async () => {
+    const receipt = await register(paidPlan);
+    const denied = [
+      await check('collector', receipt, {}, f.rif).expect(403),
+      await check('revokedManager', receipt).expect(403),
+      await check('limitedCollector', receipt).expect(404),
+    ];
+    await harness.admin`UPDATE app.site_assignments SET site_id = ${siteTwo} WHERE id = ${id(340)}`;
+    try {
+      denied.push(await check('collector', receipt).expect(404));
+    } finally {
+      await harness.admin`UPDATE app.site_assignments SET site_id = ${siteOne} WHERE id = ${id(340)}`;
+    }
+    for (const response of denied) expectNothingRead(response.text);
   });
 });
 
@@ -782,6 +860,7 @@ describe('AC4 renewal options and atomic renewal', () => {
       .expect(201);
     expect(Object.keys(first.body).sort()).toEqual(['id', 'periodId', 'receipt']);
     expect(first.body.receipt).toMatchObject({
+      membershipId: first.body.id,
       exempt: false, amountMinor: '25000', currency: 'MAD', nextPaymentDate: '2099-02-28',
       member: { id: earlyCustomer }, startDate: '2099-02-01', endDate: '2099-02-28',
     });

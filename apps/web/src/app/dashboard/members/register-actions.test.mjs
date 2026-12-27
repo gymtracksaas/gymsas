@@ -101,6 +101,7 @@ const membership = {
 };
 
 const receipt = {
+  membershipId: membership.id,
   paymentId: id(21),
   exempt: false,
   member: { id: MEMBER_ID, firstName: "Amina", lastName: "Idrissi", phone: "0612345678", memberNumber: "GT-000123" },
