@@ -24,7 +24,7 @@ The live list is `gh label list`. Do not create a label without the owner's agre
 2. **Inspect and verify a specific issue (`#<issue-number>` or new request):**
    - Read the full issue and comments (`gh issue view <issue-number> --comments`) plus [CONTEXT.md](../../../CONTEXT.md). Do not re-ask questions already answered in comments.
    - Check the codebase by **domain concept** (not just title wording) and scan open issues and pull requests for **already-implemented behavior**, **duplicates**, or conflicts with security/tenancy boundaries; report the exact files or `#<issue-number>` checked.
-   - For a bug, trace the code path or reproduce the symptom on the real boundary before scoping. Label unverified hypotheses clearly and never invent issue IDs.
+   - For a bug, trace the code path before scoping. Runtime reproduction follows the [local verification rule](../../../AGENTS.md#local-verification). Label unverified hypotheses clearly and never invent issue IDs.
 3. **Clarify gaps before editing:**
    - If the goal, acceptance criteria, tenant/role behavior, dependencies, or a product decision are missing, ask focused, concrete questions one round at a time instead of guessing.
 4. **Recommend and apply changes with confirmation:**

@@ -32,8 +32,8 @@ Do not guess framework or platform behavior. Look it up when you change it, or w
 - Pick a lane:
   - **`Simple`:** docs, copy or an isolated setting.
   - **`Standard`:** a feature, bug fix or migration.
-  - **`Delusional Perf`:** latency, database load, bundle or CI time. Record a baseline on representative data before you edit.
-- State the user-visible outcome, what is in and out of scope, and the smallest useful proof. For application or SQL work also state the **3-number call/query budget**: new HTTP calls, new transactions or SQL statements, and the index, seek or projection path at 10k/100k rows.
+  - **`Delusional Perf`:** latency, database load, bundle or CI time. Record the current call count, query shape and code path before you edit. Measure a baseline only when the owner explicitly requests benchmarking.
+- State the user-visible outcome, what is in and out of scope, and the smallest useful code-level proof. For application or SQL work also state the **3-number call/query budget**: new HTTP calls, new transactions or SQL statements, and the index, seek or projection path at 10k/100k rows.
 
 ### Stage 2: Build one vertical slice
 
@@ -45,7 +45,7 @@ Complete the [two-pass self-review](../../../docs/agents/workflow.md#two-pass-se
 
 ### Stage 4: Prove it
 
-Run the proof that the [verify skill](../verify/SKILL.md) requires for the touched boundaries. Full suites stay in CI. Run one heavy command at a time.
+Follow the [local verification rule](../../../AGENTS.md#local-verification) and the [verify skill](../verify/SKILL.md): code quality and performance checks by default. Do not stop to ask permission for the runtime proof you skipped; report it. Full suites stay in CI.
 
 ### Stage 5: Checkpoint
 
@@ -61,6 +61,6 @@ Most tasks need none. Record one when a [retro trigger](../../../docs/agents/wor
 
 ## Done when
 
-- The work reached the authorized stopping point, and every acceptance criterion has observed proof or a named blocker.
+- The work reached the authorized stopping point, and every acceptance criterion has observed proof, or its unrun proof or blocker is named.
 - Skipped checks, open decisions and choices you made are visible in the handoff.
-- The final reply leads with **Status / Proof / Next** and links the commit, PR, issue and any screenshots.
+- The final reply leads with **Status / Proof / Next** and links the commit, PR, issue and any requested screenshots.

@@ -13,12 +13,12 @@ description: Analyze a Gymtrack issue and implement the smallest vertical slice 
    - **Contracts:** treat external input as `unknown` and keep explicit input and output allowlists. Update the OpenAPI YAML, API and web `ResponseValidator` together, then run `pnpm check:contract`. Keep money exact, and site-local dates separate from UTC timestamps.
    - **Stack:** the API is NestJS ESM/NodeNext, so use `.js` relative imports and dependency tokens that exist at runtime. The web is Next.js with `src/proxy.ts`, `import "server-only"` and `cache: "no-store"`.
    - **Types and React:** model states with discriminated unions and handle async failures explicitly. Do not use `useEffect` for derived state or event work. Compose small components instead of adding boolean props.
-   - **Performance and SQL:** read and apply the [performance rules](../../../CODE-STANDARDS.md#3-performance-by-default) before touching a query, policy, transaction, list or screen request. Prove hot-path SQL with `pnpm perf:database`.
-5. **Test at the real boundary.** Cover the normal path, invalid input, denied access and recovery. Extend existing test files. Keep a permanent test only when it passes the [Testing Keep Bar](../../../docs/TESTING.md); delete temporary proof.
+   - **Performance and SQL:** read and apply the [performance rules](../../../CODE-STANDARDS.md#3-performance-by-default) before touching a query, policy, transaction, list or screen request. Check hot-path SQL by reading its plan shape, indexes and row bounds. Benchmark only when the owner explicitly requests it.
+5. **Test the logic.** Cover the normal path, invalid input, denied access and recovery in focused unit tests. Extend existing test files. When a changed boundary needs an HTTP, database or browser test, write or update it for CI and report it as not run, following the [local verification rule](../../../AGENTS.md#local-verification). Keep a permanent test only when it passes the [Testing Keep Bar](../../../docs/TESTING.md); delete temporary proof.
 6. **Review and sync docs.** Run the [two-pass self-review](../../../docs/agents/workflow.md#two-pass-self-review), remove speculative fallbacks and wrapper layers, and update the docs named by the [docs impact map](../../../docs/agents/workflow.md#docs-impact-trigger-map).
 
 ## Done when
 
 - The diff stays inside the slice, with no debug logs, explanatory code comments, or unreasoned `any` or suppressions.
-- Every applicable surface is proven with the [verify skill](../verify/SKILL.md) and its [boundary checklist](../verify/SKILL.md#boundary-evidence-checklist).
+- Every applicable surface is checked, or its unrun proof is named, with the [verify skill](../verify/SKILL.md) and its [boundary checklist](../verify/SKILL.md#boundary-evidence-checklist).
 - Owning docs are updated, or `None` is justified in `## Docs impact`.
