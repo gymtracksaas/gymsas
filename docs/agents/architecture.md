@@ -281,7 +281,7 @@ Use [smart verification](testing.md#changed-test-runner-and-focused-checks) with
 
 ### API Observe instrumentation
 
-Integrate Observe **once** at API bootstrap (`src/observe.ts`); never add vendor hooks to feature modules or replace the database driver. It is off by default, stays off in production, CI and non-`develop` previews ([enablement](../observability/monitoring-preproduction.md#api-observe-hosted-trial-evidence)), and keeps source context, body capture, log forwarding, runtime metrics and outgoing spans disabled with query strings redacted. Add custom spans only with demonstrated need and privacy review; the vendor may still record URL path parameters and error messages, so real customer traffic needs hosted privacy acceptance of both first.
+Integrate Observe **once** at API bootstrap (`src/observe.ts`); never add vendor hooks to feature modules or replace the database driver. It is off by default, stays off in production, CI and non-`develop` previews ([enablement](../observability/runtime-monitoring.md#api-observe-hosted-trial-evidence)), and keeps source context, body capture, log forwarding, runtime metrics and outgoing spans disabled with query strings redacted. Add custom spans only with demonstrated need and privacy review; the vendor may still record URL path parameters and error messages, so real customer traffic needs hosted privacy acceptance of both first.
 
 ## Web implementation reference
 
@@ -363,7 +363,7 @@ Gymtrack rules or its stack: `coding-standards`, `typescript-strict`,
 | Production release or resume | [rollout](../production/rollout.md), after checking [authority](../../AGENTS.md#standing-authorization) |
 | API behavior and OpenAPI contracts | [API notes](../api-notes.md) |
 | UI, design, scope, domain terms | [UI/UX](../UI-UX.md), [DESIGN](../../DESIGN.md), [PRODUCT](../../PRODUCT.md), [CONTEXT](../../CONTEXT.md) |
-| Hosted errors, regressions, latency | [Grafana](../observability/grafana-agent.md), [Sentry](../observability/sentry-agent.md), [Supabase](../observability/supabase-agent.md), [runtime](../observability/runtime-monitoring.md), [web and preproduction](../observability/monitoring-preproduction.md) |
+| Hosted errors, regressions, latency | [Grafana](../observability/grafana-agent.md), [Sentry](../observability/sentry-agent.md), [Supabase](../observability/supabase-agent.md), [runtime](../observability/runtime-monitoring.md) |
 | Setup, keys, startup errors | [README](../../README.md#develop-locally) |
 | Hosted environment settings | [config repo](https://github.com/trackgym101/-gymsas-config) (`main`), [config workflow](https://github.com/trackgym101/-gymsas-config/blob/main/docs/WORKFLOW.md) |
 | Product decisions, research, evidence | [Notion operating guide](https://app.notion.com/p/432c6ef1cf9881869e80f12520b00f7d), only when the task needs it |

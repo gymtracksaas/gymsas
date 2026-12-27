@@ -18,7 +18,7 @@ Always record the exact command, environment, role/path, and outcome.
 
 | Change | Run |
 | --- | --- |
-| Docs only | Link, anchor, command and consistency checks. No app build |
+| Docs only | Run `pnpm docs:check` for local links, anchors and script names. Review consistency manually. No app build |
 | Pure domain logic | Focused unit tests for behavior and edge cases |
 | Web session, routing or UI | Focused web tests, lint/typecheck and a browser journey, including mobile emulation for UI/input changes |
 | API HTTP contract | Focused API unit/HTTP tests, lint/typecheck, `pnpm check:contract`, and isolated PostgreSQL whenever business-table access changes |
@@ -33,10 +33,9 @@ Routine local testing runs changed or targeted tests. Full suites (`check:web`, 
 
 ```sh
 # Preview without installing or running anything.
-node scripts/dev/checks-changed.mjs --smart --plan
-# Add --base <verified-target-sha> to each command if origin/develop is stale.
-pnpm verify:smart --quick
-pnpm verify:smart --final
+node scripts/dev/checks-changed.mjs --smart --plan --base "${BASE_SHA:?Set BASE_SHA to the verified target commit}"
+pnpm verify:smart --quick --base "$BASE_SHA"
+pnpm verify:smart --final --base "$BASE_SHA"
 pnpm checks:changed --test apps/api/src/auth/supabase-jwt.spec.ts --name "case"
 pnpm checks:changed --test tests/e2e/member-permissions/owner-journey.spec.ts --project chromium-member-permissions
 ```
@@ -57,6 +56,7 @@ pnpm checks:changed --test tests/e2e/member-permissions/owner-journey.spec.ts --
 **Individual checks:**
 
 - `pnpm lint:standards` checks the diff for comments/TODO, API database and pool use (`.prepare()`, `prepare: true`, direct `database.db`), web calls and caching (`revalidatePath(..., "layout")`, `"use cache"`, `unstable_cache`, dashboard `setInterval`), new SQL RLS (`InitPlan` `current_setting()`, no row-parameterized `private.*` helpers in `FOR SELECT`), and web CSS, overflow and raw amounts.
+- For app-specific checks, use `pnpm lint:api` and `pnpm typecheck:api`, or `pnpm lint:web` and `pnpm typecheck:web`.
 - `pnpm lint:web:changed` lints only changed web files. It lints everything when lint configuration, dependencies or TypeScript settings change, when a possible route file is added, or above 200 changed files. CI always lints everything.
 - `pnpm test:web:browser` runs isolated React component tests in a browser. It is not part of required CI.
 - `pnpm test:database --part=policies` runs the RLS comparison and database security files. `--part=suites` runs the other files. CI runs the two parts on separate runners.
