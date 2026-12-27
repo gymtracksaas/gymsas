@@ -2113,9 +2113,12 @@ describe('reminder check before WhatsApp opens', () => {
 
   it('rejects an invalid identifier or body', async () => {
     const body = ending(membershipActive, activePhone);
-    await check('owner', 'bad', body).expect(400);
-    await check('owner', membershipActive, { ...body, message: 'Bonjour' }).expect(400);
-    await check('owner', membershipActive, { ...body, dateKind: 'payment-due' }).expect(400);
+    const refused = [
+      await check('owner', 'bad', body),
+      await check('owner', membershipActive, { ...body, message: 'Bonjour' }),
+      await check('owner', membershipActive, { ...body, dateKind: 'payment-due' }),
+    ];
+    expect(refused.map(({ status }) => status)).toEqual([400, 400, 400]);
   });
 });
 

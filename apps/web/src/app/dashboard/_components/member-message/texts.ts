@@ -96,7 +96,7 @@ export interface MessageFacts {
 }
 
 export function owesMoney(amountMinor: string | null): amountMinor is string {
-  return amountMinor !== null && /^\d*[1-9]\d*$/.test(amountMinor);
+  return amountMinor !== null && /^0*[1-9]\d*$/.test(amountMinor);
 }
 
 export function reminderMessage(language: MessageLanguage, { name, gym, endDate, ended, amountMinor }: MessageFacts): string {
