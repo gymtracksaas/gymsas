@@ -6,6 +6,7 @@ import { parseRenewalOptions, parseRenewalResult } from "./renewal-contract.ts";
 const id = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 
 const receipt = {
+  membershipId: id(5),
   paymentId: id(21),
   exempt: false,
   member: { id: id(2), firstName: "Amina", lastName: "Idrissi", phone: "0612345678", memberNumber: "GT-000123" },

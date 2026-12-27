@@ -10,12 +10,12 @@ import {
   receiptRenewalFrom,
   receiptText,
   siteToday,
-  whatsappDigits,
-  whatsappHref,
   withRecordedAtText,
 } from "./receipt.ts";
+import { whatsappHref } from "../_components/member-message/link.ts";
 
 const receipt = {
+  membershipId: "00000000-0000-4000-8000-000000000005",
   paymentId: "00000000-0000-4000-8000-000000000001",
   exempt: false,
   member: {
@@ -54,6 +54,8 @@ test("a malformed receipt summary is rejected instead of partially shown", () =>
     null,
     [],
     { ...receipt, exempt: "yes" },
+    { ...receipt, membershipId: undefined },
+    { ...receipt, membershipId: "membership" },
     { ...receipt, amountMinor: "-100" },
     { ...receipt, amountMinor: "300.00" },
     { ...receipt, currency: "EUR" },
@@ -81,17 +83,12 @@ test("a free-plan receipt parses with a null payment id and zero amount", () => 
   assert.doesNotMatch(text, /Prochain paiement/i);
 });
 
-test("a missing phone yields no WhatsApp number", () => {
-  for (const phone of [null, undefined]) assert.equal(whatsappDigits(phone), null);
-});
-
 test("the wa.me link carries the digits and the encoded receipt text", () => {
   const message = receiptText(receipt, "Africa/Casablanca", "renewal");
   assert.equal(
     whatsappHref("06 12 34 56 78", message),
     "https://wa.me/212612345678?text=" + encodeURIComponent(message),
   );
-  assert.equal(whatsappHref("unknown", message), "");
 });
 
 test("minor units render as exact MAD amounts", () => {
@@ -206,4 +203,22 @@ test("free-plan receipt text omits cash-received wording", () => {
   assert.match(fr, /0,00\u00a0MAD \(Formule gratuite\)/);
   assert.match(fr, /Exonéré · Formule gratuite · Enregistré le/);
   assert.doesNotMatch(fr, /Espèces|Encaissé le|Reçu d’encaissement/i, "free-plan receipt never claims cash was collected");
+});
+
+test("the receipt lines sent to a member follow the chosen language and keep the same facts", () => {
+  for (const [language, title, amount] of [["fr", "Reçu d’encaissement", "Montant : "], ["darija", "Reçu dyal lkhlass", "Lmeblegh: "], ["en", "Payment receipt", "Amount: "]]) {
+    const lines = receiptText(receipt, "Africa/Casablanca", "renewal", { language }).split("\n");
+    assert.equal(lines[0], `${title} — Downtown`);
+    assert.ok(lines.includes(`${amount}300,00\u00a0MAD`));
+    for (const fact of ["Amina Idrissi (GT-000123)", "Mensuel · 1 ", "01/11/2026 – 30/11/2026", receipt.paymentId]) {
+      assert.ok(lines.some((line) => line.includes(fact)), `${language} ${fact}`);
+    }
+  }
+  assert.equal(receiptText(receipt, "Africa/Casablanca", "renewal", { language: "fr" }), receiptText(receipt, "Africa/Casablanca", "renewal"));
+});
+
+test("a cancelled receipt says so and proposes no renewal date", () => {
+  const text = receiptText(receipt, "Africa/Casablanca", "renewal", { cancelled: true });
+  assert.match(text, /^Paiement annulé$/m);
+  assert.doesNotMatch(text, /Renouvellement/);
 });

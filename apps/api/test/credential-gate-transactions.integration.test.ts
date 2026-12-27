@@ -89,7 +89,7 @@ beforeAll(async () => {
       { provide: StaffRolesReadService, useValue: {} },
       { provide: StaffRolesWriteService, useValue: new StaffRolesWriteService(database, {} as AdminAuditService) },
       { provide: SitesService, useValue: new SitesService(database) },
-      { provide: MembershipDeadlinesService, useValue: {} },
+      { provide: MembershipDeadlinesService, useValue: new MembershipDeadlinesService(database, RbacRolloutState.disabled(), gate) },
       { provide: RenewalService, useValue: new RenewalService(database) },
       { provide: FinancialReadService, useValue: {} },
       { provide: FinancialWriteService, useValue: new FinancialWriteService(database) },
@@ -247,11 +247,13 @@ const writePaths = [
   'staff-roles', 'staff-roles/bad/permission-edits', 'staff-roles/bad/permission-edits/confirm',
 ].map((path) => ({ method: 'post' as const, path }));
 
+const readPostPaths = [{ method: 'post' as const, path: 'membership-deadlines/bad/message-check' }];
+
 const patchPaths = ['members/bad', 'memberships/bad', 'membership-plans/bad', 'sites/bad', 'payments/cash-pin-policy']
   .map((path) => ({ method: 'patch' as const, path }));
 
-describe('credential ordering across all customer writes', () => {
-  it.each([...writePaths, ...patchPaths])('$method $path checks credentials once before parsing', async ({ method, path }) => {
+describe('credential ordering across all customer writes and body reads', () => {
+  it.each([...writePaths, ...readPostPaths, ...patchPaths])('$method $path checks credentials once before parsing', async ({ method, path }) => {
     const send = () => request(app.getHttpServer())[method]('/' + path)
       .set('Authorization', 'Bearer owner').set('X-Organization-Id', 'bad').send({ unexpected: true });
     const reads = vi.spyOn(database, 'withIdentity');

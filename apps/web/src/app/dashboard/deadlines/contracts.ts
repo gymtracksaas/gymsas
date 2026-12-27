@@ -3,6 +3,7 @@ import type { StatusTone } from "@/lib/ui/presentation";
 
 import { canViewDeadlines } from "../_lib/page-access.ts";
 import { customGrantedPermissions } from "../members/contracts.ts";
+import { UUID } from "./response-fields.ts";
 
 export const views = [
   { key: "today", label: "Aujourd’hui" },
@@ -44,6 +45,8 @@ export const paymentTones: Record<keyof typeof paymentLabels, StatusTone> = {
 
 export type Deadline = {
   membershipId: string;
+  memberId: string;
+  siteId: string;
   periodId: string | null;
   name: string;
   memberNumber: string;
@@ -51,6 +54,7 @@ export type Deadline = {
   site: string;
   plan: string | null;
   date: string;
+  amountMinor: string | null;
   paymentState: keyof typeof paymentLabels;
 };
 
@@ -93,8 +97,10 @@ export function deadlinePage(value: unknown): { items: Deadline[]; hasMore: bool
 
 function deadline(value: unknown): Deadline {
   if (!value || typeof value !== "object") throw new Error("Invalid deadline");
-  const { membershipId, periodId, name, memberNumber, phone, site, plan, date, paymentState } = value as Record<string, unknown>;
-  if (typeof membershipId !== "string" || !(periodId === null || typeof periodId === "string") ||
+  const { membershipId, memberId, siteId, periodId, name, memberNumber, phone, site, plan, date, amountMinor, paymentState } = value as Record<string, unknown>;
+  if (typeof membershipId !== "string" || typeof memberId !== "string" || !UUID.test(memberId) ||
+    typeof siteId !== "string" || !UUID.test(siteId) ||
+    !(amountMinor === null || (typeof amountMinor === "string" && /^\d+$/.test(amountMinor))) || !(periodId === null || typeof periodId === "string") ||
     typeof name !== "string" || typeof memberNumber !== "string" || !/^GT-\d{6,}$/.test(memberNumber) ||
     !((phone === null || typeof phone === "string")) ||
     typeof site !== "string" || !((plan === null || typeof plan === "string")) ||
@@ -102,7 +108,7 @@ function deadline(value: unknown): Deadline {
     typeof paymentState !== "string" || !Object.hasOwn(paymentLabels, paymentState)) {
     throw new Error("Invalid deadline");
   }
-  return { membershipId, periodId, name, memberNumber, phone, site, plan, date, paymentState: paymentState as keyof typeof paymentLabels };
+  return { membershipId, memberId, siteId, periodId, name, memberNumber, phone, site, plan, date, amountMinor, paymentState: paymentState as keyof typeof paymentLabels };
 }
 
 export function deadlineExport(value: unknown): ReadableStream<Uint8Array> {

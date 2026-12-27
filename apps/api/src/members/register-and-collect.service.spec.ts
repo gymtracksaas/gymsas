@@ -223,6 +223,7 @@ describe('register-and-collect PIN gate', () => {
     expect(result.membership).toMatchObject({ id: membershipId, memberId: newMemberId, planId });
     expect(result.periodId).toBe(periodId);
     expect(result.receipt).toEqual({
+      membershipId,
       paymentId: expect.stringMatching(/^[0-9a-f-]{36}$/i),
       exempt: false,
       member: {

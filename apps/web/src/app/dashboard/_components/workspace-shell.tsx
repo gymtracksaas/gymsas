@@ -5,6 +5,8 @@ import { SESSION_REVISION_COOKIE } from "@/lib/auth/session-revision";
 import type { MeContextOrganization, SelectedWorkspace } from "@/lib/api/me-context";
 import { allowedWorkspacePages } from "../_lib/page-access";
 import { WorkspaceScope } from "./dashboard-shell";
+import { messageScope } from "./member-message/organization-scope";
+import { MessageScopeProvider } from "./member-message/message-scope";
 import { BackLink } from "@/components/page-header";
 import { workspaceSiteSummary } from "./workspace-header-model";
 
@@ -40,7 +42,7 @@ export async function WorkspaceShell({
         <div className="mx-auto max-w-[100rem]">
           <div className="flex flex-col gap-4 px-4 pt-6 pb-10 sm:px-6 lg:px-8">
             {back ? <BackLink {...back} /> : null}
-            {children}
+            <MessageScopeProvider scope={messageScope(organization)}>{children}</MessageScopeProvider>
           </div>
         </div>
       </main>

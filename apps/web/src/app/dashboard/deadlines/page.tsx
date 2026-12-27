@@ -146,7 +146,7 @@ function DeadlineRows({ result, organizationId, filters, offset, canOperate, rem
                   </td>
                   <ActionCells
                     reminder={<td className={`${phoneRows.cell} ${phoneRows.actions} max-sm:order-last`}>
-                      <ReminderButtons compact date={item.date} kind={reminderKind} name={item.name} phone={item.phone} />
+                      <ReminderButtons compact kind={reminderKind} row={item} />
                     </td>}
                     actions={canOperate ? <td className={`${phoneRows.cell} ${phoneRows.actions} ${phoneRows.pinned}`}><RowActions row={item} /></td> : null}
                   />

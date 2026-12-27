@@ -10,6 +10,8 @@ import { Button } from "@/components/ui/button";
 import { DiscardChangesDialog, UnsavedChangesProvider, useSurroundingUnsavedChanges, useUnsavedChanges } from "@/components/unsaved-changes";
 import { FormOutcome } from "./form-outcome";
 import { DeferredFormDialog } from "./deferred-form-dialog";
+import { messageScope } from "./member-message/organization-scope";
+import { MessageScopeProvider } from "./member-message/message-scope";
 
 const DismissContext = createContext<(() => void) | null>(null);
 
@@ -32,13 +34,15 @@ export function useDialogDismiss() {
   return useContext(DismissContext);
 }
 
-export function FormDialogBody({ children }: {
+export function FormDialogBody({ children, organization }: {
   children: ReactNode;
   organization?: MeContextOrganization;
   workspace?: Pick<SelectedWorkspace, "organizationCount" | "user" | "announcementSummary" | "accessFingerprint">;
   back?: { href: string; label: string };
 }) {
-  return <div className="space-y-4 [&_[data-slot=card]]:max-w-none [&_[data-slot=card]]:overflow-visible [&_[data-slot=card]]:rounded-none [&_[data-slot=card]]:p-0 [&_[data-slot=card]]:ring-0 [&_h1]:pr-10 [&_h1]:text-lg sm:[&_h1]:text-xl">{children}</div>;
+  return <div className="space-y-4 [&_[data-slot=card]]:max-w-none [&_[data-slot=card]]:overflow-visible [&_[data-slot=card]]:rounded-none [&_[data-slot=card]]:p-0 [&_[data-slot=card]]:ring-0 [&_h1]:pr-10 [&_h1]:text-lg sm:[&_h1]:text-xl">
+    {organization ? <MessageScopeProvider scope={messageScope(organization)}>{children}</MessageScopeProvider> : children}
+  </div>;
 }
 
 export function DashboardFormDialog({ title, wide, children }: {

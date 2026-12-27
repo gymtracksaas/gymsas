@@ -1184,7 +1184,7 @@ components:
       type: object
       additionalProperties: false
       description: The plan name is null when the caller cannot read the plan; planId is always reported.
-      required: [membershipId, periodId, name, memberNumber, phone, site, plan, planId, date, paymentState]
+      required: [membershipId, periodId, name, memberNumber, phone, site, plan, planId, date, paymentState, memberId, siteId, amountMinor]
       properties:
         membershipId: { $ref: "#/components/schemas/Uuid" }
         periodId:
@@ -1199,6 +1199,16 @@ components:
         planId: { $ref: "#/components/schemas/Uuid" }
         date: { type: string, format: date }
         paymentState: { type: string, enum: [paid, unpaid, overdue, exempt, review] }
+        memberId: { $ref: "#/components/schemas/Uuid" }
+        siteId: { $ref: "#/components/schemas/Uuid" }
+        amountMinor:
+          description: >-
+            Price of the period while it is expected and not settled. Null when it
+            is paid or exempt, when there is no period, and when the caller cannot
+            read periods.
+          anyOf:
+            - $ref: "./payment-periods-api.yaml#/components/schemas/MinorUnits"
+            - type: "null"
     Uuid:
       type: string
       format: uuid

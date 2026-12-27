@@ -23,7 +23,7 @@ const viewer = {
 };
 
 const deadline = (n, overrides) => ({
-  membershipId: id(n), periodId: id(n + 100), name: `Member ${n}`, memberNumber: `GT-00000${n}`,
+  membershipId: id(n), memberId: id(n + 200), siteId: id(2), amountMinor: null, periodId: id(n + 100), name: `Member ${n}`, memberNumber: `GT-00000${n}`,
   phone: null, site: "Centre", plan: "Mensuel", date: "2026-12-02", paymentState: "overdue", ...overrides,
 });
 const payment = (n, overrides) => ({
@@ -69,12 +69,13 @@ test("Échéances renders each member once with a named row and the actions of t
   const [unpaid, review, paid, ...rest] = await rows("deadlines/page.tsx", owner, items);
   assert.deepEqual(rest, []);
   assert.deepEqual([unpaid.name, unpaid.role], ["Member 1 GT-000001", undefined]);
-  for (const part of ["Member 1", "GT-000001", "Centre", "Mensuel", "02/12/2026", "En retard", "Encaisser", "Renouveler", "Rappel WhatsApp", "Copier le message"]) {
+  for (const part of ["Member 1", "GT-000001", "Centre", "Mensuel", "02/12/2026", "En retard", "Encaisser", "Renouveler", "Rappel WhatsApp"]) {
     assert.equal(count(unpaid.text, part), 1, part);
   }
   assert.match(review.text, /Formule inconnue.*À vérifier.*Période de règlement manquante/);
   assert.equal(count(review.text, "Encaisser"), 0);
-  assert.equal(count(review.text, "Rappel WhatsApp"), 0, "no reminder without a phone number");
+  assert.equal(count(review.text, "Rappel WhatsApp"), 1, "a member without a phone number keeps the reminder");
+  assert.equal(count(unpaid.text, "Copier le message"), 0, "the message is copied from the popup");
   assert.equal(count(paid.text, "Payé"), 1);
   assert.equal(count(paid.text, "Voir le reçu"), 1);
 

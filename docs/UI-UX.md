@@ -292,12 +292,20 @@ Forms ask before discarding typed values, through
 
 ## Deadlines, cash and receipts
 
-- Échéances and the Dashboard deadline lists offer **Rappel WhatsApp** and **Copier le message**
-  when the member has a usable phone number. The link opens WhatsApp with a prepared French
-  message for a membership that ends soon, has expired or has a late payment. The staff member
-  sends it; never say that Gymtrack sent it.
-- A receipt offers **Envoyer le reçu WhatsApp** when the phone is usable, and always **Copier le
-  reçu**. Both use the same text.
+- Échéances and the Dashboard deadline lists always offer **Rappel WhatsApp**, also for a member
+  without a phone number. A receipt offers **Envoyer le reçu WhatsApp** and **Copier le reçu**.
+- Both WhatsApp buttons open the same **Message WhatsApp** popup. It shows the member, phone, reason
+  and current details, a language choice (Français, Darija, English), an editable message,
+  **Copier le message** and **Ouvrir WhatsApp**. The text names the gym, never Gymtrack. It speaks
+  about money only when the member owes an amount. Changing the language after an edit asks first.
+- For a receipt, only the introduction is editable. The receipt lines stay read-only below it and are
+  always part of the copied and opened text.
+- **Ouvrir WhatsApp** opens an empty window on the click, checks the phone and details once, then
+  opens WhatsApp with the checked phone. If something changed, the window closes and the popup shows
+  the current values and keeps the typed words. If the browser blocks the window, the popup shows a link.
+- Without a usable phone, people who can edit the member see **Ajouter un numéro**; others are told
+  whom to ask. Copying still works.
+- The staff member sends the message in WhatsApp. Never say that a message was sent or received.
 - Échéances CSV export reports an empty export instead of downloading a
   header-only file.
 - The cash ledger identifies the original collector by an authorized display name or role, including Owners, with an unknown-author fallback. The collector filter uses the same labels and includes deactivated accounts.

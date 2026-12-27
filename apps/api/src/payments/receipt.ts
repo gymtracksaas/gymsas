@@ -14,6 +14,7 @@ import { CustomerDomainError } from '../customer-domain/errors/customer-domain.e
 import { customerPredicate, type CustomerScope } from '../customer-domain/scope/customer-scope.js';
 
 export type CashReceipt = {
+  membershipId: string;
   paymentId: string | null;
   exempt: boolean;
   member: {
@@ -43,12 +44,13 @@ export function buildImmediateCashReceipt(input: {
   };
   site: { id: string; name: string };
   plan: { id: string; name: string; durationMonths: number };
-  membership: { startDate: string; endDate: string };
+  membership: { id: string; startDate: string; endDate: string };
   period: { status: string; createdAt: Date };
   payment: { id: string; amountMinor: string | bigint; recordedAt: Date } | null;
 }): CashReceipt {
   const exempt = input.period.status === 'exempt';
   return {
+    membershipId: input.membership.id,
     paymentId: exempt ? null : input.payment?.id ?? null,
     exempt,
     member: {
@@ -99,6 +101,7 @@ export async function readCashResult(tx: DatabaseTransaction, scope: CustomerSco
   if (!period) conflict();
   const exempt = period.status === 'exempt';
   const receipt: CashReceipt = {
+    membershipId: membership.id,
     paymentId: exempt ? null : payment?.id ?? null,
     exempt,
     member: {

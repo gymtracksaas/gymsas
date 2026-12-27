@@ -11,6 +11,7 @@ import { reserveReadStatement } from '../database/read-budget.js';
 import { customers, membershipPeriods, membershipPlans, memberships, periodSettlements, sites } from '../database/schema/index.js';
 import { periodState } from '../payments/financial-read.service.js';
 import { deadlinesCsvChunks, type CsvRow } from './deadlines-csv.js';
+import { decideMessageCheck, type MessageCheck, type MessageCheckAnswer } from './message-check.js';
 import type { PaymentState } from '../payments/validation.js';
 import { runObservedDatabaseTransaction } from '../telemetry/telemetry.database.js';
 
@@ -30,6 +31,9 @@ export type DeadlineRow = {
   planId: string;
   date: string;
   paymentState: Exclude<PaymentState, 'cancelled'> | 'review';
+  memberId: string;
+  siteId: string;
+  amountMinor: string | null;
 };
 
 export type DeadlinePreviewPage = {
@@ -88,6 +92,9 @@ function deadlineRows(tx: DatabaseTransaction, scope: CustomerScope, filters: De
     planId: memberships.membershipPlanId,
     date: sql<string>`${date}::text`,
     paymentState: sql<DeadlineRow['paymentState']>`CASE WHEN ${membershipPeriods.id} IS NULL THEN 'review' ELSE ${periodState()} END`,
+    memberId: memberships.customerId,
+    siteId: memberships.siteId,
+    amountMinor: sql<string | null>`CASE WHEN ${membershipPeriods.status} = 'expected' AND ${periodSettlements.id} IS NULL THEN ${membershipPeriods.priceMinor}::text END`,
   })
     .from(memberships)
     .innerJoin(sites, and(eq(sites.organizationId, memberships.organizationId), eq(sites.id, memberships.siteId)))
@@ -129,6 +136,65 @@ function deadlineRows(tx: DatabaseTransaction, scope: CustomerScope, filters: De
     .$dynamic();
 }
 
+function messageCheckRow(tx: DatabaseTransaction, scope: CustomerScope, id: string, check: MessageCheck, readPeriods: boolean) {
+  const today = sql`(now() AT TIME ZONE ${sites.timezone})::date`;
+  const membershipEnd = check.purpose === 'reminder' && check.dateKind === 'membership-end';
+  const wantedPeriod = check.purpose === 'receipt'
+    ? check.paymentId === null ? eq(membershipPeriods.status, 'exempt') : undefined
+    : check.dateKind === 'payment-due' && check.periodId !== null
+      ? eq(membershipPeriods.id, check.periodId)
+      : and(
+        ne(membershipPeriods.status, 'cancelled'),
+        lte(membershipPeriods.startsOn, memberships.endDate),
+        gt(membershipPeriods.endsOnExclusive, memberships.endDate),
+      );
+  return tx.select({
+    phone: customers.phone,
+    membershipStatus: memberships.status,
+    startDate: memberships.startDate,
+    endDate: memberships.endDate,
+    ended: sql<boolean>`(${memberships.status} = 'expired' OR ${memberships.endDate} < ${today})`,
+    hasSuccessor: membershipEnd
+      ? sql<boolean>`EXISTS (
+        SELECT 1 FROM app.memberships successor
+        WHERE successor.organization_id = ${memberships.organizationId}
+          AND successor.site_id = ${memberships.siteId}
+          AND successor.customer_id = ${memberships.customerId}
+          AND successor.id <> ${memberships.id}
+          AND successor.status = 'active'
+          AND successor.end_date >= ${today}
+          AND successor.end_date > ${memberships.endDate}
+      )`
+      : sql<boolean>`false`,
+    periodStatus: membershipPeriods.status,
+    dueDate: membershipPeriods.dueDate,
+    priceMinor: membershipPeriods.priceMinor,
+    settlementId: periodSettlements.id,
+  })
+    .from(memberships)
+    .innerJoin(sites, and(eq(sites.organizationId, memberships.organizationId), eq(sites.id, memberships.siteId)))
+    .innerJoin(customers, and(
+      eq(customers.organizationId, memberships.organizationId),
+      eq(customers.siteId, memberships.siteId),
+      eq(customers.id, memberships.customerId),
+    ))
+    .leftJoin(membershipPeriods, readPeriods
+      ? and(
+        eq(membershipPeriods.organizationId, memberships.organizationId),
+        eq(membershipPeriods.membershipId, memberships.id),
+        wantedPeriod,
+      )
+      : sql`false`)
+    .leftJoin(periodSettlements, and(
+      eq(periodSettlements.organizationId, membershipPeriods.organizationId),
+      eq(periodSettlements.membershipPeriodId, membershipPeriods.id),
+      check.purpose === 'receipt' && check.paymentId !== null ? eq(periodSettlements.paymentId, check.paymentId) : undefined,
+    ))
+    .where(and(customerPredicate(scope, memberships), eq(memberships.id, id)))
+    .orderBy(sql`${periodSettlements.id} IS NULL`, asc(membershipPeriods.startsOn), asc(membershipPeriods.id))
+    .limit(1);
+}
+
 type PreviewView = 'upcoming' | 'expired' | 'overdue';
 type PreviewFilters = { view: PreviewView; siteId?: string };
 
@@ -156,7 +222,8 @@ function membershipPageRows(scope: CustomerScope, filters: PreviewFilters, perio
     ? sql`,
         ${membershipPeriods.id} AS period_id,
         ${membershipPeriods.status} AS period_status,
-        ${membershipPeriods.dueDate} AS period_due_date`
+        ${membershipPeriods.dueDate} AS period_due_date,
+        ${membershipPeriods.priceMinor} AS period_price_minor`
     : sql``;
   const pagePeriodJoin = periodEffective
     ? sql`
@@ -199,7 +266,8 @@ function overduePageTables(scope: CustomerScope, filters: PreviewFilters, page: 
         ${membershipPeriods.siteId} AS site_id,
         ${membershipPeriods.membershipId} AS membership_id,
         ${membershipPeriods.status} AS period_status,
-        ${membershipPeriods.dueDate} AS due_date
+        ${membershipPeriods.dueDate} AS due_date,
+        ${membershipPeriods.priceMinor} AS price_minor
       FROM app.membership_periods
       LEFT JOIN settled ON settled.period_id = ${membershipPeriods.id}
       WHERE ${and(
@@ -228,7 +296,8 @@ function overduePageTables(scope: CustomerScope, filters: PreviewFilters, page: 
         late.site_timezone,
         late.period_id,
         late.period_status,
-        late.due_date AS period_due_date
+        late.due_date AS period_due_date,
+        late.price_minor AS period_price_minor
       FROM late
       JOIN app.memberships ON ${memberships.organizationId} = late.organization_id
         AND ${memberships.siteId} = late.site_id
@@ -252,6 +321,10 @@ function previewDetails(planEffective: boolean, periodEffective: boolean) {
         END
       END AS "paymentState"`
     : sql`'review'::text AS "paymentState"`;
+  const amountSelect = periodEffective
+    ? sql`CASE WHEN page.period_status = 'expected' AND ${periodSettlements.id} IS NULL
+        THEN page.period_price_minor::text END AS "amountMinor"`
+    : sql`NULL::text AS "amountMinor"`;
   const planJoin = planEffective
     ? sql`
     LEFT JOIN app.membership_plans ON ${membershipPlans.organizationId} = page.organization_id
@@ -273,7 +346,10 @@ function previewDetails(planEffective: boolean, periodEffective: boolean) {
       ${planSelect},
       page.membership_plan_id AS "planId",
       page.date::text AS date,
-      ${paymentStateSelect}`,
+      ${paymentStateSelect},
+      page.customer_id AS "memberId",
+      page.site_id AS "siteId",
+      ${amountSelect}`,
     joins: sql`
     JOIN app.customers ON ${customers.organizationId} = page.organization_id
       AND ${customers.siteId} = page.site_id
@@ -353,6 +429,7 @@ export async function boundedDeadlineExport(fetchBatch: () => Promise<CsvRow[]>,
 export const deadlinePermission = { resource: 'memberships', permission: 'memberships.read' } as const;
 export const deadlineMemberPermission = { resource: 'members', permission: 'members.read' } as const;
 export const periodsPermission = { resource: 'memberships', permission: 'periods.read' } as const;
+const paymentsPermission = { resource: 'memberships', permission: 'payments.read' } as const;
 
 @Injectable()
 export class MembershipDeadlinesService {
@@ -378,6 +455,32 @@ export class MembershipDeadlinesService {
         assertCustomerCoGrant(scope, deadlineMemberPermission, this.rbacRollout);
         await reserveReadStatement(tx, budget);
         return this.readPage(tx, scope, filters, page);
+      }, budget);
+    } catch (error) {
+      if (error instanceof CredentialGateReadException) throw error;
+      throw translateCustomerDatabaseError(error);
+    }
+  }
+
+  async checkMessageForRequest(
+    user: AuthenticatedUser,
+    input: () => { organizationId: string; id: string; check: MessageCheck },
+    budget?: IdentityReadBudget,
+  ): Promise<MessageCheckAnswer> {
+    try {
+      return await this.credentialGate.withAllowedIdentityRead(user, async (tx) => {
+        const { organizationId, id, check } = input();
+        const scope = await resolveScope(tx, user.id, organizationId);
+        assertCustomerPermission(scope, deadlinePermission, false, this.rbacRollout);
+        assertCustomerCoGrant(scope, deadlineMemberPermission, this.rbacRollout);
+        if (check.purpose === 'receipt') assertCustomerPermission(scope, periodsPermission, false, this.rbacRollout);
+        const periods = isCustomerPermissionEffective(scope, periodsPermission, this.rbacRollout);
+        const payments = periods && isCustomerPermissionEffective(scope, paymentsPermission, this.rbacRollout);
+        await reserveReadStatement(tx, budget);
+        const [row] = await runObservedDatabaseTransaction('membership_message_check', async () =>
+          messageCheckRow(tx, scope, id, check, periods));
+        if (!row) throw new CustomerDomainError('NOT_FOUND');
+        return decideMessageCheck(row, check, { periods, payments });
       }, budget);
     } catch (error) {
       if (error instanceof CredentialGateReadException) throw error;
@@ -437,7 +540,8 @@ export class MembershipDeadlinesService {
           await tx.execute(sql`DECLARE deadline_export NO SCROLL CURSOR FOR
             SELECT name, "memberNumber", site, plan, date, "paymentState"
             FROM (${query.getSQL()}) AS deadlines(
-              membership_id, period_id, name, "memberNumber", phone, site, plan, plan_id, date, "paymentState"
+              membership_id, period_id, name, "memberNumber", phone, site, plan, plan_id, date, "paymentState",
+              member_id, site_id, amount_minor
             )`);
           return boundedDeadlineExport(async () => {
             await reserveReadStatement(tx, budget);

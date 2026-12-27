@@ -99,6 +99,7 @@ beforeEach(() => {
         id: id(70),
         periodId: id(71),
         receipt: {
+          membershipId: id(70),
           paymentId: id(41),
           exempt: false,
           member: { id: id(3), firstName: "Amina", lastName: "Idrissi", phone: "0612345678", memberNumber: "GT-000123" },
@@ -212,7 +213,7 @@ test("cash confirmations and renewal receipts carry the time formatted by the we
   respond = ({ url }) => url.endsWith("/v1/me/context")
     ? contextFor(organization)
     : Response.json({ id: id(70), periodId: id(71), receipt: {
-      paymentId: id(41), exempt: false,
+      membershipId: id(70), paymentId: id(41), exempt: false,
       member: { id: id(3), firstName: "Amina", lastName: "Idrissi", phone: null, memberNumber: "GT-000123" },
       site: { id: SITE_ID, name: "Centre" }, plan: { id: id(60), name: "Mensuel", durationMonths: 1 },
       startDate: "2026-12-31", endDate: "2027-01-30", nextPaymentDate: "2027-01-30",

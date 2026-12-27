@@ -13,6 +13,9 @@ const row: DeadlineRow = {
   planId: 'plan-1',
   date: '2026-11-23',
   paymentState: 'review',
+  memberId: 'member-1',
+  siteId: 'site-1',
+  amountMinor: null,
 };
 
 function deadlinesCsv(rows: DeadlineRow[], view: DeadlineFilters['view'] = 'upcoming') {

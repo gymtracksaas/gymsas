@@ -90,7 +90,7 @@ module.registerHooks({
   },
 });
 
-const { createMemberAction, updateMemberAction } = await import("./actions.ts");
+const { createMemberAction, updateMemberAction, updateMemberPhoneAction } = await import("./actions.ts");
 
 const API_URL = "https://api.example.test";
 process.env.NEXT_PUBLIC_API_URL = API_URL;
@@ -405,3 +405,35 @@ for (const [code, guidance] of [
     });
   }
 }
+
+test("adding a phone from the message popup saves only the phone, once", async () => {
+  respond = () => Response.json({ ...member, phone: "+212612345678" });
+  assert.deepEqual(await updateMemberPhoneAction(ORGANIZATION_ID, MEMBER_ID, " 06 12 34 56 78 "), { ok: true, phone: "+212612345678" });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].method, "PATCH");
+  assert.ok(calls[0].url.endsWith(`/members/${MEMBER_ID}`));
+  assert.deepEqual(JSON.parse(calls[0].body), { phone: "06 12 34 56 78" });
+  assert.deepEqual(probe.revalidated.map((entry) => entry.path), ["/dashboard", "/dashboard/deadlines", "/dashboard/members", `/dashboard/members/${MEMBER_ID}`]);
+  assert.deepEqual(probe.redirects, []);
+});
+
+test("a phone that cannot be used never reaches the API", async () => {
+  for (const phone of ["", "123", null]) {
+    const result = await updateMemberPhoneAction(ORGANIZATION_ID, MEMBER_ID, phone);
+    assert.equal(result.ok, false);
+    assert.match(result.message, /06 12 34 56 78/);
+  }
+  assert.equal((await updateMemberPhoneAction(ORGANIZATION_ID, "../staff", "0612345678")).ok, false);
+  assert.equal(calls.length, 0);
+});
+
+test("a refused or unconfirmed phone is reported without a second write", async () => {
+  respond = () => clientError(403, "FORBIDDEN");
+  const refused = await updateMemberPhoneAction(ORGANIZATION_ID, MEMBER_ID, "0612345678");
+  assert.deepEqual([refused.ok, refused.outcomeUnknown], [false, undefined]);
+  respond = serverError;
+  const uncertain = await updateMemberPhoneAction(ORGANIZATION_ID, MEMBER_ID, "0612345678");
+  assert.deepEqual([uncertain.ok, uncertain.outcomeUnknown], [false, true]);
+  assert.equal(writes("PATCH").length, 2);
+  assert.deepEqual(probe.revalidated, []);
+});

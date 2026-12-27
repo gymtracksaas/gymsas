@@ -35,6 +35,7 @@ export type DatabaseOperationName =
   | 'dashboard_statement_timeout_setup'
   | 'membership_deadline_rows'
   | 'membership_deadline_site'
+  | 'membership_message_check'
   | 'staff_admin_scope_bind'
   | 'payments_ledger'
   | 'payments_ledger_page'

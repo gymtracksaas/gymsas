@@ -76,8 +76,16 @@ in [members](members.md#register-and-collect) and renewal in
   browser formats the time only when the server has no usable zone.
 - Every current payment writer records the period's site as the collection site. A
   writer that differs must add it to that response.
-- The receipt screen can copy its text or open it in WhatsApp for the staff member to
-  send. The API sends no message.
+- A receipt carries its `membershipId`. The receipt screen can copy its text or open it in
+  WhatsApp for the staff member to send. The API sends no message.
+- Before WhatsApp opens, the web calls the
+  [message check](memberships.md#whatsapp-reminders) (1 request, 1 transaction, 1 business
+  statement). The receipt is valid while its payment still settles a period of the
+  membership, or while the period is exempt. A reversal removes the settlement; cancelling the
+  membership does not cancel its payment.
+- Different dates are shown to every caller who can check a receipt. A cancelled receipt is
+  shown only with `payments.read`. Others, such as the preset cashier, get
+  `details-hidden` alone. The check never reads `app.payments`.
 
 ## Caisse ledger
 

@@ -8,6 +8,7 @@ const WEB_SRC = fileURLToPath(new URL("../../", import.meta.url));
 const FRENCH = ["app/", "components/", "lib/ui/", "lib/auth/", "lib/invitations/"];
 const ENGLISH = [
   "app/admin/",
+  "app/dashboard/_components/member-message/english.ts",
   "components/time-zone-combobox.tsx",
   "components/theme-switch.tsx",
   "components/workspace-error.tsx",

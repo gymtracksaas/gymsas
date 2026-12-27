@@ -40,7 +40,7 @@ These reads use `boundedRead` in `apps/api/src/database/read-budget.ts`:
   `/membership-periods` routes
 - `/members`, `/members/{id}`, `/members/register-and-collect/receipt`, `/memberships`,
   `/memberships/{id}`, `/membership-plans`, `/membership-plans/{id}`
-- `/membership-deadlines`, its `/export` and `/{id}/renewal`
+- `/membership-deadlines`, its `/export`, `/{id}/renewal` and `/{id}/message-check`
 - `/announcements/history`, `/announcements/recipients`, `/announcements/{id}/readers`
 - `/sites`, `/staff`, `/staff/{id}`, the `/staff-roles` routes, `/access-check`,
   `/v1/me/context`

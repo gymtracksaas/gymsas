@@ -5,7 +5,8 @@ import { redirect } from "next/navigation";
 
 import { createCustomerApiRequester, type CustomerApiRequester } from "@/lib/api/customer-api";
 import type { MeContextOrganization } from "@/lib/api/me-context";
-import { canCreateMemberAtSite, memberDetailHref, memberFailureMessage, memberResponseValidator, type Member } from "./contracts";
+import { normalizePhone } from "../../../lib/phone.ts";
+import { canCreateMemberAtSite, INVALID_MEMBER_PHONE_MESSAGE, memberDetailHref, memberFailureMessage, memberResponseValidator, validUuid, type Member } from "./contracts";
 import { registrationReceiptLookup, type RegistrationReceiptLookup, registerCollectBody, registerCollectFields, registerCollectFailureMessage, registerCollectValidator, type RegisterCollectResult } from "./register-contract";
 import { cashRecovery, type CashRecovery } from "../deadlines/checkout-recovery.ts";
 import { withRecordedAtText } from "../deadlines/receipt.ts";
@@ -15,6 +16,8 @@ export interface MemberFormState {
   message: string | null;
   outcomeUnknown?: boolean;
 }
+
+export type MemberPhoneResult = { ok: true; phone: string | null } | { ok: false; message: string; outcomeUnknown?: true };
 
 export type MemberFormAction = (state: MemberFormState, data: FormData) => Promise<MemberFormState>;
 
@@ -173,4 +176,28 @@ export async function updateMemberAction(state: MemberFormState, data: FormData)
   const savedHref = memberDetailHref(updated.data.id, updated.organizationId);
   if (data.get("inDialog") === "true") return { message: null, savedHref };
   redirect(savedHref);
+}
+
+export async function updateMemberPhoneAction(organizationId: string, memberId: string, phone: string): Promise<MemberPhoneResult> {
+  if (typeof phone !== "string" || !normalizePhone(phone)) return { ok: false, message: INVALID_MEMBER_PHONE_MESSAGE };
+  if (typeof memberId !== "string" || !validUuid(memberId)) return { ok: false, message: memberFailureMessage("validation") };
+
+  const updated = await createCustomerApiRequester().mutate<Member>({
+    path: `/members/${memberId}`,
+    organizationId,
+    method: "PATCH",
+    body: { phone: phone.trim() },
+    validateResponse: memberResponseValidator(organizationId, memberId),
+  });
+  if (!updated.ok) {
+    return updated.failure === "uncertain-mutation"
+      ? { ok: false, message: UPDATE_UNCERTAIN_MESSAGE, outcomeUnknown: true }
+      : { ok: false, message: memberFailureMessage(updated.failure, updated.code) };
+  }
+
+  revalidatePath("/dashboard");
+  revalidatePath("/dashboard/deadlines");
+  revalidatePath("/dashboard/members");
+  revalidatePath(`/dashboard/members/${memberId}`);
+  return { ok: true, phone: updated.data.phone };
 }

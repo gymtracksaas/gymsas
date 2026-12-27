@@ -26,12 +26,13 @@ export function focusFirstField(event: Event) {
   field.focus();
 }
 
-export function DialogContent({ className, size = "default", onEscapeKeyDown, ...props }: ComponentProps<typeof Primitive.Content> & {
+export function DialogContent({ className, size = "default", nested = false, onEscapeKeyDown, ...props }: ComponentProps<typeof Primitive.Content> & {
   size?: "default" | "wide";
+  nested?: boolean;
 }) {
   return (
     <Primitive.Portal>
-      <Primitive.Overlay className={overlayClass} />
+      <Primitive.Overlay className={nested ? cn(overlayClass, "z-50") : overlayClass} />
       <Primitive.Content
         className={cn(
           dialogClass,

@@ -47,10 +47,12 @@ and date corrections with `403`.
   `periods.read` for `overdue`. An inaccessible `siteId` returns `403`.
 - **Item fields:** `membershipId`, nullable `periodId`, `name`, `memberNumber`,
   nullable `phone`, `site`, nullable `plan`, `planId`, `date`, `paymentState`
-  (`paid`, `unpaid`, `overdue`, `exempt`, `review`).
+  (`paid`, `unpaid`, `overdue`, `exempt`, `review`), `memberId`, `siteId` and nullable
+  `amountMinor` (the price of a period that is still to pay).
 - **Independent gates:** plan name needs effective `plans.read` and the period
   needs effective `periods.read`. Without a gate, the query omits that relation and
-  returns `plan = null`, or `periodId = null` with `paymentState = review`.
+  returns `plan = null`, or `periodId = null` and `amountMinor = null` with
+  `paymentState = review`.
 
 | View | Selects | Order |
 | --- | --- | --- |
@@ -102,8 +104,30 @@ runtime role shows a measured gain.
 
 ## WhatsApp reminders
 
-The web prepares reminders; the API sends nothing and records nothing. Échéances and
-the Dashboard deadline lists build a `wa.me` link from the returned `phone`, name and
-date (`apps/web/src/app/dashboard/deadlines/reminder.ts`). The staff member sends the
-message from WhatsApp. No link is offered without a usable phone number. A local
-Moroccan number gets the `212` prefix; other countries need `+` or `00`.
+The web prepares the message and the staff member sends it from WhatsApp. The API sends
+nothing and records nothing. Just before WhatsApp opens, the web calls
+`POST /membership-deadlines/{membershipId}/message-check` with what the page showed. The
+same route checks [receipts](payments.md#receipts). Shapes are in
+[payment-periods-api.yaml](../payment-periods-api.yaml).
+
+| `result` | Meaning |
+| --- | --- |
+| `ready` | Nothing changed. Use the returned `phone` |
+| `phone-changed` | Only the phone differs, or the member has none |
+| `details-changed` | A date, the amount or the state differs, and the caller may read it. Wins over the phone |
+| `details-hidden` | A detail differs and the caller may not read it. No other field is returned |
+
+- **Access:** `memberships.read` and `members.read`, plus `periods.read` for a receipt. A
+  lost right, another site or gym, or an unknown membership gives `401`, `403` or `404`
+  without member data.
+- **`payment-due`** checks the named period. `settled` means nothing is owed any more.
+  The debt of a cancelled membership is still owed, as in the overdue view.
+- **`membership-end`** checks the end date, the period that covers it and, when nothing is
+  owed, whether the membership has ended (`ended`), so an old page cannot send the wrong
+  text. `renewed` means
+  nothing is owed and the member has an active membership at the same site that ends later.
+- Without `periods.read` the query reads no period. A submitted amount or a `payment-due`
+  reminder then gives `details-hidden`.
+- **Cost:** 1 request, 1 read transaction and 1 business statement
+  (`membership_message_check`), only on the click. The phone and the message are never
+  logged, and the answer is `private, no-store`.
