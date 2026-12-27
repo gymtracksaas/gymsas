@@ -4,39 +4,76 @@ Use this guide to pick a command. [Test policy](../TESTING.md) decides which tes
 
 ## Choose your verification path
 
-Always record the exact command, environment, role/path, and outcome.
+**Default: code checks only.** The [local verification rule](../../AGENTS.md#local-verification) limits local work to path 1. Paths 2 to 5 are opt-in: run one only when the owner explicitly asks for that activity.
+
+- A UI edit, a bug fix, or a general request to test, verify or finish does not ask for a runtime activity. A request for one activity does not cover another.
+- Do not ask for permission as a routine step. Finish the code checks and [report what was not run](#report-unrun-proof).
+- Required CI, review and approval gates stay the same.
 
 | Path | Command(s) | Prerequisites & target | What it proves | What it does **not** prove |
 | --- | --- | --- | --- | --- |
-| **1. Focused unit, HTTP & standards** | `pnpm verify:smart`, `pnpm checks:changed` | Pinned Node/pnpm; no hosted server or database | Changed logic, validators, mappers, HTTP routing, diff standards | Real PostgreSQL RLS/constraints, rendered browser UX, hosted deployment |
-| **2. Disposable PostgreSQL 17 acceptance** | `pnpm test:database` or `pnpm checks:changed --test apps/api/test/<file>.integration.test.ts` | Local PostgreSQL 17 binaries (loopback only) | Real SQL migrations, grants, constraints, and RLS under `gymtrack_runtime` | Hosted DEV/PROD state or browser integration |
-| **3. Disposable browser journeys *(default local acceptance)*** | `pnpm qa:journeys` or `pnpm checks:changed --test tests/e2e/<file>.spec.ts --project <project>` | Local web + API + disposable PostgreSQL 17 + synthetic auth | Rendered controls, desktop/mobile UI, focus, custom-role activation (`RBAC_CUSTOM_ROLE_ACTIONS`), persistence | Hosted Supabase Auth and its token hook, Vercel routing, provider config |
-| **4. Shared Supabase DEV** | `pnpm dev:api` + `pnpm dev:web` | [Infisical or local env files](../../AGENTS.md#env-variables), `pnpm env:check`, owned synthetic fixtures | Real DEV Auth & `gymtrack_runtime` | Hosted deployment or hosted acceptance |
-| **5. Hosted acceptance *(owner-controlled by default)*** | Owner verifies deployed URLs (or an authorized agent under [standing authorization](../../AGENTS.md#standing-authorization)) | Live deployment | Live hosted routing, Auth callbacks, environment health | Never inferred from local runs or CI |
+| **1. Code checks *(default)*** | Diff review, [static checks](#static-checks) and [focused pure unit tests](#focused-unit-tests) | Installed dependencies. No server, build, browser or database | Types, lint, standards, contracts and isolated logic | Anything at runtime: HTTP, RLS, rendered UI, measured speed |
+| **2. Disposable PostgreSQL 17** *(on request)* | `pnpm test:database` or `pnpm checks:changed --test apps/api/test/<file>.integration.test.ts` | Local PostgreSQL 17 binaries (loopback only) | Real SQL migrations, grants, constraints, and RLS under `gymtrack_runtime` | Hosted DEV/PROD state or browser integration |
+| **3. Disposable browser journeys** *(on request)* | `pnpm qa:journeys` or `pnpm checks:changed --test tests/e2e/<file>.spec.ts --project <project>` | Local web + API + disposable PostgreSQL 17 + synthetic auth | Rendered controls, desktop/mobile UI, focus, custom-role activation (`RBAC_CUSTOM_ROLE_ACTIONS`), persistence | Hosted Supabase Auth and its token hook, Vercel routing, provider config |
+| **4. Shared Supabase DEV** *(on request)* | `pnpm dev:api` + `pnpm dev:web` | [Infisical or local env files](../../AGENTS.md#env-variables), `pnpm env:check`, owned synthetic fixtures | Real DEV Auth & `gymtrack_runtime` | Hosted deployment or hosted acceptance |
+| **5. Hosted acceptance** *(owner-controlled)* | Owner verifies deployed URLs (or an agent asked to, under [standing authorization](../../AGENTS.md#standing-authorization)) | Live deployment | Live hosted routing, Auth callbacks, environment health | Never inferred from local runs or CI |
 
-### Minimum useful validation by change
+### Checks by change
 
-| Change | Run |
-| --- | --- |
-| Docs only | Run `pnpm docs:check` for local links, anchors and script names. Review consistency manually. No app build |
-| Pure domain logic | Focused unit tests for behavior and edge cases |
-| Web session, routing or UI | Focused web tests, lint/typecheck and a browser journey, including mobile emulation for UI/input changes |
-| API HTTP contract | Focused API unit/HTTP tests, lint/typecheck, `pnpm check:contract`, and isolated PostgreSQL whenever business-table access changes |
-| Database, auth, RLS or migration | Isolated PostgreSQL with negative tenant/site/role tests, plus migration and catalog checks |
-| Hot-path SQL, RLS or performance | `pnpm test:database` and base-vs-head [`pnpm perf:database`](#database-performance-baseline) with `EXPLAIN (ANALYZE, BUFFERS)` |
-| Web request count on a staff screen | [`screen-requests.spec.ts`](../../tests/e2e/README.md#screen-request-budgets) |
-| Delivery script or CI | `pnpm test:delivery` or targeted script tests, plus exact-head CI evidence |
+The last column is not a local to-do list. Report it as unrun unless CI or a requested run covers it.
+
+| Change | Default code checks | Runtime proof, on request |
+| --- | --- | --- |
+| Docs only | `pnpm docs:check`. Review consistency manually | None |
+| Pure domain logic | Focused unit tests for behavior and edge cases, lint and types | None |
+| Web session, routing or UI | Focused pure unit tests, lint and types. Read the changed states, focus handling and responsive classes in the code | A browser journey, with mobile emulation for UI or input changes |
+| API HTTP contract | Focused pure unit tests, lint and types, `pnpm check:contract` | HTTP tests, and isolated PostgreSQL when business-table access changes |
+| Database, auth, RLS or migration | `pnpm lint:standards`. Read the SQL for grants, policies, tenant scope and locks | Isolated PostgreSQL with negative tenant/site/role tests, plus migration and catalog checks |
+| Hot-path SQL, RLS or performance | Read the code against the [performance rules](../../CODE-STANDARDS.md#3-performance-by-default): transactions, round trips, repeated RLS reads, waterfalls, caching | `pnpm test:database` and base-vs-head [`pnpm perf:database`](#database-performance-baseline) with `EXPLAIN (ANALYZE, BUFFERS)` |
+| Web request count on a staff screen | Trace the reads in the code and compare them with the budgets | [`screen-requests.spec.ts`](../../tests/e2e/README.md#screen-request-budgets) |
+| Delivery script or CI | Focused tests of pure functions, and a read of the diff | `pnpm test:delivery`, plus exact-head CI evidence |
+
+### Report unrun proof
+
+Name each runtime proof the change would need, and say it was not run and whether CI covers it. Do not call the change verified at runtime, and do not present a code reading as a measurement. Browser tests do not run in CI for pull requests into `develop`, so an unrun journey stays an open gap there.
 
 ## Changed-test runner and focused checks
 
-Routine local testing runs changed or targeted tests. Full suites (`check:web`, `check:api`, `check`) stay in CI unless you diagnose a broader failure or the owner asks for them.
+Plan first, then run only the safe checks yourself. Full suites (`check:web`, `check:api`, `check`) stay in CI unless the owner asks for them.
 
 ```sh
 # Preview without installing or running anything.
 node scripts/dev/checks-changed.mjs --smart --plan --base "${BASE_SHA:?Set BASE_SHA to the verified target commit}"
+```
+
+**Never run `verify:smart --quick` or `--final` automatically.** Final can start PostgreSQL, builds and browsers, and quick can run HTTP tests and script tests that launch subprocesses. Treat the plan's `RUN` and `REVIEW` lines as suggestions: pick the static checks and pure unit tests, and report the rest.
+
+### Static checks
+
+Choose the ones that match the changed files:
+
+- API: `pnpm lint:api`, `pnpm typecheck:api`.
+- Web: `GYMTRACK_DIFF_BASE="$BASE_SHA" pnpm lint:web:changed`, `pnpm typecheck:web`.
+- Browser test sources: `pnpm lint:e2e`, `pnpm typecheck:e2e`. They launch no browser.
+- Any source: `pnpm lint:standards`, `pnpm lint:tests`, `pnpm test:delta`, `pnpm knip`.
+- Contracts and docs: `pnpm check:contract`, `pnpm docs:check`.
+- Always: `git diff --check` and a read of the full diff.
+
+### Focused unit tests
+
+```sh
+pnpm checks:changed --base "$BASE_SHA" --test apps/api/src/payments/calendar.spec.ts
+```
+
+Read the test file first. Run it only when it exercises isolated logic in memory. Skip a file that starts a Nest application, HTTP server, build, browser, database or child process, or that needs environment files or network access. `*.e2e-spec.ts`, `*.integration.test.ts`, `*.browser.test.mjs`, `server-boundary.test.mjs` and Playwright specs always need a request. If no safe test exists, say so.
+
+### Runner modes
+
+Use the smart modes only when the owner asks for that run, and read its plan first.
+
+```sh
 pnpm verify:smart --quick --base "$BASE_SHA"
 pnpm verify:smart --final --base "$BASE_SHA"
-pnpm checks:changed --test apps/api/src/auth/supabase-jwt.spec.ts --name "case"
 pnpm checks:changed --test tests/e2e/member-permissions/owner-journey.spec.ts --project chromium-member-permissions
 ```
 
@@ -56,21 +93,22 @@ pnpm checks:changed --test tests/e2e/member-permissions/owner-journey.spec.ts --
 **Individual checks:**
 
 - `pnpm lint:standards` checks the diff for comments/TODO, API database and pool use (`.prepare()`, `prepare: true`, direct `database.db`), web calls and caching (`revalidatePath(..., "layout")`, `"use cache"`, `unstable_cache`, dashboard `setInterval`), new SQL RLS (`InitPlan` `current_setting()`, no row-parameterized `private.*` helpers in `FOR SELECT`), and web CSS, overflow and raw amounts.
-- For app-specific checks, use `pnpm lint:api` and `pnpm typecheck:api`, or `pnpm lint:web` and `pnpm typecheck:web`.
 - `pnpm lint:web:changed` lints only changed web files. It lints everything when lint configuration, dependencies or TypeScript settings change, when a possible route file is added, or above 200 changed files. CI always lints everything.
-- `pnpm test:web:browser` runs isolated React component tests in a browser. It is not part of required CI.
-- `pnpm test:database --part=policies` runs the RLS comparison and database security files. `--part=suites` runs the other files. CI runs the two parts on separate runners.
+- `pnpm test:web:browser` (on request) runs isolated React component tests in a browser. It is not part of required CI.
+- `pnpm test:database --part=policies` (on request) runs the RLS comparison and database security files. `--part=suites` runs the other files. CI runs the two parts on separate runners.
 - `pnpm typecheck:api`, `pnpm typecheck:e2e` and local hygiene lint reuse state under `.cache`. A fresh checkout starts cold.
 
-To find an order-dependent API test:
+To find an order-dependent API test, when asked to diagnose the suite:
 
 ```sh
 pnpm --filter api exec vitest run --maxWorkers=1 --sequence.shuffle.files --sequence.seed=<n>
 ```
 
-Run `pnpm run doctor` before isolated journeys. The [verify skill](../../.agents/skills/verify/SKILL.md) lists the full ladder.
+Run `pnpm run doctor` before requested journeys. The [verify skill](../../.agents/skills/verify/SKILL.md) lists the full ladder.
 
 ### Focused authentication and authorization smoke
+
+On request only: this starts the app and a browser.
 
 ```sh
 pnpm qa:journeys --project=chromium-desktop --project=chromium-mobile --project=api authentication.spec.ts authorization.spec.ts
@@ -80,7 +118,7 @@ This covers anonymous navigation, sign-in redirects, recoverable provider errors
 
 ### RLS migration comparison
 
-`rls-initplan-parity.integration.test.ts` is the acceptance test for a migration that rewrites RLS expressions without changing access. It records every readable row and every rolled-back insert, update and delete outcome per actor, session setting and table, applies the candidate migration, and requires identical results.
+`rls-initplan-parity.integration.test.ts` is the acceptance test for a migration that rewrites RLS expressions without changing access. It records every readable row and every rolled-back insert, update and delete outcome per actor, session setting and table, applies the candidate migration, and requires identical results. CI runs it. It needs PostgreSQL, so a local run is on request only.
 
 - Add a version pair when a migration changes a policy expression. Keep each pair in its own `describe.concurrent` block.
 - Tables come from the catalog, so a new runtime grant joins the comparison. Seed at least one row for it in `apps/api/test/support/rls-parity.ts`.
@@ -88,7 +126,7 @@ This covers anonymous navigation, sign-in redirects, recoverable provider errors
 
 ## Database performance baseline
 
-Use `pnpm perf:database` to compare SQL, RLS or transaction changes between two revisions. It starts disposable PostgreSQL 17 clusters with every migration, seeds synthetic data and times the real services as `gymtrack_runtime`. It never connects to hosted DEV or PROD, and it is not part of CI or `pnpm test:database`.
+On request only. Use `pnpm perf:database` to compare SQL, RLS or transaction changes between two revisions. It starts disposable PostgreSQL 17 clusters with every migration, seeds synthetic data and times the real services as `gymtrack_runtime`. It never connects to hosted DEV or PROD, and it is not part of CI or `pnpm test:database`.
 
 It measures services, not HTTP, token verification, streaming to a browser or hosted latency. Run it alone: concurrent load makes the timings noisy.
 
@@ -153,7 +191,7 @@ Direct measurements alone cannot justify a new production driver. That also need
 
 ## API load testing
 
-`pnpm perf:load` starts a disposable PostgreSQL 17 cluster, a synthetic auth server and the bundled API as `gymtrack_runtime`. It then runs a k6 scenario with a continuous cross-tenant denial check. Build first with `pnpm build:api`, and install `k6` or set `GYMTRACK_K6_BIN` to its absolute path. An overriding `GYMTRACK_TEST_PG_BIN` must also be absolute.
+On request only. `pnpm perf:load` starts a disposable PostgreSQL 17 cluster, a synthetic auth server and the bundled API as `gymtrack_runtime`. It then runs a k6 scenario with a continuous cross-tenant denial check. Build first with `pnpm build:api`, and install `k6` or set `GYMTRACK_K6_BIN` to its absolute path. An overriding `GYMTRACK_TEST_PG_BIN` must also be absolute.
 
 | Option | Default | Notes |
 | --- | --- | --- |
@@ -166,7 +204,7 @@ Each run writes `.cache/perf/<timestamp>-<profile>/report.html`. To also stream 
 
 ## API startup and DEV pool comparison
 
-`node scripts/perf/measure-api-startup.mjs --runs=15` reports the time from process start to the first `/health` answer. It needs no database. Pass `--entry=apps/api/dist/main.js` for the unbundled build. Telemetry stays off, so hosted cold starts are longer; read those from the cold-start panel.
+On request only, and each command needs its own request. `node scripts/perf/measure-api-startup.mjs --runs=15` reports the time from process start to the first `/health` answer. It needs no database. Pass `--entry=apps/api/dist/main.js` for the unbundled build. Telemetry stays off, so hosted cold starts are longer; read those from the cold-start panel.
 
 `scripts/perf/compare-dev-pool.mjs` compares database pool settings on DEV with read-only requests from three local API processes. Use it only when nobody else uses DEV. It refuses any other project, waits for the DEV host to recover before each run, and stops if that takes over 15 minutes. Only the comparison is valid, because network time differs from Vercel.
 
@@ -180,6 +218,8 @@ GYMTRACK_DEV_OWNER_EMAIL=<owner> GYMTRACK_DEV_STAFF_EMAIL=<staff> \
 Each setup is `max:MAX_HEAVY_READS`, and one run of one setup takes about 7 minutes. Keep one `--round-seconds` value for every setup. Use a build directory under `apps/api` without symlinks (default `apps/api/dist`).
 
 ## Browser performance captures
+
+On request only.
 
 ```sh
 GYMTRACK_PERF_JOURNEY=1 pnpm qa:journeys --project=chromium-member-permissions perf-baseline.spec.ts
@@ -195,6 +235,9 @@ The first captures login, dashboard navigation, two concurrent gyms and member e
 
 ## Web bundle comparisons
 
+On request only, because it compiles the app. By default, review new client
+imports and `use client` boundaries in the diff instead.
+
 Run `pnpm --filter web analyze --snapshot <name>` to save a Turbopack bundle
 snapshot under `apps/web/.next/diagnostics/analyze` without starting a server.
 Export it with `pnpm --filter web exec next analyze export --snapshot <name>`.
@@ -205,7 +248,7 @@ in the browser journey.
 ## Local Sonar review
 
 [CI scans pull requests into `develop`](../ci-cd.md#sonarqube-cloud-scan) with SonarQube Cloud as an advisory
-check. Read the result of one open pull request with:
+check. When asked, read the result of one open pull request with:
 
 ```sh
 pnpm sonar:pr <number>
@@ -235,7 +278,7 @@ is optional and raises the GitHub rate limit.
 
 ## Optional CodeRabbit review
 
-CodeRabbit can review your committed changes before you push. It is optional, and nothing waits for it.
+CodeRabbit can review your committed changes before you push. Run it only when the owner asks for it. Nothing waits for it.
 
 **Set up once per machine.** Install the [official CLI](https://docs.coderabbit.ai/cli/index.md), then a person
 signs in. On a remote machine, the browser must reach the sign-in callback on that machine's localhost, for
@@ -280,6 +323,9 @@ and detail. Allow up to 45 minutes and run it in the background.
 | Slow route / high p95 | Tracing spans and `EXPLAIN (ANALYZE, BUFFERS)`: separate pool-admission wait (`max: 4`), `organization_mutex` wait, RLS planning cost, and redundant `getContext()` or waterfall calls |
 | Migration drift | Registered checksums, live history/catalog, last receipt |
 | Cache/hydration issue | Server/client boundary, per-user caching, browser evidence |
+
+This map says where to look in the code first. Running the app, a query or a
+trace still needs a [request](#choose-your-verification-path).
 
 Never print secrets when debugging. Report exact commands, SHAs, observed
 outcomes, and remaining unverified surfaces in handoffs.

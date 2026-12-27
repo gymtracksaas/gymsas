@@ -2,6 +2,8 @@
 
 How to run, write and prove browser journeys. [Test policy](../../docs/TESTING.md) decides which tests stay. [Testing commands](../../docs/agents/testing.md) helps you choose between browser and other checks. [CI/CD](../../docs/ci-cd.md#browser-tests) says when CI runs them.
 
+**Opt-in only.** Run a command here that starts the app, a build, a browser, PostgreSQL or a recording only when the owner explicitly asks for that activity ([local verification](../../AGENTS.md#local-verification)). A UI edit or a general request to verify is not enough. By default, edit the specs, run `pnpm typecheck:e2e` and `pnpm lint:e2e`, and [report the journey as unrun](../../docs/agents/testing.md#report-unrun-proof). The rest of this guide applies once a run is requested.
+
 ## Quickstart
 
 You need the Node and pnpm versions declared in `package.json`, PostgreSQL 17 (`initdb`, `pg_ctl`, `psql`) and Chromium. You need no hosted credential, shared DEV database or Docker.
@@ -16,7 +18,7 @@ pnpm qa:journeys --project=chromium-journey-mobile owner-journey.spec.ts
 
 `pnpm qa:journeys` builds both production apps with synthetic origins, starts a disposable PostgreSQL cluster, the built API and web app on loopback, and local auth, storage and mail doubles. It drives the real sign-in form, then cleans up.
 
-- **Choose the selection.** Run the changed journey on desktop. Add the mobile project for UI or input changes. Run the full desktop selection for shared harness or config changes.
+- **Choose the selection** within the request. Start with the changed journey on desktop. The mobile project suits UI or input changes, and the full desktop selection suits shared harness or config changes.
 - **Ports 5599, 5600 and 5601 must be free.** Never stop an unknown listener. Use `--ephemeral-ports` instead.
 - **Run one suite at a time** and follow your host's instructions for heavy commands.
 - **A failed build or a missing prerequisite is a setup failure.** It is not evidence about the journey.
@@ -65,7 +67,7 @@ Browser tests cover user journeys, rendered controls, session changes, navigatio
 - **Test each layer.** Exercise native form validation separately from server validation. Browser routes cannot intercept Next.js-to-API requests, so use `request.newContext()` for token-only API checks, and assert the error code when a status has several meanings.
 - **Populate a list before you check overflow.** `expectContainedViewport` needs a real row.
 
-Then run `pnpm typecheck:e2e` and `pnpm lint:e2e`.
+Then run `pnpm typecheck:e2e` and `pnpm lint:e2e`. Both are static. Running the journey itself needs a request.
 
 ### What the doubles do not prove
 
@@ -79,7 +81,7 @@ Then run `pnpm typecheck:e2e` and `pnpm lint:e2e`.
 `screen-requests.spec.ts` counts web-to-API calls per staff screen on desktop and mobile, and fails when a screen exceeds its budget. [request-budget.ts](member-permissions/request-budget.ts) owns the staged budgets for login, idle time, tab returns, sidebar navigation, registration and logout.
 
 - Each budget has a `baseline` (current shipped ceiling) and a `target`. Tests enforce `baseline` unless a budget sets `enforce: "target"`. Set `GYMTRACK_REQUEST_BUDGETS=target` to enforce every target.
-- When an improvement lands below a baseline, switch that budget to `enforce: "target"`, so the old cost cannot return.
+- When a requested or CI run shows an improvement below a baseline, switch that budget to `enforce: "target"`, so the old cost cannot return.
 - `null` only records a value. Timing budgets are advisory. `minimum` always applies, so a broken recorder cannot pass by counting nothing.
 - Statement counts need `GYMTRACK_PERF_JOURNEY=1`. Without it they are not measured, which fails a statement budget under `target`.
 - Attachments hold redacted labels only: method and path, with identifiers replaced.
@@ -115,7 +117,7 @@ Each run directory holds `manifest.json` (source SHA, dirty-patch digest, build 
 
 ## Prove an application regression
 
-Run the same corrected test against the broken and the fixed application:
+When the owner asks for this proof, run the same corrected test against the broken and the fixed application:
 
 ```sh
 pnpm qa:prove --base <buggy-sha> --head working-tree --assertion-step "exact test.step title" --expected-error "specific expected assertion text" --repeat 2 member-list.spec.ts --grep "one exact test title"
@@ -139,7 +141,7 @@ Proof worktrees stay under `.cache/journey-proof/`. Remove only your own, with G
 
 ## Dedicated-account tests
 
-This path uses real accounts of a dedicated QA project. It is separate from the disposable stack and needs approved fixtures, so do not use it for routine checks.
+This path uses real accounts of a dedicated QA project. It is separate from the disposable stack and needs approved fixtures, so use it only when the owner asks for it by name.
 
 1. Copy [the empty example](../../.env.qa.example) to the ignored `.env.qa`, or use process variables, which take precedence. Never source `.env.dev` or pass it to a runtime. No service-role or migration key is needed or accepted.
 2. Set `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` and `NEXT_PUBLIC_API_URL`, then run `pnpm build:api` and `pnpm build:web` before any server starts. Next.js inlines these values at build time, so setting them later has no effect. Placeholders are enough for anonymous tests, but prove nothing about Auth.
