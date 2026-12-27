@@ -14,9 +14,11 @@ const PNPM_BUILTINS = new Set([
   'init', 'install', 'licenses', 'link', 'list', 'ls', 'outdated', 'pack', 'patch', 'patch-commit', 'prune', 'publish',
   'rebuild', 'remove', 'root', 'run', 'self-update', 'setup', 'store', 'unlink', 'update', 'why',
 ]);
-const FENCE_RE = /^(?:[ \t>]|[-*+][ \t]|\d+[.)][ \t])*(`{3,}|~{3,})([^`]*)$/;
+const SHELL_LANGUAGES = new Set(['', 'sh', 'bash', 'shell', 'console']);
+const FENCE_PREFIX_RE = /^(?:[ \t>]|[-*+][ \t]|\d+[.)][ \t])*/;
+const FENCE_MARKER_RE = /^(?:`{3,}|~{3,})/;
 const CODE_SPAN_RE = /(?<![`\\])(`+)(?!`)((?:(?!\n[ \t]*\n)[\s\S])*?)(?<!`)\1(?!`)/g;
-const INLINE_LINK_RE = /\]\([ \t]*\n?[ \t]*(<[^>\n]*>|(?:[^\s()\\]|\\.|\((?:[^\s()\\]|\\.)*\))*)(?:\s+(?:"[^"]*"|'[^']*'|\([^)]*\)))?\s*\)/g;
+const INLINE_LINK_RE = /\]\([ \t]*(?:\n[ \t]*)?(?!\s)(<[^>\n]*>|(?:[^\s()\\]|\\.|\((?:[^\s()\\]|\\.)*\))*)\s*(?:(?<=\s)(?:"[^"]*"|'[^']*'|\([^)]*\))\s*)?\)/g;
 const REFERENCE_RE = /^ {0,3}\[(?!\^)[^\]\n]+\]:[ \t]*(<[^>\n]*>|\S+)/gm;
 const HTML_LINK_RE = /<(?:a|img)\b[^>]*?\s(?:href|src)=["']([^"']*)["']/gi;
 const HTML_ANCHOR_RE = /<[a-z][^>]*?\s(?:id|name)=["']([^"']+)["']/gi;
@@ -24,6 +26,13 @@ const SCRIPT_PATH_RE = /^(?:\.\/)?((?:scripts|tests|apps)\/[\w./-]+\.(?:mjs|cjs|
 
 const blank = text => text.replace(/[^\n]/g, ' ');
 const lineAt = (text, index) => text.slice(0, index).split('\n').length;
+
+function parseFence(line) {
+  const text = line.slice(FENCE_PREFIX_RE.exec(line)[0].length);
+  const marker = FENCE_MARKER_RE.exec(text)?.[0];
+  const info = marker && text.slice(marker.length);
+  return marker && !info.includes('`') ? { marker, info: info.trim() } : null;
+}
 
 export function parseMarkdown(source) {
   const text = source.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
@@ -34,15 +43,15 @@ export function parseMarkdown(source) {
   if (lines[0] === '---') frontmatterEnd = lines.findIndex((line, index) => index > 0 && line.trimEnd() === '---');
   const visible = lines.map((line, index) => {
     if (index <= frontmatterEnd) return blank(line);
-    const match = FENCE_RE.exec(line);
+    const candidate = parseFence(line);
     if (fence) {
-      const closes = match && match[1][0] === fence.marker[0] && match[1].length >= fence.marker.length && !match[2].trim();
+      const closes = candidate && candidate.marker.startsWith(fence.marker) && !candidate.info;
       if (closes) fence = undefined;
-      else if (/^(?:|sh|bash|shell|console)$/.test(fence.language)) commands.push({ line: index + 1, text: line });
+      else if (SHELL_LANGUAGES.has(fence.language)) commands.push({ line: index + 1, text: line });
       return blank(line);
     }
-    if (!match) return line;
-    fence = { marker: match[1], language: match[2].trim().toLowerCase(), line: index + 1 };
+    if (!candidate) return line;
+    fence = { marker: candidate.marker, language: candidate.info.toLowerCase(), line: index + 1 };
     return blank(line);
   });
   const withCode = visible.join('\n');
@@ -59,13 +68,22 @@ export function parseMarkdown(source) {
   return { anchors: anchors(withCode, prose), commands, links, unclosedFence: fence?.line };
 }
 
+function stripTags(text) {
+  let current = text;
+  let previous;
+  do {
+    previous = current;
+    current = previous.replace(/<\/?[a-z][^>]*>/gi, '');
+  } while (current !== previous);
+  return current;
+}
+
 function headingText(raw) {
   return raw.split(/(`+[^`]*`+)/).map((part, index) => index % 2
     ? part.replaceAll('`', '')
-    : part
-      .replace(/!\[[^\]]*\]\([^)]*\)/g, '')
-      .replace(/\[([^\]]*)\](?:\([^)]*\)|\[[^\]]*\])/g, '$1')
-      .replace(/<\/?[a-z][^>]*>/gi, '')
+    : stripTags(part
+      .replace(/!\[[^[\]]*\]\([^()]*\)/g, '')
+      .replace(/\[([^[\]]*)\](?:\([^()]*\)|\[[^[\]]*\])/g, '$1'))
       .replace(/&(?:[a-z]+|#\d+);/gi, '')
       .replace(/(?<![\p{L}\p{N}\\])(_{1,3})(\S(?:.*?\S)?)\1(?![\p{L}\p{N}])/gu, '$2')).join('');
 }
@@ -86,7 +104,7 @@ function anchors(withCode, prose) {
   };
   lines.forEach((line, index) => {
     if (!proseLines[index].trim() && !line.includes('`')) return;
-    const atx = /^ {0,3}#{1,6}(?:[ \t]+(.*))?$/.exec(line);
+    const atx = /^ {0,3}#{1,6}(?:[ \t](.*))?$/.exec(line);
     if (atx) add((atx[1] ?? '').trimEnd().replace(/(?:^|[ \t])#+$/, ''));
     else if (/^ {0,3}(?:=+|-+)[ \t]*$/.test(lines[index + 1] ?? '') && !/^(?: {4}|\s*(?:[-*+>|]|\d+[.)])(?:\s|$|\|))/.test(line)) add(line);
   });
@@ -120,8 +138,11 @@ function commandDrift(file, commands, { files, packages }) {
       }
       const direct = token.startsWith('./');
       if (!direct && !/^(?:node|bash|sh|python3)$/.test(token)) return;
-      let position = index + (direct ? 0 : 1);
-      while (!direct && /^-/.test(tokens[position] ?? '')) position++;
+      let position = index;
+      if (!direct) {
+        position++;
+        while (tokens[position]?.startsWith('-')) position++;
+      }
       const path = SCRIPT_PATH_RE.exec(tokens[position] ?? '')?.[1];
       if (path?.includes('/dist/')) return;
       if (path && !files.has(path) && !files.has(posix.join(posix.dirname(file), path))) {
