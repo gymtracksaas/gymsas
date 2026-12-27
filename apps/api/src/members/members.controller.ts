@@ -1,7 +1,7 @@
 import { Body, Controller, Get, Header, Headers, HttpCode, HttpStatus, Param, Patch, Post, Req, Res } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { CurrentUser } from '../auth/current-user.decorator.js';
-import { CredentialGateExempt, CredentialGateInTransaction } from '../auth/auth.module.js';
+import { CredentialGateInService, CredentialGateInTransaction } from '../auth/auth.module.js';
 import type { AuthenticatedUser } from '../auth/auth-user.js';
 import { CustomerDomainHttp, memberQuery, organizationHeader, rawCustomerQuery, uuid } from '../customer-domain/index.js';
 import { boundedRead } from '../database/read-budget.js';
@@ -19,7 +19,7 @@ export class MembersController {
   ) {}
 
   @Get()
-  @CredentialGateExempt()
+  @CredentialGateInService()
   list(@CurrentUser() user: AuthenticatedUser, @Headers('x-organization-id') rawOrganizationId: unknown, @Req() request: Request,
     @Res({ passthrough: true }) response: Response) {
     return boundedRead(response, (budget) => this.reads.listForRequest(user, () => ({
@@ -29,7 +29,7 @@ export class MembersController {
   }
 
   @Get('register-and-collect/receipt')
-  @CredentialGateExempt()
+  @CredentialGateInService()
   @Header('Cache-Control', 'private, no-store')
   lookupRegistrationReceipt(@CurrentUser() user: AuthenticatedUser, @Headers('x-organization-id') rawOrganizationId: unknown,
     @Headers('idempotency-key') key: unknown, @Res({ passthrough: true }) response: Response) {
@@ -37,7 +37,7 @@ export class MembersController {
   }
 
   @Get(':memberId')
-  @CredentialGateExempt()
+  @CredentialGateInService()
   get(@CurrentUser() user: AuthenticatedUser, @Headers('x-organization-id') rawOrganizationId: unknown, @Param('memberId') rawMemberId: unknown,
     @Res({ passthrough: true }) response: Response) {
     return boundedRead(response, (budget) => this.reads.getForRequest(user, () => ({

@@ -105,6 +105,8 @@ export async function cookies() {
  * answers and counts how many times a client was actually constructed.
  */
 const SUPABASE_SSR_STUB = `
+export const combineChunks = async () => null;
+export const stringFromBase64URL = (value) => value;
 export function createServerClient(url, publishableKey, options) {
   const probe = globalThis.__gymtrackSupabaseProbe;
   probe.counts.client += 1;
@@ -489,6 +491,16 @@ test("the cookie store is read once per render", async () => {
   endRender();
 
   assert.equal(probe.counts.cookieStore, 1, "cookies() read once per render");
+});
+
+test("the request cookie store is written only when a session cookie changes", async () => {
+  probe.cookies = [{ name: "sb-session", value: "current" }];
+  const { cookieOptions } = await createServerSupabaseClient();
+  cookieOptions.setAll([{ name: "sb-session", value: "current", options: {} }, { name: "sb-session.1", value: "", options: {} }]);
+  assert.equal(probe.counts.cookieWrites, 0);
+  cookieOptions.setAll([{ name: "sb-session", value: "rotated", options: {} }]);
+  cookieOptions.setAll([{ name: "sb-session", value: "", options: {} }]);
+  assert.equal(probe.counts.cookieWrites, 2);
 });
 
 test("the memoized helper is a cache wrapper, not the raw resolver", () => {

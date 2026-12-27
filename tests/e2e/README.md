@@ -433,7 +433,10 @@ The disposable authentication interactions cover refresh of an expired signed
 access token, rejection after refresh revocation across two tabs, no member write
 from an already-open form, and fresh sign-in recovery. The fixture controls token
 expiry and refresh revocation; the real application handles cookies and requests.
-An existing unexpired access token is not promised to be immediately revoked.
+The provider double also keeps one `auth.sessions` row per signed-in user and
+deletes it on logout, password change and revocation, so the API refuses the old
+access token at once. The session expiry journeys move the stored limits or the
+database times instead of waiting; they do not exercise the hosted Auth hook.
 The pending-submit case holds a real Server Action request, checks disabled input,
 then releases it to the real API/database and verifies exactly one stored member.
 This proves the mounted form's pending guard, not durable idempotency across tabs.

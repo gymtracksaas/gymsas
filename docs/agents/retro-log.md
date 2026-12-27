@@ -12,6 +12,12 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 
 ## Entries (newest first)
 
+### 2026-12-27 — Issue #779 (session expiry)
+- **Lane & model(s):** Standard — Codex, then Claude Opus.
+- **Friction / mistake observed:** The first version wrote to the session row on every protected request and counted automatic requests as activity. Its database fixtures had no `auth.sessions` table, so CI failed.
+- **Root cause:** The limit was added beside the credential gate instead of inside it, and each disposable stack described the Supabase schema on its own.
+- **Guardrail proposal:** Done here. One shared session fixture serves every disposable stack, and the database tests fail if the gate writes or waits for the session row. Test missing browser deadlines across remounts and Realtime access before hook activation. Count requests with failing storage, an unavailable server and a token already capped at the session end. Run the complete browser suite again after each fix round: focused tests missed two regressions in the first page load.
+
 ### 2026-12-26 — Issue #773 (daily work in popups)
 - **Lane & models** Standard, Codex then Claude Opus, solo.
 - **Friction** Repeating registration after a cash policy change hid the required code field.
@@ -130,9 +136,3 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 - **Friction / mistake observed:** The browser test mail server finds the password by its English label, so a change of text alone would have stopped every sign-in journey. Those journeys do not run on a pull request.
 - **Root cause:** The text and HTML versions, and the test mail server, each repeated the words. Nothing compared them.
 - **Guardrail proposal:** None (one-off). A unit test now checks that every line of the text version is also in the HTML version.
-
-### 2026-12-24 — Issue #652, PR #692 (API warning levels)
-- **Lane & source:** Standard. Started by Amine8M (Codex), finished by Claude Opus.
-- **Friction / mistake observed:** The first version kept a revoked session in INFO. Its category ends in `_denied` like the role refusals, but its status is 401.
-- **Root cause:** Completion logs always used INFO, and the mail adapter returned failures without a log event. The category name alone does not separate a rejected sign-in from a refused action.
-- **Guardrail proposal:** None (one-off). The level follows the status, and the telemetry test covers both statuses of `credential_gate_denied`.

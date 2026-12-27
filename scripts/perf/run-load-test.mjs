@@ -1,3 +1,4 @@
+import { closeSessionsSql, openSessionSql, sessionPlatformFixture } from '../db/session-platform-fixture.ts';
 import { execFileSync, spawn } from 'node:child_process';
 import { accessSync, closeSync, constants, existsSync, fstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs';
 import { createServer } from 'node:net';
@@ -232,6 +233,7 @@ function applyAllMigrations(adminDatabaseUrl) {
       ALTER TABLE storage.objects ENABLE ROW LEVEL SECURITY;
       CREATE SCHEMA auth;
       CREATE TABLE auth.users (id uuid PRIMARY KEY);
+      ${sessionPlatformFixture}
       CREATE SCHEMA supabase_migrations;
       CREATE TABLE supabase_migrations.schema_migrations (version text PRIMARY KEY);
     `,
@@ -429,7 +431,10 @@ async function main() {
     applyAllMigrations(adminUrl);
     seedLoadFixtures(adminUrl, memberCount);
 
-    const auth = await startLocalAuthServer(FIXTURE_IDENTITIES);
+    const auth = await startLocalAuthServer(FIXTURE_IDENTITIES, undefined, {
+      open: (userId, sessionId) => runPsql([adminUrl, '-c', openSessionSql(userId, sessionId)]),
+      close: (sessionIds) => runPsql([adminUrl, '-c', closeSessionsSql(sessionIds)]),
+    });
     cleanups.push(() => auth.close());
 
     const apiEnv = {

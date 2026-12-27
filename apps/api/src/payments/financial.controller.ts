@@ -10,7 +10,7 @@ import {
 } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import type { AuthenticatedUser } from '../auth/auth-user.js';
-import { CredentialGateExempt, CredentialGateInTransaction } from '../auth/auth.module.js';
+import { CredentialGateInService, CredentialGateInTransaction } from '../auth/auth.module.js';
 import { CurrentUser } from '../auth/current-user.decorator.js';
 import { CustomerDomainHttp } from '../customer-domain/contracts/customer-http.decorator.js';
 import { CustomerDomainError } from '../customer-domain/errors/customer-domain.error.js';
@@ -37,7 +37,7 @@ export class MembershipPeriodsController {
   ) {}
 
   @Get()
-  @CredentialGateExempt()
+  @CredentialGateInService()
   list(
     @CurrentUser() user: AuthenticatedUser,
     @Headers('x-organization-id') org: unknown,
@@ -51,7 +51,7 @@ export class MembershipPeriodsController {
   }
 
   @Get(':id')
-  @CredentialGateExempt()
+  @CredentialGateInService()
   get(
     @CurrentUser() user: AuthenticatedUser,
     @Headers('x-organization-id') org: unknown,
@@ -65,7 +65,7 @@ export class MembershipPeriodsController {
   }
 
   @Get(':id/checkout')
-  @CredentialGateExempt()
+  @CredentialGateInService()
   checkout(
     @CurrentUser() user: AuthenticatedUser,
     @Headers('x-organization-id') org: unknown,
@@ -96,7 +96,7 @@ export class PaymentsController {
   constructor(private readonly reads: FinancialReadService) {}
 
   @Get()
-  @CredentialGateExempt()
+  @CredentialGateInService()
   list(
     @CurrentUser() user: AuthenticatedUser,
     @Headers('x-organization-id') org: unknown,
@@ -112,7 +112,7 @@ export class PaymentsController {
 
   @Get('ledger-stream')
   @StreamWorkspaceProjection()
-  @CredentialGateExempt()
+  @CredentialGateInService()
   async ledgerStream(
     @CurrentUser() user: AuthenticatedUser,
     @Headers('x-organization-id') org: unknown,
@@ -156,7 +156,7 @@ export class PaymentsController {
   }
 
   @Get('summary')
-  @CredentialGateExempt()
+  @CredentialGateInService()
   summary(
     @CurrentUser() user: AuthenticatedUser,
     @Headers('x-organization-id') org: unknown,
@@ -170,7 +170,7 @@ export class PaymentsController {
   }
 
   @Get(':id')
-  @CredentialGateExempt()
+  @CredentialGateInService()
   get(
     @CurrentUser() user: AuthenticatedUser,
     @Headers('x-organization-id') org: unknown,

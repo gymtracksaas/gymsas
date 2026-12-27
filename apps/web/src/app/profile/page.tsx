@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 
 import { ActionLink, ActionRow, LogoutForm } from "@/components/actions";
 import { AppScreen } from "@/components/app-screen";
+import { SessionExpiryGuard } from "@/components/session-expiry-guard";
 import { StateCardView } from "@/components/state-card";
 import { Card } from "@/components/ui/card";
 import { getRequestAuth } from "@/lib/api/auth";
@@ -24,7 +25,7 @@ export default async function ProfilePage() {
   const email = auth.user.email ?? "Compte Gymtrack";
 
   const revision = (await cookies()).get(SESSION_REVISION_COOKIE)?.value ?? null;
-  return <ProfileSession revision={revision}><AppScreen eyebrow="Mon compte" lead="Gérez la photo associée à votre compte. Elle apparaît sur votre fiche personnel dans les salles où vous travaillez." title="Mon profil" width="wide">
+  return <SessionExpiryGuard><ProfileSession revision={revision}><AppScreen eyebrow="Mon compte" lead="Gérez la photo associée à votre compte. Elle apparaît sur votre fiche personnel dans les salles où vous travaillez." title="Mon profil" width="wide">
     <Card className="max-w-2xl gap-6 rounded-2xl p-5 sm:p-7">
       <ProfilePhoto editable kind="me" label={email} />
       <div>
@@ -36,5 +37,5 @@ export default async function ProfilePage() {
         <LogoutForm />
       </ActionRow>
     </Card>
-  </AppScreen></ProfileSession>;
+  </AppScreen></ProfileSession></SessionExpiryGuard>;
 }

@@ -713,6 +713,30 @@ export async function inspectCatalog(tx, creatorContract = 'dev') {
             AND p.pronargs = 3 AND p.pronargdefaults = 0 AND p.proretset
             AND p.prorettype = 'record'::regtype AND NOT p.prosecdef
             AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog'])
+          AND NOT (${history.some(row => row.version === '20261227112300')}
+            AND p.proname = 'bootstrap_session_read'
+            AND pg_get_function_identity_arguments(p.oid) = 'p_auth_user_id uuid, p_session_id uuid, p_statement_timeout_ms integer, p_lock_timeout_ms integer'
+            AND p.pronargs = 4 AND p.pronargdefaults = 0 AND p.proretset
+            AND p.prorettype = 'record'::regtype AND NOT p.prosecdef
+            AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog'])
+          AND NOT (${history.some(row => row.version === '20261227112300')}
+            AND p.proname = 'session_is_active'
+            AND pg_get_function_identity_arguments(p.oid) = 'p_session_id uuid'
+            AND p.pronargs = 1 AND p.pronargdefaults = 0 AND NOT p.proretset
+            AND p.prorettype = 'boolean'::regtype AND p.prosecdef AND p.provolatile = 's'
+            AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog'])
+          AND NOT (${history.some(row => row.version === '20261227133956')}
+            AND p.proname = 'session_deadlines'
+            AND pg_get_function_identity_arguments(p.oid) = 'p_session_id uuid'
+            AND p.pronargs = 1 AND p.pronargdefaults = 0 AND p.proretset
+            AND p.prorettype = 'record'::regtype AND p.prosecdef AND p.provolatile = 's'
+            AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog'])
+          AND NOT (${history.some(row => row.version === '20261227112300')}
+            AND p.proname = 'renew_session_activity'
+            AND pg_get_function_identity_arguments(p.oid) = 'p_session_id uuid'
+            AND p.pronargs = 1 AND p.pronargdefaults = 0 AND p.proretset
+            AND p.prorettype = 'record'::regtype AND p.prosecdef AND p.provolatile = 'v'
+            AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog'])
           AND NOT (${history.some(row => row.version === '20261218193644')}
             AND p.proname IN (
               'sync_announcement_realtime_channels',
@@ -801,6 +825,13 @@ export async function inspectCatalog(tx, creatorContract = 'dev') {
             has_schema_privilege('authenticated','realtime_auth','USAGE') AS usage,
             has_schema_privilege('authenticated','realtime_auth','CREATE') AS create`;
           extras.realtimeAuthCatalog = {
+            ...(history.some(row => row.version === '20261227133956') ? {
+              sessionFunction: await tx`SELECT pg_get_functiondef(p.oid) AS definition
+                FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+                WHERE n.nspname = 'realtime_auth' AND p.proname = 'current_session_active' AND p.pronargs = 0`,
+              sessionPolicy: await tx`SELECT permissive, roles, cmd, qual, with_check FROM pg_policies
+                WHERE schemaname='realtime' AND tablename='messages' AND policyname='session_expiry_authenticated_access'`,
+            } : {}),
             tables: await tx`SELECT c.relname AS name, pg_get_userbyid(c.relowner) AS owner,
               c.relrowsecurity AS rls, c.relforcerowsecurity AS force_rls
               FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
@@ -849,7 +880,15 @@ export async function inspectCatalog(tx, creatorContract = 'dev') {
               FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
               WHERE n.nspname='realtime_auth' AND c.relkind NOT IN ('r','p','i','I')
               UNION ALL SELECT p.proname, 'f' FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
-              WHERE n.nspname='realtime_auth'`,
+              WHERE n.nspname='realtime_auth'
+                AND NOT (${history.some(row => row.version === '20261227133956')}
+                  AND p.proname = 'current_session_active' AND p.pronargs = 0 AND NOT p.proretset
+                  AND p.prorettype = 'boolean'::regtype AND p.prosecdef AND p.provolatile = 's'
+                  AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog']
+                  AND has_function_privilege('authenticated', p.oid, 'EXECUTE')
+                  AND NOT has_function_privilege('anon', p.oid, 'EXECUTE')
+                  AND NOT has_function_privilege('service_role', p.oid, 'EXECUTE')
+                  AND NOT has_function_privilege('gymtrack_runtime', p.oid, 'EXECUTE'))`,
           };
         }
       }

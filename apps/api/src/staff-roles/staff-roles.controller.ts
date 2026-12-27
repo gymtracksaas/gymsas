@@ -10,7 +10,7 @@ import {
 } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { boundedRead } from '../database/read-budget.js';
-import { CredentialGateExempt, CredentialGateInTransaction } from '../auth/auth.module.js';
+import { CredentialGateInService, CredentialGateInTransaction } from '../auth/auth.module.js';
 import { CurrentUser } from '../auth/current-user.decorator.js';
 import type { AuthenticatedUser } from '../auth/auth-user.js';
 import {
@@ -42,7 +42,7 @@ export class StaffRolesController {
   ) {}
 
   @Get()
-  @CredentialGateExempt()
+  @CredentialGateInService()
   list(
     @CurrentUser() user: AuthenticatedUser,
     @Headers('x-organization-id') rawOrganizationId: unknown,
@@ -56,7 +56,7 @@ export class StaffRolesController {
   }
 
   @Get('permissions')
-  @CredentialGateExempt()
+  @CredentialGateInService()
   permissions(
     @CurrentUser() user: AuthenticatedUser,
     @Headers('x-organization-id') rawOrganizationId: unknown,
@@ -70,7 +70,7 @@ export class StaffRolesController {
   }
 
   @Get(':roleId')
-  @CredentialGateExempt()
+  @CredentialGateInService()
   get(
     @CurrentUser() user: AuthenticatedUser,
     @Headers('x-organization-id') rawOrganizationId: unknown,

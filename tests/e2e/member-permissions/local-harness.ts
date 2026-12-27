@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
 import { LOCAL_ADMIN_KEY, LOCAL_AUTH_URL, LOCAL_PUBLISHABLE_KEY, startLocalAuthServer, type LocalAuthServer } from './local-auth-server.ts';
+import { closeSessionsSql, openSessionSql, sessionPlatformFixture } from '../../../scripts/db/session-platform-fixture.ts';
 import { LOCAL_MAIL_KEY, startLocalMailServer, type LocalMailServer } from './local-mail-server.ts';
 
 import { grantablePermissionKeys } from '../../../apps/api/src/authorization/permission-catalog.ts';
@@ -460,9 +461,15 @@ export async function startMemberAcceptanceHarness(
   const owned = new OwnedResources(lifecycle);
   let identityDatabase: LocalHarness | undefined;
   try {
-    const auth = await startLocalAuthServer(FIXTURE_IDENTITIES, ({ userId }) => {
+    const identitySql = (statement: string) => {
       if (!identityDatabase) throw new Error('The disposable identity database is not ready.');
-      identityDatabase.adminSql(`INSERT INTO auth.users(id) VALUES ('${userId}') ON CONFLICT (id) DO NOTHING`);
+      identityDatabase.adminSql(statement);
+    };
+    const auth = await startLocalAuthServer(FIXTURE_IDENTITIES, ({ userId }) => {
+      identitySql(`INSERT INTO auth.users(id) VALUES ('${userId}') ON CONFLICT (id) DO NOTHING`);
+    }, {
+      open: (userId, sessionId) => identitySql(openSessionSql(userId, sessionId)),
+      close: (sessionIds) => identitySql(closeSessionsSql(sessionIds)),
     });
     owned.own('auth server', () => auth.close());
     options.onStage?.('auth-started', {});
@@ -837,7 +844,7 @@ function applyMigrations(adminDatabaseUrl: string, appRoot = APP_ROOT): void {
       CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;
       CREATE SCHEMA storage; CREATE TABLE storage.objects (id uuid PRIMARY KEY, bucket_id text NOT NULL);
       ALTER TABLE storage.objects ENABLE ROW LEVEL SECURITY;
-      CREATE SCHEMA auth; CREATE TABLE auth.users(id uuid PRIMARY KEY);
+      CREATE SCHEMA auth; CREATE TABLE auth.users(id uuid PRIMARY KEY); ${sessionPlatformFixture}
       CREATE SCHEMA supabase_migrations;
       CREATE TABLE supabase_migrations.schema_migrations(version text PRIMARY KEY);
     `,

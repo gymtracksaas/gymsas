@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 
+import { SessionExpiryGuard } from "@/components/session-expiry-guard";
 import { SaveFeedback } from "./_components/form-outcome";
 import { DashboardShellProvider } from "./_components/dashboard-shell";
 
@@ -15,5 +16,9 @@ import { DashboardShellProvider } from "./_components/dashboard-shell";
 export const dynamic = "force-dynamic";
 
 export default function DashboardLayout({ children, formDialog }: { children: ReactNode; formDialog: ReactNode }) {
-  return <DashboardShellProvider><SaveFeedback>{children}{formDialog}</SaveFeedback></DashboardShellProvider>;
+  return (
+    <SessionExpiryGuard>
+      <DashboardShellProvider><SaveFeedback>{children}{formDialog}</SaveFeedback></DashboardShellProvider>
+    </SessionExpiryGuard>
+  );
 }

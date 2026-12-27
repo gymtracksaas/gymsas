@@ -114,8 +114,9 @@ transports. Avoid sibling-controller calls and `forwardRef` cycles.
   at session scope or treat a client-submitted org/site ID as entitlement.
   Credential-gated reads (`withAllowedIdentityRead`) and writes
   (`withAllowedIdentityWrite`, including every `withCustomerWrite`) bind
-  identity, read timeouts (writes pass none) and the live gate row in one
-  statement through the `SECURITY INVOKER` `private.bootstrap_identity_read`,
+  identity, read timeouts (writes pass none), the live gate row and the session
+  check in one statement through the `SECURITY INVOKER`
+  `private.bootstrap_session_read`,
   which runs with full RLS as `gymtrack_runtime`; the gate decision itself
   stays in the API, and the organization mutex and fresh scope read remain
   separate later statements. Apply its migration before deploying the API,
@@ -145,6 +146,85 @@ transports. Avoid sibling-controller calls and `forwardRef` cycles.
   keep a free slot while heavy reads run. Both lanes share the 32-request
   queue cap and their acquisition deadlines.
 - Keep JWTs, auth headers, tokens, credentials, and raw PII out of logs.
+
+### Session expiry
+
+Every session ends at the earlier of two server limits: eight hours after
+`auth.sessions.created_at`, and one hour after its last recorded activity. The
+signed `session_id` claim selects the session, the database clock decides, and
+nothing extends the eight-hour limit.
+
+- **Enforcement.** `private.session_is_active` runs inside the existing gate
+  statement (`private.bootstrap_session_read`), so a normal read or write adds
+  no transaction, statement, row lock or write. It checks that the session row
+  still exists, belongs to the caller and is inside both limits. A session that
+  was logged out, revoked, expired or belongs to someone else answers `401`
+  `SESSION_INVALIDATED`; a database error answers `503`. A token without a
+  valid `session_id` is refused before any query. Routes marked only
+  `@CredentialGateExempt()` still get the session check in one short read by
+  the guard; `@CredentialGateInService()` says that the service checks the gate
+  and the session itself.
+- **Deadline recovery.** When local deadlines are missing or unusable, the
+  browser makes one uncached `GET /session/activity` through the web relay. The
+  API reads the remaining times in a gated read-only transaction. A page that
+  just opened stays visible during this check, because the server has just
+  authorized it, and a `401` opens `/login?reauth=1` like the server redirects
+  do. On a page that was already open, the check hides protected content first
+  and a `401` ends the session. After an outage or a timeout the
+  page stays hidden and the browser tries again after 5, 15 and 30 seconds, then
+  only on **Réessayer**, a return to the tab or a restored connection, with at
+  most one automatic check per 5 seconds. There is no idle polling.
+- **Several tabs.** Each tab keeps the later confirmed idle time and the earlier
+  8-hour limit of its own memory and `localStorage`. A renewal that cannot be
+  stored removes the old copy instead. A tab whose idle time ends without a
+  stored copy that confirms it hides the page and asks the server once before it
+  ends the shared session. If the browser refuses both the write and the removal,
+  another open tab can still end the session on the old copy.
+- **Renewal.** Only `POST /session/activity` renews. The browser sends it after
+  a real key press, click, touch or wheel, never for page loads, token
+  refreshes, access checks, Realtime events or other automatic requests. An
+  API request by itself is therefore not activity. The caller can renew only
+  its own session, and only while it is still active.
+- **Timing tradeoff.** The database rewrites the activity time at most once per
+  five minutes, and the browser asks again after 5 minutes 15 seconds. Input
+  inside that window is not recorded, so an idle session ends 55 to 60 minutes
+  after the last input (54 minutes 45 seconds at worst), never later than 60.
+  This saves one write and row lock per request.
+- **Token refresh.** `public.custom_access_token_hook` refuses to issue or
+  refresh a token after either limit, never renews activity, and caps `exp` at
+  the earlier limit. Supabase Auth computes `expires_at` before the hook runs,
+  so the web client rewrites it from the signed token
+  (`src/lib/supabase/token-expiry-fetch.ts`). Without the hosted hook, API
+  checks still hold, but refresh keeps issuing tokens that the API refuses.
+- **Refresh near the end.** A refresh cannot move a capped `exp` until activity
+  is renewed, yet Supabase refreshes on every read in the last 90 seconds. For
+  a token issued with 120 seconds or less, the same file answers a refresh with
+  the unchanged stored session until half of that life is left. One client
+  therefore sends at most seven refreshes before the end instead of one per
+  read, and a renewed session gets a longer token before the old one expires.
+  Requests that refresh at the same moment still each send their own.
+  A stored lifetime that disagrees with a correct `expires_at` is corrected when
+  the token arrives, so reuse never extends the window. Identical session cookies
+  are not written again. The Supabase client still emits `TOKEN_REFRESHED` for
+  each reused answer; with an unchanged token, Realtime sends nothing.
+- **Realtime.** Restrictive policies check the signed user and session against
+  `auth.sessions`. Until the hook or a renewal creates the activity row,
+  creation time starts the idle window. Channel checks never extend it. Realtime caches channel
+  authorization until the token expires, which is why the hook caps `exp`. The
+  disconnect of an open hosted channel must be proved on DEV; a policy test
+  cannot prove it.
+- **Existing sessions.** There is no trusted history to import. A session
+  without an activity row counts as inactive since its creation, so sessions
+  older than one hour need a new sign-in when the API is deployed. Never fill
+  the table from browser or refresh times.
+- **Outside this boundary.** Service-role and Auth Admin credentials bypass
+  RLS, so user-initiated Storage access must go through the guarded API.
+  Public buckets and signed URLs are not limited by session rows; none are used
+  for private data today, and a new direct-access feature needs its own limit.
+
+The browser behavior is in the [UI guide](../UI-UX.md#session-end-warning) and
+the rollout order in the
+[migration runbook](../database-migrations.md#session-expiry-migration-and-hook).
 
 ## Stack ownership and official docs
 

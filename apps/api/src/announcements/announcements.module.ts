@@ -4,7 +4,7 @@ import { Body, Controller, Get, Headers, HttpCode, Module, Param, Post } from '@
 import { and, desc, eq, isNull, lte, sql } from 'drizzle-orm';
 import { AuthorizationModule } from '../authorization/authorization.module.js';
 import { RbacRolloutState } from '../authorization/rbac-rollout.js';
-import { AuthModule, CredentialGateExempt, CredentialGateInTransaction } from '../auth/auth.module.js';
+import { AuthModule, CredentialGateInService, CredentialGateInTransaction } from '../auth/auth.module.js';
 import type { AuthenticatedUser } from '../auth/auth-user.js';
 import { CredentialGateService } from '../auth/credential-gate.service.js';
 import { CurrentUser } from '../auth/current-user.decorator.js';
@@ -49,7 +49,7 @@ export class AnnouncementsController {
     private readonly rbacRollout: RbacRolloutState = RbacRolloutState.disabled(),
   ) {}
 
-  @CredentialGateExempt()
+  @CredentialGateInService()
   @Get('count')
   count(@CurrentUser() user: AuthenticatedUser, @Headers('x-organization-id') organizationHeader: unknown) {
     return this.gate.withAllowedIdentityRead(user, (tx) =>
@@ -62,7 +62,7 @@ export class AnnouncementsController {
       }));
   }
 
-  @CredentialGateExempt()
+  @CredentialGateInService()
   @Get()
   list(@CurrentUser() user: AuthenticatedUser, @Headers('x-organization-id') organizationHeader: unknown) {
     return this.gate.withAllowedIdentityRead(user, (tx) =>

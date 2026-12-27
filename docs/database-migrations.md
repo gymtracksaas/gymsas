@@ -93,3 +93,32 @@ Historical Oct 2026 cutover notes (`GYM-77`, `GYM-78/79`, `GYM-90/91`) are prese
 - PROD SQL runs only inside an authorized release. Follow the [production release authority](../AGENTS.md#standing-authorization) for every PROD step. Keep credentials and values out of logs and reports.
 
 See [security](agents/architecture.md#database-and-authorization-boundary) and [delivery](delivery.md). Verify the live PostgreSQL version, creator and target at execution time; CI's PostgreSQL version does not establish the hosted version.
+
+## Session-expiry migration and hook
+
+[Session expiry](agents/architecture.md#session-expiry) needs three steps in
+this order, for DEV and for PROD:
+
+1. Apply both migrations in order through `20261227133956`. Do not pause
+   between them. The first policy requires an activity row, so joins can fail
+   until the second migration restores access for valid pre-hook sessions.
+   Verify a fresh sign-in can join a private channel before enabling the hook.
+   The first migration aborts if `realtime.messages` or the
+   `supabase_auth_admin` role is missing. The API that is already running keeps
+   working, because `private.bootstrap_identity_read` stays.
+2. Deploy the API followed by the web client. Its readiness check requires the new functions, so an API
+   deployed too early answers `503` on `/health/database`. From this step,
+   sessions older than one hour need a new sign-in.
+3. Enable the Custom Access Token hook in the hosted Auth settings with
+   `pg-functions://postgres/public/custom_access_token_hook`. SQL does not
+   change hosted settings, and `supabase/config.toml` covers local Supabase
+   only. Never enable it before step 1: Auth would refuse every token.
+
+Then prove on the hosted project that sign-in and refresh reach the hook, that
+an expired session cannot refresh, and that an open private Realtime channel
+closes at the token deadline. For rollback, disable the hook and revert the web client
+and API together. Verify a new sign-in can join without an activity row and
+that a revoked session cannot rejoin. The previous API cannot renew activity,
+so the retained policies require fresh sign-in after one hour. If the previous
+Realtime behavior is required, review and apply a forward migration restoring
+the previous policies before reverting the app. Never replay migration history.

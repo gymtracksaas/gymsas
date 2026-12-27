@@ -25,7 +25,9 @@ const hooks = module.registerHooks({
     if (url === "test-stub:proxy-supabase") {
       return {
         format: "module", shortCircuit: true,
-        source: `export function createServerClient(url, key, { cookies }) {
+        source: `export const combineChunks = async () => null;
+        export const stringFromBase64URL = (value) => value;
+        export function createServerClient(url, key, { cookies }) {
           return { auth: { async getClaims() {
             cookies.setAll([{ name: "sb-session", value: "rotated-session",
               options: { path: "/", httpOnly: true, secure: true, sameSite: "lax" } }]);

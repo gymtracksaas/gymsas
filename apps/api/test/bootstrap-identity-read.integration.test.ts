@@ -63,6 +63,9 @@ it.each([
     return { rows, settings };
   });
   expect(bootstrapped.rows).toEqual(standalone);
+  const [withoutSession] = await database().db.transaction((tx) => tx.execute(sql`
+    SELECT * FROM private.bootstrap_session_read(${authUserId}::uuid, NULL, NULL, NULL)`));
+  expect(withoutSession).toEqual({ ...standalone[0], sessionActive: false });
   expect(bootstrapped.settings).toMatchObject({ actor: authUserId, jit: 'off' });
   const visible = await database().withIdentity(authUserId, async (tx) => {
     const [row] = await tx.execute<{ visible: number }>(sql`SELECT count(*)::int AS visible FROM app.organizations`);
@@ -71,9 +74,12 @@ it.each([
   expect(bootstrapped.settings?.visible).toBe(visible);
 });
 
-it('applies transaction-local timeouts and leaves no identity after commit', async () => {
+it.each([
+  ['bootstrap_identity_read', sql`SELECT * FROM private.bootstrap_identity_read(${atlasOwner}::uuid, 1500, 400)`],
+  ['bootstrap_session_read', sql`SELECT * FROM private.bootstrap_session_read(${atlasOwner}::uuid, NULL, 1500, 400)`],
+])('applies transaction-local timeouts and leaves no identity after commit in %s', async (_name, bootstrap) => {
   const settings = await database().db.transaction(async (tx) => {
-    await tx.execute(sql`SELECT * FROM private.bootstrap_identity_read(${atlasOwner}::uuid, 1500, 400)`);
+    await tx.execute(bootstrap);
     const [row] = await tx.execute<{ statement: string; lock: string }>(sql`
       SELECT current_setting('statement_timeout') AS statement, current_setting('lock_timeout') AS lock`);
     return row;
@@ -84,13 +90,13 @@ it('applies transaction-local timeouts and leaves no identity after commit', asy
   expect(after?.actor).toBeNull();
 });
 
-it('runs as the restricted invoker without definer rights', async () => {
+it.each(['bootstrap_identity_read', 'bootstrap_session_read'])('runs %s as the restricted invoker without definer rights', async (name) => {
   if (!harness) throw new Error('Bootstrap harness was not initialized');
   const [fn] = await harness.admin<{ definer: boolean; config: string[]; runtime: boolean; publicExecute: boolean }[]>`
     SELECT p.prosecdef AS definer, p.proconfig AS config,
       has_function_privilege('gymtrack_runtime', p.oid, 'EXECUTE') AS runtime,
       has_function_privilege('anon', p.oid, 'EXECUTE') AS "publicExecute"
     FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
-    WHERE n.nspname = 'private' AND p.proname = 'bootstrap_identity_read'`;
+    WHERE n.nspname = 'private' AND p.proname = ${name}`;
   expect(fn).toEqual({ definer: false, config: ['search_path=pg_catalog'], runtime: true, publicExecute: false });
 });

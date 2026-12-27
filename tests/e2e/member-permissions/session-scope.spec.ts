@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { Page } from "@playwright/test";
+import { captureProofScreenshot } from "../proof-screenshot.ts";
 import { expect, test } from "./journey-fixtures.ts";
 
 import {
@@ -558,6 +559,72 @@ test.describe("session scope isolation", () => {
       acceptance.harness.adminSql(
         `DELETE FROM app.customers WHERE organization_id = '${organizationId}' AND first_name IN ('${firstName}', '${changedName}');`,
       );
+    }
+  });
+});
+
+test.describe("session expiry", () => {
+  test("an idle session warns in every tab, extends once and then signs every tab out", async ({ page, context, acceptance }, testInfo) => {
+    const owner = JOURNEY_FIXTURES.owner;
+    const renewals: string[] = [];
+    context.on("request", (request) => {
+      if (new URL(request.url()).pathname === "/api/session/activity") renewals.push(request.method());
+    });
+    await context.clock.install();
+    await signIn(page, owner);
+    const second = await context.newPage();
+    const warnings = [page, second].map((tab) => tab.getByRole("alertdialog", { name: "Êtes-vous toujours là ?" }));
+    for (const tab of [page, second]) {
+      await tab.goto(membersUrl(owner.organizationId));
+      await expect(tab.getByRole("heading", { name: "Membres", exact: true })).toBeVisible();
+    }
+
+    await context.clock.fastForward("58:30");
+    for (const warning of warnings) await expect(warning).toBeVisible();
+    expect(renewals, "an idle page sends no activity").toEqual([]);
+    await captureProofScreenshot(page, testInfo, "session expiry warning", { fullPage: false });
+
+    await page.getByRole("button", { name: "Rester connecté", exact: true }).click();
+    for (const warning of warnings) await expect(warning).toBeHidden();
+    expect(renewals).toEqual(["POST"]);
+    expect(acceptance.harness.queryRows(
+      `SELECT auth_user_id::text AS id FROM realtime_auth.session_activity WHERE auth_user_id = '${owner.userId}'`,
+    )).toContainEqual({ id: owner.userId });
+
+    await context.clock.fastForward("01:01:00");
+    for (const tab of [page, second]) {
+      await expect(tab).toHaveURL((url) => url.pathname === "/" || url.pathname === "/login");
+      await expect(tab.getByRole("heading", { name: "Membres", exact: true })).toHaveCount(0);
+    }
+    expect((await context.cookies()).filter(({ name }) => name.startsWith("sb-"))).toEqual([]);
+    expect(renewals, "expiry sends no activity").toEqual(["POST"]);
+    await second.close();
+  });
+
+  test("the server refuses a session at its eight hour limit in the browser and for a copied token", async ({ page, acceptance, request }) => {
+    const owner = JOURNEY_FIXTURES.owner;
+    const headers = { Authorization: `Bearer ${acceptance.auth.tokenFor(owner)}`, "X-Organization-Id": owner.organizationId };
+    await signIn(page, owner);
+    await page.goto(membersUrl(owner.organizationId));
+    await expect(page.getByRole("heading", { name: "Membres", exact: true })).toBeVisible();
+    expect((await request.get(`${LOCAL_API_URL}/members`, { headers })).status()).toBe(200);
+    try {
+      acceptance.harness.adminSql(`UPDATE auth.sessions SET created_at = now() - interval '8 hours' WHERE user_id = '${owner.userId}'`);
+      for (const refused of [
+        await request.get(`${LOCAL_API_URL}/members`, { headers }),
+        await request.post(`${LOCAL_API_URL}/session/activity`, { headers }),
+      ]) {
+        expect(refused.status()).toBe(401);
+        expect(await refused.json()).toMatchObject({ code: "SESSION_INVALIDATED" });
+      }
+      await page.reload();
+      await expect(page.getByText("Votre session est terminée. Reconnectez-vous.", { exact: true })).toBeVisible();
+      await expect(page.getByRole("heading", { name: "Membres", exact: true })).toHaveCount(0);
+      await page.getByRole("link", { name: "Se connecter", exact: true }).click();
+      await expect(page).toHaveURL((url) => url.pathname === "/login");
+      await expect(page.getByRole("button", { name: "Se connecter", exact: true })).toBeVisible();
+    } finally {
+      acceptance.harness.adminSql(`UPDATE auth.sessions SET created_at = now() WHERE user_id = '${owner.userId}'`);
     }
   });
 });

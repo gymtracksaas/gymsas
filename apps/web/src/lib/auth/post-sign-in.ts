@@ -1,5 +1,6 @@
 import { readPendingInvitationSnapshot } from "../invitations/pending-invitation-browser.ts";
 import { AUTH_ENTRY_PATH } from "./auth-flow.ts";
+import { recordSessionStart } from "./session-expiry.ts";
 import { SESSION_REVISION_COOKIE, publishSessionChange } from "./session-revision.ts";
 
 const MAX_MISSING_SECONDS = 3;
@@ -18,6 +19,7 @@ export function rotateBrowserSessionRevision(): void {
 
 export function completeBrowserSignIn(options?: { beforeNavigate?: () => void }): void {
   rotateBrowserSessionRevision();
+  recordSessionStart();
   options?.beforeNavigate?.();
   window.location.replace(postSignInDestination());
 }

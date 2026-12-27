@@ -1,3 +1,4 @@
+import { sessionPlatformFixture } from './session-platform-fixture.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -85,6 +86,10 @@ async function startExpandedCluster({ bootstrapUser = 'postgres', startingPrefix
         ALTER DATABASE postgres OWNER TO postgres;
         CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;
         CREATE SCHEMA auth; CREATE TABLE auth.users(id uuid PRIMARY KEY);
+        ${sessionPlatformFixture}
+        ALTER TABLE auth.sessions OWNER TO postgres;
+        ALTER SCHEMA realtime OWNER TO postgres;
+        ALTER TABLE realtime.messages OWNER TO postgres;
         GRANT USAGE ON SCHEMA auth TO postgres;
         GRANT REFERENCES ON auth.users TO postgres;
         CREATE SCHEMA storage AUTHORIZATION postgres;
@@ -122,7 +127,7 @@ function openDatabase(cluster, database = 'postgres') {
 async function installExpandedSchema(sql, startingPrefix) {
   // The history table in the shape the pinned Supabase CLI creates.
   await sql.unsafe(`CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;
-    CREATE SCHEMA auth; CREATE TABLE auth.users(id uuid PRIMARY KEY);
+    CREATE SCHEMA auth; CREATE TABLE auth.users(id uuid PRIMARY KEY); ${sessionPlatformFixture}
     CREATE SCHEMA storage;
     CREATE TABLE storage.objects (id uuid PRIMARY KEY, bucket_id text NOT NULL);
     ALTER TABLE storage.objects ENABLE ROW LEVEL SECURITY;

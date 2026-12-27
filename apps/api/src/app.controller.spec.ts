@@ -18,6 +18,7 @@ const ready: DatabaseReadiness = {
   roleEditSchemaReady: true,
   staffCreationSchemaReady: true,
   assignmentEditSchemaReady: true,
+  sessionExpirySchemaReady: true,
 };
 
 describe('AppController', () => {
@@ -64,6 +65,7 @@ describe('AppController', () => {
     { roleEditSchemaReady: false },
     { staffCreationSchemaReady: false },
     { assignmentEditSchemaReady: false },
+    { sessionExpirySchemaReady: false },
   ])('rejects an unsafe or incompatible database: %j', async (unsafe) => {
     checkReadiness.mockResolvedValue({
       ...ready,
