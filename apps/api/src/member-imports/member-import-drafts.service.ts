@@ -96,7 +96,7 @@ type RowRecord = {
   nameKey?: string | null;
 };
 
-const ISO_UTC = `'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'`;
+const ISO_UTC = 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"';
 const SMALL_REFRESH_ROWS = 50;
 const SELECTION_LIMIT_CODE = 'IMPORT_SELECTION_LIMIT_REACHED' as const;
 const LIST_MAX_PAGE_SIZE = 50;

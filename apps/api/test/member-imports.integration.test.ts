@@ -166,6 +166,16 @@ describe('member import drafts on real PostgreSQL', () => {
     });
     const detail = await auth(gym.owner, gym.org)
       .get(`/member-imports/drafts/${created.body.id}?pageSize=100`).expect(200);
+    const listed = await auth(gym.owner, gym.org).get('/member-imports/drafts').expect(200);
+    const isoInstant = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
+    for (const summary of [created.body, detail.body, listed.body.items[0]]) {
+      expect(summary).toMatchObject({
+        id: created.body.id,
+        expiresAt: expect.stringMatching(isoInstant),
+        createdAt: expect.stringMatching(isoInstant),
+        updatedAt: expect.stringMatching(isoInstant),
+      });
+    }
     expect(detail.body.counts).toEqual({ total: 215, ready: 200, duplicate: 8, error: 7, skipped: 0, corrected: 0, selected: 200 });
     const filtered = await auth(gym.owner, gym.org)
       .get(`/member-imports/drafts/${created.body.id}?status=error&pageSize=100`).expect(200);
