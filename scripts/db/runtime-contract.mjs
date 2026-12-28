@@ -205,6 +205,7 @@ reviewedSelectColumns['20261228005500'] = {
   ],
   'private.audit_event_personal_values': ['event_id', 'organization_id', 'member_id', 'personal_values'],
 };
+reviewedSelectColumns['20261228014000'] = reviewedSelectColumns['20261228005500'];
 
 /**
  * The reviewed column-scoped SELECT pins of one catalog version.

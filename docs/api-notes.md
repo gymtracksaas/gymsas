@@ -34,6 +34,8 @@ matches them.
   instance, wait at most one second for it and queue at most eight callers.
 - Members have a short `memberCode` per organization beside the old `GT-` `memberNumber`.
   Responses send both ([rules](api/members.md#member-code-and-member-number)).
+- Member search finds a full name in both orders and usual spelling variants, exact
+  matches first ([rules](api/members.md#names)).
 
 ## Bounded reads
 

@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { CredentialGateReadException, CredentialGateService } from '../auth/credential-gate.service.js';
-import { and, desc, eq, or, sql, type SQL } from 'drizzle-orm';
+import { and, eq, type SQL } from 'drizzle-orm';
 import type { AuthenticatedUser } from '../auth/auth-user.js';
 import { RbacRolloutState } from '../authorization/rbac-rollout.js';
 import { DatabaseService, type IdentityReadBudget } from '../database/database.service.js';
@@ -13,8 +13,7 @@ import { translateCustomerDatabaseError } from '../customer-domain/errors/databa
 import { assertCustomerPermission, customerPredicate, readCustomerScope, resolveScope } from '../customer-domain/scope/customer-scope.js';
 import { organizationHeader, uuid } from '../customer-domain/validation/scalars.js';
 import { requireMemberSite } from './member-site-access.js';
-import { normalizePhone } from '../customer-domain/validation/phone.js';
-import { displayedMemberNumber, literalPrefixPattern, memberCodeTerm, phoneLastDigits } from '../customer-domain/validation/query.js';
+import { memberPageQuery, showsFirstPageOnly } from './member-search.js';
 
 /**
  * `members.read` is the GYM-81 custom-role canary route binding, completed for
@@ -50,39 +49,17 @@ export class MembersReadService {
           ...(query.siteId === undefined ? {} : { siteId: query.siteId }),
         }, false, this.rbacRollout);
         if (query.siteId !== undefined) await requireMemberSite(tx, scope.organizationId, query.siteId);
+        const firstPageOnly = showsFirstPageOnly(query.q);
+        if (firstPageOnly && (query.offset > 0 || query.afterId !== undefined)) {
+          return { items: [], limit: query.limit, offset: query.offset, hasMore: false };
+        }
         await reserveReadStatement(tx, budget);
 
-        const predicates: SQL[] = [customerPredicate(scope, customers)];
-        if (query.siteId !== undefined) predicates.push(eq(customers.siteId, query.siteId));
-        if (query.status !== undefined) predicates.push(eq(customers.status, query.status));
-        if (query.q !== undefined) {
-          const pattern = literalPrefixPattern(query.q);
-          const memberNumber = displayedMemberNumber(query.q);
-          const phone = normalizePhone(query.q);
-          const lastDigits = phoneLastDigits(query.q);
-          const memberCode = memberCodeTerm(query.q);
-          const search = memberNumber === undefined
-            ? or(
-                sql`${customers.firstName} ILIKE ${pattern} ESCAPE '!'`,
-                sql`${customers.lastName} ILIKE ${pattern} ESCAPE '!'`,
-                sql`${customers.phone} ILIKE ${pattern} ESCAPE '!'`,
-                phone === null ? undefined : eq(customers.phone, phone),
-                lastDigits === undefined ? undefined : sql`${customers.phone} LIKE ${`%${lastDigits}`}`,
-                memberCode === undefined ? undefined : eq(customers.memberCode, memberCode),
-              )
-            : eq(customers.memberNumber, memberNumber);
-          if (search) predicates.push(search);
-        }
-
-        if (query.afterId !== undefined) {
-          const anchor = tx.select({ createdAt: customers.createdAt }).from(customers)
-            .where(and(...predicates, eq(customers.id, query.afterId)));
-          predicates.push(sql`(${customers.createdAt}, ${customers.id}) < ((${anchor}), ${query.afterId}::uuid)`);
-        }
-        const rows = await tx.select().from(customers).where(and(...predicates))
-          .orderBy(desc(customers.createdAt), desc(customers.id))
-          .limit(query.limit + 1).offset(query.afterId === undefined ? query.offset : 0);
-        const hasMore = rows.length > query.limit;
+        const filters: SQL[] = [customerPredicate(scope, customers)];
+        if (query.siteId !== undefined) filters.push(eq(customers.siteId, query.siteId));
+        if (query.status !== undefined) filters.push(eq(customers.status, query.status));
+        const rows = await memberPageQuery(tx, filters, query);
+        const hasMore = !firstPageOnly && rows.length > query.limit;
         return { items: rows.slice(0, query.limit).map(toMember), limit: query.limit, offset: query.offset, hasMore };
       }, budget);
     } catch (error) {

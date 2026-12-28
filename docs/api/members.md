@@ -7,13 +7,55 @@ Photos: [profile photos](profile-photos.md).
 ## Member search
 
 `GET /members` searches by name and phone prefix, and by an exact displayed member
-number, case-insensitively. The organization and site scope still applies.
+number. The organization and site scope still applies.
+
+### Names
+
+The saved name never changes. PostgreSQL calculates two search forms in stored
+generated columns of `app.customers`, so an edited name is searchable at once.
+
+| Column | Function | Form of `Fatima-Zahra El Alami` |
+|---|---|---|
+| `search_words` | `private.search_words` | `fatima zahra el alami` |
+| `search_key` | `private.search_key`, applied to the words | `fatimazahraelalami` |
+
+- **Words:** lower case, without accents, Arabic short vowels, tatweel, apostrophes
+  or invisible characters. Hyphens, dots and any spaces become one space. Every other
+  character stays, so `%` and `_` are plain text.
+- **Key:** repeated letters become one, a listed variant becomes its usual spelling,
+  `el`, `al`, `ben`, `bent` and `ait` join the next word, then spaces are removed.
+  A key of one letter matches nothing. The only variant list is in `private.search_key`
+  (migration `20261228014000`). Extend it in a new migration that also recalculates
+  `search_key`, because stored values do not follow a changed function.
+- Each column holds first name first and last name first, each after a newline. A
+  term matches when its form starts one of them. A term with an empty form, such as
+  `-`, matches no name.
+- Matches by phone, code or words come first, then matches by key only. Each group is
+  ordered by creation time and ID, newest first.
+- A term without a letter, or of one character, compares words only and has no rank.
+  A term of one character returns the first page only: `hasMore` is `false`, and a later
+  page is empty.
+- `Fatima` / `Fatma`, `Amina` / `Amine` and `Ibrahim` / `Brahim` are different names
+  on purpose. `Benyoucef` does not find `Ben Youssef`: variants are whole words.
+- Spaces do not count in the key, so `Karima` also lists `Karim Alaoui`, after every
+  Karima.
+
+The columns are not in the Drizzle table and never in a response. The runtime role
+cannot write them. The duplicate warning (#789) and import must reuse these functions
+and columns instead of a second comparison.
+
+There is no search index: `strpos` runs on the rows of one gym after row security.
+Measure before you add one.
+
+### Phone and code
 
 Phone search uses the same rule as saving (`customer-domain/validation/phone.ts`),
 so `0612345678`, `06.12.34.56.78` and `612345678` all find `+212612345678`. A term
 of 4 to 15 digits also finds every visible member whose phone ends with these
 digits. A term of 3 to 9 digits that does not start with `0` also finds the member
 with exactly that short code. All of this runs in the one existing list statement.
+A term with a letter skips the phone comparison, because saved phones hold only `+` and
+digits. This pays for the calculation of the name forms.
 
 ## Member code and member number
 
@@ -37,11 +79,13 @@ the counter row stays locked until commit, so registrations of one gym run one a
 the other.
 
 Migration `20261227230805` must be applied before the API that reads the column.
+The same rule applies to `20261228014000` and the [name search](#names).
 
 ## Paging
 
 `GET /members` supports a UUID `afterId` for forward paging by creation time and
-ID. The anchor must still match the visible filtered list, or the page is empty.
+ID. A name search keeps its own order across pages: exact matches, then variants.
+The anchor must still match the visible filtered list, or the page is empty.
 With an anchor, `offset` is returned for display only. The Members list uses
 `afterId` for Next and plain `offset` for Previous and older links. No backward
 cursor is needed until a measurement shows one.

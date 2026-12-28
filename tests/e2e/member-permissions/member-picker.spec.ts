@@ -200,7 +200,7 @@ test("duplicate names stay distinguishable across pages and a site change clears
   }
 });
 
-test("multi-word queries are explicit, rapid typing and delayed responses stay scoped, and retry is keyboard reachable", async ({ page, acceptance }) => {
+test("a full name finds the member, rapid typing and delayed responses stay scoped, and retry is keyboard reachable", async ({ page, acceptance }) => {
   const stamp = randomUUID().slice(0, 8);
   const memberId = randomUUID();
   const planId = randomUUID();
@@ -220,10 +220,10 @@ test("multi-word queries are explicit, rapid typing and delayed responses stay s
     const picker = membershipMemberPicker(page);
     const listbox = page.locator('[data-gymtrack-member-picker] [data-slot="combobox-list"]');
 
-    await test.step("a genuine full-name query explains the supported prefix behavior", async () => {
-      await picker.fill(`${firstName} Picker`);
-      await expect(page.getByText("Aucun membre actif ne correspond à", { exact: false })).toBeVisible();
-      await expect(listbox.getByRole("option")).toHaveCount(0);
+    await test.step("a full name in reverse order finds the member", async () => {
+      await picker.fill(`Picker ${firstName}`);
+      await expect(listbox.getByRole("option")).toHaveCount(1);
+      await expect(memberOption(page, `${firstName} Picker`)).toBeVisible();
     });
 
     await test.step("rapid typing and a delayed stale response keep the newest query", async () => {
