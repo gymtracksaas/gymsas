@@ -402,3 +402,15 @@ test("a receipt lookup denied by the API never confirms the payment", async () =
     : Response.json({ code: "FORBIDDEN" }, { status: 403 });
   assert.deepEqual(await lookupRegistrationReceiptAction(ORGANIZATION_ID, ATTEMPT_KEY), { status: "unavailable" });
 });
+
+test("a registration whose member left the sites is never shown as not registered", async () => {
+  respond = () => clientError(404, "NOT_FOUND");
+  assert.deepEqual(await lookupRegistrationReceiptAction(ORGANIZATION_ID, ATTEMPT_KEY), { status: "inaccessible" });
+});
+
+test("a replayed registration stays confirmed after the member moved", async () => {
+  respond = () => Response.json({ member: { ...member, siteId: id(8) }, membership: { ...membership, siteId: id(8) }, periodId: id(31), receipt });
+  const state = await registerAndCollectAction({ message: null, outcomeUnknown: true }, registrationForm());
+  assert.equal(state.outcomeUnknown, undefined);
+  assert.equal(state.receipt.site.id, SITE_ID);
+});

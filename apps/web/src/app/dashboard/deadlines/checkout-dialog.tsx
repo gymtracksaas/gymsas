@@ -62,6 +62,7 @@ export default function CheckoutDialog({ capabilities, task, dismiss, onCloseAut
   const pinRef = useRef<HTMLInputElement>(null);
   const maybeRecorded = useRef(false);
   const accessRefused = useRef(false);
+  const [memberGone, setMemberGone] = useState(false);
   const plan = options?.plans.find(item => item.id === planId);
   const free = plan?.price === "0.00";
   const end = plan && start ? membershipWindow(start, plan.months).endDate : "";
@@ -91,7 +92,7 @@ export default function CheckoutDialog({ capabilities, task, dismiss, onCloseAut
       const result = parseCheckoutRead(payload);
       if (controller.signal.aborted) return;
       if (!result.ok) {
-        accessRefused.current = result.failure === "forbidden";
+        accessRefused.current = result.failure === "forbidden" || result.failure === "not-found";
         return setNotice(result.message);
       }
       if (result.kind === "renew") {
@@ -134,7 +135,8 @@ export default function CheckoutDialog({ capabilities, task, dismiss, onCloseAut
     setLockedFields(null);
     const kind = cashRecovery(result);
     setRecovery(kind);
-    if (kind === "permission") accessRefused.current = true;
+    if (kind === "permission" || result.failure === "not-found") accessRefused.current = true;
+    if (result.failure === "not-found" && !maybeRecorded.current) setMemberGone(true);
     setNotice(checkoutRetryNotice(result, maybeRecorded.current));
     if (!kind) return;
     const next = cashRecoveryNext(kind);
@@ -232,7 +234,7 @@ export default function CheckoutDialog({ capabilities, task, dismiss, onCloseAut
 
   const timeZone = period?.timeZone ?? (summary ? capabilities.siteTimeZones[summary.site.id.toLowerCase()] : undefined) ?? MOROCCO_TIME_ZONE;
   const canCollect = capabilities.canCollect && period && !receipt && !period.paymentId && ["unpaid", "overdue"].includes(period.state);
-  const ready = !done && (showCode || !!canCollect || correction || (task.kind === "renew" && !!plan && !!end));
+  const ready = !done && !memberGone && (showCode || !!canCollect || correction || (task.kind === "renew" && !!plan && !!end));
   const target = task.kind === "cash" ? task.row : null;
   const sendable = done && !correction && receipt && !receipt.reversed && !summary && period &&
     target?.membershipId && target.memberNumber && target.phone !== undefined
@@ -245,7 +247,7 @@ export default function CheckoutDialog({ capabilities, task, dismiss, onCloseAut
       <DialogHeader
         closeLabel={null}
         description={showCode ? cashCodeCopy.description :
-          [task.row.name, memberReference(task.row), task.row.site].filter(Boolean).join(" · ")}
+          [task.row.name, memberReference(task.row), receipt?.site?.name ?? task.row.site].filter(Boolean).join(" · ")}
         title={title}
       />
       {!showCode && task.kind === "cash" && period && <p className="mt-1 rounded-xl bg-muted px-4 py-3 text-sm text-muted-foreground tabular-nums">Espèces · <strong className="text-lg font-semibold text-foreground">{formatMad(period.amount)}</strong><br/>

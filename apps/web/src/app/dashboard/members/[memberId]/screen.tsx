@@ -10,13 +10,14 @@ import { FormDialogBody } from "../../_components/dashboard-form-dialog";
 import { Detail, DetailCard, DetailList, ReadOnlyNotice } from "../../_components/record-ui";
 import { ProfilePhoto } from "../../_components/profile-photo";
 import { createCustomerApiRequester } from "@/lib/api/customer-api";
-import { canEditMemberSite, memberDetailHref, memberResponseValidator, memberEditHref, memberListHref, memberSiteName, validUuid, type Member, type MemberListFilters } from "../contracts";
+import { canEditMemberSite, canMoveMember, memberDetailHref, memberResponseValidator, memberEditHref, memberListHref, memberSiteName, validUuid, type Member, type MemberListFilters } from "../contracts";
 import { MemberFailure } from "../_components/member-state";
 import { WorkspaceRefusal, resolveRefusedWorkspace } from "../../_components/workspace-refusal";
 import { canReadMembers, pageRefusalMessage } from "../../_lib/page-access";
 import { MembershipRowsSkeleton } from "@/app/dashboard/_components/loading-skeletons";
 import { MembersWorkspace } from "../_components/members-workspace";
 import { selectedOrganization } from "@/app/dashboard/_lib/selected-organization";
+import { MoveMemberButton } from "../_components/move-member-button";
 import { MemberMemberships } from "../_components/member-memberships";
 import { MemberPayments } from "../_components/member-payments";
 import { MemberPeriods } from "../_components/member-periods";
@@ -94,6 +95,10 @@ export async function MemberProfileScreen({ params, searchParams, inDialog = fal
         actions={<>
           <CodeButton />
           {canEdit ? <ActionLink emphasis="primary" href={memberEditHref(member.id, organizationId)} scroll={false}>Modifier le membre</ActionLink> : null}
+          {canMoveMember(organization, member.siteId) ? <MoveMemberButton target={{
+            organizationId, memberId: member.id, name: memberName, fromSiteId: member.siteId, fromSiteName: memberSiteName(organization, member.siteId),
+            sites: organization.sites.filter(({ id }) => id.toLowerCase() !== member.siteId.toLowerCase()).map(({ id, name }) => ({ id, name })),
+          }} /> : null}
         </>}
         back={inDialog ? undefined : { href: memberListHref(organizationId, query), label: "Retour aux membres" }}
         headingId="member-heading"

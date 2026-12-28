@@ -1,3 +1,4 @@
+import { MEMBER_GONE_MESSAGE } from "../members/contracts.ts";
 import { cashCodeCopy } from "./cash-code-copy.ts";
 
 export type CashRecovery = "invalid" | "required" | "locked" | "permission";
@@ -22,6 +23,7 @@ export function cashRecoveryMessage(recovery: CashRecovery): string {
 export function checkoutRetryNotice(refusal: { code?: string; failure?: string; message: string }, maybeRecorded: boolean): string {
   const recovery = cashRecovery(refusal);
   const notice = recovery ? cashRecoveryMessage(recovery) : refusal.message;
+  if (maybeRecorded && refusal.failure === "not-found") return `${MEMBER_GONE_MESSAGE} ${cashCodeCopy.unconfirmed}`;
   return maybeRecorded ? `${notice} ${cashCodeCopy.unconfirmed}` : notice;
 }
 

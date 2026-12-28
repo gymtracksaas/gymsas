@@ -70,6 +70,14 @@ export class MembersController {
   }
 
   @CredentialGateInTransaction()
+  @Post(':memberId/site')
+  @HttpCode(HttpStatus.OK)
+  moveSite(@CurrentUser() user: AuthenticatedUser, @Headers('x-organization-id') rawOrganizationId: unknown,
+    @Param('memberId') rawMemberId: unknown, @Headers('idempotency-key') key: unknown, @Body() body: unknown) {
+    return this.writes.moveSite(user, rawOrganizationId, rawMemberId, key, body);
+  }
+
+  @CredentialGateInTransaction()
   @Patch(':memberId')
   @HttpCode(HttpStatus.OK)
   patch(@CurrentUser() user: AuthenticatedUser, @Headers('x-organization-id') rawOrganizationId: unknown, @Param('memberId') rawMemberId: unknown, @Body() body: unknown) {

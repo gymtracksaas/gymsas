@@ -67,7 +67,9 @@ export const memberships = pgSchema('app').table(
         customers.siteId,
         customers.id,
       ],
-    }).onDelete('restrict'),
+    })
+      .onDelete('restrict')
+      .onUpdate('cascade'),
     foreignKey({
       name: 'memberships_plan_fkey',
       columns: [t.organizationId, t.membershipPlanId],

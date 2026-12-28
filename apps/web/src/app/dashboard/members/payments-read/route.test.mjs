@@ -97,3 +97,11 @@ test("an invalid request never reaches the API", async () => {
   }
   assert.equal(reads.length, 0);
 });
+
+test("a payment collected at a hidden site keeps the time of that site", async () => {
+  organization = { ...owner, sites: owner.sites.slice(0, 1) };
+  respond = () => Response.json({ items: [payment({ receiptDetails: { siteName: "New York", timezone: "America/New_York" } })], limit: 25, offset: 0, hasMore: false });
+  const answer = await (await send(request)).json();
+  assert.match(answer.payments[0].receivedAtText, /01\/12\/2026.*06:00:00/);
+  assert.doesNotMatch(JSON.stringify(answer), /receiptDetails|New York/);
+});

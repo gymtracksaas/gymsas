@@ -6,6 +6,7 @@ import {
   canCreateMember,
   canCreateMemberAtSite,
   canEditMemberSite,
+  canMoveMember,
   canFilterBySite,
   customGrantedPermissions,
   memberDetailHref,
@@ -112,7 +113,6 @@ test("member responses bind organization and identity and return only allowliste
   assert.deepEqual(memberResponseValidator(ORG, MEMBER.id)(response), MEMBER);
   assert.throws(() => memberResponseValidator("00000000-0000-4000-8000-000000000002")(MEMBER));
   assert.throws(() => memberResponseValidator(ORG, "00000000-0000-4000-8000-000000000056")(MEMBER));
-  assert.throws(() => memberResponseValidator(ORG, MEMBER.id, "00000000-0000-4000-8000-000000000022")(MEMBER));
 });
 
 test("member page response enforces requested page bounds and organization per item", () => {
@@ -292,4 +292,18 @@ test("member contact failures give safe correction guidance only for validation"
   assert.match(memberFailureMessage("validation", "INVALID_MEMBER_EMAIL"), /adresse e-mail valide/);
   assert.equal(memberFailureMessage("validation", "UNRECOGNIZED"), memberFailureMessage("validation"));
   assert.equal(memberFailureMessage("forbidden", "INVALID_MEMBER_PHONE"), memberFailureMessage("forbidden"));
+});
+
+test("only the owner or a custom role with the permission and the member's site is offered a move", () => {
+  const sites = [{ id: SITE_A, name: "Casa", timezone: "Africa/Casablanca" }, { id: "00000000-0000-4000-8000-000000000022", name: "Rabat", timezone: "Africa/Casablanca" }];
+  const owner = { id: ORG, name: "Gym", role: "owner", status: "active", sites };
+  const custom = (permissions) => ({ ...owner, role: "custom", customRole: { id: "role-1", name: "Accueil", permissions } });
+  assert.equal(canMoveMember(owner, SITE_A), true);
+  assert.equal(canMoveMember(custom(["members.read", "members.move"]), SITE_A), true);
+  assert.equal(canMoveMember({ ...owner, role: "manager" }, SITE_A), false);
+  assert.equal(canMoveMember({ ...owner, status: "suspended" }, SITE_A), false);
+  assert.equal(canMoveMember({ ...owner, sites: sites.slice(0, 1) }, SITE_A), false);
+  assert.equal(canMoveMember(custom(["members.move"]), SITE_A), false);
+  assert.equal(canMoveMember(custom(["members.read", "members.update"]), SITE_A), false);
+  assert.equal(canMoveMember(custom(["members.read", "members.move"]), "00000000-0000-4000-8000-000000000023"), false);
 });

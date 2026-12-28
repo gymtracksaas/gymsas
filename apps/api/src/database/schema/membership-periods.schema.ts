@@ -50,7 +50,9 @@ export const membershipPeriods = pgSchema('app').table(
         memberships.customerId,
         memberships.id,
       ],
-    }).onDelete('restrict'),
+    })
+      .onDelete('restrict')
+      .onUpdate('cascade'),
     uniqueIndex('membership_periods_org_id_key').on(t.organizationId, t.id),
     index('membership_periods_membership_idx').on(
       t.organizationId,

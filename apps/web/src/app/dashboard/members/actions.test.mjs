@@ -90,7 +90,7 @@ module.registerHooks({
   },
 });
 
-const { createMemberAction, updateMemberAction, updateMemberPhoneAction } = await import("./actions.ts");
+const { createMemberAction, moveMemberAction, updateMemberAction, updateMemberPhoneAction } = await import("./actions.ts");
 
 const API_URL = "https://api.example.test";
 process.env.NEXT_PUBLIC_API_URL = API_URL;
@@ -271,7 +271,7 @@ for (const [method, action, form] of [
   test(`${method} is one scoped write whose API refusals stay definite and correctable`, async () => {
     for (const [status, code, message] of [
       [403, "FORBIDDEN", "Vous n’avez pas accès à cette salle ou à ce site."],
-      [404, "NOT_FOUND", "Ce membre n’est pas disponible dans la salle sélectionnée."],
+      [404, "NOT_FOUND", method === "PATCH" ? "Ce membre n’est plus accessible depuis vos sites. Rien n’a été enregistré." : "Ce membre n’est pas disponible dans la salle sélectionnée."],
       [409, "ORGANIZATION_NOT_ACTIVE", "Cette salle est en lecture seule tant qu’elle n’est pas active."],
       [401, "UNAUTHENTICATED", "Votre session est terminée. Reconnectez-vous."],
     ]) {
@@ -480,4 +480,65 @@ test("a refused or unconfirmed phone is reported without a second write", async 
   assert.deepEqual([uncertain.ok, uncertain.outcomeUnknown], [false, true]);
   assert.equal(writes("PATCH").length, 2);
   assert.deepEqual(probe.revalidated, []);
+});
+
+test("a phone correction for a member who left the sites says that nothing was saved", async () => {
+  respond = () => clientError(404, "NOT_FOUND");
+  assert.deepEqual(await updateMemberPhoneAction(ORGANIZATION_ID, MEMBER_ID, "0612345678"), {
+    ok: false, message: "Ce membre n’est plus accessible depuis vos sites. Rien n’a été enregistré.",
+  });
+});
+
+test("a creation confirmed after the member moved is a success, not an unknown outcome", async () => {
+  respond = () => Response.json({ ...member, siteId: id(8) });
+  await captureRedirect(() => createMemberAction({ message: null, outcomeUnknown: true }, createForm({ idempotencyKey: ATTEMPT_KEY })));
+  assert.equal(writes("POST").length, 1);
+});
+
+const NEW_SITE_ID = id(8);
+const move = { fromSiteId: SITE_ID, toSiteId: NEW_SITE_ID, reason: "" };
+
+test("a move is one write with its key and both sites, and refreshes the profile", async () => {
+  respond = () => Response.json({ ...member, siteId: NEW_SITE_ID });
+  assert.deepEqual(await moveMemberAction(ORGANIZATION_ID, MEMBER_ID, ATTEMPT_KEY, { ...move, reason: " Déménagement " }), { ok: true, siteId: NEW_SITE_ID });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].method, "POST");
+  assert.ok(calls[0].url.endsWith(`/members/${MEMBER_ID}/site`));
+  assert.equal(calls[0].headers["idempotency-key"], ATTEMPT_KEY);
+  assert.deepEqual(JSON.parse(calls[0].body), { fromSiteId: SITE_ID, toSiteId: NEW_SITE_ID, reason: "Déménagement" });
+  assert.ok(probe.revalidated.some(({ path: revalidated }) => revalidated === `/dashboard/members/${MEMBER_ID}`));
+
+  await moveMemberAction(ORGANIZATION_ID, MEMBER_ID, ATTEMPT_KEY, move);
+  assert.equal(JSON.parse(calls[1].body).reason, null);
+});
+
+test("each refused move has its own text and changes nothing on screen", async () => {
+  for (const [status, code, expected] of [
+    [403, "FORBIDDEN", "Vous n’avez pas le droit de changer ce membre de site."],
+    [404, "NOT_FOUND", "Ce membre n’est plus accessible depuis vos sites."],
+    [409, "BUSINESS_CONFLICT", "Ce membre a déjà changé de site. Rouvrez sa fiche."],
+    [409, "ORGANIZATION_NOT_ACTIVE", "Cette salle est en lecture seule tant qu’elle n’est pas active."],
+    [401, "UNAUTHENTICATED", "Votre session est terminée. Reconnectez-vous."],
+  ]) {
+    respond = () => clientError(status, code);
+    assert.deepEqual(await moveMemberAction(ORGANIZATION_ID, MEMBER_ID, ATTEMPT_KEY, move), { ok: false, message: expected }, code);
+  }
+  assert.deepEqual(probe.revalidated, []);
+});
+
+test("a move without a readable answer stays uncertain", async () => {
+  for (const answer of [serverError, () => Response.json({ ...member, id: id(77) }), () => { throw new TypeError("fetch failed"); }]) {
+    respond = answer;
+    const result = await moveMemberAction(ORGANIZATION_ID, MEMBER_ID, ATTEMPT_KEY, move);
+    assert.deepEqual([result.ok, result.outcomeUnknown], [false, true]);
+  }
+  assert.deepEqual(probe.revalidated, []);
+});
+
+test("an invalid move never reaches the API", async () => {
+  for (const [memberId, key, value] of [
+    ["../staff", ATTEMPT_KEY, move], [MEMBER_ID, "short", move], [MEMBER_ID, ATTEMPT_KEY, { ...move, toSiteId: SITE_ID }],
+    [MEMBER_ID, ATTEMPT_KEY, { ...move, toSiteId: "x" }], [MEMBER_ID, ATTEMPT_KEY, { ...move, reason: "a".repeat(501) }],
+  ]) assert.equal((await moveMemberAction(ORGANIZATION_ID, memberId, key, value)).ok, false);
+  assert.equal(calls.length, 0);
 });

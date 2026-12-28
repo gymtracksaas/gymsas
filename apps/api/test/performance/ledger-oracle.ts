@@ -20,7 +20,7 @@ export type LedgerOracleQuery = {
 
 type OracleRow = {
   id: string;
-  membership_id: string;
+  membership_id: string | null;
   site_id: string;
   amount_minor: string;
   received_at: Date | string;
@@ -39,9 +39,11 @@ export async function loadLedgerOracle(
   query: LedgerOracleQuery,
 ): Promise<ExpectedLedgerPage> {
   const visible = query.visibleSiteIds === null ? null : [...query.visibleSiteIds];
+  const periodScoped = [query.memberId, query.membershipId, query.periodId, query.state].some((value) => value !== undefined);
   const rows = await admin<OracleRow[]>`
     WITH period_rows AS (
-      SELECT p.id, mp.membership_id, mp.site_id, p.amount_minor::text AS amount_minor,
+      SELECT p.id, p.collected_site_id AS site_id,
+        CASE WHEN ${visible}::uuid[] IS NULL OR mp.site_id = ANY(${visible}::uuid[]) THEN mp.membership_id END AS membership_id, p.amount_minor::text AS amount_minor,
         p.received_at, p.recorded_at, p.recorded_by_auth_user_id,
         r.reason AS reversal_reason, r.reversed_at AS reversal_at,
         CASE
@@ -63,9 +65,9 @@ export async function loadLedgerOracle(
       LEFT JOIN app.payment_reversals r
         ON r.organization_id = p.organization_id AND r.payment_id = p.id
       WHERE p.organization_id = ${query.organizationId}
-        AND (${visible}::uuid[] IS NULL OR mp.site_id = ANY(${visible}::uuid[]))
-        AND (${visible}::uuid[] IS NULL OR p.collected_site_id = ANY(${visible}::uuid[]))
-        AND (${query.siteId ?? null}::uuid IS NULL OR mp.site_id = ${query.siteId ?? null}::uuid)
+        AND (${visible}::uuid[] IS NULL
+          OR CASE WHEN ${periodScoped}::boolean THEN mp.site_id ELSE p.collected_site_id END = ANY(${visible}::uuid[]))
+        AND (${query.siteId ?? null}::uuid IS NULL OR p.collected_site_id = ${query.siteId ?? null}::uuid)
         AND (${query.memberId ?? null}::uuid IS NULL OR mp.customer_id = ${query.memberId ?? null}::uuid)
         AND (${query.membershipId ?? null}::uuid IS NULL OR mp.membership_id = ${query.membershipId ?? null}::uuid)
         AND (${query.periodId ?? null}::uuid IS NULL OR mp.id = ${query.periodId ?? null}::uuid)

@@ -35,6 +35,8 @@ describe('payment domain SQL mapping', () => {
       'customer_id',
       'membership_id',
     ]);
+    expect(config.foreignKeys[0].onUpdate).toBe('cascade');
+    expect(config.foreignKeys[0].onDelete).toBe('restrict');
     
     const checkNames = config.checks.map((c) => c.name);
     expect(checkNames).toContain('membership_periods_dates_check');

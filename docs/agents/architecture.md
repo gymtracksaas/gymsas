@@ -87,6 +87,10 @@ transports. Avoid sibling-controller calls and `forwardRef` cycles.
     `app.sites (organization_id, id)`. `membership_periods` gets it through
     its key to `memberships`, and `dashboard_cash_daily` through its key to
     `dashboard_cash_collectors`. Keep one of these forms on a new table.
+  - A member can move to another site. `memberships` and `membership_periods` follow by
+    `ON UPDATE CASCADE`, which bypasses row security, and only
+    `private.move_member_site` may start it. `payments.collected_site_id` never
+    changes, so do not assume it equals the site of the period.
   - `actor_custom_role_ids` and `actor_staff_membership_ids` decide who reads
     `announcement_roles` and `announcement_people`. Those tables have a
     composite key to `app.staff_roles` and `app.staff_memberships` by

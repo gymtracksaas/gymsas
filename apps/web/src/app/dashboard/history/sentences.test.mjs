@@ -24,6 +24,9 @@ test("each action has its own French sentence", () => {
     ["member.duplicate_confirmed", { member, duplicateCodes: ["101"] }, "a créé le membre 124 malgré un profil semblable (101)"],
     ["member.duplicate_confirmed", { member, duplicateCodes: ["101", "118"] }, "a créé le membre 124 malgré des profils semblables (101, 118)"],
     ["member.duplicate_confirmed", {}, "a créé un membre malgré un profil semblable"],
+    ["member.site_moved", { member, sites: { removedIds: [id(2)], addedIds: [id(4)] } }, "a déplacé le membre 124 de Centre à Agdal"],
+    ["member.site_moved", { member, sites: { removedIds: [id(4)], addedIds: [id(2)] } }, "a déplacé le membre 124 d’Agdal à Centre"],
+    ["member.site_moved", { sites: { removedIds: [id(8)], addedIds: [id(2)] } }, "a déplacé un membre d’un autre site à Centre"],
     ["membership.updated", { member }, "a modifié l’abonnement du membre 124"],
     ["payment.reverse", { member, amountMinor: "20000" }, "a inversé un paiement de 200,00\u00a0MAD du membre 124"],
     ["payment.reverse", { member }, "a inversé un paiement du membre 124"],
@@ -41,14 +44,14 @@ test("each action has its own French sentence", () => {
     ["settings.cash_pin_policy_updated", { changes: [change("cashPinRequired", "true", "false")] }, "a rendu le code de caisse facultatif"],
     ["settings.cash_pin_policy_updated", {}, "a modifié le réglage du code de caisse"],
     ["locker.opened", {}, "a effectué une action dans la salle"],
-  ]) assert.equal(historySentence(entry(action, overrides)), `Karim Alaoui ${expected}`);
+  ]) assert.equal(historySentence(entry(action, overrides), sites), `Karim Alaoui ${expected}`);
 });
 
 test("missing names and codes never leave a hole or show an identifier", () => {
   for (const actor of [null, { authUserId: id(10), name: null }, { authUserId: id(10), name: " " }]) {
-    assert.equal(historySentence(entry("member.updated", { actor, member })), "Auteur inconnu a modifié la fiche du membre 124");
+    assert.equal(historySentence(entry("member.updated", { actor, member }), sites), "Auteur inconnu a modifié la fiche du membre 124");
   }
-  const sentence = (action, overrides) => historySentence(entry(action, overrides)).replace("Karim Alaoui ", "");
+  const sentence = (action, overrides) => historySentence(entry(action, overrides), sites).replace("Karim Alaoui ", "");
   assert.equal(sentence("member.updated", { member: { ...member, code: null } }), "a modifié la fiche du membre Amina B");
   assert.equal(sentence("payment.reverse", { member: { ...member, code: null, name: null, available: false } }), "a inversé un paiement d’un membre");
   assert.equal(sentence("staff_membership.deactivated", named("staff_membership", null)), "a désactivé le compte d’une personne de l’équipe");
@@ -78,7 +81,7 @@ test("a reversal shows its amount and reason, and a removed member leaves no val
   ]);
   const removed = { ...member, name: null, available: false };
   const erased = entry("member.updated", { member: removed, erasedFields: ["phone", "email"] });
-  assert.equal(historySentence(erased), "Karim Alaoui a modifié la fiche du membre 124");
+  assert.equal(historySentence(erased, sites), "Karim Alaoui a modifié la fiche du membre 124");
   assert.deepEqual(texts(erased), [`Téléphone, E-mail : ${ERASED_VALUE_LABEL}`]);
   assert.deepEqual(texts(entry("payment.reverse", { member: removed, amountMinor: "20000", erasedFields: ["reason"] })), [
     "Montant : 200,00\u00a0MAD", `Motif : ${ERASED_VALUE_LABEL}`,
@@ -111,4 +114,11 @@ test("a line links only to records that still exist", () => {
   assert.deepEqual(links(entry("staff_role.created", named("staff_role", null))), []);
   assert.deepEqual(links(entry("import.finished", named("import", "Membres"))), []);
   assert.ok(historyLinks(entry("member.updated", { member }), ORG, sites).every((link) => link.href.includes(`organization=${ORG}`)));
+});
+
+test("a move shows only its reason below the sentence", () => {
+  const moved = { member, sites: { removedIds: [id(2)], addedIds: [id(4)] } };
+  assert.deepEqual(texts(entry("member.site_moved", { ...moved, reason: "Déménagement" })), ["Motif : Déménagement"]);
+  assert.deepEqual(texts(entry("member.site_moved", moved)), []);
+  assert.deepEqual(texts(entry("member.site_moved", { ...moved, erasedFields: ["reason"] })), [`Motif : ${ERASED_VALUE_LABEL}`]);
 });

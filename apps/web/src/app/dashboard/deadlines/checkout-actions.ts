@@ -3,7 +3,7 @@
 import { requestCustomerApi, type CustomerApiResult } from "@/lib/api/customer-api";
 import type { MeContextOrganization } from "@/lib/api/me-context";
 
-import { invalid, message, record, safeId, sitedReceipt, siteTimeZone, withReceivedAtText, type CheckoutOutcome, type PaymentReceipt } from "./checkout-response";
+import { invalid, message, record, organizationSite, safeId, sitedReceipt, siteReceipt, type CheckoutOutcome, type PaymentReceipt } from "./checkout-response";
 import { canCollectCash, canRenewWithCollect } from "./contracts";
 import { withRecordedAtText } from "./receipt";
 import { parseRenewalResult } from "./renewal-contract";
@@ -21,7 +21,9 @@ export async function configureCode(org: string, pin: string, password: string):
 
 function timedReceipt(result: CustomerApiResult<ReturnType<typeof sitedReceipt>>): CheckoutOutcome<PaymentReceipt> {
   if (!result.ok) return message(result);
-  return { ok: true, data: withReceivedAtText(result.data.data, siteTimeZone(result.organization, result.data.siteId)) };
+  const { data, siteId, hiddenSite } = result.data;
+  const site = organizationSite(result.organization, siteId) ?? hiddenSite;
+  return { ok: true, data: site ? siteReceipt(data, site) : data };
 }
 
 export async function collectCash(org: string, key: string, periodId: string, amountMinor: string, pin: string | null) {
@@ -48,5 +50,5 @@ export async function renew(org: string, key: string, id: string, attempt: Renew
     body: renewalAttemptBody(attempt, pin), validateResponse: parseRenewalResult });
   if (!result.ok) return message(result);
   const { receipt } = result.data;
-  return { ok: true, data: { ...result.data, receipt: withRecordedAtText(receipt, siteTimeZone(result.organization, receipt.site.id)) } };
+  return { ok: true, data: { ...result.data, receipt: withRecordedAtText(receipt, organizationSite(result.organization, receipt.site.id)?.timezone) } };
 }

@@ -14,7 +14,7 @@ import { currentSessionRevision } from "@/lib/auth/session-revision";
 import { markDashboardDataChanged } from "@/lib/view-data/route-freshness";
 import { acknowledgeRegistrationAttempt, clearRejectedRegistrationAttempt, readRegistrationAttempt, saveRegistrationAttempt } from "../register-attempt";
 import { memberDetailHref, memberListHref } from "../contracts";
-import { authorizedChoice, cashCodeSetupResolved, registerPinRequired, replayableRegistration, retryBlocked } from "../register-contract";
+import { authorizedChoice, cashCodeSetupResolved, REGISTRATION_INACCESSIBLE_MESSAGE, registerPinRequired, replayableRegistration, retryBlocked } from "../register-contract";
 import { setConfirmedDuplicates } from "../possible-duplicates";
 import { cashCodeCopy } from "../../deadlines/cash-code-copy";
 import { CodeButton } from "../../deadlines/checkout-triggers";
@@ -424,6 +424,7 @@ export function RegisterCollectForm({
             {lookupPending ? "Vérification…" : "Vérifier l’inscription"}
           </Button>
           {lookupResult?.status === "unconfirmed" ? <p role="status">Aucun reçu n’est encore confirmé. N’encaissez pas de nouveau tant que cette tentative n’est pas confirmée.</p> : null}
+          {lookupResult?.status === "inaccessible" ? <p role="alert">{REGISTRATION_INACCESSIBLE_MESSAGE}</p> : null}
           {lookupResult?.status === "unavailable" ? <p role="alert">Le reçu n’a pas pu être vérifié. Rien n’a été effacé. Réessayez.</p> : null}
         </div>
       ) : null}

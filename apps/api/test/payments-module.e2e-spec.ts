@@ -424,6 +424,7 @@ describe('financial route contract over HTTP (GYM-93)', () => {
           membershipId,
           memberCode: '124',
           periodState: 'paid',
+          receiptDetails: null,
           recordedBy: {
             id: authUserId,
             email: 'collector@example.test',

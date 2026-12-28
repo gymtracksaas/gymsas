@@ -26,5 +26,13 @@
       "data rewrite"
     ],
     "reason": "Marks existing payment reversals and staff, role and Owner site actions as visible to the gym Owner. Fills only the new columns of private.audit_events and adds the amount, membership and field name to reversal metadata. No row is removed, no existing value is replaced, and unclear lines stay private."
+  },
+  "20261228024000_member_site_moves.sql": {
+    "checksum": "93bad825f0f1035af49400c815ab13d36eb62f7382440bb84be98f673384b598",
+    "risks": [
+      "DROP",
+      "ALTER TABLE DROP"
+    ],
+    "reason": "Replaces two foreign keys under the same names in the same transaction so that memberships and periods follow the site of their member, and extends the permission key check with members.move. No row, column or table is removed, and the previous API keeps working."
   }
 }

@@ -1488,3 +1488,71 @@ test("a possible duplicate is compared before saving and one member is created a
     expect(membersNamed("Karim")).toHaveLength(1);
   });
 });
+
+test("a moved member keeps old payments at the first site and pays at the new one", async ({ page, acceptance }, testInfo) => {
+  const { owner } = JOURNEY_FIXTURES;
+  const { harness } = acceptance;
+  const org = randomUUID(), casa = randomUUID(), rabat = randomUUID(), member = randomUUID(), plan = randomUUID();
+  const membership = randomUUID(), paid = randomUUID(), unpaid = randomUUID(), payment = randomUUID();
+  harness.adminSql(`
+    INSERT INTO app.organizations(id,name,slug,status) VALUES ('${org}','Move test','move-${org}','active');
+    INSERT INTO app.staff_memberships(organization_id,auth_user_id,role,display_name) VALUES ('${org}','${owner.userId}','owner','Karim Alaoui');
+    INSERT INTO app.sites(id,organization_id,name,timezone) VALUES
+      ('${casa}','${org}','Move Casa','Africa/Casablanca'), ('${rabat}','${org}','Move Rabat','Africa/Casablanca');
+    INSERT INTO app.customers(id,organization_id,site_id,first_name,last_name) VALUES ('${member}','${org}','${casa}','Salma','Moved');
+    INSERT INTO app.membership_plans(id,organization_id,name,duration_months,price) VALUES ('${plan}','${org}','Mensuel',1,200);
+    INSERT INTO app.memberships(id,organization_id,site_id,customer_id,membership_plan_id,start_date,end_date)
+      VALUES ('${membership}','${org}','${casa}','${member}','${plan}','2020-01-01','2020-02-29');
+    INSERT INTO app.membership_periods(id,organization_id,site_id,customer_id,membership_id,starts_on,ends_on_exclusive,due_date,price_minor) VALUES
+      ('${paid}','${org}','${casa}','${member}','${membership}','2020-01-01','2020-02-01','2020-01-01',20000),
+      ('${unpaid}','${org}','${casa}','${member}','${membership}','2020-02-01','2020-03-01','2020-02-01',20000);
+    INSERT INTO app.payments(id,organization_id,membership_period_id,amount_minor,received_at,recorded_by_auth_user_id,collected_site_id)
+      VALUES ('${payment}','${org}','${paid}',20000,now(),'${owner.userId}','${casa}');
+    INSERT INTO app.period_settlements(organization_id,membership_period_id,payment_id) VALUES ('${org}','${paid}','${payment}');`);
+  const code = String(harness.queryRows(`SELECT member_code::text AS code FROM app.customers WHERE id = '${member}'`)[0]?.code);
+  const expectCash = async (site: string, payments: number) => {
+    await page.goto(`/dashboard/payments?organization=${org}&siteId=${site}`);
+    await expect(page.getByRole("heading", { level: 1, name: "Caisse", exact: true })).toBeVisible();
+    if (payments === 0) await expect(page.getByText("Aucun encaissement ne correspond aux filtres sélectionnés.")).toBeVisible();
+    await expect(page.locator("tbody").getByRole("row").filter({ hasText: "200,00 MAD" })).toHaveCount(payments);
+  };
+
+  await signIn(page, owner);
+  await expectCash(casa, 1);
+  await expectCash(rabat, 0);
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`/dashboard/members?organization=${org}`);
+  await page.getByRole("link", { name: "Voir le membre", exact: true }).click();
+  const profile = page.getByRole("dialog", { name: "Fiche du membre", exact: true });
+  const trigger = profile.getByRole("button", { name: "Changer de site", exact: true });
+  await trigger.click();
+  const popup = page.getByRole("dialog", { name: "Changer de site", exact: true });
+  await expect(popup.getByText("L’équipe de Move Casa ne verra plus ce profil, même si le membre s’y entraîne encore.")).toBeVisible();
+  await popup.getByLabel("Motif (facultatif)", { exact: true }).fill("Changement de quartier");
+  await captureProofScreenshot(page, testInfo, "member-site-move");
+  await popup.getByRole("button", { name: "Changer de site", exact: true }).dblclick();
+  await expect(popup).toHaveCount(0);
+  await expect(profile.getByText("Salma Moved est maintenant à Move Rabat.", { exact: true })).toBeVisible();
+  await expect(trigger).toBeFocused();
+  expect(harness.queryRows(`SELECT from_site_id::text, to_site_id::text FROM app.member_site_moves WHERE customer_id = '${member}'`))
+    .toEqual([{ from_site_id: casa, to_site_id: rabat }]);
+
+  await expectCash(casa, 1);
+  await expectCash(rabat, 0);
+
+  await page.goto(`/dashboard/members/${member}?organization=${org}`);
+  await page.getByRole("button", { name: "Voir le reçu", exact: true }).click();
+  await expect(page.getByRole("dialog"), "the old receipt keeps its site").toContainText("Move Casa");
+  await page.getByRole("dialog").getByRole("button", { name: "Fermer", exact: true }).click();
+  await page.getByRole("button", { name: "Encaisser", exact: true }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Confirmer les 200,00 MAD" }).click();
+  await expect(page.getByRole("dialog").getByText("Paiement enregistré.")).toBeVisible();
+
+  await expectCash(casa, 1);
+  await expectCash(rabat, 1);
+
+  await page.goto(`/dashboard/history?organization=${org}`);
+  const line = page.getByRole("row", { name: `Karim Alaoui a déplacé le membre ${code} de Move Casa à Move Rabat` });
+  await expect(line).toContainText("Changement de quartier");
+});

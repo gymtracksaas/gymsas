@@ -17,6 +17,7 @@ export const permissionKeys = [
   'members.read',
   'members.create',
   'members.update',
+  'members.move',
   'plans.read',
   'plans.create',
   'plans.update',
@@ -51,6 +52,7 @@ export const permissionCatalog: Readonly<
   'members.read': { grantable: true, boundary: 'site' },
   'members.create': { grantable: true, boundary: 'site' },
   'members.update': { grantable: true, boundary: 'site' },
+  'members.move': { grantable: true, boundary: 'site' },
   'plans.read': { grantable: true, boundary: 'organization' },
   // Owner-only and preserved: checkbox role customisation is never authority to
   // change prices (GYM-74 section 3). Not grantable, so not storable.
@@ -98,7 +100,12 @@ export function isGrantablePermissionKey(value: unknown): value is PermissionKey
 export const resourcePermissions: Readonly<
   Record<string, readonly PermissionKey[]>
 > = Object.freeze({
-  members: unmodifiable(['members.read', 'members.create', 'members.update']),
+  members: unmodifiable([
+    'members.read',
+    'members.create',
+    'members.update',
+    'members.move',
+  ]),
   'membership-plans': unmodifiable([
     'plans.read',
     'plans.create',

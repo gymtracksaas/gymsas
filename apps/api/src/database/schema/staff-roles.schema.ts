@@ -71,6 +71,7 @@ export const staffRolePermissionKeys = [
   'members.read',
   'members.create',
   'members.update',
+  'members.move',
   'plans.read',
   'memberships.read',
   'memberships.create',

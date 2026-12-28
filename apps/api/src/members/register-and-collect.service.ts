@@ -263,7 +263,7 @@ export class RegisterAndCollectService {
         runObservedDatabaseTransaction<RegistrationReceiptLookup>('registration_receipt_lookup', async () => {
           const [record] = await tx.select({ id: memberships.id, siteId: memberships.siteId })
             .from(idempotencyRequests)
-            .innerJoin(memberships, and(eq(memberships.id, idempotencyRequests.resourceId), customerPredicate(scope, memberships)))
+            .leftJoin(memberships, and(eq(memberships.id, idempotencyRequests.resourceId), customerPredicate(scope, memberships)))
             .where(and(
               eq(idempotencyRequests.organizationId, scope.organizationId),
               eq(idempotencyRequests.actorAuthUserId, user.id),
@@ -273,6 +273,7 @@ export class RegisterAndCollectService {
             ))
             .limit(1);
           if (!record) return { status: 'unconfirmed' };
+          if (record.id === null || record.siteId === null) throw new CustomerDomainError('NOT_FOUND');
           assertCustomerPermission(scope, { resource: 'members', permission: 'members.create', siteId: record.siteId }, true, this.rbacRollout);
           assertCustomerPermission(scope, { resource: 'members', permission: 'members.read', siteId: record.siteId }, false, this.rbacRollout);
           const { receipt } = await this.assemble(tx, scope, record.id);

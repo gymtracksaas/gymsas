@@ -155,6 +155,20 @@ const expectedVisibility: Record<string, Record<VisibleTable, readonly string[]>
   },
 };
 
+const collectingSiteVisibility: typeof expectedVisibility = {
+  ...expectedVisibility,
+  manager: {
+    ...expectedVisibility.manager,
+    payments: [paymentAtlasOne, paymentAtlasTwo],
+    payment_reversals: [reversalAtlasTwo],
+  },
+  'dual-organization manager': {
+    ...expectedVisibility['dual-organization manager'],
+    payments: [paymentAtlasOne, paymentAtlasTwo, paymentRif],
+    payment_reversals: [reversalAtlasTwo],
+  },
+};
+
 const actors: Record<string, string> = {
   owner: atlasOwner,
   manager: atlasManager,
@@ -283,7 +297,7 @@ afterAll(async () => {
 });
 
 it('keeps the exact membership-period visibility matrix for every actor and table', async () => {
-  expect(await visibilityMatrix(database)).toEqual(expectedVisibility);
+  expect(await visibilityMatrix(database)).toEqual(collectingSiteVisibility);
   expect(await visibleRows(atlasOwner)).not.toEqual(await visibleRows(''));
   expect(await visibleRows(platformOnly)).toEqual(allEmpty);
   const platformRows = await database.withIdentity(platformOnly, (tx) =>
@@ -353,7 +367,7 @@ async function visibilityMismatches() {
   const mismatches: string[] = [];
   const matrix = await visibilityMatrix(database);
   for (const [actorName, actual] of Object.entries(matrix)) {
-    const expected = expectedVisibility[actorName];
+    const expected = collectingSiteVisibility[actorName];
     for (const table of Object.keys(tables) as VisibleTable[]) {
       if (JSON.stringify(actual[table]) !== JSON.stringify(expected[table])) {
         mismatches.push(`${actorName} ${table}: expected ${JSON.stringify(expected[table])}, got ${JSON.stringify(actual[table])}`);

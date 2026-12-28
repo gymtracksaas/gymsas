@@ -53,18 +53,17 @@ const receipt = {
 
 const payload = () => ({ member, membership, periodId: id(31), receipt });
 
-test("a registration response parses when it belongs to the requested organization and site", () => {
-  const parsed = registerCollectValidator(ORGANIZATION_ID, SITE_ID)(payload());
+test("a registration response parses when it belongs to the requested organization", () => {
+  const parsed = registerCollectValidator(ORGANIZATION_ID)(payload());
   assert.equal(parsed.member.id, MEMBER_ID);
   assert.equal(parsed.membership.status, "active");
   assert.equal(parsed.receipt.amountMinor, "30000");
 });
 
-test("a registration answer from another organization or site is a contract error", () => {
-  assert.throws(() => registerCollectValidator(id(99), SITE_ID)(payload()));
-  assert.throws(() => registerCollectValidator(ORGANIZATION_ID, id(99))(payload()));
+test("a registration answer from another organization is a contract error", () => {
+  assert.throws(() => registerCollectValidator(id(99))(payload()));
   for (const bad of [null, [], { ...payload(), receipt: { ...receipt, exempt: "no" } }, { member, membership, periodId: "x", receipt }]) {
-    assert.throws(() => registerCollectValidator(ORGANIZATION_ID, SITE_ID)(bad), JSON.stringify(bad)?.slice(0, 60));
+    assert.throws(() => registerCollectValidator(ORGANIZATION_ID)(bad), JSON.stringify(bad)?.slice(0, 60));
   }
 });
 

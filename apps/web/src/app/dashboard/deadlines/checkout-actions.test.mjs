@@ -328,3 +328,45 @@ test("closing a checkout read cancels the upstream request before it can load a 
   assert.equal((await (await response).json()).ok, false);
   assert.equal(calls.filter((call) => !call.url.endsWith("/v1/me/context")).length, 1, "the receipt read never starts");
 });
+
+test("an old receipt shows the name and time of the site that collected it", async () => {
+  const receipt = { id: id(72), amountMinor: "10000", receivedAt: "2026-12-01T11:00:00Z", reversed: false };
+  const read = async (saved) => {
+    respond = ({ url }) => url.endsWith("/v1/me/context") ? contextFor(organization) : Response.json({ period: {
+      id: id(70), timezone: "Africa/Casablanca", priceMinor: "10000", startsOn: "2026-12-01", endsOnExclusive: "2027-01-01", paymentId: id(72), state: "paid",
+    }, receipt: saved });
+    const response = await readCheckout(new Request("https://web.example.test/dashboard/deadlines/checkout-read", {
+      method: "POST", body: JSON.stringify({ organizationId: ORGANIZATION_ID, kind: "cash", id: id(70) }),
+    }));
+    return parseCheckoutRead(await response.json()).receipt.data;
+  };
+  const moved = await read({ ...receipt, site: { id: id(8), name: "New York", timezone: "America/New_York" } });
+  assert.deepEqual(moved.site, { id: id(8), name: "New York" });
+  assert.match(moved.receivedAtText, /06:00:00/);
+  const previousApi = await read(receipt);
+  assert.equal(previousApi.site, undefined);
+  assert.ok(previousApi.receivedAtText);
+});
+
+test("a repeated collection names the hidden site that collected", async () => {
+  respond = ({ url }) => url.endsWith("/v1/me/context") ? contextFor(organization) : Response.json({
+    id: id(40), amountMinor: "30000", receivedAt: "2026-12-01T11:00:00Z", reversal: null, collectedSiteId: id(8), memberId: null, membershipId: null, periodState: null,
+    receiptDetails: { siteName: "New York", timezone: "America/New_York", memberCode: "124", firstName: "Amina", lastName: "Idrissi", periodStart: "2026-12-01", periodEnd: "2026-12-31" },
+  });
+  const collected = await collectCash(ORGANIZATION_ID, KEY, id(50), "30000", null);
+  assert.deepEqual(collected.data.site, { id: id(8), name: "New York" });
+  assert.match(collected.data.receivedAtText, /06:00:00/);
+});
+
+test("collecting, renewing or opening a payment for a member who left never asks to retry", async () => {
+  respond = ({ url }) => url.endsWith("/v1/me/context") ? contextFor(organization) : Response.json({ code: "NOT_FOUND", message: "refused" }, { status: 404 });
+  const attempt = captureRenewalAttempt({ id: id(60), price: "300.00", months: 1 }, "2026-11-01");
+  for (const refused of [await collectCash(ORGANIZATION_ID, KEY, id(50), "30000", null), await renew(ORGANIZATION_ID, KEY, id(70), attempt, null)]) {
+    assert.equal(refused.message, "Ce membre n’est plus accessible depuis vos sites. Rien n’a été enregistré.");
+    assert.equal(refused.uncertain, undefined);
+  }
+  const read = parseCheckoutRead(await (await readCheckout(new Request("https://web.example.test/dashboard/deadlines/checkout-read", {
+    method: "POST", body: JSON.stringify({ organizationId: ORGANIZATION_ID, kind: "cash", id: id(70) }),
+  }))).json());
+  assert.deepEqual(read, { ok: false, message: "Ce membre n’est plus accessible depuis vos sites.", failure: "not-found" });
+});

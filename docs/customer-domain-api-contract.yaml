@@ -188,6 +188,53 @@ paths:
         "409": *conflict
         "500": *internal
         "503": *unavailable
+  /members/{memberId}/site:
+    parameters:
+      - $ref: "#/components/parameters/Organization"
+      - $ref: "#/components/parameters/IdempotencyKey"
+      - name: memberId
+        in: path
+        required: true
+        schema: { $ref: "#/components/schemas/Uuid" }
+    post:
+      operationId: moveMemberSite
+      description: |
+        Moves one member to another site of the same organization with the
+        memberships and periods. Codes, dates, prices, payments and receipts do
+        not change, and received cash stays at the site that collected it.
+
+        Requires the Owner, or a custom role with members.move and members.read
+        at both sites. A legacy Manager is always denied. An unknown site and a
+        site of another organization give the same 403.
+
+        fromSiteId is the site the page showed. When the member is already at
+        another site, the answer is 409, or 404 if the caller cannot see that
+        site. The same key and body never move twice: they return the member as
+        it is now, or 404 if the caller can no longer see it.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/MoveMember" }
+            example:
+              {
+                fromSiteId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+                toSiteId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+              }
+      responses:
+        "200":
+          description: The member after the move, or the current member for a replay
+          headers: *cache
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Member" }
+        "400": *bad
+        "401": *unauth
+        "403": *forbidden
+        "404": *missing
+        "409": *conflict
+        "500": *internal
+        "503": *unavailable
   /members/register-and-collect:
     parameters:
       - $ref: "#/components/parameters/Organization"
@@ -1530,6 +1577,18 @@ components:
         phone: { $ref: "#/components/schemas/Phone" }
         email: { $ref: "#/components/schemas/Email" }
         status: { $ref: "#/components/schemas/MemberStatus" }
+    MoveMember:
+      type: object
+      additionalProperties: false
+      required: [fromSiteId, toSiteId]
+      description: The two sites must differ.
+      properties:
+        fromSiteId: { $ref: "#/components/schemas/Uuid" }
+        toSiteId: { $ref: "#/components/schemas/Uuid" }
+        reason:
+          type: [string, "null"]
+          maxLength: 500
+          description: Optional text for the history line, trimmed. An empty text counts as none.
     RegisterAndCollectInput:
       type: object
       additionalProperties: false

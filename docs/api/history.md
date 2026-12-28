@@ -13,7 +13,7 @@ announcements and normal daily work (payments, registrations, renewals).
 
 | Category | Actions |
 | --- | --- |
-| `member` | `member.updated`, `member.duplicate_confirmed` |
+| `member` | `member.updated`, `member.duplicate_confirmed`, `member.site_moved` |
 | `membership` | `membership.updated` |
 | `payment` | `payment.reverse` |
 | `staff` | `staff.created`, `staff_membership.deactivated`, `staff.assignment_changed`, `staff.cash_pin_reset` |
@@ -33,6 +33,9 @@ announcements and normal daily work (payments, registrations, renewals).
 - `member.duplicate_confirmed` says that a member was created despite similar profiles. Its
   `duplicateCodes` hold only the codes of these profiles
   ([rules](members.md#possible-duplicates)). A normal registration writes no line.
+- `member.site_moved` has the old site in `sites.removedIds`, the new one in `sites.addedIds`
+  and the optional reason ([rules](members.md#move-to-another-site)). The reason is a
+  personal value.
 - Lines written before migration `20261228005500` have no member code and may have no
   old values. They still open.
 

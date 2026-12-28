@@ -58,6 +58,7 @@ export function memberPaymentsPage(memberId: string) {
           amountMinor: minorUnits(row.amountMinor),
           receivedAt: row.receivedAt,
           siteId: uuid(row.collectedSiteId ?? row.siteId),
+          hiddenTimeZone: row.receiptDetails ? string(record(row.receiptDetails).timezone) : null,
           reversed: row.reversal !== null,
         };
       }),
@@ -72,8 +73,8 @@ export function readyMemberPayments(
   return {
     result: "ready",
     hasMore: page.hasMore,
-    payments: page.payments.map(({ id, periodId, amountMinor, receivedAt, siteId, reversed }) => {
-      const timeZone = sites.find(site => site.id.toLowerCase() === siteId.toLowerCase())?.timezone ?? MOROCCO_TIME_ZONE;
+    payments: page.payments.map(({ id, periodId, amountMinor, receivedAt, siteId, hiddenTimeZone, reversed }) => {
+      const timeZone = sites.find(site => site.id.toLowerCase() === siteId.toLowerCase())?.timezone ?? hiddenTimeZone ?? MOROCCO_TIME_ZONE;
       return { id, periodId, amountMinor, receivedAtText: formatSiteDateTime(receivedAt, timeZone), reversed };
     }),
   };

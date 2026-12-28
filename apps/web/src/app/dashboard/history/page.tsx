@@ -192,7 +192,7 @@ function HistoryRow({ entry, organization }: { entry: HistoryEntry; organization
   const { sites } = organization;
   const site = entry.siteId === null ? undefined : sites.find(({ id }) => id.toLowerCase() === entry.siteId?.toLowerCase());
   const date = formatSiteDateTime(entry.createdAt, site?.timezone ?? MOROCCO_TIME_ZONE);
-  const sentence = historySentence(entry);
+  const sentence = historySentence(entry, sites);
   const details = historyDetails(entry, sites);
   const links = historyLinks(entry, organization.id, sites);
   return (

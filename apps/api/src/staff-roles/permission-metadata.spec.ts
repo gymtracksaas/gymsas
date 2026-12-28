@@ -31,6 +31,9 @@ describe('permission requirements (GYM-82)', () => {
     expect(permissionRequirementFor('members.update').requires).toEqual([
       'members.read',
     ]);
+    expect(permissionRequirementFor('members.move').requires).toEqual([
+      'members.read',
+    ]);
   });
 
   it('describes what the membership operations need', () => {
@@ -50,9 +53,11 @@ describe('permission requirements (GYM-82)', () => {
     expect(limitation).toBeTypeOf('string');
     expect(limitation).toMatch(/status/i);
     expect(limitation).toMatch(/plan or a date correction is refused/i);
-    // No other operation publishes a limit.
+    expect(permissionRequirementFor('members.move').limitation).toMatch(
+      /both the current site and the new site/i,
+    );
     for (const key of permissionKeys) {
-      if (key === 'memberships.update') continue;
+      if (key === 'memberships.update' || key === 'members.move') continue;
       expect(permissionRequirementFor(key).limitation).toBeNull();
     }
   });

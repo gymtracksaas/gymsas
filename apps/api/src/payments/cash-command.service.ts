@@ -174,6 +174,7 @@ export class CashCommandService {
       const receipt = await readPayment(tx, scope, id);
       if (previous.resourceId) return receipt;
       if (receipt.reversal) conflict();
+      if (receipt.memberId === null) throw new CustomerDomainError('NOT_FOUND');
       await tx.execute(sql`INSERT INTO app.payment_reversals (organization_id,payment_id,reversed_by_auth_user_id,reason)
         VALUES (${scope.organizationId},${id},${user.id},${payload.reason})`);
       await recordCommands(tx, [{
