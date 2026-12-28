@@ -17,12 +17,12 @@ CREATE TABLE app.organization_message_texts (
     CHECK (message IN ('welcome', 'ending', 'comeback', 'unpaid', 'receipt')),
   CONSTRAINT organization_message_texts_language_check CHECK (language IN ('fr', 'darija', 'en')),
   CONSTRAINT organization_message_texts_body_check CHECK (
-    btrim(body, E' \t\r\n') <> ''
+    length(btrim(body, E' \t\r\n')) > 0
     AND char_length(body) <= CASE WHEN message = 'receipt' THEN 250 ELSE 600 END
   ),
   CONSTRAINT organization_message_texts_closing_check CHECK (
     closing IS NULL
-    OR (message = 'receipt' AND btrim(closing, E' \t\r\n') <> '' AND char_length(closing) <= 250)
+    OR (message = 'receipt' AND length(btrim(closing, E' \t\r\n')) > 0 AND char_length(closing) <= 250)
   ),
   CONSTRAINT organization_message_texts_organization_fkey FOREIGN KEY (organization_id)
     REFERENCES app.organizations (id) ON DELETE CASCADE

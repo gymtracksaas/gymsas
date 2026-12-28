@@ -2002,12 +2002,12 @@
       {
         "name": "organization_message_texts",
         "constraint_name": "organization_message_texts_body_check",
-        "definition": "CHECK (((btrim(body, ' \t\r\n'::text) <> ''::text) AND (char_length(body) <=\nCASE\n    WHEN (message = 'receipt'::text) THEN 250\n    ELSE 600\nEND)))"
+        "definition": "CHECK (((length(btrim(body, ' \t\r\n'::text)) > 0) AND (char_length(body) <=\nCASE\n    WHEN (message = 'receipt'::text) THEN 250\n    ELSE 600\nEND)))"
       },
       {
         "name": "organization_message_texts",
         "constraint_name": "organization_message_texts_closing_check",
-        "definition": "CHECK (((closing IS NULL) OR ((message = 'receipt'::text) AND (btrim(closing, ' \t\r\n'::text) <> ''::text) AND (char_length(closing) <= 250))))"
+        "definition": "CHECK (((closing IS NULL) OR ((message = 'receipt'::text) AND (length(btrim(closing, ' \t\r\n'::text)) > 0) AND (char_length(closing) <= 250))))"
       },
       {
         "name": "organization_message_texts",

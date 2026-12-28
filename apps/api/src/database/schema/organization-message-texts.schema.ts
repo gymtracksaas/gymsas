@@ -24,13 +24,13 @@ export const organizationMessageTexts = pgSchema('app').table(
     check('organization_message_texts_language_check', sql`${t.language} IN ('fr', 'darija', 'en')`),
     check(
       'organization_message_texts_body_check',
-      sql`btrim(${t.body}, E' \\t\\r\\n') <> ''
+      sql`length(btrim(${t.body}, E' \\t\\r\\n')) > 0
         AND char_length(${t.body}) <= CASE WHEN ${t.message} = 'receipt' THEN 250 ELSE 600 END`,
     ),
     check(
       'organization_message_texts_closing_check',
       sql`${t.closing} IS NULL
-        OR (${t.message} = 'receipt' AND btrim(${t.closing}, E' \\t\\r\\n') <> '' AND char_length(${t.closing}) <= 250)`,
+        OR (${t.message} = 'receipt' AND length(btrim(${t.closing}, E' \\t\\r\\n')) > 0 AND char_length(${t.closing}) <= 250)`,
     ),
     foreignKey({
       name: 'organization_message_texts_organization_fkey',
