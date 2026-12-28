@@ -179,7 +179,7 @@ export default async function ApplicationDetailPage({
             Application
           </h1>
           <p className="mt-2 max-w-2xl text-sm leading-relaxed text-muted-foreground">
-            Book a Demo request from{" "}
+            Free trial request from{" "}
             <span className="font-medium text-foreground">{application.fullName}</span>.
           </p>
         </div>

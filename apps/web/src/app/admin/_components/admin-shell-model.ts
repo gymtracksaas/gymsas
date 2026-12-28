@@ -94,7 +94,7 @@ export const ADMIN_SECTION_DESTINATIONS = [
     id: "applications",
     label: "Applications",
     href: "/admin/applications",
-    description: "Book a Demo requests waiting for a Platform Admin decision.",
+    description: "Free trial requests waiting for a Platform Admin decision.",
     match: "prefix",
     method: "get",
   },
