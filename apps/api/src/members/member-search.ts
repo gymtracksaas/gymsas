@@ -19,15 +19,18 @@ export function memberSearch(term: string): MemberSearch {
   const phone = normalizePhone(term);
   const lastDigits = phoneLastDigits(term);
   const memberCode = memberCodeTerm(term);
+  const hasLetter = /\p{L}/u.test(term);
   const wordsStart = sql`(SELECT E'\\n' || NULLIF(private.search_words(${term}), ''))`;
-  const keyStart = sql`(SELECT E'\\n' || form FROM private.search_key(private.search_words(${term})) AS form WHERE length(form) > 1)`;
   const exact = or(
-    sql`${customers.phone} ILIKE ${literalPrefixPattern(term)} ESCAPE '!'`,
+    hasLetter ? undefined : sql`${customers.phone} ILIKE ${literalPrefixPattern(term)} ESCAPE '!'`,
     phone === null ? undefined : eq(customers.phone, phone),
     lastDigits === undefined ? undefined : sql`${customers.phone} LIKE ${`%${lastDigits}`}`,
     memberCode === undefined ? undefined : eq(customers.memberCode, memberCode),
     sql`strpos(customers.search_words, ${wordsStart}) > 0`,
   );
+  if (!hasLetter || showsFirstPageOnly(term)) return { match: sql`${exact}` };
+
+  const keyStart = sql`(SELECT E'\\n' || form FROM private.search_key(private.search_words(${term})) AS form WHERE length(form) > 1)`;
   return {
     match: sql`(${exact} OR strpos(customers.search_key, ${keyStart}) > 0)`,
     rank: sql`CASE WHEN ${exact} THEN 0 ELSE 1 END`,

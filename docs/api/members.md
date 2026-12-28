@@ -19,9 +19,9 @@ generated columns of `app.customers`, so an edited name is searchable at once.
 | `search_words` | `private.search_words` | `fatima zahra el alami` |
 | `search_key` | `private.search_key`, applied to the words | `fatimazahraelalami` |
 
-- **Words:** lower case, without accents, Arabic short vowels, tatweel or apostrophes.
-  Hyphens, dots and any spaces become one space. Every other character stays, so `%`
-  and `_` are plain text.
+- **Words:** lower case, without accents, Arabic short vowels, tatweel, apostrophes
+  or invisible characters. Hyphens, dots and any spaces become one space. Every other
+  character stays, so `%` and `_` are plain text.
 - **Key:** repeated letters become one, a listed variant becomes its usual spelling,
   `el`, `al`, `ben`, `bent` and `ait` join the next word, then spaces are removed.
   A key of one letter matches nothing. The only variant list is in `private.search_key`
@@ -32,8 +32,9 @@ generated columns of `app.customers`, so an edited name is searchable at once.
   `-`, matches no name.
 - Matches by phone, code or words come first, then matches by key only. Each group is
   ordered by creation time and ID, newest first.
-- A term of one character returns the first page only: `hasMore` is `false`, and a
-  later page is empty.
+- A term without a letter, or of one character, compares words only and has no rank.
+  A term of one character returns the first page only: `hasMore` is `false`, and a later
+  page is empty.
 - `Fatima` / `Fatma`, `Amina` / `Amine` and `Ibrahim` / `Brahim` are different names
   on purpose. `Benyoucef` does not find `Ben Youssef`: variants are whole words.
 - Spaces do not count in the key, so `Karima` also lists `Karim Alaoui`, after every
@@ -53,6 +54,8 @@ so `0612345678`, `06.12.34.56.78` and `612345678` all find `+212612345678`. A te
 of 4 to 15 digits also finds every visible member whose phone ends with these
 digits. A term of 3 to 9 digits that does not start with `0` also finds the member
 with exactly that short code. All of this runs in the one existing list statement.
+A term with a letter skips the phone comparison, because saved phones hold only `+` and
+digits. This pays for the calculation of the name forms.
 
 ## Member code and member number
 

@@ -18,7 +18,7 @@ BEGIN
           pg_catalog.translate(
             pg_catalog.regexp_replace(
               pg_catalog.normalize(value, 'NFD'),
-              '[\u0300-\u036F\u064B-\u0652\u0670\u0640\u0027\u2018\u2019\u02BC\u0060\u00B4]',
+              '[\u0300-\u036F\u064B-\u0652\u0670\u0640\u0027\u2018\u2019\u02BC\u0060\u00B4\u00AD\u061C\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF]',
               '',
               'g'
             ),
@@ -54,7 +54,7 @@ BEGIN
   form := pg_catalog.regexp_replace(form, '(^| )(yasin|yacine)(?= |$)', '\1yasine', 'g');
   form := pg_catalog.regexp_replace(form, '(^| )(houseine|housein|husain|housine|hosein|houcine|housaine)(?= |$)', '\1husein', 'g');
   form := pg_catalog.regexp_replace(form, '(^| )(zaineb|zaynab|zainab|zeineb|zeinab)(?= |$)', '\1zineb', 'g');
-  form := pg_catalog.regexp_replace(form, '(^| )(abdelrahman|abdelrahmane|abderahman)(?= |$)', '\1abderahmane', 'g');
+  form := pg_catalog.regexp_replace(form, '(^| )(abd ?el ?rahmane?|abder? ?rahmane?)(?= |$)', '\1abderahmane', 'g');
   form := pg_catalog.regexp_replace(form, '(^| )(sofiane|soufian|sofian|soufyane)(?= |$)', '\1soufiane', 'g');
   form := pg_catalog.regexp_replace(form, '\m(el|al|ben|bent|ait) ', '\1', 'g');
   form := pg_catalog.regexp_replace(form, '([^\u0020-\u0040\u005B-\u0060\u007B-\u007E])\1+', '\1', 'g');

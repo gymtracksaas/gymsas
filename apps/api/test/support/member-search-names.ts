@@ -114,7 +114,7 @@ export const memberSearchNames: readonly MemberSearchName[] = [
   {
     firstName: 'Abderrahmane', lastName: 'Zerouali',
     exact: ['abderrahmane', 'zerouali abderrahmane'],
-    variant: ['Abdelrahman', 'Abdelrahmane Zerouali', 'Abderahmane', 'zerouali abderahman'],
+    variant: ['Abdelrahman', 'Abdelrahmane Zerouali', 'Abderahmane', 'zerouali abderahman', 'Abdel Rahman', 'Abd El-Rahman Zerouali', 'Abder Rahmane'],
     absent: ['Abderrahim', 'Rahmane'],
   },
   {
@@ -143,7 +143,7 @@ export const memberSearchNames: readonly MemberSearchName[] = [
   },
   {
     firstName: 'محمد', lastName: 'العلوي',
-    exact: ['محمد', 'العلوي محمد', 'م\u064fح\u064eم\u0651\u064eد'],
+    exact: ['محمد', 'العلوي محمد', '\u200fمحمد\u200f', '\u2067العلوي\u2069 محمد', 'م\u064fح\u064eم\u0651\u064eد'],
     variant: ['محمدالعلوي'],
     absent: ['أحمد', 'علوي', 'Mohamed'],
   },

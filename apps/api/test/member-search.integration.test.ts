@@ -304,6 +304,8 @@ describe('member search on real PostgreSQL', () => {
         if (!gym) throw new Error('The members are not seeded');
         const { database } = harness;
         for (const { label, q, before, after } of [
+          { label: 'one letter', q: 'y', before: 26, after: 26 },
+          { label: 'first name', q: 'Youssef', before: 26, after: 26 },
           { label: 'full name', q: 'Youssef Alami', before: 0, after: matches },
           { label: 'variant', q: 'Yousef Alami', before: 0, after: matches },
           { label: 'nothing', q: 'Zakaria Introuvable', before: 0, after: 0 },
