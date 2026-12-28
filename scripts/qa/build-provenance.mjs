@@ -1,6 +1,5 @@
 import { createHash } from 'node:crypto';
 import { existsSync, lstatSync, readFileSync, readdirSync, mkdirSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
 import { dirname, isAbsolute, join, posix, relative, sep } from 'node:path';
 import { runLocalGit } from '../dev/local-git.mjs';
 
@@ -9,16 +8,7 @@ function compareUtf16(left, right) {
   return left < right ? -1 : 1;
 }
 
-function loadTypeScript() {
-  for (const base of [new URL('../../apps/api/package.json', import.meta.url), import.meta.url]) {
-    try {
-      return createRequire(base)('typescript');
-    } catch {}
-  }
-  return null;
-}
-
-const ts = loadTypeScript();
+const ts = await import('../dev/ts-api.mjs').then((module) => module.default).catch(() => null);
 
 function treeDigest(root, excluded = []) {
   const hash = createHash('sha256');

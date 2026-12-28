@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
-import ts from "typescript";
+import ts from "../../../../../scripts/dev/ts-api.mjs";
 
 const WEB_SRC = fileURLToPath(new URL("../../", import.meta.url));
 const FRENCH = ["app/", "components/", "lib/ui/", "lib/auth/", "lib/invitations/"];

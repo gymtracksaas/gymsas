@@ -2,10 +2,10 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
+import ts from "../../../../../scripts/dev/ts-api.mjs";
 
 const require = createRequire(import.meta.url);
 const React = require("react");
-const ts = require("typescript");
 const { ErrorBoundaryHandler } = require("next/dist/client/components/error-boundary.js");
 
 async function fallback(name) {
