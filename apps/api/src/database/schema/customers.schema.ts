@@ -60,6 +60,7 @@ export const customers = pgSchema('app').table(
     check('customers_last_name_check', sql`btrim(${t.lastName}) <> ''`),
     check('customers_member_code_check', sql`${t.memberCode} >= 100`),
     check('customers_status_check', sql`${t.status} IN ('active', 'inactive')`),
+    index('customers_active_limit_idx').on(t.organizationId).where(sql`${t.archivedAt} IS NULL`),
     index('customers_archived_idx').on(t.organizationId, t.id).where(sql`${t.archivedAt} IS NOT NULL`),
     index('customers_org_site_status_idx').on(
       t.organizationId,

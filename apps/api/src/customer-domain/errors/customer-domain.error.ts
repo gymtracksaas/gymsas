@@ -18,6 +18,7 @@ export const customerErrorDefinitions = {
   NOT_FOUND: [404, 'Not Found', 'Resource not found'],
   ORGANIZATION_NOT_ACTIVE: [409, 'Conflict', 'Organization is not active'],
   SITE_LIMIT_REACHED: [409, 'Conflict', 'Site limit reached'],
+  MEMBER_LIMIT_REACHED: [409, 'Conflict', 'Member limit reached'],
   MEMBERSHIP_STILL_RUNNING: [409, 'Conflict', 'The member has a membership that is still running'],
   MEMBER_ARCHIVED: [409, 'Conflict', 'The member is archived'],
   BUSINESS_CONFLICT: [409, 'Conflict', 'Operation conflicts with current data'],

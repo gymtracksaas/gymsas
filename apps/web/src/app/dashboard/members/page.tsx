@@ -117,6 +117,7 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
                 <MemberForm
                   action={createMemberAction}
                   organizationId={organizationId}
+                  isOwner={organization.role === "owner"}
                   sites={sites.map(({ id, name }) => ({ id, name }))}
                 />
               </AddMemberDialog>

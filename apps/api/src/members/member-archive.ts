@@ -11,6 +11,7 @@ import type { DatabaseService } from '../database/database.service.js';
 import { customers } from '../database/schema/customers.schema.js';
 import { recordCommands, replay } from '../payments/idempotency.js';
 import { idempotencyKey } from '../payments/validation.js';
+import { syncMemberLimitThreshold } from './member-limit.js';
 
 export function memberArchived(archived: boolean): SQL {
   return archived ? isNotNull(customers.archivedAt) : isNull(customers.archivedAt);
@@ -78,6 +79,7 @@ export async function setMemberArchived(
         .where(and(eq(customers.id, memberId), customerPredicate(scope, customers)));
       if (!member) throw new CustomerDomainError('NOT_FOUND');
       if (changed) {
+        if (!archived) await syncMemberLimitThreshold(tx, scope.organizationId);
         await recordCommands(tx, [{
           command, hash, resourceType: 'member', resourceId: memberId,
           history: { category: 'member', siteId: member.siteId, memberId },

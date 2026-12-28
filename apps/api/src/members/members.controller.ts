@@ -42,6 +42,14 @@ export class MembersController {
     }), budget));
   }
 
+  @Get('limit-candidates')
+  @CredentialGateInService()
+  @Header('Cache-Control', 'private, no-store')
+  limitCandidates(@CurrentUser() user: AuthenticatedUser, @Headers('x-organization-id') rawOrganizationId: unknown,
+    @Res({ passthrough: true }) response: Response) {
+    return boundedRead(response, (budget) => this.writes.limitCandidates(user, rawOrganizationId, budget));
+  }
+
   @Get('register-and-collect/receipt')
   @CredentialGateInService()
   @Header('Cache-Control', 'private, no-store')
@@ -78,6 +86,22 @@ export class MembersController {
   create(@CurrentUser() user: AuthenticatedUser, @Headers('x-organization-id') rawOrganizationId: unknown,
     @Headers('idempotency-key') key: unknown, @Body() body: unknown, @Res({ passthrough: true }) response: Response) {
     return withWarningStatus(response, this.writes.create(user, rawOrganizationId, body, key));
+  }
+
+  @CredentialGateInTransaction()
+  @Post('archive-batch')
+  @HttpCode(HttpStatus.OK)
+  archiveBatch(@CurrentUser() user: AuthenticatedUser, @Headers('x-organization-id') rawOrganizationId: unknown,
+    @Headers('idempotency-key') key: unknown, @Body() body: unknown) {
+    return this.writes.archiveBatch(user, rawOrganizationId, key, body);
+  }
+
+  @CredentialGateInTransaction()
+  @Post('limit-alert')
+  @HttpCode(HttpStatus.OK)
+  notifyLimitReached(@CurrentUser() user: AuthenticatedUser, @Headers('x-organization-id') rawOrganizationId: unknown,
+    @Body() body: unknown) {
+    return this.writes.notifyLimitReached(user, rawOrganizationId, body);
   }
 
   @CredentialGateInTransaction()
