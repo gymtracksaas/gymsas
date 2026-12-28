@@ -15,6 +15,7 @@ import { useSurroundingUnsavedChanges } from "@/components/unsaved-changes";
 import { currentSessionRevision } from "@/lib/auth/session-revision";
 import { markDashboardDataChanged } from "@/lib/view-data/route-freshness";
 import type { MemberFormAction } from "../actions";
+import { EMPTY_MEMBER_PREFILL, type MemberPrefill } from "../../_lib/member-prefill";
 import { MEMBER_CREATE_UNCERTAIN_MESSAGE, memberDetailHref, memberListHref, type Member } from "../contracts";
 import { setConfirmedDuplicates } from "../possible-duplicates";
 import { DuplicateWarningPanel, useDuplicateWarning } from "./duplicate-warning";
@@ -43,11 +44,13 @@ export function MemberForm({
   organizationId,
   sites,
   member,
+  prefill = EMPTY_MEMBER_PREFILL,
 }: {
   action: MemberFormAction;
   organizationId: string;
   sites: Array<{ id: string; name: string }>;
   member?: Member;
+  prefill?: MemberPrefill;
 }) {
   const submitAction = useDialogAction(member ? action : keepingLostAnswers(action), member ? "Membre mis à jour" : { title: "Membre ajouté", another: "Ajouter un autre membre", view: "Voir le membre" });
   const [state, formAction, pending] = useActionState(submitAction, { message: null });
@@ -74,9 +77,9 @@ export function MemberForm({
   const unresolved = Boolean(state.outcomeUnknown);
   const [draft, setDraft] = useState({
     siteId: sites.some((site) => site.id === keptSite) ? keptSite : "",
-    firstName: member?.firstName ?? "",
-    lastName: member?.lastName ?? "",
-    phone: member?.phone ?? "",
+    firstName: member?.firstName ?? prefill.firstName,
+    lastName: member?.lastName ?? prefill.lastName,
+    phone: member?.phone ?? prefill.phone,
     email: member?.email ?? "",
     status: member?.status ?? "active",
   });

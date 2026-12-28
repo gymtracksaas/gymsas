@@ -6,6 +6,7 @@ import type { MeContextOrganization, SelectedWorkspace } from "@/lib/api/me-cont
 import { allowedWorkspacePages } from "../_lib/page-access";
 import { WorkspaceScope } from "./dashboard-shell";
 import { messageScope } from "./member-message/organization-scope";
+import { checkoutCapabilities } from "../deadlines/checkout-capabilities";
 import { MessageScopeProvider } from "./member-message/message-scope";
 import { BackLink } from "@/components/page-header";
 import { workspaceSiteSummary } from "./workspace-header-model";
@@ -36,6 +37,8 @@ export async function WorkspaceShell({
       announcementSummary={workspace?.announcementSummary}
       accessFingerprint={workspace?.accessFingerprint}
       allowedPages={allowedWorkspacePages(organization)}
+      checkoutCapabilities={checkoutCapabilities(organization)}
+      messageScope={messageScope(organization)}
       siteSummary={workspaceSiteSummary(organization)}
     >
       <main className="min-w-0">

@@ -111,6 +111,17 @@ describe('memberPageQuery', () => {
     expect(filter).not.toMatch(/CASE|search_key/);
   });
 
+  it.each([
+    ['1234', /order by CASE WHEN "app"\."customers"\."member_code" = \$\d+ THEN 0 .+ THEN 3 .+ ELSE 5 END, /],
+    ['0612345678', /order by CASE WHEN false THEN 0 WHEN "app"\."customers"\."phone" = \$\d+ THEN 2 .+ ELSE 5 END, /],
+    ['Mohammed', /order by CASE WHEN false THEN 0 WHEN false THEN 2 WHEN false THEN 3 WHEN strpos\(customers\.search_words/],
+    ['GT-000123', /order by 1::integer, /],
+  ])('orders the search panel for %s and selects the reason', (q, order) => {
+    const { sql } = memberPageQuery(drizzle.mock(), [inGym], { q, limit: 10, offset: 0 }, { forPanel: true }).toSQL();
+    expect(sql).toMatch(order);
+    expect(sql.slice(0, sql.indexOf(' from "app"'))).toMatch(/'(?:code|name)'(?:::text| END)/);
+  });
+
   it.each([{}, { q: 'Alami' }])('never selects the search columns for %o', (query) => {
     const { sql } = page(query);
     expect(sql.slice(0, sql.indexOf(' from '))).not.toContain('search_');

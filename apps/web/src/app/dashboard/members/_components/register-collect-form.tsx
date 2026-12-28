@@ -14,6 +14,7 @@ import { currentSessionRevision } from "@/lib/auth/session-revision";
 import { markDashboardDataChanged } from "@/lib/view-data/route-freshness";
 import { acknowledgeRegistrationAttempt, clearRejectedRegistrationAttempt, readRegistrationAttempt, saveRegistrationAttempt } from "../register-attempt";
 import { memberDetailHref, memberListHref } from "../contracts";
+import { EMPTY_MEMBER_PREFILL, type MemberPrefill } from "../../_lib/member-prefill";
 import { authorizedChoice, cashCodeSetupResolved, REGISTRATION_INACCESSIBLE_MESSAGE, registerPinRequired, replayableRegistration, retryBlocked } from "../register-contract";
 import { setConfirmedDuplicates } from "../possible-duplicates";
 import { cashCodeCopy } from "../../deadlines/cash-code-copy";
@@ -51,6 +52,7 @@ export function RegisterCollectForm({
   keptSiteId,
   onReceipt,
   onRegisterAnother,
+  prefill = EMPTY_MEMBER_PREFILL,
 }: {
   attemptScope: string;
   organizationId: string;
@@ -65,6 +67,7 @@ export function RegisterCollectForm({
   keptSiteId: string;
   onReceipt: (receipt: ReceiptSummary) => void;
   onRegisterAnother: (pinDemanded: boolean, siteId: string) => void;
+  prefill?: MemberPrefill;
 }) {
   const router = useRouter();
   const surrounding = useSurroundingUnsavedChanges();
@@ -135,9 +138,9 @@ export function RegisterCollectForm({
   const startsWithSite = initialSite !== undefined;
   const [draft, setDraft] = useState(() => ({
     siteId: initialSite?.id ?? "",
-    firstName: "",
-    lastName: "",
-    phone: "",
+    firstName: prefill.firstName,
+    lastName: prefill.lastName,
+    phone: prefill.phone,
     email: "",
     planId: "",
     startDate: initialSite ? siteToday(initialSite.timezone) : "",

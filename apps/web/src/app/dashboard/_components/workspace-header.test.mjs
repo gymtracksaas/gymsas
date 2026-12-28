@@ -12,7 +12,8 @@ const ACCOUNT_MENU_URL = new URL("./account-menu.tsx", import.meta.url).href;
 const WORKSPACE_HEADER_URL = new URL("./workspace-header.tsx", import.meta.url).href;
 const SIDEBAR_PANEL_URL = new URL("./sidebar-panel.tsx", import.meta.url).href;
 const NOTIFICATION_BELL_URL = new URL("./notification-bell.tsx", import.meta.url).href;
-const HEADER_SEARCH_URL = new URL("./header-member-search.tsx", import.meta.url).href;
+const HEADER_SEARCH_URL = new URL("./member-search/header-member-search.tsx", import.meta.url).href;
+const MOVE_IN_RESULTS_URL = new URL("./member-search/move-in-results.ts", import.meta.url).href;
 const DASHBOARD_BRAND_URL = new URL("./dashboard-brand.tsx", import.meta.url).href;
 const DASHBOARD_NAV_URL = new URL("./dashboard-navigation.tsx", import.meta.url).href;
 const DASHBOARD_NAV_MODEL_URL = new URL("./dashboard-navigation-model.ts", import.meta.url).href;
@@ -22,6 +23,7 @@ const TRANSPILED = new Set([
   ACCOUNT_MENU_URL,
   WORKSPACE_HEADER_URL,
   HEADER_SEARCH_URL,
+  MOVE_IN_RESULTS_URL,
   SIDEBAR_PANEL_URL,
   NOTIFICATION_BELL_URL,
   DASHBOARD_BRAND_URL,
@@ -37,6 +39,16 @@ const stubs = new Map([
     `import { createElement } from ${JSON.stringify(REACT_URL)};
      export const useLinkStatus = () => ({ pending: false });
      export default ({ href, children, ...props }) => createElement("a", { href, ...props }, children);`,
+  ],
+  ["next/dynamic", "export default () => () => null;"],
+  [
+    "@/components/ui/dialog",
+    `import { createElement } from ${JSON.stringify(REACT_URL)};
+     export const Dialog = ({ children }) => children;
+     export const DialogTrigger = ({ children }) => children;
+     export const DialogContent = () => null;
+     export const DialogHeader = ({ title }) => createElement("h2", null, title);
+     export const focusFirstField = () => {};`,
   ],
   [
     "next/navigation",
@@ -161,7 +173,9 @@ module.registerHooks({
     }
     if (context.parentURL && TRANSPILED.has(context.parentURL)) {
       if (specifier === "./workspace-header-model") return { url: HEADER_MODEL_URL, shortCircuit: true };
-      if (specifier === "./header-member-search") return { url: HEADER_SEARCH_URL, shortCircuit: true };
+      if (specifier === "./member-search/header-member-search") return { url: HEADER_SEARCH_URL, shortCircuit: true };
+      if (specifier === "./move-in-results") return { url: MOVE_IN_RESULTS_URL, shortCircuit: true };
+      if (specifier === "../../_lib/member-search-result") return nextResolve(new URL("../_lib/member-search-result.ts", import.meta.url).href, context);
       if (specifier === "./account-menu") return { url: ACCOUNT_MENU_URL, shortCircuit: true };
       if (specifier === "./dashboard-brand") return { url: DASHBOARD_BRAND_URL, shortCircuit: true };
       if (specifier === "./dashboard-navigation") return { url: DASHBOARD_NAV_URL, shortCircuit: true };
@@ -195,6 +209,7 @@ const { dashboardNavigation } = await import("./dashboard-navigation-model.ts");
 const { WORKSPACE_PAGE_KEYS } = await import("../_lib/page-access.ts");
 
 const ORG_ID = "00000000-0000-4000-8000-000000000001";
+const MEMBER_SEARCH = { checkout: {}, messages: { organizationId: ORG_ID } };
 
 test("the site summary reports single site name, multi-site count, and hides empty or provisioning", () => {
   assert.deepEqual(
@@ -256,7 +271,7 @@ test("header links to another page keep the unsaved changes warning", () => {
   const html = renderToStaticMarkup(
     createElement(WorkspaceHeader, {
       state: "verified",
-      membersHref: null,
+      memberSearch: null,
       organizationName: "Atlas Gym",
       roleLabel: "Propriétaire",
       signedInEmail: "owner@atlas.ma",
@@ -289,7 +304,7 @@ test("AC-07: checking state hides email, role, gym, and bell while showing a neu
   const html = renderToStaticMarkup(
     createElement(WorkspaceHeader, {
       state: "checking",
-      membersHref: null,
+      memberSearch: null,
       bell: createElement("button", { type: "button", "aria-label": "Notifications (1)" }),
       organizationName: "Secret Gym",
       roleLabel: "Propriétaire",
@@ -309,11 +324,24 @@ test("AC-07: checking state hides email, role, gym, and bell while showing a neu
   assert.match(html, /aria-label="Mode clair"/);
 });
 
+test("a header without verified access shows no member search", () => {
+  for (const state of ["checking", "cleared"]) {
+    const html = renderToStaticMarkup(createElement(WorkspaceHeader, {
+      state,
+      memberSearch: MEMBER_SEARCH,
+      organizationName: "Secret Gym",
+      roleLabel: "Propriétaire",
+      organizationCount: 1,
+    }));
+    assert.doesNotMatch(html, /Rechercher un membre/, state);
+  }
+});
+
 test("AC-07: refused/cleared state keeps Theme and Log out usable with zero identity or bell", () => {
   const html = renderToStaticMarkup(
     createElement(WorkspaceHeader, {
       state: "cleared",
-      membersHref: null,
+      memberSearch: null,
       bell: createElement("button", { type: "button", "aria-label": "Notifications (1)" }),
       organizationName: "Secret Gym",
       roleLabel: "Propriétaire",
@@ -337,7 +365,7 @@ test("AC-01, AC-03, AC-04: verified header renders the menu button, member searc
   const html = renderToStaticMarkup(
     createElement(WorkspaceHeader, {
       state: "verified",
-      membersHref: "/dashboard/members?organization=gym",
+      memberSearch: MEMBER_SEARCH,
       sidebarCollapsed: false,
       onToggleSidebar: () => {},
       bell: createElement("button", { type: "button", "aria-label": "Notifications (2)" }),
@@ -352,7 +380,8 @@ test("AC-01, AC-03, AC-04: verified header renders the menu button, member searc
 
   assert.doesNotMatch(html, /Fil d’Ariane/);
   assert.match(html, /aria-expanded="true"[^>]*aria-label="Replier le menu"/);
-  assert.match(html, /aria-label="Rechercher un membre"/);
+  assert.match(html, /<input[^>]*aria-label="Rechercher un membre"[^>]*maxLength="100"[^>]*placeholder="Nom, téléphone ou code"/);
+  assert.match(html, /<button[^>]*aria-label="Rechercher un membre"[^>]*class="[^"]*lg:hidden/);
   assert.match(html, /Atlas Gym/);
   assert.match(html, /Notifications \(2\)/);
   assert.match(html, /aria-label="Mode clair"/);
@@ -364,7 +393,7 @@ test("AC-01, AC-03, AC-04: verified header renders the menu button, member searc
   const singleGymHtml = renderToStaticMarkup(
     createElement(WorkspaceHeader, {
       state: "verified",
-      membersHref: null,
+      memberSearch: null,
       bell: createElement("button", { type: "button", "aria-label": "Notifications" }),
       organizationName: "Solo Gym",
       roleLabel: "Caissier",

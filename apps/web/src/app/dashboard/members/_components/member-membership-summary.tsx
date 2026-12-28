@@ -6,7 +6,11 @@ import { membershipDateText, membershipPaymentText, type MembershipSummary } fro
 import type { Member } from "../contracts";
 import type { MeContextOrganization } from "@/lib/api/me-context";
 
-export function MemberPaymentActions({ member, siteName, summary }: { member: Member; siteName: string; summary: MembershipSummary }) {
+export function MemberPaymentActions({ member, siteName, summary }: {
+  member: Pick<Member, "id" | "firstName" | "lastName" | "memberCode" | "memberNumber" | "phone" | "status">;
+  siteName: string;
+  summary: MembershipSummary;
+}) {
   const target = {
     memberId: member.id,
     name: `${member.firstName} ${member.lastName}`,

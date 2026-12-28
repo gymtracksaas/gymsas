@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { captureProofScreenshot } from "../proof-screenshot.ts";
 import type { Locator, Page } from "@playwright/test";
 import { expect, noCustomActionsTest as test, test as defaultActionsTest } from "./journey-fixtures.ts";
-import { choosePayment, oneMonthEnd, signIn, signOut } from "./browser-steps.ts";
+import { choosePayment, oneMonthEnd, searchMember, signIn, signOut } from "./browser-steps.ts";
 import { FIXTURE_PASSWORD } from "./local-auth-server.ts";
 import { JOURNEY_FIXTURES, JOURNEY_ORGANIZATIONS, JOURNEY_SITES, LOCAL_API_URL } from "./local-harness.ts";
 
@@ -1867,5 +1867,28 @@ test("a membership recorded as not paid is collected later, and one recorded by 
       JOIN app.membership_periods p ON p.membership_id = m.id WHERE m.customer_id='${other}'`))
       .toEqual([{ status: "cancelled", period_status: "cancelled", cancel_reason: "Mauvais membre" }]);
     expect(payments()).toHaveLength(1);
+  });
+
+  await test.step("the header search collects over the filtered Caisse without leaving it", async () => {
+    await page.goto(`/dashboard/members/register?organization=${org}`);
+    await page.getByLabel("Formule", { exact: true }).selectOption(plan);
+    await page.getByLabel("Prénom", { exact: true }).fill("Salim");
+    await page.getByLabel("Nom", { exact: true }).fill("Idrissi");
+    await choosePayment(page, "Non payé");
+    await page.getByRole("button", { name: "Enregistrer non payé · 200,00 MAD", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Membre inscrit", exact: true })).toBeFocused();
+    const filteredCash = `/dashboard/payments?organization=${org}&siteId=${site}`;
+    await page.goto(filteredCash);
+    const found = (await searchMember(page, "Salim Idrissi")).getByRole("listitem").filter({ hasText: "Salim Idrissi" });
+    await expect(found).toContainText("Non payé · 200,00 MAD");
+    await found.getByRole("button", { name: "Encaisser", exact: true }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Confirmer les 200,00 MAD", exact: true }).click();
+    await expect(page.getByRole("dialog").getByText("Paiement enregistré.")).toBeVisible();
+    await page.getByRole("dialog").getByRole("button", { name: "Fermer", exact: true }).click();
+    await expect(found).toContainText("Payé");
+    await expect(found).not.toContainText("Non payé");
+    const url = new URL(page.url());
+    expect(url.pathname + url.search).toBe(filteredCash);
+    expect(payments()).toHaveLength(2);
   });
 });

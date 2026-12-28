@@ -45,6 +45,42 @@ export async function expectSignedInAs(page: Page, email: string, previousEmail:
   await expect(page.getByRole("menu")).toHaveCount(0);
 }
 
+const MEMBER_SEARCH_NAME = "Rechercher un membre";
+export const MEMBER_SEARCH_SELECTOR = `header [aria-label="${MEMBER_SEARCH_NAME}"]`;
+
+export function memberSearchEntry(page: Page): Locator {
+  return page.locator(MEMBER_SEARCH_SELECTOR).filter({ visible: true });
+}
+
+export async function openMemberSearch(page: Page): Promise<Locator> {
+  const phoneButton = page.getByRole("button", { name: MEMBER_SEARCH_NAME, exact: true });
+  await expect(memberSearchEntry(page)).toBeVisible();
+  if (!await phoneButton.isVisible()) return page.locator("header").getByRole("search");
+  await phoneButton.click();
+  return page.getByRole("dialog", { name: MEMBER_SEARCH_NAME, exact: true });
+}
+
+export async function searchMember(page: Page, text: string): Promise<Locator> {
+  const area = await openMemberSearch(page);
+  await area.getByRole("searchbox", { name: MEMBER_SEARCH_NAME, exact: true }).fill(text);
+  return area;
+}
+
+export async function typeInMemberSearch(page: Page, text: string): Promise<() => Promise<void>> {
+  const entry = memberSearchEntry(page);
+  await expect(entry).toBeVisible();
+  await entry.focus();
+  const isField = await entry.evaluate((element) => element instanceof HTMLInputElement);
+  const keepsTyping = async () => {
+    await expect(entry).toBeFocused();
+    if (isField) await expect(entry).toHaveValue(text);
+  };
+  await expect(entry).toBeFocused();
+  await page.keyboard.type(text);
+  await keepsTyping();
+  return keepsTyping;
+}
+
 /** The Members list for an organization. */
 export function membersUrl(organizationId: string): string {
   return `${LOCAL_WEB_URL}/dashboard/members?organization=${organizationId}`;

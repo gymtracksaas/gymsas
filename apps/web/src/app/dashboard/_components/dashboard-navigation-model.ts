@@ -1,5 +1,7 @@
 import type { StaffRole, WorkspaceAnnouncement, WorkspaceAnnouncementSummary } from "@/lib/api/me-context";
 import type { WorkspacePageKey } from "../_lib/page-access";
+import type { CheckoutCapabilities } from "../deadlines/checkout-capabilities";
+import type { MessageScope } from "./member-message/message-scope";
 
 export type DashboardNavKey =
   | "dashboard"
@@ -46,6 +48,8 @@ export interface WorkspaceProjection {
   readonly announcementSummary?: WorkspaceAnnouncementSummary | null;
   readonly accessFingerprint?: string;
   readonly allowedPages?: readonly WorkspacePageKey[];
+  readonly checkoutCapabilities?: CheckoutCapabilities;
+  readonly messageScope?: MessageScope;
 }
 
 const ANNOUNCEMENT_EXPIRY_TOLERANCE_MS = 1_000;
@@ -132,6 +136,8 @@ export function sameWorkspaceProjection(
     && previous.showSwitchOrganization === next.showSwitchOrganization
     && previous.accessFingerprint === next.accessFingerprint
     && sameAllowedPages(previous.allowedPages, next.allowedPages)
+    && JSON.stringify(previous.checkoutCapabilities) === JSON.stringify(next.checkoutCapabilities)
+    && JSON.stringify(previous.messageScope) === JSON.stringify(next.messageScope)
     && sameAnnouncementSummary(previous.announcementSummary, next.announcementSummary);
 }
 

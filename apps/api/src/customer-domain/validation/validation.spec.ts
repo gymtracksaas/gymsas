@@ -300,6 +300,17 @@ describe('request contracts', () => {
     expect(() =>
       memberQuery(new URLSearchParams('limit=1&limit=2')),
     ).toThrow());
+  it('allows the two includes of the member list, and search only with a term', () => {
+    expect(memberQuery({ q: 'Alami', include: 'search' })).toMatchObject({ q: 'Alami', include: 'search' });
+    expect(memberQuery({ include: 'membership-summary' })).toMatchObject({ include: 'membership-summary' });
+    expect(memberQuery({ q: 'Alami' })).not.toHaveProperty('include');
+    for (const include of ['', 'all', 'Search', 'profile', ['search']]) {
+      expect(() => memberQuery({ q: 'Alami', include })).toThrow();
+    }
+    expect(() => memberQuery({ include: 'search' })).toThrow();
+    expect(() => memberQuery({ q: '   ', include: 'search' })).toThrow();
+    expect(() => memberQuery(new URLSearchParams('q=Alami&include=search&include=search'))).toThrow();
+  });
   it('allows only an explicit membership relations include', () => {
     expect(membershipQuery({ include: 'relations' })).toEqual({ limit: 25, offset: 0, include: 'relations' });
     expect(membershipQuery({})).not.toHaveProperty('include');

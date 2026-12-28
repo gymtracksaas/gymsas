@@ -61,6 +61,8 @@ describe('member search on real PostgreSQL', () => {
   const list = (gym: Gym, query: Partial<MemberQuery>, user = gym.owner, service = reads) =>
     service.listForRequest({ id: user }, () => ({ organizationId: gym.org, query: { limit: 100, offset: 0, ...query } }));
   const find = async (gym: Gym, q: string, user = gym.owner) => (await list(gym, { q }, user)).items.map(({ id }) => id);
+  const panel = async (gym: Gym, q: string, user = gym.owner, service = reads) =>
+    (await list(gym, { q, include: 'search' }, user, service)).items;
 
   describe('the 30 reviewed names', () => {
     let gym: Gym;
@@ -188,6 +190,71 @@ describe('member search on real PostgreSQL', () => {
       expect(await find(gym, term), term).toEqual([memberId]);
     }
     expect(await find(gym, stored.code.slice(0, 2))).toEqual([]);
+  });
+
+  it('orders the panel by code, old number, full phone, part of a phone and name, and says why', async () => {
+    const gym = await createGym(admin);
+    const reasons = async (q: string) => (await panel(gym, q)).map(({ id, matchReason }) => [id, matchReason]);
+    await add(gym, 'Rachid', 'Amrani');
+    await admin`UPDATE private.member_code_counters SET last_code = 1233 WHERE organization_id = ${gym.org}`;
+    const coded = await add(gym, 'Karima', 'Tazi');
+    const phones = [
+      await add(gym, 'Omar', 'Naciri', { minute: 1, phone: '+212600001234' }),
+      await add(gym, 'Hind', 'Naciri', { minute: 2, phone: '+212600011234' }),
+    ];
+    expect(await reasons('1234')).toEqual([[coded, 'code'], [phones[1], 'phone'], [phones[0], 'phone']]);
+    const [{ number }] = await admin<{ number: string }[]>`SELECT
+      'GT-' || lpad(member_number::text, greatest(6, length(member_number::text)), '0') AS number
+      FROM app.customers WHERE id = ${coded}`;
+    expect(await reasons(number)).toEqual([[coded, 'code']]);
+
+    const family = [
+      await add(gym, 'Salma', 'Bennis', { minute: 3, phone: '+212612345678' }),
+      await add(gym, 'Adam', 'Bennis', { minute: 4, phone: '+212612345678' }),
+      await add(gym, 'Lina', 'Bennis', { minute: 5, phone: '+212612345678' }),
+    ];
+    const abroad = await add(gym, 'Marc', 'Durand', { minute: 6, phone: '+330612345678' });
+    expect(await reasons('0612345678')).toEqual([...family.toReversed(), abroad].map((id) => [id, 'phone']));
+
+    const exact = await add(gym, 'Mohammed', 'Fassi', { minute: 7 });
+    const variant = await add(gym, 'Mohamed', 'Fassi', { minute: 8 });
+    expect(await reasons('Mohammed')).toEqual([[exact, 'name'], [variant, 'name']]);
+  });
+
+  it('adds payment and dates to the panel only for a person who may read memberships and periods', async () => {
+    const [gym, other] = [await createGym(admin), await createGym(admin)];
+    const [plan, membership, period] = [randomUUID(), randomUUID(), randomUUID()];
+    const never = await add(gym, 'Nadia', 'Alami');
+    const unpaid = await add(gym, 'Omar', 'Alami', { minute: 1 });
+    await add(other, 'Other', 'Alami');
+    await admin`INSERT INTO app.membership_plans(id,organization_id,name,duration_months,price) VALUES (${plan},${gym.org},'Mensuel',1,200)`;
+    await admin`INSERT INTO app.memberships(id,organization_id,site_id,customer_id,membership_plan_id,start_date,end_date,status)
+      VALUES (${membership},${gym.org},${gym.site},${unpaid},${plan},'2099-01-01','2099-01-31','active')`;
+    await admin`INSERT INTO app.membership_periods(id,organization_id,site_id,customer_id,membership_id,starts_on,ends_on_exclusive,due_date,price_minor)
+      VALUES (${period},${gym.org},${gym.site},${unpaid},${membership},'2099-01-01','2099-02-01','2099-01-01',20000)`;
+
+    const summaries = new Map((await panel(gym, 'Alami')).map(({ id, membershipSummary }) => [id, membershipSummary]));
+    expect([...summaries.keys()].sort()).toEqual([never, unpaid].sort());
+    expect(summaries.get(never)).toBeNull();
+    expect(summaries.get(unpaid)).toEqual({
+      membershipId: membership, membershipStatus: 'active', membershipStartDate: '2099-01-01', membershipEndDate: '2099-01-31',
+      membershipEnded: false, payment: 'unpaid', dueMembershipId: membership, duePeriodId: period, dueAmountMinor: '20000',
+    });
+
+    const [person, role, staff] = [randomUUID(), randomUUID(), randomUUID()];
+    await admin`INSERT INTO auth.users(id) VALUES (${person})`;
+    await admin`INSERT INTO app.staff_roles(id,organization_id,name,catalog_version) VALUES (${role},${gym.org},'Accueil',1)`;
+    await admin`INSERT INTO app.staff_role_permissions(staff_role_id,permission_key) VALUES (${role},'members.read'),(${role},'memberships.read')`;
+    await admin`INSERT INTO app.staff_memberships(id,organization_id,auth_user_id,custom_role_id) VALUES (${staff},${gym.org},${person},${role})`;
+    await admin`INSERT INTO app.site_assignments(organization_id,staff_membership_id,site_id) VALUES (${gym.org},${staff},${gym.site})`;
+    const customRoles = new MembersReadService(harness.database, new RbacRolloutState(['members.read', 'memberships.read', 'periods.read']));
+    const restricted = await panel(gym, 'Alami', person, customRoles);
+    expect(restricted.map(({ id }) => id).sort()).toEqual([never, unpaid].sort());
+    for (const item of restricted) expect(item).not.toHaveProperty('membershipSummary');
+
+    await admin`INSERT INTO app.staff_role_permissions(staff_role_id,permission_key) VALUES (${role},'periods.read')`;
+    expect((await panel(gym, 'Alami', person, customRoles)).every((item) => 'membershipSummary' in item)).toBe(true);
+    await expect(panel(other, 'Alami', gym.owner)).rejects.toThrow(ACCESS_DENIED);
   });
 
   it('shows nothing outside the gym, the sites and the permissions of the person', async () => {

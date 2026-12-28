@@ -30,7 +30,6 @@ import { QuickAccessTile } from "./_components/overview/quick-access-tile";
 import { CashDetailsSkeleton, CashTotalsSkeleton } from "./_components/overview/cash-overview";
 import { DASHBOARD_LINK_CLASS } from "./_components/overview/overview-styles";
 import { dashboardWidgetLayout, dashboardWidgets, Row, WidgetSkeleton } from "./_components/overview/overview-widgets";
-import { QuickMemberSearch } from "./_components/quick-member-search";
 import { checkoutCapabilities } from "./deadlines/checkout-capabilities";
 import { CheckoutWorkspace } from "./deadlines/checkout-workspace";
 import { CodeButton } from "./deadlines/checkout-triggers";
@@ -323,15 +322,6 @@ async function renderReadyWorkspace({
                     {view.workspace.description}
                   </p>
                 </section>
-              ) : null}
-
-              {canOpenWorkspacePage(organization, "members") ? (
-                <Card aria-labelledby="front-desk-heading" className="relative mb-2 gap-0 rounded-3xl bg-muted p-4 ring-0 sm:px-5">
-                  <h2 className="sr-only" id="front-desk-heading">
-                    Accueil
-                  </h2>
-                  <QuickMemberSearch organizationId={organization.id} />
-                </Card>
               ) : null}
 
               {directLogin ? <DirectLoginCanonicalUrl organizationId={organization.id} /> : null}

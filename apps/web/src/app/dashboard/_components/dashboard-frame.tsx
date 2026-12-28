@@ -10,6 +10,8 @@ import { MobileNavSheet } from "./mobile-nav-sheet";
 import { PhoneNavigation, SidebarPanel } from "./sidebar-panel";
 import { WorkspaceHeader } from "./workspace-header";
 import type { WorkspaceHeaderState } from "./workspace-header-model";
+import type { CheckoutCapabilities } from "../deadlines/checkout-capabilities";
+import type { MessageScope } from "./member-message/message-scope";
 
 const SIDEBAR_STORAGE_KEY = "gymtrack-sidebar-collapsed";
 const SIDEBAR_CHANGE_EVENT = "gymtrack-sidebar-change";
@@ -55,7 +57,8 @@ export function DashboardFrame({
   activeKey = "dashboard",
   navigation,
   headerState,
-  memberSearch,
+  checkoutCapabilities,
+  messageScope,
   siteSummary,
   organizationName,
   roleLabel,
@@ -70,7 +73,8 @@ export function DashboardFrame({
   activeKey?: DashboardNavKey;
   navigation: DashboardNavigation;
   headerState: WorkspaceHeaderState;
-  memberSearch: boolean;
+  checkoutCapabilities?: CheckoutCapabilities;
+  messageScope?: MessageScope;
   siteSummary: string | null;
   organizationName: string;
   roleLabel: string;
@@ -83,10 +87,8 @@ export function DashboardFrame({
   const bell = notifications && feed.active ? <NotificationBell key={feed.context} {...feed} /> : null;
   const collapsed = useSyncExternalStore(subscribeSidebar, sidebarCollapsed, () => false);
   const neutral = headerState !== "verified";
-  const membersHref = memberSearch
-    ? navigation.groups.flatMap((group) => group.items).find((item) => item.key === "members")?.href ?? null
-    : null;
   const quickItems = neutral ? [] : quickNavigation(navigation);
+  const canSearchMembers = navigation.groups.some((group) => group.items.some((item) => item.key === "members"));
 
   return (
     <MobileNavSheet
@@ -117,7 +119,7 @@ export function DashboardFrame({
       <div className={cn("min-w-0 flex-1 bg-sidebar lg:pr-2", quickItems.length > 0 && "max-lg:pb-20")}>
         <WorkspaceHeader
           bell={bell}
-          membersHref={membersHref}
+          memberSearch={canSearchMembers && checkoutCapabilities && messageScope ? { checkout: checkoutCapabilities, messages: messageScope } : null}
           onToggleSidebar={toggleSidebar}
           sidebarCollapsed={collapsed}
           organizationCount={organizationCount}

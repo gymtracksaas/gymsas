@@ -498,7 +498,8 @@ const WorkspaceFrame = memo(function WorkspaceFrame({
       activeKey={activeKey}
       navigation={navigation}
       headerState={headerState}
-      memberSearch={pathname !== "/dashboard" && pathname !== "/dashboard/members"}
+      checkoutCapabilities={projection?.checkoutCapabilities}
+      messageScope={projection?.messageScope}
       siteSummary={projection?.siteSummary ?? null}
       organizationName={projection?.organizationName ?? ""}
       roleLabel={projection ? staffRoleLabel(projection.role, projection.customRoleName) : ""}
@@ -535,8 +536,10 @@ export function WorkspaceScope({
   accessFingerprint,
   allowedPages,
   announcementSummary,
+  checkoutCapabilities,
   children,
   customRoleName,
+  messageScope,
   organizationCount,
   organizationId,
   organizationName,
@@ -578,6 +581,8 @@ export function WorkspaceScope({
         announcementSummary: receivedAnnouncementSummary(announcementSummary, Date.now()),
         accessFingerprint,
         allowedPages,
+        checkoutCapabilities,
+        messageScope,
       },
       token,
     );
@@ -598,6 +603,8 @@ export function WorkspaceScope({
     announcementSummary,
     accessFingerprint,
     allowedPages,
+    checkoutCapabilities,
+    messageScope,
   ]);
 
   return (

@@ -62,10 +62,10 @@ function assertOrder(html, landmarks) {
   }
 }
 
-test("an Owner starts with the member search and ends with the account details, in one request", async () => {
+test("an Owner starts with the registration and ends with the account details, in one request", async () => {
   const { html, paths } = await dashboard(owner, { organizationCount: 2 });
   assertOrder(html, [
-    'id="dashboard-heading"', "Nouveau membre et encaissement", 'id="dashboard-member-search"', 'id="cash-overview-heading"', 'id="overdue-deadlines-heading"', 'id="expiring-deadlines-heading"',
+    'id="dashboard-heading"', "Nouveau membre et encaissement", 'id="cash-overview-heading"', 'id="overdue-deadlines-heading"', 'id="expiring-deadlines-heading"',
     'id="expired-deadlines-heading"', 'id="cash-details-heading"', 'aria-label="Accès rapide"', "<details", 'id="sites-heading"',
     'id="role-heading"', 'id="lifecycle-heading"', 'id="access-heading"', 'href="/select-organization"',
   ]);
@@ -76,23 +76,23 @@ test("an Owner starts with the member search and ends with the account details, 
   assert.deepEqual(paths, ["/dashboard-overview"]);
 });
 
-test("a cashier without a cash code reads the message above the search", async () => {
+test("a cashier without a cash code reads the message above the lists", async () => {
   const { html } = await dashboard({ ...cashier, cashPinRequired: true });
-  assertOrder(html, ["Nouveau membre et encaissement", 'id="cash-setup-heading"', 'id="dashboard-member-search"', 'id="overdue-deadlines-heading"', 'id="expiring-deadlines-heading"']);
+  assertOrder(html, ["Nouveau membre et encaissement", 'id="cash-setup-heading"', 'id="overdue-deadlines-heading"', 'id="expiring-deadlines-heading"']);
   assert.deepEqual(shortcuts(html), ["members", "memberships", "plans"]);
   assert.doesNotMatch(html, /id="cash-(?:overview|details)-heading"/);
 });
 
-test("a suspended gym shows its status above the search and offers no registration", async () => {
+test("a suspended gym shows its status first and offers no registration", async () => {
   const { html } = await dashboard({ ...owner, status: "suspended" });
-  assertOrder(html, ['id="dashboard-heading"', 'id="workspace-state-heading"', 'id="dashboard-member-search"', "<details"]);
+  assertOrder(html, ['id="dashboard-heading"', 'id="workspace-state-heading"', "<details"]);
   assert.doesNotMatch(html, /Nouveau membre et encaissement/);
 });
 
-test("a role that only reads cash totals gets the totals and the access details, with no search or shortcuts", async () => {
+test("a role that only reads cash totals gets the totals and the access details, with no shortcuts", async () => {
   const { html } = await dashboard(custom(["payments.summary.read"]));
   assertOrder(html, ['id="dashboard-heading"', 'id="cash-overview-heading"', 'id="cash-details-heading"', "<details"]);
-  assert.doesNotMatch(html, /dashboard-member-search|Accès rapide|Nouveau membre et encaissement|deadlines-heading/);
+  assert.doesNotMatch(html, /Accès rapide|Nouveau membre et encaissement|deadlines-heading/);
 });
 
 test("a role with one page gets one shortcut", async () => {

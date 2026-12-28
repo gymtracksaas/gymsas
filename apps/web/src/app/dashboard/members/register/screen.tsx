@@ -18,6 +18,7 @@ import { PendingRegistrationReceipt } from "../_components/pending-registration-
 import { MemberFailure } from "../_components/member-state";
 import { MembersWorkspace } from "../_components/members-workspace";
 import { selectedOrganization } from "@/app/dashboard/_lib/selected-organization";
+import { prefillFromParams, type MemberPrefillParams } from "@/app/dashboard/_lib/member-prefill";
 import { dashboardReturnHref } from "@/app/dashboard/_lib/page-access";
 
 import { FormDialogBody } from "../../_components/dashboard-form-dialog";
@@ -25,7 +26,7 @@ import { FormDialogBody } from "../../_components/dashboard-form-dialog";
 const PLAN_LIMIT = 100;
 const PATH = "/dashboard/members/register";
 
-export async function RegisterCollectScreen({ searchParams, inDialog }: { inDialog?: boolean; searchParams: Promise<{ organization?: string | string[] }> }) {
+export async function RegisterCollectScreen({ searchParams, inDialog }: { inDialog?: boolean; searchParams: Promise<MemberPrefillParams & { organization?: string | string[] }> }) {
   const Workspace = inDialog ? FormDialogBody : MembersWorkspace;
   const params = await searchParams;
   const requester = createCustomerApiRequester();
@@ -148,6 +149,7 @@ export async function RegisterCollectScreen({ searchParams, inDialog }: { inDial
             organizationId={organization.id}
             plans={plansResult.data.items.map(({ id, name, price, durationMonths }) => ({ id, name, price, durationMonths }))}
             plansFetchedAt={plansFetchedAt}
+            prefill={prefillFromParams(params)}
             sessionRevision={(await cookies()).get(SESSION_REVISION_COOKIE)?.value ?? null}
             sites={organization.sites.map(({ id, name, timezone }) => ({ id, name, timezone }))}
           />

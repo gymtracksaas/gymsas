@@ -7,7 +7,7 @@ export function DashboardBrand({ compact = false }: { compact?: boolean }) {
       >
         G
       </span>
-      <span className={compact ? "sr-only" : "text-[17px] font-bold tracking-tight max-[359px]:sr-only"}>Gymtrack</span>
+      <span className={compact ? "sr-only" : "text-[17px] font-bold tracking-tight max-[399px]:sr-only"}>Gymtrack</span>
     </div>
   );
 }

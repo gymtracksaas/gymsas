@@ -21,7 +21,7 @@ import {
   type ReminderKind,
 } from '../member-reminders/member-reminders.js';
 import { requireMemberSite } from './member-site-access.js';
-import { memberPageQuery, showsFirstPageOnly } from './member-search.js';
+import { memberPageQuery, showsFirstPageOnly, type MemberMatchReason } from './member-search.js';
 import {
   canReadMembershipSummary,
   membershipSummaryColumn,
@@ -54,7 +54,7 @@ export class MembersReadService {
     user: AuthenticatedUser,
     input: () => { organizationId: string; query: MemberQuery },
     budget?: IdentityReadBudget,
-  ): Promise<Page<Member & WithMembershipSummary>> {
+  ): Promise<Page<Member & { matchReason?: MemberMatchReason } & WithMembershipSummary>> {
     try {
       return await this.credentialGate.withAllowedIdentityRead(user, async (tx) => {
         const { organizationId, query } = input();
@@ -74,18 +74,17 @@ export class MembersReadService {
         const filters: SQL[] = [customerPredicate(scope, customers)];
         if (query.siteId !== undefined) filters.push(eq(customers.siteId, query.siteId));
         if (query.status !== undefined) filters.push(eq(customers.status, query.status));
-        const summary = query.include === 'membership-summary'
-          && canReadMembershipSummary(scope, this.rbacRollout);
-        const rows = await memberPageQuery(tx, filters, query, summary
-          ? { membershipSummary: membershipSummaryColumn() }
-          : undefined);
-        const hasMore = !firstPageOnly && rows.length > query.limit;
-        const items = rows.slice(0, query.limit).map((row) => {
-          const { membershipSummary, ...member } = row;
-          return summary
-            ? { ...toMember(member), membershipSummary: membershipSummary ?? null }
-            : toMember(member);
+        const summary = query.include !== undefined && canReadMembershipSummary(scope, this.rbacRollout);
+        const rows = await memberPageQuery(tx, filters, query, {
+          ...(summary ? { membershipSummary: membershipSummaryColumn() } : {}),
+          forPanel: query.include === 'search',
         });
+        const hasMore = !firstPageOnly && rows.length > query.limit;
+        const items = rows.slice(0, query.limit).map(({ membershipSummary, matchReason, ...member }) => ({
+          ...toMember(member),
+          ...(matchReason === null ? {} : { matchReason }),
+          ...(summary ? { membershipSummary } : {}),
+        }));
         return { items, limit: query.limit, offset: query.offset, hasMore };
       }, budget);
     } catch (error) {
