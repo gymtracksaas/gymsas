@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import { closeSync, existsSync, fstatSync, openSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
@@ -631,6 +631,16 @@ export function walkTsxFiles(directory) {
   return result;
 }
 
+function readTextIfFile(path) {
+  let fd;
+  try { fd = openSync(path, 'r'); }
+  catch (error) { if (error.code === 'ENOENT' || error.code === 'EISDIR') return null; throw error; }
+  try {
+    if (!fstatSync(fd).isFile()) return null;
+    return readFileSync(fd, 'utf8');
+  } finally { closeSync(fd); }
+}
+
 function diffPath(header) {
   if (!header.startsWith('"')) return header.replace(/\t$/, '').slice(2);
   const escapes = { a: '\x07', b: '\b', t: '\t', n: '\n', v: '\v', f: '\f', r: '\r', '"': '"', '\\': '\\' };
@@ -705,15 +715,15 @@ function main(argv = process.argv.slice(2), cwd = root, env = process.env) {
   const { mergeBase, paths } = changedPaths(cwd, values.base);
   const changedMap = changedLines(cwd, values.base, mergeBase);
   for (const [file, lines] of changedMap) {
+    const sqlMigration = isSqlMigrationPath(file);
+    if (!sqlMigration && isExcludedPath(file)) continue;
     const fullPath = resolve(cwd, file);
-    if (!existsSync(fullPath) || !statSync(fullPath).isFile()) continue;
-    if (isSqlMigrationPath(file)) {
-      const source = readFileSync(fullPath, 'utf8');
+    const source = readTextIfFile(fullPath);
+    if (source === null) continue;
+    if (sqlMigration) {
       allViolations.push(...sqlMigrationGuardViolations(source, file));
       continue;
     }
-    if (isExcludedPath(file)) continue;
-    const source = readFileSync(fullPath, 'utf8');
     allViolations.push(...commentViolations(source, lines, file));
     if (isApiRuntimeSource(file)) {
       allViolations.push(...apiDatabaseViolations(source, lines, file));
@@ -725,13 +735,15 @@ function main(argv = process.argv.slice(2), cwd = root, env = process.env) {
   if (values.full || env.CI || paths.some(file => file.startsWith('apps/web/'))) {
     const cssPath = 'apps/web/src/app/globals.css';
     const cssFullPath = resolve(cwd, cssPath);
-    if (existsSync(cssFullPath)) {
-      allViolations.push(...cssImportViolations(readFileSync(cssFullPath, 'utf8'), cssPath));
+    const css = readTextIfFile(cssFullPath);
+    if (css !== null) {
+      allViolations.push(...cssImportViolations(css, cssPath));
     }
     const webSrc = resolve(cwd, 'apps/web/src');
     for (const fullPath of walkTsxFiles(webSrc)) {
       const file = relative(cwd, fullPath).replaceAll(sep, '/');
-      const source = readFileSync(fullPath, 'utf8');
+      const source = readTextIfFile(fullPath);
+      if (source === null) continue;
       allViolations.push(...overflowViolations(source, file));
       allViolations.push(...rawAmountViolations(source, file));
     }

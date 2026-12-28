@@ -108,13 +108,21 @@ export function verifyRootsOffline({ roots, rootsHashes, files }) {
       for (const name of readdirSync(directory).sort()) {
         const path = relative ? `${relative}/${name}` : name; filePath(path);
         if (root === 'privateOutputRoot') deny(`Private output must start empty: found ${path}`);
-        const full = posix.join(roots[root], path); const stat = lstatSync(full);
-        if (stat.isSymbolicLink()) deny('Symlink input denied');
-        if (stat.isDirectory()) { walk(path); continue; }
-        if (!stat.isFile() || !expected.has(path)) deny('Unexpected input file');
-        const fd = openSync(full, constants.O_RDONLY | constants.O_NOFOLLOW);
+        const full = posix.join(roots[root], path);
+        let fd;
+        try { fd = openSync(full, constants.O_RDONLY | constants.O_NOFOLLOW); }
+        catch (error) { if (error.code === 'ELOOP') deny('Symlink input denied'); throw error; }
         let bytes;
-        try { if (!fstatSync(fd).isFile()) deny('Non-regular input'); bytes = readFileSync(fd); } finally { closeSync(fd); }
+        let isDirectory = false;
+        try {
+          const stat = fstatSync(fd);
+          if (stat.isDirectory()) isDirectory = true;
+          else {
+            if (!stat.isFile() || !expected.has(path)) deny('Unexpected input file');
+            bytes = readFileSync(fd);
+          }
+        } finally { closeSync(fd); }
+        if (isDirectory) { walk(path); continue; }
         const digest = createHash('sha256').update(bytes).digest('hex');
         if (digest !== expected.get(path)) deny('File checksum mismatch');
         expected.delete(path);

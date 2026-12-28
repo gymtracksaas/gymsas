@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { hasExactHostname, isExactOrigin } from '../../apps/web/test-support/url-match.mjs';
 import { vitestIncludePatterns } from '../dev/vitest-files.mjs';
 import { escapeRegExp } from '../../tests/e2e/escape-regexp.ts';
+import { isSensitiveEnvName } from '../../tests/e2e/sensitive-env-name.ts';
 
 test('URL matching requires the exact origin and hostname', () => {
   assert.equal(isExactOrigin('http://127.0.0.1:3000/dashboard', 'http://127.0.0.1:3000'), true);
@@ -28,4 +29,29 @@ test('Vitest include patterns normalize separators and escape glob metacharacter
     vitestIncludePatterns(['C:\\repo\\tests\\a [literal] + {x}?!@b.test.mjs']),
     ['C:/repo/tests/a \\[literal\\] \\+ \\{x\\}\\?\\!\\@b.test.mjs'],
   );
+});
+
+test('sensitive environment name matching keeps the exact legacy match set with anchored patterns', () => {
+  const legacy = /PASSWORD|TOKEN|SECRET|E2E_.*_EMAIL$/;
+  const names = [
+    '',
+    'PASSWORD',
+    'DB_PASSWORD_HASH',
+    'TOKEN',
+    'SOME_TOKEN_VALUE',
+    'SECRET',
+    'MY_SECRETS',
+    'E2E_OWNER_EMAIL',
+    'E2E__EMAIL',
+    'PREFIX_E2E_USER_EMAIL',
+    'E2E_OWNER_EMAIL_SUFFIX',
+    'E2E_OWNER_ORGANIZATION_ID',
+    'E2E_OWNER_PASSWORD',
+    'password',
+    'token',
+    'e2e_owner_email',
+  ];
+  for (const name of names) {
+    assert.equal(isSensitiveEnvName(name), legacy.test(name), name);
+  }
 });
