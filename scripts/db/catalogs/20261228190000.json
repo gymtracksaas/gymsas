@@ -6635,19 +6635,6 @@
         "runtime_execute": false
       },
       {
-        "name": "enforce_owner_organization_update",
-        "arguments": "",
-        "returns": "trigger",
-        "language": "plpgsql",
-        "security_definer": false,
-        "configuration": [
-          "search_path=pg_catalog"
-        ],
-        "runtime_execute": true,
-        "runtime_owned": false,
-        "source": "\nBEGIN\n  IF current_user = 'gymtrack_runtime' AND NOT (SELECT private.actor_is_platform_admin()) THEN\n    IF NEW.slug IS DISTINCT FROM OLD.slug\n      OR NEW.email IS DISTINCT FROM OLD.email\n      OR NEW.currency IS DISTINCT FROM OLD.currency\n      OR NEW.timezone IS DISTINCT FROM OLD.timezone\n      OR NEW.status IS DISTINCT FROM OLD.status THEN\n      RAISE EXCEPTION 'Owners can only update organization details and logo'\n        USING ERRCODE = '42501';\n    END IF;\n  END IF;\n  RETURN NEW;\nEND;\n"
-      },
-      {
         "name": "enforce_member_limit",
         "arguments": "",
         "returns": "trigger",
@@ -6659,6 +6646,19 @@
         ],
         "runtime_owned": false,
         "runtime_execute": false
+      },
+      {
+        "name": "enforce_owner_organization_update",
+        "arguments": "",
+        "returns": "trigger",
+        "language": "plpgsql",
+        "security_definer": false,
+        "configuration": [
+          "search_path=pg_catalog"
+        ],
+        "runtime_execute": true,
+        "runtime_owned": false,
+        "source": "\nBEGIN\n  IF current_user = 'gymtrack_runtime' AND NOT (SELECT private.actor_is_platform_admin()) THEN\n    IF NEW.slug IS DISTINCT FROM OLD.slug\n      OR NEW.email IS DISTINCT FROM OLD.email\n      OR NEW.currency IS DISTINCT FROM OLD.currency\n      OR NEW.timezone IS DISTINCT FROM OLD.timezone\n      OR NEW.status IS DISTINCT FROM OLD.status THEN\n      RAISE EXCEPTION 'Owners can only update organization details and logo'\n        USING ERRCODE = '42501';\n    END IF;\n  END IF;\n  RETURN NEW;\nEND;\n"
       },
       {
         "name": "erase_member_history_values",
