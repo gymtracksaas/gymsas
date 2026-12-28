@@ -20,15 +20,6 @@ export default function DashboardLoading() {
           <Skeleton className="h-11 w-40 rounded-full sm:h-10" />
         </div>
       </section>
-      <div className="mb-2 rounded-2xl border border-border bg-card p-4">
-        <div className="flex min-w-0 flex-col items-stretch gap-3 sm:flex-row sm:flex-wrap sm:items-end">
-          <div className="flex min-w-0 flex-1 flex-col gap-1.5 sm:min-w-44">
-            <Skeleton className="h-4 w-28" />
-            <Skeleton className="h-11 w-full rounded-xl" />
-          </div>
-          <Skeleton className="h-11 w-28 rounded-full" />
-        </div>
-      </div>
       {dashboardWidgetLayout({
         cashTotals: <CashTotalsSkeleton />,
         overdue: <WidgetSkeleton title="Paiements en retard" />,

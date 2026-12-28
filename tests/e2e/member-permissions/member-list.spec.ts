@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { Page } from '@playwright/test';
 import { captureProofScreenshot } from '../proof-screenshot.ts';
 import { ownerFunctionalTest, expect } from './journey-fixtures.ts';
-import { expectContainedViewport, membersUrl, memberUrl, signIn } from './browser-steps.ts';
+import { expectContainedViewport, membersUrl, memberUrl, searchMember, signIn } from './browser-steps.ts';
 import { identityContextOptions } from './evidence.ts';
 import { JOURNEY_FIXTURES, JOURNEY_SITES, LOCAL_WEB_URL } from './local-harness.ts';
 
@@ -36,11 +36,11 @@ test('finds a member by old number and short code from the dashboard and members
     expect(code).toMatch(/^[1-9][0-9]{2,}$/);
     expect(twinCode).not.toBe(code);
     await page.goto(`${LOCAL_WEB_URL}/dashboard?organization=${encodeURIComponent(owner.organizationId)}`);
-    await page.getByRole('searchbox', { name: 'Rechercher un membre' }).fill('  ' + oldNumber.toLowerCase() + '  ');
-    await page.getByRole('button', { name: 'Rechercher', exact: true }).click();
-    await expect(page.getByRole('link', { name: 'Voir le membre', exact: true })).toHaveCount(1);
-    await expect(page.getByText('NumberSearch Fixture')).toBeVisible();
-    await page.getByRole('link', { name: 'Voir le membre', exact: true }).click();
+    const area = await searchMember(page, '  ' + oldNumber.toLowerCase() + '  ');
+    const found = area.getByRole('listitem').filter({ hasText: 'NumberSearch Fixture' });
+    await expect(found).toHaveCount(1);
+    await expect(found).toContainText('Trouvé par : Code');
+    await found.getByRole('link', { name: 'Voir le profil : NumberSearch Fixture', exact: true }).click();
     await expect(page).toHaveURL(new RegExp(memberId));
     await page.goto(membersUrl(owner.organizationId));
     await page.getByLabel('Rechercher des membres', { exact: true }).fill(oldNumber);

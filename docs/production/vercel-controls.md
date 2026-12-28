@@ -54,7 +54,7 @@ To return to the unbundled build, remove `framework` and `buildCommand` from `ap
 
 ## Route handler cancellation (versioned config)
 
-Neither `vercel.json` sets a function timeout or a cancellation option. `apps/web/src/app/dashboard/memberships/member-search/route.ts` forwards `request.signal` in application code, next to the 10 s upstream timeout. Local tests do not prove hosted cancellation: claim it only after the owner observes a superseded request on an authorized preview.
+Neither `vercel.json` sets a function timeout or a cancellation option. `dashboard/member-search/route.ts` and `dashboard/memberships/member-search/route.ts` in `apps/web/src/app` forward `request.signal` in application code, next to the 10 s upstream timeout. Local tests do not prove hosted cancellation: claim it only after the owner observes a superseded request on an authorized preview.
 
 ## References
 

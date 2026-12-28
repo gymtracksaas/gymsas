@@ -36,6 +36,8 @@ matches them.
   Responses send both ([rules](api/members.md#member-code-and-member-number)).
 - Member search finds a full name in both orders and usual spelling variants, exact
   matches first ([rules](api/members.md#names)).
+- `GET /members?include=search` serves the header search: why each member matched, with payment
+  and dates for a role that may read them ([rules](api/members.md#search-panel)).
 - Both registrations can warn about possible duplicates before they create a member
   ([rules](api/members.md#possible-duplicates)).
 - A member can move to another site of the gym. Received cash stays at the old site

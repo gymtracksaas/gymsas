@@ -130,17 +130,13 @@ test("dashboard loading skeleton mirrors the final cash-totals-first order and g
 
   assert.match(html, /grid grid-cols-2 gap-2 sm:grid-cols-3 lg:hidden/);
   assert.match(html, /<div class="h-11 rounded-2xl"><\/div>/);
-  assert.match(html, /min-w-0 flex-1 flex-col gap-1\.5 sm:min-w-44/);
-  assert.match(html, /flex min-w-0 flex-col items-stretch gap-3 sm:flex-row sm:flex-wrap sm:items-end/);
   assert.match(html, /lg:grid-cols-2 wide:grid-cols-3/);
   assert.match(html, /grid grid-cols-2 gap-3 sm:grid-cols-3/);
   assert.ok(html.indexOf('<div class="h-11 w-14"></div>') < cashDetails, "deadline header reserves the view-all action row");
   assert.ok(html.includes("Par site") && html.includes("Par encaisseur"));
   assert.doesNotMatch(html, /lg:grid-cols-\[minmax\(0,7fr\)_minmax\(0,5fr\)\]/);
-  const search = html.indexOf("h-11 w-28 rounded-full");
   const shortcuts = html.indexOf("grid grid-cols-2 gap-2 sm:grid-cols-3 lg:hidden");
   const access = html.lastIndexOf("h-5 w-28");
-  assert.ok(search >= 0 && search < cash, "loading renders the search before the cash totals");
   assert.ok(shortcuts > cashDetails && access > shortcuts, "loading renders phone shortcuts after cash and the closed access row last");
 });
 
@@ -157,24 +153,21 @@ test("DirectLogin fallback keeps cash totals above the lists and cash details be
   assert.ok(widgets > 0, "normal workspace path reuses the started overview");
 });
 
-test("dashboard workspace keeps search and primary actions ahead of the suspended widgets", () => {
+test("dashboard workspace keeps messages and primary actions ahead of the suspended widgets", () => {
   const page = readFileSync(new URL("./page.tsx", import.meta.url), "utf8");
   const workspace = page.indexOf("const workspace = (");
   const scope = page.indexOf("<WorkspaceShell", workspace);
   const registerAction = page.indexOf("Nouveau membre et encaissement", scope);
-  const frontDesk = page.indexOf('id="front-desk-heading"', scope);
-  const search = page.indexOf("<QuickMemberSearch organizationId={organization.id} />", scope);
   const widgets = page.indexOf("dashboardWidgets({ ...widgetOptions, overview: startedOverview })", scope);
-  assert.ok(workspace > 0 && scope > workspace && registerAction > scope && frontDesk > registerAction && search > frontDesk && widgets > search);
+  assert.ok(workspace > 0 && scope > workspace && registerAction > scope && widgets > registerAction);
   const cashSetup = page.indexOf("{cashSetupNeeded(organization) ? <CashSetupPrompt /> : null}", scope);
   const gymStatus = page.indexOf('id="workspace-state-heading"', scope);
   const shortcuts = page.indexOf('aria-label="Accès rapide"', scope);
   const access = page.indexOf("<details ", scope);
-  assert.ok(cashSetup > registerAction && gymStatus > cashSetup && frontDesk > gymStatus,
-    "cash-code and gym-status messages stay between the header and the search");
+  assert.ok(cashSetup > registerAction && gymStatus > cashSetup && widgets > gymStatus,
+    "cash-code and gym-status messages stay between the header and the lists");
   assert.ok(shortcuts > widgets && access > shortcuts, "phone shortcuts follow the lists and cash, and the access section closes the page");
   assert.equal(page.indexOf('id="workspace-state-heading"', gymStatus + 1), -1, "the gym-status message renders once");
-  assert.equal(page.indexOf("<QuickMemberSearch", search + 1), -1, "the member search renders once");
 });
 
 test("an Owner’s shortcuts are hidden from the permanent sidebar width and the access details are one closed native section", () => {
@@ -188,12 +181,6 @@ test("an Owner’s shortcuts are hidden from the permanent sidebar width and the
   }
   assert.ok(details.includes("site.timezone"), "sites keep their time zone inside the access section");
   assert.ok(details.includes('href="/select-organization"'), "the organization switch link stays inside the access section");
-});
-
-test("member search stacks its button below the field on phones", () => {
-  const search = readFileSync(new URL("./_components/quick-member-search.tsx", import.meta.url), "utf8");
-  assert.match(search, /flex min-w-0 flex-col items-stretch gap-3 sm:flex-row/);
-  assert.match(search, /placeholder="Nom, téléphone ou code"/);
 });
 
 test("loading and widget skeletons keep the same card shells", () => {

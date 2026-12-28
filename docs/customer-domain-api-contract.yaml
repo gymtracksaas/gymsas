@@ -64,13 +64,14 @@ paths:
       operationId: listMembers
       description: >-
         include=membership-summary adds the last membership of each member and
-        the oldest unpaid amount. Without memberships.read and periods.read the
-        answer is the plain member.
+        the oldest unpaid amount. include=search needs q; it orders the results
+        for the search panel, and adds matchReason and the same summary. Without
+        memberships.read and periods.read the summary is absent.
       parameters:
         - $ref: "#/components/parameters/WorkspaceProjection"
         - name: include
           in: query
-          schema: { type: string, enum: [membership-summary] }
+          schema: { type: string, enum: [membership-summary, search] }
         - $ref: "#/components/parameters/Limit"
         - $ref: "#/components/parameters/Offset"
         - name: afterId
@@ -93,6 +94,7 @@ paths:
               schema:
                 oneOf:
                   - $ref: "#/components/schemas/MemberPage"
+                  - $ref: "#/components/schemas/MemberSearchPage"
                   - $ref: "#/components/schemas/WorkspaceEnvelope"
         "400": &bad { $ref: "#/components/responses/Validation" }
         "401": &unauth { $ref: "#/components/responses/Unauthenticated" }
@@ -1479,7 +1481,9 @@ components:
         parentheses between these digits are ignored. An exact displayed member
         number (GT- followed by at least six digits) uses number matching only.
         A term of 3 to 9 digits that does not start with 0 also matches the
-        member with exactly that short code.
+        member with exactly that short code. With `include=search`, the order is
+        exact short code, old displayed number, full phone, end or beginning of
+        a phone, exact names, then name variants.
         Every search applies the authorized organization/site predicate. Email
         and notes are never searched. The SQL implementation
         must treat % and _ as literal user characters
@@ -2244,6 +2248,17 @@ components:
           anyOf:
             - $ref: "#/components/schemas/MembershipSummary"
             - { type: "null" }
+    MemberSearchItem:
+      type: object
+      additionalProperties: false
+      required: [id, organizationId, siteId, memberNumber, memberCode, firstName, lastName, phone, email, status, photoVersion, createdAt, updatedAt, matchReason]
+      properties:
+        <<: *memberProperties
+        matchReason:
+          description: Why the member matches. code is the short code or the old number.
+          type: string
+          enum: [code, phone, name]
+        membershipSummary: *memberSummary
     MemberProfile:
       type: object
       additionalProperties: false
@@ -2507,6 +2522,15 @@ components:
             oneOf:
               - $ref: "#/components/schemas/Member"
               - $ref: "#/components/schemas/MemberWithMembershipSummary"
+        limit: { type: integer, minimum: 1, maximum: 100 }
+        offset: { type: integer, minimum: 0, maximum: 100000 }
+        hasMore: { $ref: "#/components/schemas/HasMore" }
+    MemberSearchPage:
+      type: object
+      additionalProperties: false
+      required: [items, limit, offset, hasMore]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/MemberSearchItem" } }
         limit: { type: integer, minimum: 1, maximum: 100 }
         offset: { type: integer, minimum: 0, maximum: 100000 }
         hasMore: { $ref: "#/components/schemas/HasMore" }

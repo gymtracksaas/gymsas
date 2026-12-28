@@ -58,6 +58,14 @@ with exactly that short code. All of this runs in the one existing list statemen
 A term with a letter skips the phone comparison, because saved phones hold only `+` and
 digits. This pays for the calculation of the name forms.
 
+### Search panel
+
+`GET /members?include=search&q=…` serves the [header search](../UI-UX.md#member-search). `q` is
+required. It matches the same members in another order: short code, old number, full phone, part
+of a phone, exact names, then variants. Each item adds `matchReason` (`code`, `phone` or `name`)
+and, with the same rights, the [membership summary](memberships.md#membership-summary). All of it
+runs in the one list statement.
+
 ## Member code and member number
 
 Every member response (list, detail, create, update and registration), receipt and

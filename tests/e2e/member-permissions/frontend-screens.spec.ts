@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import type { Locator, Page } from "@playwright/test";
 
 import { test, expect } from "./journey-fixtures.ts";
-import { expectContainedViewport, membersUrl, membershipMemberPicker, signIn } from "./browser-steps.ts";
+import { expectContainedViewport, memberSearchEntry, membersUrl, membershipMemberPicker, signIn } from "./browser-steps.ts";
 import {
   JOURNEY_FIXTURES,
   JOURNEY_ORGANIZATIONS,
@@ -136,7 +136,7 @@ test("every staff page renders for an Owner with its own heading and control", a
       {
         path: "/dashboard",
         heading: JOURNEY_ORGANIZATIONS.primary.name,
-        probe: (p) => p.getByRole("searchbox", { name: "Rechercher un membre", exact: true }),
+        probe: memberSearchEntry,
       },
       {
         path: "/dashboard/members",

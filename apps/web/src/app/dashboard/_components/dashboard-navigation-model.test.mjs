@@ -99,6 +99,8 @@ test("same-organization re-registration can preserve the sidebar without ignorin
     { announcementSummary: null },
     { announcementSummary: { total: 1, unread: 1, important: null, refreshAfterMs: null } },
     { accessFingerprint: "A".repeat(43) },
+    { checkoutCapabilities: { ...projection.checkoutCapabilities, canCollect: false } },
+    { messageScope: { ...projection.messageScope, editableSiteIds: [] } },
   ]) {
     assert.equal(sameWorkspaceProjection(projection, { ...projection, ...patch }), false);
   }

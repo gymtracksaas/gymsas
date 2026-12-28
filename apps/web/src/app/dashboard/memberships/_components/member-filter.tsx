@@ -2,7 +2,8 @@ import Link from "next/link";
 import type { CustomerApiRequester } from "@/lib/api/customer-api";
 import { memberPageResponseValidator, memberResponseValidator } from "../../members/contracts";
 import { membershipFailureMessage } from "../contracts";
-import { memberChoiceLabel, workspaceHref } from "../navigation";
+import { memberChoiceLabel } from "../navigation";
+import { workspaceHref } from "../../_lib/workspace-href";
 import { MEMBERSHIP_LINK, MembershipPagination } from "./membership-list";
 
 const SEARCH_LIMIT = 10;

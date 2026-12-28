@@ -8,12 +8,13 @@ import { Button } from "@/components/ui/button";
 import { SheetTrigger } from "@/components/ui/sheet";
 import { AccountMenu } from "./account-menu";
 import { DashboardBrand } from "./dashboard-brand";
-import { HeaderMemberSearch } from "./header-member-search";
+import { HeaderMemberSearch, PhoneMemberSearch } from "./member-search/header-member-search";
+import type { MemberSearchWorkspace } from "./member-search/member-search-results";
 import type { WorkspaceHeaderState } from "./workspace-header-model";
 
 export interface WorkspaceHeaderProps {
   state: WorkspaceHeaderState;
-  membersHref: string | null;
+  memberSearch: MemberSearchWorkspace | null;
   sidebarCollapsed: boolean;
   onToggleSidebar: () => void;
   bell?: ReactNode;
@@ -28,7 +29,7 @@ export interface WorkspaceHeaderProps {
 
 export function WorkspaceHeader({
   state,
-  membersHref,
+  memberSearch,
   sidebarCollapsed,
   onToggleSidebar,
   bell,
@@ -41,6 +42,7 @@ export function WorkspaceHeader({
   showMobileMenu,
 }: WorkspaceHeaderProps) {
   const verified = state === "verified";
+  const search = verified ? memberSearch : null;
 
   return (
     <header className="sticky top-0 z-30 bg-sidebar after:pointer-events-none after:absolute after:inset-x-0 after:top-full after:h-6 after:sheet-corners">
@@ -59,9 +61,10 @@ export function WorkspaceHeader({
         >
           {sidebarCollapsed ? <PanelLeft aria-hidden="true" /> : <PanelLeftClose aria-hidden="true" />}
         </Button>
-        {verified && membersHref ? <HeaderMemberSearch membersHref={membersHref} /> : null}
+        {search ? <HeaderMemberSearch key={search.messages.organizationId} workspace={search} /> : null}
 
         <div className="ml-auto flex shrink-0 items-center gap-1 lg:gap-2">
+          {search ? <PhoneMemberSearch key={search.messages.organizationId} workspace={search} /> : null}
           {verified ? bell : null}
           <ThemeSwitch />
           <AccountMenu

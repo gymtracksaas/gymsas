@@ -27,7 +27,7 @@ import { readMemberMemberships, readMemberPeriods, sectionOffset } from "../memb
 import { memberProfileValidator, type MemberProfile } from "../profile-reminders";
 import { periodReminder, type ReminderChoice } from "../member-reminders";
 import { NO_MEMBERSHIPS_RIGHT, NO_PAYMENTS_RIGHT, NO_PERIODS_RIGHT } from "../profile-texts";
-import { workspaceHref } from "../../memberships/navigation";
+import { workspaceHref } from "../../_lib/workspace-href";
 import { canCreateMembership, canReadMemberships } from "../../memberships/contracts";
 import { checkoutCapabilities } from "../../deadlines/checkout-capabilities";
 import { CheckoutWorkspace } from "../../deadlines/checkout-workspace";

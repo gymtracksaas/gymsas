@@ -20,7 +20,7 @@ async function loadRolldown() {
   return rolldownLoader;
 }
 
-export async function bundleBrowserEntry(entryPath, define = {}, alias = {}) {
+export async function bundleBrowserEntry(entryPath, define = {}, alias = {}, singleFile = false) {
   const rolldown = await loadRolldown();
   const bundle = await rolldown({
     input: resolve(webRoot, entryPath),
@@ -34,7 +34,7 @@ export async function bundleBrowserEntry(entryPath, define = {}, alias = {}) {
     },
   });
   try {
-    const { output } = await bundle.generate({ format: "esm" });
+    const { output } = await bundle.generate({ format: "esm", ...(singleFile ? { codeSplitting: false } : {}) });
     return new Map(output.map((chunk) => [`/${chunk.fileName}`, chunk.code]));
   } finally {
     await bundle.close();
@@ -43,7 +43,7 @@ export async function bundleBrowserEntry(entryPath, define = {}, alias = {}) {
 
 async function bundleFixture(entryPath, alias) {
   const key = JSON.stringify([resolve(webRoot, entryPath), alias]);
-  if (!bundleCache.has(key)) bundleCache.set(key, [...(await bundleBrowserEntry(entryPath, {}, alias)).values()][0]);
+  if (!bundleCache.has(key)) bundleCache.set(key, [...(await bundleBrowserEntry(entryPath, {}, alias, true)).values()][0]);
   return bundleCache.get(key);
 }
 

@@ -3,7 +3,7 @@ import { createServer, request as sendHttp } from "node:http";
 import { once } from "node:events";
 import { randomUUID } from "node:crypto";
 import { test as baseTest, expect, type BrowserContext, type Frame } from "@playwright/test";
-import { addMemberControl, expectSignedInAs, membersUrl, openAccountMenuAs, signIn, signOut } from "./browser-steps.ts";
+import { addMemberControl, expectSignedInAs, MEMBER_SEARCH_SELECTOR, memberSearchEntry, membersUrl, openAccountMenuAs, searchMember, signIn, signOut, typeInMemberSearch } from "./browser-steps.ts";
 import { JOURNEY_FIXTURES, JOURNEY_SITES, LOCAL_API_URL, LOCAL_WEB_URL, TRACE_PROXY_HEADER_ENABLED, SERVER_TIMINGS_ENABLED, journeyTemplatePort, observeServerTimings, pgProgram, startMemberAcceptanceHarness, type MemberAcceptanceHarness } from "./local-harness.ts";
 import { FIXTURE_PASSWORD } from "./local-auth-server.ts";
 
@@ -353,19 +353,18 @@ test("an announcement change hint from another tab refreshes the badge of every 
   }
 });
 
-test("dashboard quick member search uses a same-document transition", async ({ page }) => {
+test("the header member search opens a profile without a new document or a page change behind it", async ({ page }) => {
   const owner = JOURNEY_FIXTURES.owner;
   await signIn(page, owner);
-  const search = page.getByRole("searchbox", { name: "Rechercher un membre" });
-  await expect(search).toBeVisible();
-  await page.evaluate(() => { document.documentElement.dataset.documentProbe = "dashboard-search"; });
-  await search.focus();
-  await expect(search).toBeFocused();
-  await search.fill("quick-search-probe");
-  await search.press("Enter");
-  await expect(page.getByLabel("Rechercher des membres", { exact: true })).toHaveValue("quick-search-probe");
+  await page.evaluate(() => { document.documentElement.dataset.documentProbe = "header-search"; });
+  const area = await searchMember(page, "Journey Reader");
+  const found = area.getByRole("listitem").filter({ hasText: "Journey Reader" });
+  await expect(found).toHaveCount(1);
+  await expect(found).toContainText("Trouvé par : Nom");
+  await found.getByRole("link", { name: "Voir le profil : Journey Reader", exact: true }).click();
+  await expect(page.getByRole("dialog", { name: "Fiche du membre", exact: true })).toBeVisible();
   expect(new URL(page.url()).searchParams.get("organization")).toBe(owner.organizationId);
-  await expect(page.locator("html")).toHaveAttribute("data-document-probe", "dashboard-search");
+  await expect(page.locator("html")).toHaveAttribute("data-document-probe", "header-search");
 });
 
 test("login waits for hydration, announces progress, and loads the dashboard once with its seeded announcement badge", async ({ page, traffic }) => {
@@ -477,7 +476,7 @@ test("both deadline cards render during Owner login while cash is blocked", asyn
     await signIn(page, JOURNEY_FIXTURES.owner);
     await expect(page).toHaveURL(url => url.pathname === "/dashboard" && url.searchParams.get("organization") === JOURNEY_FIXTURES.owner.organizationId);
     await expect(page.getByRole("link", { name: "Nouveau membre et encaissement" })).toBeVisible();
-    await expect(page.getByLabel("Rechercher un membre")).toBeVisible();
+    await expect(memberSearchEntry(page)).toBeVisible();
     for (const title of ["Paiements en retard", "Abonnements bientôt expirés", "Abonnements expirés"]) {
       const deadline = page.getByRole("region", { name: title, exact: true });
       await expect(deadline.getByRole("link", { name: "Voir tout" })).toBeVisible();
@@ -533,13 +532,7 @@ test("dashboard delayed cash sidebar return keeps keyboard search focus, stable 
     collectingOverviewRequest = false;
     hold = delayed.hold;
     const cash = page.getByRole("region", { name: "Résumé de la caisse" });
-    const search = page.getByRole("searchbox", { name: "Rechercher un membre" });
-    await expect(search).toBeVisible();
-    await search.focus();
-    await expect(search).toBeFocused();
-    await page.keyboard.type("streaming-search-probe");
-    await expect(search).toHaveValue("streaming-search-probe");
-    await expect(search).toBeFocused();
+    const keepsSearch = await typeInMemberSearch(page, "streaming-search-probe");
     const primary = page.getByRole("link", { name: "Nouveau membre et encaissement", exact: true });
     await expect(primary).toBeVisible();
     await expect(primary).toBeEnabled();
@@ -559,8 +552,7 @@ test("dashboard delayed cash sidebar return keeps keyboard search focus, stable 
     expect(after.searchBeforeLists, "member search still precedes the deadline previews").toBe(true);
     expect(after.listsBeforeShortcutsAndAccess, "shortcuts and Your access still follow the cash section").toBe(true);
     assertStableDashboardGeometry(before, after);
-    await expect(search).toBeFocused();
-    await expect(search).toHaveValue("streaming-search-probe");
+    await keepsSearch();
     expect(traffic.count(watchedPaths.overview) - delayed.overviewBefore, "releasing cash opens no second overview").toBe(1);
     expect(dashboardDocuments.length - documentsBefore, "releasing cash adds no second document").toBe(0);
     const access = page.locator("details").filter({ has: page.locator("summary", { hasText: "Votre accès" }) });
@@ -706,13 +698,7 @@ test("dashboard slow expired preview keeps upcoming, search and actions usable u
     await expect(cash.getByRole("status")).toHaveText("Chargement du résumé de la caisse");
     expect(traffic.count(watchedPaths.overview) - overviewBefore, "slow expired preview opens one overview").toBe(1);
 
-    const search = page.getByRole("searchbox", { name: "Rechercher un membre" });
-    await expect(search).toBeVisible();
-    await search.focus();
-    await expect(search).toBeFocused();
-    await page.keyboard.type("slow-expired-probe");
-    await expect(search).toHaveValue("slow-expired-probe");
-    await expect(search).toBeFocused();
+    const keepsSearch = await typeInMemberSearch(page, "slow-expired-probe");
     const action = page.getByRole("link", { name: "Nouveau membre et encaissement", exact: true });
     await expect(action).toBeVisible();
     await expect(action).toBeEnabled();
@@ -732,8 +718,7 @@ test("dashboard slow expired preview keeps upcoming, search and actions usable u
     expect(after.upcomingBeforeExpired, "upcoming preview remains before released expired preview").toBe(true);
     expect(after.cashAroundLists, "slow expired release keeps the deadline previews between the cash sections").toBe(true);
     assertStableDashboardGeometry(before, after);
-    await expect(search).toBeFocused();
-    await expect(search).toHaveValue("slow-expired-probe");
+    await keepsSearch();
     expect(traffic.count(watchedPaths.overview) - overviewBefore, "slow expired release opens no second overview").toBe(1);
   } finally {
     hold.release();
@@ -775,25 +760,25 @@ test("dashboard delayed cash refresh keeps one overview and deadline previews be
     hold = holdDashboardCash(traffic);
     await page.reload({ waitUntil: "commit" });
     await hold.deadlines;
-    await expect.poll(() => page.evaluate(() => {
+    await expect.poll(() => page.evaluate((memberSearch) => {
       const expiring = document.querySelector('section[aria-labelledby="expiring-deadlines-heading"]');
       const expired = document.querySelector('section[aria-labelledby="expired-deadlines-heading"]');
       const cash = document.querySelector('section[aria-label="Résumé de la caisse"]');
       return Boolean(
         document.querySelector("#dashboard-heading") &&
-        document.querySelector("#dashboard-member-search") &&
+        [...document.querySelectorAll(memberSearch)].some((element) => element.getClientRects().length > 0) &&
         expiring?.querySelector("a") &&
         expired?.querySelector("a") &&
         cash?.getAttribute("aria-busy") === "true" &&
         cash.compareDocumentPosition(expiring) & Node.DOCUMENT_POSITION_FOLLOWING &&
         expiring.getBoundingClientRect().top + 1 >= cash.getBoundingClientRect().bottom,
       );
-    }), { message: "refresh shows deadline previews below pending cash totals" }).toBe(true);
+    }, MEMBER_SEARCH_SELECTOR), { message: "refresh shows deadline previews below pending cash totals" }).toBe(true);
     expect(traffic.count(watchedPaths.overview) - overviewBefore, "refresh opens one overview").toBe(1);
     expect(dashboardDocuments.length - documentsBefore, "refresh replaces one dashboard document").toBe(1);
     hold.release();
     await expect(page.getByRole("link", { name: "Ouvrir la caisse" })).toBeVisible();
-    await expect(page.getByRole("searchbox", { name: "Rechercher un membre" })).toBeVisible();
+    await expect(memberSearchEntry(page)).toBeVisible();
     expect(traffic.count(watchedPaths.overview) - overviewBefore, "refresh release opens no second overview").toBe(1);
     expect(dashboardDocuments.length - documentsBefore, "refresh release adds no second document").toBe(1);
   } finally {
@@ -815,7 +800,7 @@ test("dashboard delayed cash logout revocation hides protected content before na
     try {
       await expect(page).toHaveURL(/\/login(?:\?|$)/);
       await expectNoOwnerDashboard(page);
-      await expect(page.getByLabel("Rechercher un membre")).toHaveCount(0);
+      await expect(memberSearchEntry(page)).toHaveCount(0);
       await expect(page.getByRole("link", { name: "Nouveau membre et encaissement", exact: true })).toHaveCount(0);
       await expect(page.getByRole("button", { name: "Se connecter", exact: true })).toBeVisible();
     } finally {
@@ -836,7 +821,7 @@ test("dashboard organization switch replaces the previous organization with one 
   }
   await expect(page).toHaveURL(url => url.pathname === "/dashboard" && url.searchParams.get("organization") === multi.organizationId);
   await expect(page.getByRole("heading", { level: 1, name: multi.organizationName! })).toBeVisible();
-  await expect(page.getByRole("searchbox", { name: "Rechercher un membre" })).toBeVisible();
+  await expect(memberSearchEntry(page)).toBeVisible();
   await expect(page.locator("html")).not.toHaveAttribute("data-gymtrack-session-stale", "true");
 
   await page.getByRole("button", { name: "Menu du compte", exact: true }).click();
@@ -848,7 +833,7 @@ test("dashboard organization switch replaces the previous organization with one 
   await expect(page.getByRole("heading", { level: 1, name: multi.secondaryOrganizationName! })).toBeVisible();
   await expect(page.getByRole("heading", { level: 1, name: multi.organizationName! })).toHaveCount(0);
   await expect(page.getByText(multi.organizationName!, { exact: true })).toHaveCount(0);
-  await expect(page.getByRole("searchbox", { name: "Rechercher un membre" })).toBeVisible();
+  await expect(memberSearchEntry(page)).toBeVisible();
   await expect(page.locator("html")).not.toHaveAttribute("data-gymtrack-session-stale", "true");
   expect(traffic.count(watchedPaths.overview) - overviewBeforeSwitch, "the switched dashboard opens one overview").toBe(1);
 });
@@ -878,16 +863,10 @@ test("dashboard delayed cash multi-organization cashier switch drops held previo
     }
     await expect(page).toHaveURL(url => url.pathname === "/dashboard" && url.searchParams.get("organization") === primary.organizationId);
     await expect(page.getByRole("heading", { level: 1, name: primary.name })).toBeVisible();
-    await expect(page.getByRole("searchbox", { name: "Rechercher un membre" })).toBeVisible();
+    await expect(memberSearchEntry(page)).toBeVisible();
     const delayed = await visitDelayedDashboardViaSidebar(page, traffic, multi);
     hold = delayed.hold;
-    const primarySearch = page.getByRole("searchbox", { name: "Rechercher un membre" });
-    await expect(primarySearch).toBeVisible();
-    await primarySearch.focus();
-    await expect(primarySearch).toBeFocused();
-    await page.keyboard.type("primary-search-probe");
-    await expect(primarySearch).toHaveValue("primary-search-probe");
-    await expect(primarySearch).toBeFocused();
+    await typeInMemberSearch(page, "primary-search-probe");
     const primaryAction = page.getByRole("link", { name: "Nouveau membre et encaissement", exact: true });
     await expect(primaryAction).toBeVisible();
     await expect(primaryAction).toBeEnabled();
@@ -902,7 +881,7 @@ test("dashboard delayed cash multi-organization cashier switch drops held previo
     await page.getByRole("link", { name: secondary.name }).click();
     await expect(page).toHaveURL(url => url.pathname === "/dashboard" && url.searchParams.get("organization") === secondary.organizationId);
     await expect(page.getByRole("heading", { level: 1, name: secondary.name })).toBeVisible();
-    await expect(page.getByRole("searchbox", { name: "Rechercher un membre" })).toBeVisible();
+    await expect(memberSearchEntry(page)).toBeVisible();
     await expectDashboardDeadlinesVisible(page);
     await expect(page.getByRole("heading", { name: "Résumé de la caisse" })).toBeVisible();
     await expect(page.getByRole("region", { name: "Résumé de la caisse" })).not.toHaveAttribute("aria-busy", "true");
@@ -913,13 +892,7 @@ test("dashboard delayed cash multi-organization cashier switch drops held previo
     expect(dashboardDocuments.length, "organization switch adds no dashboard document").toBe(documentsBeforeSwitch);
     expect(traffic.count(watchedPaths.overview) - overviewBeforeSecondary, "secondary organization opens one overview").toBe(1);
 
-    const secondarySearch = page.getByRole("searchbox", { name: "Rechercher un membre" });
-    await expect(secondarySearch).toHaveValue("");
-    await secondarySearch.focus();
-    await expect(secondarySearch).toBeFocused();
-    await page.keyboard.type("secondary-search-probe");
-    await expect(secondarySearch).toHaveValue("secondary-search-probe");
-    await expect(secondarySearch).toBeFocused();
+    const keepsSecondarySearch = await typeInMemberSearch(page, "secondary-search-probe");
     const secondaryAction = page.getByRole("link", { name: "Nouveau membre et encaissement", exact: true });
     await expect(secondaryAction).toBeVisible();
     await expect(secondaryAction).toBeEnabled();
@@ -933,8 +906,7 @@ test("dashboard delayed cash multi-organization cashier switch drops held previo
     await expect(page.getByRole("heading", { level: 1, name: primary.name })).toHaveCount(0);
     await expect(page.getByText(primary.name, { exact: true })).toHaveCount(0);
     await expect(page.getByText(primary.siteName, { exact: true })).toHaveCount(0);
-    await expect(secondarySearch).toBeFocused();
-    await expect(secondarySearch).toHaveValue("secondary-search-probe");
+    await keepsSecondarySearch();
     await expect(secondaryAction).toHaveAttribute("href", `/dashboard/members/register?organization=${secondary.organizationId}`);
     const afterRelease = await dashboardGeometry(page);
     assertStableDashboardGeometry(beforeRelease, afterRelease);
@@ -1093,9 +1065,9 @@ test("Owner dashboard isolates a failed cash widget and the ledger still loads",
       await expect(sibling.getByRole("link", { name: "Voir tout" })).toBeVisible();
       await expect(sibling.getByText(/temporairement indisponible/)).toHaveCount(0);
     }
-    await page.getByLabel("Rechercher un membre").fill("nobodymatches");
-    await page.getByRole("button", { name: "Rechercher", exact: true }).click();
-    await expect(page.getByRole("heading", { name: "Aucun membre ne correspond" })).toBeVisible();
+    const area = await searchMember(page, "nobodymatches");
+    await expect(area.getByText("Aucun membre trouvé", { exact: true })).toBeVisible();
+    await expect(area.getByRole("link", { name: "Nouveau membre", exact: true })).toBeVisible();
     await page.goto(`/dashboard/payments?organization=${JOURNEY_FIXTURES.owner.organizationId}`);
     await expect(page.getByRole("heading", { name: "Caisse", exact: true })).toBeVisible();
     expect(traffic.count(watchedPaths.ledger)).toBe(ledgerBefore + 1);
@@ -1211,7 +1183,7 @@ async function signInWithLoadedDashboard(page: import("@playwright/test").Page) 
 }
 
 async function installDashboardTimingMarks(page: import("@playwright/test").Page) {
-  await page.evaluate(() => {
+  await page.evaluate((memberSearch) => {
     const target = window as unknown as {
       __dashboardMarks?: {
         clickAt: number | null;
@@ -1252,7 +1224,7 @@ async function installDashboardTimingMarks(page: import("@playwright/test").Page
       const expired = document.querySelector('section[aria-labelledby="expired-deadlines-heading"]');
       if (marks.deadlinesAt === null && visible(upcoming) && visible(expired)
         && expired?.querySelector("a")) marks.deadlinesAt = now();
-      if (marks.searchReadyAt === null && visible(document.querySelector("#dashboard-member-search"))) {
+      if (marks.searchReadyAt === null && [...document.querySelectorAll(memberSearch)].some(visible)) {
         marks.searchReadyAt = now();
       }
       if (marks.cashPendingAt === null
@@ -1280,13 +1252,13 @@ async function installDashboardTimingMarks(page: import("@playwright/test").Page
     }, true);
     document.addEventListener("focusin", (event) => {
       const node = event.target;
-      if (armed && marks.searchFocusAt === null && node instanceof Element && node.id === "dashboard-member-search") {
+      if (armed && marks.searchFocusAt === null && node instanceof Element && node.matches(memberSearch)) {
         marks.searchFocusAt = now();
       }
     }, true);
     document.addEventListener("input", (event) => {
       const node = event.target;
-      if (armed && marks.searchInputAt === null && node instanceof Element && node.id === "dashboard-member-search") {
+      if (armed && marks.searchInputAt === null && node instanceof Element && node.matches(memberSearch)) {
         marks.searchInputAt = now();
       }
     }, true);
@@ -1296,7 +1268,7 @@ async function installDashboardTimingMarks(page: import("@playwright/test").Page
     }).observe(document, {
       subtree: true, childList: true, attributes: true, attributeFilter: ["aria-busy", "class"],
     });
-  });
+  }, MEMBER_SEARCH_SELECTOR);
 }
 
 async function visitDelayedDashboardViaSidebar(
@@ -1314,7 +1286,7 @@ async function visitDelayedDashboardViaSidebar(
     await hold.deadlines;
     await expect(page).toHaveURL(url => url.pathname === "/dashboard" && url.searchParams.get("organization") === fixture.organizationId);
     await expect(page.getByRole("heading", { level: 1, name: fixture.organizationName! })).toBeVisible();
-    await expect(page.getByRole("searchbox", { name: "Rechercher un membre" })).toBeVisible();
+    await expect(memberSearchEntry(page)).toBeVisible();
     await expectDashboardDeadlinesVisible(page);
     await expectDelayedCashPending(page);
     return { hold, overviewBefore };
@@ -1345,7 +1317,7 @@ async function followDashboardNavigation(page: import("@playwright/test").Page, 
 }
 
 async function dashboardGeometry(page: import("@playwright/test").Page) {
-  return page.evaluate(() => {
+  return page.evaluate((memberSearch) => {
     const upcomingSelector = 'section[aria-labelledby="expiring-deadlines-heading"], section[aria-label="Abonnements bientôt expirés"]';
     const expiredSelector = 'section[aria-labelledby="expired-deadlines-heading"], section[aria-label="Abonnements expirés"]';
     const rect = (selector: string) => {
@@ -1374,9 +1346,8 @@ async function dashboardGeometry(page: import("@playwright/test").Page) {
         || (upcomingBox.top < expiredBox.top && upcomingBox.bottom <= expiredBox.top + 1));
     return {
       header: rect("#dashboard-heading"),
-      search: rect("#dashboard-member-search"),
-      primary: rect('a[href^="/dashboard/members/register?"]'),
-      frontDesk: rect("#front-desk-heading"),
+      search: rect(memberSearch),
+      primary: rect('main a[href^="/dashboard/members/register?"]'),
       upcoming: rect(upcomingSelector),
       expired: rect(expiredSelector),
       cash: {
@@ -1393,7 +1364,7 @@ async function dashboardGeometry(page: import("@playwright/test").Page) {
         && Boolean(expiredElement.compareDocumentPosition(detailsElement) & Node.DOCUMENT_POSITION_FOLLOWING)
         && detailsElement.getBoundingClientRect().top + 1 >= expiredBox.bottom,
       searchBeforeLists: (() => {
-        const searchElement = document.querySelector("#dashboard-member-search");
+        const searchElement = document.querySelector(memberSearch);
         return Boolean(searchElement && (searchElement.compareDocumentPosition(upcomingElement) & Node.DOCUMENT_POSITION_FOLLOWING));
       })(),
       listsBeforeShortcutsAndAccess: (() => {
@@ -1406,14 +1377,14 @@ async function dashboardGeometry(page: import("@playwright/test").Page) {
       expiredPending: expiredElement.getAttribute("aria-busy") === "true",
       overduePending: Boolean(document.querySelector('section[aria-label="Paiements en retard"][aria-busy="true"]')),
     };
-  });
+  }, MEMBER_SEARCH_SELECTOR);
 }
 
 function assertStableDashboardGeometry(
   before: Awaited<ReturnType<typeof dashboardGeometry>>,
   after: Awaited<ReturnType<typeof dashboardGeometry>>,
 ) {
-  for (const key of ["header", "search", "primary", "frontDesk", "upcoming", "expired"] as const) {
+  for (const key of ["header", "search", "primary", "upcoming", "expired"] as const) {
     if (key === "expired" && (before.expiredPending || after.expiredPending)) continue;
     const belowSettledOverdue = (key === "upcoming" || key === "expired") && before.overduePending !== after.overduePending;
     for (const edge of ["left", "top", "right", "bottom", "width", "height"] as const) {

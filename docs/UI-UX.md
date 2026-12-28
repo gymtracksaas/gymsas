@@ -221,7 +221,7 @@ Forms ask before discarding typed values, through
 - No screen shows a breadcrumb. Pages below a list pass `back` to
   `PageHeader` or `WorkspaceShell`, and that link asks before typed values are lost.
 - Every `/dashboard` workspace page shares one `WorkspaceHeader` holding the
-  menu button, a compact member search, notification bell (with badge text
+  menu button, the [member search](#member-search), notification bell (with badge text
   hidden from screen readers so the button's accessible name matches WCAG 2.2
   Label in Name), `ThemeSwitch`, and keyboard-accessible `AccountMenu` (with
   **Changer d’organisation** only when the user belongs to multiple organizations,
@@ -241,18 +241,18 @@ Forms ask before discarding typed values, through
   today's amount and keeps the week and month below it. From 1408 px (`wide:`), late payments, ending memberships and
   ended memberships stand side by side; between 1024 and 1408 px, late payments take the full row above the other two.
 - The Dashboard starts with the daily actions: gym name and **Nouveau
-  membre et encaissement**, cash-code or gym-status messages, member search, the cash totals, **Paiements en retard**,
+  membre et encaissement**, cash-code or gym-status messages, the cash totals, **Paiements en retard**,
   the two membership-end lists, the cash details, then shortcuts and the closed **Votre accès** section. An
   Owner's shortcuts show only below 1024 px, where the sidebar is hidden. Other
   roles see less on this page, so they keep them as large tiles on wide screens.
   With no lists and no cash, **Votre accès** starts open, and a role without any
   page is told to ask the Owner. A new daily list goes beside the deadline lists, never above the
-  search. **Paiements en retard** has one card per unpaid period with its payment
+  cash totals. **Paiements en retard** has one card per unpaid period with its payment
   due date, a reminder and a link to the membership, and no collection action.
   It is absent for a role that cannot read billing periods.
-- Navigation, shortcuts and member search render while the overview streams. Each section has its
+- Navigation and shortcuts render while the overview streams. Each section has its
   own loading and failure state. Deadlines render before the cash breakdown, and skeletons match
-  the final cards so late data does not move the search or the actions.
+  the final cards so late data does not move the actions.
 - The dashboard invites an eligible staff member to set up a cash code when the
   gym requires one and they have none for it; the invitation disappears after
   setup and returns after an Owner reset or a policy change. A refused
@@ -262,6 +262,24 @@ Forms ask before discarding typed values, through
   Owner instead of asking for a code. The same applies to an Owner reversal
   whose code was reset after the ledger page loaded: the refusal, not the
   loaded page, decides whether setup is offered.
+
+### Member search
+
+- `member-search/header-member-search.tsx` puts one search on every workspace page for a role that
+  can open **Membres**. From 1024 px it is a field with a results panel. Below, a button opens it
+  as a dialog. The Dashboard has no second search.
+- Results load after a pause of 250 ms, at most 10. Each names the member, code, site and
+  **Trouvé par : Code**, **Téléphone** or **Nom**. Payment and membership dates show only when the
+  API sends them, in the words of `membership-payment.ts`.
+- Row actions open over the current page, so its list, filters and scroll stay. **Encaisser**,
+  **Renouveler** and the settlement use the `CheckoutWorkspace` popups, and the results refresh
+  after a recorded payment. Actions a role may not use are absent.
+- **WhatsApp** opens the message window for a started, not suspended membership. Without a phone
+  the button is disabled and **Ajouter un numéro** saves one in place.
+- Enter opens nothing by itself. The arrows move between results, and Escape closes them and
+  returns to the field. A click outside closes the panel, except while a popup is open.
+- With no result, **Nouveau membre** opens the registration, or the simple form for a role that
+  cannot register, with the typed phone or name filled in. A short number, which looks like a code, fills nothing.
 
 ## Members, plans and memberships
 

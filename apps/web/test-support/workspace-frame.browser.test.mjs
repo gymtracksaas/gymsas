@@ -7,6 +7,24 @@ import { closeSharedBrowser, mountComponent } from "./component-browser.mjs";
 after(closeSharedBrowser);
 
 const FIXTURE = "test-support/workspace-frame.fixture.tsx";
+const ORGANIZATION = "00000000-0000-4000-8000-000000000001";
+const FOUND_MEMBER = {
+  member: {
+    id: "00000000-0000-4000-8000-000000000003",
+    siteId: "00000000-0000-4000-8000-000000000002",
+    firstName: "Salma",
+    lastName: "Alami",
+    memberCode: "1234",
+    memberNumber: null,
+    phone: "+212612345678",
+    status: "active",
+  },
+  siteName: "Centre",
+  matchReason: "name",
+  canMessage: false,
+  canEditPhone: false,
+  canAddMembership: false,
+};
 
 async function open(query = "") {
   const screen = await mountComponent(FIXTURE, { alias: { "next/link": fileURLToPath(new URL("./app-link-stub.tsx", import.meta.url)) } });
@@ -82,12 +100,30 @@ test("Changer d’organisation and the member search ask before unsaved entries 
     await expect(page.locator("body")).not.toHaveCSS("pointer-events", "none");
     assert.deepEqual(await screen.events(), []);
 
+    const asked = [];
+    await page.route("**/dashboard/member-search", async (route) => {
+      asked.push(route.request().postDataJSON());
+      await route.fulfill({ json: { ok: true, items: [FOUND_MEMBER], hasMore: false, newMemberForm: "register" } });
+    });
     const search = page.getByRole("banner").getByRole("searchbox", { name: "Rechercher un membre", exact: true });
     await search.fill("  Salma & Ali ");
     await search.press("Enter");
+    const found = page.getByRole("list", { name: "Membres trouvés", exact: true }).getByRole("listitem");
+    await expect(found).toContainText("Trouvé par : Nom");
+    assert.deepEqual(await screen.events(), []);
+    assert.deepEqual(asked, [{ organizationId: ORGANIZATION, query: "Salma & Ali" }]);
+    await search.press("ArrowDown");
+    const profile = found.getByRole("link", { name: "Voir le profil : Salma Alami", exact: true });
+    await expect(profile).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(found).toHaveCount(0);
+    await expect(search).toBeFocused();
+    await expect(search).toHaveValue("  Salma & Ali ");
+    await search.press("ArrowDown");
+    await profile.click();
     await expect(discard).toBeVisible();
     await discard.getByRole("button", { name: "Abandonner" }).click();
-    await expect.poll(screen.events).toEqual(["push /dashboard/members?organization=gym&q=Salma%20%26%20Ali"]);
+    await expect.poll(screen.events).toEqual([`push /dashboard/members/${FOUND_MEMBER.member.id}?organization=${ORGANIZATION}`]);
   } finally {
     await screen.dispose();
   }

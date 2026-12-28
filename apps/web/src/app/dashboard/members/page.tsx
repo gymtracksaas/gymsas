@@ -26,7 +26,7 @@ import { canRegisterWithoutCollect } from "../deadlines/contracts";
 import { canCreateMembership } from "../memberships/contracts";
 import { CodeButton } from "../deadlines/checkout-triggers";
 import { membershipDateText, membershipPaymentText } from "../_lib/membership-payment";
-import { workspaceHref } from "../memberships/navigation";
+import { workspaceHref } from "../_lib/workspace-href";
 import { checkoutCapabilities } from "../deadlines/checkout-capabilities";
 import { CheckoutWorkspace } from "../deadlines/checkout-workspace";
 import { canCreateMember, canFilterBySite, memberDetailHref, memberListHref, memberPageResponseValidator, memberSiteName, validUuid, type MemberListFilters, type MemberPage } from "./contracts";

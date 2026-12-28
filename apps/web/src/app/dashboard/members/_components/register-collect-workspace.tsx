@@ -15,6 +15,7 @@ import {
   type RegistrationPlanOption,
 } from "../register-options";
 import { RegisterCollectForm, type RegisterAnotherStatus, type RegisterSite } from "./register-collect-form";
+import { EMPTY_MEMBER_PREFILL, type MemberPrefill } from "../../_lib/member-prefill";
 
 export function RegisterCollectWorkspace({
   attemptScope,
@@ -27,6 +28,7 @@ export function RegisterCollectWorkspace({
   canCollect,
   sessionRevision,
   listHref,
+  prefill = EMPTY_MEMBER_PREFILL,
 }: {
   attemptScope: string;
   organizationId: string;
@@ -38,6 +40,7 @@ export function RegisterCollectWorkspace({
   canCollect: boolean;
   sessionRevision: string | null;
   listHref: string;
+  prefill?: MemberPrefill;
 }) {
   const { read, invalidate, scopeOrganizationId } = useViewData();
   const [plans, setPlans] = useState(initialPlans);
@@ -137,6 +140,7 @@ export function RegisterCollectWorkspace({
       onRegisterAnother={registerAnother}
       organizationId={organizationId}
       plans={plans}
+      prefill={round === 0 ? prefill : EMPTY_MEMBER_PREFILL}
       restarted={round > 0}
       sites={sites}
     />

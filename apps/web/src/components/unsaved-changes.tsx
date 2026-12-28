@@ -296,7 +296,7 @@ export function WorkspaceLink({
           else leave();
         } else if (guard && !isSamePageNavigation(href, window.location.href) && guard.isChanged()) {
           event.preventDefault();
-          guard.run(() => router.push(href));
+          guard.run(() => router.push(href, { scroll: props.scroll }));
         }
       }}
     />

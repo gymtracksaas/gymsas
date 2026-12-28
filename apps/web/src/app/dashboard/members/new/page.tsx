@@ -7,13 +7,14 @@ import { getMeContext } from "@/lib/api/me-context";
 import { createMemberAction } from "../actions";
 import { canCreateMember, customRoleAllows } from "../contracts";
 import { MemberForm } from "../_components/member-form";
+import { prefillFromParams, type MemberPrefillParams } from "../../_lib/member-prefill";
 import { MemberFailure } from "../_components/member-state";
 import { MembersWorkspace } from "../_components/members-workspace";
 import { selectedOrganization } from "@/app/dashboard/_lib/selected-organization";
 
 export const dynamic = "force-dynamic";
 
-export default async function NewMemberPage({ searchParams }: { searchParams: Promise<{ organization?: string | string[] }> }) {
+export default async function NewMemberPage({ searchParams }: { searchParams: Promise<MemberPrefillParams & { organization?: string | string[] }> }) {
   const params = await searchParams;
   const selection = await selectedOrganization(params.organization, "/dashboard/members/new");
   if ("failure" in selection) return <MemberFailure failure={selection.failure} />;
@@ -95,6 +96,7 @@ export default async function NewMemberPage({ searchParams }: { searchParams: Pr
         <MemberForm
           action={createMemberAction}
           organizationId={organization.id}
+          prefill={prefillFromParams(params)}
           sites={sites.map(({ id, name }) => ({ id, name }))}
         />
         <div>

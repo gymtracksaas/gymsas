@@ -13,7 +13,7 @@ export const routeTemplates = [
   "/admin/organizations/new", "/admin/organizations/[organizationId]", "/api/profile-photos/me",
   "/api/profile-photos/members/[memberId]", "/api/profile-photos/staff/[staffMembershipId]", "/api/session/activity", "/auth/callback", "/book-demo", "/book-demo/submit",
   "/dashboard", "/dashboard/announcements", "/dashboard/caisse", "/dashboard/deadlines", "/dashboard/deadlines/checkout-read", "/dashboard/deadlines/export", "/dashboard/deadlines/last-reminder", "/dashboard/deadlines/message-check", "/dashboard/deadlines/message-texts", "/dashboard/deadlines/reminder-queue", "/dashboard/deadlines/reminder-state", "/dashboard/history",
-  "/dashboard/members", "/dashboard/members/new", "/dashboard/members/payments-read", "/dashboard/members/register", "/dashboard/members/[memberId]",
+  "/dashboard/member-search", "/dashboard/members", "/dashboard/members/new", "/dashboard/members/payments-read", "/dashboard/members/register", "/dashboard/members/[memberId]",
   "/dashboard/members/[memberId]/edit", "/dashboard/memberships", "/dashboard/memberships/new",
   "/dashboard/memberships/member-search", "/dashboard/memberships/[membershipId]", "/dashboard/memberships/[membershipId]/edit", "/dashboard/messages",
   "/dashboard/payments", "/dashboard/payments/collector-search", "/dashboard/plans", "/dashboard/plans/new",

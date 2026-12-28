@@ -2,6 +2,7 @@ import {
   memberStatuses,
   membershipStatuses,
 } from '../../database/schema/index.js';
+import { invalidRequest } from '../errors/customer-domain.error.js';
 import { bodyRecord, required, validatedFields } from './body.js';
 import * as scalar from './scalars.js';
 import { pagination, queryRecord } from './query.js';
@@ -130,13 +131,15 @@ export function memberQuery(value: unknown) {
     'status',
     'include',
   ]);
+  const search = searchField(query);
+  if (query.include === 'search' && search.q === undefined) invalidRequest();
   return {
     ...pagination(query),
     ...(query.afterId === undefined ? {} : { afterId: scalar.uuid(query.afterId) }),
-    ...searchField(query),
+    ...search,
     ...(query.include === undefined
       ? {}
-      : { include: scalar.enumValue(['membership-summary'] as const)(query.include) }),
+      : { include: scalar.enumValue(['membership-summary', 'search'] as const)(query.include) }),
     ...(query.siteId === undefined
       ? {}
       : { siteId: scalar.uuid(query.siteId) }),
