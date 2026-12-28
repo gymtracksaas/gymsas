@@ -63,6 +63,7 @@ const stubs = new Map([
      export const IdCard = Icon("IdCard");
      export const LayoutDashboard = Icon("LayoutDashboard");
      export const LogOut = Icon("LogOut");
+     export const History = Icon("History");
      export const Megaphone = Icon("Megaphone");
      export const Menu = Icon("Menu");
      export const PanelLeft = Icon("PanelLeft");

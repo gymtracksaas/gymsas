@@ -55,6 +55,7 @@ const screens = [
   ["staff/page.tsx", "default", "Équipe", roleDenied],
   ["staff/[staffMembershipId]/page.tsx", "default", "Équipe", roleDenied],
   ["announcements/page.tsx", "default", "Annonces", roleDenied],
+  ["history/page.tsx", "default", "Historique", roleDenied],
   ["roles/page.tsx", "default", "Rôles", roleDenied],
   ["roles/[roleId]/page.tsx", "default", "Rôles", roleDenied],
   ["roles/new/screen.tsx", "NewRoleScreen", "Rôles", roleDenied],

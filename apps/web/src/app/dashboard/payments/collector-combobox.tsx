@@ -10,15 +10,50 @@ import {
   type CollectorSearchOption,
 } from "./collector-search-contract";
 
-export function LedgerCollectorCombobox({
-  organizationId,
-  selectedAuthUserId,
-  selectedLabel,
-}: {
+interface StaffPersonTexts {
+  label: string;
+  placeholder: string;
+  triggerLabel: string;
+  unavailable: string;
+  moreLabel: string;
+  loadingLabel: string;
+  countLabel: (count: number) => string;
+  emptyLabel: (query: string) => string;
+  all: { label: string; detail: string };
+  selectedDetail: string;
+}
+
+interface StaffPersonSelection {
   organizationId: string;
   selectedAuthUserId?: string;
   selectedLabel: string;
-}) {
+}
+
+const COLLECTOR_TEXTS: StaffPersonTexts = {
+  label: "Encaissé par",
+  placeholder: "Rechercher un encaisseur",
+  triggerLabel: "Afficher les encaisseurs",
+  unavailable: "La recherche d’encaisseurs est indisponible.",
+  moreLabel: "Afficher plus d’encaisseurs",
+  loadingLabel: "Chargement des encaisseurs…",
+  countLabel: (count) => count === 1 ? "1 encaisseur" : `${count} encaisseurs`,
+  emptyLabel: (query) => query ? `Aucun encaisseur ne correspond à « ${query} ».` : "Aucun encaisseur disponible.",
+  all: { label: "Tous les encaisseurs", detail: "Sans filtre par encaisseur" },
+  selectedDetail: "Encaisseur sélectionné",
+};
+
+export function LedgerCollectorCombobox(props: StaffPersonSelection) {
+  return <StaffPersonCombobox {...props} name="recordedByAuthUserId" texts={COLLECTOR_TEXTS} />;
+}
+
+export function StaffPersonCombobox({
+  name,
+  organizationId,
+  selectedAuthUserId,
+  selectedLabel,
+  texts,
+}: StaffPersonSelection & { name: string; texts: StaffPersonTexts }) {
+  const { all, selectedDetail, unavailable, ...comboboxTexts } = texts;
   const [draft, setDraft] = useState(selectedAuthUserId ?? "");
   const input = useRef<HTMLInputElement>(null);
   const results = useRef(new Map<string, { expires: number; items: CollectorSearchOption[]; hasMore: boolean }>());
@@ -33,10 +68,10 @@ export function LedgerCollectorCombobox({
         body: JSON.stringify({ organizationId, query, offset: page * COLLECTOR_SEARCH_LIMIT }),
         signal,
       });
-      if (!response.ok) throw new Error("La recherche d’encaisseurs est indisponible.");
+      if (!response.ok) throw new Error(unavailable);
       const payload: unknown = await response.json();
       const outcome = parseCollectorSearchOutcome(payload);
-      if (!outcome) throw new Error("La recherche d’encaisseurs est indisponible.");
+      if (!outcome) throw new Error(unavailable);
       if (!outcome.ok) throw new Error(outcome.message);
       const result = { items: outcome.items, hasMore: outcome.hasMore, expires: Date.now() + 300_000 };
       signal.throwIfAborted();
@@ -44,28 +79,22 @@ export function LedgerCollectorCombobox({
       results.current.set(key, result);
       return result;
     },
-    [organizationId],
+    [organizationId, unavailable],
   );
 
-  const pinnedOptions = [{ value: "", label: "Tous les encaisseurs", detail: "Sans filtre par encaisseur" }];
+  const pinnedOptions = [{ value: "", ...all }];
   if (selectedAuthUserId) {
-    pinnedOptions.push({ value: selectedAuthUserId, label: selectedLabel, detail: "Encaisseur sélectionné" });
+    pinnedOptions.push({ value: selectedAuthUserId, label: selectedLabel, detail: selectedDetail });
   }
 
   return (
     <div className="flex min-w-44 flex-1 flex-col gap-1.5 text-sm font-medium sm:max-w-56">
-      <input ref={input} type="hidden" name="recordedByAuthUserId" value={draft} readOnly />
+      <input ref={input} type="hidden" name={name} value={draft} readOnly />
       <AsyncCombobox
         value={draft}
-        label="Encaissé par"
-        placeholder="Rechercher un encaisseur"
-        triggerLabel="Afficher les encaisseurs"
-        unavailable="La recherche d’encaisseurs est indisponible."
+        {...comboboxTexts}
+        unavailable={unavailable}
         retryLabel="Réessayer"
-        moreLabel="Afficher plus d’encaisseurs"
-        loadingLabel="Chargement des encaisseurs…"
-        countLabel={(count) => count === 1 ? "1 encaisseur" : `${count} encaisseurs`}
-        emptyLabel={(query) => query ? `Aucun encaisseur ne correspond à « ${query} ».` : "Aucun encaisseur disponible."}
         load={load}
         pinnedOptions={pinnedOptions}
         onValueChange={(value) => {

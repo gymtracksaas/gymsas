@@ -529,6 +529,7 @@ test("the role directory paths reach the API through the reviewed transport", as
     };
 
     for (const path of [
+      "/history?limit=25",
       "/staff-roles",
       "/staff-roles/permissions",
       "/staff-roles/00000000-0000-4000-8000-000000000080",
@@ -566,6 +567,7 @@ test("the role directory path allowlist still rejects traversal and non-role tar
       "/staff-roles/%2f..%2fadmin/organizations",
       "/staff-roles\\..\\admin\\organizations",
       "/staff-roles-extra",
+      "/history-extra",
       "/v1/me/context",
       "//other.example/staff-roles",
     ]) {

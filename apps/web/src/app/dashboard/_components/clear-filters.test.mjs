@@ -91,7 +91,7 @@ test("a filter on a site outside the reader's access can still be cleared", asyn
     assert.match(html, new RegExp(`data-shell="${organization.id}"`));
     return [...html.matchAll(/<a[^>]*href="([^"]*)"[^>]*>Réinitialiser<\/a>/g)].map((match) => match[1]);
   };
-  for (const page of ["members", "memberships", "plans", "payments"]) {
+  for (const page of ["members", "memberships", "plans", "payments", "history"]) {
     assert.deepEqual(await refuse(`${page}/page.tsx`, organization), [`/dashboard/${page}?organization=${organization.id}`], page);
     assert.deepEqual(await refuse(`${page}/page.tsx`, reader), [], `${page} without the permission`);
   }

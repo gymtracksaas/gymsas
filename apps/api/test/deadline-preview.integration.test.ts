@@ -166,23 +166,23 @@ describe('deadline preview pagination', () => {
             ((now() AT TIME ZONE 'Africa/Casablanca')::date - 10),
             ((now() AT TIME ZONE 'Africa/Casablanca')::date + 20), 'active')`;
         await tx`UPDATE app.memberships SET start_date =
-            ((now() AT TIME ZONE 'Africa/Casablanca')::date + 2 - interval '1 month' + interval '1 day')::date
+            ((now() AT TIME ZONE 'Africa/Casablanca')::date + 3 - interval '48 months')::date
           WHERE id = ${upcoming[0]!}`;
         await tx`UPDATE app.memberships SET start_date =
-            ((now() AT TIME ZONE 'Africa/Casablanca')::date - 1 - interval '1 month' + interval '1 day')::date
+            ((now() AT TIME ZONE 'Africa/Casablanca')::date - interval '48 months')::date
           WHERE id = ${expired[0]!}`;
         await tx`INSERT INTO app.membership_periods(id, organization_id, site_id, customer_id, membership_id,
             starts_on, ends_on_exclusive, due_date, price_minor, status)
           VALUES
             (${upcomingPeriod}, ${atlas}, ${atlasOne}, ${customerIds[0]!}, ${upcoming[0]!},
-              ((now() AT TIME ZONE 'Africa/Casablanca')::date + 2 - interval '1 month' + interval '1 day')::date,
+              ((now() AT TIME ZONE 'Africa/Casablanca')::date + 3 - interval '48 months' + interval '47 months')::date,
               ((now() AT TIME ZONE 'Africa/Casablanca')::date + 3),
-              ((now() AT TIME ZONE 'Africa/Casablanca')::date + 2 - interval '1 month' + interval '1 day')::date,
+              ((now() AT TIME ZONE 'Africa/Casablanca')::date + 3 - interval '48 months' + interval '47 months')::date,
               25000, 'expected'),
             (${expiredPeriod}, ${atlas}, ${atlasOne}, ${customerIds[upcoming.length]!}, ${expired[0]!},
-              ((now() AT TIME ZONE 'Africa/Casablanca')::date - 1 - interval '1 month' + interval '1 day')::date,
+              ((now() AT TIME ZONE 'Africa/Casablanca')::date - interval '48 months' + interval '47 months')::date,
               ((now() AT TIME ZONE 'Africa/Casablanca')::date),
-              ((now() AT TIME ZONE 'Africa/Casablanca')::date - 1 - interval '1 month' + interval '1 day')::date,
+              ((now() AT TIME ZONE 'Africa/Casablanca')::date - interval '48 months' + interval '47 months')::date,
               25000, 'expected')`;
       });
 
@@ -804,14 +804,14 @@ describe('dashboard deadline previews', () => {
           const delta = offsets[index]!;
           await tx`INSERT INTO app.memberships(id, organization_id, site_id, customer_id, membership_plan_id, start_date, end_date, status)
             VALUES (${upcoming[index]!}, ${org}, ${site}, ${customerIds[index]!}, ${index === 3 ? zeroPlanId : planId},
-              ((now() AT TIME ZONE 'Africa/Casablanca')::date + ${delta}::int - interval '1 month' + interval '1 day')::date,
+              ((now() AT TIME ZONE 'Africa/Casablanca')::date + ${delta}::int + 1 - interval '48 months')::date,
               ((now() AT TIME ZONE 'Africa/Casablanca')::date + ${delta}::int), 'active')`;
         }
         for (let index = 0; index < expired.length; index += 1) {
           const delta = -offsets[index]!;
           await tx`INSERT INTO app.memberships(id, organization_id, site_id, customer_id, membership_plan_id, start_date, end_date, status)
             VALUES (${expired[index]!}, ${org}, ${site}, ${customerIds[upcoming.length + index]!}, ${planId},
-              ((now() AT TIME ZONE 'Africa/Casablanca')::date + ${delta}::int - interval '1 month' + interval '1 day')::date,
+              ((now() AT TIME ZONE 'Africa/Casablanca')::date + ${delta}::int + 1 - interval '48 months')::date,
               ((now() AT TIME ZONE 'Africa/Casablanca')::date + ${delta}::int), 'active')`;
         }
         await tx`INSERT INTO app.memberships(id, organization_id, site_id, customer_id, membership_plan_id, start_date, end_date, status)
@@ -826,10 +826,11 @@ describe('dashboard deadline previews', () => {
         ) => {
           await tx`INSERT INTO app.membership_periods(id, organization_id, site_id, customer_id, membership_id,
               starts_on, ends_on_exclusive, due_date, price_minor, status, exempt_reason)
-            SELECT ${periodId}, m.organization_id, m.site_id, m.customer_id, m.id, m.start_date,
-              (m.start_date + make_interval(months => m.interval_months))::date, m.start_date, m.price_minor,
-              ${status}, ${exemptReason}
-            FROM app.memberships m WHERE m.id = ${membershipId}`;
+            SELECT ${periodId}, m.organization_id, m.site_id, m.customer_id, m.id, last_month.starts_on,
+              m.end_date + 1, last_month.starts_on, m.price_minor, ${status}, ${exemptReason}
+            FROM app.memberships m,
+              LATERAL (SELECT (m.start_date + interval '47 months')::date AS starts_on) AS last_month
+            WHERE m.id = ${membershipId}`;
         };
         await insertPeriod(periodUpcomingOverdue, upcoming[0]!, 'expected');
         await insertPeriod(periodUpcomingPaid, upcoming[1]!, 'expected');

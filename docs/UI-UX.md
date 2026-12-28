@@ -33,8 +33,8 @@ shadcn/ui copies component source into this repository; we own that source.
   when absent from the browser list (e.g. `UTC`), and submits the exact IANA
   identifier.
 - `@ui-sdk/react` and `@ui-sdk/core` are approved only for behaviours the installed shadcn/Radix
-  controls do not provide cleanly. The membership member picker and the Caisse collector picker
-  use them. Style them with the semantic tokens and keep their CSS and other component libraries
+  controls do not provide cleanly. The membership member picker, the Caisse collector picker and the
+  Historique person picker use them. Style them with the semantic tokens and keep their CSS and other component libraries
   out of the app. Compare any further use with the installed components first, and keep server
   authorization and Server Action contracts in the existing request path.
 
@@ -98,13 +98,13 @@ shadcn/ui copies component source into this repository; we own that source.
   do not replace native table roles with redundant ARIA roles. Announcement
   readings expand in the page flow so the full list scrolls with the keyboard;
   the load-more control keeps focus while loading and when the last page arrives.
-- Members, Memberships, Plans and Caisse show **Réinitialiser**
+- Members, Memberships, Plans, Caisse and Historique show **Réinitialiser**
   only while the address holds a filter or a search (`_lib/applied-filters.ts`).
   An unavailable list, an invalid filter or a site outside the reader's access keeps
   the action. A role that cannot open the page at all does not get it. Clearing shows the
   complete list and moves the focus to the first filter field. The fields never
   move when the action appears.
-- Under 640 px, Échéances and Caisse show each table row as a card with its
+- Under 640 px, Échéances, Caisse and Historique show each table row as a card with its
   actions (`_components/phone-rows.ts`). The same elements are restyled, so a row
   and its actions exist once. Rows keep native table elements and an
   accessible name: the member and number, or the amount and date.
@@ -339,6 +339,12 @@ Forms ask before discarding typed values, through
 - **Voir la modification exacte** opens a dialog "Modifier l’accès de <name> ?" with the role before and after, sites removed, sites added, then **Ne pourra plus** (danger tokens, icon) before **Pourra maintenant** (success tokens, icon). Permission keys are shown with the role editor's catalog labels. The proposal ID and expiry time are not shown. Removing the last site adds "<name> ne verra aucun site tant que vous n’en attribuez pas." An unchanged selection shows "Rien à modifier." without a confirm button. **Annuler**, **Fermer** or Escape keeps the selection and returns focus to **Voir la modification exacte**. Confirming sends only the reviewed proposal once; success changes the dialog to "Accès mis à jour" and leaves a success message on the page. A conflict or expired review closes the dialog and asks for a new preview; an unknown result stays in the dialog without a confirm button and blocks another preview until reload. Deactivation keeps its warning and confirmation steps; its result uses the same success or error style.
 - **Créer un rôle** displays catalog task names, availability and prerequisites together.
   Requirements are explained beside the checkbox and never selected automatically.
+
+## History
+
+- **Historique**, the last entry of **Administration**, is for the Owner only. It lists the sensitive actions of the gym, newest first, 25 per page. Each line is one sentence, such as « Karim Alaoui a modifié la fiche du membre 124 », with the date in the time zone of the site, the old and new values, and links to the records that still exist. `history/sentences.ts` owns the words.
+- A reversal shows its amount and reason. A person without a name is **Auteur inconnu**, an action without a site is **Toute la salle**, and values removed with a member read **Valeurs effacées avec le membre**. An action or field that the web does not know yet gets a neutral text, never its stored name.
+- The page makes one request. The **Personne** list is read only when the Owner opens it. **Membre** accepts the short code or the old `GT-000123` number; any other text, like a wrong date, shows a message and reads no history. Filters wait for **Appliquer les filtres** and stay in the page links.
 
 ## Announcements
 

@@ -52,6 +52,7 @@ function setup(overrides: Partial<FinancialFixture> = {}, rollout = RbacRolloutS
       service.correct(user, org, key, id, body),
     fixture: harness.fixture,
     writes: harness.writes,
+    statements: harness.statements,
     provider,
   };
 }
@@ -198,6 +199,15 @@ describe('cash PIN policy toggle', () => {
     const { setPolicy, writes } = setup();
 
     await expect(setPolicy({ cashPinRequired: true })).resolves.toEqual({ cashPinRequired: true });
+    expect(writes).toHaveLength(2);
+    expect(writes[0]?.sql).toContain('INSERT INTO app.organization_cash_settings');
+    expect(writes[1]?.sql).toContain('INSERT INTO private.audit_events');
+  });
+
+  it('writes no history line when the toggle keeps its value', async () => {
+    const { setPolicy, writes } = setup({ cashPinRequired: true });
+
+    await expect(setPolicy({ cashPinRequired: true })).resolves.toEqual({ cashPinRequired: true });
     expect(writes).toHaveLength(1);
     expect(writes[0]?.sql).toContain('INSERT INTO app.organization_cash_settings');
   });
@@ -328,6 +338,18 @@ describe('cash collection PIN gate', () => {
 });
 
 describe('cash reversal boundary', () => {
+  it('records the command, the history line and its reason in one statement', async () => {
+    const { correct, statements, writes } = setup(collectFixture());
+
+    await correct(paymentId, { reason: 'Correction' });
+
+    const audited = statements.filter((statement) => statement.includes('private.audit_events'));
+    expect(audited).toHaveLength(1);
+    expect(audited[0]).toContain('idempotency_requests');
+    expect(audited[0]).toContain('INSERT INTO private.audit_event_personal_values');
+    expect(writes.filter((write) => write.table === 'audit_events')).toEqual([]);
+  });
+
   it('keeps a payments.collect holder out of reversals', async () => {
     const actions = ['payments.collect', 'periods.read', 'memberships.read', 'members.read'] as const;
     const { correct, writes } = setup(collectFixture({

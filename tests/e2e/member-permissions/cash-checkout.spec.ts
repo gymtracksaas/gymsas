@@ -1263,3 +1263,83 @@ registrationTest("an uncertain registration asks before Check the member list le
   expect(traffic.registrationPosts - postsBefore).toBe(2);
   expect(harness.queryRows(`SELECT id FROM app.payments WHERE organization_id='${organization}'`)).toHaveLength(1);
 });
+
+test("Historique shows the owner an edited phone and a reversed payment, and refuses the manager", async ({ page, acceptance }) => {
+  const { owner, manager } = JOURNEY_FIXTURES;
+  const { harness } = acceptance;
+  const org = randomUUID(), site = randomUUID(), member = randomUUID(), plan = randomUUID();
+  const membership = randomUUID(), period = randomUUID(), managerMembership = randomUUID();
+  harness.adminSql(`
+    INSERT INTO app.organizations(id,name,slug,status) VALUES ('${org}','History test','history-${org}','active');
+    INSERT INTO app.staff_memberships(organization_id,auth_user_id,role,display_name) VALUES ('${org}','${owner.userId}','owner','Karim Alaoui');
+    INSERT INTO app.staff_memberships(id,organization_id,auth_user_id,role) VALUES ('${managerMembership}','${org}','${manager.userId}','manager');
+    INSERT INTO app.sites(id,organization_id,name,timezone) VALUES ('${site}','${org}','History site','Africa/Casablanca');
+    INSERT INTO app.site_assignments(organization_id,staff_membership_id,site_id) VALUES ('${org}','${managerMembership}','${site}');
+    INSERT INTO app.customers(id,organization_id,site_id,first_name,last_name,phone) VALUES ('${member}','${org}','${site}','History','Member','+212600000783');
+    INSERT INTO app.membership_plans(id,organization_id,name,duration_months,price) VALUES ('${plan}','${org}','Mensuel',1,100);
+    INSERT INTO app.memberships(id,organization_id,site_id,customer_id,membership_plan_id,start_date,end_date)
+      VALUES ('${membership}','${org}','${site}','${member}','${plan}','2020-01-01','2020-01-31');
+    INSERT INTO app.membership_periods(id,organization_id,site_id,customer_id,membership_id,starts_on,ends_on_exclusive,due_date,price_minor)
+      VALUES ('${period}','${org}','${site}','${member}','${membership}','2020-01-01','2020-02-01','2020-01-01',10000);`);
+  const code = String(harness.queryRows(`SELECT member_code::text AS code FROM app.customers WHERE id = '${member}'`)[0]?.code);
+  const historyPath = `/dashboard/history?organization=${org}`;
+  const phoneLine = page.getByRole("row", { name: `Karim Alaoui a modifié la fiche du membre ${code}` });
+  const reversalLine = page.getByRole("row", { name: new RegExp(`^Karim Alaoui a inversé un paiement de 100,00\\sMAD du membre ${code}`) });
+
+  await signIn(page, owner);
+  await test.step("the owner changes the phone", async () => {
+    await page.goto(`/dashboard/members/${member}?organization=${org}`);
+    await page.getByRole("link", { name: "Modifier le membre" }).click();
+    const edit = page.getByRole("dialog", { name: "Modifier le membre" });
+    await edit.getByLabel("Téléphone", { exact: true }).fill("+212600000784");
+    await edit.getByRole("button", { name: "Enregistrer le membre" }).click();
+    await expect(edit).toHaveCount(0);
+    expect(harness.queryRows(`SELECT phone FROM app.customers WHERE id = '${member}'`)).toEqual([{ phone: "+212600000784" }]);
+  });
+
+  await test.step("the owner collects then reverses a payment", async () => {
+    await page.goto(`/dashboard/deadlines?organization=${org}&view=overdue`);
+    await page.getByRole("row").filter({ hasText: "History Member" }).getByRole("button", { name: "Encaisser", exact: true }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByRole("button", { name: "Confirmer les 100,00 MAD" }).click();
+    await expect(dialog.getByText("Paiement enregistré.")).toBeVisible();
+    await dialog.getByRole("button", { name: "Fermer" }).click();
+    await page.goto(`/dashboard/payments?organization=${org}`);
+    await page.getByRole("row").filter({ hasText: "100,00 MAD" }).getByRole("button", { name: "Corriger", exact: true }).click();
+    await dialog.getByLabel("Motif de correction").fill("Montant saisi deux fois");
+    await dialog.getByRole("button", { name: "Confirmer la correction" }).click();
+    await expect(dialog.getByText("Correction enregistrée. Le reçu d’origine est conservé et marqué comme inversé.")).toBeVisible();
+  });
+
+  await test.step("both lines are complete and filters narrow them", async () => {
+    await page.goto(historyPath);
+    await expect(page.getByRole("heading", { level: 1, name: "Historique", exact: true })).toBeVisible();
+    await expect(page.locator("tbody").getByRole("row")).toHaveCount(2);
+    await expect(phoneLine).toContainText("+212600000783");
+    await expect(phoneLine).toContainText("+212600000784");
+    await expect(phoneLine).toContainText("History site");
+    await expect(reversalLine).toContainText("Montant saisi deux fois");
+    await expectPhoneCard(page, phoneLine, ["Voir le membre"]);
+
+    await page.getByRole("combobox", { name: "Type d’action", exact: true }).selectOption({ label: "Paiements" });
+    await page.getByLabel("Membre", { exact: true }).fill(code);
+    await page.getByRole("button", { name: "Appliquer les filtres" }).click();
+    await expect(page).toHaveURL(url => url.searchParams.get("category") === "payment" && url.searchParams.get("member") === code);
+    await expect(phoneLine).toHaveCount(0);
+    await expect(reversalLine).toBeVisible();
+
+    await page.getByLabel("Membre", { exact: true }).fill("History");
+    await page.getByRole("button", { name: "Appliquer les filtres" }).click();
+    await expect(page.getByText("Saisissez le code du membre, par exemple 124, ou son ancien numéro, par exemple GT-000255.")).toBeVisible();
+  });
+
+  await test.step("the manager is refused", async () => {
+    await signOut(page);
+    await expect(page).toHaveURL(/\/$/);
+    await signIn(page, manager);
+    await page.goto(historyPath);
+    await expect(page.getByText("Votre rôle ne donne pas accès à la page Historique.")).toBeVisible();
+    await expect(page.getByRole("row")).toHaveCount(0);
+    await expect(page.getByRole("link", { name: "Historique", exact: true })).toHaveCount(0);
+  });
+});

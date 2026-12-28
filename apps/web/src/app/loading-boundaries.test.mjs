@@ -29,6 +29,7 @@ const HIGH_CARDINALITY_LINKS = [
   ["dashboard/deadlines/page.tsx", "/dashboard/memberships/"],
   ["dashboard/deadlines/checkout-dialog.tsx", 'href="/dashboard"'],
   ["dashboard/plans/page.tsx", "/dashboard/plans/${encodeURIComponent(plan.id)}"],
+  ["dashboard/history/page.tsx", "href={link.href}"],
   ["dashboard/roles/page.tsx", "roleDetailHref"],
   ["dashboard/staff/page.tsx", "staffDetailHref("],
   ["dashboard/memberships/_components/membership-list.tsx", "workspaceHref"],
@@ -66,6 +67,7 @@ test("primary navigation never prefetches so clicks always show the route loadin
 test("payment, deadline, site and form routes have local loading states", () => {
   for (const [segment, skeleton] of [
     ["dashboard/deadlines", "OperationalListSkeleton"],
+    ["dashboard/history", "OperationalListSkeleton"],
     ["dashboard/payments", "OperationalListSkeleton"],
     ["dashboard/sites", "OperationalListSkeleton"],
     ["admin/organizations/new", "FormFieldsSkeleton"],

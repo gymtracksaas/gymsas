@@ -1,0 +1,66 @@
+# Gym history API notes
+
+`GET /history` lists the sensitive actions done in one gym for its Owner. The Web page
+is named **Historique**. The shape is in the
+[contract](../customer-domain-api-contract.yaml); shared rules are in
+[Domain API notes](../api-notes.md).
+
+## What the Owner sees
+
+All lines live in `private.audit_events`. A line is visible only when its writer gives it
+a `history_category`. Without one it stays private: Platform Admin actions, credentials,
+announcements and normal daily work (payments, registrations, renewals).
+
+| Category | Actions |
+| --- | --- |
+| `member` | `member.updated` |
+| `membership` | `membership.updated` |
+| `payment` | `payment.reverse` |
+| `staff` | `staff.created`, `staff_membership.deactivated`, `staff.assignment_changed`, `staff.cash_pin_reset` |
+| `role` | `staff_role.created`, `staff_role.permissions_updated` |
+| `plan` | `membership_plan.created`, `membership_plan.updated` |
+| `site` | `site.created`, `site.updated` by the Owner |
+| `settings` | `settings.cash_pin_policy_updated` |
+
+- RLS shows these lines only to the live Owner of the gym. The API refuses every other
+  role. Nothing in the app can update or delete a line.
+- A line is written in the same transaction as its action. A failed action leaves no
+  line, and a save that changes nothing writes none.
+- One statement reads the page. With `actorAuthUserId`, an empty page adds one read of
+  the person's name.
+- Pages use `afterId` and `beforeId`, never an offset. Dates are days in
+  `Africa/Casablanca`.
+- Lines written before migration `20261228005500` have no member code and may have no
+  old values. They still open.
+
+## Personal values
+
+Names, phones, emails and free text about a member go in
+`private.audit_event_personal_values`, never in `metadata`. The line keeps only the names
+of the changed fields, the member's short code, the person and the time.
+
+- Deleting the member row deletes these values. The line stays.
+- `private.erase_member_history_values(organization_id, member_id)` erases the values
+  and returns their count. No role can execute it yet: the feature that removes a
+  member's data must grant it with its own access rule.
+- A value that no longer exists is reported in `erasedFields`.
+
+Never record a password, cash code, verifier, token or WhatsApp text, in either table.
+
+## How a new feature adds an action to Historique
+
+1. Call `AdminAuditService.record` or `recordAuditEvent` with the `tx` of the action,
+   after the write succeeded.
+2. Add `history` with a `category`. Add `siteId` when the action belongs to one site and
+   `memberId` when it concerns a member. The database fills in the member code.
+3. Put other values in `metadata.changes` with `historyChanges(before, after)`. Read the
+   old values in the same transaction, after the organization lock.
+4. Put personal values in `history.personal`. This needs `memberId`.
+5. A new field or target type also needs the allowlist in
+   `apps/api/src/gym-history/gym-history.mapper.ts`, the contract and the Web sentence. A
+   new category also needs a migration for its CHECK.
+6. Test that the line exists, that a failed or empty save writes none, and that no
+   personal value is in `metadata`.
+
+A payment command passes the same `history` and `metadata` to `recordCommands`, which
+keeps its single statement.

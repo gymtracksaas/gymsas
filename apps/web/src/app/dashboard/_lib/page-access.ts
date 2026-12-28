@@ -11,6 +11,7 @@ export const WORKSPACE_PAGE_KEYS = [
   "staff",
   "announcements",
   "roles",
+  "history",
 ] as const;
 
 export type WorkspacePageKey = (typeof WORKSPACE_PAGE_KEYS)[number];
@@ -26,6 +27,7 @@ const WORKSPACE_PAGE_LABELS: Record<WorkspacePageKey, string> = {
   staff: "Équipe",
   announcements: "Annonces",
   roles: "Rôles",
+  history: "Historique",
 };
 
 const UUID_PATTERN =
@@ -81,6 +83,7 @@ export function canOpenWorkspacePage(
     case "staff":
     case "announcements":
     case "roles":
+    case "history":
       return organization.role === "owner";
   }
 }

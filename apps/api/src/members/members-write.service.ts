@@ -2,6 +2,8 @@ import { Injectable } from '@nestjs/common';
 import { and, eq, sql } from 'drizzle-orm';
 import type { AuthenticatedUser } from '../auth/auth-user.js';
 import { RbacRolloutState } from '../authorization/rbac-rollout.js';
+import { recordAuditEvent } from '../admin-provisioning/admin-audit.service.js';
+import { historyChanges } from '../admin-provisioning/history-changes.js';
 import { DatabaseService } from '../database/database.service.js';
 import { customers } from '../database/schema/customers.schema.js';
 import { memberInsert, memberUpdate, toMember } from '../customer-domain/index.js';
@@ -109,10 +111,34 @@ export class MembersWriteService {
         rbacRollout: this.rbacRollout,
       }, async (tx, scope) => {
         const { memberId, patch } = deferred.value();
+        const [previous] = await tx.select({
+          firstName: customers.firstName,
+          lastName: customers.lastName,
+          phone: customers.phone,
+          email: customers.email,
+          status: customers.status,
+        }).from(customers).where(and(eq(customers.id, memberId), customerPredicate(scope, customers)));
+        if (!previous) throw new CustomerDomainError('NOT_FOUND');
         const [row] = await tx.update(customers).set(memberUpdate(patch, new Date()))
           .where(and(eq(customers.id, memberId), customerPredicate(scope, customers)))
           .returning();
         if (!row) throw new CustomerDomainError('NOT_FOUND');
+        const { status: previousStatus, ...previousPersonal } = previous;
+        const personal = historyChanges(previousPersonal, {
+          firstName: row.firstName, lastName: row.lastName, phone: row.phone, email: row.email,
+        });
+        const changes = historyChanges({ status: previousStatus }, { status: row.status });
+        if (Object.keys(personal).length > 0 || Object.keys(changes).length > 0) {
+          await recordAuditEvent(tx, {
+            actorAuthUserId: user.id,
+            eventType: 'member.updated',
+            organizationId: scope.organizationId,
+            resourceType: 'member',
+            resourceId: row.id,
+            metadata: { changes },
+            history: { category: 'member', siteId: row.siteId, memberId: row.id, personal },
+          });
+        }
         return toMember(row);
       }, deferred.validate);
     } catch (error) {

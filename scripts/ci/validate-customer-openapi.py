@@ -220,7 +220,7 @@ def validate_customer():
         "/announcements/{id}/withdraw", "/announcements/{id}/read", "/announcements/{id}/readers",
         "/membership-plans", "/membership-plans/{planId}",
         "/memberships", "/memberships/{membershipId}",
-        "/dashboard-overview", "/membership-deadlines", "/membership-deadlines/export",
+        "/dashboard-overview", "/membership-deadlines", "/membership-deadlines/export", "/history",
     ])
     check(paths == expected, f"path set mismatch: {paths}")
     check(not any(p.startswith("/v1") for p in paths), "/v1 prefix found")
@@ -255,7 +255,7 @@ def validate_customer():
                 check("409" in responses, f"{label}: missing 409")
                 check(op["requestBody"]["required"] is True,
                       f"{label}: requestBody not required")
-    check(ops == 25, f"expected 25 operations, found {ops}")
+    check(ops == 26, f"expected 26 operations, found {ops}")
 
     # --- query allowlists --------------------------------------------------------
     def params(path, method, location="query"):
@@ -265,12 +265,14 @@ def validate_customer():
             if resolve(p)["in"] == location
         )
 
-    for projected in ("/announcements", "/announcements/count", "/announcements/history", "/members", "/membership-plans", "/memberships", "/membership-deadlines"):
+    for projected in ("/announcements", "/announcements/count", "/announcements/history", "/members", "/membership-plans", "/memberships", "/membership-deadlines", "/history"):
         check("X-Gymtrack-Workspace" in params(projected, "get", "header"),
               f"{projected} list must accept the workspace projection header")
 
     check(params("/announcements/recipients", "get") == ["ids", "kind"], "recipient count query keys")
     check(params("/announcements/{id}/readers", "get") == ["limit", "offset"], "announcement reader query keys")
+    check(params("/history", "get") == ["actorAuthUserId", "afterId", "beforeId", "category", "from", "limit", "member", "siteId", "to"],
+          "history query keys")
     check(params("/members", "get") == ["afterId", "limit", "offset", "q", "siteId", "status"],
           f"member list query keys: {params('/members', 'get')}")
     check(params("/membership-plans", "get") == ["isActive", "limit", "offset", "q"],

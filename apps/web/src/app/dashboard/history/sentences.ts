@@ -1,0 +1,213 @@
+import { formatMad, formatPrice, formatSiteDate } from "../../../lib/format.ts";
+import { memberDetailHref } from "../members/contracts.ts";
+import { roleDetailHref, UNKNOWN_PERMISSION_LABEL } from "../roles/contracts.ts";
+import { permissionInFrench } from "../roles/permission-words.ts";
+import { staffDetailHref } from "../staff/contracts.ts";
+import type { HistoryChange, HistoryEntry } from "./contracts";
+
+export const UNKNOWN_ACTOR_LABEL = "Auteur inconnu";
+export const ERASED_VALUE_LABEL = "Valeurs effacées avec le membre";
+
+const EMPTY_VALUE_LABEL = "Non renseigné";
+
+const FIELD_LABELS: Readonly<Record<string, string>> = {
+  firstName: "Prénom",
+  lastName: "Nom",
+  phone: "Téléphone",
+  email: "E-mail",
+  status: "Statut",
+  planName: "Formule",
+  startDate: "Date de début",
+  endDate: "Fin d’abonnement",
+  name: "Nom",
+  description: "Description",
+  durationMonths: "Durée",
+  price: "Prix",
+  currency: "Devise",
+  isActive: "Statut",
+  roleName: "Rôle",
+  timezone: "Fuseau horaire",
+  cashPinRequired: "Code de caisse",
+  reason: "Motif",
+};
+
+const STATUS_LABELS: Readonly<Record<string, string>> = {
+  active: "Actif",
+  inactive: "Inactif",
+  expired: "Expiré",
+  cancelled: "Annulé",
+  suspended: "Suspendu",
+};
+
+function known(labels: Readonly<Record<string, string>>, key: string): string | null {
+  return Object.hasOwn(labels, key) ? labels[key] : null;
+}
+
+function fieldLabel(field: string): string {
+  return known(FIELD_LABELS, field) ?? "Autre information";
+}
+
+function fieldValue(field: string, value: string | null): string {
+  if (value === null || value.trim() === "") return field === "roleName" ? "Aucun rôle personnalisé" : EMPTY_VALUE_LABEL;
+  switch (field) {
+    case "status":
+      return known(STATUS_LABELS, value) ?? "Statut inconnu";
+    case "startDate":
+    case "endDate":
+      return formatSiteDate(value) || value;
+    case "durationMonths":
+      return `${value} mois`;
+    case "price":
+      return formatPrice(value) || value;
+    case "isActive":
+      return value === "true" ? "Active" : "Inactive";
+    case "cashPinRequired":
+      return value === "true" ? "Obligatoire" : "Facultatif";
+    default:
+      return value;
+  }
+}
+
+function cleaned(value: string | null | undefined): string | null {
+  return value?.trim() || null;
+}
+
+function targetName(entry: HistoryEntry): string | null {
+  const named = entry.changes.find((change) => change.field === "name");
+  return cleaned(entry.target.name) ?? cleaned(named?.to) ?? cleaned(named?.from);
+}
+
+function ofMember(entry: HistoryEntry): string {
+  const reference = entry.member?.code ?? cleaned(entry.member?.name);
+  return reference ? `du membre ${reference}` : "d’un membre";
+}
+
+function ofPerson(entry: HistoryEntry): string {
+  const name = targetName(entry);
+  if (!name) return "d’une personne de l’équipe";
+  return /^[aeiou]/i.test(name.normalize("NFD")) ? `d’${name}` : `de ${name}`;
+}
+
+function quoted(entry: HistoryEntry, noun: string, unnamed: string): string {
+  const name = targetName(entry);
+  return name ? `${noun} « ${name} »` : unnamed;
+}
+
+function actionWords(entry: HistoryEntry): string {
+  switch (entry.action) {
+    case "member.updated":
+      return `a modifié la fiche ${ofMember(entry)}`;
+    case "membership.updated":
+      return `a modifié l’abonnement ${ofMember(entry)}`;
+    case "payment.reverse":
+      return `a inversé un paiement ${entry.amountMinor === null ? "" : `de ${formatMad(entry.amountMinor)} `}${ofMember(entry)}`;
+    case "membership_plan.created":
+      return `a créé ${quoted(entry, "la formule", "une formule")}`;
+    case "membership_plan.updated":
+      return `a modifié ${quoted(entry, "la formule", "une formule")}`;
+    case "staff.created":
+      return `a ajouté ${targetName(entry) ?? "une personne"} à l’équipe`;
+    case "staff_membership.deactivated":
+      return `a désactivé le compte ${ofPerson(entry)}`;
+    case "staff.assignment_changed":
+      return `a modifié l’accès ${ofPerson(entry)}`;
+    case "staff.cash_pin_reset":
+      return `a réinitialisé le code de caisse ${ofPerson(entry)}`;
+    case "staff_role.created":
+      return `a créé ${quoted(entry, "le rôle", "un rôle")}`;
+    case "staff_role.permissions_updated":
+      return `a modifié les autorisations ${quoted(entry, "du rôle", "d’un rôle")}`;
+    case "site.created":
+      return `a ajouté ${quoted(entry, "le site", "un site")}`;
+    case "site.updated":
+      return `a modifié ${quoted(entry, "le site", "un site")}`;
+    case "settings.cash_pin_policy_updated": {
+      const required = entry.changes.find((change) => change.field === "cashPinRequired")?.to;
+      if (required === "true") return "a rendu le code de caisse obligatoire";
+      if (required === "false") return "a rendu le code de caisse facultatif";
+      return "a modifié le réglage du code de caisse";
+    }
+    default:
+      return "a effectué une action dans la salle";
+  }
+}
+
+export function historySentence(entry: HistoryEntry): string {
+  return `${cleaned(entry.actor?.name) ?? UNKNOWN_ACTOR_LABEL} ${actionWords(entry)}`;
+}
+
+export type HistoryDetail =
+  | { kind: "change"; label: string; from: string; to: string }
+  | { kind: "value"; label: string; value: string };
+
+function changeDetail(change: HistoryChange, created: boolean): HistoryDetail | null {
+  const label = fieldLabel(change.field);
+  if (!created || change.from !== null) {
+    return { kind: "change", label, from: fieldValue(change.field, change.from), to: fieldValue(change.field, change.to) };
+  }
+  return change.to === null ? null : { kind: "value", label, value: fieldValue(change.field, change.to) };
+}
+
+function permissionNames(keys: readonly string[]): string {
+  return [...new Set(keys.map((key) =>
+    permissionInFrench({ key, label: UNKNOWN_PERMISSION_LABEL, group: "", limitation: null }).label))].join(", ");
+}
+
+export function historyDetails(entry: HistoryEntry, sites: readonly { id: string; name: string }[]): HistoryDetail[] {
+  const created = entry.action.endsWith(".created");
+  const details = entry.changes.flatMap((change) => changeDetail(change, created) ?? []);
+  const add = (label: string, value: string) => {
+    if (value) details.push({ kind: "value", label, value });
+  };
+  const siteNames = (ids: readonly string[]) => ids.map((id) => historySiteName(id, sites)).join(", ");
+  add("Montant", entry.amountMinor === null ? "" : formatMad(entry.amountMinor));
+  add("Motif", cleaned(entry.reason) ?? "");
+  add(created ? "Autorisations" : "Autorisations ajoutées", permissionNames(entry.permissions?.added ?? []));
+  add("Autorisations retirées", permissionNames(entry.permissions?.removed ?? []));
+  add(created ? "Sites" : "Sites ajoutés", siteNames(entry.sites?.addedIds ?? []));
+  add("Sites retirés", siteNames(entry.sites?.removedIds ?? []));
+  add([...new Set(entry.erasedFields.map(fieldLabel))].join(", "), entry.erasedFields.length ? ERASED_VALUE_LABEL : "");
+  return details;
+}
+
+export function historySiteName(siteId: string | null, sites: readonly { id: string; name: string }[]): string {
+  if (siteId === null) return "Toute la salle";
+  return sites.find((site) => site.id.toLowerCase() === siteId.toLowerCase())?.name ?? "Site supprimé";
+}
+
+export interface HistoryLink {
+  href: string;
+  label: string;
+}
+
+function targetLink(entry: HistoryEntry, organizationId: string, sites: readonly { id: string }[]): HistoryLink | null {
+  const { id, name, type } = entry.target;
+  const scope = `?organization=${encodeURIComponent(organizationId)}`;
+  switch (type) {
+    case "membership":
+    case "payment":
+      return entry.membershipId && entry.member?.available
+        ? { href: `/dashboard/memberships/${encodeURIComponent(entry.membershipId)}${scope}`, label: "Voir l’abonnement" }
+        : null;
+    case "membership_plan":
+      return name === null ? null : { href: `/dashboard/plans/${encodeURIComponent(id)}${scope}`, label: "Voir la formule" };
+    case "staff_membership":
+      return { href: staffDetailHref(id, organizationId), label: "Voir la personne" };
+    case "staff_role":
+      return name === null ? null : { href: roleDetailHref(id, organizationId), label: "Voir le rôle" };
+    case "site":
+      return sites.some((site) => site.id.toLowerCase() === id.toLowerCase())
+        ? { href: `/dashboard/sites${scope}`, label: "Voir les sites" }
+        : null;
+    default:
+      return null;
+  }
+}
+
+export function historyLinks(entry: HistoryEntry, organizationId: string, sites: readonly { id: string }[]): HistoryLink[] {
+  const target = targetLink(entry, organizationId, sites);
+  const member = entry.member?.available
+    ? { href: memberDetailHref(entry.member.id, organizationId), label: "Voir le membre" }
+    : null;
+  return [target, member].filter((link) => link !== null);
+}
