@@ -27,6 +27,7 @@ type PossibleDuplicate = {
   siteName: string;
   samePhone: boolean;
   sameName: boolean;
+  archived: boolean;
   membershipEndDate?: string | null;
 };
 
@@ -61,7 +62,7 @@ export function possibleDuplicatesColumn(
       'id', ranked.id, 'memberCode', ranked.member_code::text,
       'firstName', ranked.first_name, 'lastName', ranked.last_name,
       'siteId', ranked.site_id, 'siteName', site.name,
-      'samePhone', ranked.same_phone, 'sameName', ranked.same_name,
+      'samePhone', ranked.same_phone, 'sameName', ranked.same_name, 'archived', ranked.archived_at IS NOT NULL,
       'shown', ranked.matched AND ranked.place <= ${MAX_SHOWN_DUPLICATES}
       ${membershipEndDate}
     ) ORDER BY ranked.place)
@@ -71,7 +72,7 @@ export function possibleDuplicatesColumn(
       ) AS place
       FROM (
         SELECT customers.id, customers.organization_id, customers.site_id, customers.member_code,
-          customers.first_name, customers.last_name, customers.created_at,
+          customers.first_name, customers.last_name, customers.created_at, customers.archived_at,
           ${samePhone} AS same_phone,
           coalesce(strpos(customers.search_key, ${nameKey}) > 0, false) AS same_name,
           ${confirmed} AS confirmed
@@ -95,6 +96,7 @@ function toPossibleDuplicate(found: FoundDuplicate): PossibleDuplicate {
     siteName: found.siteName,
     samePhone: found.samePhone,
     sameName: found.sameName,
+    archived: found.archived,
     ...(found.membershipEndDate === undefined ? {} : { membershipEndDate: found.membershipEndDate }),
   };
 }

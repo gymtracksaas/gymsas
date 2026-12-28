@@ -247,8 +247,9 @@ selectedColumns['20261228125125'] = {
     'id', 'name', 'price_minor', 'duration_months', 'member_limit', 'is_active', 'created_at', 'updated_at',
   ],
 };
+selectedColumns['20261228131059'] = selectedColumns['20261228125125'];
 selectedColumns['20261228140000'] = {
-  ...selectedColumns['20261228125125'],
+  ...selectedColumns['20261228131059'],
   'app.gym_subscriptions': [
     ...selectedColumns['20261228125125']['app.gym_subscriptions'],
     'base_ends_at',

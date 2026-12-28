@@ -129,6 +129,7 @@ export function memberQuery(value: unknown) {
     'q',
     'siteId',
     'status',
+    'archived',
     'include',
   ]);
   const search = searchField(query);
@@ -146,6 +147,9 @@ export function memberQuery(value: unknown) {
     ...(query.status === undefined
       ? {}
       : { status: memberFields.status(query.status) }),
+    ...(query.archived === undefined
+      ? {}
+      : { archived: scalar.enumValue(['true', 'false'] as const)(query.archived) === 'true' }),
   };
 }
 // GYM-42 owns the plan search SQL. Plan lists are organization-scoped, so there

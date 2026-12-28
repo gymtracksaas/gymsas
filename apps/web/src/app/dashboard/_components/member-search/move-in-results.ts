@@ -12,5 +12,5 @@ export function moveInResults(event: KeyboardEvent<HTMLElement>) {
   const current = choices.findIndex((choice) => choice.contains(target));
   const next = current + (event.key === "ArrowDown" ? 1 : -1);
   if (next < 0) search?.focus();
-  else choices[Math.min(next, choices.length - 1)]?.querySelector<HTMLElement>("a[href]")?.focus();
+  else choices[Math.min(next, choices.length - 1)]?.querySelector<HTMLElement>("a[href], button:not(:disabled)")?.focus();
 }

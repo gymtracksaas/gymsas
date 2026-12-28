@@ -34,6 +34,7 @@ import type { PermissionKey } from './permission-catalog.js';
  * decision of the rollout state (`RbacRolloutState`).
  */
 export const implementedActions: readonly PermissionKey[] = Object.freeze([
+  'members.archive',
   'members.create',
   'members.move',
   'members.read',

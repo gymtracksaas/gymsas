@@ -394,6 +394,14 @@
         "default": "private.member_search_key((first_name)::text, (last_name)::text)"
       },
       {
+        "name": "customers",
+        "position": 16,
+        "column": "archived_at",
+        "type": "timestamp with time zone",
+        "required": false,
+        "default": null
+      },
+      {
         "name": "dashboard_cash_collectors",
         "position": 1,
         "column": "organization_id",
@@ -622,6 +630,62 @@
         "position": 14,
         "column": "base_ends_at",
         "type": "timestamp with time zone",
+        "required": false,
+        "default": null
+      },
+      {
+        "name": "member_archive_events",
+        "position": 1,
+        "column": "id",
+        "type": "bigint",
+        "required": true,
+        "default": null
+      },
+      {
+        "name": "member_archive_events",
+        "position": 2,
+        "column": "organization_id",
+        "type": "uuid",
+        "required": true,
+        "default": null
+      },
+      {
+        "name": "member_archive_events",
+        "position": 3,
+        "column": "customer_id",
+        "type": "uuid",
+        "required": true,
+        "default": null
+      },
+      {
+        "name": "member_archive_events",
+        "position": 4,
+        "column": "action",
+        "type": "text",
+        "required": true,
+        "default": null
+      },
+      {
+        "name": "member_archive_events",
+        "position": 5,
+        "column": "origin",
+        "type": "text",
+        "required": true,
+        "default": null
+      },
+      {
+        "name": "member_archive_events",
+        "position": 6,
+        "column": "occurred_at",
+        "type": "timestamp with time zone",
+        "required": true,
+        "default": null
+      },
+      {
+        "name": "member_archive_events",
+        "position": 7,
+        "column": "actor_auth_user_id",
+        "type": "uuid",
         "required": false,
         "default": null
       },
@@ -2051,6 +2115,36 @@
         "definition": "CHECK (((NOT is_trial) OR (ends_at IS NOT NULL)))"
       },
       {
+        "name": "member_archive_events",
+        "constraint_name": "member_archive_events_action_check",
+        "definition": "CHECK ((action = ANY (ARRAY['archived'::text, 'returned'::text])))"
+      },
+      {
+        "name": "member_archive_events",
+        "constraint_name": "member_archive_events_actor_check",
+        "definition": "CHECK (((origin = 'manual'::text) = (actor_auth_user_id IS NOT NULL)))"
+      },
+      {
+        "name": "member_archive_events",
+        "constraint_name": "member_archive_events_actor_fkey",
+        "definition": "FOREIGN KEY (actor_auth_user_id) REFERENCES auth.users(id) ON DELETE RESTRICT"
+      },
+      {
+        "name": "member_archive_events",
+        "constraint_name": "member_archive_events_customer_fkey",
+        "definition": "FOREIGN KEY (organization_id, customer_id) REFERENCES app.customers(organization_id, id) ON DELETE RESTRICT"
+      },
+      {
+        "name": "member_archive_events",
+        "constraint_name": "member_archive_events_origin_check",
+        "definition": "CHECK ((origin = ANY (ARRAY['manual'::text, 'automatic'::text])))"
+      },
+      {
+        "name": "member_archive_events",
+        "constraint_name": "member_archive_events_pkey",
+        "definition": "PRIMARY KEY (id)"
+      },
+      {
         "name": "member_reminders",
         "constraint_name": "member_reminders_customer_fkey",
         "definition": "FOREIGN KEY (organization_id, customer_id) REFERENCES app.customers(organization_id, id) ON DELETE RESTRICT"
@@ -2543,7 +2637,7 @@
       {
         "name": "staff_role_permissions",
         "constraint_name": "staff_role_permissions_key_check",
-        "definition": "CHECK ((permission_key = ANY (ARRAY['members.read'::text, 'members.create'::text, 'members.update'::text, 'members.move'::text, 'plans.read'::text, 'memberships.read'::text, 'memberships.create'::text, 'memberships.update'::text, 'periods.read'::text, 'periods.generate'::text, 'payments.read'::text, 'payments.collect'::text, 'payments.summary.read'::text])))"
+        "definition": "CHECK ((permission_key = ANY (ARRAY['members.read'::text, 'members.create'::text, 'members.update'::text, 'members.move'::text, 'members.archive'::text, 'plans.read'::text, 'memberships.read'::text, 'memberships.create'::text, 'memberships.update'::text, 'periods.read'::text, 'periods.generate'::text, 'payments.read'::text, 'payments.collect'::text, 'payments.summary.read'::text])))"
       },
       {
         "name": "staff_role_permissions",
@@ -2669,6 +2763,11 @@
       },
       {
         "name": "customers",
+        "index_name": "customers_archived_idx",
+        "definition": "CREATE INDEX customers_archived_idx ON app.customers USING btree (organization_id, id) WHERE (archived_at IS NOT NULL)"
+      },
+      {
+        "name": "customers",
         "index_name": "customers_member_number_key",
         "definition": "CREATE UNIQUE INDEX customers_member_number_key ON app.customers USING btree (member_number)"
       },
@@ -2746,6 +2845,16 @@
         "name": "gym_subscriptions",
         "index_name": "gym_subscriptions_plan_idx",
         "definition": "CREATE INDEX gym_subscriptions_plan_idx ON app.gym_subscriptions USING btree (plan_id)"
+      },
+      {
+        "name": "member_archive_events",
+        "index_name": "member_archive_events_customer_idx",
+        "definition": "CREATE INDEX member_archive_events_customer_idx ON app.member_archive_events USING btree (organization_id, customer_id, id)"
+      },
+      {
+        "name": "member_archive_events",
+        "index_name": "member_archive_events_pkey",
+        "definition": "CREATE UNIQUE INDEX member_archive_events_pkey ON app.member_archive_events USING btree (id)"
       },
       {
         "name": "member_reminders",
@@ -6269,7 +6378,7 @@
         "name": "admin_organization_usage_metrics",
         "arguments": "p_organization_ids uuid[]",
         "returns": "TABLE(organization_id uuid, member_count integer, last_activity_at timestamp with time zone)",
-        "source": "\n  WITH allowed AS (\n    SELECT 1\n    WHERE (SELECT private.credential_gate_allows_business_access())\n      AND (SELECT private.actor_is_platform_admin())\n  ),\n  requested AS (\n    SELECT DISTINCT id AS organization_id\n    FROM unnest(COALESCE(p_organization_ids, ARRAY[]::uuid[])) AS id\n    WHERE EXISTS (SELECT 1 FROM allowed)\n  ),\n  customer_stats AS (\n    SELECT\n      c.organization_id,\n      count(*)::integer AS member_count,\n      max(c.updated_at) AS last_customer_at\n    FROM app.customers AS c\n    WHERE c.organization_id = ANY(p_organization_ids)\n      AND EXISTS (SELECT 1 FROM allowed)\n    GROUP BY c.organization_id\n  ),\n  audit_stats AS (\n    SELECT\n      a.organization_id,\n      max(a.created_at) AS last_event_at\n    FROM private.audit_events AS a\n    WHERE a.organization_id = ANY(p_organization_ids)\n      AND a.history_category IS NOT NULL\n      AND EXISTS (SELECT 1 FROM allowed)\n    GROUP BY a.organization_id\n  )\n  SELECT\n    r.organization_id,\n    COALESCE(c.member_count, 0)::integer AS member_count,\n    GREATEST(c.last_customer_at, a.last_event_at) AS last_activity_at\n  FROM requested AS r\n  LEFT JOIN customer_stats AS c ON c.organization_id = r.organization_id\n  LEFT JOIN audit_stats AS a ON a.organization_id = r.organization_id\n",
+        "source": "\n  WITH allowed AS (\n    SELECT 1\n    WHERE (SELECT private.credential_gate_allows_business_access())\n      AND (SELECT private.actor_is_platform_admin())\n  ),\n  requested AS (\n    SELECT DISTINCT id AS organization_id\n    FROM unnest(COALESCE(p_organization_ids, ARRAY[]::uuid[])) AS id\n    WHERE EXISTS (SELECT 1 FROM allowed)\n  ),\n  customer_stats AS (\n    SELECT\n      c.organization_id,\n      count(*) FILTER (WHERE c.archived_at IS NULL)::integer AS member_count,\n      max(c.updated_at) AS last_customer_at\n    FROM app.customers AS c\n    WHERE c.organization_id = ANY(p_organization_ids)\n      AND EXISTS (SELECT 1 FROM allowed)\n    GROUP BY c.organization_id\n  ),\n  audit_stats AS (\n    SELECT\n      a.organization_id,\n      max(a.created_at) AS last_event_at\n    FROM private.audit_events AS a\n    WHERE a.organization_id = ANY(p_organization_ids)\n      AND a.history_category IS NOT NULL\n      AND EXISTS (SELECT 1 FROM allowed)\n    GROUP BY a.organization_id\n  )\n  SELECT\n    r.organization_id,\n    COALESCE(c.member_count, 0)::integer AS member_count,\n    GREATEST(c.last_customer_at, a.last_event_at) AS last_activity_at\n  FROM requested AS r\n  LEFT JOIN customer_stats AS c ON c.organization_id = r.organization_id\n  LEFT JOIN audit_stats AS a ON a.organization_id = r.organization_id\n",
         "language": "sql",
         "security_definer": true,
         "configuration": [
@@ -6826,6 +6935,19 @@
         "runtime_execute": true
       },
       {
+        "name": "set_member_archived",
+        "arguments": "p_organization_id uuid, p_member_id uuid, p_archived boolean, p_confirms_running_membership boolean",
+        "returns": "text",
+        "source": "\nDECLARE\n  actor uuid := NULLIF(current_setting('gymtrack.auth_user_id', true), '')::uuid;\n  staff app.staff_memberships%ROWTYPE;\n  organization_status text;\n  member app.customers%ROWTYPE;\n  changed timestamptz;\nBEGIN\n  IF actor IS NULL OR NOT private.credential_gate_allows_business_access() THEN\n    RETURN 'denied';\n  END IF;\n\n  PERFORM pg_advisory_xact_lock(hashtextextended(p_organization_id::text, 230026));\n\n  SELECT * INTO staff FROM app.staff_memberships m\n    WHERE m.organization_id = p_organization_id AND m.auth_user_id = actor\n      AND m.revoked_at IS NULL\n    FOR SHARE;\n  IF NOT FOUND THEN RETURN 'denied'; END IF;\n\n  IF staff.role IS DISTINCT FROM 'owner' AND (\n    staff.custom_role_id IS NULL\n    OR (SELECT count(*) FROM app.staff_role_permissions p\n      WHERE p.staff_role_id = staff.custom_role_id\n        AND p.permission_key IN ('members.archive', 'members.read')) <> 2\n  ) THEN RETURN 'denied'; END IF;\n\n  SELECT o.status INTO organization_status FROM app.organizations o\n    WHERE o.id = p_organization_id FOR SHARE;\n  IF organization_status IS DISTINCT FROM 'active' THEN RETURN 'inactive'; END IF;\n\n  IF p_member_id IS NULL OR p_archived IS NULL OR p_confirms_running_membership IS NULL THEN\n    RETURN 'invalid';\n  END IF;\n\n  SELECT * INTO member FROM app.customers c\n    WHERE c.organization_id = p_organization_id AND c.id = p_member_id\n    FOR UPDATE;\n  IF NOT FOUND OR (\n    staff.role IS DISTINCT FROM 'owner' AND NOT EXISTS (\n      SELECT 1 FROM app.site_assignments a\n      WHERE a.organization_id = p_organization_id AND a.staff_membership_id = staff.id\n        AND a.revoked_at IS NULL AND a.site_id = member.site_id\n    )\n  ) THEN RETURN 'not_found'; END IF;\n\n  IF (member.archived_at IS NOT NULL) = p_archived THEN RETURN 'unchanged'; END IF;\n\n  IF p_archived AND NOT p_confirms_running_membership AND EXISTS (\n    SELECT 1 FROM app.memberships m\n    JOIN app.sites s ON s.organization_id = m.organization_id AND s.id = m.site_id\n    WHERE m.organization_id = p_organization_id AND m.customer_id = p_member_id\n      AND m.status = 'active' AND m.end_date >= (statement_timestamp() AT TIME ZONE s.timezone)::date\n  ) THEN RETURN 'running_membership'; END IF;\n\n  changed := clock_timestamp();\n\n  UPDATE app.customers\n    SET archived_at = CASE WHEN p_archived THEN changed END, updated_at = changed\n    WHERE organization_id = p_organization_id AND id = p_member_id;\n\n  INSERT INTO app.member_archive_events(\n      organization_id, customer_id, action, origin, occurred_at, actor_auth_user_id)\n    VALUES (p_organization_id, p_member_id,\n      CASE WHEN p_archived THEN 'archived' ELSE 'returned' END, 'manual', changed, actor);\n\n  RETURN 'changed';\nEND;\n",
+        "language": "plpgsql",
+        "security_definer": true,
+        "configuration": [
+          "search_path=pg_catalog"
+        ],
+        "runtime_owned": false,
+        "runtime_execute": true
+      },
+      {
         "name": "staff_email_has_membership",
         "arguments": "p_email text",
         "returns": "boolean",
@@ -7014,6 +7136,17 @@
         "on_insert": false,
         "enabled": "O",
         "definition": "CREATE TRIGGER idempotency_requests_append_only_trigger BEFORE DELETE OR UPDATE ON private.idempotency_requests FOR EACH ROW EXECUTE FUNCTION private.reject_financial_history_mutation()"
+      },
+      {
+        "schema": "app",
+        "table": "member_archive_events",
+        "name": "member_archive_events_append_only_trigger",
+        "function": "reject_financial_history_mutation",
+        "before": true,
+        "row_level": true,
+        "on_insert": false,
+        "enabled": "O",
+        "definition": "CREATE TRIGGER member_archive_events_append_only_trigger BEFORE DELETE OR UPDATE ON app.member_archive_events FOR EACH ROW EXECUTE FUNCTION private.reject_financial_history_mutation()"
       },
       {
         "schema": "app",
@@ -8352,6 +8485,28 @@
       "with_check": "( SELECT private.actor_is_platform_admin() AS actor_is_platform_admin)"
     },
     {
+      "tablename": "member_archive_events",
+      "policyname": "credential_gate_business_access",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "gymtrack_runtime"
+      ],
+      "cmd": "ALL",
+      "qual": "( SELECT private.credential_gate_allows_business_access() AS credential_gate_allows_business_access)",
+      "with_check": "( SELECT private.credential_gate_allows_business_access() AS credential_gate_allows_business_access)"
+    },
+    {
+      "tablename": "member_archive_events",
+      "policyname": "member_archive_events_staff_select",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "gymtrack_runtime"
+      ],
+      "cmd": "SELECT",
+      "qual": "(EXISTS ( SELECT 1\n   FROM app.customers customer\n  WHERE ((customer.organization_id = member_archive_events.organization_id) AND (customer.id = member_archive_events.customer_id))))",
+      "with_check": null
+    },
+    {
       "tablename": "member_reminders",
       "policyname": "credential_gate_business_access",
       "permissive": "RESTRICTIVE",
@@ -9340,6 +9495,15 @@
           "cancelled_at",
           "base_ends_at"
         ]
+      },
+      {
+        "name": "member_archive_events",
+        "select": true,
+        "insert": false,
+        "update": false,
+        "delete": false,
+        "insertColumns": [],
+        "updateColumns": []
       },
       {
         "name": "member_reminders",

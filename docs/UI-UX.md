@@ -276,6 +276,7 @@ Forms ask before discarding typed values, through
   after a recorded payment. Actions a role may not use are absent.
 - **WhatsApp** opens the message window for a started, not suspended membership. Without a phone
   the button is disabled and **Ajouter un numéro** saves one in place.
+- **Chercher dans les archives** repeats the search among archived members only. New text goes back to the members.
 - Enter opens nothing by itself. The arrows move between results, and Escape closes them and
   returns to the field. A click outside closes the panel, except while a popup is open.
 - With no result, **Nouveau membre** opens the registration, or the simple form for a role that
@@ -308,6 +309,11 @@ Forms ask before discarding typed values, through
   site, what follows the member, what stays, and that the former team loses the profile. It opens without a request. A lost answer
   locks the fields and **Réessayer** sends the same request. After the move the focus returns to the button and the result is
   announced in the profile. A receipt keeps the name and time of the site that collected it.
+- **Archiver** and **Réactiver**, in the profile actions, are shown to the Owner and to a custom role with that permission at the
+  member's site. The popup lists what changes and what stays, warns when a membership still runs, and then offers **Archiver quand
+  même**. After **Réactiver**, the profile offers **Renouveler** as a separate choice. An archived profile shows **Archivé le** and the
+  date, keeps **Encaisser** for an old amount, and hides renewal, new memberships and reminders. In Members, the status **Archivés**
+  lists the archives.
 - When a member has left the reader's sites, an old page says « Ce membre n’est plus accessible depuis vos sites. » and never asks to
   retry. It adds « Rien n’a été enregistré. » only when no earlier attempt is uncertain.
 - Every screen, receipt and export shows the short member code, such as `124`, without

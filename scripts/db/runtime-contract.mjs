@@ -235,8 +235,9 @@ reviewedSelectColumns['20261228125125'] = {
     'id', 'name', 'price_minor', 'duration_months', 'member_limit', 'is_active', 'created_at', 'updated_at',
   ],
 };
+reviewedSelectColumns['20261228131059'] = reviewedSelectColumns['20261228125125'];
 reviewedSelectColumns['20261228140000'] = {
-  ...reviewedSelectColumns['20261228125125'],
+  ...reviewedSelectColumns['20261228131059'],
   'app.gym_subscriptions': [
     ...reviewedSelectColumns['20261228125125']['app.gym_subscriptions'],
     'base_ends_at',

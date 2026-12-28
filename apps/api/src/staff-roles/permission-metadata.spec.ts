@@ -34,6 +34,9 @@ describe('permission requirements (GYM-82)', () => {
     expect(permissionRequirementFor('members.move').requires).toEqual([
       'members.read',
     ]);
+    expect(permissionRequirementFor('members.archive').requires).toEqual([
+      'members.read',
+    ]);
   });
 
   it('describes what the membership operations need', () => {

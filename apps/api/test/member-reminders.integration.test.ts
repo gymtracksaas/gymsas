@@ -353,7 +353,7 @@ describe('confirmed member reminders on real PostgreSQL', () => {
     const before = await plain(gym.owner);
     expect(Object.keys(JSON.parse(before))).toEqual([
       'id', 'organizationId', 'siteId', 'memberNumber', 'memberCode', 'firstName', 'lastName', 'phone', 'email', 'status',
-      'photoVersion', 'createdAt', 'updatedAt',
+      'photoVersion', 'archivedAt', 'createdAt', 'updatedAt',
     ]);
     expect((await profile(gym, gym.owner, memberId).expect(200)).body).toEqual({ ...JSON.parse(before), reminders: [] });
 

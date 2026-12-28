@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 import {
+  canArchiveMember,
   canCreateMember,
   canCreateMemberAtSite,
   canEditMemberSite,
@@ -35,6 +36,7 @@ const MEMBER = {
   email: "ranya@example.test",
   status: "active",
   photoVersion: null,
+  archivedAt: null,
   createdAt: "2026-10-12T12:00:00.000Z",
   updatedAt: "2026-10-12T12:00:00.000Z",
 };
@@ -79,6 +81,7 @@ test("a possible duplicate keeps only its allowed fields and an end date only wh
   const other = (n) => ({ ...match, id: `00000000-0000-4000-8000-00000000006${n}` });
   assert.deepEqual(validate(MEMBER), MEMBER, "an answer without a warning is the created member");
   assert.deepEqual(validate({ possibleDuplicates: [{ ...match, phone: "+212600000001" }] }), { possibleDuplicates: [match] });
+  assert.deepEqual(validate({ possibleDuplicates: [{ ...match, archived: true }] }), { possibleDuplicates: [{ ...match, archived: true }] });
   for (const membershipEndDate of [null, "2026-12-31"]) {
     assert.deepEqual(validate({ possibleDuplicates: [{ ...match, membershipEndDate }] }), { possibleDuplicates: [{ ...match, membershipEndDate }] });
   }
@@ -321,4 +324,24 @@ test("only the owner or a custom role with the permission and the member's site 
   assert.equal(canMoveMember(custom(["members.move"]), SITE_A), false);
   assert.equal(canMoveMember(custom(["members.read", "members.update"]), SITE_A), false);
   assert.equal(canMoveMember(custom(["members.read", "members.move"]), "00000000-0000-4000-8000-000000000023"), false);
+});
+
+test("only the owner or a custom role with the permission and the member's site is offered the archive", () => {
+  const owner = { id: ORG, name: "Gym", role: "owner", status: "active", sites: [{ id: SITE_A, name: "Casa", timezone: "Africa/Casablanca" }] };
+  const custom = (permissions) => ({ ...owner, role: "custom", customRole: { id: "role-1", name: "Accueil", permissions } });
+  assert.equal(canArchiveMember(owner, SITE_A), true);
+  assert.equal(canArchiveMember(custom(["members.read", "members.archive"]), SITE_A), true);
+  assert.equal(canArchiveMember({ ...owner, role: "manager" }, SITE_A), false);
+  assert.equal(canArchiveMember({ ...owner, status: "suspended" }, SITE_A), false);
+  assert.equal(canArchiveMember(custom(["members.archive"]), SITE_A), false);
+  assert.equal(canArchiveMember(custom(["members.read", "members.update"]), SITE_A), false);
+  assert.equal(canArchiveMember(custom(["members.read", "members.archive"]), "00000000-0000-4000-8000-000000000023"), false);
+});
+
+test("an archive date must be a real UTC date, and an API without archives stays valid", () => {
+  const archivedAt = "2026-12-28T13:00:00.000Z";
+  assert.equal(validateMember({ ...MEMBER, archivedAt }).archivedAt, archivedAt);
+  const { archivedAt: _absent, ...previous } = MEMBER;
+  assert.equal(validateMember(previous).archivedAt, null);
+  for (const wrong of ["28/12/2026", true, 5]) assert.throws(() => validateMember({ ...MEMBER, archivedAt: wrong }));
 });

@@ -31,7 +31,7 @@ export async function generatePeriod(
     );
   if (!membership) throw new CustomerDomainError('NOT_FOUND');
   const [member] = await tx
-    .select({ status: customers.status })
+    .select({ status: customers.status, archivedAt: customers.archivedAt })
     .from(customers)
     .where(
       and(
@@ -39,6 +39,7 @@ export async function generatePeriod(
         eq(customers.id, membership.customerId),
       ),
     );
+  if (member?.archivedAt) throw new CustomerDomainError('MEMBER_ARCHIVED');
   const period = await insertPeriod(tx, scope, command, input, previous.hash, membership, member?.status);
   return readPeriod(tx, scope, period.id);
 }

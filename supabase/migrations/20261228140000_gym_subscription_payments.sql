@@ -208,7 +208,7 @@ AS $$
   customer_stats AS (
     SELECT
       c.organization_id,
-      count(*)::integer AS member_count,
+      count(*) FILTER (WHERE c.archived_at IS NULL)::integer AS member_count,
       max(c.updated_at) AS last_customer_at
     FROM app.customers AS c
     WHERE c.organization_id = ANY(p_organization_ids)

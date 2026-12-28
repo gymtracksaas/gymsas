@@ -65,6 +65,7 @@ export function DuplicateWarningPanel({ duplicates, organizationId, pending, onC
                 <p className="flex flex-wrap gap-1.5">
                   {match.samePhone ? <StatusPill label="Même téléphone" tone="caution" /> : null}
                   {match.sameName ? <StatusPill label="Nom très proche" tone="caution" /> : null}
+                  {match.archived ? <StatusPill label="Archivé" tone="neutral" /> : null}
                 </p>
                 {match.membershipEndDate === undefined ? null : (
                   <p className="tabular-nums">

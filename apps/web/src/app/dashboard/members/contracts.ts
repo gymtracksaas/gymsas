@@ -16,6 +16,7 @@ export interface Member {
   email: string | null;
   status: "active" | "inactive";
   photoVersion: string | null;
+  archivedAt: string | null;
   createdAt: string;
   updatedAt: string;
   membershipSummary?: MembershipSummary | null;
@@ -38,12 +39,14 @@ function parseMember(value: unknown, requireMembershipSummary: boolean): Member 
   const record = value as Record<string, unknown>;
   const memberNumber = record.memberNumber ?? null;
   const photoVersion = record.photoVersion ?? null;
+  const archivedAt = record.archivedAt ?? null;
   if (!text(record.id) || !UUID.test(record.id) || !text(record.organizationId) || !UUID.test(record.organizationId) ||
       !text(record.siteId) || !UUID.test(record.siteId) ||
       (memberNumber !== null && (!text(memberNumber) || !MEMBER_NUMBER.test(memberNumber))) ||
       (photoVersion !== null && (!text(photoVersion) || !UUID.test(photoVersion))) || !text(record.firstName) || !text(record.lastName) ||
       !nullableText(record.phone) || !nullableText(record.email) ||
       (record.status !== "active" && record.status !== "inactive") ||
+      (archivedAt !== null && !validUtcTimestamp(archivedAt)) ||
       !validUtcTimestamp(record.createdAt) || !validUtcTimestamp(record.updatedAt)) {
     throw new Error("Invalid member");
   }
@@ -60,6 +63,7 @@ function parseMember(value: unknown, requireMembershipSummary: boolean): Member 
     email: record.email,
     status: record.status,
     photoVersion,
+    archivedAt,
     createdAt: record.createdAt,
     updatedAt: record.updatedAt,
     ...(membershipSummary !== undefined ? { membershipSummary } : {}),
@@ -206,7 +210,7 @@ export function customGrantedPermissions(
  */
 export function customRoleAllows(
   organization: MeContextOrganization,
-  permission: "members.create" | "members.update" | "members.move",
+  permission: "members.create" | "members.update" | "members.move" | "members.archive",
 ): boolean {
   // Mirror of the API co-grant rule: a write needs its action grant plus the
   // read co-grant the contracted echo requires. Runtime context permissions
@@ -277,6 +281,12 @@ export function canMoveMember(organization: MeContextOrganization, siteId: strin
   if (organization.status !== "active" || organization.sites.length < 2) return false;
   if (organization.role === "owner") return true;
   return organization.role === "custom" && siteAssigned(organization, siteId) && customRoleAllows(organization, "members.move");
+}
+
+export function canArchiveMember(organization: MeContextOrganization, siteId: string): boolean {
+  if (organization.status !== "active") return false;
+  if (organization.role === "owner") return true;
+  return organization.role === "custom" && siteAssigned(organization, siteId) && customRoleAllows(organization, "members.archive");
 }
 
 /**

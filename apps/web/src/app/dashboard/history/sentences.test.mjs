@@ -25,6 +25,9 @@ test("each action has its own French sentence", () => {
     ["member.duplicate_confirmed", { member, duplicateCodes: ["101"] }, "a créé le membre 124 malgré un profil semblable (101)"],
     ["member.duplicate_confirmed", { member, duplicateCodes: ["101", "118"] }, "a créé le membre 124 malgré des profils semblables (101, 118)"],
     ["member.duplicate_confirmed", {}, "a créé un membre malgré un profil semblable"],
+    ["member.archived", { member }, "a archivé le membre 124"],
+    ["member.archived", {}, "a archivé un membre"],
+    ["member.returned", { member }, "a réactivé le membre 124"],
     ["member.site_moved", { member, sites: { removedIds: [id(2)], addedIds: [id(4)] } }, "a déplacé le membre 124 de Centre à Agdal"],
     ["member.site_moved", { member, sites: { removedIds: [id(4)], addedIds: [id(2)] } }, "a déplacé le membre 124 d’Agdal à Centre"],
     ["member.site_moved", { sites: { removedIds: [id(8)], addedIds: [id(2)] } }, "a déplacé un membre d’un autre site à Centre"],
@@ -98,7 +101,7 @@ test("a reversal shows its amount and reason, and a removed member leaves no val
 });
 
 test("permissions and sites show what was added and removed", () => {
-  assert.deepEqual(texts(entry("staff_role.permissions_updated", { permissions: { added: ["members.read", "plans.read"], removed: ["members.archive"] } })), [
+  assert.deepEqual(texts(entry("staff_role.permissions_updated", { permissions: { added: ["members.read", "plans.read"], removed: ["members.retired"] } })), [
     "Autorisations ajoutées : Voir les membres, Voir les formules", "Autorisations retirées : Cette autorisation n’est plus disponible",
   ]);
   assert.deepEqual(texts(entry("staff_role.created", { permissions: { added: ["members.read"], removed: [] } })), ["Autorisations : Voir les membres"]);
