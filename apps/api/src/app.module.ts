@@ -23,6 +23,7 @@ import { MembershipDeadlinesModule } from './membership-deadlines/membership-dea
 import { MembershipsModule } from './memberships/memberships.module.js';
 import { DashboardOverviewModule } from './dashboard-overview/dashboard-overview.module.js';
 import { PaymentsModule } from './payments/payments.module.js';
+import { GymDetailsModule } from './gym-details/gym-details.module.js';
 import { GymHistoryModule } from './gym-history/gym-history.module.js';
 import { MessageTextsModule } from './message-texts/message-texts.module.js';
 import { SitesModule } from './sites/sites.module.js';
@@ -56,6 +57,7 @@ import { DemoRequestScopedExceptionFilter } from './demo-requests/demo-requests.
     DashboardOverviewModule,
     StaffModule,
     SitesModule,
+    GymDetailsModule,
     GymHistoryModule,
     MessageTextsModule,
     StaffRolesModule,

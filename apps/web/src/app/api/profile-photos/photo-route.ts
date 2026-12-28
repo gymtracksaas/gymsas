@@ -29,9 +29,10 @@ async function photoBytes(request: Request): Promise<Uint8Array | null> {
   return bytes;
 }
 
-export async function handlePhotoRoute(request: Request, kind: "members" | "staff" | "me", id?: string) {
+export async function handlePhotoRoute(request: Request, kind: "members" | "staff" | "me" | "organization", id?: string) {
   const organizationId = kind === "me" ? undefined : new URL(request.url).searchParams.get("organization");
-  if (kind !== "me" && (!id || !UUID.test(id) || !organizationId || !UUID.test(organizationId))) {
+  const needsId = kind === "members" || kind === "staff";
+  if (kind !== "me" && ((!organizationId || !UUID.test(organizationId)) || (needsId && (!id || !UUID.test(id))))) {
     return new Response(null, { status: 400, headers: NO_STORE });
   }
   let binaryBody: Uint8Array | undefined;

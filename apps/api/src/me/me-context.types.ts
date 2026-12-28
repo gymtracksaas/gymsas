@@ -37,6 +37,7 @@ export type ContextCustomRole = {
 export type ContextOrganization = {
   id: string;
   name: string;
+  logoVersion?: string;
   role: StaffRole;
   status: OrganizationStatus;
   sites: ContextSite[];

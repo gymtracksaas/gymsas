@@ -74,6 +74,7 @@ export interface MeContextCustomRole {
 export interface MeContextOrganization {
   id: string;
   name: string;
+  logoVersion?: string;
   role: StaffRole;
   status: OrganizationStatus;
   sites: MeContextSite[];
@@ -266,9 +267,12 @@ function normalizeOrganization(value: unknown): MeContextOrganization | null {
   const cashPinRequired = normalizeOrganizationFlag(record.cashPinRequired);
   const hasCashPin = normalizeOrganizationFlag(record.hasCashPin);
   if (cashPinRequired === null || hasCashPin === null) return null;
+  const rawLogo = asString(record.logoVersion);
+  const logoVersion = rawLogo && UUID_PATTERN.test(rawLogo) ? rawLogo : undefined;
   return {
     id,
     name,
+    ...(logoVersion ? { logoVersion } : {}),
     role,
     status,
     sites,

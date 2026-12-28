@@ -214,7 +214,11 @@ beforeAll(async () => {
       organizations: Record<string, unknown>[];
       memberships: Record<string, unknown>[];
     };
-    for (const organization of clone.organizations) delete organization['status'];
+    for (const organization of clone.organizations) {
+      delete organization['status'];
+      delete organization['address'];
+      delete organization['logo_version'];
+    }
     for (const membership of clone.memberships) {
       delete membership['custom_role_id'];
       delete membership['display_name'];
