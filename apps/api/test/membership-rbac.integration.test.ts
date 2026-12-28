@@ -1164,6 +1164,7 @@ describe('GYM-92 membership detail relation summaries follow the rollout', () =>
         id: id(50),
         organizationId: id(1),
         siteId: id(20),
+        fullName: 'Atlas One',
         firstName: 'Atlas',
         lastName: 'One',
       },

@@ -410,7 +410,7 @@ describe('Membership HTTP API through restricted PostgreSQL role', () => {
     const expanded = await api().get(`/memberships?include=relations&memberId=${id(50)}&limit=1`).expect(200);
     expect(expanded.body.hasMore).toBe(true);
     expect(expanded.body.items).toHaveLength(1);
-    expect(expanded.body.items[0].member).toEqual({ id: id(50), firstName: 'Atlas', lastName: 'One' });
+    expect(expanded.body.items[0].member).toEqual({ id: id(50), fullName: 'Atlas One', firstName: 'Atlas', lastName: 'One' });
     expect(expanded.body.items[0].plan).toEqual({ id: id(60), name: 'Atlas Monthly' });
     const plain = await api().get('/memberships?limit=1').expect(200);
     expect(plain.body.items[0]).not.toHaveProperty('member');
@@ -422,11 +422,11 @@ describe('Membership HTTP API through restricted PostgreSQL role', () => {
     expect(manager.body.items.length).toBeGreaterThan(0);
     for (const item of manager.body.items) {
       expect(item.siteId).toBe(atlasOne);
-      expect(item.member).toEqual({ id: id(50), firstName: 'Atlas', lastName: 'One' });
+      expect(item.member).toEqual({ id: id(50), fullName: 'Atlas One', firstName: 'Atlas', lastName: 'One' });
     }
     const rifResult = await api('dualManager', rif).get('/memberships?include=relations').expect(200);
     expect(rifResult.body.items).toHaveLength(1);
-    expect(rifResult.body.items[0].member).toEqual({ id: id(52), firstName: 'Rif', lastName: 'Only' });
+    expect(rifResult.body.items[0].member).toEqual({ id: id(52), fullName: 'Rif Only', firstName: 'Rif', lastName: 'Only' });
     expect(rifResult.body.items[0].plan).toEqual({ id: id(61), name: 'Rif Monthly' });
     await api().get(`/memberships?include=relations&memberId=${id(52)}`).expect(404);
     await api('manager').get(`/memberships?include=relations&memberId=${id(51)}`).expect(404);
@@ -438,7 +438,7 @@ describe('Membership HTTP API through restricted PostgreSQL role', () => {
   it('retains authorized historical names for suspended organizations', async () => {
     const response = await api('suspendedOwner', suspendedOrg).get('/memberships?include=relations').expect(200);
     expect(response.body.items).toHaveLength(1);
-    expect(response.body.items[0].member).toEqual({ id: id(53), firstName: 'Suspended', lastName: 'Member' });
+    expect(response.body.items[0].member).toEqual({ id: id(53), fullName: 'Suspended Member', firstName: 'Suspended', lastName: 'Member' });
     expect(response.body.items[0].plan).toEqual({ id: id(62), name: 'Suspended Monthly' });
   });
 

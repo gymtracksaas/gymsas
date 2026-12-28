@@ -183,7 +183,7 @@ describe('possible duplicates on real PostgreSQL', () => {
       const answer = await save(gym, newcomer).expect(200).expect('Cache-Control', 'private, no-store');
       expect(answer.body).toEqual({
         possibleDuplicates: [{
-          id: existing.id, memberCode: existing.code, firstName: 'Karim', lastName: 'Tazi',
+          id: existing.id, memberCode: existing.code, fullName: 'Karim Tazi', firstName: 'Karim', lastName: 'Tazi',
           siteId: gym.site, siteName: 'Casa', samePhone: true, sameName: false, archived: false, membershipEndDate: null,
         }],
       });
@@ -420,7 +420,7 @@ describe('possible duplicates on real PostgreSQL', () => {
     }
     const { possibleDuplicates } = (await simple(gym, newcomer, { user: gym.limited }).expect(200)).body as Warning;
     expect(possibleDuplicates).toEqual([{
-      id: existing.id, memberCode: existing.code, firstName: 'Karim', lastName: 'Tazi',
+      id: existing.id, memberCode: existing.code, fullName: 'Karim Tazi', firstName: 'Karim', lastName: 'Tazi',
       siteId: gym.site, siteName: 'Casa', samePhone: true, sameName: false, archived: false,
     }]);
     await withPayment(gym, newcomer, { user: gym.limited }).expect(403).expect(forbiddenBody);

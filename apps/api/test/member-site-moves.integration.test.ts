@@ -638,7 +638,7 @@ describe('member site moves on real PostgreSQL', () => {
       const rows = await details(gym.staff[user]);
       expect(rows, user).toHaveLength(1);
       expect(Object.keys(rows[0]).sort()).toEqual([
-        'collected_site_id', 'first_name', 'last_name', 'member_code', 'payment_id', 'period_end', 'period_start',
+        'collected_site_id', 'first_name', 'full_name', 'last_name', 'member_code', 'payment_id', 'period_end', 'period_start',
         'site_name', 'timezone',
       ]);
     }

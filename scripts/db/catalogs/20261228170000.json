@@ -1970,17 +1970,17 @@
       {
         "name": "customers",
         "constraint_name": "customers_first_name_check",
-        "definition": "CHECK (((first_name IS NULL) OR (btrim((first_name)::text) <> ::text)))"
+        "definition": "CHECK (((first_name IS NULL) OR (btrim((first_name)::text) <> ''::text)))"
       },
       {
         "name": "customers",
         "constraint_name": "customers_full_name_check",
-        "definition": "CHECK ((btrim((full_name)::text) <> ::text))"
+        "definition": "CHECK ((btrim((full_name)::text) <> ''::text))"
       },
       {
         "name": "customers",
         "constraint_name": "customers_last_name_check",
-        "definition": "CHECK (((last_name IS NULL) OR (btrim((last_name)::text) <> ::text)))"
+        "definition": "CHECK (((last_name IS NULL) OR (btrim((last_name)::text) <> ''::text)))"
       },
       {
         "name": "customers",

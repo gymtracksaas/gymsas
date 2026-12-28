@@ -28,10 +28,10 @@ export async function seedPayments(
         || '-a' || substr(h, 18, 3) || '-' || substr(h, 21, 12))::uuid
       FROM (SELECT md5(seed) AS h) hashed
     $$`;
-    await sql`INSERT INTO app.customers(id, organization_id, site_id, first_name, last_name, status, member_code)
+    await sql`INSERT INTO app.customers(id, organization_id, site_id, full_name, first_name, last_name, status, member_code)
       SELECT pg_temp.perf_uuid('perf-customer:' || n), ${atlas},
         CASE WHEN n % 2 = 0 THEN ${atlasOne}::uuid ELSE ${atlasTwo}::uuid END,
-        'Perf', 'Member ' || n, 'active',
+        'Perf Member ' || n, 'Perf', 'Member ' || n, 'active',
         n + (SELECT coalesce(max(member_code), 99) FROM app.customers WHERE organization_id = ${atlas})
       FROM generate_series(1, ${scale.members}) n`;
     await sql`INSERT INTO private.member_code_counters(organization_id, last_code)
