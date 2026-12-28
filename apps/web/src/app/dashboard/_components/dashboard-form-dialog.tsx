@@ -88,7 +88,10 @@ export function DashboardFormDialog({ title, wide, record = false, children }: {
               pending.history?.traversed(true);
               resolve();
             };
-            const release = claimFormHistorySettle(window.location.href, finish, finish);
+            const release = claimFormHistorySettle(window.location.href, finish, () => {
+              pending.settleCleanup = null;
+              resolve();
+            });
             pending.settleCleanup = () => {
               release();
               finish();

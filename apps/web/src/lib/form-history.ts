@@ -15,7 +15,7 @@ export function createFormHistory({ push, go, isChanged, ask }: FormHistoryBrows
     leaving = true;
     const steps = duplicated ? -2 : -1;
     duplicated = false;
-    go(steps);
+    void go(steps);
   }
 
   return {
@@ -39,7 +39,7 @@ export function createFormHistory({ push, go, isChanged, ask }: FormHistoryBrows
       }
       if (!stillOpen) return;
       if (leaving) {
-        go(-1);
+        void go(-1);
         return;
       }
       if (!duplicated) return;
