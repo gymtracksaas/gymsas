@@ -51,7 +51,7 @@ function scoped(path: string): string {
 }
 
 function label(completion: Completion): string {
-  return `${completion.method} ${completion.path.split("?", 1)[0]!.replace(UUID, ":id")}`;
+  return `${completion.method} ${completion.path.split("?", 1)[0]!.replace(UUID, ":id").replace(/\/rows\/\d+$/, "/rows/:rowNumber")}`;
 }
 
 async function settled(completions: Completion[]): Promise<void> {

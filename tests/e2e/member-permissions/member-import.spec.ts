@@ -98,7 +98,7 @@ test("owner uploads, corrects, skips, compares, reopens and cancels an import dr
   const duplicateRow = row(5);
   await expect(duplicateRow.getByText("Doublon possible", { exact: true })).toBeVisible();
   await expect(duplicateRow.getByText("Membre existant", { exact: true })).toBeVisible();
-  await expect(duplicateRow.getByText(existingName, { exact: false })).toBeVisible();
+  await expect(duplicateRow.locator("p").filter({ hasText: existingName })).toBeVisible();
   await expect(duplicateRow.getByText("Même téléphone", { exact: true })).toBeVisible();
   await expect(duplicateRow.getByText("Nom très proche", { exact: true })).toBeVisible();
   await expectNoHorizontalOverflow(page);
