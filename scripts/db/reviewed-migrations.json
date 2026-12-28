@@ -34,5 +34,12 @@
       "ALTER TABLE DROP"
     ],
     "reason": "Replaces two foreign keys under the same names in the same transaction so that memberships and periods follow the site of their member, and extends the permission key check with members.move. No row, column or table is removed, and the previous API keeps working."
+  },
+  "20261228113000_unpaid_memberships.sql": {
+    "checksum": "cfbefa21dc68ff79d8bad3c298e8a6bab854c31b58c8124ee503e61825f3fec3",
+    "risks": [
+      "data rewrite"
+    ],
+    "reason": "Fills only the new origin column of app.membership_periods, once, from the price, the exemption and the first payment of each period. No row is removed and no existing value changes. The previous API keeps working because it never updates a period and a trigger sets the origin of each new one."
   }
 }
