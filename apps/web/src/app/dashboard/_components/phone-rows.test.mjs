@@ -71,12 +71,12 @@ test("Échéances renders each member once with a named row and the actions of t
   assert.deepEqual(rest, []);
   assert.deepEqual([unpaid.name, unpaid.role], ["Member 1 101", undefined]);
   assert.equal(unpaid.select, "Sélectionner Member 1 101");
-  for (const part of ["Member 1", "101", "Centre", "Mensuel", "02/12/2026", "En retard", "Encaisser", "Renouveler", "Rappel WhatsApp"]) {
+  for (const part of ["Member 1", "101", "Centre", "Mensuel", "02/12/2026", "Non payé", "Encaisser", "Renouveler", "Rappel WhatsApp"]) {
     assert.equal(count(unpaid.text, part), 1, part);
   }
   assert.doesNotMatch(unpaid.text, /GT-/);
   assert.equal(review.name, "Member 2 GT-000002", "the previous API sends no code");
-  assert.match(review.text, /Formule inconnue.*À vérifier.*Période de règlement manquante/);
+  assert.match(review.text, /Formule inconnue.*Règlement non enregistré.*Encaisser ou Non payé/);
   assert.equal(count(review.text, "Encaisser"), 0);
   assert.equal(count(review.text, "Rappel WhatsApp"), 1, "a member without a phone number keeps the reminder");
   assert.equal(count(unpaid.text, "Copier le message"), 0, "the message is copied from the popup");

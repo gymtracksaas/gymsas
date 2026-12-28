@@ -2,6 +2,7 @@ import { validUtcTimestamp } from "../../../lib/api/timestamp.ts";
 import { parseMemberCode } from "../../../lib/member-code.ts";
 import type { CustomerFailure, ResponseValidator } from "@/lib/api/customer-api";
 import type { MeContextOrganization } from "@/lib/api/me-context";
+import { memberMembershipSummaryField, type MembershipSummary } from "../_lib/membership-payment.ts";
 
 export interface Member {
   id: string;
@@ -17,6 +18,7 @@ export interface Member {
   photoVersion: string | null;
   createdAt: string;
   updatedAt: string;
+  membershipSummary?: MembershipSummary | null;
 }
 
 export interface MemberPage {
@@ -31,7 +33,7 @@ const MEMBER_NUMBER = /^GT-\d{6,}$/;
 const text = (value: unknown): value is string => typeof value === "string";
 const nullableText = (value: unknown): value is string | null => value === null || text(value);
 
-export const validateMember: ResponseValidator<Member> = (value) => {
+function parseMember(value: unknown, requireMembershipSummary: boolean): Member {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Invalid member");
   const record = value as Record<string, unknown>;
   const memberNumber = record.memberNumber ?? null;
@@ -45,6 +47,7 @@ export const validateMember: ResponseValidator<Member> = (value) => {
       !validUtcTimestamp(record.createdAt) || !validUtcTimestamp(record.updatedAt)) {
     throw new Error("Invalid member");
   }
+  const membershipSummary = memberMembershipSummaryField(record, requireMembershipSummary);
   return {
     id: record.id,
     organizationId: record.organizationId,
@@ -59,26 +62,37 @@ export const validateMember: ResponseValidator<Member> = (value) => {
     photoVersion,
     createdAt: record.createdAt,
     updatedAt: record.updatedAt,
+    ...(membershipSummary !== undefined ? { membershipSummary } : {}),
   } as Member;
-};
+}
 
-export const validateMemberPage: ResponseValidator<MemberPage> = (value) => {
+export const validateMember: ResponseValidator<Member> = (value) => parseMember(value, false);
+
+function parseMemberPage(value: unknown, requireMembershipSummary: boolean): MemberPage {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Invalid member page");
   const record = value as Record<string, unknown>;
   if (!Array.isArray(record.items) || typeof record.limit !== "number" || !Number.isInteger(record.limit) ||
       typeof record.offset !== "number" || !Number.isInteger(record.offset) || typeof record.hasMore !== "boolean") {
     throw new Error("Invalid member page");
   }
-  return { items: record.items.map(validateMember), limit: record.limit, offset: record.offset, hasMore: record.hasMore };
-};
+  return {
+    items: record.items.map((item) => parseMember(item, requireMembershipSummary)),
+    limit: record.limit,
+    offset: record.offset,
+    hasMore: record.hasMore,
+  };
+}
+
+export const validateMemberPage: ResponseValidator<MemberPage> = (value) => parseMemberPage(value, false);
 
 export function memberResponseValidator(
   organizationId: string,
   expectedMemberId?: string,
+  options: { requireMembershipSummary?: boolean } = {},
 ): ResponseValidator<Member> {
   const expectedOrganizationId = organizationId.toLowerCase();
   return (value) => {
-    const member = validateMember(value);
+    const member = parseMember(value, options.requireMembershipSummary === true);
     if (member.organizationId.toLowerCase() !== expectedOrganizationId ||
         (expectedMemberId && member.id.toLowerCase() !== expectedMemberId.toLowerCase())) {
       throw new Error("Wrong member identity or organization");
@@ -87,10 +101,15 @@ export function memberResponseValidator(
   };
 }
 
-export function memberPageResponseValidator(organizationId: string, limit: number, offset: number): ResponseValidator<MemberPage> {
+export function memberPageResponseValidator(
+  organizationId: string,
+  limit: number,
+  offset: number,
+  requireMembershipSummary = false,
+): ResponseValidator<MemberPage> {
   const expectedOrganizationId = organizationId.toLowerCase();
   return (value) => {
-    const page = validateMemberPage(value);
+    const page = parseMemberPage(value, requireMembershipSummary);
     if (page.limit !== limit || page.offset !== offset || page.items.length > limit ||
         page.items.some((member) => member.organizationId.toLowerCase() !== expectedOrganizationId)) {
       throw new Error("Invalid member page scope or bounds");

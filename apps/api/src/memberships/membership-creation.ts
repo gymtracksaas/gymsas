@@ -1,0 +1,164 @@
+import { and, asc, eq, gte, lte, ne } from 'drizzle-orm';
+import { recordAuditEvent } from '../admin-provisioning/admin-audit.service.js';
+import type { RbacRolloutState } from '../authorization/rbac-rollout.js';
+import { invalidRequest } from '../customer-domain/errors/customer-domain.error.js';
+import {
+  customerPredicate,
+  type CustomerOperation,
+  type CustomerPermissionCoGrant,
+  type CustomerScope,
+} from '../customer-domain/scope/customer-scope.js';
+import { enumValue, price } from '../customer-domain/validation/scalars.js';
+import type { DatabaseTransaction } from '../database/database.service.js';
+import { membershipPeriods, membershipPlans, memberships } from '../database/schema/index.js';
+import { addCalendarDays, calendarAnniversary, conflict } from '../payments/calendar.js';
+import { cashPin } from '../payments/cash-code.js';
+import { readCashResult, type CashReceipt } from '../payments/receipt.js';
+
+type PaymentChoice = 'cash' | 'later';
+type Plan = typeof membershipPlans.$inferSelect;
+
+export const FREE_PLAN_REASON = 'Free plan';
+export const FREE_PRICE = '0.00';
+
+export type MembershipChanged = {
+  membershipChanged: {
+    planId: string;
+    planName: string;
+    price: string;
+    startDate: string;
+    endDate: string;
+    planActive: boolean;
+  };
+};
+
+export type RecordedMembership = { id: string; periodId: string; receipt: CashReceipt | null };
+
+const creationCoGrants: readonly CustomerPermissionCoGrant[] = [
+  { resource: 'memberships', permission: 'memberships.read' },
+  { resource: 'memberships', permission: 'periods.read' },
+  { resource: 'members', permission: 'members.read' },
+  { resource: 'membership-plans', permission: 'plans.read' },
+];
+
+export const collectCoGrant: CustomerPermissionCoGrant = { resource: 'memberships', permission: 'payments.collect' };
+
+export function membershipCreationOperation(
+  organizationHeader: unknown,
+  collectsCash: () => boolean,
+  rbacRollout: RbacRolloutState,
+): CustomerOperation {
+  return {
+    organizationHeader,
+    resource: 'memberships',
+    permission: 'memberships.create',
+    alsoRequire: 'periods.generate',
+    alsoRequireAcross: () => collectsCash() ? [...creationCoGrants, collectCoGrant] : [...creationCoGrants],
+    rbacRollout,
+  };
+}
+
+export function paymentChoice(body: Record<string, unknown>) {
+  const payment = enumValue(['cash', 'later'] as const)(body.payment);
+  if (payment === 'later' && Object.hasOwn(body, 'pin')) invalidRequest();
+  const givenPin = body.pin === undefined ? null : cashPin(body.pin);
+  return { payment, price: price(body.price), pin: payment === 'later' ? undefined : givenPin };
+}
+
+export function isMembershipChanged(answer: object): answer is MembershipChanged {
+  return 'membershipChanged' in answer;
+}
+
+export function membershipEndDate(startDate: string, durationMonths: number): string {
+  return addCalendarDays(calendarAnniversary(startDate, durationMonths), -1);
+}
+
+export function changedMembership(
+  plan: Plan,
+  asked: { startDate: string; endDate: string; price: string },
+): MembershipChanged | undefined {
+  const endDate = membershipEndDate(asked.startDate, plan.durationMonths);
+  if (plan.isActive && plan.price === asked.price && endDate === asked.endDate) return undefined;
+  return {
+    membershipChanged: {
+      planId: plan.id,
+      planName: plan.name,
+      price: plan.price,
+      startDate: asked.startDate,
+      endDate,
+      planActive: plan.isActive,
+    },
+  };
+}
+
+export async function readPlan(tx: DatabaseTransaction, scope: CustomerScope, planId: string): Promise<Plan | null> {
+  const [plan] = await tx.select().from(membershipPlans)
+    .where(and(customerPredicate(scope, membershipPlans), eq(membershipPlans.id, planId)));
+  return plan ?? null;
+}
+
+export async function refuseOverlap(
+  tx: DatabaseTransaction,
+  scope: CustomerScope,
+  asked: { memberId: string; planId: string; startDate: string; endDate: string },
+): Promise<void> {
+  const [overlap] = await tx.select({ id: memberships.id }).from(memberships).where(and(
+    eq(memberships.organizationId, scope.organizationId),
+    eq(memberships.customerId, asked.memberId),
+    eq(memberships.membershipPlanId, asked.planId),
+    ne(memberships.status, 'cancelled'),
+    lte(memberships.startDate, asked.endDate),
+    gte(memberships.endDate, asked.startDate),
+  )).limit(1);
+  if (overlap) conflict();
+}
+
+export async function recordUnpaidMembership(
+  tx: DatabaseTransaction,
+  actorAuthUserId: string,
+  planName: string,
+  membership: typeof memberships.$inferSelect,
+): Promise<void> {
+  await recordAuditEvent(tx, {
+    actorAuthUserId,
+    eventType: 'membership.recorded_unpaid',
+    organizationId: membership.organizationId,
+    resourceType: 'membership',
+    resourceId: membership.id,
+    metadata: membershipTerms(planName, membership),
+    history: { category: 'membership', siteId: membership.siteId, memberId: membership.customerId },
+  });
+}
+
+export function membershipTerms(
+  planName: string,
+  membership: Pick<typeof memberships.$inferSelect, 'priceMinor' | 'startDate' | 'endDate'>,
+) {
+  return {
+    planName,
+    priceMinor: membership.priceMinor.toString(),
+    startDate: membership.startDate,
+    endDate: membership.endDate,
+  };
+}
+
+export async function firstPeriodId(tx: DatabaseTransaction, scope: CustomerScope, membershipId: string): Promise<string> {
+  const [period] = await tx.select({ id: membershipPeriods.id }).from(membershipPeriods)
+    .where(and(customerPredicate(scope, membershipPeriods), eq(membershipPeriods.membershipId, membershipId)))
+    .orderBy(asc(membershipPeriods.startsOn)).limit(1);
+  if (!period) conflict();
+  return period.id;
+}
+
+export async function recordedMembership(
+  tx: DatabaseTransaction,
+  scope: CustomerScope,
+  membershipId: string,
+  payment: PaymentChoice,
+): Promise<RecordedMembership> {
+  if (payment === 'later') {
+    return { id: membershipId, periodId: await firstPeriodId(tx, scope, membershipId), receipt: null };
+  }
+  const { periodId, receipt } = await readCashResult(tx, scope, membershipId);
+  return { id: membershipId, periodId, receipt };
+}

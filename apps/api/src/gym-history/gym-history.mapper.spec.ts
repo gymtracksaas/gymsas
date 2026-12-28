@@ -59,6 +59,7 @@ describe('gym history mapper', () => {
       permissions: null,
       sites: null,
       duplicateCodes: [],
+      membershipTerms: null,
       messageText: null,
     });
   });
@@ -127,6 +128,18 @@ describe('gym history mapper', () => {
     expect(line(['100', 'Karim', 124, '', null, '099'])).toEqual(['100']);
     expect(line(['100', '101', '102', '103', '104', '105'])).toEqual(['100', '101', '102', '103', '104']);
     expect(line('124')).toEqual([]);
+  });
+
+  it('shows the plan, price and dates of an unpaid membership, and nothing that does not fit', () => {
+    const line = (action: string, metadata: unknown) => historyEntry(row({
+      action, category: 'membership', resourceType: 'membership', resourceId: siteId, metadata, personal: { reason: 'Erreur' },
+    }));
+    const terms = { planName: 'Mensuel', priceMinor: '20000', startDate: '2026-12-01', endDate: '2026-12-31' };
+    expect(line('membership.recorded_unpaid', terms)?.membershipTerms).toEqual(terms);
+    expect(line('membership.unpaid_cancelled', { ...terms, pin: '1234' })).toMatchObject({ membershipTerms: terms, reason: 'Erreur' });
+    for (const metadata of [null, {}, { ...terms, priceMinor: 200 }, { ...terms, startDate: 'demain' }, { ...terms, planName: '' }]) {
+      expect(line('membership.recorded_unpaid', metadata)?.membershipTerms).toBeNull();
+    }
   });
 
   it('names the changed message and language, and never its text', () => {

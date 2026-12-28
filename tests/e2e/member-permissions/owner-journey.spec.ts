@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { noCustomActionsTest as test, expect } from './journey-fixtures.ts';
 import { captureProofScreenshot } from '../proof-screenshot.ts';
-import { addMemberControl, signIn } from './browser-steps.ts';
+import { addMemberControl, choosePayment, oneMonthEnd, signIn } from './browser-steps.ts';
 import { JOURNEY_FIXTURES, LOCAL_WEB_URL } from './local-harness.ts';
 
 // quarantine: #109 existing multi-step journey timeout override
@@ -36,8 +36,8 @@ test('legacy Owner completes plan, member and membership creation with rollout d
   const phone = '+212612345678';
   const email = `owner-${stamp}@example.test`;
   const memberName = `${memberFirstName} ${memberLastName}`;
-  const startDate = dayOffset(-30);
-  const endDate = dayOffset(300);
+  const startDate = dayOffset(-10);
+  const endDate = oneMonthEnd(startDate);
 
   await test.step('sign in as the seeded active Owner', async () => {
     await signIn(page, owner);
@@ -142,9 +142,8 @@ test('legacy Owner completes plan, member and membership creation with rollout d
     await expect(page.getByText(`Créez un abonnement pour ${memberName}.`), 'prefilled creation names the saved member').toBeVisible();
     await page.getByLabel('Formule', { exact: true }).selectOption({ label: `${planName} · 300,00 MAD` });
     await page.getByLabel('Date de début', { exact: true }).fill(startDate);
-    await page.getByLabel('Date de fin', { exact: true }).fill(endDate);
-    await page.getByLabel('Statut enregistré', { exact: true }).selectOption('active');
-    await page.getByRole('button', { name: 'Créer un abonnement', exact: true }).click();
+    await choosePayment(page, 'Encaisser');
+    await page.getByRole('button', { name: 'Encaisser · 300,00 MAD', exact: true }).click();
     await page.getByRole('dialog', { name: 'Abonnement créé' }).getByRole('link', { name: 'Voir l’abonnement' }).click();
     await expect(page, 'membership creation lands on the membership detail page').toHaveURL(/\/dashboard\/memberships\/[0-9a-f-]{36}/, { timeout: 30_000 });
     membershipId = recordId(page.url());
@@ -182,7 +181,9 @@ test('legacy Owner completes plan, member and membership creation with rollout d
     const memberCode = String(stored?.code);
     expect(memberCode, 'the database assigns a short code').toMatch(/^[1-9][0-9]{2,}$/);
     await expect(page.getByRole('main').getByText(memberCode, { exact: true }), 'member detail shows the stored code').toBeVisible();
-    await page.getByRole('button', { name: 'Renouveler', exact: true }).click();
+    const summary = page.getByRole('region', { name: 'Abonnement et paiement', exact: true });
+    await expect(summary, 'the profile says the membership is paid').toContainText('Payé');
+    await summary.getByRole('button', { name: 'Renouveler', exact: true }).click();
     const renewal = page.getByRole('dialog', { name: 'Renouveler l’abonnement', exact: true });
     await expect(renewal.getByText(`${memberName} · ${memberCode} · ${siteName}`, { exact: true }), 'renewal names the member and code').toBeVisible();
     await expect(renewal.getByText('Chargement…', { exact: true })).toHaveCount(0);

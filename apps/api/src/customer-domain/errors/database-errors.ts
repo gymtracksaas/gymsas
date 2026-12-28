@@ -48,6 +48,7 @@ export type CustomerDatabaseFailure =
 const BUSINESS_CONFLICT_CODES = new Set([
   '23503', // foreign_key_violation
   '23505', // unique_violation
+  '23P01',
 ]);
 
 const FORBIDDEN_CODES = new Set([

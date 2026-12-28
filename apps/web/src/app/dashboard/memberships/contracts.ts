@@ -184,9 +184,17 @@ export function canCreateMembership(organization: MeContextOrganization): boolea
   return customRoleHolds(organization, [
     "memberships.create",
     "memberships.read",
+    "periods.generate",
+    "periods.read",
     "members.read",
     "plans.read",
   ]);
+}
+
+export function canRecordMembershipWithCollect(organization: MeContextOrganization): boolean {
+  if (!canCreateMembership(organization)) return false;
+  if (organization.role !== "custom") return true;
+  return customRoleHolds(organization, ["payments.collect"]);
 }
 
 /**
@@ -434,6 +442,35 @@ export function membershipPlanOptions(plans: Plan[], currentPlanId: string): Pla
   return plans.filter((plan) => plan.isActive || plan.id.toLowerCase() === currentPlanId.toLowerCase());
 }
 
+export interface MembershipCreationFields {
+  planId: string;
+  startDate: string;
+  endDate: string;
+  price: string;
+  payment: "cash" | "later";
+  pin: string | null;
+  memberId: string;
+}
+
+export function membershipCreationFields(data: FormData): MembershipCreationFields | null {
+  const value = (key: string): string => {
+    const item = data.get(key);
+    return typeof item === "string" ? item.trim() : "";
+  };
+  const memberId = value("memberId");
+  const planId = value("planId");
+  const startDate = value("startDate");
+  const endDate = value("endDate");
+  const price = value("price");
+  const payment = value("payment");
+  const pin = value("pin");
+  if (!uuid(memberId) || !uuid(planId) || !validCalendarDate(startDate) || !validCalendarDate(endDate) || endDate < startDate ||
+      !/^(0|[1-9]\d{0,9})\.\d{2}$/.test(price) || (payment !== "cash" && payment !== "later")) return null;
+  if (pin && !/^[0-9]{4}$/.test(pin)) return null;
+  if (payment === "later" && pin) return null;
+  return { planId, startDate, endDate, price, payment, pin: payment === "cash" && pin ? pin : null, memberId };
+}
+
 /** The fields the membership form submits. */
 export interface MembershipFormFields {
   planId: string;
@@ -496,7 +533,7 @@ export type MembershipCapability = "read" | "create" | "update";
 
 const membershipCapabilityGrants: Record<MembershipCapability, readonly string[]> = {
   read: ["memberships.read"],
-  create: ["memberships.create", "memberships.read", "members.read", "plans.read"],
+  create: ["memberships.create", "memberships.read", "periods.generate", "periods.read", "members.read", "plans.read"],
   update: ["memberships.update", "memberships.read"],
 };
 
@@ -624,28 +661,6 @@ export function membershipWriteRefusalMessage(
 }
 
 /**
- * The wording for a create the API refused.
- *
- * A refusal the web decided BEFORE dispatching is explained by the caller's
- * context: the role lacks a grant of the route, the organization is read-only,
- * or the site is not assigned, and the context names which.
- *
- * A refusal the API sent AFTER the request left the browser is NOT explained
- * by that context: the permission may have been revoked between the context
- * being resolved and the request arriving, and the context cannot show it. The
- * web therefore says the access changed rather than naming a reason it cannot
- * prove - the same rule the update path follows.
- */
-export function membershipCreateForbiddenMessage(
-  organization: MeContextOrganization | undefined,
-  dispatched: boolean,
-): string {
-  if (dispatched) return membershipAccessChangedMessage();
-  if (organization === undefined) return membershipFailureMessage("forbidden");
-  return membershipWriteRefusalMessage(organization, "create");
-}
-
-/**
  * The wording for a write the API refused, when the caller cannot know why.
  *
  * The API is the authority. The requester holds ONE verified context snapshot
@@ -678,7 +693,7 @@ export function membershipUpdateForbiddenMessage(
  * access changed, so the page has to be reloaded before the write can be
  * tried again.
  */
-function membershipAccessChangedMessage(): string {
+export function membershipAccessChangedMessage(): string {
   return "Votre accès aux abonnements a changé depuis le chargement de cette page. Rechargez la page et réessayez.";
 }
 

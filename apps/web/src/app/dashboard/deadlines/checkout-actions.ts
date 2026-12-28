@@ -3,14 +3,19 @@
 import { requestCustomerApi, type CustomerApiResult } from "@/lib/api/customer-api";
 import type { MeContextOrganization } from "@/lib/api/me-context";
 
+import { parseMembershipCreationSaved } from "../_lib/membership-creation.ts";
+import type { PaymentChoice } from "../_lib/membership-payment.ts";
 import { invalid, message, record, organizationSite, safeId, sitedReceipt, siteReceipt, type CheckoutOutcome, type PaymentReceipt } from "./checkout-response";
-import { canCollectCash, canRenewWithCollect } from "./contracts";
-import { withRecordedAtText } from "./receipt";
-import { parseRenewalResult } from "./renewal-contract";
+import { canCancelUnpaidMembership, canCollectCash, canRenewWithCollect, canRenewWithoutCollect, canSettleMembershipWithCollect, canSettleMembershipWithoutCollect } from "./contracts";
+import { withRecordedAtText, type ReceiptSummary } from "./receipt";
+import { parseRenewalResult, type RenewalResult } from "./renewal-contract";
 import { renewalAttemptBody, type RenewalAttempt } from "./renewal-attempt";
 
 const ownerOnly = (organization: MeContextOrganization) =>
   organization.status === "active" && organization.role === "owner";
+const PRICE = /^(0|[1-9][0-9]{0,9})\.[0-9]{2}$/;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
 export async function configureCode(org: string, pin: string, password: string): Promise<CheckoutOutcome<true>> {
   return message(await requestCustomerApi({ organizationId: org, authorizeOrganization: canCollectCash, method: "POST", path: "/payments/cash-code",
     body: { pin, password }, validateResponse: value => {
@@ -24,6 +29,10 @@ function timedReceipt(result: CustomerApiResult<ReturnType<typeof sitedReceipt>>
   const { data, siteId, hiddenSite } = result.data;
   const site = organizationSite(result.organization, siteId) ?? hiddenSite;
   return { ok: true, data: site ? siteReceipt(data, site) : data };
+}
+
+function timedSummary(receipt: ReceiptSummary, organization: MeContextOrganization): ReceiptSummary {
+  return withRecordedAtText(receipt, organizationSite(organization, receipt.site.id)?.timezone);
 }
 
 export async function collectCash(org: string, key: string, periodId: string, amountMinor: string, pin: string | null) {
@@ -43,12 +52,90 @@ export async function reverseCash(org: string, key: string, id: string, reason: 
     } }));
 }
 
-export async function renew(org: string, key: string, id: string, attempt: RenewalAttempt, pin: string | null): Promise<CheckoutOutcome<ReturnType<typeof parseRenewalResult>>> {
-  if (!safeId(id)) return invalid;
-  const result = await requestCustomerApi({ organizationId: org, authorizeOrganization: canRenewWithCollect,
-    path: "/membership-deadlines/" + id + "/renewal", method: "POST", idempotencyKey: key,
-    body: renewalAttemptBody(attempt, pin), validateResponse: parseRenewalResult });
-  if (!result.ok) return message(result);
+export async function renew(org: string, key: string, id: string, attempt: RenewalAttempt, pin: string | null): Promise<CheckoutOutcome<RenewalResult>> {
+  if (!safeId(id) || !UUID.test(key)) return invalid;
+  const result = await requestCustomerApi({
+    organizationId: org,
+    authorizeOrganization: attempt.payment === "cash" ? canRenewWithCollect : canRenewWithoutCollect,
+    path: "/membership-deadlines/" + id + "/renewal",
+    method: "POST",
+    idempotencyKey: key,
+    body: renewalAttemptBody(attempt, pin),
+    validateResponse: (value) => parseRenewalResult(value, attempt.payment),
+  });
+  if (!result.ok) return result.failure === "conflict"
+    ? { ok: false, message: "Un abonnement non annulé existe déjà pour ce membre et cette formule sur ces dates. Choisissez d’autres dates ou une autre formule." }
+    : message(result);
+  if (result.data.kind === "changed") return { ok: true, data: result.data };
   const { receipt } = result.data;
-  return { ok: true, data: { ...result.data, receipt: withRecordedAtText(receipt, organizationSite(result.organization, receipt.site.id)?.timezone) } };
+  return { ok: true, data: { ...result.data, receipt: receipt ? timedSummary(receipt, result.organization) : null } };
+}
+
+export interface SettlementAttempt {
+  price: string;
+  payment: PaymentChoice;
+}
+
+export async function settleMembership(
+  org: string,
+  key: string,
+  membershipId: string,
+  attempt: SettlementAttempt,
+  pin: string | null,
+): Promise<CheckoutOutcome<{ id: string; periodId: string; receipt: ReceiptSummary | null }>> {
+  if (!safeId(membershipId) || !UUID.test(key) || !PRICE.test(attempt.price) ||
+      (attempt.payment !== "cash" && attempt.payment !== "later")) return invalid;
+  const result = await requestCustomerApi({
+    organizationId: org,
+    authorizeOrganization: attempt.payment === "cash" ? canSettleMembershipWithCollect : canSettleMembershipWithoutCollect,
+    path: `/memberships/${membershipId}/settlement`,
+    method: "POST",
+    idempotencyKey: key,
+    body: {
+      price: attempt.price,
+      payment: attempt.payment,
+      ...(pin && attempt.payment === "cash" ? { pin } : {}),
+    },
+    validateResponse: (value) => {
+      const saved = parseMembershipCreationSaved(value, attempt.payment);
+      if (saved.id.toLowerCase() !== membershipId.toLowerCase()) throw new Error("Wrong membership settlement");
+      return saved;
+    },
+  });
+  if (!result.ok) return result.failure === "conflict"
+    ? { ok: false, message: "Les dates de cet abonnement ne correspondent plus à la formule, ou un montant existe déjà. Rien n’a été modifié." }
+    : message(result);
+  const { receipt } = result.data;
+  return { ok: true, data: { ...result.data, receipt: receipt ? timedSummary(receipt, result.organization) : null } };
+}
+
+export async function cancelUnpaidMembership(
+  org: string,
+  key: string,
+  membershipId: string,
+  reason: string,
+): Promise<CheckoutOutcome<{ id: string; status: "cancelled" }>> {
+  const trimmed = reason.trim();
+  if (!safeId(membershipId) || !UUID.test(key) || !trimmed || trimmed.length > 500) return invalid;
+  const result = await requestCustomerApi({
+    organizationId: org,
+    authorizeOrganization: canCancelUnpaidMembership,
+    path: `/memberships/${membershipId}/cancel-unpaid`,
+    method: "POST",
+    idempotencyKey: key,
+    body: { reason: trimmed },
+    validateResponse: (value) => {
+      const row = record(value);
+      if (typeof row.id !== "string" || row.id.toLowerCase() !== membershipId.toLowerCase() || row.status !== "cancelled") {
+        throw new Error("Invalid cancellation");
+      }
+      return { id: row.id, status: "cancelled" as const };
+    },
+  });
+  if (!result.ok) {
+    return result.failure === "conflict"
+      ? { ok: false, message: "Cet abonnement ne peut plus être annulé : un paiement existe déjà ou aucun montant non payé n’est à annuler. Rien n’a été modifié." }
+      : message(result);
+  }
+  return { ok: true, data: result.data };
 }

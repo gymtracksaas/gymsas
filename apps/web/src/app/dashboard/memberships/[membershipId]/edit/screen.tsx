@@ -105,7 +105,7 @@ export async function EditMembershipScreen({ params, searchParams, inDialog = fa
     </Card>
     <UnsavedChangesScope>
       <Card className="max-w-2xl gap-4 rounded-2xl p-5 sm:p-7">
-        <MembershipForm action={updateMembershipAction} organizationId={membershipResult.organizationId} membership={membership} agreementLocked={agreementLocked} plans={plans.map((plan) => ({ id: plan.id, name: plan.name, price: plan.price, currency: plan.currency, isActive: plan.isActive }))} />
+        <MembershipForm action={updateMembershipAction} organizationId={membershipResult.organizationId} membership={membership} agreementLocked={agreementLocked} plans={plans.map((plan) => ({ id: plan.id, name: plan.name, price: plan.price, currency: plan.currency, durationMonths: plan.durationMonths, isActive: plan.isActive }))} />
       </Card>
       {agreementLocked ? null : <Card className="max-w-2xl rounded-2xl p-5">
         <LiveFilterForm refreshCurrentPage={!inDialog} className="grid gap-3 sm:grid-cols-[1fr_auto] sm:items-end">

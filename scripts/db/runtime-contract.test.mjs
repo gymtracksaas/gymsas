@@ -229,6 +229,7 @@ selectedColumns['20261228073000'] = {
   ...selectedColumns['20261228064000'],
   'app.organization_message_texts': ['organization_id', 'message', 'language', 'body', 'closing'],
 };
+selectedColumns['20261228113000'] = selectedColumns['20261228073000'];
 
 test('financial indexes and policy changes retain all reviewed column grants', () => {
   const before = reviewedSelectColumnsFor('20261212095226');

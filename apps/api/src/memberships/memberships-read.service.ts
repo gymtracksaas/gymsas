@@ -319,7 +319,14 @@ export class MembershipsReadService {
             : row.plan?.id
               ? { access: 'granted', ...row.plan }
               : { access: 'missing' };
-          return { ...membership, relations: { member, plan } };
+          const showsAmount = isCustomerPermissionEffective(
+            scope, { resource: 'memberships', permission: 'periods.read' }, this.rbacRollout,
+          );
+          return {
+            ...membership,
+            relations: { member, plan },
+            ...(showsAmount ? { agreedPriceMinor: row.membership.priceMinor.toString() } : {}),
+          };
         });
       }, budget);
     } catch (error) {

@@ -217,6 +217,7 @@ function DeadlineList({ list, view, organizationId }: {
                     className="h-9 px-3.5 max-sm:h-11"
                     variant="default"
                     membership={{
+                      memberId: item.memberId,
                       membershipId: item.membershipId,
                       name: item.name,
                       memberCode: item.memberCode,

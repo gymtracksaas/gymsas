@@ -20,12 +20,22 @@ import * as scalar from '../customer-domain/validation/scalars.js';
 import { DatabaseService, type DatabaseTransaction, type IdentityReadBudget } from '../database/database.service.js';
 import { idempotencyRequests, membershipPlans, memberships, sites } from '../database/schema/index.js';
 import { cashPin, cashPinRequiredColumn, recordCashPayment, withCashGate } from '../payments/cash-code.js';
-import { addCalendarDays, calendarAnniversary, conflict, siteDate } from '../payments/calendar.js';
+import { conflict, siteDate } from '../payments/calendar.js';
 import { previousRequestColumn, replay, replayDecision, type CommandIdentity } from '../payments/idempotency.js';
 import { createInitialPeriod } from '../payments/period-command.js';
 import { buildImmediateCashReceipt, readCashResult, type CashReceipt } from '../payments/receipt.js';
 import { idempotencyKey } from '../payments/validation.js';
 import { insertScopedMembership } from '../memberships/memberships-write.service.js';
+import {
+  changedMembership,
+  collectCoGrant,
+  FREE_PLAN_REASON,
+  FREE_PRICE,
+  membershipEndDate,
+  paymentChoice,
+  recordUnpaidMembership,
+  type MembershipChanged,
+} from '../memberships/membership-creation.js';
 import { runObservedDatabaseTransaction } from '../telemetry/telemetry.database.js';
 import {
   duplicateWarning,
@@ -34,10 +44,20 @@ import {
   type PossibleDuplicates,
 } from './possible-duplicates.js';
 
+function registrationPayment(body: Record<string, unknown>) {
+  if (Object.hasOwn(body, 'payment')) {
+    required(body, ['price', 'startDate', 'endDate']);
+    const { pin, price, payment } = paymentChoice(body);
+    return { pin, asked: { startDate: scalar.date(body.startDate), endDate: scalar.date(body.endDate), price, payment } };
+  }
+  if (Object.hasOwn(body, 'price') || Object.hasOwn(body, 'endDate')) throw new CustomerDomainError('VALIDATION_ERROR');
+  return { pin: body.pin === undefined ? null : cashPin(body.pin), asked: undefined };
+}
+
 function registerAndCollectBody(value: unknown) {
   const body = bodyRecord(value, [
-    'siteId', 'firstName', 'lastName', 'phone', 'email', 'planId', 'startDate', 'pin',
-    'confirmedDuplicateIds',
+    'siteId', 'firstName', 'lastName', 'phone', 'email', 'planId', 'startDate', 'endDate',
+    'price', 'payment', 'pin', 'confirmedDuplicateIds',
   ]);
   required(body, ['siteId', 'firstName', 'lastName', 'planId']);
   return {
@@ -48,7 +68,7 @@ function registerAndCollectBody(value: unknown) {
     email: Object.hasOwn(body, 'email') ? scalar.email(body.email) : null,
     planId: scalar.uuid(body.planId),
     startDate: body.startDate === undefined ? undefined : scalar.date(body.startDate),
-    pin: body.pin === undefined ? null : cashPin(body.pin),
+    ...registrationPayment(body),
     ...(Object.hasOwn(body, 'confirmedDuplicateIds')
       ? { confirmedDuplicateIds: scalar.confirmedDuplicateIds(body.confirmedDuplicateIds) }
       : {}),
@@ -62,16 +82,20 @@ export type RegisterAndCollectResult = {
   member: ReturnType<typeof toMember>;
   membership: ReturnType<typeof toMembership>;
   periodId: string;
-  receipt: CashReceipt;
+  receipt: CashReceipt | null;
 };
 
-const registerCoGrants: readonly CustomerPermissionCoGrant[] = [
+const registerLaterCoGrants: readonly CustomerPermissionCoGrant[] = [
   { resource: 'membership-plans', permission: 'plans.read' },
   { resource: 'memberships', permission: 'memberships.create' },
   { resource: 'memberships', permission: 'memberships.read' },
   { resource: 'memberships', permission: 'periods.generate' },
   { resource: 'memberships', permission: 'periods.read' },
-  { resource: 'memberships', permission: 'payments.collect' },
+];
+
+const registerCoGrants: readonly CustomerPermissionCoGrant[] = [
+  ...registerLaterCoGrants,
+  collectCoGrant,
 ];
 
 function registrationCommand(organizationId: string, actorAuthUserId: string, key: string): CommandIdentity {
@@ -87,6 +111,7 @@ function registrationPayload(body: RegisterAndCollectInput) {
     email: body.email,
     planId: body.planId,
     startDate: body.startDate ?? null,
+    ...body.asked,
   };
 }
 
@@ -115,7 +140,7 @@ export class RegisterAndCollectService {
   ) {}
 
   async registerAndCollect(user: AuthenticatedUser, organizationHeader: unknown, rawKey: unknown, input: unknown):
-    Promise<RegisterAndCollectResult | PossibleDuplicates> {
+    Promise<RegisterAndCollectResult | PossibleDuplicates | MembershipChanged> {
     const deferred = deferredInput(() => ({
       organizationId: scalar.uuid(organizationHeader),
       body: registerAndCollectBody(input),
@@ -126,7 +151,9 @@ export class RegisterAndCollectService {
       resource: 'members',
       permission: 'members.create',
       alsoRequire: 'members.read',
-      alsoRequireAcross: registerCoGrants,
+      alsoRequireAcross: () => deferred.value().body.asked?.payment === 'later'
+        ? registerLaterCoGrants
+        : registerCoGrants,
       rbacRollout: this.rbacRollout,
       resolveSiteId: () => deferred.value().body.siteId,
     };
@@ -156,14 +183,16 @@ export class RegisterAndCollectService {
           const previous = selection
             ? replayDecision(selection.previous, payload)
             : await runObservedDatabaseTransaction('idempotency_replay', () => replay(tx, cmd, payload));
-          if (previous.resourceId) return this.assemble(tx, scope, previous.resourceId);
+          if (previous.resourceId) return this.assemble(tx, scope, previous.resourceId, body.asked?.payment === 'later');
           if (!selection) throw new CustomerDomainError('FORBIDDEN');
-          const startDate = body.startDate ?? siteDate(new Date(), selection.timezone);
           const { plan } = selection;
-          if (!plan || !plan.isActive) conflict();
+          if (!plan || (!body.asked && !plan.isActive)) conflict();
           const warning = duplicateWarning(selection.duplicates, body.confirmedDuplicateIds);
           if (warning) return warning;
-          const endDate = addCalendarDays(calendarAnniversary(startDate, plan.durationMonths), -1);
+          const changed = body.asked && changedMembership(plan, body.asked);
+          if (changed) return changed;
+          const startDate = body.startDate ?? siteDate(new Date(), selection.timezone);
+          const endDate = membershipEndDate(startDate, plan.durationMonths);
           const values = memberInsert(organizationId, {
             siteId: body.siteId,
             firstName: body.firstName,
@@ -218,10 +247,14 @@ export class RegisterAndCollectService {
             endDate,
             status: 'active',
           }));
-          const free = plan.price === '0.00';
+          const free = plan.price === FREE_PRICE;
           const period = await runObservedDatabaseTransaction('period_insert',
-            () => createInitialPeriod(tx, scope, cmd, membership, member.status, free ? 'Free plan' : null,
+            () => createInitialPeriod(tx, scope, cmd, membership, member.status, free ? FREE_PLAN_REASON : null,
               [{ command: cmd, hash: previous.hash, resourceType: 'membership', resourceId: membership.id }]));
+          if (body.asked?.payment === 'later') {
+            if (!free) await recordUnpaidMembership(tx, user.id, plan.name, membership);
+            return { member: toMember(member), membership: toMembership(membership), periodId: period.id, receipt: null };
+          }
           const payment = free
             ? null
             : await recordCashPayment(tx, organizationId, period.id, period.priceMinor, user.id, body.siteId, period.createdAt);
@@ -277,7 +310,7 @@ export class RegisterAndCollectService {
           assertCustomerPermission(scope, { resource: 'members', permission: 'members.create', siteId: record.siteId }, true, this.rbacRollout);
           assertCustomerPermission(scope, { resource: 'members', permission: 'members.read', siteId: record.siteId }, false, this.rbacRollout);
           const { receipt } = await this.assemble(tx, scope, record.id);
-          if (!receipt.exempt && !receipt.paymentId) return { status: 'unconfirmed' };
+          if (!receipt || (!receipt.exempt && !receipt.paymentId)) return { status: 'unconfirmed' };
           return { status: 'found', receipt };
         }), deferred.validate, budget);
     } catch (error) {
@@ -285,9 +318,9 @@ export class RegisterAndCollectService {
     }
   }
 
-  private async assemble(tx: DatabaseTransaction, scope: CustomerScope, membershipId: string):
+  private async assemble(tx: DatabaseTransaction, scope: CustomerScope, membershipId: string, unpaid = false):
     Promise<RegisterAndCollectResult> {
     const { member, membership, periodId, receipt } = await readCashResult(tx, scope, membershipId);
-    return { member: toMember(member), membership: toMembership(membership), periodId, receipt };
+    return { member: toMember(member), membership: toMembership(membership), periodId, receipt: unpaid ? null : receipt };
   }
 }

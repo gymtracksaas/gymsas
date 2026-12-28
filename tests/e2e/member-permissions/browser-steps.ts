@@ -1,4 +1,4 @@
-import { expect, type Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 
 import { FIXTURE_PASSWORD } from "./local-auth-server.ts";
 import { LOCAL_WEB_URL, type MemberFixture } from "./local-harness.ts";
@@ -144,4 +144,17 @@ export function newMemberUrl(organizationId: string): string {
 /** One member's edit page. */
 export function editMemberUrl(memberId: string, organizationId: string): string {
   return `${LOCAL_WEB_URL}/dashboard/members/${memberId}/edit?organization=${organizationId}`;
+}
+
+export async function choosePayment(scope: Page | Locator, choice: "Encaisser" | "Non payé"): Promise<void> {
+  await scope.getByRole("radio", { name: choice, exact: true }).check();
+}
+
+export function oneMonthEnd(start: string): string {
+  const date = new Date(`${start}T00:00:00Z`);
+  const day = date.getUTCDate();
+  date.setUTCDate(1);
+  date.setUTCMonth(date.getUTCMonth() + 2, 0);
+  date.setUTCDate(Math.min(day, date.getUTCDate()) - 1);
+  return date.toISOString().slice(0, 10);
 }

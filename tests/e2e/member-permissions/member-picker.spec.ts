@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { Page } from "@playwright/test";
 
 import { noCustomActionsTest as test, expect } from "./journey-fixtures.ts";
-import { signIn, membershipMemberPicker } from "./browser-steps.ts";
+import { signIn, choosePayment, membershipMemberPicker } from "./browser-steps.ts";
 import { JOURNEY_FIXTURES, JOURNEY_SITES, LOCAL_WEB_URL } from "./local-harness.ts";
 
 // quarantine: #109 existing multi-step journey timeout override
@@ -17,27 +17,21 @@ function creationUrl(): string {
   return `${LOCAL_WEB_URL}/dashboard/memberships/new?organization=${encodeURIComponent(owner.organizationId)}`;
 }
 
-function dates(): { start: string; end: string } {
+function today(): string {
   const now = new Date();
-  const format = (offset: number) => {
-    const date = new Date(now.getFullYear(), now.getMonth(), now.getDate() + offset);
-    return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
-  };
-  return { start: format(0), end: format(30) };
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
 }
 
 async function fillMembership(page: Page, planLabel: string) {
-  const { start, end } = dates();
   await page.getByLabel("Formule", { exact: true }).selectOption({ label: planLabel });
-  await page.getByLabel("Date de début", { exact: true }).fill(start);
-  await page.getByLabel("Date de fin", { exact: true }).fill(end);
-  await page.getByLabel("Statut enregistré", { exact: true }).selectOption("active");
+  await page.getByLabel("Date de début", { exact: true }).fill(today());
+  await choosePayment(page, "Non payé");
 }
 
 async function submittedMemberId(page: Page): Promise<string> {
   return page.evaluate(() => {
     const form = [...document.querySelectorAll("form")].find((candidate) =>
-      /Créer un abonnement|Enregistrer l’abonnement/.test(candidate.textContent ?? ""),
+      candidate.querySelector("[data-testid='membership-preview']") !== null,
     );
     const value = form ? new FormData(form).get("memberId") : null;
     return typeof value === "string" ? value : "";
@@ -108,7 +102,7 @@ test("pagination loads later pages, resets on a new query and still reaches the 
     await memberOption(page, `${target.firstName} Picker`).click();
     await expect.poll(() => submittedMemberId(page)).toBe(target.id);
     await fillMembership(page, `${planName} · 120,00 MAD`);
-    await page.getByRole("button", { name: "Créer un abonnement", exact: true }).click();
+    await page.getByRole("button", { name: "Enregistrer non payé · 120,00 MAD", exact: true }).click();
     await expect(page).toHaveURL(/\/dashboard\/memberships\/[0-9a-f-]{36}/, { timeout: 30_000 });
     expect(
       acceptance.harness.queryRows(
@@ -117,6 +111,7 @@ test("pagination loads later pages, resets on a new query and still reaches the 
     ).toHaveLength(1);
   } finally {
     acceptance.harness.adminSql(`
+      DELETE FROM app.membership_periods WHERE organization_id = '${owner.organizationId}' AND customer_id IN (${[...members.map((member) => `'${member.id}'`), `'${otherId}'`].join(",")});
       DELETE FROM app.memberships WHERE organization_id = '${owner.organizationId}' AND customer_id IN (${[...members.map((member) => `'${member.id}'`), `'${otherId}'`].join(",")});
       DELETE FROM app.customers WHERE organization_id = '${owner.organizationId}' AND id IN (${[...members.map((member) => `'${member.id}'`), `'${otherId}'`].join(",")});
       DELETE FROM app.membership_plans WHERE id = '${planId}';
@@ -170,7 +165,8 @@ test("duplicate names stay distinguishable across pages and a site change clears
     await site.selectOption({ label: secondary.name });
     await expect.poll(() => submittedMemberId(page), "a scope change clears the old member id").toBe("");
     expect(await picker.inputValue(), "a scope change clears the old label").toBe("");
-    const submit = page.getByRole("button", { name: "Créer un abonnement", exact: true });
+    await fillMembership(page, `${planName} · 90,00 MAD`);
+    const submit = page.getByRole("button", { name: "Enregistrer non payé · 90,00 MAD", exact: true });
     await submit.click();
     await expect(page, "submission is blocked until a member is selected").toHaveURL(/\/dashboard\/memberships\/new/);
     expect(
@@ -183,7 +179,6 @@ test("duplicate names stay distinguishable across pages and a site change clears
     await expect(listbox.getByRole("option"), "the other site exposes exactly its own member").toHaveCount(1);
     await memberOption(page, label).click();
     expect(await submittedMemberId(page)).toBe(secondaryTwin);
-    await fillMembership(page, `${planName} · 90,00 MAD`);
     await submit.click();
     await expect(page).toHaveURL(/\/dashboard\/memberships\/[0-9a-f-]{36}/, { timeout: 30_000 });
     expect(
@@ -193,6 +188,7 @@ test("duplicate names stay distinguishable across pages and a site change clears
     ).toEqual([{ customer_id: secondaryTwin, site_id: secondary.id }]);
   } finally {
     acceptance.harness.adminSql(`
+      DELETE FROM app.membership_periods WHERE organization_id = '${owner.organizationId}' AND customer_id IN (${[...twins.map((id) => `'${id}'`), `'${secondaryTwin}'`].join(",")});
       DELETE FROM app.memberships WHERE organization_id = '${owner.organizationId}' AND customer_id IN (${[...twins.map((id) => `'${id}'`), `'${secondaryTwin}'`].join(",")});
       DELETE FROM app.customers WHERE id IN (${[...twins.map((id) => `'${id}'`), `'${secondaryTwin}'`].join(",")});
       DELETE FROM app.membership_plans WHERE id = '${planId}';

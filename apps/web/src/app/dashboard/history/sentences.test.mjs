@@ -10,9 +10,10 @@ const entry = (action, overrides = {}) => ({
   id: id(1), action, category: "member", createdAt: "2026-12-28T10:00:00.000Z", siteId: id(2),
   actor: { authUserId: id(10), name: "Karim Alaoui" }, member: null,
   target: { type: "member", id: id(3), name: null },
-  membershipId: null, amountMinor: null, reason: null, changes: [], erasedFields: [], permissions: null, sites: null, duplicateCodes: [], messageText: null, ...overrides,
+  membershipId: null, amountMinor: null, reason: null, changes: [], erasedFields: [], permissions: null, sites: null, duplicateCodes: [], membershipTerms: null, messageText: null, ...overrides,
 });
 const member = { id: id(3), code: "124", name: "Amina B", available: true };
+const membershipTerms = { planName: "Mensuel", priceMinor: "20000", startDate: "2026-12-01", endDate: "2026-12-31" };
 const named = (type, name) => ({ target: { type, id: id(6), name } });
 const change = (field, from, to) => ({ field, from, to });
 const texts = (value) => historyDetails(value, sites).map((detail) =>
@@ -28,6 +29,9 @@ test("each action has its own French sentence", () => {
     ["member.site_moved", { member, sites: { removedIds: [id(4)], addedIds: [id(2)] } }, "a déplacé le membre 124 d’Agdal à Centre"],
     ["member.site_moved", { sites: { removedIds: [id(8)], addedIds: [id(2)] } }, "a déplacé un membre d’un autre site à Centre"],
     ["membership.updated", { member }, "a modifié l’abonnement du membre 124"],
+    ["membership.recorded_unpaid", { member, membershipTerms }, "a enregistré un abonnement non payé : Mensuel, 200,00\u00a0MAD, du 01/12/2026 au 31/12/2026"],
+    ["membership.unpaid_cancelled", { member, membershipTerms }, "a annulé un abonnement non payé : Mensuel, 200,00\u00a0MAD, du 01/12/2026 au 31/12/2026"],
+    ["membership.unpaid_cancelled", { member }, "a annulé un abonnement non payé"],
     ["payment.reverse", { member, amountMinor: "20000" }, "a inversé un paiement de 200,00\u00a0MAD du membre 124"],
     ["payment.reverse", { member }, "a inversé un paiement du membre 124"],
     ["membership_plan.created", named("membership_plan", "Mensuel"), "a créé la formule « Mensuel »"],

@@ -70,6 +70,8 @@ export async function activeMembershipMember(tx: DatabaseTransaction, scope: Cus
       phone: customers.phone,
       memberNumber: customers.memberNumber,
       memberCode: customers.memberCode,
+      siteName: sql<string>`(SELECT s.name FROM app.sites s
+        WHERE s.organization_id = customers.organization_id AND s.id = customers.site_id)`,
     })
     .from(customers)
     .where(

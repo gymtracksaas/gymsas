@@ -128,11 +128,15 @@ export function memberQuery(value: unknown) {
     'q',
     'siteId',
     'status',
+    'include',
   ]);
   return {
     ...pagination(query),
     ...(query.afterId === undefined ? {} : { afterId: scalar.uuid(query.afterId) }),
     ...searchField(query),
+    ...(query.include === undefined
+      ? {}
+      : { include: scalar.enumValue(['membership-summary'] as const)(query.include) }),
     ...(query.siteId === undefined
       ? {}
       : { siteId: scalar.uuid(query.siteId) }),

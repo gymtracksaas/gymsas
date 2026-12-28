@@ -270,7 +270,11 @@ Forms ask before discarding typed values, through
   full screen on a phone. Closing it goes back in the browser history, to the same page, filters,
   search and scroll position. A refresh or a shared link opens the same profile as a full page, where
   **Retour aux membres** restores the search, site, status and page carried from the Members list.
-- The profile has three sections, each with its own right: **Abonnements**, **Règlements** (state, due
+- The profile starts with **Abonnement et paiement**, for a role that reads memberships and periods. It uses the words of
+  `_lib/membership-payment.ts` and one action: **Encaisser** when an amount is owed, **Encaisser ou Non payé** when none was
+  recorded, else **Renouveler**. The Owner can also cancel an unpaid membership, with a reason. A Members row shows the same
+  words and action.
+- Then it has three sections, each with its own right: **Abonnements**, **Règlements** (state, due
   date and amount) and **Paiements**. Past payments load only after **Voir les paiements**, at most 25,
   newest first. Without the right, the section makes no request and a short text says that the role
   does not allow it.
@@ -319,6 +323,12 @@ Forms ask before discarding typed values, through
   today is collectable before Échéances shows it as overdue. Each period opens
   the same checkout dialog as Échéances. `/dashboard/caisse` redirects to the
   cash ledger.
+- Registration, Add membership, **Renouveler** and **Enregistrer le règlement** ask the same question, **Paiement**:
+  **Encaisser** or **Non payé** (`_components/payment-choice.tsx`). Nothing is chosen in advance and the button stays off until a
+  choice is made. It then names the action and the amount, such as « Encaisser · 200,00 MAD ». A role that cannot collect sees only
+  **Non payé**, and a free plan asks nothing. The cash code is asked only for **Encaisser**. The end date is calculated and shown,
+  never typed. When the plan changed meanwhile, the form keeps the typed values, shows the current price and end date, and asks for
+  a new confirmation. **Non payé** creates no receipt.
 - In Add membership, a blank plan search with no active results prompts the Owner to manage plans and asks other staff to contact an Owner. A search with no matches offers **Effacer la recherche**, which keeps the dialog, selected site and member search. A plan load failure uses the membership error state.
 - In Add and Edit plan, **Devise** is rendered as a fixed disabled MAD field with a muted dashed surface, full-contrast text in both themes, Tab skipping from Price to Status, and the explanation "Tous les prix sont en dirhams marocains (MAD)." The server ignores any submitted currency and always saves MAD. Creating a plan redirects with `RedirectType.replace` to the unfiltered plans list of the same organization (`?organization=…&created=…`) so Browser Back never reopens the finished form. When `created` matches a plan in the loaded organization list, a focused `role="status"` confirmation banner (`Alert` with semantic success tokens) is shown above the filters and `created` is removed from the address with `window.history.replaceState` so a refresh does not repeat it. Editing a plan still returns to its details page.
 

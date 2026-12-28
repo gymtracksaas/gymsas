@@ -155,6 +155,7 @@ it, and both need `members.read` and `memberships.read`.
   first. It is `null` without `memberships.read`, and leaves out `overdue` lines without
   `periods.read`. It adds 1 statement (`member_recent_reminders`) to the same transaction.
   Without `include` the answer and its cost do not change. Any other query field is a `400`.
+  `include=profile` adds the reminders and the [membership summary](memberships.md#membership-summary).
 
 ## Paging
 
@@ -168,7 +169,8 @@ cursor is needed until a measurement shows one.
 ## Register and collect
 
 `POST /members/register-and-collect` creates the member, the membership, its first
-period and the cash settlement in one transaction.
+period and the cash settlement in one transaction. With `payment: "later"` it writes no
+settlement and `receipt` is null ([rules](memberships.md#paid-or-not-paid)).
 
 - The site, plan, cash PIN policy and same-key replay record are read in one
   selection shared by the PIN gate and the write. Only when it finds no site and
@@ -190,7 +192,8 @@ original `Idempotency-Key`. It is limited to the submitting actor, the organizat
 and the current registration and site permissions.
 
 - `unconfirmed` does not prove that no write occurred. An existing paid
-  registration without a payment also returns `unconfirmed`.
+  registration without a payment, or one recorded as not paid, also returns `unconfirmed`.
+  Sending the same registration again with the same key returns the stored result.
 - A recorded registration at a site the actor cannot see is a `404`, never `unconfirmed`:
   the member moved, or the actor lost the site. It says only that the actor's own key was
   recorded. The key of another person stays `unconfirmed`.

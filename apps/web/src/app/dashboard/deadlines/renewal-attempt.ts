@@ -1,3 +1,4 @@
+import type { PaymentChoice } from "../_lib/membership-payment.ts";
 import { membershipWindow } from "./receipt.ts";
 
 export interface RenewalAttempt {
@@ -5,17 +6,22 @@ export interface RenewalAttempt {
   startDate: string;
   endDate: string;
   price: string;
+  payment: PaymentChoice;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const PRICE = /^(0|[1-9][0-9]{0,9})\.[0-9]{2}$/;
 
-export function captureRenewalAttempt(plan: { id: string; price: string; months: number }, start: string): RenewalAttempt | null {
-  if (!UUID.test(plan.id) || !DATE.test(start) || !PRICE.test(plan.price)) return null;
+export function captureRenewalAttempt(
+  plan: { id: string; price: string; months: number },
+  start: string,
+  payment: PaymentChoice,
+): RenewalAttempt | null {
+  if ((payment !== "cash" && payment !== "later") || !UUID.test(plan.id) || !DATE.test(start) || !PRICE.test(plan.price)) return null;
   const window = membershipWindow(start, plan.months);
   if (!window.endDate) return null;
-  return { planId: plan.id, startDate: start, endDate: window.endDate, price: plan.price };
+  return { planId: plan.id, startDate: start, endDate: window.endDate, price: plan.price, payment };
 }
 
 export function renewalAttemptBody(attempt: RenewalAttempt, pin: string | null): Record<string, unknown> {
@@ -24,7 +30,7 @@ export function renewalAttemptBody(attempt: RenewalAttempt, pin: string | null):
     startDate: attempt.startDate,
     endDate: attempt.endDate,
     price: attempt.price,
-    collectCash: true,
-    ...(pin ? { pin } : {}),
+    payment: attempt.payment,
+    ...(pin && attempt.payment === "cash" ? { pin } : {}),
   };
 }

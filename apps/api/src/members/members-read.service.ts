@@ -3,14 +3,14 @@ import { CredentialGateReadException, CredentialGateService } from '../auth/cred
 import { and, eq, type SQL } from 'drizzle-orm';
 import type { AuthenticatedUser } from '../auth/auth-user.js';
 import { RbacRolloutState } from '../authorization/rbac-rollout.js';
-import { DatabaseService, type IdentityReadBudget } from '../database/database.service.js';
+import { DatabaseService, type DatabaseTransaction, type IdentityReadBudget } from '../database/database.service.js';
 import { reserveReadStatement } from '../database/read-budget.js';
 import { customers } from '../database/schema/customers.schema.js';
 import type { MemberQuery } from '../customer-domain/contracts/requests.js';
 import { type Member, type Page, toMember } from '../customer-domain/contracts/resources.js';
 import { CustomerDomainError } from '../customer-domain/errors/customer-domain.error.js';
 import { translateCustomerDatabaseError } from '../customer-domain/errors/database-errors.js';
-import { assertCustomerPermission, customerPredicate, readCustomerScope, resolveScope } from '../customer-domain/scope/customer-scope.js';
+import { assertCustomerPermission, customerPredicate, readCustomerScope, resolveScope, type CustomerScope } from '../customer-domain/scope/customer-scope.js';
 import { organizationHeader, uuid } from '../customer-domain/validation/scalars.js';
 import {
   canReadReminders,
@@ -22,6 +22,14 @@ import {
 } from '../member-reminders/member-reminders.js';
 import { requireMemberSite } from './member-site-access.js';
 import { memberPageQuery, showsFirstPageOnly } from './member-search.js';
+import {
+  canReadMembershipSummary,
+  membershipSummaryColumn,
+  type WithMembershipSummary,
+} from './membership-summary.js';
+
+export const memberIncludes = ['reminders', 'membership-summary', 'profile'] as const;
+type MemberInclude = (typeof memberIncludes)[number];
 
 /**
  * `members.read` is the GYM-81 custom-role canary route binding, completed for
@@ -46,7 +54,7 @@ export class MembersReadService {
     user: AuthenticatedUser,
     input: () => { organizationId: string; query: MemberQuery },
     budget?: IdentityReadBudget,
-  ): Promise<Page<Member>> {
+  ): Promise<Page<Member & WithMembershipSummary>> {
     try {
       return await this.credentialGate.withAllowedIdentityRead(user, async (tx) => {
         const { organizationId, query } = input();
@@ -66,9 +74,19 @@ export class MembersReadService {
         const filters: SQL[] = [customerPredicate(scope, customers)];
         if (query.siteId !== undefined) filters.push(eq(customers.siteId, query.siteId));
         if (query.status !== undefined) filters.push(eq(customers.status, query.status));
-        const rows = await memberPageQuery(tx, filters, query);
+        const summary = query.include === 'membership-summary'
+          && canReadMembershipSummary(scope, this.rbacRollout);
+        const rows = await memberPageQuery(tx, filters, query, summary
+          ? { membershipSummary: membershipSummaryColumn() }
+          : undefined);
         const hasMore = !firstPageOnly && rows.length > query.limit;
-        return { items: rows.slice(0, query.limit).map(toMember), limit: query.limit, offset: query.offset, hasMore };
+        const items = rows.slice(0, query.limit).map((row) => {
+          const { membershipSummary, ...member } = row;
+          return summary
+            ? { ...toMember(member), membershipSummary: membershipSummary ?? null }
+            : toMember(member);
+        });
+        return { items, limit: query.limit, offset: query.offset, hasMore };
       }, budget);
     } catch (error) {
       if (error instanceof CredentialGateReadException) throw error;
@@ -85,9 +103,9 @@ export class MembersReadService {
 
   async getForRequest(
     user: AuthenticatedUser,
-    input: () => { organizationId: string; memberId: string; include?: 'reminders' },
+    input: () => { organizationId: string; memberId: string; include?: MemberInclude },
     budget?: IdentityReadBudget,
-  ): Promise<Member & { reminders?: Reminder[] | null }> {
+  ): Promise<Member & { reminders?: Reminder[] | null } & WithMembershipSummary> {
     try {
       return await this.credentialGate.withAllowedIdentityRead(user, async (tx) => {
         const { organizationId, memberId, include } = input();
@@ -97,21 +115,33 @@ export class MembersReadService {
           rbacRollout: this.rbacRollout,
         }, async (tx, scope) => {
           await reserveReadStatement(tx, budget);
-          const [row] = await tx.select().from(customers).where(and(
-            customerPredicate(scope, customers), eq(customers.id, memberId),
-          ));
-          if (!row) throw new CustomerDomainError('NOT_FOUND');
-          const member = toMember(row);
-          if (include === undefined) return member;
+          const readsSummary = (include === 'membership-summary' || include === 'profile')
+            && canReadMembershipSummary(scope, this.rbacRollout);
+          const member = await this.findMember(tx, scope, memberId, readsSummary);
+          if (include !== 'reminders' && include !== 'profile') return member;
           if (!canReadReminders(scope, this.rbacRollout)) return { ...member, reminders: null };
           await reserveReadStatement(tx, budget);
-          return { ...member, reminders: await recentReminders(tx, scope, row.id, this.rbacRollout) };
+          return { ...member, reminders: await recentReminders(tx, scope, member.id, this.rbacRollout) };
         });
       }, budget);
     } catch (error) {
       if (error instanceof CredentialGateReadException) throw error;
       throw translateCustomerDatabaseError(error);
     }
+  }
+
+  private async findMember(tx: DatabaseTransaction, scope: CustomerScope, memberId: string, readsSummary: boolean):
+    Promise<Member & WithMembershipSummary> {
+    const chosen = and(customerPredicate(scope, customers), eq(customers.id, memberId));
+    if (!readsSummary) {
+      const [row] = await tx.select().from(customers).where(chosen);
+      if (!row) throw new CustomerDomainError('NOT_FOUND');
+      return toMember(row);
+    }
+    const [row] = await tx.select({ customer: customers, membershipSummary: membershipSummaryColumn() })
+      .from(customers).where(chosen);
+    if (!row) throw new CustomerDomainError('NOT_FOUND');
+    return { ...toMember(row.customer), membershipSummary: row.membershipSummary };
   }
 
   async lastReminderForRequest(

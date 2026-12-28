@@ -1,10 +1,10 @@
 import type { CustomerApiRequester } from "@/lib/api/customer-api";
-import type { MeContextOrganization } from "@/lib/api/me-context";
+import { parseMembershipCreationAnswer, type MembershipChanged } from "../_lib/membership-creation.ts";
+import type { ReceiptSummary } from "../deadlines/receipt.ts";
 import {
   canChangeMembershipPlan,
-  canCreateMembershipAtSite,
   canUpdateMembershipAtSite,
-  membershipCreateForbiddenMessage,
+  membershipAccessChangedMessage,
   membershipFailureMessage,
   membershipForbiddenMessage,
   membershipMutationMatches,
@@ -13,6 +13,7 @@ import {
   membershipWriteRefusalMessage,
   validateMembership,
   type Membership,
+  type MembershipCreationFields,
   type MembershipFormFields,
 } from "./contracts.ts";
 
@@ -27,64 +28,61 @@ export type MembershipMutationOutcome =
   | { ok: true; membership: Membership; organizationId: string }
   | { ok: false; message: string; outcomeUnknown?: boolean };
 
-/**
- * Create a membership.
- *
- * The API stays the authority: the request carries the live organization and
- * the pre-dispatch check only avoids a call the API would refuse. The fresh
- * context that check used is kept, so a refusal is described by what the role
- * actually holds instead of the generic wording — exactly like the update
- * path. A refusal whose context could not be read keeps the generic message
- * rather than inventing an authorization conclusion. A refusal names its
- * reason in the API's own order: a role that lacks a grant of the route is
- * told which capability it lacks, and a role that holds the route's grants
- * is told that the organization is read-only when it is not active.
- */
-export async function createMembership(
+export type MembershipRecordOutcome =
+  | { ok: true; kind: "saved"; id: string; periodId: string; receipt: ReceiptSummary | null; organizationId: string; memberId: string }
+  | { ok: true; kind: "changed"; membershipChanged: MembershipChanged }
+  | { ok: false; message: string; outcomeUnknown?: boolean; code?: string };
+
+export async function recordMembership(
   request: CustomerApiRequester,
-  input: { organizationId: string; siteId: string; memberId: string; fields: MembershipFormFields },
-): Promise<MembershipMutationOutcome> {
-  let effective: MeContextOrganization | undefined;
-  const result = await request<Membership>({
-    path: "/memberships",
+  input: {
+    organizationId: string;
+    siteId: string;
+    idempotencyKey: string;
+    fields: MembershipCreationFields;
+  },
+): Promise<MembershipRecordOutcome> {
+  const { fields } = input;
+  const result = await request.mutate<ReturnType<typeof parseMembershipCreationAnswer>>({
+    path: "/memberships/record",
     organizationId: input.organizationId,
     method: "POST",
-    body: { siteId: input.siteId, memberId: input.memberId, ...input.fields },
-    validateResponse: validateMembership,
-    authorizeOrganization: (organization) => {
-      effective = organization;
-      return canCreateMembershipAtSite(organization, input.siteId);
+    idempotencyKey: input.idempotencyKey,
+    body: {
+      memberId: fields.memberId,
+      siteId: input.siteId,
+      planId: fields.planId,
+      startDate: fields.startDate,
+      endDate: fields.endDate,
+      price: fields.price,
+      payment: fields.payment,
+      ...(fields.pin ? { pin: fields.pin } : {}),
     },
+    validateResponse: (value) => parseMembershipCreationAnswer(value, fields.payment),
   });
   if (!result.ok) {
-    // The adapter records whether the request left the browser. A refusal the
-    // web decided before dispatching is explained by the caller's context and
-    // names the reason. A refusal the API sent after the request was
-    // dispatched is NOT explained by that context - the permission may have
-    // been revoked in between - so it is described as a change in access
-    // rather than by a reason the web cannot prove. Any other failure keeps
-    // its own wording, so an outage stays an outage.
     const message = result.failure === "forbidden"
-      ? membershipCreateForbiddenMessage(
-        effective,
-        result.mutationOutcome !== "not-dispatched",
-      )
-      : membershipFailureMessage(result.failure);
+      ? membershipAccessChangedMessage()
+      : result.failure === "conflict"
+        ? "Un abonnement non annulé existe déjà pour ce membre et cette formule sur ces dates. Choisissez d’autres dates ou une autre formule."
+        : membershipFailureMessage(result.failure);
     return {
       ok: false,
       message,
+      ...(result.code ? { code: result.code } : {}),
       ...(result.failure === "uncertain-mutation" ? { outcomeUnknown: true } : {}),
     };
   }
-  if (!membershipMutationMatches(result.data, {
+  if (result.data.kind === "changed") return { ok: true, kind: "changed", membershipChanged: result.data.membershipChanged };
+  return {
+    ok: true,
+    kind: "saved",
+    id: result.data.id,
+    periodId: result.data.periodId,
+    receipt: result.data.receipt,
     organizationId: result.organizationId,
-    siteId: input.siteId,
-    memberId: input.memberId,
-    ...input.fields,
-  })) {
-    return { ok: false, message: membershipFailureMessage("uncertain-mutation"), outcomeUnknown: true };
-  }
-  return { ok: true, membership: result.data, organizationId: result.organizationId };
+    memberId: fields.memberId,
+  };
 }
 
 export async function updateMembership(

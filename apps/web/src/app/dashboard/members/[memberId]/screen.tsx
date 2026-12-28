@@ -34,6 +34,7 @@ import { CheckoutWorkspace } from "../../deadlines/checkout-workspace";
 import { CodeButton, PeriodCashButton, RenewButton } from "../../deadlines/checkout-triggers";
 import { canReadPayments, canReadPeriods } from "../../deadlines/contracts";
 import { ReminderButtons } from "../../deadlines/reminder-buttons";
+import { MemberMembershipSummary } from "../_components/member-membership-summary";
 
 export async function MemberProfileScreen({ params, searchParams, inDialog = false }: {
   inDialog?: boolean;
@@ -48,7 +49,7 @@ export async function MemberProfileScreen({ params, searchParams, inDialog = fal
   if (!validUuid(memberId)) return <MemberFailure failure="not-found" inDialog={inDialog} />;
   const request = createCustomerApiRequester();
   const result = await request<MemberProfile>({
-    path: `/members/${memberId.toLowerCase()}?include=reminders`,
+    path: `/members/${memberId.toLowerCase()}?include=profile`,
     organizationId: selection.organizationId,
     authorizeOrganization: canReadMembers,
     validateResponse: memberProfileValidator(selection.organizationId, memberId),
@@ -83,7 +84,7 @@ export async function MemberProfileScreen({ params, searchParams, inDialog = fal
   const memberName = `${member.firstName} ${member.lastName}`;
   const site = organization.sites.find((entry) => entry.id.toLowerCase() === member.siteId.toLowerCase());
   const reference = memberReference(member);
-  const checkoutMember = { name: memberName, memberCode: member.memberCode, memberNumber: member.memberNumber ?? "", site: site?.name ?? "" };
+  const checkoutMember = { memberId: member.id, name: memberName, memberCode: member.memberCode, memberNumber: member.memberNumber ?? "", site: site?.name ?? "" };
   const navigation: PaginationNavigation = inDialog ? "replace" : "document";
   const sectionHref = (memberships: number | null, periods: number | null) =>
     memberDetailHref(member.id, organizationId, query, memberships || undefined, periods || undefined);
@@ -129,6 +130,13 @@ export async function MemberProfileScreen({ params, searchParams, inDialog = fal
     </DetailCard>
 
     <div className="flex min-w-0 flex-col gap-6">
+    {readsMemberships && readsPeriods ? <MemberMembershipSummary
+      canCreate={canCreateMembershipForMember}
+      member={member}
+      organization={organization}
+      siteName={site?.name ?? ""}
+      summary={member.membershipSummary}
+    /> : null}
     <section aria-labelledby="member-memberships-title" className="flex min-w-0 flex-col gap-3">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="text-lg font-semibold" id="member-memberships-title">Abonnements</h2>

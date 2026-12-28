@@ -113,6 +113,12 @@ function quoted(entry: HistoryEntry, noun: string, unnamed: string): string {
   return name ? `${noun} « ${name} »` : unnamed;
 }
 
+function termsSuffix(entry: HistoryEntry): string {
+  const terms = entry.membershipTerms;
+  if (!terms) return "";
+  return ` : ${terms.planName}, ${formatMad(terms.priceMinor)}, du ${formatSiteDate(terms.startDate)} au ${formatSiteDate(terms.endDate)}`;
+}
+
 function changedMessage({ messageText }: HistoryEntry): string | null {
   const label = messageText && known(messageLabels, messageText.message);
   const language = messageLanguages.find(({ key }) => key === messageText?.language)?.label;
@@ -133,6 +139,10 @@ function actionWords(entry: HistoryEntry, sites: readonly { id: string; name: st
     }
     case "membership.updated":
       return `a modifié l’abonnement ${ofMember(entry)}`;
+    case "membership.recorded_unpaid":
+      return `a enregistré un abonnement non payé${termsSuffix(entry)}`;
+    case "membership.unpaid_cancelled":
+      return `a annulé un abonnement non payé${termsSuffix(entry)}`;
     case "payment.reverse":
       return `a inversé un paiement ${entry.amountMinor === null ? "" : `de ${formatMad(entry.amountMinor)} `}${ofMember(entry)}`;
     case "membership_plan.created":
@@ -203,6 +213,12 @@ export function historyDetails(entry: HistoryEntry, sites: readonly { id: string
   };
   const siteNames = (ids: readonly string[]) => ids.map((id) => historySiteName(id, sites)).join(", ");
   add("Montant", entry.amountMinor === null ? "" : formatMad(entry.amountMinor));
+  if (entry.membershipTerms) {
+    add("Formule", entry.membershipTerms.planName);
+    add("Prix", formatMad(entry.membershipTerms.priceMinor));
+    add("Date de début", formatSiteDate(entry.membershipTerms.startDate));
+    add("Fin d’abonnement", formatSiteDate(entry.membershipTerms.endDate));
+  }
   add("Motif", cleaned(entry.reason) ?? "");
   add(created ? "Autorisations" : "Autorisations ajoutées", permissionNames(entry.permissions?.added ?? []));
   add("Autorisations retirées", permissionNames(entry.permissions?.removed ?? []));

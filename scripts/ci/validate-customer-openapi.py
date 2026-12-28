@@ -219,7 +219,8 @@ def validate_customer():
         "/announcements", "/announcements/count", "/announcements/history", "/announcements/recipients",
         "/announcements/{id}/withdraw", "/announcements/{id}/read", "/announcements/{id}/readers",
         "/membership-plans", "/membership-plans/{planId}",
-        "/memberships", "/memberships/{membershipId}",
+        "/memberships", "/memberships/{membershipId}", "/memberships/record",
+        "/memberships/{membershipId}/settlement", "/memberships/{membershipId}/cancel-unpaid",
         "/dashboard-overview", "/membership-deadlines", "/membership-deadlines/export", "/membership-deadlines/reminder-queue",
         "/membership-deadlines/{membershipId}/reminder-state", "/history",
         "/message-texts", "/message-texts/{message}/{language}",
@@ -252,7 +253,7 @@ def validate_customer():
             for required in ("400", "401", "403", "500", "503"):
                 check(required in responses, f"{label}: missing {required}")
             if method == "post":
-                success_code = "200" if path in ("/staff", "/members/{memberId}/site", "/announcements/{id}/withdraw", "/announcements/{id}/read") else "201"
+                success_code = "200" if path in ("/staff", "/members/{memberId}/site", "/memberships/{membershipId}/cancel-unpaid", "/announcements/{id}/withdraw", "/announcements/{id}/read") else "201"
                 check(success_code in responses, f"{label}: missing {success_code}")
             if method == "patch" or (method == "get" and "{" in path):
                 check("404" in responses, f"{label}: missing 404")
@@ -261,7 +262,7 @@ def validate_customer():
             if method in ("post", "patch", "put"):
                 check(op["requestBody"]["required"] is True,
                       f"{label}: requestBody not required")
-    check(ops == 33, f"expected 33 operations, found {ops}")
+    check(ops == 36, f"expected 36 operations, found {ops}")
 
     # --- query allowlists --------------------------------------------------------
     def params(path, method, location="query"):
@@ -279,7 +280,7 @@ def validate_customer():
     check(params("/announcements/{id}/readers", "get") == ["limit", "offset"], "announcement reader query keys")
     check(params("/history", "get") == ["actorAuthUserId", "afterId", "beforeId", "category", "from", "limit", "member", "siteId", "to"],
           "history query keys")
-    check(params("/members", "get") == ["afterId", "limit", "offset", "q", "siteId", "status"],
+    check(params("/members", "get") == ["afterId", "include", "limit", "offset", "q", "siteId", "status"],
           f"member list query keys: {params('/members', 'get')}")
     check(params("/members/{memberId}", "get") == ["include"], "member query keys")
     check(params("/members/{memberId}/last-reminder", "get") == ["kind"], "last reminder query keys")

@@ -123,7 +123,7 @@ test("the popup and the page show the same sections from the same reads", async 
     assert.deepEqual(paths.sort(), [`/members/${id(51)}`, "/membership-periods", "/memberships"]);
     assert.deepEqual(queries["/membership-periods"], { memberId: id(51), limit: "12", offset: "0" });
     assert.match(text, /Amine Demo 100 Actif/);
-    assert.match(text, /300,00\sMAD En retard Paiement dû le 01\/12\/2026 Encaisser Rappel WhatsApp/);
+    assert.match(text, /300,00\sMAD Non payé Paiement dû le 01\/12\/2026 Encaisser Rappel WhatsApp/);
     assert.match(text, /300,00\sMAD Payé Paiement dû le 01\/11\/2026 Voir le reçu/);
     assert.match(text, /Paiements Voir les paiements/);
     assert.equal(count(text, "Rappel WhatsApp"), 2, "one overdue period and the latest membership");
@@ -267,9 +267,47 @@ test("the profile shows the confirmed reminders in the page and the popup withou
   for (const inDialog of [false, true]) {
     const { text, paths, queries } = await read([reminder], inDialog);
     assert.match(text, /Derniers rappels Paiement à régler Paiement du 01\/12\/2026 · English Envoi confirmé par Hamza le 05\/01\/2020 à 10:00/);
-    assert.deepEqual(queries[`/members/${id(51)}`], { include: "reminders" });
+    assert.deepEqual(queries[`/members/${id(51)}`], { include: "profile" });
     assert.equal(paths.length, 3);
     assert.match((await read([], inDialog)).text, /Derniers rappels Aucun rappel confirmé\./);
     assert.doesNotMatch((await read(null, inDialog)).text, /Derniers rappels/);
   }
+});
+
+const summary = (overrides = {}) => ({
+  membershipId: id(71), membershipStatus: "active", membershipStartDate: "2026-12-01", membershipEndDate: "2026-12-31", membershipEnded: false,
+  payment: "paid", dueMembershipId: null, duePeriodId: null, dueAmountMinor: null, ...overrides,
+});
+const unpaid = summary({ payment: "unpaid", dueMembershipId: id(71), duePeriodId: id(81), dueAmountMinor: "20000" });
+
+test("the list and the profile use the same payment words, dates and main action", async () => {
+  const cases = [
+    [null, "Sans abonnement", "Ajouter un abonnement"],
+    [unpaid, "Non payé · 200,00 MAD Valable jusqu’au 31/12/2026", "Encaisser"],
+    [summary(), "Payé Valable jusqu’au 31/12/2026", "Renouveler"],
+    [summary({ payment: "free", membershipEnded: true }), "Gratuit Expiré le 31/12/2026", "Renouveler"],
+    [summary({ payment: "unrecorded" }), "Règlement non enregistré Du 01/12/2026 au 31/12/2026", "Encaisser ou Non payé"],
+  ];
+  for (const [membershipSummary, words, action] of cases) {
+    const list = await render("members/page.tsx", { "/members": page([member(1, { membershipSummary })]) });
+    assert.ok(list.text.includes(`${words} ${action}`), `${words}: ${list.text}`);
+    assert.deepEqual(list.paths, ["/members"]);
+    assert.equal(list.queries["/members"].include, "membership-summary");
+    const { text } = await render("members/[memberId]/screen.tsx", {
+      [`/members/${id(51)}`]: member(1, { membershipSummary }), "/memberships": page([]), "/membership-periods": { items: [], limit: 12, offset: 0, hasMore: false },
+    }, { name: "MemberProfileScreen" });
+    const section = text.slice(text.indexOf("Abonnement et paiement"), text.indexOf("Abonnements"));
+    for (const part of [words.split(/ (?=Valable|Expiré|Du )/)[0], action]) assert.ok(section.includes(part), `${part}: ${section}`);
+    assert.equal(section.includes("Annuler cet abonnement non payé"), membershipSummary === unpaid);
+  }
+});
+
+test("a manager may collect an unpaid membership but never cancel it, and a hidden summary stays hidden", async () => {
+  const manager = { ...organization, role: "manager" };
+  const responses = { [`/members/${id(51)}`]: member(1, { membershipSummary: unpaid }), "/memberships": page([]), "/membership-periods": { items: [], limit: 12, offset: 0, hasMore: false } };
+  const { text } = await render("members/[memberId]/screen.tsx", responses, { name: "MemberProfileScreen", workspaceOrganization: manager });
+  assert.match(text, /Encaisser/);
+  assert.doesNotMatch(text, /Annuler cet abonnement non payé/);
+  const list = await render("members/page.tsx", { "/members": page([member(1)]) }, { workspaceOrganization: customOrganization(["members.read"]) });
+  assert.doesNotMatch(list.text, /Sans abonnement|Non payé|Payé/);
 });

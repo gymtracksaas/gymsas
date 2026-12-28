@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { captureProofScreenshot } from "../proof-screenshot.ts";
 import type { Locator, Page } from "@playwright/test";
 import { expect, noCustomActionsTest as test, test as defaultActionsTest } from "./journey-fixtures.ts";
-import { signIn, signOut } from "./browser-steps.ts";
+import { choosePayment, oneMonthEnd, signIn, signOut } from "./browser-steps.ts";
 import { FIXTURE_PASSWORD } from "./local-auth-server.ts";
 import { JOURNEY_FIXTURES, JOURNEY_ORGANIZATIONS, JOURNEY_SITES, LOCAL_API_URL } from "./local-harness.ts";
 
@@ -10,15 +10,6 @@ const siteToday = () =>
   new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Casablanca", year: "numeric", month: "2-digit", day: "2-digit" })
     .format(new Date());
 const frenchDate = (value: string) => value.split("-").reverse().join("/");
-function renewalEnd(start: string) {
-  const date = new Date(start + "T00:00:00Z");
-  const day = date.getUTCDate();
-  date.setUTCDate(1);
-  date.setUTCMonth(date.getUTCMonth() + 2, 0);
-  date.setUTCDate(Math.min(day, date.getUTCDate()) - 1);
-  return date.toISOString().slice(0, 10);
-}
-
 async function expectPhoneCard(page: Page, row: Locator, controls: string[]) {
   const original = page.viewportSize();
   for (const width of [390, 320]) {
@@ -170,8 +161,9 @@ cashCopyTest("Members cash actions use consistent French for Staff and Owner", a
         VALUES ('${organization}', true, '${owner.userId}');`);
       await page.getByLabel("Prénom", { exact: true }).fill("Test");
       await page.getByLabel("Nom", { exact: true }).fill("Member");
+      await choosePayment(page, "Encaisser");
       const recoveryStart = cashCopyRequests.length;
-      await page.getByRole("button", { name: "Confirmer l’encaissement" }).click();
+      await page.getByRole("button", { name: "Encaisser · 300,00 MAD", exact: true }).click();
       const recovery = page.getByRole("alert").filter({ hasText: "Votre code de caisse n’est pas configuré." });
       await expect(recovery).toBeVisible();
       const setup = page.getByRole("button", { name: cashCodeName });
@@ -222,7 +214,7 @@ cashCopyTest("Members cash actions use consistent French for Staff and Owner", a
       const keyBeforeRetry = await registrationKey.inputValue();
       const pinInput = page.getByLabel("Code de caisse (4 chiffres)");
       await pinInput.fill("0000");
-      await page.getByRole("button", { name: "Confirmer l’encaissement" }).click();
+      await page.getByRole("button", { name: "Encaisser · 300,00 MAD", exact: true }).click();
       await expect(page.getByRole("alert").filter({ hasText: "Code de caisse incorrect. Réessayez." })).toBeVisible();
       await expect(pinInput).toBeFocused();
       await expect(pinInput).toHaveValue("");
@@ -233,7 +225,7 @@ cashCopyTest("Members cash actions use consistent French for Staff and Owner", a
       expect(harness.queryRows(`SELECT id FROM app.customers WHERE organization_id='${organization}'`)).toHaveLength(0);
 
       await pinInput.fill("5614");
-      await page.getByRole("button", { name: "Confirmer l’encaissement" }).click();
+      await page.getByRole("button", { name: "Encaisser · 300,00 MAD", exact: true }).click();
       const originalReceipt = page.getByRole("link", { name: "Voir le membre" });
       await expect(originalReceipt).toBeVisible();
       await expect(page.getByText(/Une inscription précédente n’est pas encore confirmée/)).toHaveCount(0);
@@ -255,6 +247,7 @@ cashCopyTest("Members cash actions use consistent French for Staff and Owner", a
       await expect(registration.locator("#register-email")).toHaveValue("");
       await expect(registrationKey).not.toHaveValue(keyBeforeRetry);
       await registration.getByLabel("Formule", { exact: true }).selectOption(plan);
+      await choosePayment(registration, "Encaisser");
       await expect(pinInput).toHaveValue("");
       await page.keyboard.press("Escape");
       await page.getByRole("button", { name: "Abandonner", exact: true }).click();
@@ -265,7 +258,7 @@ cashCopyTest("Members cash actions use consistent French for Staff and Owner", a
       await expect(registrationKey).toHaveValue(/^[0-9a-f-]{36}$/i);
       await expect(registrationKey).not.toHaveValue(keyBeforeRetry);
       await expect(page.getByText(/Une inscription précédente n’est pas encore confirmée/)).toHaveCount(0);
-      await expect(page.getByRole("button", { name: "Confirmer l’encaissement" })).toBeVisible();
+      await expect(page.getByRole("button", { name: "Choisir le paiement" })).toBeVisible();
 
       await page.evaluate(({ key, attempt }) => sessionStorage.setItem(key, attempt), { key: storageKey, attempt: keyBeforeRetry });
       await page.reload();
@@ -279,6 +272,7 @@ cashCopyTest("Members cash actions use consistent French for Staff and Owner", a
         }
       }
       await restoreDraft();
+      await choosePayment(page, "Encaisser");
       await pinInput.fill("0000");
       await page.getByRole("button", { name: "Reprendre l’inscription précédente" }).click();
       await expect(page.getByRole("alert").filter({ hasText: "Code de caisse incorrect. Réessayez." })).toBeVisible();
@@ -381,7 +375,7 @@ registrationTest("cash registration explains unavailable plans before asking for
   await expect(page.getByText("Demandez au propriétaire d’ajouter ou de réactiver une formule", { exact: false })).toBeVisible();
   await expect(page.getByRole("link", { name: "Ouvrir les formules" })).toHaveCount(0);
   await expect(page.getByLabel("Prénom", { exact: true })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Confirmer l’encaissement" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Choisir le paiement" })).toHaveCount(0);
   expect(traffic.planRequests.slice(planRequestsBeforeRegistration), "the blocked navigation makes one active plan request").toEqual([activePlanPath]);
   expect(traffic.registrationPosts, "the blocked Staff flow sends no registration mutation").toBe(0);
   expect(harness.queryRows(`SELECT id FROM app.payments WHERE organization_id='${organization}'`)).toHaveLength(0);
@@ -412,11 +406,11 @@ registrationTest("cash registration explains unavailable plans before asking for
   expect(traffic.planRequests.slice(planRequestsBeforeOwnerRegistration), "changing site uses the already loaded plan catalog").toEqual([activePlanPath]);
   await page.getByLabel("Prénom", { exact: true }).fill("Test");
   await page.getByLabel("Nom", { exact: true }).fill("Registration");
+  await choosePayment(page, "Encaisser");
   harness.adminSql(`UPDATE app.membership_plans SET is_active=false WHERE id='${plan}';`);
-  await page.getByRole("button", { name: "Confirmer l’encaissement" }).click();
-  await expect(page.getByRole("alert").filter({
-    hasText: "Cette inscription est en conflit avec les fiches actuelles du membre ou de la formule.",
-  })).toBeVisible();
+  await page.getByRole("button", { name: "Encaisser · 300,00 MAD", exact: true }).click();
+  await expect(page.getByRole("status").filter({ hasText: "La formule a changé pendant la saisie." }))
+    .toContainText("Cette formule est inactive : choisissez une autre formule.");
   expect(harness.queryRows(`SELECT id FROM app.customers WHERE organization_id='${organization}'`)).toHaveLength(0);
   expect(harness.queryRows(`SELECT id FROM app.payments WHERE organization_id='${organization}'`)).toHaveLength(0);
 
@@ -431,8 +425,9 @@ registrationTest("cash registration explains unavailable plans before asking for
   await page.getByLabel("Formule", { exact: true }).selectOption(plan);
   await page.getByLabel("Prénom", { exact: true }).fill("Test");
   await page.getByLabel("Nom", { exact: true }).fill("Registration");
+  await choosePayment(page, "Encaisser");
   traffic.failNextRegistration = true;
-  await page.getByRole("button", { name: "Confirmer l’encaissement" }).click();
+  await page.getByRole("button", { name: "Encaisser · 300,00 MAD", exact: true }).click();
   const retryButton = page.getByRole("button", { name: "Réessayer le même encaissement" });
   await expect(retryButton).toBeVisible();
   expect(await page.evaluate(key => sessionStorage.getItem(key), storageKey)).toBe(keyBeforeUnknown);
@@ -528,10 +523,11 @@ test("Owner confirms cash with a personal code, corrects a receipt and renews on
     const start = await startInput.inputValue();
     expect(start).toBe(siteToday());
     await expect(dialog.getByLabel("Formule").locator("option:checked")).toHaveText("Mensuel · 300,00 MAD");
+    await choosePayment(dialog, "Encaisser");
     await dialog.getByLabel("Code de caisse", { exact: true }).fill(pin);
-    await dialog.getByRole("button", { name: "Confirmer le renouvellement" }).click();
+    await dialog.getByRole("button", { name: "Encaisser · 300,00 MAD", exact: true }).click();
     await expect(dialog.getByText(/Abonnement renouvelé du/)).toBeVisible();
-    const end = renewalEnd(start);
+    const end = oneMonthEnd(start);
     await expect(dialog.getByText(new RegExp(frenchDate(start) + " au " + frenchDate(end)))).toBeVisible();
     await expect(dialog.getByText("Reçu d’encaissement")).toBeVisible();
     await dialog.getByRole("button", { name: "Fermer" }).click();
@@ -648,7 +644,8 @@ test("ledger credits the original collector after the owner corrects the assista
   await page.getByLabel("Formule", { exact: true }).selectOption(ownerPlan);
   await page.getByLabel("Prénom", { exact: true }).fill("Ownerpay");
   await page.getByLabel("Nom", { exact: true }).fill("Member");
-  await page.getByRole("button", { name: "Confirmer l’encaissement" }).click();
+  await choosePayment(page, "Encaisser");
+  await page.getByRole("button", { name: "Encaisser · 300,00 MAD", exact: true }).click();
   await expect(page.getByRole("link", { name: "Voir le membre" })).toBeVisible();
 
   await page.goto("/dashboard/payments?organization=" + org);
@@ -775,9 +772,10 @@ test("Staff sets up a required cash code and recovers the same checkout after ea
       const startInput = renewalDialog.getByLabel("Date de début");
       await expect(planSelect).toHaveValue(plan);
       const start = await startInput.inputValue();
+      await choosePayment(renewalDialog, "Encaisser");
       const renewalPin = renewalDialog.getByLabel("Code de caisse", { exact: true });
       await renewalPin.fill("0000");
-      await renewalDialog.getByRole("button", { name: "Confirmer le renouvellement" }).click();
+      await renewalDialog.getByRole("button", { name: "Encaisser · 300,00 MAD", exact: true }).click();
       await expect(renewalStatus).toHaveText("Code de caisse incorrect. Réessayez.");
       await expect(renewalPin).toBeFocused();
       await expect(planSelect).toHaveValue(plan);
@@ -785,7 +783,7 @@ test("Staff sets up a required cash code and recovers the same checkout after ea
       expect(harness.queryRows(`SELECT id FROM app.memberships WHERE customer_id='${member}'`)).toHaveLength(1);
       expect(harness.queryRows(`SELECT id FROM app.payments WHERE organization_id='${organization}'`)).toHaveLength(0);
       await renewalPin.fill(pin);
-      await renewalDialog.getByRole("button", { name: "Confirmer le renouvellement" }).click();
+      await renewalDialog.getByRole("button", { name: "Encaisser · 300,00 MAD", exact: true }).click();
       await expect(renewalDialog.getByText(/Abonnement renouvelé du/)).toBeVisible();
       await expect(renewalDialog.getByText("Reçu d’encaissement")).toBeVisible();
       expect(harness.queryRows(`SELECT id FROM app.memberships WHERE customer_id='${member}'`)).toHaveLength(2);
@@ -865,7 +863,7 @@ defaultActionsTest("a cashier collects from the member popup and prepares only t
     const profile = page.getByRole("dialog", { name: "Fiche du membre", exact: true });
     await expect(profile.getByText("Votre rôle ne permet pas de voir les paiements.", { exact: true })).toBeVisible();
     await expect(profile.getByRole("button", { name: "Voir le reçu", exact: true }), "older receipts are not offered").toHaveCount(0);
-    await profile.getByRole("button", { name: "Encaisser", exact: true }).click();
+    await profile.getByRole("region", { name: "Abonnement et paiement", exact: true }).getByRole("button", { name: "Encaisser", exact: true }).click();
 
     const checkout = page.getByRole("dialog").filter({ hasText: "Espèces ·" });
     await checkout.getByRole("button", { name: "Confirmer les 300,00 MAD" }).click();
@@ -878,7 +876,7 @@ defaultActionsTest("a cashier collects from the member popup and prepares only t
     await expect(receipt.getByRole("button", { name: "Envoyer le reçu WhatsApp", exact: true })).toBeVisible();
     await checkout.getByRole("button", { name: "Fermer", exact: true }).click();
 
-    await expect(profile.getByText("Payé", { exact: true }), "the profile shows the new state").toHaveCount(2);
+    await expect(profile.getByRole("region", { name: "Règlements", exact: true }).getByText("Payé", { exact: true }), "the profile shows the new state").toHaveCount(2);
     await expect(profile.getByRole("button", { name: "Encaisser", exact: true })).toHaveCount(0);
     await expect(profile.getByRole("button", { name: "Voir le reçu", exact: true })).toHaveCount(0);
     expect(harness.queryRows(`SELECT id FROM app.payments WHERE membership_period_id='${unpaid}'`)).toHaveLength(1);
@@ -1282,7 +1280,7 @@ defaultActionsTest("cashier preset provisions two staff with one restricted role
   const renewal = `/membership-deadlines/${registration.membership.id}/renewal`;
   const options = await request.get(LOCAL_API_URL+renewal,{headers});
   const {defaultStart} = await options.json();
-  const renewed = await post(renewal,{planId,startDate:defaultStart,endDate:renewalEnd(defaultStart),price:"300.00",collectCash:true});
+  const renewed = await post(renewal,{planId,startDate:defaultStart,endDate:oneMonthEnd(defaultStart),price:"300.00",collectCash:true});
   expect((await renewed.json()).receipt.paymentId).toBeTruthy();
   expect((await post("/members/register-and-collect",{...sale,siteId:siteB})).status()).toBe(403);
   expect(harness.queryRows(`SELECT id FROM app.customers WHERE site_id='${siteB}'`)).toEqual([]);
@@ -1389,7 +1387,8 @@ test("Register & collect asks before leaving unsaved entries, handles refresh, r
   await page.getByLabel("Formule").selectOption(planId);
   await expect(page.getByLabel("Formule").locator("option:checked")).toHaveText(`Unsaved 628 Plan ${stamp} · 1 250,00 MAD`);
   await expect(page.getByTestId("register-preview")).toContainText("Montant : 1 250,00 MAD");
-  await page.getByRole("button", { name: "Confirmer l’encaissement", exact: true }).click();
+  await choosePayment(page, "Encaisser");
+  await page.getByRole("button", { name: "Encaisser · 1 250,00 MAD", exact: true }).click();
   const receiptDialog = page.getByRole("dialog", { name: "Membre inscrit" });
   await expect(receiptDialog).toBeVisible({ timeout: 20_000 });
   await expect(receiptDialog).toContainText("1 250,00 MAD");
@@ -1482,8 +1481,9 @@ registrationTest("an uncertain registration asks before Check the member list le
   await page.getByLabel("Prénom", { exact: true }).fill("Uncertain");
   await page.getByLabel("Nom", { exact: true }).fill("Link");
   const postsBefore = traffic.registrationPosts;
+  await choosePayment(page, "Encaisser");
   traffic.failNextRegistration = true;
-  await page.getByRole("button", { name: "Confirmer l’encaissement" }).click();
+  await page.getByRole("button", { name: "Encaisser · 300,00 MAD", exact: true }).click();
   const retryButton = page.getByRole("button", { name: "Réessayer le même encaissement" });
   await expect(retryButton).toBeVisible();
   const checkList = page.getByRole("link", { name: "Vérifier la liste des membres" });
@@ -1694,7 +1694,8 @@ test("a possible duplicate is compared before saving and one member is created a
     await page.getByLabel("Prénom", { exact: true }).fill("Lina");
     await page.getByLabel("Nom", { exact: true }).fill("Alaoui");
     await page.getByLabel("Téléphone", { exact: true }).fill("0600000789");
-    await page.getByRole("button", { name: "Confirmer l’encaissement" }).click();
+    await choosePayment(page, "Encaisser");
+    await page.getByRole("button", { name: "Encaisser · 300,00 MAD", exact: true }).click();
     await expect(title).toBeFocused();
     await expect(page.getByText(/Une inscription précédente n’est pas encore confirmée/)).toHaveCount(0);
     expect(membersNamed("Lina")).toHaveLength(0);
@@ -1719,9 +1720,10 @@ test("a possible duplicate is compared before saving and one member is created a
     await page.getByLabel("Formule", { exact: true }).selectOption(plan);
     await page.getByLabel("Prénom", { exact: true }).fill("Karim");
     await page.getByLabel("Nom", { exact: true }).fill("Alaoui");
+    await choosePayment(page, "Encaisser");
     const code = page.getByLabel("Code de caisse (4 chiffres)");
     await code.fill("0000");
-    await page.getByRole("button", { name: "Confirmer l’encaissement" }).click();
+    await page.getByRole("button", { name: "Encaisser · 300,00 MAD", exact: true }).click();
     await expect(title).toBeFocused();
     await expect(panel).toContainText("Nom très proche");
     await expect(code).toHaveValue("");
@@ -1787,7 +1789,7 @@ test("a moved member keeps old payments at the first site and pays at the new on
   await page.getByRole("button", { name: "Voir le reçu", exact: true }).click();
   await expect(page.getByRole("dialog"), "the old receipt keeps its site").toContainText("Move Casa");
   await page.getByRole("dialog").getByRole("button", { name: "Fermer", exact: true }).click();
-  await page.getByRole("button", { name: "Encaisser", exact: true }).click();
+  await page.getByRole("region", { name: "Abonnement et paiement", exact: true }).getByRole("button", { name: "Encaisser", exact: true }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Confirmer les 200,00 MAD" }).click();
   await expect(page.getByRole("dialog").getByText("Paiement enregistré.")).toBeVisible();
 
@@ -1797,4 +1799,73 @@ test("a moved member keeps old payments at the first site and pays at the new on
   await page.goto(`/dashboard/history?organization=${org}`);
   const line = page.getByRole("row", { name: `Karim Alaoui a déplacé le membre ${code} de Move Casa à Move Rabat` });
   await expect(line).toContainText("Changement de quartier");
+});
+
+test("a membership recorded as not paid is collected later, and one recorded by mistake is cancelled", async ({ page, acceptance }, testInfo) => {
+  const { harness } = acceptance;
+  const { owner } = JOURNEY_FIXTURES;
+  const org = randomUUID(), site = randomUUID(), other = randomUUID(), plan = randomUUID();
+  harness.adminSql(`
+    INSERT INTO app.organizations(id,name,slug,status) VALUES ('${org}','Unpaid test','unpaid-${org}','active');
+    INSERT INTO app.staff_memberships(organization_id,auth_user_id,role,display_name) VALUES ('${org}','${owner.userId}','owner','Salma Bennis');
+    INSERT INTO app.sites(id,organization_id,name,timezone) VALUES ('${site}','${org}','Unpaid site','Africa/Casablanca');
+    INSERT INTO app.customers(id,organization_id,site_id,first_name,last_name) VALUES ('${other}','${org}','${site}','Yanis','Tazi');
+    INSERT INTO app.membership_plans(id,organization_id,name,duration_months,price) VALUES ('${plan}','${org}','Mensuel',1,200);`);
+  const membersPath = `/dashboard/members?organization=${org}`;
+  const payments = () => harness.queryRows(`SELECT amount_minor::text AS amount FROM app.payments WHERE organization_id='${org}'`);
+  const rowOf = (name: string) => page.getByRole("listitem").filter({ has: page.getByText(name, { exact: true }) });
+  await signIn(page, owner);
+
+  await test.step("a registration as not paid creates no payment and says so", async () => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(`/dashboard/members/register?organization=${org}`);
+    await page.getByLabel("Formule", { exact: true }).selectOption(plan);
+    await page.getByLabel("Prénom", { exact: true }).fill("Lina");
+    await page.getByLabel("Nom", { exact: true }).fill("Alaoui");
+    await expect(page.getByRole("button", { name: "Choisir le paiement", exact: true })).toBeDisabled();
+    await choosePayment(page, "Non payé");
+    await page.getByRole("button", { name: "Enregistrer non payé · 200,00 MAD", exact: true }).dblclick();
+    await expect(page.getByRole("heading", { name: "Membre inscrit", exact: true })).toBeFocused();
+    await expect(page.getByText("Non payé · 200,00 MAD", { exact: true })).toBeVisible();
+    await captureProofScreenshot(page, testInfo, "registration-not-paid");
+    expect(payments()).toEqual([]);
+    expect(harness.queryRows(`SELECT origin FROM app.membership_periods WHERE organization_id='${org}'`)).toEqual([{ origin: "unpaid" }]);
+  });
+
+  await test.step("the Members row collects the amount later", async () => {
+    await page.goto(membersPath);
+    const row = rowOf("Lina Alaoui");
+    await expect(row).toContainText("Non payé · 200,00 MAD");
+    await expect(rowOf("Yanis Tazi")).toContainText("Sans abonnement");
+    await row.getByRole("button", { name: "Encaisser", exact: true }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Confirmer les 200,00 MAD", exact: true }).click();
+    await expect(page.getByRole("dialog").getByText("Paiement enregistré.")).toBeVisible();
+    await page.getByRole("dialog").getByRole("button", { name: "Fermer", exact: true }).click();
+    await expect(row).toContainText("Payé");
+    await expect(row).not.toContainText("Non payé");
+    expect(payments()).toEqual([{ amount: "20000" }]);
+  });
+
+  await test.step("the owner cancels a membership recorded by mistake", async () => {
+    await page.goto(`/dashboard/memberships/new?organization=${org}&memberId=${other}`);
+    await page.getByLabel("Formule", { exact: true }).selectOption(plan);
+    await page.getByLabel("Date de début", { exact: true }).fill(siteToday());
+    await choosePayment(page, "Non payé");
+    await page.getByRole("button", { name: "Enregistrer non payé · 200,00 MAD", exact: true }).click();
+    await expect(page).toHaveURL(/\/dashboard\/memberships\/[0-9a-f-]{36}/, { timeout: 30_000 });
+    await page.goto(`/dashboard/members/${other}?organization=${org}`);
+    const summary = page.getByRole("region", { name: "Abonnement et paiement", exact: true });
+    await expect(summary).toContainText("Non payé · 200,00 MAD");
+    await summary.getByRole("button", { name: "Annuler cet abonnement non payé", exact: true }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByRole("textbox").fill("Mauvais membre");
+    await dialog.getByRole("button", { name: "Confirmer l’annulation", exact: true }).click();
+    await expect(dialog.getByText("Abonnement non payé annulé.")).toBeVisible();
+    await dialog.getByRole("button", { name: "Fermer", exact: true }).click();
+    await expect(summary).toContainText("Sans abonnement");
+    expect(harness.queryRows(`SELECT m.status, p.status AS period_status, p.cancel_reason FROM app.memberships m
+      JOIN app.membership_periods p ON p.membership_id = m.id WHERE m.customer_id='${other}'`))
+      .toEqual([{ status: "cancelled", period_status: "cancelled", cancel_reason: "Mauvais membre" }]);
+    expect(payments()).toHaveLength(1);
+  });
 });

@@ -266,7 +266,7 @@ describe('member site moves on real PostgreSQL', () => {
     expect(await cash(gym)).toEqual(before);
 
     const renewed = await (await renewal(gym, paid.membershipId))(randomUUID());
-    expect('receipt' in renewed && renewed.receipt?.site).toEqual({ id: gym.sites.rabat, name: 'Rabat' });
+    expect(renewed).toHaveProperty('receipt.site', { id: gym.sites.rabat, name: 'Rabat' });
     const after = await cash(gym);
     expect(after.Casa).toEqual(before.Casa);
     expect(after.Rabat).toMatchObject({ count: 1, netAmountMinor: PRICE });

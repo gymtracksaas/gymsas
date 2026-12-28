@@ -19,6 +19,7 @@ import { realCredentialGateProvider } from './support/credential-gate-test-doubl
 import { MembershipsController } from '../src/memberships/memberships.controller.js';
 import { MembershipsReadService } from '../src/memberships/memberships-read.service.js';
 import { MembershipsWriteService } from '../src/memberships/memberships-write.service.js';
+import { MembershipPaymentService } from '../src/memberships/membership-payment.service.js';
 
 import {
   customerFixture,
@@ -181,10 +182,8 @@ beforeAll(async () => {
         provide: MembershipsReadService,
         useValue: new MembershipsReadService(database, RbacRolloutState.disabled(), gate),
       },
-      {
-        provide: MembershipsWriteService,
-        useValue: new MembershipsWriteService(database),
-      },
+      { provide: MembershipsWriteService, useValue: new MembershipsWriteService(database) },
+      { provide: MembershipPaymentService, useValue: new MembershipPaymentService(database) },
     ],
   }).compile();
 
@@ -345,6 +344,7 @@ describe('Membership HTTP API through restricted PostgreSQL role', () => {
         { provide: RbacRolloutState, useValue: RbacRolloutState.disabled() },
         MembershipsReadService,
         { provide: MembershipsWriteService, useValue: new MembershipsWriteService(telemetryDatabase) },
+        { provide: MembershipPaymentService, useValue: new MembershipPaymentService(telemetryDatabase) },
       ],
     }).compile();
     const instrumented = module.createNestApplication();

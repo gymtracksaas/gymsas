@@ -62,8 +62,15 @@ paths:
       - $ref: "#/components/parameters/Organization"
     get:
       operationId: listMembers
+      description: >-
+        include=membership-summary adds the last membership of each member and
+        the oldest unpaid amount. Without memberships.read and periods.read the
+        answer is the plain member.
       parameters:
         - $ref: "#/components/parameters/WorkspaceProjection"
+        - name: include
+          in: query
+          schema: { type: string, enum: [membership-summary] }
         - $ref: "#/components/parameters/Limit"
         - $ref: "#/components/parameters/Offset"
         - name: afterId
@@ -152,13 +159,16 @@ paths:
     get:
       operationId: getMember
       description: >-
-        include=reminders adds the last confirmed reminders of the member.
-        Without include the answer is the plain member.
+        include=reminders adds the last confirmed reminders of the member,
+        include=membership-summary adds the last membership and the oldest
+        unpaid amount, and include=profile adds both. Without include the
+        answer is the plain member. The summary is absent without
+        memberships.read and periods.read.
       parameters:
         - $ref: "#/components/parameters/WorkspaceProjection"
         - name: include
           in: query
-          schema: { type: string, enum: [reminders] }
+          schema: { type: string, enum: [reminders, membership-summary, profile] }
       responses:
         "200":
           description: Scoped member
@@ -169,6 +179,8 @@ paths:
                 oneOf:
                   - $ref: "#/components/schemas/Member"
                   - $ref: "#/components/schemas/MemberWithReminders"
+                  - $ref: "#/components/schemas/MemberWithMembershipSummary"
+                  - $ref: "#/components/schemas/MemberProfile"
                   - $ref: "#/components/schemas/WorkspaceEnvelope"
         "400": *bad
         "401": *unauth
@@ -307,6 +319,12 @@ paths:
 
         With confirmedDuplicateIds, a possible duplicate answers 200 before the
         PIN is read or counted. The field is not part of the replay comparison.
+
+        payment says whether the cash is received now or later. It needs price,
+        startDate and endDate, the terms the person saw. With later no payment
+        is written, payments.collect is not required, pin is refused and
+        receipt is null. A plan that no longer matches these terms answers 200
+        with membershipChanged and records nothing.
       requestBody:
         required: true
         content:
@@ -323,12 +341,16 @@ paths:
       responses:
         "200":
           description: >-
-            Possible duplicates that confirmedDuplicateIds does not hold. Nothing
-            was created and no key was recorded.
+            Possible duplicates that confirmedDuplicateIds does not hold, or the
+            current terms of a changed plan. Nothing was created and no key was
+            recorded.
           headers: *cache
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/PossibleDuplicates" }
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/PossibleDuplicates"
+                  - $ref: "#/components/schemas/MembershipChanged"
         "201":
           description: Created registration or replay of the same key and body; live scope rechecked.
           headers: *cache
@@ -894,6 +916,145 @@ paths:
         "409": *conflict
         "500": *internal
         "503": *unavailable
+  /memberships/record:
+    parameters:
+      - $ref: "#/components/parameters/Organization"
+      - $ref: "#/components/parameters/IdempotencyKey"
+    post:
+      operationId: recordMembership
+      description: |
+        Creates one Membership with its period, paid in cash now or to be paid
+        later, inside a single transaction. Requires memberships.create,
+        periods.generate, memberships.read, periods.read, members.read and
+        plans.read; payment cash also requires payments.collect. The 4-digit
+        PIN is verified before any write when the payment PIN is activated,
+        the plan is paid and payment is cash.
+
+        price, startDate and endDate are the terms the person saw. A plan that
+        no longer matches them answers 200 with the current terms and records
+        nothing. A membership of the same plan on overlapping dates is a 409.
+        A zero-price plan records an exempt period and no payment. The same
+        Idempotency-Key and body return the stored result; a different body
+        under the same key conflicts.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RecordMembership" }
+            example:
+              {
+                siteId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+                memberId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+                planId: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+                startDate: "2026-12-01",
+                endDate: "2026-12-31",
+                price: "200.00",
+                payment: later,
+              }
+      responses:
+        "200":
+          description: Current terms of a changed plan. Nothing was created and no key was recorded.
+          headers: *cache
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MembershipChanged" }
+        "201":
+          description: Recorded membership or replay of the same key and body; live scope rechecked.
+          headers: *cache
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RecordedMembership" }
+        "400": *bad
+        "401": *unauth
+        "403": *forbidden
+        "404": *missing
+        "409": *conflict
+        "500": *internal
+        "503": *unavailable
+  /memberships/{membershipId}/settlement:
+    parameters:
+      - $ref: "#/components/parameters/Organization"
+      - $ref: "#/components/parameters/IdempotencyKey"
+      - name: membershipId
+        in: path
+        required: true
+        schema: { $ref: "#/components/schemas/Uuid" }
+    post:
+      operationId: settleMembership
+      description: |
+        Records the amount of an existing membership that has none yet, paid in
+        cash now or to be paid later. The amount is the price agreed when the
+        membership was created, and price must equal it. A membership that
+        already has an amount, or whose dates do not cover whole months of its
+        plan, is a 409. Requires periods.generate, periods.read,
+        memberships.read, members.read and plans.read; payment cash also
+        requires payments.collect and follows the payment PIN.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SettleMembership" }
+            example: { price: "200.00", payment: later }
+      responses:
+        "201":
+          description: Recorded amount or replay of the same key and body; live scope rechecked.
+          headers: *cache
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RecordedMembership" }
+        "400": *bad
+        "401": *unauth
+        "403": *forbidden
+        "404": *missing
+        "409": *conflict
+        "500": *internal
+        "503": *unavailable
+  /memberships/{membershipId}/cancel-unpaid:
+    parameters:
+      - $ref: "#/components/parameters/Organization"
+      - $ref: "#/components/parameters/IdempotencyKey"
+      - name: membershipId
+        in: path
+        required: true
+        schema: { $ref: "#/components/schemas/Uuid" }
+    post:
+      operationId: cancelUnpaidMembership
+      description: |
+        Owner only. Cancels a membership recorded by mistake together with its
+        unpaid amount, so the same dates can be used again. A membership with
+        any payment, even a corrected one, is a 409. Nothing is deleted; the
+        reason is kept in the gym history.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [reason]
+              properties:
+                reason: { type: string, minLength: 1, maxLength: 500 }
+            example: { reason: Mauvaise formule }
+      responses:
+        "200":
+          description: Cancelled membership or replay of the same key and body.
+          headers: *cache
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [id, status]
+                properties:
+                  id: { $ref: "#/components/schemas/Uuid" }
+                  status: { type: string, enum: [cancelled] }
+        "400": *bad
+        "401": *unauth
+        "403": *forbidden
+        "404": *missing
+        "409": *conflict
+        "500": *internal
+        "503": *unavailable
   /memberships/{membershipId}:
     parameters:
       - $ref: "#/components/parameters/Organization"
@@ -1402,7 +1563,7 @@ components:
     GymHistoryEntry:
       type: object
       additionalProperties: false
-      required: [id, action, category, createdAt, siteId, actor, member, target, membershipId, amountMinor, reason, changes, erasedFields, permissions, sites, duplicateCodes, messageText]
+      required: [id, action, category, createdAt, siteId, actor, member, target, membershipId, amountMinor, reason, changes, erasedFields, permissions, sites, duplicateCodes, messageText, membershipTerms]
       properties:
         id: { $ref: "#/components/schemas/Uuid" }
         action: { type: string, description: Event type. Later versions may add values. }
@@ -1482,6 +1643,16 @@ components:
           properties:
             message: { $ref: "#/components/schemas/MessageTextMessage" }
             language: { $ref: "#/components/schemas/ReminderLanguage" }
+        membershipTerms:
+          type: [object, "null"]
+          additionalProperties: false
+          description: Terms of a membership recorded as not paid, or cancelled while not paid. Null for any other action.
+          required: [planName, priceMinor, startDate, endDate]
+          properties:
+            planName: { type: string }
+            priceMinor: { $ref: "./payment-periods-api.yaml#/components/schemas/MinorUnits" }
+            startDate: { $ref: "#/components/schemas/Date" }
+            endDate: { $ref: "#/components/schemas/Date" }
     GymHistory:
       type: object
       additionalProperties: false
@@ -1854,7 +2025,8 @@ components:
       description: >-
         Member fields plus the plan to bill. The member is always created
         active; there is no status key. Omitted startDate resolves to the
-        site's current local day on first execution only.
+        site's current local day on first execution only. payment, price and
+        endDate go together and also need startDate.
       properties:
         siteId: { $ref: "#/components/schemas/Uuid" }
         firstName: { $ref: "#/components/schemas/Name" }
@@ -1863,6 +2035,9 @@ components:
         email: { $ref: "#/components/schemas/Email" }
         planId: { $ref: "#/components/schemas/Uuid" }
         startDate: { type: string, format: date, pattern: "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" }
+        endDate: { $ref: "#/components/schemas/Date" }
+        price: { $ref: "#/components/schemas/Price" }
+        payment: { $ref: "#/components/schemas/PaymentChoice" }
         pin: { $ref: "./payment-periods-api.yaml#/components/schemas/CashCode" }
         confirmedDuplicateIds: { $ref: "#/components/schemas/ConfirmedDuplicateIds" }
     RegisterAndCollectResult:
@@ -1873,7 +2048,95 @@ components:
         member: { $ref: "#/components/schemas/Member" }
         membership: { $ref: "#/components/schemas/Membership" }
         periodId: { $ref: "#/components/schemas/Uuid" }
-        receipt: { $ref: "./payment-periods-api.yaml#/components/schemas/ReceiptSummary" }
+        receipt:
+          description: Null when payment is later.
+          anyOf:
+            - $ref: "./payment-periods-api.yaml#/components/schemas/ReceiptSummary"
+            - { type: "null" }
+    PaymentChoice:
+      type: string
+      enum: [cash, later]
+      description: Cash received now, or a membership to be paid later.
+    RecordMembership:
+      type: object
+      additionalProperties: false
+      required: [siteId, memberId, planId, startDate, endDate, price, payment]
+      properties:
+        siteId: { $ref: "#/components/schemas/Uuid" }
+        memberId: { $ref: "#/components/schemas/Uuid" }
+        planId: { $ref: "#/components/schemas/Uuid" }
+        startDate: { $ref: "#/components/schemas/Date" }
+        endDate: { $ref: "#/components/schemas/Date" }
+        price: { $ref: "#/components/schemas/Price" }
+        payment: { $ref: "#/components/schemas/PaymentChoice" }
+        pin: { $ref: "./payment-periods-api.yaml#/components/schemas/CashCode" }
+    SettleMembership:
+      type: object
+      additionalProperties: false
+      required: [price, payment]
+      properties:
+        price: { $ref: "#/components/schemas/Price" }
+        payment: { $ref: "#/components/schemas/PaymentChoice" }
+        pin: { $ref: "./payment-periods-api.yaml#/components/schemas/CashCode" }
+    RecordedMembership:
+      type: object
+      additionalProperties: false
+      required: [id, periodId, receipt]
+      properties:
+        id: { $ref: "#/components/schemas/Uuid" }
+        periodId: { $ref: "#/components/schemas/Uuid" }
+        receipt:
+          description: Null when payment is later.
+          anyOf:
+            - $ref: "./payment-periods-api.yaml#/components/schemas/ReceiptSummary"
+            - { type: "null" }
+    MembershipChanged:
+      type: object
+      additionalProperties: false
+      required: [membershipChanged]
+      properties:
+        membershipChanged:
+          type: object
+          additionalProperties: false
+          description: Current terms of the plan for the requested start date.
+          required: [planId, planName, price, startDate, endDate, planActive]
+          properties:
+            planId: { $ref: "#/components/schemas/Uuid" }
+            planName: { type: string }
+            price: { $ref: "#/components/schemas/Price" }
+            startDate: { $ref: "#/components/schemas/Date" }
+            endDate: { $ref: "#/components/schemas/Date" }
+            planActive: { type: boolean }
+    MembershipSummary:
+      type: object
+      additionalProperties: false
+      required: [membershipId, membershipStatus, membershipStartDate, membershipEndDate, membershipEnded, payment, dueMembershipId, duePeriodId, dueAmountMinor]
+      description: >-
+        The membership that is not cancelled with the latest end date, and the
+        oldest amount still to be paid. The membership fields are null when only
+        an unpaid amount is left; the due fields are null when nothing is owed.
+      properties:
+        membershipId: &optionalId
+          anyOf:
+            - $ref: "#/components/schemas/Uuid"
+            - { type: "null" }
+        membershipStatus: { type: [string, "null"], enum: [active, expired, suspended, null] }
+        membershipStartDate: &optionalDate
+          anyOf:
+            - $ref: "#/components/schemas/Date"
+            - { type: "null" }
+        membershipEndDate: *optionalDate
+        membershipEnded: { type: [boolean, "null"], description: The end date is before the current day of the site. }
+        payment:
+          type: string
+          enum: [paid, unpaid, free, unrecorded]
+          description: unpaid as soon as any amount is owed; unrecorded when no amount was ever recorded.
+        dueMembershipId: *optionalId
+        duePeriodId: *optionalId
+        dueAmountMinor:
+          anyOf:
+            - $ref: "./payment-periods-api.yaml#/components/schemas/MinorUnits"
+            - { type: "null" }
     CreatePlan:
       type: object
       additionalProperties: false
@@ -1937,7 +2200,7 @@ components:
           createdAt,
           updatedAt,
         ]
-      properties:
+      properties: &memberProperties
         siteId: { $ref: "#/components/schemas/Uuid" }
         memberNumber: { type: string, pattern: '^GT-[0-9]{6,}$' }
         memberCode: { $ref: "#/components/schemas/MemberCode" }
@@ -1958,42 +2221,10 @@ components:
     MemberWithReminders:
       type: object
       additionalProperties: false
-      required:
-        [
-          id,
-          organizationId,
-          siteId,
-          memberNumber,
-          memberCode,
-          firstName,
-          lastName,
-          phone,
-          email,
-          status,
-          photoVersion,
-          createdAt,
-          updatedAt,
-          reminders,
-        ]
+      required: [id, organizationId, siteId, memberNumber, memberCode, firstName, lastName, phone, email, status, photoVersion, createdAt, updatedAt, reminders]
       properties:
-        siteId: { $ref: "#/components/schemas/Uuid" }
-        memberNumber: { type: string, pattern: '^GT-[0-9]{6,}$' }
-        memberCode: { $ref: "#/components/schemas/MemberCode" }
-        firstName: { $ref: "#/components/schemas/Name" }
-        lastName: { $ref: "#/components/schemas/Name" }
-        phone: { $ref: "#/components/schemas/Phone" }
-        email: { $ref: "#/components/schemas/Email" }
-        status: { $ref: "#/components/schemas/MemberStatus" }
-        photoVersion:
-          description: Version of the private profile photo, or null when the member has none.
-          anyOf:
-            - { $ref: "#/components/schemas/Uuid" }
-            - { type: "null" }
-        id: { $ref: "#/components/schemas/Uuid" }
-        organizationId: { $ref: "#/components/schemas/Uuid" }
-        createdAt: { type: string, format: date-time }
-        updatedAt: { type: string, format: date-time }
-        reminders:
+        <<: *memberProperties
+        reminders: &memberReminders
           description: >-
             At most 5 confirmed reminders of any age, newest first. Null without
             memberships.read. Overdue reminders are left out without periods.read.
@@ -2002,6 +2233,25 @@ components:
               maxItems: 5
               items: { $ref: "#/components/schemas/Reminder" }
             - { type: "null" }
+    MemberWithMembershipSummary:
+      type: object
+      additionalProperties: false
+      required: [id, organizationId, siteId, memberNumber, memberCode, firstName, lastName, phone, email, status, photoVersion, createdAt, updatedAt, membershipSummary]
+      properties:
+        <<: *memberProperties
+        membershipSummary: &memberSummary
+          description: Null when the member never had a membership.
+          anyOf:
+            - $ref: "#/components/schemas/MembershipSummary"
+            - { type: "null" }
+    MemberProfile:
+      type: object
+      additionalProperties: false
+      required: [id, organizationId, siteId, memberNumber, memberCode, firstName, lastName, phone, email, status, photoVersion, createdAt, updatedAt, reminders]
+      properties:
+        <<: *memberProperties
+        reminders: *memberReminders
+        membershipSummary: *memberSummary
     ReminderKind:
       type: string
       enum: [expiring, expired, overdue]
@@ -2236,6 +2486,10 @@ components:
           properties:
             member: { $ref: "#/components/schemas/MembershipMemberRelation" }
             plan: { $ref: "#/components/schemas/MembershipPlanRelation" }
+        agreedPriceMinor:
+          description: Price agreed when the membership was created. Absent without periods.read.
+          allOf:
+            - $ref: "./payment-periods-api.yaml#/components/schemas/MinorUnits"
     HasMore:
       type: boolean
       description: >-
@@ -2247,7 +2501,12 @@ components:
       additionalProperties: false
       required: [items, limit, offset, hasMore]
       properties:
-        items: { type: array, items: { $ref: "#/components/schemas/Member" } }
+        items:
+          type: array
+          items:
+            oneOf:
+              - $ref: "#/components/schemas/Member"
+              - $ref: "#/components/schemas/MemberWithMembershipSummary"
         limit: { type: integer, minimum: 1, maximum: 100 }
         offset: { type: integer, minimum: 0, maximum: 100000 }
         hasMore: { $ref: "#/components/schemas/HasMore" }

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { captureProofScreenshot } from '../proof-screenshot.ts';
 import { test, expect } from './journey-fixtures.ts';
-import { signIn, signOut, chooseMembershipMember, expectNoMembershipMember } from './browser-steps.ts';
+import { signIn, signOut, chooseMembershipMember, choosePayment, expectNoMembershipMember, oneMonthEnd } from './browser-steps.ts';
 import { JOURNEY_FIXTURES, JOURNEY_SITES, LOCAL_WEB_URL } from './local-harness.ts';
 
 // quarantine: #109 existing multi-step journey timeout override
@@ -127,8 +127,10 @@ planTest('Create membership explains empty plan results and keeps the dialog con
   await expect(memberField).toHaveValue('Mina Test');
   await dialog.getByLabel('Formule', { exact: true }).selectOption(plan);
   await dialog.getByLabel('Date de début', { exact: true }).fill(dayOffset(0));
-  await dialog.getByLabel('Date de fin', { exact: true }).fill(dayOffset(30));
-  await dialog.getByRole('button', { name: 'Créer un abonnement', exact: true }).click();
+  const create = dialog.getByRole('button', { name: 'Choisir le paiement', exact: true });
+  await expect(create, 'saving needs a payment choice').toBeDisabled();
+  await choosePayment(dialog, 'Non payé');
+  await dialog.getByRole('button', { name: 'Enregistrer non payé · 300,00 MAD', exact: true }).click();
   await page.getByRole('dialog', { name: 'Abonnement créé' }).getByRole('link', { name: 'Voir l’abonnement' }).click();
   await expect(page).toHaveURL(/\/dashboard\/memberships\/[0-9a-f-]{36}/);
   expect(harness.queryRows(`SELECT id FROM app.memberships WHERE customer_id='${member}' AND membership_plan_id='${plan}'`)).toHaveLength(1);
@@ -148,8 +150,8 @@ test('standard creation filters member choices by site and saves only the chosen
   const otherMemberName = `Choice${stamp} Secondary`;
   const planName = `Choice Plan ${stamp} A`;
   const otherPlanName = `Choice Plan ${stamp} B`;
-  const startDate = dayOffset(-30);
-  const endDate = dayOffset(300);
+  const startDate = dayOffset(-10);
+  const endDate = oneMonthEnd(startDate);
 
   await test.step('arrange two members at different sites and two plans', async () => {
     acceptance.harness.adminSql(`
@@ -193,9 +195,9 @@ test('standard creation filters member choices by site and saves only the chosen
     await chooseMembershipMember(page, `Choice${stamp}`, memberName);
     await page.getByLabel('Formule', { exact: true }).selectOption({ label: `${planName} · 120,00 MAD` });
     await page.getByLabel('Date de début', { exact: true }).fill(startDate);
-    await page.getByLabel('Date de fin', { exact: true }).fill(endDate);
-    await page.getByLabel('Statut enregistré', { exact: true }).selectOption('active');
-    await page.getByRole('button', { name: 'Créer un abonnement', exact: true }).click();
+    await expect(page.getByTestId('membership-preview')).toContainText(endDate.split('-').reverse().join('/'));
+    await choosePayment(page, 'Non payé');
+    await page.getByRole('button', { name: 'Enregistrer non payé · 120,00 MAD', exact: true }).click();
     await page.getByRole('dialog', { name: 'Abonnement créé' }).getByRole('link', { name: 'Voir l’abonnement' }).click();
     await expect(page, 'creation lands on the membership detail page').toHaveURL(/\/dashboard\/memberships\/[0-9a-f-]{36}/, { timeout: 30_000 });
   });
@@ -335,7 +337,7 @@ test('cancelling an edit and leaving creation preserves the existing membership 
     await chooseMembershipMember(page, `Cancel${stamp}`, memberName);
     await page.getByLabel('Formule', { exact: true }).selectOption({ label: `${planName} · 200,00 MAD` });
     await page.getByLabel('Date de début', { exact: true }).fill(startDate);
-    await page.getByLabel('Date de fin', { exact: true }).fill(endDate);
+    await choosePayment(page, 'Non payé');
     await page.getByRole('link', { name: 'Retour aux abonnements', exact: true }).click();
     await page.getByRole('button', { name: 'Abandonner', exact: true }).click();
     await expect(page, 'back navigation returns to the memberships list').toHaveURL(/\/dashboard\/memberships\?/);
