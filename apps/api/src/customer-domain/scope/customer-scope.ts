@@ -112,6 +112,7 @@ type SelectedScopeWorkspaceRow = {
   customRoleId: string | null;
   organizationId: string;
   organizationName: string;
+  logoVersion?: string | null;
   organizationStatus: CustomerScope['organizationStatus'];
   customRoleName: string | null;
   permissionKeys: string[];
@@ -140,6 +141,7 @@ export async function resolveScopeWithWorkspace(
       m.custom_role_id AS "customRoleId",
       o.id AS "organizationId",
       o.name AS "organizationName",
+      o.logo_version AS "logoVersion",
       o.status AS "organizationStatus",
       r.name AS "customRoleName",
       to_jsonb(CASE WHEN r.id IS NULL THEN ARRAY[]::text[]
@@ -211,6 +213,7 @@ export async function resolveScopeWithWorkspace(
     memberships: [{
       id: row.organizationId,
       name: row.organizationName,
+      logoVersion: row.logoVersion ?? null,
       status: row.organizationStatus,
       role: row.role,
       customRoleId: row.customRoleId,

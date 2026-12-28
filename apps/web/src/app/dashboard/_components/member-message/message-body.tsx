@@ -160,7 +160,7 @@ export function MessageBody({ draft, onAccessRefused, onDenied, onDraft, onLeave
   ]);
   const receiptLines = facts.purpose === "receipt" && "receipt" in subject
     ? receiptText({ ...subject.receipt, startDate: facts.startDate, endDate: facts.endDate }, subject.timeZone, subject.operation,
-      { language, cancelled: facts.status === "cancelled" })
+      { language, cancelled: facts.status === "cancelled", gymName: subject.receipt.gymName ?? scope.organizationName })
     : "";
   const message = loading ? "" : composedMessage(written, receiptLines, writtenClosing ?? "");
   const usablePhone = whatsappDigits(phone) !== null;

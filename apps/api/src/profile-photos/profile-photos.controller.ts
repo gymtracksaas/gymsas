@@ -68,4 +68,35 @@ export class ProfilePhotosController {
   async removeOwn(@CurrentUser() user: AuthenticatedUser) {
     await this.photos.removeOwn(user);
   }
+
+  @Get('organization')
+  @CredentialGateInService()
+  async readOrganization(
+    @CurrentUser() user: AuthenticatedUser,
+    @Headers('x-organization-id') organizationId: unknown,
+    @Headers('if-none-match') cached: unknown,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    return photoResponse(await this.photos.readOrganization(user, organizationId, cached), response);
+  }
+
+  @Put('organization')
+  @CredentialGateInTransaction()
+  async writeOrganization(
+    @CurrentUser() user: AuthenticatedUser,
+    @Headers('x-organization-id') organizationId: unknown,
+    @Req() request: Request,
+  ) {
+    return this.photos.writeOrganization(user, organizationId, request);
+  }
+
+  @Delete('organization')
+  @CredentialGateInTransaction()
+  @HttpCode(204)
+  async removeOrganization(
+    @CurrentUser() user: AuthenticatedUser,
+    @Headers('x-organization-id') organizationId: unknown,
+  ) {
+    await this.photos.removeOrganization(user, organizationId);
+  }
 }

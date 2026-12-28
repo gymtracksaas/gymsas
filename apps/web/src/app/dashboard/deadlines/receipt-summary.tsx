@@ -5,6 +5,7 @@ import { formatSiteDate } from "@/lib/format";
 import { memberReference } from "@/lib/member-code";
 import { Button } from "@/components/ui/button";
 import { MessageButton } from "../_components/member-message/message-button";
+import { useMessageScope } from "../_components/member-message/message-scope";
 
 import { receiptAmountLine, receiptLabels, receiptPeriodLine, receiptRecordedAt, receiptRenewalFrom, receiptText, type ReceiptOperation, type ReceiptSummary } from "./receipt";
 
@@ -29,11 +30,14 @@ export function ReceiptSummaryCard({ receipt, operation, timeZone, className }: 
     facts: { purpose: "receipt", paymentId: receipt.paymentId, status: "valid", startDate: receipt.startDate, endDate: receipt.endDate },
   } as const;
   const renewalFrom = receiptRenewalFrom(receipt, operation, timeZone);
-  const text = receiptText(receipt, timeZone, operation);
+  const scope = useMessageScope();
+  const gymName = receipt.gymName ?? scope?.organizationName;
+  const text = receiptText(receipt, timeZone, operation, { gymName });
   const title = receipt.exempt ? receiptLabels.freeTitle : receiptLabels.title;
   const methodLabel = receipt.exempt ? receiptLabels.free : receiptLabels.cash;
   const rows: Array<[string, string]> = [
     [receiptLabels.member, `${receipt.member.firstName} ${receipt.member.lastName} · ${memberReference(receipt.member)}`],
+    ...(gymName ? [["Salle", gymName] as [string, string]] : []),
     [receiptLabels.site, receipt.site.name],
     [receiptLabels.plan, `${receipt.plan.name} · ${receipt.plan.durationMonths} mois`],
     [receiptLabels.period, receiptPeriodLine(receipt)],

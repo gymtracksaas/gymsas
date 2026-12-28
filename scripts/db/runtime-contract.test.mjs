@@ -266,6 +266,7 @@ selectedColumns['20261228140000'] = {
   ],
 };
 selectedColumns['20261228150000'] = selectedColumns['20261228140000'];
+selectedColumns['20261228190000'] = selectedColumns['20261228150000'];
 
 test('financial indexes and policy changes retain all reviewed column grants', () => {
   const before = reviewedSelectColumnsFor('20261212095226');
@@ -361,11 +362,11 @@ test('rejects table-wide SELECT on restricted demo-request tables', () => {
   }
 });
 
-test('latest registered catalog adds only status-column update to organizations', () => {
+test('latest registered catalog keeps organizations update scoped to reviewed columns', () => {
   const organizations = runtime.grants.find((row) => row.name === 'organizations');
   assert.equal(organizations?.update, false);
   assert.deepEqual(organizations?.updateColumns, [
-    'name', 'phone', 'email', 'currency', 'timezone', 'updated_at', 'status',
+    'name', 'phone', 'email', 'currency', 'timezone', 'updated_at', 'status', 'address', 'logo_version',
   ]);
   const state = proof();
   mutateTable(state, 'app', 'organizations', { update: true });

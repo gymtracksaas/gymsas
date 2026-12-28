@@ -60,6 +60,8 @@ export function DashboardFrame({
   checkoutCapabilities,
   messageScope,
   siteSummary,
+  organizationId,
+  organizationLogoVersion,
   organizationName,
   roleLabel,
   signedInEmail,
@@ -76,6 +78,8 @@ export function DashboardFrame({
   checkoutCapabilities?: CheckoutCapabilities;
   messageScope?: MessageScope;
   siteSummary: string | null;
+  organizationId?: string;
+  organizationLogoVersion?: string;
   organizationName: string;
   roleLabel: string;
   signedInEmail: string | null;
@@ -95,6 +99,8 @@ export function DashboardFrame({
       activeKey={activeKey}
       navigation={navigation}
       neutral={neutral}
+      organizationId={organizationId}
+      organizationLogoVersion={organizationLogoVersion}
       organizationName={organizationName}
       roleLabel={roleLabel}
       siteSummary={siteSummary}
@@ -111,6 +117,8 @@ export function DashboardFrame({
           collapsed={collapsed}
           navigation={navigation}
           neutral={neutral}
+          organizationId={organizationId}
+          organizationLogoVersion={organizationLogoVersion}
           organizationName={organizationName}
           roleLabel={roleLabel}
           siteSummary={siteSummary}

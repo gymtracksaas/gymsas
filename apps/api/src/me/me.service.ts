@@ -77,7 +77,7 @@ export function membershipProjection(
               SELECT jsonb_agg(jsonb_build_object(${withAnnouncementSummary
                 ? sql`'announcementSummary', ${membershipAnnouncementSummary()},`
                 : sql``}
-                'id', o.id, 'name', o.name, 'status', o.status, 'role', m.role,
+                'id', o.id, 'name', o.name, 'logoVersion', o.logo_version, 'status', o.status, 'role', m.role,
                 'customRoleId', m.custom_role_id, 'customRoleName', r.name,
                 'permissions', ARRAY(
                   SELECT p.permission_key FROM app.staff_role_permissions AS p
@@ -149,9 +149,9 @@ export function contextOrganizations(
   for (const membership of memberships) {
     if (!isOrganizationStatus(membership.status)) continue;
 
-    const { id, name, status, sites, cashPinRequired, hasCashPin } = membership;
+    const { id, name, logoVersion, status, sites, cashPinRequired, hasCashPin } = membership;
     const organization = {
-      id, name, status, sites, cashPinRequired: cashPinRequired === true,
+      id, name, ...(logoVersion ? { logoVersion } : {}), status, sites, cashPinRequired: cashPinRequired === true,
       hasCashPin: hasCashPin === true,
     };
     const legacyRole = legacyRoleOf(membership.role);
@@ -185,6 +185,7 @@ export type ContextRow = {
   memberships: {
     id: string;
     name: string;
+    logoVersion?: string | null;
     status: string;
     role: string | null;
     customRoleId: string | null;

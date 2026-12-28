@@ -523,6 +523,7 @@ function activeKeyFor(pathname: string): DashboardNavKey {
   if (pathname.startsWith("/dashboard/announcements")) return "announcements";
   if (pathname.startsWith("/dashboard/roles")) return "roles";
   if (pathname.startsWith("/dashboard/messages")) return "messages";
+  if (pathname.startsWith("/dashboard/gym")) return "gym";
   if (pathname.startsWith("/dashboard/subscription")) return "subscription";
   if (pathname.startsWith("/dashboard/history")) return "history";
   return "dashboard";

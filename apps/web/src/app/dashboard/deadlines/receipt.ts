@@ -7,6 +7,7 @@ import { createResponseReaders, DATE, UUID } from "./response-fields.ts";
 
 export interface ReceiptSummary {
   membershipId: string;
+  gymName?: string;
   paymentId: string | null;
   exempt: boolean;
   member: { id: string; firstName: string; lastName: string; phone: string | null; memberCode: string | null; memberNumber: string };
@@ -53,8 +54,10 @@ export const parseReceiptSummary: ResponseValidator<ReceiptSummary> = (value) =>
     typeof plan.durationMonths !== "number" || !Number.isSafeInteger(plan.durationMonths) || plan.durationMonths < 1) {
     throw new Error("Invalid receipt summary");
   }
+  const gymName = typeof row.gymName === "string" && row.gymName.trim() !== "" ? row.gymName.trim() : undefined;
   return {
     membershipId: uuid(row.membershipId),
+    ...(gymName ? { gymName } : {}),
     paymentId: paymentId === null ? null : uuid(paymentId),
     exempt: row.exempt,
     member: {
@@ -165,7 +168,7 @@ export function receiptText(
   receipt: ReceiptSummary,
   timeZone = MOROCCO_TIME_ZONE,
   operation: ReceiptOperation = "registration",
-  { language = "fr", cancelled = false }: { language?: MessageLanguage; cancelled?: boolean } = {},
+  { language = "fr", cancelled = false, gymName }: { language?: MessageLanguage; cancelled?: boolean; gymName?: string } = {},
 ): string {
   const copy = receiptWords[language];
   const line = (label: string, value: string) => `${label}${copy.separator}${value}`;
@@ -176,7 +179,7 @@ export function receiptText(
     ? `${copy.receipt} ${receipt.paymentId}`
     : `${copy.exempt} · ${receipt.exempt ? copy.free : receiptLabels.cash}`;
   return [
-    `${title} — ${receipt.site.name}`,
+    `${title} — ${(() => { const gym = (gymName ?? receipt.gymName)?.trim(); return gym && gym !== receipt.site.name ? `${gym} · ${receipt.site.name}` : gym || receipt.site.name; })()}`,
     ...(cancelled ? [copy.cancelled] : []),
     line(copy.member, `${receipt.member.firstName} ${receipt.member.lastName} (${memberReference(receipt.member)})`),
     line(copy.plan, `${receipt.plan.name} · ${receipt.plan.durationMonths} ${copy.months(receipt.plan.durationMonths)}`),

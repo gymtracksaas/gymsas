@@ -10,6 +10,7 @@ import {
   Megaphone,
   MessageCircle,
   ShieldCheck,
+  Store,
   UserRound,
   Users,
   type LucideIcon,
@@ -39,6 +40,7 @@ const NAV_ICONS: Record<DashboardNavKey, LucideIcon> = {
   announcements: Megaphone,
   roles: ShieldCheck,
   messages: MessageCircle,
+  gym: Store,
   subscription: BadgeCheck,
   history: History,
 };

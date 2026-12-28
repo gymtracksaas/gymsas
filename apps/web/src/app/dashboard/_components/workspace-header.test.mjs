@@ -15,6 +15,7 @@ const NOTIFICATION_BELL_URL = new URL("./notification-bell.tsx", import.meta.url
 const HEADER_SEARCH_URL = new URL("./member-search/header-member-search.tsx", import.meta.url).href;
 const MOVE_IN_RESULTS_URL = new URL("./member-search/move-in-results.ts", import.meta.url).href;
 const DASHBOARD_BRAND_URL = new URL("./dashboard-brand.tsx", import.meta.url).href;
+const GYM_LOGO_URL = new URL("./gym-logo.tsx", import.meta.url).href;
 const DASHBOARD_NAV_URL = new URL("./dashboard-navigation.tsx", import.meta.url).href;
 const DASHBOARD_NAV_MODEL_URL = new URL("./dashboard-navigation-model.ts", import.meta.url).href;
 
@@ -27,6 +28,7 @@ const TRANSPILED = new Set([
   SIDEBAR_PANEL_URL,
   NOTIFICATION_BELL_URL,
   DASHBOARD_BRAND_URL,
+  GYM_LOGO_URL,
   DASHBOARD_NAV_URL,
   DASHBOARD_NAV_MODEL_URL,
 ]);
@@ -86,6 +88,7 @@ export const MessageCircle = Icon("MessageCircle");
      export const PanelLeftClose = Icon("PanelLeftClose");
      export const Search = Icon("Search");
      export const ShieldCheck = Icon("ShieldCheck");
+     export const Store = Icon("Store");
      export const UserRound = Icon("UserRound");
      export const Users = Icon("Users");
      export const X = Icon("X");`,
@@ -179,6 +182,7 @@ module.registerHooks({
       if (specifier === "../../_lib/member-search-result") return nextResolve(new URL("../_lib/member-search-result.ts", import.meta.url).href, context);
       if (specifier === "./account-menu") return { url: ACCOUNT_MENU_URL, shortCircuit: true };
       if (specifier === "./dashboard-brand") return { url: DASHBOARD_BRAND_URL, shortCircuit: true };
+  if (specifier === "./gym-logo") return { url: GYM_LOGO_URL, shortCircuit: true };
       if (specifier === "./dashboard-navigation") return { url: DASHBOARD_NAV_URL, shortCircuit: true };
       if (specifier === "./dashboard-navigation-model") return { url: DASHBOARD_NAV_MODEL_URL, shortCircuit: true };
       if (specifier === "./notification-items") return nextResolve(new URL("./notification-items.ts", import.meta.url).href, context);

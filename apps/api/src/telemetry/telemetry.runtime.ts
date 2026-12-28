@@ -56,6 +56,7 @@ export type DatabaseOperationName =
   | 'member_last_reminder'
   | 'member_recent_reminders'
   | 'message_texts_read'
+  | 'gym_details_read'
   | 'message_text_save'
   | 'message_text_restore'
   | 'membership_insert'

@@ -15,6 +15,7 @@ export type DashboardNavKey =
   | "announcements"
   | "roles"
   | "messages"
+  | "gym"
   | "subscription"
   | "history";
 
@@ -40,6 +41,7 @@ export interface WorkspaceProjection {
   readonly sessionRevision?: string | null;
   readonly organizationId: string;
   readonly organizationName: string;
+  readonly organizationLogoVersion?: string;
   readonly role: StaffRole;
   readonly customRoleName?: string;
   readonly signedInEmail: string | null;
@@ -130,6 +132,7 @@ export function sameWorkspaceProjection(
     && previous.sessionRevision === next.sessionRevision
     && previous.organizationId === next.organizationId
     && previous.organizationName === next.organizationName
+    && previous.organizationLogoVersion === next.organizationLogoVersion
     && previous.role === next.role
     && previous.customRoleName === next.customRoleName
     && previous.signedInEmail === next.signedInEmail
@@ -187,6 +190,7 @@ export function dashboardNavigation({
         { key: "sites" as const, label: "Sites", href: href("/dashboard/sites") },
         { key: "announcements" as const, label: "Annonces", href: href("/dashboard/announcements") },
         { key: "messages" as const, label: "Messages WhatsApp", href: href("/dashboard/messages") },
+        { key: "gym" as const, label: "Ma salle", href: href("/dashboard/gym") },
         { key: "subscription" as const, label: "Mon abonnement", href: href("/dashboard/subscription") },
         { key: "history" as const, label: "Historique", href: href("/dashboard/history") },
       ].filter((item) => allowed.has(item.key))

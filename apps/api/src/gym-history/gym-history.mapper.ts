@@ -35,10 +35,11 @@ const targetTypes = [
   'site',
   'cash_settings',
   'message_texts',
+  'organization',
 ] as const;
 type HistoryTargetType = (typeof targetTypes)[number];
 
-const namedByMetadata: readonly HistoryTargetType[] = ['membership_plan', 'staff_role', 'site'];
+const namedByMetadata: readonly HistoryTargetType[] = ['membership_plan', 'staff_role', 'site', 'organization'];
 
 const MINOR_AMOUNT = /^(0|[1-9][0-9]{0,18})$/;
 const CALENDAR_DATE = /^\d{4}-\d{2}-\d{2}$/;
