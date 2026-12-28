@@ -99,6 +99,26 @@ test('PGDG key download is HTTPS-only and only the pinned primary key reaches su
   }
 });
 
+test('CodeQL analyzes both languages with security-extended queries and pinned actions', () => {
+  const codeql = yaml('../../.github/workflows/codeql.yml');
+  const triggers = triggersOf(codeql);
+  assert.deepEqual(triggers.push.branches, ['main', 'develop']);
+  assert.deepEqual(triggers.pull_request.branches, ['main', 'develop']);
+  assert.equal(triggers.schedule.length, 1);
+  assert.deepEqual(codeql.permissions, { 'security-events': 'write', actions: 'read', contents: 'read' });
+  const analyze = codeql.jobs.analyze;
+  assert.equal(analyze['runs-on'], 'ubuntu-24.04');
+  assert.deepEqual(analyze.strategy, { 'fail-fast': false, matrix: { language: ['javascript-typescript', 'actions'] } });
+  for (const step of analyze.steps) assert.match(step.uses, /@[0-9a-f]{40}$/);
+  const checkout = analyze.steps.find(({ uses }) => uses?.startsWith('actions/checkout@'));
+  assert.equal(checkout.with['persist-credentials'], false);
+  const init = analyze.steps.find(({ uses }) => uses?.startsWith('github/codeql-action/init@'));
+  assert.equal(init.with.languages, '${{ matrix.language }}');
+  assert.equal(init.with.queries, 'security-extended');
+  const upload = analyze.steps.find(({ uses }) => uses?.startsWith('github/codeql-action/analyze@'));
+  assert.equal(upload.with.category, '/language:${{ matrix.language }}');
+});
+
 test('develop and main have separate workflows on standard runners', () => {
   assert.deepEqual(Object.keys(triggersOf(ci)).sort(), ['pull_request', 'push', 'workflow_dispatch']);
   assert.deepEqual(Object.keys(triggersOf(release)).sort(), ['pull_request', 'push']);
