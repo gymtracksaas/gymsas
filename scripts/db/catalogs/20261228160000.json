@@ -6601,6 +6601,19 @@
         "runtime_execute": false
       },
       {
+        "name": "enforce_member_limit",
+        "arguments": "",
+        "returns": "trigger",
+        "source": "\nDECLARE\n  v_limit integer;\n  v_count integer;\nBEGIN\n  IF (TG_OP = 'INSERT' AND NEW.archived_at IS NULL)\n    OR (TG_OP = 'UPDATE' AND OLD.archived_at IS NOT NULL AND NEW.archived_at IS NULL)\n  THEN\n    PERFORM pg_advisory_xact_lock(hashtextextended(NEW.organization_id::text, 230031));\n    v_limit := private.organization_member_limit(NEW.organization_id);\n    IF v_limit IS NOT NULL THEN\n      SELECT count(*)::integer INTO v_count\n      FROM app.customers\n      WHERE organization_id = NEW.organization_id\n        AND archived_at IS NULL;\n      IF v_count >= v_limit THEN\n        RAISE EXCEPTION 'Member limit reached' USING ERRCODE = 'GT001';\n      END IF;\n    END IF;\n  END IF;\n  RETURN NEW;\nEND;\n",
+        "language": "plpgsql",
+        "security_definer": true,
+        "configuration": [
+          "search_path=pg_catalog"
+        ],
+        "runtime_owned": false,
+        "runtime_execute": false
+      },
+      {
         "name": "erase_member_history_values",
         "arguments": "p_organization_id uuid, p_member_id uuid",
         "returns": "integer",
@@ -6683,6 +6696,58 @@
         "arguments": "p_organization_id uuid, p_member_id uuid, p_from_site_id uuid, p_to_site_id uuid",
         "returns": "jsonb",
         "source": "\nDECLARE\n  actor uuid := NULLIF(current_setting('gymtrack.auth_user_id', true), '')::uuid;\n  staff app.staff_memberships%ROWTYPE;\n  organization_status text;\n  current_site uuid;\n  moved timestamptz;\nBEGIN\n  IF actor IS NULL OR NOT private.credential_gate_allows_business_access() THEN\n    RETURN jsonb_build_object('state', 'denied');\n  END IF;\n\n  PERFORM pg_advisory_xact_lock(hashtextextended(p_organization_id::text, 230026));\n\n  SELECT * INTO staff FROM app.staff_memberships m\n    WHERE m.organization_id = p_organization_id AND m.auth_user_id = actor\n      AND m.revoked_at IS NULL\n    FOR SHARE;\n  IF NOT FOUND THEN RETURN jsonb_build_object('state', 'denied'); END IF;\n\n  IF staff.role IS DISTINCT FROM 'owner' AND staff.custom_role_id IS NULL THEN\n    RETURN jsonb_build_object('state', 'denied');\n  END IF;\n\n  SELECT o.status INTO organization_status FROM app.organizations o\n    WHERE o.id = p_organization_id FOR SHARE;\n  IF organization_status IS DISTINCT FROM 'active' THEN\n    RETURN jsonb_build_object('state', 'inactive');\n  END IF;\n\n  IF p_member_id IS NULL OR p_from_site_id IS NULL OR p_to_site_id IS NULL\n    OR p_from_site_id = p_to_site_id\n  THEN RETURN jsonb_build_object('state', 'invalid'); END IF;\n\n  IF (SELECT count(*) FROM app.sites s\n      WHERE s.organization_id = p_organization_id\n        AND s.id IN (p_from_site_id, p_to_site_id)) <> 2\n  THEN RETURN jsonb_build_object('state', 'denied'); END IF;\n\n  IF staff.role IS DISTINCT FROM 'owner' THEN\n    IF (SELECT count(*) FROM app.staff_role_permissions p\n        WHERE p.staff_role_id = staff.custom_role_id\n          AND p.permission_key IN ('members.move', 'members.read')) <> 2\n      OR (SELECT count(DISTINCT a.site_id) FROM app.site_assignments a\n        WHERE a.organization_id = p_organization_id AND a.staff_membership_id = staff.id\n          AND a.revoked_at IS NULL\n          AND a.site_id IN (p_from_site_id, p_to_site_id)) <> 2\n    THEN RETURN jsonb_build_object('state', 'denied'); END IF;\n  END IF;\n\n  SELECT c.site_id INTO current_site FROM app.customers c\n    WHERE c.organization_id = p_organization_id AND c.id = p_member_id\n    FOR UPDATE;\n  IF NOT FOUND THEN RETURN jsonb_build_object('state', 'not_found'); END IF;\n\n  IF current_site <> p_from_site_id THEN\n    IF staff.role IS NOT DISTINCT FROM 'owner' OR EXISTS (\n      SELECT 1 FROM app.site_assignments a\n      WHERE a.organization_id = p_organization_id AND a.staff_membership_id = staff.id\n        AND a.revoked_at IS NULL AND a.site_id = current_site\n    ) THEN RETURN jsonb_build_object('state', 'conflict'); END IF;\n    RETURN jsonb_build_object('state', 'not_found');\n  END IF;\n\n  moved := clock_timestamp();\n\n  UPDATE app.customers SET site_id = p_to_site_id, updated_at = moved\n    WHERE organization_id = p_organization_id AND id = p_member_id;\n\n  INSERT INTO app.member_site_moves(\n      organization_id, customer_id, from_site_id, to_site_id, moved_at, moved_by_auth_user_id)\n    VALUES (p_organization_id, p_member_id, p_from_site_id, p_to_site_id, moved, actor);\n\n  RETURN jsonb_build_object('state', 'moved', 'movedAt', moved);\nEND;\n",
+        "language": "plpgsql",
+        "security_definer": true,
+        "configuration": [
+          "search_path=pg_catalog"
+        ],
+        "runtime_owned": false,
+        "runtime_execute": true
+      },
+      {
+        "name": "notify_owner_member_limit_reached",
+        "arguments": "p_organization_id uuid, p_site_id uuid",
+        "returns": "text",
+        "source": "\nDECLARE\n  actor uuid := NULLIF(current_setting('gymtrack.auth_user_id', true), '')::uuid;\n  staff app.staff_memberships%ROWTYPE;\n  v_timezone text;\n  v_org_status text;\n  v_limit integer;\n  v_count integer;\n  v_local_today text;\n  v_event_key text;\n  v_message text;\n  v_added integer;\nBEGIN\n  IF actor IS NULL\n    OR p_organization_id IS NULL\n    OR p_site_id IS NULL\n    OR NOT private.credential_gate_allows_business_access()\n  THEN\n    RETURN 'denied';\n  END IF;\n\n  SELECT * INTO staff FROM app.staff_memberships m\n  WHERE m.organization_id = p_organization_id\n    AND m.auth_user_id = actor\n    AND m.revoked_at IS NULL\n  FOR SHARE;\n  IF NOT FOUND THEN\n    RETURN 'denied';\n  END IF;\n\n  SELECT o.timezone, o.status INTO v_timezone, v_org_status\n  FROM app.organizations o\n  WHERE o.id = p_organization_id\n  FOR SHARE;\n  IF NOT FOUND OR v_org_status IS DISTINCT FROM 'active' THEN\n    RETURN 'inactive';\n  END IF;\n\n  PERFORM 1 FROM app.sites s\n  WHERE s.organization_id = p_organization_id\n    AND s.id = p_site_id;\n  IF NOT FOUND THEN\n    RETURN 'denied';\n  END IF;\n\n  IF staff.role IS DISTINCT FROM 'owner' THEN\n    IF NOT EXISTS (\n      SELECT 1 FROM app.site_assignments a\n      WHERE a.organization_id = p_organization_id\n        AND a.staff_membership_id = staff.id\n        AND a.site_id = p_site_id\n        AND a.revoked_at IS NULL\n    ) THEN\n      RETURN 'denied';\n    END IF;\n\n    IF staff.role IS DISTINCT FROM 'manager' AND (\n      staff.custom_role_id IS NULL\n      OR NOT EXISTS (\n        SELECT 1 FROM app.staff_role_permissions p\n        WHERE p.staff_role_id = staff.custom_role_id\n          AND p.permission_key IN ('members.create', 'members.archive')\n      )\n    ) THEN\n      RETURN 'denied';\n    END IF;\n  END IF;\n\n  v_limit := private.organization_member_limit(p_organization_id);\n  IF v_limit IS NULL OR v_limit <= 0 THEN\n    RETURN 'not_at_limit';\n  END IF;\n\n  SELECT count(*)::integer INTO v_count\n  FROM app.customers\n  WHERE organization_id = p_organization_id\n    AND archived_at IS NULL;\n  IF v_count < v_limit THEN\n    RETURN 'not_at_limit';\n  END IF;\n\n  v_local_today := to_char((statement_timestamp() AT TIME ZONE v_timezone)::date, 'yyyy-mm-dd');\n  v_event_key := 'member_limit.staff_alert:' || v_local_today;\n  v_message := 'Un membre de l’équipe est bloqué par la limite de membres (' || v_count::text || '/' || v_limit::text || '). Archivez des membres ou changez de formule.';\n  v_added := private.notify_owners_member_limit(p_organization_id, v_event_key, v_message);\n\n  RETURN CASE WHEN v_added > 0 THEN 'notified' ELSE 'already_notified' END;\nEND;\n",
+        "language": "plpgsql",
+        "security_definer": true,
+        "configuration": [
+          "search_path=pg_catalog"
+        ],
+        "runtime_owned": false,
+        "runtime_execute": true
+      },
+      {
+        "name": "notify_owners_member_limit",
+        "arguments": "p_organization_id uuid, p_event_key text, p_message text",
+        "returns": "integer",
+        "source": "\nDECLARE\n  v_link text := '/dashboard/subscription?organization=' || p_organization_id::text;\n  v_added uuid[] := ARRAY[]::uuid[];\n  v_topic text;\nBEGIN\n  WITH inserted AS (\n    INSERT INTO app.staff_notifications (\n      organization_id, staff_membership_id, site_id, event_key, message, link\n    )\n    SELECT m.organization_id, m.id, NULL, p_event_key, p_message, v_link\n    FROM app.staff_memberships m\n    WHERE m.organization_id = p_organization_id\n      AND m.role = 'owner'\n      AND m.revoked_at IS NULL\n    ON CONFLICT ON CONSTRAINT staff_notifications_event_key DO NOTHING\n    RETURNING staff_membership_id\n  )\n  SELECT COALESCE(array_agg(DISTINCT i.staff_membership_id), ARRAY[]::uuid[]) INTO v_added FROM inserted i;\n\n  IF cardinality(v_added) > 0\n    AND to_regprocedure('realtime.send(jsonb,text,text,boolean)') IS NOT NULL\n  THEN\n    FOR v_topic IN\n      SELECT DISTINCT c.topic\n      FROM app.staff_memberships m\n      JOIN realtime_auth.announcement_channels c\n        ON c.organization_id = m.organization_id\n       AND c.auth_user_id = m.auth_user_id\n      WHERE m.organization_id = p_organization_id\n        AND m.id = ANY (v_added)\n    LOOP\n      PERFORM realtime.send('{}'::jsonb, 'announcements.changed', v_topic, true);\n    END LOOP;\n  END IF;\n\n  RETURN cardinality(v_added);\nEND;\n",
+        "language": "plpgsql",
+        "security_definer": true,
+        "configuration": [
+          "search_path=pg_catalog"
+        ],
+        "runtime_owned": false,
+        "runtime_execute": false
+      },
+      {
+        "name": "organization_member_limit",
+        "arguments": "p_organization_id uuid",
+        "returns": "integer",
+        "source": "\n  WITH known AS (\n    SELECT s.id, s.member_limit, s.starts_at, s.ends_at,\n      s.starts_at <= statement_timestamp() AS started,\n      s.ends_at IS NOT NULL AND s.ends_at <= statement_timestamp() AS ended\n    FROM app.gym_subscriptions s\n    WHERE s.organization_id = p_organization_id\n      AND s.cancelled_at IS NULL\n  ), current AS (\n    SELECT k.* FROM known k\n    ORDER BY (k.started AND NOT k.ended) DESC, k.ended DESC,\n      CASE WHEN k.ended THEN k.ends_at END DESC, k.starts_at\n    LIMIT 1\n  )\n  SELECT CASE WHEN c.member_limit IS NOT NULL THEN (\n    SELECT CASE WHEN bool_or(kn.member_limit IS NULL) THEN NULL ELSE max(kn.member_limit) END\n    FROM known kn WHERE kn.id = c.id OR NOT kn.started\n  ) END\n  FROM current c\n",
+        "language": "sql",
+        "security_definer": true,
+        "configuration": [
+          "search_path=pg_catalog"
+        ],
+        "runtime_owned": false,
+        "runtime_execute": false
+      },
+      {
+        "name": "owner_archive_members_batch",
+        "arguments": "p_organization_id uuid, p_member_ids uuid[]",
+        "returns": "TABLE(state text, archived_count integer, members_used integer, member_limit integer)",
+        "source": "\nDECLARE\n  actor uuid := NULLIF(current_setting('gymtrack.auth_user_id', true), '')::uuid;\n  v_org_status text;\n  v_ids uuid[];\n  v_changed timestamptz;\n  v_archived_count integer;\n  v_used integer;\n  v_limit integer;\nBEGIN\n  IF actor IS NULL\n    OR p_organization_id IS NULL\n    OR NOT private.credential_gate_allows_business_access()\n  THEN\n    RETURN QUERY SELECT 'denied'::text, 0, NULL::integer, NULL::integer;\n    RETURN;\n  END IF;\n\n  PERFORM pg_advisory_xact_lock(hashtextextended(p_organization_id::text, 230026));\n\n  PERFORM 1 FROM app.staff_memberships m\n  WHERE m.organization_id = p_organization_id\n    AND m.auth_user_id = actor\n    AND m.role = 'owner'\n    AND m.revoked_at IS NULL\n  FOR SHARE;\n  IF NOT FOUND THEN\n    RETURN QUERY SELECT 'denied'::text, 0, NULL::integer, NULL::integer;\n    RETURN;\n  END IF;\n\n  SELECT o.status INTO v_org_status\n  FROM app.organizations o\n  WHERE o.id = p_organization_id\n  FOR SHARE;\n  IF NOT FOUND OR v_org_status IS DISTINCT FROM 'active' THEN\n    RETURN QUERY SELECT 'inactive'::text, 0, NULL::integer, NULL::integer;\n    RETURN;\n  END IF;\n\n  SELECT COALESCE(array_agg(DISTINCT id), ARRAY[]::uuid[])\n  INTO v_ids\n  FROM unnest(COALESCE(p_member_ids, ARRAY[]::uuid[])) AS id\n  WHERE id IS NOT NULL;\n\n  IF cardinality(v_ids) < 1 OR cardinality(v_ids) > 50 THEN\n    RETURN QUERY SELECT 'invalid'::text, 0, NULL::integer, NULL::integer;\n    RETURN;\n  END IF;\n\n  v_changed := clock_timestamp();\n\n  WITH archived AS (\n    UPDATE app.customers\n    SET archived_at = v_changed, updated_at = v_changed\n    WHERE organization_id = p_organization_id\n      AND id = ANY (v_ids)\n      AND archived_at IS NULL\n    RETURNING id\n  ), logged AS (\n    INSERT INTO app.member_archive_events (\n      organization_id, customer_id, action, origin, occurred_at, actor_auth_user_id\n    )\n    SELECT p_organization_id, a.id, 'archived', 'manual', v_changed, actor\n    FROM archived a\n    RETURNING customer_id\n  )\n  SELECT count(*)::integer INTO v_archived_count FROM logged;\n\n  SELECT count(*)::integer INTO v_used\n  FROM app.customers\n  WHERE organization_id = p_organization_id\n    AND archived_at IS NULL;\n\n  v_limit := private.organization_member_limit(p_organization_id);\n\n  RETURN QUERY SELECT 'archived'::text, v_archived_count, v_used, v_limit;\nEND;\n",
         "language": "plpgsql",
         "security_definer": true,
         "configuration": [
@@ -6990,6 +7055,32 @@
         ],
         "runtime_owned": false,
         "runtime_execute": false
+      },
+      {
+        "name": "sync_member_limit_after_change",
+        "arguments": "",
+        "returns": "trigger",
+        "source": "\nDECLARE\n  v_org_id uuid;\nBEGIN\n  FOR v_org_id IN\n    SELECT DISTINCT organization_id\n    FROM new_rows\n    WHERE archived_at IS NULL\n  LOOP\n    PERFORM private.sync_member_limit_threshold(v_org_id);\n  END LOOP;\n  RETURN NULL;\nEND;\n",
+        "language": "plpgsql",
+        "security_definer": true,
+        "configuration": [
+          "search_path=pg_catalog"
+        ],
+        "runtime_owned": false,
+        "runtime_execute": false
+      },
+      {
+        "name": "sync_member_limit_threshold",
+        "arguments": "p_organization_id uuid",
+        "returns": "integer",
+        "source": "\nDECLARE\n  actor uuid := NULLIF(current_setting('gymtrack.auth_user_id', true), '')::uuid;\n  v_timezone text;\n  v_org_status text;\n  v_limit integer;\n  v_count integer;\n  v_level integer;\n  v_week text;\n  v_event_key text;\n  v_message text;\nBEGIN\n  IF p_organization_id IS NULL THEN\n    RETURN 0;\n  END IF;\n\n  IF actor IS NOT NULL THEN\n    IF NOT private.credential_gate_allows_business_access() THEN\n      RETURN 0;\n    END IF;\n    PERFORM 1 FROM app.staff_memberships m\n    WHERE m.organization_id = p_organization_id\n      AND m.auth_user_id = actor\n      AND m.revoked_at IS NULL;\n    IF NOT FOUND THEN\n      RETURN 0;\n    END IF;\n  END IF;\n\n  SELECT o.timezone, o.status INTO v_timezone, v_org_status\n  FROM app.organizations o\n  WHERE o.id = p_organization_id;\n  IF NOT FOUND OR v_org_status IS DISTINCT FROM 'active' THEN\n    RETURN 0;\n  END IF;\n\n  v_limit := private.organization_member_limit(p_organization_id);\n  IF v_limit IS NULL OR v_limit <= 0 THEN\n    RETURN 0;\n  END IF;\n\n  SELECT count(*)::integer INTO v_count\n  FROM app.customers\n  WHERE organization_id = p_organization_id\n    AND archived_at IS NULL;\n\n  v_level := CASE\n    WHEN v_count >= v_limit THEN 100\n    WHEN v_count * 10 >= v_limit * 9 THEN 90\n    WHEN v_count * 10 >= v_limit * 8 THEN 80\n    ELSE NULL\n  END;\n  IF v_level IS NULL THEN\n    RETURN 0;\n  END IF;\n\n  v_week := to_char((statement_timestamp() AT TIME ZONE v_timezone)::date, 'iyyy-\"w\"iw');\n  v_event_key := 'member_limit.threshold:' || v_level::text || ':' || v_week;\n\n  IF v_level = 100 THEN\n    v_message := 'Limite de membres atteinte (' || v_count::text || '/' || v_limit::text || '). Archivez des membres ou contactez GymTrack.';\n  ELSIF v_level = 90 THEN\n    v_message := 'Votre salle atteint 90 % de sa limite de membres (' || v_count::text || '/' || v_limit::text || '). Pensez à archiver ou changer de formule.';\n  ELSE\n    v_message := 'Votre salle atteint 80 % de sa limite de membres (' || v_count::text || '/' || v_limit::text || ').';\n  END IF;\n\n  RETURN private.notify_owners_member_limit(p_organization_id, v_event_key, v_message);\nEND;\n",
+        "language": "plpgsql",
+        "security_definer": true,
+        "configuration": [
+          "search_path=pg_catalog"
+        ],
+        "runtime_owned": false,
+        "runtime_execute": true
       },
       {
         "name": "sync_membership_payment_snapshot",

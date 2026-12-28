@@ -25,7 +25,6 @@ import { previousRequestColumn, replay, replayDecision, type CommandIdentity } f
 import { createInitialPeriod } from '../payments/period-command.js';
 import { buildImmediateCashReceipt, readCashResult, type CashReceipt } from '../payments/receipt.js';
 import { idempotencyKey } from '../payments/validation.js';
-import { syncMemberLimitThreshold } from './member-limit.js';
 import { insertScopedMembership } from '../memberships/memberships-write.service.js';
 import {
   changedMembership,
@@ -230,7 +229,6 @@ export class RegisterAndCollectService {
           const memberId = inserted?.id;
           if (typeof memberId !== 'string') throw new CustomerDomainError('INTERNAL_ERROR');
           if (inserted.siteId !== body.siteId || inserted.status !== 'active') conflict();
-          await syncMemberLimitThreshold(tx, scope.organizationId);
           await recordConfirmedDuplicates(tx, {
             organizationId, siteId: body.siteId, memberId, actorAuthUserId: user.id,
           }, selection.duplicates, body.confirmedDuplicateIds);

@@ -47,6 +47,7 @@ function CandidateRow({
         <input
           id={inputId}
           type="checkbox"
+          aria-label={`Sélectionner ${candidate.firstName} ${candidate.lastName}`}
           checked={checked}
           disabled={disabled}
           onChange={() => onToggle(candidate.id)}

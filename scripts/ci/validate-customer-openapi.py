@@ -215,7 +215,7 @@ def validate_customer():
     # --- exact path set, no /v1 -------------------------------------------------
     paths = sorted(doc["paths"])
     expected = sorted([
-        "/staff", "/members", "/members/{memberId}", "/members/{memberId}/last-reminder", "/members/{memberId}/site", "/members/{memberId}/archive", "/members/{memberId}/return", "/members/register-and-collect",
+        "/staff", "/members", "/members/{memberId}", "/members/{memberId}/last-reminder", "/members/{memberId}/site", "/members/{memberId}/archive", "/members/{memberId}/return", "/members/archive-batch", "/members/limit-alert", "/members/register-and-collect",
         "/announcements", "/announcements/count", "/announcements/history", "/announcements/recipients",
         "/announcements/{id}/withdraw", "/announcements/{id}/read", "/announcements/{id}/readers",
         "/membership-plans", "/membership-plans/{planId}",

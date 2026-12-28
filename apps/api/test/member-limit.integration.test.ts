@@ -38,6 +38,12 @@ async function start() {
   const membersWrite = new MembersWriteService(database, rollout);
   const registerAndCollect = new RegisterAndCollectService(database, rollout);
 
+  const day = async (offset: number, orgId: string = atlas) => {
+    const [row] = await admin`SELECT to_char((now() AT TIME ZONE timezone)::date + ${offset}::int, 'YYYY-MM-DD') AS day
+      FROM app.organizations WHERE id = ${orgId}`;
+    return String(row?.day);
+  };
+
   const assignLimit = async (memberLimit: number, orgId: string = atlas) => {
     const plan = await plans.create(platformAdmin, {
       name: `Plan ${memberLimit} ${randomUUID().slice(0, 6)}`,
@@ -48,8 +54,8 @@ async function start() {
     await subscriptions.assign(platformAdmin, orgId, {
       id: randomUUID(),
       planId: plan.id,
-      startsOn: '2026-01-01',
-      endsOn: '2030-01-01',
+      startsOn: await day(0, orgId),
+      endsOn: await day(30, orgId),
       replacesCurrent: true,
     });
     return plan;
@@ -168,12 +174,11 @@ it('deduplicates 80/90/100 threshold notifications per week and emits only highe
 
   const target90 = Math.ceil(limit * 0.9);
   const toInsert = target90 - initial;
-  for (let i = 0; i < toInsert; i++) {
-    await admin`
-      INSERT INTO app.customers (organization_id, site_id, first_name, last_name, status)
-      VALUES (${atlas}, ${atlasOne}, ${`Bulk${i}`}, 'Member', 'active')
-    `;
-  }
+  await admin`
+    INSERT INTO app.customers (organization_id, site_id, first_name, last_name, status)
+    SELECT ${atlas}, ${atlasOne}, 'Bulk' || g::text, 'Member', 'active'
+    FROM generate_series(1, ${toInsert}::int) AS g
+  `;
   await database.withIdentityWrite(atlasOwner, (tx) =>
     tx.execute(sql`SELECT private.sync_member_limit_threshold(${atlas}::uuid)`));
   await database.withIdentityWrite(atlasOwner, (tx) =>

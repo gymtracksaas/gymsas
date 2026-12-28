@@ -34,6 +34,54 @@ AS $$
   FROM current c
 $$;
 
+CREATE FUNCTION private.notify_owners_member_limit(
+  p_organization_id uuid,
+  p_event_key text,
+  p_message text
+) RETURNS integer
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog
+AS $$
+DECLARE
+  v_link text := '/dashboard/subscription?organization=' || p_organization_id::text;
+  v_added uuid[] := ARRAY[]::uuid[];
+  v_topic text;
+BEGIN
+  WITH inserted AS (
+    INSERT INTO app.staff_notifications (
+      organization_id, staff_membership_id, site_id, event_key, message, link
+    )
+    SELECT m.organization_id, m.id, NULL, p_event_key, p_message, v_link
+    FROM app.staff_memberships m
+    WHERE m.organization_id = p_organization_id
+      AND m.role = 'owner'
+      AND m.revoked_at IS NULL
+    ON CONFLICT ON CONSTRAINT staff_notifications_event_key DO NOTHING
+    RETURNING staff_membership_id
+  )
+  SELECT COALESCE(array_agg(DISTINCT i.staff_membership_id), ARRAY[]::uuid[]) INTO v_added FROM inserted i;
+
+  IF cardinality(v_added) > 0
+    AND to_regprocedure('realtime.send(jsonb,text,text,boolean)') IS NOT NULL
+  THEN
+    FOR v_topic IN
+      SELECT DISTINCT c.topic
+      FROM app.staff_memberships m
+      JOIN realtime_auth.announcement_channels c
+        ON c.organization_id = m.organization_id
+       AND c.auth_user_id = m.auth_user_id
+      WHERE m.organization_id = p_organization_id
+        AND m.id = ANY (v_added)
+    LOOP
+      PERFORM realtime.send('{}'::jsonb, 'announcements.changed', v_topic, true);
+    END LOOP;
+  END IF;
+
+  RETURN cardinality(v_added);
+END;
+$$;
+
 CREATE FUNCTION private.enforce_member_limit()
 RETURNS trigger
 LANGUAGE plpgsql
@@ -83,23 +131,22 @@ DECLARE
   v_week text;
   v_event_key text;
   v_message text;
-  v_link text;
-  v_added uuid[] := ARRAY[]::uuid[];
-  v_topic text;
 BEGIN
-  IF actor IS NULL
-    OR p_organization_id IS NULL
-    OR NOT private.credential_gate_allows_business_access()
-  THEN
+  IF p_organization_id IS NULL THEN
     RETURN 0;
   END IF;
 
-  PERFORM 1 FROM app.staff_memberships m
-  WHERE m.organization_id = p_organization_id
-    AND m.auth_user_id = actor
-    AND m.revoked_at IS NULL;
-  IF NOT FOUND THEN
-    RETURN 0;
+  IF actor IS NOT NULL THEN
+    IF NOT private.credential_gate_allows_business_access() THEN
+      RETURN 0;
+    END IF;
+    PERFORM 1 FROM app.staff_memberships m
+    WHERE m.organization_id = p_organization_id
+      AND m.auth_user_id = actor
+      AND m.revoked_at IS NULL;
+    IF NOT FOUND THEN
+      RETURN 0;
+    END IF;
   END IF;
 
   SELECT o.timezone, o.status INTO v_timezone, v_org_status
@@ -139,41 +186,40 @@ BEGIN
   ELSE
     v_message := 'Votre salle atteint 80 % de sa limite de membres (' || v_count::text || '/' || v_limit::text || ').';
   END IF;
-  v_link := '/dashboard/subscription?organization=' || p_organization_id::text;
 
-  WITH inserted AS (
-    INSERT INTO app.staff_notifications (
-      organization_id, staff_membership_id, site_id, event_key, message, link
-    )
-    SELECT m.organization_id, m.id, NULL, v_event_key, v_message, v_link
-    FROM app.staff_memberships m
-    WHERE m.organization_id = p_organization_id
-      AND m.role = 'owner'
-      AND m.revoked_at IS NULL
-    ON CONFLICT ON CONSTRAINT staff_notifications_event_key DO NOTHING
-    RETURNING staff_membership_id
-  )
-  SELECT COALESCE(array_agg(DISTINCT i.staff_membership_id), ARRAY[]::uuid[]) INTO v_added FROM inserted i;
-
-  IF cardinality(v_added) > 0
-    AND to_regprocedure('realtime.send(jsonb,text,text,boolean)') IS NOT NULL
-  THEN
-    FOR v_topic IN
-      SELECT DISTINCT c.topic
-      FROM app.staff_memberships m
-      JOIN realtime_auth.announcement_channels c
-        ON c.organization_id = m.organization_id
-       AND c.auth_user_id = m.auth_user_id
-      WHERE m.organization_id = p_organization_id
-        AND m.id = ANY (v_added)
-    LOOP
-      PERFORM realtime.send('{}'::jsonb, 'announcements.changed', v_topic, true);
-    END LOOP;
-  END IF;
-
-  RETURN cardinality(v_added);
+  RETURN private.notify_owners_member_limit(p_organization_id, v_event_key, v_message);
 END;
 $$;
+
+CREATE FUNCTION private.sync_member_limit_after_change()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog
+AS $$
+DECLARE
+  v_org_id uuid;
+BEGIN
+  FOR v_org_id IN
+    SELECT DISTINCT organization_id
+    FROM new_rows
+    WHERE archived_at IS NULL
+  LOOP
+    PERFORM private.sync_member_limit_threshold(v_org_id);
+  END LOOP;
+  RETURN NULL;
+END;
+$$;
+
+CREATE TRIGGER customers_member_limit_notify_insert_trigger
+AFTER INSERT ON app.customers
+REFERENCING NEW TABLE AS new_rows
+FOR EACH STATEMENT EXECUTE FUNCTION private.sync_member_limit_after_change();
+
+CREATE TRIGGER customers_member_limit_notify_update_trigger
+AFTER UPDATE OF archived_at ON app.customers
+REFERENCING NEW TABLE AS new_rows
+FOR EACH STATEMENT EXECUTE FUNCTION private.sync_member_limit_after_change();
 
 CREATE FUNCTION private.notify_owner_member_limit_reached(
   p_organization_id uuid,
@@ -193,9 +239,7 @@ DECLARE
   v_local_today text;
   v_event_key text;
   v_message text;
-  v_link text;
-  v_added uuid[] := ARRAY[]::uuid[];
-  v_topic text;
+  v_added integer;
 BEGIN
   IF actor IS NULL
     OR p_organization_id IS NULL
@@ -268,39 +312,9 @@ BEGIN
   v_local_today := to_char((statement_timestamp() AT TIME ZONE v_timezone)::date, 'yyyy-mm-dd');
   v_event_key := 'member_limit.staff_alert:' || v_local_today;
   v_message := 'Un membre de l’équipe est bloqué par la limite de membres (' || v_count::text || '/' || v_limit::text || '). Archivez des membres ou changez de formule.';
-  v_link := '/dashboard/subscription?organization=' || p_organization_id::text;
+  v_added := private.notify_owners_member_limit(p_organization_id, v_event_key, v_message);
 
-  WITH inserted AS (
-    INSERT INTO app.staff_notifications (
-      organization_id, staff_membership_id, site_id, event_key, message, link
-    )
-    SELECT m.organization_id, m.id, NULL, v_event_key, v_message, v_link
-    FROM app.staff_memberships m
-    WHERE m.organization_id = p_organization_id
-      AND m.role = 'owner'
-      AND m.revoked_at IS NULL
-    ON CONFLICT ON CONSTRAINT staff_notifications_event_key DO NOTHING
-    RETURNING staff_membership_id
-  )
-  SELECT COALESCE(array_agg(DISTINCT i.staff_membership_id), ARRAY[]::uuid[]) INTO v_added FROM inserted i;
-
-  IF cardinality(v_added) > 0
-    AND to_regprocedure('realtime.send(jsonb,text,text,boolean)') IS NOT NULL
-  THEN
-    FOR v_topic IN
-      SELECT DISTINCT c.topic
-      FROM app.staff_memberships m
-      JOIN realtime_auth.announcement_channels c
-        ON c.organization_id = m.organization_id
-       AND c.auth_user_id = m.auth_user_id
-      WHERE m.organization_id = p_organization_id
-        AND m.id = ANY (v_added)
-    LOOP
-      PERFORM realtime.send('{}'::jsonb, 'announcements.changed', v_topic, true);
-    END LOOP;
-  END IF;
-
-  RETURN CASE WHEN cardinality(v_added) > 0 THEN 'notified' ELSE 'already_notified' END;
+  RETURN CASE WHEN v_added > 0 THEN 'notified' ELSE 'already_notified' END;
 END;
 $$;
 
@@ -399,7 +413,13 @@ $$;
 REVOKE ALL ON FUNCTION private.organization_member_limit(uuid)
   FROM PUBLIC, anon, authenticated, service_role, gymtrack_runtime;
 
+REVOKE ALL ON FUNCTION private.notify_owners_member_limit(uuid, text, text)
+  FROM PUBLIC, anon, authenticated, service_role, gymtrack_runtime;
+
 REVOKE ALL ON FUNCTION private.enforce_member_limit()
+  FROM PUBLIC, anon, authenticated, service_role, gymtrack_runtime;
+
+REVOKE ALL ON FUNCTION private.sync_member_limit_after_change()
   FROM PUBLIC, anon, authenticated, service_role, gymtrack_runtime;
 
 REVOKE ALL ON FUNCTION private.sync_member_limit_threshold(uuid)

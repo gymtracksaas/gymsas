@@ -11,7 +11,7 @@ import {
 } from '../customer-domain/scope/customer-scope.js';
 import { bodyRecord } from '../customer-domain/validation/body.js';
 import { uuid } from '../customer-domain/validation/scalars.js';
-import type { DatabaseService, DatabaseTransaction, IdentityReadBudget } from '../database/database.service.js';
+import type { DatabaseService, IdentityReadBudget } from '../database/database.service.js';
 import { recordCommand, replay } from '../payments/idempotency.js';
 import { idempotencyKey } from '../payments/validation.js';
 
@@ -60,16 +60,6 @@ export type MemberLimitAlertResponse = {
 
 const MAX_CANDIDATES = 50;
 const MAX_BATCH_ARCHIVE = 50;
-
-export async function syncMemberLimitThreshold(
-  tx: DatabaseTransaction,
-  organizationId: string,
-): Promise<number> {
-  const [row] = await tx.execute<{ added: number }>(sql`
-    SELECT private.sync_member_limit_threshold(${organizationId}::uuid) AS added
-  `);
-  return Number(row?.added ?? 0);
-}
 
 type CandidatesRow = {
   planName: string | null;
@@ -252,7 +242,7 @@ export async function archiveMembersBatch(
         throw new CustomerDomainError('FORBIDDEN', 'permission_denied');
       }
       const { key, memberIds } = deferred.value();
-      const sortedIds = [...memberIds].sort();
+      const sortedIds = [...memberIds].sort((a, b) => a.localeCompare(b));
       const command = {
         organizationId: scope.organizationId,
         actorAuthUserId: user.id,

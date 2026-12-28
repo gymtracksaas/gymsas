@@ -22,7 +22,6 @@ import {
   readMemberLimitCandidates,
 } from './member-limit.js';
 import type { IdentityReadBudget } from '../database/database.service.js';
-import { syncMemberLimitThreshold } from './member-limit.js';
 import { moveMemberSite } from './member-site-move.js';
 import { requireMemberSite } from './member-site-access.js';
 import {
@@ -127,7 +126,6 @@ export class MembersWriteService {
           throw new CustomerDomainError('INTERNAL_ERROR');
         }
         if (command) await recordCommand(tx, command, hash, 'member', inserted.id);
-        await syncMemberLimitThreshold(tx, scope.organizationId);
         await recordConfirmedDuplicates(tx, {
           organizationId: scope.organizationId, siteId: inserted.siteId, memberId: inserted.id, actorAuthUserId: user.id,
         }, saved?.duplicates, input.confirmedDuplicateIds);
