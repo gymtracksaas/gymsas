@@ -31,7 +31,7 @@ matches them.
   [authentication](api/authentication.md#tokens-and-gate-errors).
 - RLS policy shape, and the decision to keep permissive policies separate, are in the
   [database performance rule](agents/architecture.md#design-principles-yagni-kiss-dry).
-- Public demo intake and invitation account eligibility use one database slot per API
+- Public free trial intake and invitation account eligibility use one database slot per API
   instance, wait at most one second for it and queue at most eight callers.
 - Members have a short `memberCode` per organization beside the old `GT-` `memberNumber`.
   Responses send both ([rules](api/members.md#member-code-and-member-number)).

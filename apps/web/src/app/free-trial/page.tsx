@@ -2,30 +2,20 @@ import type { Metadata } from "next";
 import Link from "next/link";
 
 import { DEMO_REQUEST_PAGE_COPY } from "@/lib/ui/demo-request.ts";
-import BookDemoForm from "./book-demo-form";
+import TrialRequestForm from "./trial-request-form";
 
 export const metadata: Metadata = {
-  title: "Demander une démo · Gymtrack",
+  title: "Essai gratuit de 14 jours · Gymtrack",
   description:
-    "Présentez votre salle à l’équipe Gymtrack. Nous examinons votre demande et vous recontactons.",
+    "Demandez un essai gratuit de Gymtrack pour votre salle de sport. Une personne vérifie chaque demande.",
 };
 
-/** One focus treatment for every control on the page. */
 const FOCUS =
   "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background";
 
 const NAV_LINK = `inline-flex min-h-11 items-center rounded-full px-3 text-sm font-medium text-foreground transition hover:bg-foreground/5 ${FOCUS}`;
 
-/**
- * Public "Demander une démo" page.
- *
- * Presentation only: the request fields, consent copy, client validation and
- * submission contract live in `./book-demo-form` and the existing relay. This
- * page owns the French framing and reuses the dark/emerald application shell
- * used by the other public screens, so a visitor arriving from the homepage
- * sees one visual system.
- */
-export default function BookDemoPage() {
+export default function TrialRequestPage() {
   return (
     <div
       className="flex min-h-screen flex-col bg-sidebar text-foreground"
@@ -61,7 +51,7 @@ export default function BookDemoPage() {
 
       <main className="flex-1 px-4 py-10 sm:px-6 sm:py-14" id="contenu">
         <div className="mx-auto w-full max-w-2xl">
-          <section aria-labelledby="demo-title">
+          <section aria-labelledby="trial-title">
             <div className="flex items-center gap-3">
               <p className="text-sm font-medium text-muted-foreground">
                 {DEMO_REQUEST_PAGE_COPY.eyebrow}
@@ -69,7 +59,7 @@ export default function BookDemoPage() {
             </div>
             <h1
               className="mt-4 text-balance text-3xl font-semibold tracking-tight break-words sm:text-4xl"
-              id="demo-title"
+              id="trial-title"
             >
               {DEMO_REQUEST_PAGE_COPY.title}
             </h1>
@@ -82,10 +72,10 @@ export default function BookDemoPage() {
           </section>
 
           <section
-            aria-label="Formulaire de demande de démo"
+            aria-label="Formulaire de demande d’essai gratuit"
             className="mt-8 rounded-3xl bg-card p-5 text-card-foreground sm:p-7"
           >
-            <BookDemoForm />
+            <TrialRequestForm />
           </section>
         </div>
       </main>

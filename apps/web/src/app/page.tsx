@@ -3,6 +3,7 @@ import Link from "next/link";
 import { ArrowRight, Banknote, BellRing, Building2, ShieldCheck, Users } from "lucide-react";
 import styles from "./page.module.css";
 import { ThemeSwitch } from "@/components/theme-switch";
+import { TRIAL_REQUEST_LABEL, TRIAL_REQUEST_PATH } from "@/lib/ui/demo-request.ts";
 import { HomePreviewBoard } from "./_components/home-preview-board";
 
 export const metadata: Metadata = {
@@ -29,8 +30,8 @@ export default function Home() {
             </nav>
             <div className={styles.actions}>
               <ThemeSwitch />
-              <Link className={`${styles.btn} ${styles["btn-dark"]} ${styles["btn-nav"]}`} href="/book-demo">
-                Demander une démo
+              <Link className={`${styles.btn} ${styles["btn-dark"]} ${styles["btn-nav"]}`} href={TRIAL_REQUEST_PATH}>
+                Essai gratuit de 14 jours
                 <ArrowRight className="size-4" aria-hidden="true" />
               </Link>
             </div>
@@ -52,8 +53,8 @@ export default function Home() {
                   Suivez vos adhérents, enregistrez les paiements en MAD et préparez vos relances, au même endroit.
                 </p>
                 <div className={styles.cta}>
-                  <Link className={`${styles.btn} ${styles["btn-dark"]}`} href="/book-demo">
-                    Demander une démo
+                  <Link className={`${styles.btn} ${styles["btn-dark"]}`} href={TRIAL_REQUEST_PATH}>
+                    {TRIAL_REQUEST_LABEL}
                     <ArrowRight className="size-4" aria-hidden="true" />
                   </Link>
                   <Link className={`${styles.btn} ${styles["btn-white"]}`} href="/login" prefetch={false}>
@@ -207,12 +208,12 @@ export default function Home() {
               <div>
                 <h2 id="close-titre">Vous gérez une salle de sport ?</h2>
                 <p>
-                  Demandez une démo : notre équipe examinera votre demande et vous recontactera. Aucun rendez-vous n’est confirmé automatiquement.
+                  Demandez votre essai gratuit : une personne de notre équipe vérifie chaque demande, puis vous recevez votre accès par e-mail.
                 </p>
               </div>
               <div className={styles["panel-cta"]}>
-                <Link className={`${styles.btn} ${styles["btn-dark"]}`} href="/book-demo">
-                  Demander une démo
+                <Link className={`${styles.btn} ${styles["btn-dark"]}`} href={TRIAL_REQUEST_PATH}>
+                  {TRIAL_REQUEST_LABEL}
                   <ArrowRight className="size-4" aria-hidden="true" />
                 </Link>
                 <Link className={`${styles.btn} ${styles["btn-white"]}`} href="/login">
@@ -231,7 +232,7 @@ export default function Home() {
           </a>
           <p>Gestion de salles de sport au Maroc.</p>
           <div className={styles.actions}>
-            <Link className={styles.login} href="/book-demo">Demander une démo</Link>
+            <Link className={styles.login} href={TRIAL_REQUEST_PATH}>{TRIAL_REQUEST_LABEL}</Link>
             <Link className={styles.login} href="/login" prefetch={false}>Se connecter</Link>
           </div>
         </div>

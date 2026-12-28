@@ -361,11 +361,11 @@ test("public screens render without an authenticated workspace", async ({ page }
       path: "/",
       heading: /Votre salle, sous contrôle\./,
       organizationScoped: false,
-      probe: (p) => p.getByRole("link", { name: "Demander une démo" }).first(),
+      probe: (p) => p.getByRole("link", { name: "Commencer l’essai gratuit de 14 jours" }).first(),
     },
     {
-      path: "/book-demo",
-      heading: "Demander une démo",
+      path: "/free-trial",
+      heading: "Essai gratuit de 14 jours",
       organizationScoped: false,
       probe: (p) => p.getByRole("button", { name: "Envoyer ma demande", exact: true }),
     },
@@ -385,7 +385,7 @@ test("public screens render without an authenticated workspace", async ({ page }
 
   for (const width of [360, 375, 390, 1280]) {
     await page.setViewportSize({ width, height: width <= 390 ? 844 : 800 });
-    for (const path of ["/", "/book-demo", "/login"]) {
+    for (const path of ["/", "/free-trial", "/login"]) {
       await page.goto(`${LOCAL_WEB_URL}${path}`);
       await expect
         .poll(() =>

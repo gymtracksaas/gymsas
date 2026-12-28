@@ -103,7 +103,7 @@ export function HomePreviewBoard() {
               Réinitialiser
             </Button>
           ) : null}
-          <span className={styles.fake}>Démo interactive · fictif</span>
+          <span className={styles.fake}>Exemple interactif · fictif</span>
         </div>
       </div>
 

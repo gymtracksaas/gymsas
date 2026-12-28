@@ -24,6 +24,7 @@ import {
   signedInNotice,
   submitLabel,
 } from "@/lib/ui/auth";
+import { TRIAL_REQUEST_LABEL, TRIAL_REQUEST_PATH } from "@/lib/ui/demo-request";
 
 /**
  * Account creation with `supabase.auth.signUp` on the publishable browser
@@ -111,8 +112,8 @@ export default function SignupForm({ authenticated }: { authenticated: boolean }
   if (invitation !== "present") {
     return <StateCardView headingId="invitation-required" state={{
       status: "Invitation nécessaire", tone: "info", title: "Ouvrez votre lien d’invitation",
-      description: "La création d’un compte demande une invitation valable et encore en attente. Pour ouvrir une nouvelle salle, demandez une démo.",
-      actions: [{ href: "/book-demo", label: "Demander une démo", emphasis: "primary" },
+      description: "La création d’un compte demande une invitation valable et encore en attente. Pour ouvrir une nouvelle salle, demandez un essai gratuit.",
+      actions: [{ href: TRIAL_REQUEST_PATH, label: TRIAL_REQUEST_LABEL, emphasis: "primary" },
         { href: "/login", label: "Se connecter", emphasis: "secondary" }],
     }} />;
   }

@@ -75,7 +75,7 @@ test("the relay is server-only, anonymous and bounded", () => {
     "the relay secret has exactly one owning module",
   );
 
-  const route = read("app/book-demo/submit/route.ts");
+  const route = read("app/free-trial/submit/route.ts");
   assert.match(route, /idempotency-key/);
   assert.equal(route.includes("Authorization"), false);
   assert.match(route, /cache-control/);

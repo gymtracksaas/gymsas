@@ -29,14 +29,6 @@ function failure(status: number, code: string, extra: Record<string, unknown> = 
   return NextResponse.json({ code, ...extra }, { status, headers: NO_STORE });
 }
 
-/**
- * Same-origin relay for the public Book a Demo form.
- *
- * The browser never talks to the API or the database directly. This handler
- * checks the declared size, the exact four-field shape and the retry key, then
- * forwards through the anonymous server transport. The NestJS API remains the
- * validation and authorization boundary; this relay adds no identity.
- */
 export async function POST(request: Request): Promise<NextResponse> {
   const read = await readBoundedJsonBody(request, MAX_BODY_BYTES);
   if (!read.ok) {

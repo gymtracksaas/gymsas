@@ -17,6 +17,9 @@ const nextConfig: NextConfig = {
     cpus: 2,
     optimizePackageImports: ["radix-ui", "@ui-sdk/react"],
   },
+  async redirects() {
+    return [{ source: "/book-demo/:path*", destination: "/free-trial/:path*", permanent: true }];
+  },
   async headers() {
     return [{
       source: "/:path*",

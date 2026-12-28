@@ -22,7 +22,7 @@ Defaults match Moroccan gym operations: `MAD` currency and `Africa/Casablanca` t
 - **Gym Owner (Primary):** Runs the organization across its sites: sites, members, plans, memberships, deadlines, staff, custom roles, announcements, cash and receipts. Only the Owner reverses a payment, reads the Caisse ledger and exports deadlines.
 - **Gym Manager (Primary):** Runs reception at assigned sites: members, memberships, deadlines, renewals, cash collection and receipts. Reads plans without write access.
 - **Custom-Role Staff (Primary, rollout-gated):** Holds an organization-defined role, such as the **Caissier** preset. Has only the actions the role grants and the deployment enables. Plan writes, payment reversals and staff or role administration are never grantable.
-- **Platform Administrator (Internal Operator):** Reviews public demo requests and provisions organizations, first Owners and additional sites. Has no implicit customer-business access.
+- **Platform Administrator (Internal Operator):** Reviews public free trial requests and provisions organizations, first Owners and additional sites. Has no implicit customer-business access.
 - **Member (Domain Record, Not a User):** A gym customer belonging to one site. A member needs no login.
 
 ## Brand Personality & Voice
@@ -49,7 +49,7 @@ Defaults match Moroccan gym operations: `MAD` currency and `Africa/Casablanca` t
 - **Internal Announcements:** Owners preview, publish and withdraw plain-text announcements for the whole team, sites, roles or people, with an optional expiry in Casablanca time, and see who has read them. Active staff read theirs in the dashboard bell, and the home page highlights the latest important one. The bell refreshes every 5 minutes in a visible tab, and one minute after a failed read. There is no reminder and no "mark all as read".
 - **Team & Access:** Owners create staff accounts, assign roles and sites, reset cash codes and deactivate access. Every action is checked live by the server and PostgreSQL RLS.
 - **Accounts & Sessions:** New Owners and staff receive a temporary password by email, valid for 72 hours, and must change it. People with an active account can reset a forgotten password by email. A session ends one hour after the last recorded activity, and after 8 hours in any case; a warning appears two minutes before. Everyone manages their own photo on **Mon profil**.
-- **Demo Acquisition & Onboarding:** Public French landing page and `Demander une démo` form, Platform Admin approval and provisioning, then Owner first-site setup.
+- **Free Trial Requests & Onboarding:** Public French landing page and free trial request form, Platform Admin approval and provisioning, then Owner first-site setup.
 
 ## Product Constraints
 
@@ -59,8 +59,8 @@ Defaults match Moroccan gym operations: `MAD` currency and `Africa/Casablanca` t
 
 ## Pricing & Offer
 
-- **Model:** Demo-led B2B onboarding for gym operators.
-- **Acquisition:** Operators request access via the public `Demander une démo` form; Platform Administrators review and provision approved organizations.
+- **Model:** B2B onboarding for gym operators, starting with a reviewed 14-day free trial request.
+- **Acquisition:** Operators request access via the public free trial request form; Platform Administrators review and provision approved organizations.
 - **Public Tiers:** Self-serve pricing tiers are not published in this repository.
 
 ## Source of Truth
