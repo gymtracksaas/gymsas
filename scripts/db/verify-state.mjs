@@ -804,6 +804,13 @@ export async function inspectCatalog(tx, creatorContract = 'dev') {
             AND p.pronargs = 2 AND p.pronargdefaults = 0 AND p.proretset
             AND p.prorettype = 'record'::regtype AND p.prosecdef AND p.provolatile = 's'
             AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog'])
+          AND NOT (${history.some(row => row.version === '20261228190000')}
+            AND p.proname = 'enforce_owner_organization_update'
+            AND pg_get_function_identity_arguments(p.oid) = ''
+            AND p.pronargs = 0 AND p.prorettype = 'trigger'::regtype
+            AND NOT p.prosecdef
+            AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog']
+            AND has_function_privilege('gymtrack_runtime', p.oid, 'EXECUTE'))
           AND NOT (${history.some(row => row.version === '20261228131059')}
             AND p.proname = 'set_member_archived'
             AND pg_get_function_identity_arguments(p.oid) = 'p_organization_id uuid, p_member_id uuid, p_archived boolean, p_confirms_running_membership boolean'
