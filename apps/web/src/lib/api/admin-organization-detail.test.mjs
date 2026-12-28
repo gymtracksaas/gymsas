@@ -148,14 +148,14 @@ test("the page passes the API's own status through, without re-widening it", () 
 // G1 — in-page anchor navigation
 // ---------------------------------------------------------------------------
 
-test("the workspace declares four labelled, uniquely identified sections", () => {
+test("the workspace declares five labelled, uniquely identified sections", () => {
   assert.deepEqual(
     WORKSPACE_SECTION_LIST.map((section) => section.id),
-    ["overview", "sites", "readiness", "owner-invitation"],
+    ["overview", "sites", "subscription", "readiness", "owner-invitation"],
   );
   assert.deepEqual(
     WORKSPACE_SECTION_LIST.map((section) => section.label),
-    ["Overview", "Sites", "Readiness & lifecycle", "Owner invitation"],
+    ["Overview", "Sites", "Subscription", "Readiness & lifecycle", "Owner invitation"],
   );
 
   // The keyed table and the rendered list must not disagree.
@@ -205,6 +205,7 @@ test("the page places every anchor target and labels it by its own heading", () 
 function sectionAnchorVariable(id) {
   if (id === "overview") return "overview";
   if (id === "sites") return "sitesSection";
+  if (id === "subscription") return "subscriptionSection";
   if (id === "owner-invitation") return "ownerSection";
   if (id === "readiness") return "readinessSection";
   throw new Error(`unhandled section: ${id}`);
@@ -252,7 +253,7 @@ test("the section navigation lists the sections in the page's own reading order"
   // backwards. This reads both orders out of the source and compares them.
   assert.deepEqual(
     pageSectionOrder(),
-    ["overview", "sites", "readiness", "owner-invitation"],
+    ["overview", "sites", "subscription", "readiness", "owner-invitation"],
     "the page renders details, sites, readiness, then the Owner invitation",
   );
   assert.deepEqual(
@@ -474,7 +475,7 @@ test("the retired invitation page preserves pending details and revoke without o
   const workspace = {
     organization: { id: "organization", name: "Legacy gym", slug: "legacy-gym", status: "provisioning", timezone: "Africa/Casablanca" },
     sites: [], readiness: { siteCount: 0, activeOwnerCount: 0, ready: false, missing: ["site_required", "active_owner_required"] },
-    invitations: [invitation],
+    invitations: [invitation], subscription: null,
   };
   const forms = new Proxy({}, {
     get: (_, name) => name === "RevokeOwnerInvitationForm"
@@ -500,6 +501,7 @@ test("the retired invitation page preserves pending details and revoke without o
     }
     if (/^\.\/_components\/.*-forms?$/.test(name)) return forms;
     if (name.endsWith("workspace-sections")) return { WORKSPACE_SECTIONS };
+    if (name.endsWith("subscription-section")) return { SubscriptionDetails: () => null };
     if (name.endsWith("admin-badge")) return { LifecycleStatusBadge: () => null, ReadinessBadge: () => null };
     if (name.endsWith("section-nav")) return { SectionNav: () => null };
     throw new Error(`Unexpected page dependency: ${name}`);
@@ -511,6 +513,7 @@ test("the retired invitation page preserves pending details and revoke without o
     return new Response(stream).text();
   };
   const html = await render();
+  assert.match(html, /Subscription data is unavailable/);
   assert.match(html, /New Owner invitations are retired/);
   assert.match(html, /Outstanding legacy invitations remain valid until their existing expiry/);
   assert.match(html, /legacy@example.test/);

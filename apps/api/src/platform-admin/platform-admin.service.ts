@@ -17,6 +17,12 @@ export class PlatformAdminService {
 
     return row?.eligible === true;
   }
+
+  async require(tx: DatabaseTransaction, authUserId: string): Promise<void> {
+    if (!(await this.isEligible(tx, authUserId))) {
+      throw new PlatformAdminDenied('Platform Admin access required');
+    }
+  }
 }
 
 export function platformAdminEligibility(authUserId: string) {

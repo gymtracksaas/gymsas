@@ -225,6 +225,16 @@ reviewedSelectColumns['20261228123118'] = {
   ],
   'private.platform_notifications': ['id', 'auth_user_id', 'message', 'link', 'created_at', 'read_at'],
 };
+reviewedSelectColumns['20261228125125'] = {
+  ...reviewedSelectColumns['20261228123118'],
+  'app.gym_subscriptions': [
+    'id', 'organization_id', 'plan_id', 'plan_name', 'price_minor', 'duration_months', 'member_limit', 'is_trial',
+    'starts_at', 'ends_at', 'cancelled_at', 'created_by_auth_user_id', 'created_at',
+  ],
+  'private.gymtrack_plans': [
+    'id', 'name', 'price_minor', 'duration_months', 'member_limit', 'is_active', 'created_at', 'updated_at',
+  ],
+};
 
 /**
  * The reviewed column-scoped SELECT pins of one catalog version.

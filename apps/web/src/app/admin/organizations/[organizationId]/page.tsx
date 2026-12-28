@@ -21,6 +21,7 @@ import { LifecycleStatusBadge, ReadinessBadge } from "../../_components/admin-ba
 import { SectionNav } from "./_components/section-nav";
 import { FirstOwnerForm } from "./_components/first-owner-form";
 import { getFirstOwner } from "./_components/first-owner-data";
+import { SubscriptionDetails } from "./_components/subscription-section";
 import { WORKSPACE_SECTIONS } from "./_components/workspace-sections";
 
 /**
@@ -43,6 +44,7 @@ export const dynamic = "force-dynamic";
  * The loader itself is untouched: this wraps it, it does not re-implement it.
  */
 const loadWorkspace = cache(loadAdminOrganizationWorkspace);
+const requestTime = cache(() => new Date());
 
 /**
  * The organization name, as the page and tab title.
@@ -138,12 +140,12 @@ export default async function OrganizationDetailPage({
     return <UnavailableState message={state.message} />;
   }
 
-  const { organization, sites, readiness, invitations } = state.workspace;
+  const { organization, sites, readiness, invitations, subscription } = state.workspace;
   const setupState = describeAdminSetupState(readiness);
   const ownerState = describeAdminOwnerState(readiness, invitations);
   const status = organization.status;
   const commands = adminLifecycleCommands(status);
-  const { overview, sites: sitesSection, readiness: readinessSection, ownerInvitation: ownerSection } =
+  const { overview, sites: sitesSection, subscription: subscriptionSection, readiness: readinessSection, ownerInvitation: ownerSection } =
     WORKSPACE_SECTIONS;
 
   return (
@@ -245,6 +247,25 @@ export default async function OrganizationDetailPage({
                 )}
               </div>
             </div>
+          </section>
+
+          <section
+            aria-labelledby={subscriptionSection.headingId}
+            className={sectionClass}
+            id={subscriptionSection.id}
+          >
+            <h2 className={sectionHeadingClass} id={subscriptionSection.headingId}>
+              GymTrack subscription
+            </h2>
+            <p className={sectionLeadClass}>
+              What this gym pays Gymtrack for. It is separate from the plans the gym sells to its members.
+            </p>
+            {subscription ? (
+              <SubscriptionDetails section={subscription} organizationId={organization.id} timeZone={organization.timezone}
+                now={requestTime()} />
+            ) : (
+              <p className="mt-5 text-sm" role="alert">Subscription data is unavailable. Reload the page.</p>
+            )}
           </section>
         </div>
 

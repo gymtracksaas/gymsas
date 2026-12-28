@@ -613,6 +613,7 @@ test("the workspace loads organization, sites, readiness and invitations in one 
         sites: [SITE],
         readiness: READY,
         invitations: [INVITATION],
+        subscription: { current: null, items: [], plans: [] },
       }),
     });
     const state = await loadAdminOrganizationWorkspace("org-1", {
@@ -626,6 +627,7 @@ test("the workspace loads organization, sites, readiness and invitations in one 
         sites: [SITE],
         readiness: READY,
         invitations: [INVITATION],
+        subscription: { current: null, items: [], plans: [] },
       },
     });
     assert.equal(calls.length, 1);

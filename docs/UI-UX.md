@@ -445,6 +445,8 @@ Forms ask before discarding typed values, through
 
 The Platform Admin organization detail offers **Create Owner account** while the organization is in setup and has no active Owner. The panel shows provisioning and credential delivery status and offers recovery for a pending operation. An existing email returns a conflict. The new Owner completes the temporary-password flow before setting up the first site.
 
+**GymTrack plans** (`/admin/plans`) lists what gyms pay Gymtrack for. The **Subscription** section of a gym shows its plan, dates, member limit and state, gives it a plan, changes an end date and removes a subscription that has not started. Dates use the gym's time zone. See the [rules](api/organizations.md#gymtrack-plans-and-gym-subscriptions).
+
 ## Optional Impeccable workflow
 
 To use the optional

@@ -237,6 +237,16 @@ selectedColumns['20261228123118'] = {
   ],
   'private.platform_notifications': ['id', 'auth_user_id', 'message', 'link', 'created_at', 'read_at'],
 };
+selectedColumns['20261228125125'] = {
+  ...selectedColumns['20261228123118'],
+  'app.gym_subscriptions': [
+    'id', 'organization_id', 'plan_id', 'plan_name', 'price_minor', 'duration_months', 'member_limit', 'is_trial',
+    'starts_at', 'ends_at', 'cancelled_at', 'created_by_auth_user_id', 'created_at',
+  ],
+  'private.gymtrack_plans': [
+    'id', 'name', 'price_minor', 'duration_months', 'member_limit', 'is_active', 'created_at', 'updated_at',
+  ],
+};
 
 test('financial indexes and policy changes retain all reviewed column grants', () => {
   const before = reviewedSelectColumnsFor('20261212095226');

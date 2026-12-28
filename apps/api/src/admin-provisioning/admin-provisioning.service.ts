@@ -12,6 +12,7 @@ import {
   DatabaseService,
   type DatabaseTransaction,
 } from '../database/database.service.js';
+import { gymSubscriptionSection } from '../gym-subscriptions/gym-subscription-reads.js';
 import { isUniqueViolation } from '../database/unique-violation.js';
 import { organizations } from '../database/schema/organizations.schema.js';
 import { sites } from '../database/schema/sites.schema.js';
@@ -400,8 +401,10 @@ export class AdminProvisioningService {
               createdAt: new Date(readiness.createdAt as string | Date),
             }]
           : [];
+        const subscription = await gymSubscriptionSection(tx, organizationId);
         return {
           organization,
+          subscription,
           sites: organizationSites,
           readiness: organizationReadiness(
             organizationSites.length,

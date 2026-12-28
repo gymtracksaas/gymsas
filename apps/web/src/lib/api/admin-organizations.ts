@@ -17,6 +17,7 @@ import {
   adminApiErrorMessage,
   AdminApiError,
 } from "./admin-client.ts";
+import { normalizeGymSubscriptionSection, type GymSubscriptionSection } from "./admin-subscriptions.ts";
 import {
   type OwnerInvitation,
   normalizeOwnerInvitations,
@@ -138,6 +139,7 @@ export interface AdminOrganizationWorkspace {
   readonly sites: readonly AdminSite[];
   readonly readiness: OrganizationReadiness;
   readonly invitations: readonly OwnerInvitation[];
+  readonly subscription: GymSubscriptionSection | null;
 }
 
 function normalizeAdminOrganizationWorkspace(
@@ -150,6 +152,7 @@ function normalizeAdminOrganizationWorkspace(
     sites: normalizeAdminSites(record["sites"]),
     readiness: normalizeOrganizationReadiness(record["readiness"]),
     invitations: normalizeOwnerInvitations(record["invitations"]),
+    subscription: record["subscription"] === undefined ? null : normalizeGymSubscriptionSection(record["subscription"]),
   };
 }
 
