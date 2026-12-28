@@ -7,7 +7,7 @@ import type { Member } from "../contracts";
 import type { MeContextOrganization } from "@/lib/api/me-context";
 
 export function MemberPaymentActions({ member, siteName, summary }: {
-  member: Pick<Member, "id" | "firstName" | "lastName" | "memberCode" | "memberNumber" | "phone" | "status">;
+  member: Pick<Member, "id" | "firstName" | "lastName" | "memberCode" | "memberNumber" | "phone" | "status" | "archivedAt">;
   siteName: string;
   summary: MembershipSummary;
 }) {
@@ -22,7 +22,7 @@ export function MemberPaymentActions({ member, siteName, summary }: {
   if (summary.payment === "unpaid") {
     return <PeriodCollectButton target={{ ...target, membershipId: summary.dueMembershipId ?? undefined, periodId: summary.duePeriodId }} />;
   }
-  if (summary.membershipId === null || member.status !== "active") return null;
+  if (summary.membershipId === null || member.status !== "active" || member.archivedAt) return null;
   return summary.payment === "unrecorded"
     ? <SettlementButton target={{ ...target, membershipId: summary.membershipId }} />
     : <RenewButton membership={{ ...target, membershipId: summary.membershipId }} />;

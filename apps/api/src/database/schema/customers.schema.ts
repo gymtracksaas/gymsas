@@ -39,6 +39,7 @@ export const customers = pgSchema('app').table(
     memberNumber: bigint('member_number', { mode: 'bigint' }).generatedAlwaysAsIdentity(),
     photoVersion: uuid('photo_version'),
     memberCode: integer('member_code').notNull(),
+    archivedAt: timestamp('archived_at', { withTimezone: true }),
   },
   (t) => [
     foreignKey({
@@ -59,6 +60,7 @@ export const customers = pgSchema('app').table(
     check('customers_last_name_check', sql`btrim(${t.lastName}) <> ''`),
     check('customers_member_code_check', sql`${t.memberCode} >= 100`),
     check('customers_status_check', sql`${t.status} IN ('active', 'inactive')`),
+    index('customers_archived_idx').on(t.organizationId, t.id).where(sql`${t.archivedAt} IS NOT NULL`),
     index('customers_org_site_status_idx').on(
       t.organizationId,
       t.siteId,

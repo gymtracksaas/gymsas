@@ -29,6 +29,7 @@ export function message<T>(result: CustomerApiResult<T>): CheckoutOutcome<T> {
   const recovery = cashRecovery(result);
   const messages: Record<string, string> = {
     REAUTH_REQUIRED: "Votre mot de passe n’a pas été confirmé.",
+    MEMBER_ARCHIVED: "Ce membre est archivé. Réactivez sa fiche avant de renouveler ou d’ajouter un abonnement.",
     BUSINESS_CONFLICT: "La situation a changé. Vérifiez la période ou le reçu avant de recommencer.",
   };
   const fallback = recovery

@@ -28,12 +28,13 @@ import {
 
 type FoundPage = Pick<MemberPage, "hasMore"> & { found: { member: Member; matchReason: MemberMatchReason }[] };
 
-function narrowInput(input: unknown): { organizationId: string; query: string } | null {
+function narrowInput(input: unknown): { organizationId: string; query: string; archived: boolean } | null {
   if (typeof input !== "object" || input === null || Array.isArray(input)) return null;
-  const { organizationId, query, ...rest } = input as Record<string, unknown>;
-  if (Object.keys(rest).length > 0 || typeof organizationId !== "string" || !validUuid(organizationId) || typeof query !== "string") return null;
+  const { organizationId, query, archived = false, ...rest } = input as Record<string, unknown>;
+  if (Object.keys(rest).length > 0 || typeof organizationId !== "string" || !validUuid(organizationId) || typeof query !== "string" ||
+      typeof archived !== "boolean") return null;
   const term = query.trim();
-  return term && term.length <= MEMBER_SEARCH_MAX_QUERY ? { organizationId: organizationId.toLowerCase(), query: term } : null;
+  return term && term.length <= MEMBER_SEARCH_MAX_QUERY ? { organizationId: organizationId.toLowerCase(), query: term, archived } : null;
 }
 
 function foundPageValidator(organizationId: string): ResponseValidator<FoundPage> {
@@ -46,24 +47,24 @@ function foundPageValidator(organizationId: string): ResponseValidator<FoundPage
 }
 
 function searchItem(organization: MeContextOrganization, { member, matchReason }: FoundPage["found"][number]): MemberSearchItem {
-  const { id, siteId, firstName, lastName, memberCode, memberNumber, phone, status, membershipSummary } = member;
+  const { id, siteId, firstName, lastName, memberCode, memberNumber, phone, status, archivedAt, membershipSummary } = member;
   const timeZone = organization.sites.find((site) => site.id.toLowerCase() === siteId.toLowerCase())?.timezone;
   return {
-    member: { id, siteId, firstName, lastName, memberCode, memberNumber, phone, status },
+    member: { id, siteId, firstName, lastName, memberCode, memberNumber, phone, status, archivedAt },
     siteName: memberSiteName(organization, siteId),
     matchReason,
     ...(membershipSummary === undefined ? {} : { membershipSummary }),
-    canMessage: organization.status === "active" && timeZone !== undefined && canRemind(membershipSummary, siteToday(timeZone)),
+    canMessage: !archivedAt && organization.status === "active" && timeZone !== undefined && canRemind(membershipSummary, siteToday(timeZone)),
     canEditPhone: canEditMemberSite(organization, siteId),
-    canAddMembership: status === "active" && canCreateMembership(organization),
+    canAddMembership: !archivedAt && status === "active" && canCreateMembership(organization),
   };
 }
 
 export async function searchWorkspaceMembers(input: unknown, signal?: AbortSignal): Promise<MemberSearchAnswer> {
   const narrowed = narrowInput(input);
   if (!narrowed) return { ok: false, message: "Vérifiez la recherche de membres, puis réessayez." };
-  const { organizationId, query } = narrowed;
-  const parameters = new URLSearchParams({ limit: String(MEMBER_SEARCH_LIMIT), offset: "0", include: "search", q: query });
+  const { organizationId, query, archived } = narrowed;
+  const parameters = new URLSearchParams({ limit: String(MEMBER_SEARCH_LIMIT), offset: "0", include: "search", q: query, ...(archived ? { archived: "true" } : {}) });
   const result = await createCustomerApiRequester()({
     path: `/members?${parameters}`,
     organizationId,
@@ -77,6 +78,6 @@ export async function searchWorkspaceMembers(input: unknown, signal?: AbortSigna
     ok: true,
     items: data.found.map((found) => searchItem(organization, found)),
     hasMore: data.hasMore,
-    newMemberForm: canRegisterWithoutCollect(organization) ? "register" : canCreateMember(organization) ? "new" : null,
+    newMemberForm: archived ? null : canRegisterWithoutCollect(organization) ? "register" : canCreateMember(organization) ? "new" : null,
   };
 }

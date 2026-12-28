@@ -13,6 +13,7 @@ export interface PossibleDuplicate {
   siteName: string;
   samePhone: boolean;
   sameName: boolean;
+  archived?: true;
   membershipEndDate?: string | null;
 }
 
@@ -35,6 +36,7 @@ function possibleDuplicate(value: unknown): PossibleDuplicate {
   const match: PossibleDuplicate = {
     id: row.id, memberCode, firstName: row.firstName, lastName: row.lastName,
     siteId: row.siteId, siteName: row.siteName, samePhone: row.samePhone, sameName: row.sameName,
+    ...(row.archived === true ? { archived: true } : {}),
   };
   const endDate = row.membershipEndDate;
   if (endDate === undefined) return match;

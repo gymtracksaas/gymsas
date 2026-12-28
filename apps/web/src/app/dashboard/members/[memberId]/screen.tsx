@@ -11,19 +11,21 @@ import { FormDialogBody } from "../../_components/dashboard-form-dialog";
 import { Detail, DetailCard, DetailList, ReadOnlyNotice } from "../../_components/record-ui";
 import { ProfilePhoto } from "../../_components/profile-photo";
 import { createCustomerApiRequester } from "@/lib/api/customer-api";
-import { canEditMemberSite, canMoveMember, memberDetailHref, memberEditHref, memberListHref, memberSiteName, validUuid, type MemberListFilters } from "../contracts";
+import { canArchiveMember, canEditMemberSite, canMoveMember, memberDetailHref, memberEditHref, memberListHref, memberSiteName, validUuid, type MemberListFilters } from "../contracts";
 import { MemberFailure } from "../_components/member-state";
 import { WorkspaceRefusal, resolveRefusedWorkspace } from "../../_components/workspace-refusal";
 import { canReadMembers, pageRefusalMessage } from "../../_lib/page-access";
 import { MembershipRowsSkeleton } from "@/app/dashboard/_components/loading-skeletons";
 import { MembersWorkspace } from "../_components/members-workspace";
 import { selectedOrganization } from "@/app/dashboard/_lib/selected-organization";
+import { ArchiveMemberButton } from "../_components/archive-member-button";
 import { MoveMemberButton } from "../_components/move-member-button";
 import { MemberMemberships } from "../_components/member-memberships";
 import { MemberPayments } from "../_components/member-payments";
 import { MemberPeriods } from "../_components/member-periods";
 import { RecentReminders } from "../_components/recent-reminders";
 import { readMemberMemberships, readMemberPeriods, sectionOffset } from "../member-profile-reads";
+import { archivedOn, runningUntil } from "../member-archive";
 import { memberProfileValidator, type MemberProfile } from "../profile-reminders";
 import { periodReminder, type ReminderChoice } from "../member-reminders";
 import { NO_MEMBERSHIPS_RIGHT, NO_PAYMENTS_RIGHT, NO_PERIODS_RIGHT } from "../profile-texts";
@@ -66,11 +68,12 @@ export async function MemberProfileScreen({ params, searchParams, inDialog = fal
   const member = result.data;
   const { organization, organizationId } = result;
   const canEdit = canEditMemberSite(organization, member.siteId);
-  const canCreateMembershipForMember = member.status === "active" && (
+  const isArchived = member.archivedAt !== null;
+  const canCreateMembershipForMember = !isArchived && member.status === "active" && (
     organization.role === "custom" ? canCreateMembership(organization) : canEdit);
   const readsMemberships = canReadMemberships(organization);
   const readsPeriods = canReadPeriods(organization);
-  const canRemind = organization.status === "active" && canReadMembers(organization) && readsMemberships;
+  const canRemind = !isArchived && organization.status === "active" && canReadMembers(organization) && readsMemberships;
 
   const membershipOffset = sectionOffset(query.membershipOffset);
   const periodOffset = sectionOffset(query.periodOffset);
@@ -103,6 +106,13 @@ export async function MemberProfileScreen({ params, searchParams, inDialog = fal
             organizationId, memberId: member.id, name: memberName, fromSiteId: member.siteId, fromSiteName: memberSiteName(organization, member.siteId),
             sites: organization.sites.filter(({ id }) => id.toLowerCase() !== member.siteId.toLowerCase()).map(({ id, name }) => ({ id, name })),
           }} /> : null}
+          {canArchiveMember(organization, member.siteId) ? <ArchiveMemberButton
+            renewal={member.membershipSummary?.membershipId && member.status === "active" ? { ...checkoutMember, membershipId: member.membershipSummary.membershipId } : null}
+            target={{
+              organizationId, memberId: member.id, name: memberName, archived: isArchived,
+              runningUntil: runningUntil(member.membershipSummary), dueAmountMinor: member.membershipSummary?.dueAmountMinor ?? null,
+            }}
+          /> : null}
         </>}
         back={inDialog ? undefined : { href: memberListHref(organizationId, query), label: "Retour aux membres" }}
         headingId="member-heading"
@@ -110,6 +120,7 @@ export async function MemberProfileScreen({ params, searchParams, inDialog = fal
           {reference ? <span className="text-sm text-muted-foreground tabular-nums">{reference}</span> : null}
           {" "}
           <StatusPill label={member.status === "active" ? "Actif" : "Inactif"} tone={member.status === "active" ? "positive" : "neutral"} />
+          {member.archivedAt ? <> <StatusPill label={`Archivé le ${archivedOn(member.archivedAt, site?.timezone)}`} tone="caution" /></> : null}
         </>}
         title={memberName}
       />
@@ -151,7 +162,7 @@ export async function MemberProfileScreen({ params, searchParams, inDialog = fal
           href={(offset) => sectionHref(offset, periodOffset)}
           navigation={navigation}
           rowAction={(membership, reminder) => <>
-            <RenewButton membership={{ ...checkoutMember, membershipId: membership.id }} />
+            {isArchived ? null : <RenewButton membership={{ ...checkoutMember, membershipId: membership.id }} />}
             {reminderButton(reminder)}
           </>}
         />

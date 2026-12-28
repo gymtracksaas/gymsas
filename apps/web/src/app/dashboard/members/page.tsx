@@ -30,6 +30,7 @@ import { workspaceHref } from "../_lib/workspace-href";
 import { checkoutCapabilities } from "../deadlines/checkout-capabilities";
 import { CheckoutWorkspace } from "../deadlines/checkout-workspace";
 import { canCreateMember, canFilterBySite, memberDetailHref, memberListHref, memberPageResponseValidator, memberSiteName, validUuid, type MemberListFilters, type MemberPage } from "./contracts";
+import { archivedOn } from "./member-archive";
 import { REGISTER_COLLECT_LABEL } from "./register-contract";
 import type { MeContextOrganization } from "@/lib/api/me-context";
 import { selectedOrganization } from "@/app/dashboard/_lib/selected-organization";
@@ -58,7 +59,7 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
   const offset = /^\d+$/.test(offsetRaw) ? Number(offsetRaw) : -1;
   if ((params.q !== undefined && typeof params.q !== "string") || (params.siteId !== undefined && typeof params.siteId !== "string") ||
       (params.status !== undefined && typeof params.status !== "string") || (params.offset !== undefined && typeof params.offset !== "string") ||
-      q.length > 100 || (siteId && !validUuid(siteId)) || (status && status !== "active" && status !== "inactive") ||
+      q.length > 100 || (siteId && !validUuid(siteId)) || (status && status !== "active" && status !== "inactive" && status !== "archived") ||
       (params.afterId !== undefined && (typeof params.afterId !== "string" || !validUuid(params.afterId))) ||
       !Number.isSafeInteger(offset) || offset < 0 || offset > MAX_OFFSET) {
     return <MemberFailure clearHref={clearHref} failure="validation" />;
@@ -68,7 +69,8 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
   if (params.afterId) query.set("afterId", params.afterId);
   if (q) query.set("q", q);
   if (siteId) query.set("siteId", siteId.toLowerCase());
-  if (status) query.set("status", status);
+  if (status === "archived") query.set("archived", "true");
+  else if (status) query.set("status", status);
   const selectedId = selection.organizationId.toLowerCase();
   query.set("include", "membership-summary");
   const result = await request<MemberPage>({
@@ -181,6 +183,7 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
               <option value="">Tous les statuts</option>
               <option value="active">Actif</option>
               <option value="inactive">Inactif</option>
+              <option value="archived">Archivés</option>
             </NativeSelect>
           </div>
           {clearHref ? (
@@ -243,16 +246,23 @@ function MemberRows({ page, organization, canCreate, filters, offset }: { page: 
                 </p>
               </div>
               <MemberSummaryFacts
-                canCreateMembership={canCreateMembership(organization) && member.status === "active"}
+                canCreateMembership={canCreateMembership(organization) && member.status === "active" && !member.archivedAt}
                 member={member}
                 organizationId={organizationId}
                 siteName={memberSiteName(organization, member.siteId)}
               />
             </div>
-            <StatusPill
-              label={member.status === "active" ? "Actif" : "Inactif"}
-              tone={member.status === "active" ? "positive" : "neutral"}
-            />
+            {member.archivedAt ? (
+              <StatusPill
+                label={`Archivé le ${archivedOn(member.archivedAt, organization.sites.find(({ id }) => id.toLowerCase() === member.siteId.toLowerCase())?.timezone)}`}
+                tone="neutral"
+              />
+            ) : (
+              <StatusPill
+                label={member.status === "active" ? "Actif" : "Inactif"}
+                tone={member.status === "active" ? "positive" : "neutral"}
+              />
+            )}
             <RecordLink href={memberDetailHref(member.id, organizationId, profileFilters)} scroll={false}>Voir le membre</RecordLink>
           </li>
         ))}

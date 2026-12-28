@@ -81,6 +81,7 @@ describe('implemented actions registry', () => {
     expect(new Set(implementedActions)).toEqual(
       new Set<PermissionKey>([
         ...gym82Copy,
+        'members.archive',
         'members.move',
         'memberships.create',
         'memberships.read',
@@ -92,6 +93,6 @@ describe('implemented actions registry', () => {
         'periods.read',
       ]),
     );
-    expect(implementedActions.length).toBe(gym82Copy.length + 9);
+    expect(implementedActions.length).toBe(gym82Copy.length + 10);
   });
 });

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { getTableConfig } from 'drizzle-orm/pg-core';
-import { customers, membershipPlans, memberships, memberReminders, memberSiteMoves, organizationMessageTexts } from './index.js';
+import { customers, membershipPlans, memberships, memberArchiveEvents,
+  memberReminders, memberSiteMoves, organizationMessageTexts } from './index.js';
 import {
   toMember,
   toMembershipPlan,
@@ -26,9 +27,10 @@ describe('canonical customer SQL mapping', () => {
         'member_number',
         'photo_version',
         'member_code',
+        'archived_at',
       ],
       2,
-      3,
+      4,
       4,
     ],
     [
@@ -132,6 +134,15 @@ describe('canonical customer SQL mapping', () => {
     ]);
     expect(config.indexes.map((item) => item.config.name)).toEqual(['member_site_moves_customer_idx']);
   });
+  it('maps the member archive record', () => {
+    const config = getTableConfig(memberArchiveEvents);
+    expect([config.schema, config.name]).toEqual(['app', 'member_archive_events']);
+    expect(config.columns.map((column) => column.name)).toEqual([
+      'id', 'organization_id', 'customer_id', 'action', 'origin', 'occurred_at', 'actor_auth_user_id',
+    ]);
+    expect(config.foreignKeys.map((fk) => fk.getName())).toEqual(['member_archive_events_customer_fkey']);
+    expect(config.indexes.map((item) => item.config.name)).toEqual(['member_archive_events_customer_idx']);
+  });
   it('maps the confirmed member reminders', () => {
     const config = getTableConfig(memberReminders);
     expect([config.schema, config.name]).toEqual(['app', 'member_reminders']);
@@ -169,6 +180,7 @@ describe('canonical customer SQL mapping', () => {
         memberNumber: 1n,
         memberCode: 100,
         photoVersion: null,
+        archivedAt: null,
         siteId: 'site',
         firstName: 'A',
         lastName: 'B',

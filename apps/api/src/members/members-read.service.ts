@@ -20,6 +20,7 @@ import {
   type Reminder,
   type ReminderKind,
 } from '../member-reminders/member-reminders.js';
+import { memberArchived } from './member-archive.js';
 import { requireMemberSite } from './member-site-access.js';
 import { memberPageQuery, showsFirstPageOnly, type MemberMatchReason } from './member-search.js';
 import {
@@ -71,7 +72,7 @@ export class MembersReadService {
         }
         await reserveReadStatement(tx, budget);
 
-        const filters: SQL[] = [customerPredicate(scope, customers)];
+        const filters: SQL[] = [customerPredicate(scope, customers), memberArchived(query.archived === true)];
         if (query.siteId !== undefined) filters.push(eq(customers.siteId, query.siteId));
         if (query.status !== undefined) filters.push(eq(customers.status, query.status));
         const summary = query.include !== undefined && canReadMembershipSummary(scope, this.rbacRollout);

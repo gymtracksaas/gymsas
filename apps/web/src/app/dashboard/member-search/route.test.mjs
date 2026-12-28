@@ -66,6 +66,7 @@ function found(overrides = {}) {
     email: "salma@example.test",
     status: "active",
     photoVersion: null,
+    archivedAt: null,
     createdAt: "2026-01-01T00:00:00Z",
     updatedAt: "2026-01-01T00:00:00Z",
     matchReason: "phone",
@@ -85,7 +86,7 @@ const paid = {
   dueAmountMinor: null,
 };
 
-async function search({ organization = owner, items = [found()], hasMore = false, failure, query = " 0612 " } = {}) {
+async function search({ organization = owner, items = [found()], hasMore = false, failure, query = " 0612 ", archived } = {}) {
   const requests = [];
   globalThis.memberSearchApi = async (request) => {
     requests.push(request);
@@ -95,7 +96,7 @@ async function search({ organization = owner, items = [found()], hasMore = false
   try {
     const response = await POST(new Request("http://localhost/dashboard/member-search", {
       method: "POST",
-      body: JSON.stringify({ organizationId: ORGANIZATION, query }),
+      body: JSON.stringify({ organizationId: ORGANIZATION, query, archived }),
     }));
     return { answer: await response.json(), requests, response };
   } finally {
@@ -121,7 +122,7 @@ test("the browser receives only what a result shows", async () => {
     items: [{
       member: {
         id: found().id, siteId: SITE, firstName: "Salma", lastName: "Alami", memberCode: "190", memberNumber: null,
-        phone: "+212612345678", status: "active",
+        phone: "+212612345678", status: "active", archivedAt: null,
       },
       siteName: "Centre",
       matchReason: "phone",
@@ -150,6 +151,19 @@ test("a suspended gym and an inactive member offer no change", async () => {
   assert.deepEqual([item.canMessage, item.canEditPhone, item.canAddMembership, suspended.answer.newMemberForm], [false, false, false, null]);
   const inactive = await search({ items: [found({ status: "inactive", membershipSummary: null })] });
   assert.equal(inactive.answer.items[0].canAddMembership, false);
+});
+
+test("the archives are searched only on request and offer no message, membership or new member", async () => {
+  const archivedAt = "2026-12-28T13:00:00.000Z";
+  const { answer, requests } = await search({ archived: true, items: [found({ archivedAt, membershipSummary: paid })] });
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].path, "/members?limit=10&offset=0&include=search&q=0612&archived=true");
+  const [item] = answer.items;
+  assert.equal(item.member.archivedAt, archivedAt);
+  assert.deepEqual([item.canMessage, item.canEditPhone, item.canAddMembership, answer.newMemberForm], [false, true, false, null]);
+  assert.deepEqual(parseMemberSearchAnswer(answer), answer);
+  const refused = await search({ archived: "yes" });
+  assert.deepEqual([refused.answer.ok, refused.requests.length], [false, 0]);
 });
 
 test("a result without a known reason or of another gym is refused", async () => {

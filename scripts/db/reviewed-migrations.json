@@ -41,5 +41,13 @@
       "data rewrite"
     ],
     "reason": "Fills only the new origin column of app.membership_periods, once, from the price, the exemption and the first payment of each period. No row is removed and no existing value changes. The previous API keeps working because it never updates a period and a trigger sets the origin of each new one."
+  },
+  "20261228131059_member_archive.sql": {
+    "checksum": "1dbe1bac659ee92e030fee3880c9c323b8d52526d72288631fae298a2ca4602d",
+    "risks": [
+      "DROP",
+      "ALTER TABLE DROP"
+    ],
+    "reason": "Extends the permission key check of staff roles with members.archive by replacing the constraint under the same name in the same transaction. Adds one empty column, one partial index, one append-only table and one controlled function. No row, column or table is removed, and the previous API keeps working because it never reads the new column."
   }
 }

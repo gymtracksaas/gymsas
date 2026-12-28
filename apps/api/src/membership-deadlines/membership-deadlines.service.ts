@@ -10,6 +10,7 @@ import { DatabaseService, type DatabaseTransaction, type IdentityReadBudget } fr
 import { reserveReadStatement } from '../database/read-budget.js';
 import { customers, membershipPeriods, membershipPlans, memberships, periodSettlements, sites } from '../database/schema/index.js';
 import { confirmReminder, type Reminder } from '../member-reminders/member-reminders.js';
+import { memberArchived, outsideArchives } from '../members/member-archive.js';
 import { periodState } from '../payments/financial-read.service.js';
 import { deadlinesCsvChunks, type CsvRow } from './deadlines-csv.js';
 import { decideMessageCheck, type MessageCheck, type MessageCheckAnswer, type MessageSubject } from './message-check.js';
@@ -148,6 +149,7 @@ function deadlineRows(
     ))
     .where(and(
       customerPredicate(scope, memberships),
+      memberArchived(false),
       filters.siteId ? eq(memberships.siteId, filters.siteId) : undefined,
       only ? eq(memberships.id, only.membershipId) : undefined,
       only?.periodId ? eq(membershipPeriods.id, only.periodId) : undefined,
@@ -216,7 +218,8 @@ function messageCheckRow(
       eq(periodSettlements.membershipPeriodId, membershipPeriods.id),
       check.purpose === 'receipt' && check.paymentId !== null ? eq(periodSettlements.paymentId, check.paymentId) : undefined,
     ))
-    .where(and(customerPredicate(scope, memberships), eq(memberships.id, id)))
+    .where(and(customerPredicate(scope, memberships), eq(memberships.id, id),
+      check.purpose === 'reminder' ? memberArchived(false) : undefined))
     .orderBy(sql`${periodSettlements.id} IS NULL`, asc(membershipPeriods.startsOn), asc(membershipPeriods.id))
     .limit(1);
 }
@@ -272,6 +275,7 @@ function membershipPageRows(scope: CustomerScope, filters: PreviewFilters, perio
         AND ${sites.id} = ${memberships.siteId}${pagePeriodJoin}
       WHERE ${and(
         customerPredicate(scope, memberships),
+        outsideArchives(scope, memberships.customerId),
         filters.siteId ? eq(memberships.siteId, filters.siteId) : undefined,
         eligibility,
       )}
@@ -298,6 +302,7 @@ function overduePageTables(scope: CustomerScope, filters: PreviewFilters, page: 
       LEFT JOIN settled ON settled.period_id = ${membershipPeriods.id}
       WHERE ${and(
         customerPredicate(scope, membershipPeriods),
+        outsideArchives(scope, membershipPeriods.customerId),
         filters.siteId ? eq(membershipPeriods.siteId, filters.siteId) : undefined,
         eq(membershipPeriods.status, 'expected'),
         sql`${membershipPeriods.dueDate} <= (now() AT TIME ZONE 'UTC')::date`,

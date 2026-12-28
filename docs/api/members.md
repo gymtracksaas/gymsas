@@ -105,7 +105,7 @@ the decision and the history line. Every new way to register must use it.
   same request with the ids shown creates the member.
 - **Fields:** `membershipEndDate` is the last end date of the memberships that are not
   cancelled. The key is absent when the person may not read memberships. The answer never
-  has a phone, email, plan or amount.
+  has a phone, email, plan or amount. `archived` marks a member in the [archives](#archive-and-return).
 - **Another site:** a match the person cannot open changes nothing in the answer, the
   status, the statements or the history, even when its id is sent as confirmed.
 - **Cash code:** the warning comes first. The code is not read or counted.
@@ -148,6 +148,39 @@ memberships, periods, dates, prices, payments, receipts and photo.
 - **History:** one `member.site_moved` line with both sites and the optional reason.
 
 A move runs at most 7 statements in one transaction. Migration `20261228024000` must be
+applied before the API that uses it.
+
+## Archive and return
+
+`POST /members/:memberId/archive` takes a member out of the daily lists.
+`POST /members/:memberId/return` brings the same member back. Neither one deletes, collects,
+cancels or creates anything else.
+
+- **Who:** the Owner, or a custom role with `members.archive` and `members.read` at the
+  member's site. No role has `members.archive` by default. A legacy Manager is always refused.
+  A deployment that lists its actions in `RBAC_CUSTOM_ROLE_ACTIONS` must add `members.archive`.
+- **How:** `private.set_member_archived` checks every right again under the organization lock,
+  changes `app.customers.archived_at` and adds one row to `app.member_archive_events`, which
+  is append-only. The runtime role cannot change either one in another way.
+- **State:** `archivedAt` is separate from `status`, which keeps its value.
+- **Lists:** an archived member is absent from `GET /members` and its search, from
+  `GET /memberships` without `memberId`, from every deadline view, preview, export and
+  reminder list, and from the Dashboard. `GET /members?archived=true` lists and searches
+  only the archives. Reads by id still answer. `GET /membership-periods` and the payment
+  lists are records, not daily lists, and stay complete.
+- **Running membership:** the archive answers `409 MEMBERSHIP_STILL_RUNNING` until the body
+  has `confirmsRunningMembership: true`. A membership runs when it is active and its last day
+  is today or later at its site, whether it is paid or not.
+- **While archived:** an unpaid period can be collected, and the member stays archived. A
+  new membership, a renewal, a settlement and a new period answer `409 MEMBER_ARCHIVED`. A
+  reminder check answers `404`. Edit and move still work.
+- **Return:** an unpaid period is again in the collection lists, once, with its first dates.
+- **Possible duplicates:** the warning still shows an archived member, with `archived: true`.
+- **Retry:** the same key returns the member as it is now and never archives twice.
+- **History:** one `member.archived` or `member.returned` line for each change. Every event keeps
+  its date, its author and its origin, `manual` or `automatic`.
+
+An archive runs at most 8 statements in one transaction. Migration `20261228131059` must be
 applied before the API that uses it.
 
 ## Confirmed reminders
