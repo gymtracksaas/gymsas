@@ -73,8 +73,7 @@ test.describe("GYM-90 Member controls follow the effective custom-role grants", 
     await dialog
       .getByLabel("Site", { exact: true })
       .selectOption(MEMBER_FIXTURES.createAndRead.siteId);
-    await dialog.getByLabel("Prénom", { exact: true }).fill(`Created${stamp}`);
-    await dialog.getByLabel("Nom", { exact: true }).fill("Browser");
+    await dialog.getByLabel("Nom complet", { exact: true }).fill(`Created${stamp} Browser`);
     await dialog.getByRole("button", { name: "Ajouter le membre" }).click();
     await page.getByRole("dialog", { name: "Membre ajouté" }).getByRole("link", { name: "Voir le membre" }).click();
 
@@ -113,7 +112,7 @@ test.describe("GYM-90 Member controls follow the effective custom-role grants", 
     await expect(page.getByRole('dialog', { name: 'Modifier le membre' })).toBeVisible();
     await expect(page).toHaveURL(/\/dashboard\/members\/[0-9a-f-]{36}\/edit/);
     const stamp = Date.now();
-    await page.getByLabel("Prénom", { exact: true }).fill(`Patched${stamp}`);
+    await page.getByLabel("Nom complet", { exact: true }).fill(`Patched${stamp}`);
     await page.getByRole("button", { name: "Enregistrer le membre" }).click();
 
     await expect(page).toHaveURL(/\/dashboard\/members\/[0-9a-f-]{36}/, {
@@ -192,6 +191,7 @@ test.describe("GYM-90 Member controls follow the effective custom-role grants", 
     page,
   }) => {
     const firstName = `Revoked${Date.now()}`;
+    const fullName = `${firstName} Browser`;
     await signIn(page, MEMBER_FIXTURES.createAndRead);
     await test.step("open the create dialog with valid values", async () => {
       await page.goto(membersUrl(MEMBER_FIXTURES.createAndRead.organizationId));
@@ -201,12 +201,11 @@ test.describe("GYM-90 Member controls follow the effective custom-role grants", 
       await dialog
         .getByLabel("Site", { exact: true })
         .selectOption(MEMBER_FIXTURES.createAndRead.siteId);
-      await dialog.getByLabel("Prénom", { exact: true }).fill(firstName);
-      await dialog.getByLabel("Nom", { exact: true }).fill("Browser");
+      await dialog.getByLabel("Nom complet", { exact: true }).fill(fullName);
     });
 
     const createdCount = (): number => acceptance.harness.queryRows(
-      `SELECT id FROM app.customers WHERE organization_id = '${MEMBER_FIXTURES.createAndRead.organizationId}' AND first_name = '${firstName}' AND last_name = 'Browser'`,
+      `SELECT id FROM app.customers WHERE organization_id = '${MEMBER_FIXTURES.createAndRead.organizationId}' AND full_name = '${fullName}'`,
     ).length;
     expect(createdCount(), "no member exists before the revoked submit").toBe(0);
 

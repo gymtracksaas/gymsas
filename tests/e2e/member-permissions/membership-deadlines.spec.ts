@@ -101,7 +101,7 @@ test("Owner views local membership deadlines, exports all matching rows and sees
     const table = page.getByRole("table");
     await expect(table.getByRole("row")).toHaveCount(26);
     await expect(table.getByText("Today elsewhere", { exact: false })).toHaveCount(0);
-    await expect(table.getByText("\u00c0 v\u00e9rifier").first()).toBeVisible();
+    await expect(table.getByText("Règlement non enregistré").first()).toBeVisible();
     await page.getByRole("link", { name: "Page suivante" }).click();
     await expect(table.getByRole("row")).toHaveCount(3);
 

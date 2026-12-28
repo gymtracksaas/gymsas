@@ -128,7 +128,7 @@ test('an operator crops, saves, reuses and removes a large member photo', async 
   setVersion('NULL');
   await page.getByRole('link', { name: 'Modifier le membre' }).click();
   const edit = page.getByRole('dialog', { name: 'Modifier le membre' });
-  await edit.getByLabel('Nom', { exact: true }).fill('Edited');
+  await edit.getByLabel('Nom complet', { exact: true }).fill('Photo Edited');
   await edit.getByRole('button', { name: 'Enregistrer le membre' }).click();
   await expect(edit).toBeHidden();
   await expect(page.getByRole('img', { name: 'Aucune photo de profil' })).toBeVisible();

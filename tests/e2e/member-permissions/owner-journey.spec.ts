@@ -99,8 +99,7 @@ test('legacy Owner completes plan, member and membership creation with rollout d
     await addMemberControl(page).click();
     const dialog = page.getByRole('dialog', { name: 'Ajouter un membre' });
     await dialog.getByLabel('Site', { exact: true }).selectOption({ label: siteName });
-    await dialog.getByLabel('Prénom', { exact: true }).fill(memberFirstName);
-    await dialog.getByLabel('Nom', { exact: true }).fill(memberLastName);
+    await dialog.getByLabel('Nom complet', { exact: true }).fill(memberName);
     const phoneInput = dialog.getByLabel('Téléphone', { exact: true });
     const emailInput = dialog.getByLabel('E-mail', { exact: true });
     const submit = dialog.getByRole('button', { name: 'Ajouter le membre', exact: true });
@@ -111,7 +110,7 @@ test('legacy Owner completes plan, member and membership creation with rollout d
     await expect(error).toContainText('numéro marocain');
     await expect(error).toBeFocused();
     await expect(phoneInput).toHaveValue('06123');
-    expect(acceptance.harness.queryRows(`SELECT id FROM app.customers WHERE first_name = '${memberFirstName}'`)).toEqual([]);
+    expect(acceptance.harness.queryRows(`SELECT id FROM app.customers WHERE full_name = '${memberName}'`)).toEqual([]);
     await phoneInput.fill('06 12 34 56 78');
     await emailInput.fill('synthetic@localserver');
     await submit.click();
@@ -119,7 +118,7 @@ test('legacy Owner completes plan, member and membership creation with rollout d
     await expect(error).toBeFocused();
     await expect(phoneInput).toHaveValue('06 12 34 56 78');
     await expect(emailInput).toHaveValue('synthetic@localserver');
-    expect(acceptance.harness.queryRows(`SELECT id FROM app.customers WHERE first_name = '${memberFirstName}'`)).toEqual([]);
+    expect(acceptance.harness.queryRows(`SELECT id FROM app.customers WHERE full_name = '${memberName}'`)).toEqual([]);
     await emailInput.fill(`owner-${stamp}@EXAMPLE.TEST`);
     await submit.click();
     await page.getByRole('dialog', { name: 'Membre ajouté' }).getByRole('link', { name: 'Voir le membre' }).click();
@@ -130,7 +129,7 @@ test('legacy Owner completes plan, member and membership creation with rollout d
     await page.reload();
     await expect(page.getByText(phone, { exact: true })).toBeVisible();
     await expect(page.getByText(email, { exact: true })).toBeVisible();
-    expect(acceptance.harness.queryRows(`SELECT id::text, phone, email FROM app.customers WHERE organization_id = '${organizationId}' AND first_name = '${memberFirstName}'`)).toEqual([{ id: memberId, phone, email }]);
+    expect(acceptance.harness.queryRows(`SELECT id::text, phone, email FROM app.customers WHERE organization_id = '${organizationId}' AND full_name = '${memberName}'`)).toEqual([{ id: memberId, phone, email }]);
   });
 
   let membershipId = '';
