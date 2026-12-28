@@ -7194,50 +7194,6 @@
         "definition": "CREATE TRIGGER announcements_realtime_hint AFTER INSERT OR UPDATE OF withdrawn_at ON app.announcements FOR EACH ROW EXECUTE FUNCTION private.send_announcement_hint()"
       },
       {
-        "schema": "private",
-        "table": "audit_events",
-        "name": "audit_events_assign_member_code",
-        "function": "assign_audit_member_code",
-        "before": true,
-        "row_level": true,
-        "on_insert": true,
-        "enabled": "O",
-        "definition": "CREATE TRIGGER audit_events_assign_member_code BEFORE INSERT ON private.audit_events FOR EACH ROW WHEN ((new.member_id IS NOT NULL)) EXECUTE FUNCTION private.assign_audit_member_code()"
-      },
-      {
-        "schema": "private",
-        "table": "credential_gates",
-        "name": "credential_gate_staff_operation_immutable",
-        "function": "lock_staff_credential_operation_reference",
-        "before": true,
-        "row_level": true,
-        "on_insert": false,
-        "enabled": "O",
-        "definition": "CREATE TRIGGER credential_gate_staff_operation_immutable BEFORE UPDATE ON private.credential_gates FOR EACH ROW EXECUTE FUNCTION private.lock_staff_credential_operation_reference()"
-      },
-      {
-        "schema": "private",
-        "table": "credential_gates",
-        "name": "credential_gates_sync_announcement_realtime_channels",
-        "function": "sync_announcement_realtime_channels",
-        "before": false,
-        "row_level": true,
-        "on_insert": true,
-        "enabled": "O",
-        "definition": "CREATE TRIGGER credential_gates_sync_announcement_realtime_channels AFTER INSERT OR DELETE OR UPDATE OF state, generation, invalid_before ON private.credential_gates FOR EACH ROW EXECUTE FUNCTION private.sync_announcement_realtime_channels()"
-      },
-      {
-        "schema": "private",
-        "table": "credential_delivery_intents",
-        "name": "credential_intent_staff_operation_immutable",
-        "function": "lock_staff_credential_operation_reference",
-        "before": true,
-        "row_level": true,
-        "on_insert": false,
-        "enabled": "O",
-        "definition": "CREATE TRIGGER credential_intent_staff_operation_immutable BEFORE UPDATE ON private.credential_delivery_intents FOR EACH ROW EXECUTE FUNCTION private.lock_staff_credential_operation_reference()"
-      },
-      {
         "schema": "app",
         "table": "customers",
         "name": "customers_assign_member_code",
@@ -7249,15 +7205,37 @@
         "definition": "CREATE TRIGGER customers_assign_member_code BEFORE INSERT ON app.customers FOR EACH ROW EXECUTE FUNCTION private.assign_member_code()"
       },
       {
-        "schema": "private",
-        "table": "idempotency_requests",
-        "name": "idempotency_requests_append_only_trigger",
-        "function": "reject_financial_history_mutation",
-        "before": true,
-        "row_level": true,
+        "schema": "app",
+        "table": "customers",
+        "name": "customers_member_limit_notify_insert_trigger",
+        "function": "sync_member_limit_after_change",
+        "before": false,
+        "row_level": false,
+        "on_insert": true,
+        "enabled": "O",
+        "definition": "CREATE TRIGGER customers_member_limit_notify_insert_trigger AFTER INSERT ON app.customers REFERENCING NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION private.sync_member_limit_after_change()"
+      },
+      {
+        "schema": "app",
+        "table": "customers",
+        "name": "customers_member_limit_notify_update_trigger",
+        "function": "sync_member_limit_after_change",
+        "before": false,
+        "row_level": false,
         "on_insert": false,
         "enabled": "O",
-        "definition": "CREATE TRIGGER idempotency_requests_append_only_trigger BEFORE DELETE OR UPDATE ON private.idempotency_requests FOR EACH ROW EXECUTE FUNCTION private.reject_financial_history_mutation()"
+        "definition": "CREATE TRIGGER customers_member_limit_notify_update_trigger AFTER UPDATE ON app.customers REFERENCING NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION private.sync_member_limit_after_change()"
+      },
+      {
+        "schema": "app",
+        "table": "customers",
+        "name": "customers_member_limit_trigger",
+        "function": "enforce_member_limit",
+        "before": true,
+        "row_level": true,
+        "on_insert": true,
+        "enabled": "O",
+        "definition": "CREATE TRIGGER customers_member_limit_trigger BEFORE INSERT OR UPDATE OF archived_at ON app.customers FOR EACH ROW EXECUTE FUNCTION private.enforce_member_limit()"
       },
       {
         "schema": "app",
@@ -7291,17 +7269,6 @@
         "on_insert": false,
         "enabled": "O",
         "definition": "CREATE TRIGGER member_site_moves_append_only_trigger BEFORE DELETE OR UPDATE ON app.member_site_moves FOR EACH ROW EXECUTE FUNCTION private.reject_financial_history_mutation()"
-      },
-      {
-        "schema": "app",
-        "table": "payments",
-        "name": "membership_periods_payment_origin_trigger",
-        "function": "sync_membership_period_origin",
-        "before": false,
-        "row_level": true,
-        "on_insert": true,
-        "enabled": "O",
-        "definition": "CREATE TRIGGER membership_periods_payment_origin_trigger AFTER INSERT ON app.payments FOR EACH ROW EXECUTE FUNCTION private.sync_membership_period_origin()"
       },
       {
         "schema": "app",
@@ -7372,6 +7339,17 @@
       {
         "schema": "app",
         "table": "payments",
+        "name": "membership_periods_payment_origin_trigger",
+        "function": "sync_membership_period_origin",
+        "before": false,
+        "row_level": true,
+        "on_insert": true,
+        "enabled": "O",
+        "definition": "CREATE TRIGGER membership_periods_payment_origin_trigger AFTER INSERT ON app.payments FOR EACH ROW EXECUTE FUNCTION private.sync_membership_period_origin()"
+      },
+      {
+        "schema": "app",
+        "table": "payments",
         "name": "payments_append_only_trigger",
         "function": "reject_financial_history_mutation",
         "before": true,
@@ -7414,50 +7392,6 @@
         "definition": "CREATE TRIGGER period_settlements_validate_trigger BEFORE INSERT ON app.period_settlements FOR EACH ROW EXECUTE FUNCTION private.validate_period_settlement()"
       },
       {
-        "schema": "private",
-        "table": "credential_gates",
-        "name": "require_credential_gate_transition",
-        "function": "require_credential_gate_transition",
-        "before": true,
-        "row_level": true,
-        "on_insert": false,
-        "enabled": "O",
-        "definition": "CREATE TRIGGER require_credential_gate_transition BEFORE UPDATE ON private.credential_gates FOR EACH ROW EXECUTE FUNCTION private.require_credential_gate_transition()"
-      },
-      {
-        "schema": "private",
-        "table": "credential_delivery_intents",
-        "name": "require_credential_intent_transition",
-        "function": "require_credential_intent_transition",
-        "before": true,
-        "row_level": true,
-        "on_insert": false,
-        "enabled": "O",
-        "definition": "CREATE TRIGGER require_credential_intent_transition BEFORE UPDATE ON private.credential_delivery_intents FOR EACH ROW EXECUTE FUNCTION private.require_credential_intent_transition()"
-      },
-      {
-        "schema": "private",
-        "table": "provisioning_operations",
-        "name": "require_immutable_provisioning_anchor",
-        "function": "require_immutable_provisioning_anchor",
-        "before": true,
-        "row_level": true,
-        "on_insert": false,
-        "enabled": "O",
-        "definition": "CREATE TRIGGER require_immutable_provisioning_anchor BEFORE UPDATE ON private.provisioning_operations FOR EACH ROW EXECUTE FUNCTION private.require_immutable_provisioning_anchor()"
-      },
-      {
-        "schema": "app",
-        "table": "staff_memberships",
-        "name": "require_provisioning_owner_organization",
-        "function": "require_provisioning_owner_organization",
-        "before": true,
-        "row_level": true,
-        "on_insert": true,
-        "enabled": "O",
-        "definition": "CREATE TRIGGER require_provisioning_owner_organization BEFORE INSERT ON app.staff_memberships FOR EACH ROW EXECUTE FUNCTION private.require_provisioning_owner_organization()"
-      },
-      {
         "schema": "app",
         "table": "site_assignments",
         "name": "site_assignments_announcement_realtime_hint",
@@ -7493,6 +7427,17 @@
       {
         "schema": "app",
         "table": "staff_memberships",
+        "name": "require_provisioning_owner_organization",
+        "function": "require_provisioning_owner_organization",
+        "before": true,
+        "row_level": true,
+        "on_insert": true,
+        "enabled": "O",
+        "definition": "CREATE TRIGGER require_provisioning_owner_organization BEFORE INSERT ON app.staff_memberships FOR EACH ROW EXECUTE FUNCTION private.require_provisioning_owner_organization()"
+      },
+      {
+        "schema": "app",
+        "table": "staff_memberships",
         "name": "staff_memberships_sync_announcement_realtime_channels_ins_del",
         "function": "sync_announcement_realtime_channels",
         "before": false,
@@ -7511,6 +7456,94 @@
         "on_insert": false,
         "enabled": "O",
         "definition": "CREATE TRIGGER staff_memberships_sync_announcement_realtime_channels_update AFTER UPDATE ON app.staff_memberships FOR EACH ROW WHEN (((old.role IS DISTINCT FROM new.role) OR (old.custom_role_id IS DISTINCT FROM new.custom_role_id) OR (old.revoked_at IS DISTINCT FROM new.revoked_at) OR (old.auth_user_id IS DISTINCT FROM new.auth_user_id) OR (old.organization_id IS DISTINCT FROM new.organization_id))) EXECUTE FUNCTION private.sync_announcement_realtime_channels()"
+      },
+      {
+        "schema": "private",
+        "table": "audit_events",
+        "name": "audit_events_assign_member_code",
+        "function": "assign_audit_member_code",
+        "before": true,
+        "row_level": true,
+        "on_insert": true,
+        "enabled": "O",
+        "definition": "CREATE TRIGGER audit_events_assign_member_code BEFORE INSERT ON private.audit_events FOR EACH ROW WHEN ((new.member_id IS NOT NULL)) EXECUTE FUNCTION private.assign_audit_member_code()"
+      },
+      {
+        "schema": "private",
+        "table": "credential_delivery_intents",
+        "name": "credential_intent_staff_operation_immutable",
+        "function": "lock_staff_credential_operation_reference",
+        "before": true,
+        "row_level": true,
+        "on_insert": false,
+        "enabled": "O",
+        "definition": "CREATE TRIGGER credential_intent_staff_operation_immutable BEFORE UPDATE ON private.credential_delivery_intents FOR EACH ROW EXECUTE FUNCTION private.lock_staff_credential_operation_reference()"
+      },
+      {
+        "schema": "private",
+        "table": "credential_delivery_intents",
+        "name": "require_credential_intent_transition",
+        "function": "require_credential_intent_transition",
+        "before": true,
+        "row_level": true,
+        "on_insert": false,
+        "enabled": "O",
+        "definition": "CREATE TRIGGER require_credential_intent_transition BEFORE UPDATE ON private.credential_delivery_intents FOR EACH ROW EXECUTE FUNCTION private.require_credential_intent_transition()"
+      },
+      {
+        "schema": "private",
+        "table": "credential_gates",
+        "name": "credential_gate_staff_operation_immutable",
+        "function": "lock_staff_credential_operation_reference",
+        "before": true,
+        "row_level": true,
+        "on_insert": false,
+        "enabled": "O",
+        "definition": "CREATE TRIGGER credential_gate_staff_operation_immutable BEFORE UPDATE ON private.credential_gates FOR EACH ROW EXECUTE FUNCTION private.lock_staff_credential_operation_reference()"
+      },
+      {
+        "schema": "private",
+        "table": "credential_gates",
+        "name": "credential_gates_sync_announcement_realtime_channels",
+        "function": "sync_announcement_realtime_channels",
+        "before": false,
+        "row_level": true,
+        "on_insert": true,
+        "enabled": "O",
+        "definition": "CREATE TRIGGER credential_gates_sync_announcement_realtime_channels AFTER INSERT OR DELETE OR UPDATE OF state, generation, invalid_before ON private.credential_gates FOR EACH ROW EXECUTE FUNCTION private.sync_announcement_realtime_channels()"
+      },
+      {
+        "schema": "private",
+        "table": "credential_gates",
+        "name": "require_credential_gate_transition",
+        "function": "require_credential_gate_transition",
+        "before": true,
+        "row_level": true,
+        "on_insert": false,
+        "enabled": "O",
+        "definition": "CREATE TRIGGER require_credential_gate_transition BEFORE UPDATE ON private.credential_gates FOR EACH ROW EXECUTE FUNCTION private.require_credential_gate_transition()"
+      },
+      {
+        "schema": "private",
+        "table": "idempotency_requests",
+        "name": "idempotency_requests_append_only_trigger",
+        "function": "reject_financial_history_mutation",
+        "before": true,
+        "row_level": true,
+        "on_insert": false,
+        "enabled": "O",
+        "definition": "CREATE TRIGGER idempotency_requests_append_only_trigger BEFORE DELETE OR UPDATE ON private.idempotency_requests FOR EACH ROW EXECUTE FUNCTION private.reject_financial_history_mutation()"
+      },
+      {
+        "schema": "private",
+        "table": "provisioning_operations",
+        "name": "require_immutable_provisioning_anchor",
+        "function": "require_immutable_provisioning_anchor",
+        "before": true,
+        "row_level": true,
+        "on_insert": false,
+        "enabled": "O",
+        "definition": "CREATE TRIGGER require_immutable_provisioning_anchor BEFORE UPDATE ON private.provisioning_operations FOR EACH ROW EXECUTE FUNCTION private.require_immutable_provisioning_anchor()"
       }
     ],
     "policies": [
