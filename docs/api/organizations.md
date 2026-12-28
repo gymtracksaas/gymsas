@@ -208,6 +208,32 @@ counts from its start. An expired subscription closes nothing: only a suspension
 Gyms that existed before this feature have "Existing access", without a price, a limit
 or an end. A new gym has no subscription until an administrator gives it one.
 
+## Gym payments, billing directory and owner WhatsApp
+
+Platform administrators record what gyms pay Gymtrack separately from member payments
+(`private.gym_subscription_payments` and `private.gym_subscription_extensions`).
+Recording a gym payment never affects a gym's Caisse totals.
+
+- `POST /admin/organizations/{organizationId}/subscriptions/{subscriptionId}/payments`
+  records an idempotent payment (`id`, `amountMinor`, `paidOn`, `methodNote`, and
+  optional `newEndsOn` or `durationMonths`). A payment starts at the end of the current
+  trial or paid period when it is still running, and on `paidOn` when it has ended.
+- Payments are never edited. `GET .../payments/{paymentId}/cancel-preview` and
+  `POST .../payments/{paymentId}/cancel` cancel a payment with a required `reason` while
+  keeping the cancelled line visible. The end date is recalculated from the remaining
+  valid payments and extensions; if a later payment or extension exists, the server
+  returns the proposed end date with a `timelineVersion` and requires confirmation
+  (`409 PAYMENT_CANCEL_RECALCULATION_REQUIRED` if another admin changes the timeline in
+  between).
+- `GET /admin/organizations/summary` accepts an optional `subscription` filter
+  (`trial`, `active`, `ending_soon`, `expired`, `suspended`) and returns each gym's
+  current plan, `memberCount`, `lastActivityAt`, and `ownerName` in the same fixed
+  statement count via `private.admin_organization_usage_metrics(uuid[])` (counts and
+  timestamps only; never member names, phones, or emails).
+- `POST /admin/organizations/{organizationId}/subscriptions/whatsapp-check` verifies
+  platform admin access and returns the current gym/owner phone and subscription facts
+  before opening the WhatsApp popup; nothing is saved or sent automatically.
+
 ## First Owner provisioning
 
 Platform Admins use `/admin/organizations/{organizationId}/first-owner` to read or start

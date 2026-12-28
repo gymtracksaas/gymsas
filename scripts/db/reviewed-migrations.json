@@ -49,5 +49,12 @@
       "ALTER TABLE DROP"
     ],
     "reason": "Extends the permission key check of staff roles with members.archive by replacing the constraint under the same name in the same transaction. Adds one empty column, one partial index, one append-only table and one controlled function. No row, column or table is removed, and the previous API keeps working because it never reads the new column."
+  },
+  "20261228140000_gym_subscription_payments.sql": {
+    "checksum": "e5b3e1503d8f1fc7824b44a01bd21127163e3d79764fc429679083667015fd5f",
+    "risks": [
+      "data rewrite"
+    ],
+    "reason": "Fills only the new base_ends_at column of app.gym_subscriptions from the existing ends_at where ends_at is set. No row is removed, no existing column value changes, and the previous API keeps working."
   }
 }

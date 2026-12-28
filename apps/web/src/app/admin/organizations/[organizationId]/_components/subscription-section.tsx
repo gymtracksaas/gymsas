@@ -1,4 +1,7 @@
+import { formatAdminTimestamp } from "@/lib/api/admin";
 import type { GymSubscription, GymSubscriptionSection } from "@/lib/api/admin-subscriptions";
+import { AdminWhatsappButton } from "../../_components/admin-whatsapp-popup";
+import { SubscriptionPayments } from "./subscription-payments";
 import { AdminBadge } from "../../../_components/admin-badge";
 import {
   dateInputValue, formatMad, formatMemberLimit, subscriptionDate, subscriptionState,
@@ -40,27 +43,39 @@ function SubscriptionLine({ subscription, organizationId, timeZone, now, last }:
   );
 }
 
-export function SubscriptionDetails({ section, organizationId, timeZone, now }: {
-  section: GymSubscriptionSection; organizationId: string; timeZone: string; now: Date;
+export function SubscriptionDetails({ section, organizationId, organizationName, timeZone, now }: {
+  section: GymSubscriptionSection; organizationId: string; organizationName: string; timeZone: string; now: Date;
 }) {
-  const { current, items, plans } = section;
+  const { current, items, plans, payments, memberCount, lastActivityAt } = section;
   const state = current && subscriptionState(current);
   const newest = items.find((item) => item.cancelledAt === null);
   return (
     <>
       {current && state ? (
         <div className="mt-5 space-y-4">
-          <p><AdminBadge tone={state.tone}>{state.label}</AdminBadge></p>
-          <dl className="grid grid-cols-1 gap-4 text-sm sm:grid-cols-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <AdminBadge tone={state.tone}>{state.label}</AdminBadge>
+            <AdminWhatsappButton compact organizationId={organizationId} organizationName={organizationName} />
+          </div>
+          <dl className="grid grid-cols-1 gap-4 text-sm sm:grid-cols-4">
             <Fact label="Plan">{current.planName}</Fact>
             <Fact label="Dates">{period(current, timeZone)}</Fact>
-            <Fact label="Member limit">{formatMemberLimit(current.memberLimit)}</Fact>
+            <Fact label="Members">{current.memberLimit === null ? String(memberCount) : `${memberCount} / ${current.memberLimit}`}</Fact>
+            <Fact label="Last activity">{lastActivityAt ? formatAdminTimestamp(lastActivityAt) : "No activity yet"}</Fact>
           </dl>
           {current.state === "expired" ? (
             <p className="text-sm text-muted-foreground">The gym keeps its access until you suspend it.</p>
           ) : null}
         </div>
-      ) : <p className="mt-5 text-sm text-muted-foreground">This gym has no subscription yet.</p>}
+      ) : (
+        <div className="mt-5 flex flex-wrap items-center justify-between gap-2">
+          <p className="text-sm text-muted-foreground">This gym has no subscription yet.</p>
+          <AdminWhatsappButton compact organizationId={organizationId} organizationName={organizationName} />
+        </div>
+      )}
+      <div className="mt-5 border-t border-border/80 pt-5">
+        <SubscriptionPayments current={current} organizationId={organizationId} payments={payments} timeZone={timeZone} today={dateInputValue(now, timeZone)} />
+      </div>
       <div className="mt-5 border-t border-border/80 pt-5">
         <h3 className="text-xs font-medium text-muted-foreground">Give a plan</h3>
         <div className="mt-3">
