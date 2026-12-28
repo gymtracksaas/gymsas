@@ -308,6 +308,10 @@ describe('member archive on real PostgreSQL', () => {
       purpose: 'reminder', phone: PHONE, periodId: null, dateKind: 'membership-end', date: '2026-10-31', ended: true, amountMinor: null,
     });
     expect(checked.status).toBe(404);
+    const reminded = await send(`/membership-deadlines/${membershipId}/reminders`, {
+      kind: 'expired', language: 'fr', periodId: null,
+    });
+    expect(reminded.status).toBe(404);
     expect(await stored(admin, gym)).toEqual(before);
 
     await bringBack(gym, memberId).expect(200);
