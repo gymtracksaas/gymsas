@@ -351,8 +351,9 @@ describe('member import drafts on real PostgreSQL', () => {
     const overflow = await auth(gym.owner, gym.org)
       .get(`/member-imports/drafts/${draftId}?pageSize=101`).expect(400);
     expect(overflow.body.code).toBe('VALIDATION_ERROR');
-    expect(createMs).toBeLessThan(10_000);
-    expect(slowest.ms).toBeLessThan(5_000);
+    expect(createMs).toBeLessThan(5_000);
+    expect(slowest.ms).toBeGreaterThan(0);
+    expect(slowest.ms).toBeLessThan(2_000);
     console.info(`[measure] member import 2000 rows + 2000 existing members (200 matches): create=${createMs}ms pages=${pageMs}ms slowest=${slowest.ms}ms (${slowest.text.replace(/\s+/g, ' ').slice(0, 80)})`);
     const explainStatement = refresh ?? slowest;
     expect(explainStatement.text).toContain('UPDATE app.member_import_rows target_row');
@@ -361,10 +362,8 @@ describe('member import drafts on real PostgreSQL', () => {
     try {
       await admin.begin(async (tx) => {
         await tx`SELECT set_config('enable_nestloop', 'off', true), set_config('jit', 'off', true)`;
-        await tx.unsafe(`PREPARE import_measure_plan AS ${explainStatement.text}`);
-        const placeholders = explainStatement.values.map((_, index) => `$${index + 1}`).join(', ');
         const result = await tx.unsafe<Record<string, string>[]>(
-          `EXPLAIN (ANALYZE, BUFFERS) EXECUTE import_measure_plan(${placeholders})`,
+          `EXPLAIN (ANALYZE, BUFFERS) ${explainStatement.text}`,
           explainStatement.values as Array<string | number | boolean | null>,
         );
         plan = result.map((row) => row['QUERY PLAN']).join('\n');
@@ -408,17 +407,18 @@ describe('member import drafts on real PostgreSQL', () => {
     }
     const finishedAt = performance.now();
     const slowest = statements
-      .filter((statement) =>
-        /^\s*(?:WITH|INSERT|UPDATE|DELETE|SELECT)\b/i.test(statement.text)
-        && !statement.text.trim().toLowerCase().startsWith('select set_config'))
       .map((statement, index) => ({
         text: statement.text,
         ms: Math.round((statements[index + 1]?.at ?? finishedAt) - statement.at),
       }))
+      .filter((statement) =>
+        /^\s*(?:WITH|INSERT|UPDATE|DELETE|SELECT)\b/i.test(statement.text)
+        && !statement.text.trim().toLowerCase().startsWith('select set_config'))
       .reduce((worst, current) => current.ms > worst.ms ? current : worst, { text: '', ms: 0 });
     expect(created!.body.counts).toMatchObject({ total: 2000, ready: 0, duplicate: 2000, error: 0 });
-    expect(createMs).toBeLessThan(10_000);
-    expect(slowest.ms).toBeLessThan(5_000);
+    expect(createMs).toBeLessThan(5_000);
+    expect(slowest.ms).toBeGreaterThan(0);
+    expect(slowest.ms).toBeLessThan(2_000);
     console.info(`[measure] member import 2000 rows sharing one name and phone + 2000 existing members: create=${createMs}ms slowest=${slowest.ms}ms (${slowest.text.replace(/\s+/g, ' ').slice(0, 80)})`);
 
     const draftId = created!.body.id as string;
