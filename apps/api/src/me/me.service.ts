@@ -6,6 +6,7 @@ import { isGrantablePermissionKey } from '../authorization/permission-catalog.js
 import { RbacRolloutState } from '../authorization/rbac-rollout.js';
 import type { AuthenticatedUser } from '../auth/auth-user.js';
 import { CredentialGateService } from '../auth/credential-gate.service.js';
+import { unreadPlatformNotifications } from '../notifications/notification-items.js';
 import type { IdentityReadBudget } from '../database/database.service.js';
 import { platformAdminEligibility } from '../platform-admin/platform-admin.service.js';
 import { runObservedDatabaseTransaction } from '../telemetry/telemetry.database.js';
@@ -32,8 +33,9 @@ export class MeService {
   async getContext(user: AuthenticatedUser, budget?: IdentityReadBudget): Promise<MeContextResponse> {
     return this.credentialGate.withAllowedIdentityRead(user, async (tx) => {
       const [row] = await runObservedDatabaseTransaction('me_context', () =>
-        tx.execute<ContextRow>(sql`
+        tx.execute<ContextRow & { unreadNotifications: number | null }>(sql`
           SELECT ${platformAdminEligibility(user.id)} AS "platformAdmin",
+            CASE WHEN ${platformAdminEligibility(user.id)} THEN ${unreadPlatformNotifications(user.id)} END AS "unreadNotifications",
             ${ownPhotoVersion(user.id)} AS "photoVersion",
             ${membershipProjection(user.id, this.rbacRollout)} AS memberships
         `),
@@ -44,6 +46,7 @@ export class MeService {
         user: contextUser(user, row.photoVersion),
         organizations: contextOrganizations(row.memberships, this.rbacRollout),
         platformAdmin: row.platformAdmin === true,
+        ...(row.platformAdmin === true ? { unreadPlatformNotifications: row.unreadNotifications ?? 0 } : {}),
       };
     }, budget);
   }

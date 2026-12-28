@@ -103,6 +103,7 @@ function sameAnnouncementSummary(
   if (!previous || !next) return previous === next;
   return previous.total === next.total
     && previous.unread === next.unread
+    && (previous.unreadNotifications ?? 0) === (next.unreadNotifications ?? 0)
     && sameImportantAnnouncement(previous.important, next.important)
     && (isReceivedAnnouncementSummary(previous) && isReceivedAnnouncementSummary(next)
       ? sameExpiry(previous.expiresAt, next.expiresAt)

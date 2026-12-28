@@ -522,6 +522,85 @@ paths:
         "409": *conflict
         "500": *internal
         "503": *unavailable
+  /notifications/{id}/read:
+    parameters:
+      - $ref: "#/components/parameters/Organization"
+      - name: id
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    post:
+      operationId: markNotificationRead
+      description: >-
+        Records that the caller opened one of their own items. Repeating it
+        keeps the first time. 404 covers an item that is unknown, belongs to
+        another person or gym, or is about a site the caller no longer has.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [read]
+              properties:
+                read: { type: boolean, const: true }
+      responses:
+        "200":
+          description: Notification identifier
+          headers: *cache
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [id]
+                properties:
+                  id: { type: string, format: uuid }
+        "404": *missing
+        "400": *bad
+        "401": *unauth
+        "403": *forbidden
+        "409": *conflict
+        "500": *internal
+        "503": *unavailable
+  /notifications/read-all:
+    parameters:
+      - $ref: "#/components/parameters/Organization"
+    post:
+      operationId: markAllNotificationsRead
+      description: >-
+        Marks the caller's own items and the tracked announcements they can
+        receive now as read, up to the time of the list they saw. Later ones
+        stay unread.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [until]
+              properties:
+                until: { type: string, format: date-time, description: The asOf value of the list, UTC with milliseconds ending in Z. }
+      responses:
+        "200":
+          description: Accepted time
+          headers: *cache
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [until]
+                properties:
+                  until: { type: string, format: date-time }
+        "400": *bad
+        "401": *unauth
+        "403": *forbidden
+        "409": *conflict
+        "500": *internal
+        "503": *unavailable
   /announcements/{id}/withdraw:
     parameters:
       - $ref: "#/components/parameters/Organization"
@@ -2600,7 +2679,7 @@ components:
     AnnouncementCount:
       type: object
       additionalProperties: false
-      required: [total, unread, importantAnnouncement]
+      required: [total, unread, unreadNotifications, importantAnnouncement]
       properties:
         importantAnnouncement: { $ref: "#/components/schemas/ImportantAnnouncement" }
         total: { type: integer, minimum: 0 }
@@ -2608,16 +2687,42 @@ components:
           description: Active announcements the caller has not opened. Announcements without reading records are never counted.
           type: integer
           minimum: 0
+        unreadNotifications: &unreadNotifications
+          description: The caller's own unread items in this gym. Not included in unread.
+          type: integer
+          minimum: 0
         refreshAfterMs: { type: integer, minimum: 1 }
     AnnouncementFeed:
       type: object
       additionalProperties: false
-      required: [total, unread, items, importantAnnouncement]
+      required: [total, unread, unreadNotifications, items, notifications, importantAnnouncement]
       properties:
         importantAnnouncement: { $ref: "#/components/schemas/ImportantAnnouncement" }
         refreshAfterMs: { type: integer, minimum: 1 }
         total: { type: integer, minimum: 0 }
         unread: *announcementUnread
+        unreadNotifications: *unreadNotifications
+        notifications:
+          description: The caller's own 20 newest items in this gym, newest first.
+          type: object
+          additionalProperties: false
+          required: [items, hasMore, asOf]
+          properties:
+            hasMore: { type: boolean }
+            asOf: { type: string, format: date-time, description: Time of this list, sent back by read-all. }
+            items:
+              type: array
+              maxItems: 20
+              items:
+                type: object
+                additionalProperties: false
+                required: [id, message, link, createdAt, read]
+                properties:
+                  id: { type: string, format: uuid }
+                  message: { type: string, minLength: 1, maxLength: 200, description: Short French sentence. }
+                  link: { type: string, maxLength: 300, pattern: "^/dashboard", description: Path of the page to open, without the organization. That page checks access again. }
+                  createdAt: { type: string, format: date-time }
+                  read: { type: boolean }
         items:
           type: array
           maxItems: 20

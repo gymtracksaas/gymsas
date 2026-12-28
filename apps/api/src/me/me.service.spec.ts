@@ -70,6 +70,7 @@ describe('MeService', () => {
       user: { id: 'platform-user' },
       organizations: [],
       platformAdmin: true,
+      unreadPlatformNotifications: 0,
     });
   });
 

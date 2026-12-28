@@ -1194,7 +1194,7 @@ test("notification bell reads active announcements once per opening", async ({ p
     expect(completions.slice(start).filter(({ path }) => pathOnly(path) === "/announcements")).toHaveLength(2);
     await page.reload();
     await page.getByRole("button", { name: "Notifications", exact: true }).click();
-    await expect(page.getByText("Aucune annonce active.")).toBeVisible();
+    await expect(page.getByText("Aucune notification.")).toBeVisible();
   } finally {
     acceptance.harness.adminSql(`DELETE FROM app.announcements WHERE organization_id = '${org}' AND title IN ('First ${stamp}', 'Second ${stamp}')`);
   }
@@ -1333,7 +1333,7 @@ outageTest("notification bell can retry without blocking the dashboard", async (
   await page.getByRole("button", { name: "Notifications", exact: true }).click();
   await expect(page.getByText("Notifications indisponibles.")).toBeVisible();
   await page.getByRole("button", { name: "Réessayer" }).click();
-  await expect(page.getByText("Aucune annonce active.")).toBeVisible();
+  await expect(page.getByText("Aucune notification.")).toBeVisible();
 });
 
 test("a cashier's bell and banner carry only their own site's announcements", async ({ page, acceptance, completions, holds, faults }) => {
@@ -1386,7 +1386,7 @@ test("a cashier's bell and banner carry only their own site's announcements", as
     await expect(emptyBell).toBeVisible();
     await expect(banner).toHaveCount(0);
     await emptyBell.click();
-    await expect(panel.getByText("Aucune annonce active.")).toBeVisible();
+    await expect(panel.getByText("Aucune notification.")).toBeVisible();
     await expect(panel).not.toContainText(other);
     await page.keyboard.press("Escape");
 
@@ -1395,7 +1395,7 @@ test("a cashier's bell and banner carry only their own site's announcements", as
     await emptyBell.click();
     await expect(panel.getByText("Notifications indisponibles.")).toBeVisible();
     await panel.getByRole("button", { name: "Réessayer" }).click();
-    await expect(panel.getByText("Aucune annonce active.")).toBeVisible();
+    await expect(panel.getByText("Aucune notification.")).toBeVisible();
     await page.keyboard.press("Escape");
 
     publish(later, site.id);
@@ -1555,7 +1555,7 @@ publicationTest("owner publishes an announcement for staff and preserves withdra
     try {
       moveManager(JOURNEY_SITES.secondary.id);
       await staff.getByRole("button", { name: /^Notifications/ }).click();
-      await expect(staff.getByText("Aucune annonce active.")).toBeVisible();
+      await expect(staff.getByText("Aucune notification.")).toBeVisible();
       await expect(staff.getByText(title)).toHaveCount(0);
       await expect(staff.getByRole("region", { name: "Annonce importante" })).toHaveCount(0);
       await expect(staff.getByRole("button", { name: "Notifications", exact: true })).toBeVisible();
@@ -1580,7 +1580,7 @@ publicationTest("owner publishes an announcement for staff and preserves withdra
     await expect(page.getByRole("button", { name: "Notifications", exact: true })).toBeVisible();
     await staff.goto(scoped("/dashboard"));
     await staff.getByRole("button", { name: "Notifications", exact: true }).click();
-    await expect(staff.getByText("Aucune annonce active.")).toBeVisible();
+    await expect(staff.getByText("Aucune notification.")).toBeVisible();
   } finally {
     await staff.close();
     acceptance.harness.adminSql(`DELETE FROM app.announcement_sites WHERE announcement_id IN

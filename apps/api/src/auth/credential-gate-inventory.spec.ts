@@ -14,6 +14,8 @@ import { MembersController } from '../members/members.controller.js';
 import { MembershipDeadlinesController } from '../membership-deadlines/membership-deadlines.controller.js';
 import { AnnouncementManagementController } from '../announcements/announcement-management.controller.js';
 import { AnnouncementsController } from '../announcements/announcements.module.js';
+import { AdminNotificationsController } from '../notifications/admin-notifications.controller.js';
+import { NotificationsController } from '../notifications/notifications.controller.js';
 import { MessageTextsController } from '../message-texts/message-texts.controller.js';
 import { MembershipPlansController } from '../membership-plans/membership-plans.controller.js';
 import { MembershipsController } from '../memberships/memberships.controller.js';
@@ -34,7 +36,7 @@ const controllers = [
   AccessCheckController, AnnouncementManagementController, AnnouncementsController, DashboardOverviewController, MembersController, MembershipDeadlinesController, MembershipPlansController,
   MembershipsController, CashCommandController, MembershipPeriodsController, PaymentsController,
   SitesController, StaffRolesController, StaffController, ProfilePhotosController, SessionActivityController,
-  GymHistoryController, MessageTextsController,
+  GymHistoryController, MessageTextsController, NotificationsController,
 ];
 
 const writesGatedInTransaction = [
@@ -43,7 +45,7 @@ const writesGatedInTransaction = [
   'CashCommandController.policy', 'MembersController.create', 'MembersController.moveSite', 'MembersController.patch',
   'MembersController.register', 'MembershipDeadlinesController.confirmReminder', 'MembershipDeadlinesController.renew', 'MembershipPeriodsController.create',
   'MembershipPlansController.create', 'MembershipPlansController.patch', 'MembershipsController.cancelUnpaid', 'MembershipsController.create',
-  'MembershipsController.patch', 'MembershipsController.record', 'MembershipsController.settle', 'MessageTextsController.restore', 'MessageTextsController.save', 'SitesController.create', 'SitesController.edit',
+  'MembershipsController.patch', 'MembershipsController.record', 'MembershipsController.settle', 'MessageTextsController.restore', 'MessageTextsController.save', 'NotificationsController.markAllRead', 'NotificationsController.markRead', 'SitesController.create', 'SitesController.edit',
   'StaffController.confirmAssignment', 'StaffController.create', 'StaffController.deactivate',
   'StaffController.previewAssignment', 'StaffController.reissueCredential', 'StaffController.resetCashPin', 'StaffRolesController.confirmEdit',
   'StaffRolesController.create', 'StaffRolesController.previewEdit',
@@ -58,7 +60,7 @@ const readsByPost = ['MembershipDeadlinesController.checkMessage'];
 
 const adminControllers = [
   AdminApplicationsController, AdminApprovalController, AdminLifecycleController, AdminProvisioningController,
-  FirstOwnerController, OwnerInvitationsController,
+  FirstOwnerController, OwnerInvitationsController, AdminNotificationsController,
 ];
 
 const adminRoutesGatedByTheirService = [
@@ -66,6 +68,7 @@ const adminRoutesGatedByTheirService = [
   'AdminApprovalController.approve', 'AdminApprovalController.provisioning',
   'AdminApprovalController.reissueCredential', 'AdminApprovalController.retry',
   'AdminLifecycleController.activate', 'AdminLifecycleController.getReadiness', 'AdminLifecycleController.suspend',
+  'AdminNotificationsController.list', 'AdminNotificationsController.markAllRead', 'AdminNotificationsController.markRead',
   'AdminProvisioningController.create', 'AdminProvisioningController.createSite', 'AdminProvisioningController.get',
   'AdminProvisioningController.getSite', 'AdminProvisioningController.list', 'AdminProvisioningController.listSites',
   'AdminProvisioningController.summary', 'AdminProvisioningController.update',

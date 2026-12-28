@@ -261,7 +261,7 @@ test("an open announcement bell refreshes from the feed and falls back to the co
     await expect(badge).toBeVisible();
     expect(traffic.count(feedPath)).toBe(before.get(feedPath) ?? 0);
     await badge.click();
-    await expect(page.getByText("Aucune annonce active.")).toBeVisible();
+    await expect(page.getByText("Aucune notification.")).toBeVisible();
     await expect(page.getByRole("button", { name: "Notifications", exact: true })).toBeVisible();
     const afterOpen = traffic.count(feedPath);
     expect(afterOpen).toBe((before.get(feedPath) ?? 0) + 1);
@@ -269,7 +269,7 @@ test("an open announcement bell refreshes from the feed and falls back to the co
     expect(countAfterOpen - (before.get(countPath) ?? 0)).toBe(1);
     await page.evaluate(() => window.dispatchEvent(new Event("gymtrack:announcements-changed")));
     await expect.poll(() => traffic.count(feedPath)).toBe(afterOpen + 1);
-    await expect(page.getByText("Aucune annonce active.")).toBeVisible();
+    await expect(page.getByText("Aucune notification.")).toBeVisible();
     expect(traffic.count(countPath)).toBe(countAfterOpen);
 
     traffic.responses.set(feedPath, { status: 503, body: { message: "Unavailable" } });

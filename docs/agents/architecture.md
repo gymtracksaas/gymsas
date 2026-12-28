@@ -98,6 +98,8 @@ transports. Avoid sibling-controller calls and `forwardRef` cycles.
     composite key to `app.staff_roles` and `app.staff_memberships` by
     `(organization_id, id)`. `announcement_reads` uses the second helper for
     the reader's own rows and has the same key to `app.staff_memberships`.
+    `staff_notifications` does the same and also checks the site of the item; only
+    `private.add_staff_notification` adds its rows.
   - `actor_visible_*` covers the caller's own memberships plus the staff
     administration and invitation settings. A new `SELECT` policy on
     `app.staff_memberships` does not widen `app.organizations` or `app.sites`

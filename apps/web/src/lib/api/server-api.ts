@@ -258,7 +258,7 @@ function requiresOrganization(path: string): boolean {
   if (path === DASHBOARD_LOGIN_ENTRY_PATH) return false;
   const pathname = path.split(/[?#]/, 1)[0] ?? path;
   const normalized = pathname.startsWith("/") ? pathname : `/${pathname}`;
-  return ["/announcements", "/dashboard-overview", "/members", "/membership-plans", "/memberships", "/membership-deadlines", "/payments", "/membership-periods"].some(
+  return ["/announcements", "/dashboard-overview", "/members", "/membership-plans", "/memberships", "/membership-deadlines", "/notifications", "/payments", "/membership-periods"].some(
     (prefix) => normalized === prefix || normalized.startsWith(`${prefix}/`),
   );
 }

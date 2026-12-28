@@ -1,10 +1,10 @@
-import { and, eq, sql, type SQL } from 'drizzle-orm';
+import { and, eq, isNull, lte, sql, type SQL } from 'drizzle-orm';
 import { CustomerDomainError } from '../customer-domain/errors/customer-domain.error.js';
 import type { CustomerScope } from '../customer-domain/scope/customer-scope.js';
 import type { Pagination } from '../customer-domain/validation/query.js';
 import type { DatabaseTransaction } from '../database/database.service.js';
 import { announcementReads, announcements } from '../database/schema/announcements.schema.js';
-import { currentRecipientOf } from './announcement-audience.js';
+import { currentRecipientOf, receivesAnnouncement, storedAudience } from './announcement-audience.js';
 
 function actorMembershipId(scope: CustomerScope): string {
   if (!scope.membershipId) throw new CustomerDomainError('FORBIDDEN', 'permission_denied');
@@ -45,6 +45,33 @@ export async function recordReading(
   ));
   if (!earlier) throw new CustomerDomainError('NOT_FOUND');
   return earlier;
+}
+
+export function receivableIn(scope: CustomerScope, authUserId: string) {
+  return and(eq(announcements.organizationId, scope.organizationId), isNull(announcements.withdrawnAt),
+    lte(announcements.publishedAt, sql`now()`),
+    sql`(${announcements.expiresAt} IS NULL OR ${announcements.expiresAt} > now())`,
+    scope.role === 'owner' ? undefined : sql`EXISTS (
+      SELECT 1 FROM app.staff_memberships AS m
+      WHERE m.organization_id = ${scope.organizationId} AND m.auth_user_id = ${authUserId} AND m.revoked_at IS NULL
+        AND ${receivesAnnouncement(storedAudience('announcements'))}
+    )`);
+}
+
+export async function readTrackedAnnouncementsUntil(
+  tx: DatabaseTransaction,
+  scope: CustomerScope,
+  authUserId: string,
+  until: string,
+): Promise<void> {
+  await tx.execute(sql`
+    INSERT INTO app.announcement_reads (organization_id, announcement_id, staff_membership_id)
+    SELECT ${announcements.organizationId}, ${announcements.id}, ${actorMembershipId(scope)}::uuid
+    FROM ${announcements}
+    WHERE ${and(receivableIn(scope, authUserId), eq(announcements.readsTracked, true))}
+      AND ${announcements.publishedAt} <= ${until}::timestamptz
+    ON CONFLICT DO NOTHING
+  `);
 }
 
 const readingOf = (announcement: 'a' | 'announcements') => sql`r.organization_id = m.organization_id

@@ -6,7 +6,8 @@ Request and response shapes:
 ## Reading
 
 `GET /announcements` returns the active total, `unread` and the latest 20 announcements,
-newest first. `GET /announcements/count` returns the totals for the bell.
+newest first. `GET /announcements/count` returns the totals for the bell. Both also carry
+the [notification items](notifications.md) of the caller.
 
 - Any active staff member of an active organization can read. No role permission is
   needed, but a custom role still needs `RBAC_CUSTOM_ROLE_ACTIONS` to activate at least
@@ -101,7 +102,7 @@ when it is closed. Normal (degraded) delivery is the default, because
   count once at mount. Pages without a projection request the count after workspace
   verification.
 - The seed's expiry is kept as an absolute browser deadline. Two projections are the same
-  only when total, unread number, important message content and that deadline (within one
+  only when total, unread numbers, important message content and that deadline (within one
   second) match, so fresher data replaces the kept one.
 - A hidden tab pauses its timer and keeps its data and deadline. A return within 60
   seconds with an unchanged session resumes it without an extra request. A later return

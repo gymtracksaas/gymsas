@@ -178,7 +178,7 @@ apiTrackingTest("Staff details shows the viewed account's effective site access"
       .getByText(/vous pouvez agir sur tous les sites/i)).toBeVisible();
     await page.goto(staffUrl());
     await page.getByRole("button", { name: "Notifications", exact: true }).click();
-    await expect(page.getByText("Aucune annonce active.")).toBeVisible();
+    await expect(page.getByText("Aucune notification.")).toBeVisible();
     await page.keyboard.press("Escape");
     webApiRequests.length = 0;
     await expect(page.locator(`a[href="${staffDetailUrl(owner.staffMembershipId)}"]`), "the Owner is not in the team list").toHaveCount(0);
