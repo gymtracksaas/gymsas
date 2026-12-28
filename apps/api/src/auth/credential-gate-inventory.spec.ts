@@ -16,6 +16,7 @@ import { AnnouncementManagementController } from '../announcements/announcement-
 import { AnnouncementsController } from '../announcements/announcements.module.js';
 import { GymSubscriptionsController } from '../gym-subscriptions/gym-subscriptions.controller.js';
 import { GymtrackPlansController } from '../gym-subscriptions/gymtrack-plans.controller.js';
+import { OwnerSubscriptionController } from '../gym-subscriptions/owner-subscription.controller.js';
 import { AdminNotificationsController } from '../notifications/admin-notifications.controller.js';
 import { NotificationsController } from '../notifications/notifications.controller.js';
 import { MessageTextsController } from '../message-texts/message-texts.controller.js';
@@ -38,7 +39,7 @@ const controllers = [
   AccessCheckController, AnnouncementManagementController, AnnouncementsController, DashboardOverviewController, MembersController, MembershipDeadlinesController, MembershipPlansController,
   MembershipsController, CashCommandController, MembershipPeriodsController, PaymentsController,
   SitesController, StaffRolesController, StaffController, ProfilePhotosController, SessionActivityController,
-  GymHistoryController, MessageTextsController, NotificationsController,
+  GymHistoryController, MessageTextsController, NotificationsController, OwnerSubscriptionController,
 ];
 
 const writesGatedInTransaction = [

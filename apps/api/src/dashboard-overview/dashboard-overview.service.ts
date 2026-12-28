@@ -18,6 +18,7 @@ import {
   periodsPermission,
 } from '../membership-deadlines/membership-deadlines.service.js';
 import { visibleMembershipEntrySummary } from '../me/me.service.js';
+import { OwnerSubscriptionService } from '../gym-subscriptions/owner-subscription.service.js';
 import { cashSummaryPermission, FinancialReadService } from '../payments/financial-read.service.js';
 import { platformAdminEligibility } from '../platform-admin/platform-admin.service.js';
 import { isDatabaseTimeout, recordRequestMetric, runObservedDatabaseTransaction } from '../telemetry/telemetry.database.js';
@@ -27,7 +28,7 @@ const deadlinePage = { limit: 6, offset: 0 };
 export const DASHBOARD_REQUEST_BUDGET_MS = 8_000;
 const DASHBOARD_CLEANUP_RESERVE_MS = 1_000;
 
-type DashboardSection = 'dashboard_upcoming' | 'dashboard_expired' | 'dashboard_overdue' | 'dashboard_cash_summary';
+type DashboardSection = 'dashboard_subscription' | 'dashboard_upcoming' | 'dashboard_expired' | 'dashboard_overdue' | 'dashboard_cash_summary';
 type SectionTimeoutState = { effectiveMs: number | undefined };
 
 const identityStatementTimeoutMs = 5_000;
@@ -48,6 +49,7 @@ type DashboardEntryProjection = {
 };
 
 const sectionStatementTimeoutMs: Record<DashboardSection, number> = {
+  dashboard_subscription: 1_000,
   dashboard_upcoming: 2_000,
   dashboard_expired: 2_000,
   dashboard_overdue: 1_000,
@@ -61,6 +63,7 @@ export class DashboardOverviewService {
     private readonly rbacRollout: RbacRolloutState,
     private readonly deadlines: MembershipDeadlinesService,
     private readonly financial: FinancialReadService,
+    private readonly ownerSubscription?: OwnerSubscriptionService,
   ) {}
 
   async read(
@@ -74,6 +77,7 @@ export class DashboardOverviewService {
   ) {
     const delivery = orderedDelivery(write);
     const deadline = requestDeadline - DASHBOARD_CLEANUP_RESERVE_MS;
+    let pendingReminderSyncOrgId: string | null = null;
     const finalSection = await this.credentialGate.withAllowedIdentityRead(user, async (tx) => {
       const requested = requestedOrganization(organization, requestUrl);
       const initialTimeoutMs = await boundStatementTimeout(tx, signal, deadline, identityStatementTimeoutMs, identityStatementTimeoutMs);
@@ -100,6 +104,16 @@ export class DashboardOverviewService {
       const timeout: SectionTimeoutState = {
         effectiveMs: sectionTimeoutSet ? sectionStatementTimeoutMs.dashboard_upcoming : initialTimeoutMs,
       };
+      const ownerSub = this.ownerSubscription;
+      if (scope.role === 'owner' && ownerSub) {
+        const subscriptionRead = await readSection(
+          tx, signal, deadline, timeout, 'dashboard_subscription',
+          (section) => ownerSub.readInTransaction(section, scope.organizationId),
+          true,
+        );
+        if (subscriptionRead?.needsReminderSync) pendingReminderSyncOrgId = scope.organizationId;
+        delivery.push({ subscription: subscriptionRead?.subscription ?? null });
+      }
       if (canReadDeadlines) {
         const late = await readDeadlineSections(tx, signal, deadline, timeout, {
           view: (section, view) => this.deadlines.readPreviewPage(section, scope, { view }, deadlinePage),
@@ -134,6 +148,9 @@ export class DashboardOverviewService {
       await delivery.settle();
       throw error;
     });
+    if (pendingReminderSyncOrgId && this.ownerSubscription) {
+      await this.ownerSubscription.syncReminderSafely(user, pendingReminderSyncOrgId);
+    }
     signal.throwIfAborted();
     if (finalSection) delivery.push(finalSection);
     await delivery.done();

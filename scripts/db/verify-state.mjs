@@ -810,6 +810,18 @@ export async function inspectCatalog(tx, creatorContract = 'dev') {
             AND p.pronargs = 1 AND p.pronargdefaults = 0 AND p.proretset
             AND p.prorettype = 'record'::regtype AND p.prosecdef AND p.provolatile = 's'
             AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog'])
+          AND NOT (${history.some(row => row.version === '20261228150000')}
+            AND p.proname = 'owner_gym_subscription'
+            AND pg_get_function_identity_arguments(p.oid) = 'p_organization_id uuid'
+            AND p.pronargs = 1 AND p.pronargdefaults = 0 AND p.proretset
+            AND p.prorettype = 'record'::regtype AND p.prosecdef AND p.provolatile = 's'
+            AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog'])
+          AND NOT (${history.some(row => row.version === '20261228150000')}
+            AND p.proname = 'sync_owner_subscription_reminder'
+            AND pg_get_function_identity_arguments(p.oid) = 'p_organization_id uuid'
+            AND p.pronargs = 1 AND p.pronargdefaults = 0 AND NOT p.proretset
+            AND p.prorettype = 'integer'::regtype AND p.prosecdef AND p.provolatile = 'v'
+            AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog'])
           AND NOT (${history.some(row => row.version === '20261228123118')}
             AND p.proname = 'add_staff_notification'
             AND pg_get_function_identity_arguments(p.oid) = 'p_organization_id uuid, p_staff_membership_ids uuid[], p_site_id uuid, p_event_key text, p_message text, p_link text'

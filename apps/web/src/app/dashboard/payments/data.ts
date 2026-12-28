@@ -12,6 +12,7 @@ import { validUuid } from "../members/contracts";
 import { staffPageResponseValidator, type StaffPage } from "../staff/contracts";
 import { canViewLedger, collectorLabel, ledgerPage, ledgerQuery, type LedgerCollector, type LedgerFilters } from "./contracts";
 import { COLLECTOR_SEARCH_LIMIT, COLLECTOR_SEARCH_MAX_QUERY, type CollectorSearchOption, type CollectorSearchOutcome } from "./collector-search-contract";
+import { ownerSubscription, type OwnerSubscription } from "../subscription/contracts";
 import { cashSummary } from "./summary-contracts";
 import { readLedgerFrames } from "./ledger-stream";
 
@@ -78,9 +79,9 @@ function parseSection<T>(value: unknown, parse: (value: unknown) => T): T | null
   }
 }
 
-export type DashboardOverviewSections = { showDeadlines: boolean; showCash: boolean; showOverdue: boolean };
+export type DashboardOverviewSections = { showDeadlines: boolean; showCash: boolean; showOverdue: boolean; showSubscription?: boolean };
 
-type OverviewSection = "upcoming" | "expired" | "overdue" | "summary";
+type OverviewSection = "subscription" | "upcoming" | "expired" | "overdue" | "summary";
 
 const dashboardSections = channel("gymtrack.web.dashboard");
 
@@ -127,6 +128,7 @@ export function loadDashboardOverview(
   const expired = Promise.withResolvers<ReturnType<typeof deadlinePage> | null>();
   const summary = Promise.withResolvers<ReturnType<typeof cashSummary> | null>();
   const overdue = Promise.withResolvers<ReturnType<typeof deadlinePage> | null>();
+  const subscription = Promise.withResolvers<OwnerSubscription | null>();
   const workspace = Promise.withResolvers<DashboardWorkspaceResult>();
   const controller = new AbortController();
   const started = performance.now();
@@ -138,7 +140,8 @@ export function loadDashboardOverview(
     if (value?.showDeadlines) unsettled.add("upcoming").add("expired");
     if (value?.showCash) unsettled.add("summary");
     if (value?.showOverdue) unsettled.add("overdue");
-    if (!value || (!value.showDeadlines && !value.showCash && !value.showOverdue)) controller.abort();
+    if (value?.showSubscription) unsettled.add("subscription");
+    if (!value || (!value.showDeadlines && !value.showCash && !value.showOverdue && !value.showSubscription)) controller.abort();
     return value;
   }, () => {
     wanted = null;
@@ -199,6 +202,7 @@ export function loadDashboardOverview(
             workspace.resolve({ ok: false, failure: "unsupported" });
             const current = wanted === undefined ? await decided : wanted;
             if (!current) return;
+            if (current.showSubscription && "subscription" in data) settle("subscription", subscription, data.subscription, ownerSubscription);
             if (current.showDeadlines && "upcoming" in data) settle("upcoming", upcoming, data.upcoming, deadlinePage);
             if (current.showDeadlines && "expired" in data) settle("expired", expired, data.expired, deadlinePage);
             if (current.showCash && "summary" in data) settle("summary", summary, data.summary, cashSummary);
@@ -218,11 +222,12 @@ export function loadDashboardOverview(
       expired.resolve(null);
       summary.resolve(null);
       overdue.resolve(null);
+      subscription.resolve(null);
     }
   }
 
   void read();
-  return { upcoming: upcoming.promise, expired: expired.promise, overdue: overdue.promise, summary: summary.promise, workspace: workspace.promise };
+  return { subscription: subscription.promise, upcoming: upcoming.promise, expired: expired.promise, overdue: overdue.promise, summary: summary.promise, workspace: workspace.promise };
 }
 
 export type LedgerCollectorResult =

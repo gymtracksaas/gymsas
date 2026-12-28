@@ -79,3 +79,15 @@ There is no email, SMS or push, and no retention limit yet.
 - New items send the existing empty `announcements.changed`
   [hint](announcements.md#private-realtime-channel) to their recipients. The admin bell has
   no hint and refreshes when it opens or when the admin area loads.
+
+## Subscription expiry reminders
+
+- `private.owner_gym_subscription` and `private.sync_owner_subscription_reminder`
+  manage owner-only subscription reminders under the `gym_subscription.reminder:` key
+  prefix.
+- Five days before a paid subscription ends (in the gym's time zone), or once it has
+  ended, at most one notification per owner is stored for that end date. Trials and
+  open-ended subscriptions produce no reminder here.
+- When a renewal, extension, or new plan changes the active end date, stale
+  `gym_subscription.reminder:` rows for the previous date are deleted on the next
+  owner read (`GET /dashboard-overview`, `GET /subscription`, or `GET /announcements`).

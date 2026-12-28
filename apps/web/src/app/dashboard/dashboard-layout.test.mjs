@@ -20,6 +20,7 @@ const stubs = new Map([
   ["./_components/loading-skeletons", "export const WorkspaceLoading = ({ children }) => children"],
   ["../../deadlines/reminder-buttons", "export const ReminderButtons = () => null"],
   ["../../deadlines/checkout-triggers", "export const RenewButton = () => null"],
+  ["./subscription-reminder-banner", "export const SubscriptionReminderBanner = () => null"],
 ]);
 
 module.registerHooks({

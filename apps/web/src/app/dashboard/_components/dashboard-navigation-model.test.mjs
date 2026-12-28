@@ -258,3 +258,12 @@ test("an omitted allowedPages list fails closed to the Dashboard only", () => {
     assert.deepEqual(keysOf(navigation), ["dashboard"], role);
   }
 });
+
+test("Mon abonnement is an administration entry that only the owner has", () => {
+  const navigation = (role) => dashboardNavigation({ organizationId: ORGANIZATION, role, allowedPages: allowedWorkspacePages({ role, status: "active" }) });
+  const administration = navigation("owner").groups.find((group) => group.id === "administration");
+  assert.deepEqual(administration?.items.find((item) => item.key === "subscription"), {
+    key: "subscription", label: "Mon abonnement", href: `/dashboard/subscription?organization=${ORGANIZATION}`,
+  });
+  for (const role of ["manager", "custom"]) assert.equal(keysOf(navigation(role)).includes("subscription"), false, role);
+});

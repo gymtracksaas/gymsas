@@ -14,6 +14,7 @@ import { readCustomerScope } from '../customer-domain/scope/customer-scope.js';
 import { bodyRecord } from '../customer-domain/validation/body.js';
 import { uuid } from '../customer-domain/validation/scalars.js';
 import { announcementReads, announcements } from '../database/schema/announcements.schema.js';
+import { readOwnerSubscription, syncOwnerSubscriptionReminder } from '../gym-subscriptions/owner-subscription.js';
 import { staffNotificationPage } from '../notifications/notification-items.js';
 import { ownReading, readState, receivableIn, recordReading, unreadAnnouncement } from './announcement-readings.js';
 import {
@@ -55,10 +56,31 @@ export class AnnouncementsController {
 
   @CredentialGateInService()
   @Get()
-  list(@CurrentUser() user: AuthenticatedUser, @Headers('x-organization-id') organizationHeader: unknown) {
+  async list(@CurrentUser() user: AuthenticatedUser, @Headers('x-organization-id') organizationHeader: unknown) {
+    const first = await this.readAnnouncementList(user, organizationHeader, true);
+    const syncOrganizationId = first.syncOrganizationId;
+    if (!syncOrganizationId) return first.payload;
+    try {
+      await this.gate.withAllowedIdentityWrite(user, (tx) => syncOwnerSubscriptionReminder(tx, syncOrganizationId));
+      return (await this.readAnnouncementList(user, organizationHeader, false)).payload;
+    } catch {
+      return first.payload;
+    }
+  }
+
+  private readAnnouncementList(
+    user: AuthenticatedUser,
+    organizationHeader: unknown,
+    checkSubscriptionReminder: boolean,
+  ) {
     return this.gate.withAllowedIdentityRead(user, (tx) =>
       readCustomerScope(tx, user, { organizationHeader, resource: 'announcements', rbacRollout: this.rbacRollout }, async (db, scope) => {
         if (scope.organizationStatus !== 'active') throw new CustomerDomainError('ORGANIZATION_NOT_ACTIVE');
+        let syncOrganizationId: string | null = null;
+        if (checkSubscriptionReminder && scope.role === 'owner') {
+          const subscription = await readOwnerSubscription(db, scope.organizationId);
+          if (subscription.needsReminderSync) syncOrganizationId = scope.organizationId;
+        }
         const { id, title, body, publishedAt, priority } = announcements;
         const rows = await db.select({ id, title, body, publishedAt, priority, read: readState, ...summaryFields })
           .from(announcements)
@@ -67,11 +89,14 @@ export class AnnouncementsController {
           .orderBy(desc(publishedAt), desc(id)).limit(20);
         const { unread: unreadNotifications, ...notifications } = await staffNotificationPage(db, scope);
         return {
-          ...announcementSummary(rows[0], unreadNotifications),
-          notifications,
-          items: rows.map((row) => ({
-            id: row.id, priority: row.priority, title: row.title, body: row.body, publishedAt: row.publishedAt.toISOString(), read: row.read,
-          })),
+          syncOrganizationId,
+          payload: {
+            ...announcementSummary(rows[0], unreadNotifications),
+            notifications,
+            items: rows.map((row) => ({
+              id: row.id, priority: row.priority, title: row.title, body: row.body, publishedAt: row.publishedAt.toISOString(), read: row.read,
+            })),
+          },
         };
       }));
   }

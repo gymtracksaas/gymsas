@@ -31,7 +31,7 @@ export type DatabaseOperationName =
   | 'dashboard_expired_overdue'
   | 'dashboard_overdue'
   | 'dashboard_deadlines_pair'
-  | 'dashboard_cash_summary'
+  | 'dashboard_subscription' | 'dashboard_cash_summary'
   | 'dashboard_statement_timeout_setup'
   | 'membership_deadline_rows'
   | 'membership_deadline_site'
