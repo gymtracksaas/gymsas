@@ -12,6 +12,7 @@ own request and response shapes.
 | Periods, cash, receipts, Caisse | [payments](api/payments.md) | [payment-periods-api.yaml](payment-periods-api.yaml) |
 | Staff, custom roles | [staff](api/staff.md) | [customer-domain-api-contract.yaml](customer-domain-api-contract.yaml) (creation only) |
 | Announcements | [announcements](api/announcements.md) | [customer-domain-api-contract.yaml](customer-domain-api-contract.yaml) |
+| Historique | [history](api/history.md) | [customer-domain-api-contract.yaml](customer-domain-api-contract.yaml) |
 | Photos | [profile photos](api/profile-photos.md) | [profile-photos-api.yaml](profile-photos-api.yaml) |
 
 `pnpm check:contract` validates all six YAML files. It does not prove that the code
@@ -43,6 +44,7 @@ These reads use `boundedRead` in `apps/api/src/database/read-budget.ts`:
 - `/members`, `/members/{id}`, `/members/register-and-collect/receipt`, `/memberships`,
   `/memberships/{id}`, `/membership-plans`, `/membership-plans/{id}`
 - `/membership-deadlines`, its `/export`, `/{id}/renewal` and `/{id}/message-check`
+- `/history`
 - `/announcements/history`, `/announcements/recipients`, `/announcements/{id}/readers`
 - `/sites`, `/staff`, `/staff/{id}`, the `/staff-roles` routes, `/access-check`,
   `/v1/me/context`
@@ -56,8 +58,8 @@ These reads use `boundedRead` in `apps/api/src/database/read-budget.ts`:
 | Writes | 10 seconds per statement, 3 per lock |
 | Admission per API instance | Four reads, at most two of them heavy; 32 more can wait |
 
-- The heavy lane holds the Dashboard overview, the Owner ledger, the cash summary and the
-  deadlines export. Other identity reads wait at most 5 seconds to acquire.
+- The heavy lane holds the Dashboard overview, the Owner ledger, the gym history, the cash
+  summary and the deadlines export. Other identity reads wait at most 5 seconds to acquire.
 - The remaining time is recomputed before the business query. `SET LOCAL
   statement_timeout` is sent only when it is lower than the value in force, so a healthy
   request adds no statement. No business SQL starts once the budget is gone or the client

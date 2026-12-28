@@ -19,6 +19,15 @@ test("the owner navigation carries the Caisse ledger entry with the selected org
     "the entry preserves the verified organization selection");
 });
 
+test("Historique is the last administration entry and only the owner has it", () => {
+  const navigation = (role) => dashboardNavigation({ organizationId: ORGANIZATION, role, allowedPages: allowedWorkspacePages({ role, status: "active" }) });
+  const administration = navigation("owner").groups.find((group) => group.id === "administration");
+  assert.deepEqual(administration?.items.at(-1), {
+    key: "history", label: "Historique", href: `/dashboard/history?organization=${ORGANIZATION}`,
+  });
+  for (const role of ["manager", "custom"]) assert.equal(keysOf(navigation(role)).includes("history"), false, role);
+});
+
 test("non-owner roles have no Caisse entry and no administration group", () => {
   for (const role of ["manager", "custom"]) {
     const navigation = dashboardNavigation({ organizationId: ORGANIZATION, role, allowedPages: allowedWorkspacePages({ role, status: "active" }) });

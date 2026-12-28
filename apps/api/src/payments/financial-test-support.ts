@@ -538,6 +538,12 @@ export function financialHarness(fixture: FinancialFixture): FinancialHarness {
         return [{ authUserId: null, allowed: true, organizationStatus: null }];
       statements.push(query.sql);
       if (/pg_advisory_xact_lock/.test(query.sql)) return [];
+      if (/^\s*INSERT INTO app\.organization_cash_settings/.test(query.sql)) {
+        const previouslyRequired = fixture.cashPinRequired === true;
+        fixture.cashPinRequired = query.params[1] === true;
+        writes.push({ kind: 'statement', table: null, sql: query.sql, values: null });
+        return [{ previouslyRequired }];
+      }
       if (/FROM app\.organization_cash_settings/.test(query.sql))
         return [{ cashPinRequired: fixture.cashPinRequired === true }];
       if (/FROM private\.staff_cash_pin_verifiers|FROM private\.staff_cash_pins/.test(query.sql)) {
@@ -557,8 +563,6 @@ export function financialHarness(fixture: FinancialFixture): FinancialHarness {
       }
       if (/^\s*insert/i.test(query.sql)) {
         writes.push({ kind: 'statement', table: null, sql: query.sql, values: null });
-        if (/INSERT INTO app\.organization_cash_settings/.test(query.sql))
-          return [{ cashPinRequired: query.params[1] === true }];
         if (/INSERT INTO app\.memberships/.test(query.sql))
           return fixture.insertedMembership ? [fixture.insertedMembership] : [];
         if (/INSERT INTO app\.customers/.test(query.sql)) {

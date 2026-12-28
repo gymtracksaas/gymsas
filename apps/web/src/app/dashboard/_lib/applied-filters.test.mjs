@@ -21,6 +21,11 @@ test("only a filled filter counts as applied, never the gym, the page or a blank
     { recordedByAuthUserId: "user" },
     { receivedFrom: "2026-02-31" },
     { receivedTo: "2026-02-01" },
+    { actorAuthUserId: "user" },
+    { category: "member" },
+    { from: "2026-12-01" },
+    { to: "2026-12-28" },
+    { member: "124" },
     { status: ["", "active"] },
   ]) assert.equal(hasAppliedFilter({ organization: "gym", offset: "25", ...params }), true, JSON.stringify(params));
 });

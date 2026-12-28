@@ -765,6 +765,20 @@ export async function inspectCatalog(tx, creatorContract = 'dev') {
             AND p.pronargs = 0 AND p.prorettype = 'trigger'::regtype
             AND p.prosecdef
             AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog'])
+          AND NOT (${history.some(row => row.version === '20261228005500')}
+            AND p.proname = 'assign_audit_member_code'
+            AND pg_get_function_identity_arguments(p.oid) = ''
+            AND p.pronargs = 0 AND p.prorettype = 'trigger'::regtype
+            AND p.prosecdef
+            AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog']
+            AND NOT has_function_privilege('gymtrack_runtime', p.oid, 'EXECUTE'))
+          AND NOT (${history.some(row => row.version === '20261228005500')}
+            AND p.proname = 'erase_member_history_values'
+            AND pg_get_function_identity_arguments(p.oid) = 'p_organization_id uuid, p_member_id uuid'
+            AND p.pronargs = 2 AND p.pronargdefaults = 0 AND NOT p.proretset
+            AND p.prorettype = 'integer'::regtype AND p.prosecdef AND p.provolatile = 'v'
+            AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog']
+            AND NOT has_function_privilege('gymtrack_runtime', p.oid, 'EXECUTE'))
           AND NOT (${history.some(row => row.version === '20261219090000')}
             AND p.proname = 'rebuild_dashboard_cash_site'
             AND pg_get_function_identity_arguments(p.oid) = 'p_organization_id uuid, p_site_id uuid'

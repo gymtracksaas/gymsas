@@ -49,6 +49,7 @@ export const customers = pgSchema('app').table(
     unique('customers_member_number_key').on(t.memberNumber),
     unique('customers_organization_member_code_key').on(t.organizationId, t.memberCode),
     unique('customers_org_site_id_key').on(t.organizationId, t.siteId, t.id),
+    unique('customers_organization_id_id_key').on(t.organizationId, t.id),
     foreignKey({
       name: 'customers_site_fkey',
       columns: [t.organizationId, t.siteId],

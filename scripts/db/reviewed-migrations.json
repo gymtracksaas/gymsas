@@ -19,5 +19,12 @@
       "data rewrite"
     ],
     "reason": "Fills only the new member_code column of app.customers, once, from 100 in creation order inside each organization. No existing value changes, and the previous API keeps registering members because a trigger assigns the code."
+  },
+  "20261228005500_gym_history.sql": {
+    "checksum": "8ccf69b04f67310c7feaf2f8aa068fa72513345ccfbe4a67bd0fa01af2f09dbc",
+    "risks": [
+      "data rewrite"
+    ],
+    "reason": "Marks existing payment reversals and staff, role and Owner site actions as visible to the gym Owner. Fills only the new columns of private.audit_events and adds the amount, membership and field name to reversal metadata. No row is removed, no existing value is replaced, and unclear lines stay private."
   }
 }

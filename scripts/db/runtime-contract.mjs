@@ -197,6 +197,14 @@ reviewedSelectColumns['20261226113119'] = reviewedSelectColumns['20261225100557'
 reviewedSelectColumns['20261227112300'] = reviewedSelectColumns['20261226113119'];
 reviewedSelectColumns['20261227133956'] = reviewedSelectColumns['20261227112300'];
 reviewedSelectColumns['20261227230805'] = reviewedSelectColumns['20261227133956'];
+reviewedSelectColumns['20261228005500'] = {
+  ...reviewedSelectColumns['20261227230805'],
+  'private.audit_events': [
+    'id', 'event_type', 'actor_auth_user_id', 'organization_id', 'resource_type', 'resource_id',
+    'metadata', 'created_at', 'history_category', 'site_id', 'member_id', 'member_code',
+  ],
+  'private.audit_event_personal_values': ['event_id', 'organization_id', 'member_id', 'personal_values'],
+};
 
 /**
  * The reviewed column-scoped SELECT pins of one catalog version.

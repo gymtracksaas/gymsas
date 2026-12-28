@@ -110,6 +110,13 @@ test("page predicates match canOpenWorkspacePage for every permission combinatio
   }
 });
 
+test("only the owner opens Historique, also while the gym is suspended", () => {
+  assert.equal(canOpenWorkspacePage(org(), "history"), true);
+  assert.equal(canOpenWorkspacePage(org({ status: "suspended" }), "history"), true);
+  assert.equal(canOpenWorkspacePage(org({ role: "manager" }), "history"), false);
+  assert.equal(canOpenWorkspacePage(custom(["members.read", "payments.read"]), "history"), false);
+});
+
 test("pageAccessDeniedMessage names the missing access and never blames org membership or ownership falsely", () => {
   assert.equal(pageAccessDeniedMessage("members", custom([])), "Votre rôle ne donne pas accès à la page Membres.");
   assert.equal(pageAccessDeniedMessage("memberships", custom([])), "Votre rôle ne donne pas accès à la page Abonnements.");
@@ -120,6 +127,7 @@ test("pageAccessDeniedMessage names the missing access and never blames org memb
     "Les échéances sont indisponibles tant que cette salle n’est pas active.",
   );
   assert.equal(pageAccessDeniedMessage("payments", custom([])), "Votre rôle ne donne pas accès à la page Caisse.");
+  assert.equal(pageAccessDeniedMessage("history", custom([])), "Votre rôle ne donne pas accès à la page Historique.");
 });
 
 test("dashboardReturnHref preserves a valid selected organization and falls back cleanly", () => {

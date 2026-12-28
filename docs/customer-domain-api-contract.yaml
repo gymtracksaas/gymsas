@@ -40,7 +40,7 @@ info:
     credential or an internal exception message.
     All responses, including errors, use Cache-Control private, no-store.
     Selected-workspace projection: a customer GET (Members, Membership Plans,
-    Memberships, membership deadlines, staff, custom roles and sites) may send
+    Memberships, membership deadlines, staff, custom roles, sites and gym history) may send
     the optional X-Gymtrack-Workspace: selected header. When the route resolved
     the requested organization's live scope in its own authorized transaction,
     the 200 body becomes {data, workspace}, where data is the documented
@@ -541,6 +541,46 @@ paths:
         "401": *unauth
         "403": *forbidden
         "409": *conflict
+        "500": *internal
+        "503": *unavailable
+  /history:
+    parameters:
+      - $ref: "#/components/parameters/Organization"
+    get:
+      operationId: gymHistory
+      description: >-
+        Owner-only history of the sensitive actions done in the selected gym,
+        ordered by createdAt then id, newest first. Any other role is refused with
+        403. Unknown and repeated query parameters, afterId together with beforeId,
+        and from later than to are 400. A cursor that is not a visible line of the
+        gym returns an empty page.
+      parameters:
+        - $ref: "#/components/parameters/WorkspaceProjection"
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 50, default: 25 } }
+        - $ref: "#/components/parameters/SiteFilter"
+        - { name: actorAuthUserId, in: query, schema: { $ref: "#/components/schemas/Uuid" } }
+        - { name: category, in: query, schema: { $ref: "#/components/schemas/GymHistoryCategory" } }
+        - { name: from, in: query, description: First day in Africa/Casablanca, schema: { type: string, format: date } }
+        - { name: to, in: query, description: Last day in Africa/Casablanca (included), schema: { type: string, format: date } }
+        - name: member
+          in: query
+          description: Short member code (124) or displayed member number (GT-000255). Anything else is 400.
+          schema: { type: string, pattern: '^([1-9][0-9]{2,8}|[Gg][Tt]-[0-9]{6,19})$' }
+        - { name: afterId, in: query, description: Lines older than this one, schema: { $ref: "#/components/schemas/Uuid" } }
+        - { name: beforeId, in: query, description: Lines immediately newer than this one, schema: { $ref: "#/components/schemas/Uuid" } }
+      responses:
+        "200":
+          description: One page of the gym history
+          headers: *cache
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/GymHistory"
+                  - $ref: "#/components/schemas/WorkspaceEnvelope"
+        "400": *bad
+        "401": *unauth
+        "403": *forbidden
         "500": *internal
         "503": *unavailable
   /membership-plans:
@@ -1057,6 +1097,101 @@ components:
       headers: *cache
       content: *gateErrorContent
   schemas:
+    GymHistoryCategory:
+      type: string
+      enum: [member, membership, payment, staff, role, plan, site, settings]
+    GymHistoryPerson:
+      type: object
+      additionalProperties: false
+      required: [authUserId, name]
+      properties:
+        authUserId: { $ref: "#/components/schemas/Uuid" }
+        name: { type: [string, "null"] }
+    GymHistoryEntry:
+      type: object
+      additionalProperties: false
+      required: [id, action, category, createdAt, siteId, actor, member, target, membershipId, amountMinor, reason, changes, erasedFields, permissions, sites]
+      properties:
+        id: { $ref: "#/components/schemas/Uuid" }
+        action: { type: string, description: Event type. Later versions may add values. }
+        category: { $ref: "#/components/schemas/GymHistoryCategory" }
+        createdAt: { type: string, format: date-time }
+        siteId:
+          oneOf:
+            - $ref: "#/components/schemas/Uuid"
+            - { type: "null" }
+        actor:
+          oneOf:
+            - $ref: "#/components/schemas/GymHistoryPerson"
+            - { type: "null" }
+        member:
+          type: [object, "null"]
+          additionalProperties: false
+          required: [id, code, name, available]
+          properties:
+            id: { $ref: "#/components/schemas/Uuid" }
+            code: { type: [string, "null"], description: "Code stored on the line, else the live code" }
+            name: { type: [string, "null"], description: "Current name, null once the member is removed" }
+            available: { type: boolean, description: The member still exists }
+        target:
+          type: object
+          additionalProperties: false
+          required: [type, id, name]
+          properties:
+            type: { type: string, enum: [member, membership, payment, membership_plan, staff_membership, staff_role, site, cash_settings] }
+            id: { $ref: "#/components/schemas/Uuid" }
+            name: { type: [string, "null"] }
+        membershipId:
+          oneOf:
+            - $ref: "#/components/schemas/Uuid"
+            - { type: "null" }
+        amountMinor: { type: [string, "null"], pattern: '^(0|[1-9][0-9]{0,18})$' }
+        reason: { type: [string, "null"] }
+        changes:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [field, from, to]
+            properties:
+              field:
+                type: string
+                enum: [firstName, lastName, phone, email, status, planName, startDate, endDate, name, description, durationMonths, price, currency, isActive, roleName, timezone, cashPinRequired]
+              from: { type: [string, "null"] }
+              to: { type: [string, "null"] }
+        erasedFields:
+          type: array
+          description: Changed personal fields whose values no longer exist.
+          items: { type: string, enum: [firstName, lastName, phone, email, reason] }
+        permissions:
+          type: [object, "null"]
+          additionalProperties: false
+          required: [added, removed]
+          properties:
+            added: { type: array, items: { type: string } }
+            removed: { type: array, items: { type: string } }
+        sites:
+          type: [object, "null"]
+          additionalProperties: false
+          required: [addedIds, removedIds]
+          properties:
+            addedIds: { type: array, items: { $ref: "#/components/schemas/Uuid" } }
+            removedIds: { type: array, items: { $ref: "#/components/schemas/Uuid" } }
+    GymHistory:
+      type: object
+      additionalProperties: false
+      required: [items, hasNewer, hasOlder]
+      properties:
+        items: { type: array, maxItems: 50, items: { $ref: "#/components/schemas/GymHistoryEntry" } }
+        hasNewer: { type: boolean }
+        hasOlder: { type: boolean }
+        selectedActor:
+          description: >-
+            Present only when actorAuthUserId was sent. null when that person never
+            belonged to the gym.
+          oneOf:
+            - $ref: "#/components/schemas/GymHistoryPerson"
+            - { type: "null" }
     WorkspaceEnvelope:
       type: object
       additionalProperties: false

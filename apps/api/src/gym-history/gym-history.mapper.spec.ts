@@ -1,0 +1,125 @@
+import { describe, expect, it } from 'vitest';
+
+import { historyEntry, type HistoryRow } from './gym-history.mapper.js';
+
+const memberId = '11111111-1111-4111-8111-111111111111';
+const siteId = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+
+function row(overrides: Partial<HistoryRow> = {}): HistoryRow {
+  return {
+    id: '22222222-2222-4222-8222-222222222222',
+    action: 'member.updated',
+    category: 'member',
+    createdAt: '2026-12-28T10:00:00.000Z',
+    siteId,
+    actorAuthUserId: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+    actorName: 'Karim Alaoui',
+    actorKnown: true,
+    resourceType: 'member',
+    resourceId: memberId,
+    metadata: {},
+    personal: null,
+    memberId,
+    memberCode: 124,
+    liveMemberCode: 124,
+    memberName: 'Sara Test',
+    memberAvailable: true,
+    targetName: 'Sara Test',
+    ...overrides,
+  };
+}
+
+const roleRow = (metadata: unknown, action = 'staff_role.permissions_updated') => row({
+  action, category: 'role', resourceType: 'staff_role', memberId: null, metadata, targetName: null,
+});
+
+describe('gym history mapper', () => {
+  it('joins recorded changes and personal values in a fixed order', () => {
+    expect(historyEntry(row({
+      metadata: { changes: { status: { from: 'active', to: 'inactive' } }, fields: ['phone', 'firstName'], secret: 'hidden' },
+      personal: { phone: { from: null, to: '+212600000002' }, firstName: { from: 'Sarah', to: 'Sara' } },
+    }))).toEqual({
+      id: '22222222-2222-4222-8222-222222222222',
+      action: 'member.updated',
+      category: 'member',
+      createdAt: '2026-12-28T10:00:00.000Z',
+      siteId,
+      actor: { authUserId: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', name: 'Karim Alaoui' },
+      member: { id: memberId, code: '124', name: 'Sara Test', available: true },
+      target: { type: 'member', id: memberId, name: 'Sara Test' },
+      membershipId: null,
+      amountMinor: null,
+      reason: null,
+      changes: [
+        { field: 'firstName', from: 'Sarah', to: 'Sara' },
+        { field: 'phone', from: null, to: '+212600000002' },
+        { field: 'status', from: 'active', to: 'inactive' },
+      ],
+      erasedFields: [],
+      permissions: null,
+      sites: null,
+    });
+  });
+
+  it('keeps the line, its code and the field names once the values are erased', () => {
+    expect(historyEntry(row({
+      metadata: { fields: ['phone', 'reason', 'unknown'] }, personal: null,
+      liveMemberCode: null, memberName: null, memberAvailable: false, targetName: null,
+    }))).toMatchObject({
+      member: { id: memberId, code: '124', name: null, available: false },
+      target: { name: null },
+      changes: [],
+      erasedFields: ['phone', 'reason'],
+    });
+  });
+
+  it('uses the live code for an old line and null when nothing is known', () => {
+    expect(historyEntry(row({ memberCode: null }))?.member?.code).toBe('124');
+    expect(historyEntry(row({ memberCode: null, liveMemberCode: null }))?.member?.code).toBeNull();
+  });
+
+  it('shows a reversal with its amount, membership and reason', () => {
+    const membershipId = '33333333-3333-4333-8333-333333333333';
+    expect(historyEntry(row({
+      action: 'payment.reverse', category: 'payment', resourceType: 'payment', targetName: null,
+      metadata: { amountMinor: '20000', membershipId, fields: ['reason'] }, personal: { reason: 'Erreur' },
+    }))).toMatchObject({ amountMinor: '20000', membershipId, reason: 'Erreur', erasedFields: [], changes: [] });
+  });
+
+  it.each([null, 'text', [], { changes: 'x', fields: 3, permissions: {}, addedSiteIds: 'x', amountMinor: -1, membershipId: 'x', name: 4 },
+    { changes: { status: 'active', price: { from: 1, to: '2' }, planName: { to: 'x' } } }])(
+    'reads malformed metadata %j as empty values', (metadata) => {
+      expect(historyEntry(row({ metadata, personal: 'text' }))).toMatchObject({
+        changes: [], erasedFields: [], permissions: null, sites: null, amountMinor: null, membershipId: null, reason: null,
+      });
+    },
+  );
+
+  it('compares role permissions and leaves an old edit without them', () => {
+    expect(historyEntry(roleRow({ permissions: ['members.read', 'plans.read'] }, 'staff_role.created'))?.permissions)
+      .toEqual({ added: ['members.read', 'plans.read'], removed: [] });
+    expect(historyEntry(roleRow({
+      permissions: ['plans.read'], previousPermissions: ['members.read'], name: 'Accueil',
+    }))).toMatchObject({
+      permissions: { added: ['plans.read'], removed: ['members.read'] }, target: { type: 'staff_role', name: 'Accueil' }, member: null,
+    });
+    expect(historyEntry(roleRow({ permissions: ['plans.read'] }))?.permissions).toBeNull();
+  });
+
+  it('shows a role and site reassignment', () => {
+    const staff = { category: 'staff', resourceType: 'staff_membership', memberId: null } as const;
+    expect(historyEntry(row({
+      ...staff,
+      metadata: { fromRoleName: 'Accueil', toRoleName: 'Caissier', addedSiteIds: [siteId, 'x'], removedSiteIds: [] },
+    }))).toMatchObject({
+      changes: [{ field: 'roleName', from: 'Accueil', to: 'Caissier' }],
+      sites: { addedIds: [siteId], removedIds: [] },
+    });
+    expect(historyEntry(row({ ...staff, metadata: { fromRoleName: 'Accueil', toRoleName: 'Accueil' } }))?.changes).toEqual([]);
+  });
+
+  it('drops a line whose target cannot be shown', () => {
+    expect(historyEntry(row({ resourceType: 'credential_gate' }))).toBeNull();
+    expect(historyEntry(row({ resourceId: null }))).toBeNull();
+  });
+});

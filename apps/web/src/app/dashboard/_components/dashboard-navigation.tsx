@@ -3,6 +3,7 @@ import {
   Building2,
   CalendarClock,
   CreditCard,
+  History,
   IdCard,
   LayoutDashboard,
   Megaphone,
@@ -35,6 +36,7 @@ const NAV_ICONS: Record<DashboardNavKey, LucideIcon> = {
   staff: UserRound,
   announcements: Megaphone,
   roles: ShieldCheck,
+  history: History,
 };
 
 export function DashboardNavIcon({

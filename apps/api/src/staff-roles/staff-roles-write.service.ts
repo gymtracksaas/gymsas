@@ -133,6 +133,7 @@ export async function insertStaffRole(
       catalogVersion: storedVersion,
       permissions: input.permissions,
     },
+    history: { category: 'role' },
   });
 
   return {
@@ -274,14 +275,21 @@ export class StaffRolesWriteService {
       } catch {
         throw new CustomerDomainError('BUSINESS_CONFLICT');
       }
-      await tx.delete(staffRolePermissions).where(eq(staffRolePermissions.staffRoleId, roleId));
+      const replaced = await tx.delete(staffRolePermissions).where(eq(staffRolePermissions.staffRoleId, roleId))
+        .returning({ key: staffRolePermissions.permissionKey });
+      const previousPermissions = replaced.map(({ key }) => key).sort();
       const grants = staffRolePermissionInsert(roleId, proposed);
       if (grants) await tx.execute(grants);
       const [updated] = await tx.update(staffRoles).set({ editRevision: role.editRevision + 1 }).where(and(eq(staffRoles.id, roleId), eq(staffRoles.editRevision, role.editRevision))).returning();
       if (!updated) throw new CustomerDomainError('BUSINESS_CONFLICT');
       await tx.execute(sql`UPDATE private.staff_role_edit_intents SET consumed_at = clock_timestamp() WHERE id = ${intent}`);
-      await this.audit.record(tx, { actorAuthUserId: user.id, eventType: 'staff_role.permissions_updated', organizationId: scope.organizationId,
-        resourceType: 'staff_role', resourceId: roleId, metadata: { revision: updated.editRevision, permissions: proposed } });
+      const kept = new Set<string>(previousPermissions);
+      if (kept.size !== proposed.length || proposed.some((key) => !kept.has(key))) {
+        await this.audit.record(tx, { actorAuthUserId: user.id, eventType: 'staff_role.permissions_updated', organizationId: scope.organizationId,
+          resourceType: 'staff_role', resourceId: roleId,
+          metadata: { name: updated.name, revision: updated.editRevision, permissions: proposed, previousPermissions },
+          history: { category: 'role' } });
+      }
       return { id: updated.id, organizationId: updated.organizationId, name: updated.name, catalogVersion: updated.catalogVersion,
         permissions: proposed, createdAt: updated.createdAt.toISOString() };
       }, deferred.validate);

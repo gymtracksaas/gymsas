@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { and, eq, sql } from 'drizzle-orm';
+import { historyWrites, singleStatement, type HistoryDetails } from '../admin-provisioning/admin-audit.service.js';
 import type { DatabaseTransaction } from '../database/database.service.js';
 import { auditEvents, idempotencyRequests } from '../database/schema/index.js';
 import { conflict } from './calendar.js';
@@ -57,6 +58,8 @@ export type CommandRecord = {
   hash: string;
   resourceType: string;
   resourceId: string;
+  metadata?: Record<string, unknown>;
+  history?: HistoryDetails;
 };
 
 export async function recordCommand(
@@ -79,13 +82,20 @@ export async function recordCommands(tx: DatabaseTransaction, records: readonly 
     resourceType,
     resourceId,
   })));
-  const audit = tx.insert(auditEvents).values(records.map(({ command, resourceType, resourceId }) => ({
+  const events = records.map(({ command, resourceType, resourceId, metadata = {}, history }) => ({
     organizationId: command.organizationId,
     actorAuthUserId: command.actorAuthUserId,
     eventType: command.operation,
     resourceType,
     resourceId,
-    metadata: {},
-  })));
-  await tx.execute(sql`WITH recorded AS (${request.getSQL()}) ${audit.getSQL()}`);
+    metadata,
+    history,
+  }));
+  const privateEvents = events.flatMap(({ history, ...event }) => (history ? [] : [event]));
+  const historyEvents = events.flatMap(({ history, ...event }) => (history ? [{ ...event, history }] : []));
+  await tx.execute(singleStatement([
+    request.getSQL(),
+    ...(privateEvents.length > 0 ? [tx.insert(auditEvents).values(privateEvents).getSQL()] : []),
+    ...historyEvents.flatMap(historyWrites),
+  ]));
 }

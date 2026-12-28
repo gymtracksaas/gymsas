@@ -163,7 +163,8 @@ Owner-only routes (`Cache-Control: private, no-store`):
   `409 ORGANIZATION_NOT_ACTIVE`. A create at quota is `409 SITE_LIMIT_REACHED`; edits
   stay allowed.
 - `owner_save_site` serializes quota checks with the shared organization write lock and
-  audits in the same transaction.
+  audits in the same transaction. The line is visible in
+  [Historique](history.md); an edit that changes nothing writes none.
 
 ## Administrator organization and site writes
 
