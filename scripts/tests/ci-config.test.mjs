@@ -158,6 +158,16 @@ test('a failing database suite fails its CI step', () => {
   }
 });
 
+test('a failed database suite still shares regenerated catalogs and stays failed', () => {
+  const { steps } = validation.jobs['database-validation'];
+  const regenerate = steps.find(({ name }) => name === 'Regenerate unpublished catalogs after a failed check');
+  assert.equal(regenerate.if, "failure() && matrix.part == 'suites'");
+  const upload = steps.find(({ uses }) => uses?.startsWith('actions/upload-artifact@'));
+  assert.equal(upload.with.name, 'regenerated-catalogs-${{ github.run_id }}');
+  assert.equal(upload.with.overwrite, true);
+  for (const step of steps) assert.equal(step['continue-on-error'], undefined);
+});
+
 test('CI starts the built API after building it', () => {
   const commands = validation.jobs['app-validation'].steps.map(({ run }) => run ?? '');
   const build = commands.findIndex((run) => run.includes('pnpm build:api'));
