@@ -13,7 +13,7 @@ announcements and normal daily work (payments, paid registrations and renewals).
 
 | Category | Actions |
 | --- | --- |
-| `member` | `member.updated`, `member.duplicate_confirmed`, `member.site_moved` |
+| `member` | `member.updated`, `member.duplicate_confirmed`, `member.site_moved`, `member_import.cancelled` |
 | `membership` | `membership.updated`, `membership.recorded_unpaid`, `membership.unpaid_cancelled`, `closure.membership_extended`, `closure.membership_undo` |
 | `payment` | `payment.reverse` |
 | `staff` | `staff.created`, `staff_membership.deactivated`, `staff.assignment_changed`, `staff.cash_pin_reset` |
@@ -38,6 +38,10 @@ announcements and normal daily work (payments, paid registrations and renewals).
   personal value.
 - A WhatsApp text line names its message and language in `messageText`, never the text
   ([rules](memberships.md#whatsapp-message-texts)). `messageText` is null for other actions.
+- A cancelled member import keeps only its row counts (`totalRows`, `readyRows`,
+  `duplicateRows`, `errorRows`, `skippedRows`, `correctedRows`) in `importSummary`. It never
+  keeps a name, phone, email or corrected value ([rules](member-imports.md#history)).
+  `importSummary` is null for other actions.
 - `membership.recorded_unpaid` and `membership.unpaid_cancelled` carry the plan name, price and
   dates in `membershipTerms` ([rules](memberships.md#paid-or-not-paid)). It is null for other
   actions. The reason of a cancellation is a personal value.

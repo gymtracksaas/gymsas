@@ -80,5 +80,6 @@ export const customers = pgSchema('app').table(
       t.createdAt.desc(),
       t.id.desc(),
     ),
+    index('customers_org_phone_idx').on(t.organizationId, t.phone).where(sql`${t.phone} IS NOT NULL`),
   ],
 );

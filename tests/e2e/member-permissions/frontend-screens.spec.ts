@@ -847,6 +847,8 @@ test("intercepted member edit keeps the record, restores focus and falls back to
   const stamp = randomUUID().slice(0, 8);
   const memberId = randomUUID();
   const firstName = `Intercept${stamp}`;
+  const initialName = `${firstName} Dialog`;
+  const savedName = `Saved${stamp} Dialog`;
 
   acceptance.harness.adminSql(`
     INSERT INTO app.customers (id, organization_id, site_id, first_name, last_name, status)
@@ -861,32 +863,32 @@ test("intercepted member edit keeps the record, restores focus and falls back to
 
     const dialog = page.getByRole("dialog", { name: "Modifier le membre", exact: true });
     await expect(dialog).toBeVisible();
-    const firstNameField = dialog.getByLabel("Prénom", { exact: true });
-    await expect(firstNameField).toHaveValue(firstName);
+    const fullNameField = dialog.getByLabel("Nom complet", { exact: true });
+    await expect(fullNameField).toHaveValue(initialName);
     await expect(page.locator("main"), "the background detail stays mounted").toBeVisible();
 
-    await firstNameField.fill(`Changed${stamp}`);
+    await fullNameField.fill(`Changed${stamp}`);
     await page.keyboard.press("Escape");
     await discardQuestion(page).discard.click();
     await expect(dialog).toBeHidden();
     await expect(page).toHaveURL((url) => url.pathname === `/dashboard/members/${memberId}`);
     await expect(edit).toBeFocused();
     expect(
-      acceptance.harness.queryRows(`SELECT first_name FROM app.customers WHERE id = '${memberId}'`),
+      acceptance.harness.queryRows(`SELECT full_name FROM app.customers WHERE id = '${memberId}'`),
       "cancelling leaves the record unchanged",
-    ).toEqual([{ first_name: firstName }]);
+    ).toEqual([{ full_name: initialName }]);
 
     await edit.click();
     const reopened = page.getByRole("dialog", { name: "Modifier le membre", exact: true });
     await expect(reopened).toBeVisible();
-    await reopened.getByLabel("Prénom", { exact: true }).fill(`Saved${stamp}`);
+    await reopened.getByLabel("Nom complet", { exact: true }).fill(savedName);
     await reopened.getByRole("button", { name: "Enregistrer le membre", exact: true }).click();
     await expect(dialog).toBeHidden({ timeout: 30_000 });
-    await expect(page.getByRole("heading", { level: 1, name: `Saved${stamp} Dialog`, exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: savedName, exact: true })).toBeVisible();
     expect(
-      acceptance.harness.queryRows(`SELECT first_name FROM app.customers WHERE id = '${memberId}'`),
+      acceptance.harness.queryRows(`SELECT full_name FROM app.customers WHERE id = '${memberId}'`),
       "saving the intercepted edit persists",
-    ).toEqual([{ first_name: `Saved${stamp}` }]);
+    ).toEqual([{ full_name: savedName }]);
 
     await page.goto(dashboard(`/dashboard/members/${memberId}/edit`));
     await expect(page.getByRole("heading", { level: 1, name: "Modifier le membre", exact: true })).toBeVisible();
@@ -915,8 +917,8 @@ test("dialog forms and their full pages ask before discarding typed values", asy
   `);
 
   const forms: DiscardCase[] = [
-    { title: "Ajouter un membre", from: "/dashboard/members", opener: "button", openerName: "Ajouter un membre", field: "Prénom", typed: "Typed", closeName: "Fermer la fenêtre d’ajout de membre", cancelRole: "button" },
-    { title: "Modifier le membre", from: `/dashboard/members/${memberId}`, opener: "link", openerName: "Modifier le membre", field: "Prénom", typed: "Typed", fullPage: `/dashboard/members/${memberId}/edit` },
+    { title: "Ajouter un membre", from: "/dashboard/members", opener: "button", openerName: "Ajouter un membre", field: "Nom complet", typed: "Typed", closeName: "Fermer la fenêtre d’ajout de membre", cancelRole: "button" },
+    { title: "Modifier le membre", from: `/dashboard/members/${memberId}`, opener: "link", openerName: "Modifier le membre", field: "Nom complet", typed: "Typed", fullPage: `/dashboard/members/${memberId}/edit` },
     { title: "Ajouter une formule", from: "/dashboard/plans", opener: "link", openerName: "Ajouter une formule", field: "Nom de la formule", typed: "Typed", fullPage: "/dashboard/plans/new" },
     { title: "Modifier la formule", from: `/dashboard/plans/${planId}`, opener: "link", openerName: "Modifier la formule", field: "Nom de la formule", typed: "Typed", fullPage: `/dashboard/plans/${planId}/edit` },
     { title: "Créer un abonnement", from: "/dashboard/memberships", opener: "link", openerName: "Créer un abonnement", field: "Date de début", typed: "2031-01-05", cancelName: "Retour aux abonnements", fullPage: "/dashboard/memberships/new", chooseSite: true },
@@ -1164,7 +1166,7 @@ test("a member opens in a popup over the same list, asks before losing an edit a
     await test.step("an unfinished edit asks before each way to close", async () => {
       const { question, keep, discard } = discardQuestion(page);
       const edit = page.getByRole("dialog", { name: "Modifier le membre", exact: true });
-      const field = edit.getByLabel("Prénom", { exact: true });
+      const field = edit.getByLabel("Nom complet", { exact: true });
       await popup.getByRole("link", { name: "Modifier le membre", exact: true }).click();
       await field.fill(`Changed${stamp}`);
       await expect(page.locator('[role="dialog"]').filter({ visible: true }), "one popup at a time").toHaveCount(1);

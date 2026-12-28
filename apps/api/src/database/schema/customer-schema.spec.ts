@@ -31,7 +31,7 @@ describe('canonical customer SQL mapping', () => {
         'archived_at',
       ],
       2,
-      5,
+      6,
       5,
     ],
     [

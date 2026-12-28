@@ -99,8 +99,7 @@ test('legacy Owner completes plan, member and membership creation with rollout d
     await addMemberControl(page).click();
     const dialog = page.getByRole('dialog', { name: 'Ajouter un membre' });
     await dialog.getByLabel('Site', { exact: true }).selectOption({ label: siteName });
-    await dialog.getByLabel('Prénom', { exact: true }).fill(memberFirstName);
-    await dialog.getByLabel('Nom', { exact: true }).fill(memberLastName);
+    await dialog.getByLabel('Nom complet', { exact: true }).fill(memberName);
     const phoneInput = dialog.getByLabel('Téléphone', { exact: true });
     const emailInput = dialog.getByLabel('E-mail', { exact: true });
     const submit = dialog.getByRole('button', { name: 'Ajouter le membre', exact: true });
@@ -111,7 +110,7 @@ test('legacy Owner completes plan, member and membership creation with rollout d
     await expect(error).toContainText('numéro marocain');
     await expect(error).toBeFocused();
     await expect(phoneInput).toHaveValue('06123');
-    expect(acceptance.harness.queryRows(`SELECT id FROM app.customers WHERE first_name = '${memberFirstName}'`)).toEqual([]);
+    expect(acceptance.harness.queryRows(`SELECT id FROM app.customers WHERE full_name = '${memberName}'`)).toEqual([]);
     await phoneInput.fill('06 12 34 56 78');
     await emailInput.fill('synthetic@localserver');
     await submit.click();
@@ -119,7 +118,7 @@ test('legacy Owner completes plan, member and membership creation with rollout d
     await expect(error).toBeFocused();
     await expect(phoneInput).toHaveValue('06 12 34 56 78');
     await expect(emailInput).toHaveValue('synthetic@localserver');
-    expect(acceptance.harness.queryRows(`SELECT id FROM app.customers WHERE first_name = '${memberFirstName}'`)).toEqual([]);
+    expect(acceptance.harness.queryRows(`SELECT id FROM app.customers WHERE full_name = '${memberName}'`)).toEqual([]);
     await emailInput.fill(`owner-${stamp}@EXAMPLE.TEST`);
     await submit.click();
     await page.getByRole('dialog', { name: 'Membre ajouté' }).getByRole('link', { name: 'Voir le membre' }).click();
@@ -130,7 +129,7 @@ test('legacy Owner completes plan, member and membership creation with rollout d
     await page.reload();
     await expect(page.getByText(phone, { exact: true })).toBeVisible();
     await expect(page.getByText(email, { exact: true })).toBeVisible();
-    expect(acceptance.harness.queryRows(`SELECT id::text, phone, email FROM app.customers WHERE organization_id = '${organizationId}' AND first_name = '${memberFirstName}'`)).toEqual([{ id: memberId, phone, email }]);
+    expect(acceptance.harness.queryRows(`SELECT id::text, phone, email FROM app.customers WHERE organization_id = '${organizationId}' AND full_name = '${memberName}'`)).toEqual([{ id: memberId, phone, email }]);
   });
 
   let membershipId = '';
@@ -144,7 +143,12 @@ test('legacy Owner completes plan, member and membership creation with rollout d
     await page.getByLabel('Date de début', { exact: true }).fill(startDate);
     await choosePayment(page, 'Encaisser');
     await page.getByRole('button', { name: 'Encaisser · 300,00 MAD', exact: true }).click();
-    await page.getByRole('dialog', { name: 'Abonnement créé' }).getByRole('link', { name: 'Voir l’abonnement' }).click();
+    const confirmation = page.getByRole('dialog', { name: 'Abonnement créé' });
+    await expect(confirmation.getByRole('link', { name: 'Voir l’abonnement' })).toHaveAttribute('href', /\/dashboard\/memberships\/[0-9a-f-]{36}/);
+    await confirmation.getByRole('button', { name: 'Fermer', exact: true }).click();
+    await expect(confirmation).toHaveCount(0);
+    await expect(page, 'closing the confirmation returns to the member').toHaveURL(new RegExp(`/dashboard/members/${memberId}`));
+    await page.getByRole('link', { name: `Voir l’abonnement : ${planName}, ${startDate.split('-').reverse().join('/')}`, exact: true }).click();
     await expect(page, 'membership creation lands on the membership detail page').toHaveURL(/\/dashboard\/memberships\/[0-9a-f-]{36}/, { timeout: 30_000 });
     membershipId = recordId(page.url());
     expect(acceptance.harness.queryRows(`SELECT id::text, customer_id::text, membership_plan_id::text FROM app.memberships WHERE organization_id = '${organizationId}' AND customer_id = '${memberId}'`)).toEqual([{ id: membershipId, customer_id: memberId, membership_plan_id: planId }]);
@@ -162,8 +166,8 @@ test('legacy Owner completes plan, member and membership creation with rollout d
     const validity = page.locator('dl > div').filter({ has: page.getByText('Statut actuel', { exact: true }) }).locator('dd');
     await expect(validity.getByText('Actif', { exact: true }), 'current validity is active within the chosen dates').toBeVisible();
     await expect(validity, 'validity explains the organization timezone and inclusive end date').toContainText('Africa/Casablanca. La date de fin est incluse.');
-    await expect(page.getByText(startDate.split('-').reverse().join('/'), { exact: true }), 'detail shows the chosen start date').toBeVisible();
-    await expect(page.getByText(endDate.split('-').reverse().join('/'), { exact: true }), 'detail shows the chosen end date').toBeVisible();
+    await expect(page.locator('dl').getByText(startDate.split('-').reverse().join('/'), { exact: true }), 'detail shows the chosen start date').toBeVisible();
+    await expect(page.locator('dl').getByText(endDate.split('-').reverse().join('/'), { exact: true }), 'detail shows the chosen end date').toBeVisible();
     await expect(page.getByText('Statut enregistré : Actif.', { exact: true }), 'detail shows the recorded status').toBeVisible();
     await page.reload();
     await expect(page.getByRole('heading', { name: 'Détails de l’abonnement', exact: true }), 'membership detail persists across reload').toBeVisible();

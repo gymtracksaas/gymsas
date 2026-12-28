@@ -13,6 +13,7 @@ export const dynamic = "force-dynamic";
 
 interface SearchParams {
   organization?: string | string[];
+  draft?: string | string[];
 }
 
 export default async function MemberImportPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
@@ -44,6 +45,9 @@ export default async function MemberImportPage({ searchParams }: { searchParams:
   };
   const organizationId = organization.id;
   const backHref = memberListHref(organizationId);
+  const initialDraftId = typeof params.draft === "string" && validUuid(params.draft)
+    ? params.draft.toLowerCase()
+    : null;
 
   if (organization.role !== "owner") {
     return (
@@ -83,8 +87,9 @@ export default async function MemberImportPage({ searchParams }: { searchParams:
         title="Importer des membres"
       />
       <MemberImportWorkspace
+        initialDraftId={initialDraftId}
         organizationId={organizationId}
-        sites={organization.sites.map(({ id, name }) => ({ id, name }))}
+        sites={organization.sites.map(({ id, name, timezone }) => ({ id, name, timezone }))}
       />
     </MembersWorkspace>
   );

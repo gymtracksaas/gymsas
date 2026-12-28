@@ -15,6 +15,7 @@ const specs = [
   "docs/admin-organizations-api.yaml",
   "docs/password-recovery-api.yaml",
   "docs/profile-photos-api.yaml",
+  "docs/member-imports-api.yaml",
 ];
 
 function run(files) {

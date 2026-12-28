@@ -5,12 +5,16 @@ import { createFormHistory } from "./form-history.ts";
 
 function popup() {
   const state = { entries: ["list", "form"], index: 1, changed: false, question: null };
+  const calls = [];
   const history = createFormHistory({
     push() {
       state.entries.splice(state.index + 1, Infinity, "form");
       state.index += 1;
     },
-    go: (delta) => travel(delta),
+    go: (delta, reason) => {
+      calls.push([delta, reason]);
+      travel(delta);
+    },
     isChanged: () => state.changed,
     ask: (leave) => { state.question ??= leave; },
   });
@@ -19,7 +23,7 @@ function popup() {
     history.traversed(state.entries[state.index] === "form");
   }
   return {
-    state, history,
+    state, history, calls,
     back: () => travel(-1),
     type() { state.changed = true; history.edited(); },
     keep() { state.question = null; },
@@ -90,6 +94,18 @@ test("saving and closing goes back over both entries", () => {
   view.history.leave();
   view.history.settle();
   assert.equal(view.state.index, 0);
+});
+
+test("leaving before the deferred settle goes back over both entries once and never settles", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const view = popup();
+  view.type();
+  view.state.changed = false;
+  setTimeout(() => view.history.settle(), 0);
+  view.history.leave();
+  t.mock.timers.tick(0);
+  assert.deepEqual(view.calls, [[-2, undefined]]);
+  assert.equal(view.page(), "list");
 });
 
 test("a confirmation after a save sits on the form entry so a replacing link returns to the list", () => {

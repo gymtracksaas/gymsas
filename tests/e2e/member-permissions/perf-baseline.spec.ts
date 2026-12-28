@@ -60,7 +60,7 @@ test("profile member search, intercepted edit and save", async ({ page, acceptan
     await page.getByRole("link", { name: "Modifier le membre", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: "Modifier le membre", exact: true });
     await expect(dialog).toBeVisible();
-    await dialog.getByLabel("Prénom", { exact: true }).fill("Updated");
+    await dialog.getByLabel("Nom complet", { exact: true }).fill("Updated Journey");
     await dialog.getByRole("button", { name: "Enregistrer le membre", exact: true }).click();
     await expect(dialog).toBeHidden();
     await expect(page.getByRole("heading", { level: 1, name: "Updated Journey" })).toBeVisible();

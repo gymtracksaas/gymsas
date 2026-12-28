@@ -61,6 +61,7 @@ describe('gym history mapper', () => {
       duplicateCodes: [],
       membershipTerms: null,
       messageText: null,
+      importSummary: null,
     });
   });
 
@@ -153,6 +154,28 @@ describe('gym history mapper', () => {
       expect(line(metadata)?.messageText).toBeNull();
     }
     expect(line({ message: 'ending', language: 'fr' }, 'cash_settings')?.messageText).toBeNull();
+  });
+
+  it('shows only the row counts of a cancelled import', () => {
+    const summary = { totalRows: 200, readyRows: 185, duplicateRows: 8, errorRows: 4, skippedRows: 3, correctedRows: 2 };
+    const entry = historyEntry(row({
+      action: 'member_import.cancelled', resourceType: 'member_import', resourceId: siteId,
+      memberId: null, memberCode: null, liveMemberCode: null, memberName: null,
+      targetName: null, metadata: { ...summary, fullName: 'Amina', phone: '+212600000001' },
+    }));
+    expect(entry).toMatchObject({
+      action: 'member_import.cancelled',
+      target: { type: 'member_import', id: siteId, name: null },
+      member: null, importSummary: summary,
+    });
+    expect(JSON.stringify(entry)).not.toContain('Amina');
+    for (const metadata of [null, {}, { ...summary, totalRows: '200' }, { ...summary, errorRows: -1 },
+      { ...summary, skippedRows: 2.5 }, { ...summary, correctedRows: 100001 }]) {
+      expect(historyEntry(row({
+        action: 'member_import.cancelled', resourceType: 'member_import', resourceId: siteId,
+        memberId: null, metadata,
+      }))?.importSummary).toBeNull();
+    }
   });
 
   it('drops a line whose target cannot be shown', () => {

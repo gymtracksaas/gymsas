@@ -36,6 +36,7 @@ const targetTypes = [
   'cash_settings',
   'message_texts',
   'organization',
+  'member_import',
 ] as const;
 type HistoryTargetType = (typeof targetTypes)[number];
 
@@ -90,6 +91,14 @@ type HistoryEntry = {
   messageText: {
     message: (typeof messageTextMessages)[number];
     language: (typeof messageTextLanguages)[number];
+  } | null;
+  importSummary: {
+    totalRows: number;
+    readyRows: number;
+    duplicateRows: number;
+    errorRows: number;
+    skippedRows: number;
+    correctedRows: number;
   } | null;
 };
 
@@ -189,6 +198,24 @@ function messageText(type: HistoryTargetType, metadata: Record<string, unknown>)
   return message && language ? { message, language } : null;
 }
 
+function importCount(metadata: Record<string, unknown>, field: string): number | null {
+  const value = metadata[field];
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 100_000 ? value : null;
+}
+
+function importSummary(type: HistoryTargetType, metadata: Record<string, unknown>): HistoryEntry['importSummary'] {
+  if (type !== 'member_import') return null;
+  const totalRows = importCount(metadata, 'totalRows');
+  const readyRows = importCount(metadata, 'readyRows');
+  const duplicateRows = importCount(metadata, 'duplicateRows');
+  const errorRows = importCount(metadata, 'errorRows');
+  const skippedRows = importCount(metadata, 'skippedRows');
+  const correctedRows = importCount(metadata, 'correctedRows');
+  if (totalRows === null || readyRows === null || duplicateRows === null
+    || errorRows === null || skippedRows === null || correctedRows === null) return null;
+  return { totalRows, readyRows, duplicateRows, errorRows, skippedRows, correctedRows };
+}
+
 function entryMember(row: HistoryRow): HistoryEntry['member'] {
   if (row.memberId === null) return null;
   return {
@@ -227,5 +254,6 @@ export function historyEntry(row: HistoryRow): HistoryEntry | null {
     duplicateCodes: duplicateCodes(metadata),
     membershipTerms: membershipTerms(type, metadata),
     messageText: messageText(type, metadata),
+    importSummary: importSummary(type, metadata),
   };
 }

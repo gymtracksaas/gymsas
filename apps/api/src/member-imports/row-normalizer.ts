@@ -4,6 +4,7 @@ import type { ImportTargetField } from './column-matcher.js';
 import type { ParsedDataRow } from './reader/spreadsheet-reader.js';
 
 const MAX_MEMBER_FULL_NAME_LENGTH = 200;
+const MAX_UNREADABLE_TEXT_LENGTH = 1000;
 
 export type ImportCellErrorCode = 'NAME_TOO_LONG' | 'INVALID_PHONE' | 'INVALID_EMAIL' | 'UNCLEAR_DATE';
 
@@ -25,6 +26,20 @@ export type NormalizedPreviewRow = {
   errors: ImportCellError[];
   hasFormula: boolean;
 };
+
+export type ImportUnreadableOriginals = {
+  phone: string | null;
+  email: string | null;
+  endDate: string | null;
+};
+
+export type NormalizedDraftRow = NormalizedPreviewRow & {
+  unreadable: ImportUnreadableOriginals;
+};
+
+function boundedOriginal(value: string | undefined): string | null {
+  return value === undefined ? null : value.slice(0, MAX_UNREADABLE_TEXT_LENGTH);
+}
 
 function isValidIsoCalendarDate(iso: string): boolean {
   try {
@@ -56,11 +71,11 @@ export function normalizeImportDate(raw: string): string | null {
   return null;
 }
 
-export function normalizePreviewRow(
+function normalizedImportRow(
   row: ParsedDataRow,
   mapping: ReadonlyArray<ImportTargetField | null>,
-): NormalizedPreviewRow {
-  const values: Partial<Record<ImportTargetField, string>> = {};
+): NormalizedDraftRow {
+  const values = new Map<ImportTargetField, string>();
   const errors: ImportCellError[] = [];
   let hasFormula = false;
 
@@ -68,42 +83,52 @@ export function normalizePreviewRow(
     if (cell.hadFormula) hasFormula = true;
     const field = mapping[idx];
     if (!field || !cell.value) return;
-    if (values[field] === undefined) values[field] = cell.value;
+    if (!values.has(field)) values.set(field, cell.value);
   });
 
-  const combinedName = values.fullName
-    ? values.fullName.trim()
-    : [values.firstName?.trim(), values.lastName?.trim()].filter(Boolean).join(' ') || null;
+  const fullName = values.get('fullName');
+  const combinedName = fullName
+    ? fullName.trim()
+    : [values.get('firstName')?.trim(), values.get('lastName')?.trim()].filter(Boolean).join(' ') || null;
 
   if (combinedName && combinedName.length > MAX_MEMBER_FULL_NAME_LENGTH) {
     errors.push({ field: 'fullName', code: 'NAME_TOO_LONG' });
   }
 
   let normalizedPhone: string | null = null;
-  if (values.phone) {
-    const parsed = normalizePhone(values.phone);
+  let unreadablePhone: string | null = null;
+  const rawPhone = values.get('phone');
+  if (rawPhone) {
+    const parsed = normalizePhone(rawPhone);
     if (parsed) {
       normalizedPhone = parsed;
     } else {
+      unreadablePhone = boundedOriginal(rawPhone);
       errors.push({ field: 'phone', code: 'INVALID_PHONE' });
     }
   }
 
   let normalizedEmail: string | null = null;
-  if (values.email) {
+  let unreadableEmail: string | null = null;
+  const rawEmail = values.get('email');
+  if (rawEmail) {
     try {
-      normalizedEmail = validateEmail(values.email);
+      normalizedEmail = validateEmail(rawEmail);
     } catch {
+      unreadableEmail = boundedOriginal(rawEmail);
       errors.push({ field: 'email', code: 'INVALID_EMAIL' });
     }
   }
 
   let normalizedEndDate: string | null = null;
-  if (values.endDate) {
-    const parsed = normalizeImportDate(values.endDate);
+  let unreadableEndDate: string | null = null;
+  const rawEndDate = values.get('endDate');
+  if (rawEndDate) {
+    const parsed = normalizeImportDate(rawEndDate);
     if (parsed) {
       normalizedEndDate = parsed;
     } else {
+      unreadableEndDate = boundedOriginal(rawEndDate);
       errors.push({ field: 'endDate', code: 'UNCLEAR_DATE' });
     }
   }
@@ -115,10 +140,30 @@ export function normalizePreviewRow(
       fullName: combinedName,
       phone: normalizedPhone,
       email: normalizedEmail,
-      planName: values.planName?.trim() || null,
+      planName: values.get('planName')?.trim() || null,
       endDate: normalizedEndDate,
     },
     errors,
     hasFormula,
+    unreadable: {
+      phone: unreadablePhone,
+      email: unreadableEmail,
+      endDate: unreadableEndDate,
+    },
   };
+}
+
+export function normalizePreviewRow(
+  row: ParsedDataRow,
+  mapping: ReadonlyArray<ImportTargetField | null>,
+): NormalizedPreviewRow {
+  const { unreadable: _unreadable, ...preview } = normalizedImportRow(row, mapping);
+  return preview;
+}
+
+export function normalizeDraftRow(
+  row: ParsedDataRow,
+  mapping: ReadonlyArray<ImportTargetField | null>,
+): NormalizedDraftRow {
+  return normalizedImportRow(row, mapping);
 }

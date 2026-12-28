@@ -721,6 +721,190 @@ export async function tryRequestGymtrackImportInspect<T = unknown>(
   }
 }
 
+const IMPORT_DRAFT_DRAFT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const IMPORT_DRAFT_MAPPING_FIELDS = new Set([
+  "fullName", "firstName", "lastName", "phone", "email", "planName", "endDate",
+]);
+
+function requireImportDraftId(draftId: string): string {
+  if (!IMPORT_DRAFT_DRAFT_ID.test(draftId)) {
+    throw new GymtrackApiError("validation", "Invalid import draft.", { status: 400, code: "VALIDATION_ERROR" });
+  }
+  return draftId.toLowerCase();
+}
+
+function importDraftPageQuery(page: number | undefined, pageSize: number | undefined): string {
+  const query = new URLSearchParams();
+  if (page !== undefined) {
+    if (!Number.isInteger(page) || page < 1) throw new GymtrackApiError("validation", "Invalid page.", { status: 400, code: "VALIDATION_ERROR" });
+    query.set("page", String(page));
+  }
+  if (pageSize !== undefined) {
+    if (!Number.isInteger(pageSize) || pageSize < 1) throw new GymtrackApiError("validation", "Invalid page size.", { status: 400, code: "VALIDATION_ERROR" });
+    query.set("pageSize", String(pageSize));
+  }
+  return query.toString();
+}
+
+export async function tryRequestGymtrackImportCreateDraft<T = unknown>(
+  siteId: string,
+  sheet: string | undefined,
+  mapping: ReadonlyArray<string | null> | undefined,
+  init: Pick<GymtrackApiRequestInit, "organizationId" | "binaryBody" | "importFilename" | "resolveAuth" | "fetcher" | "signal">,
+): Promise<GymtrackApiResult<T>> {
+  try {
+    if (!UUID_PATTERN.test(siteId)) {
+      throw new GymtrackApiError("validation", "Invalid site.", { status: 400, code: "VALIDATION_ERROR" });
+    }
+    const query = new URLSearchParams({ siteId: siteId.toLowerCase() });
+    if (sheet) {
+      if (sheet.length > 120) throw new GymtrackApiError("validation", "Invalid sheet.", { status: 400, code: "VALIDATION_ERROR" });
+      query.set("sheet", sheet);
+    }
+    if (mapping !== undefined) {
+      if (mapping.length > 50 || !mapping.every((entry) => entry === null || (typeof entry === "string" && IMPORT_DRAFT_MAPPING_FIELDS.has(entry)))) {
+        throw new GymtrackApiError("validation", "Invalid mapping.", { status: 400, code: "VALIDATION_ERROR" });
+      }
+      query.set("mapping", JSON.stringify(mapping));
+    }
+    const { status, data } = await performGymtrackApiRequest<T>(`/member-imports/drafts?${query}`, {
+      ...init,
+      method: "POST",
+      binaryContentType: "application/octet-stream",
+      maxBinaryBytes: 5_242_880,
+    });
+    return { ok: true, status, data };
+  } catch (error) {
+    return { ok: false, error: toGymtrackApiError(error) };
+  }
+}
+
+export async function tryRequestGymtrackImportDrafts<T = unknown>(
+  organizationId: string,
+  page: number | undefined,
+  pageSize: number | undefined,
+  init: Pick<GymtrackApiRequestInit, "resolveAuth" | "fetcher" | "signal">,
+): Promise<GymtrackApiResult<T>> {
+  try {
+    const query = importDraftPageQuery(page, pageSize);
+    const { status, data } = await performGymtrackApiRequest<T>(
+      `/member-imports/drafts${query ? `?${query}` : ""}`,
+      { ...init, method: "GET", organizationId },
+    );
+    return { ok: true, status, data };
+  } catch (error) {
+    return { ok: false, error: toGymtrackApiError(error) };
+  }
+}
+
+export async function tryRequestGymtrackImportDraft<T = unknown>(
+  draftId: string,
+  filters: { status?: string; page?: number; pageSize?: number },
+  init: Pick<GymtrackApiRequestInit, "organizationId" | "resolveAuth" | "fetcher" | "signal">,
+): Promise<GymtrackApiResult<T>> {
+  try {
+    const id = requireImportDraftId(draftId);
+    const query = new URLSearchParams(importDraftPageQuery(filters.page, filters.pageSize));
+    if (filters.status !== undefined) {
+      if (!["ready", "duplicate", "error", "skipped"].includes(filters.status)) {
+        throw new GymtrackApiError("validation", "Invalid status.", { status: 400, code: "VALIDATION_ERROR" });
+      }
+      query.set("status", filters.status);
+    }
+    const suffix = query.size > 0 ? `?${query}` : "";
+    const { status, data } = await performGymtrackApiRequest<T>(
+      `/member-imports/drafts/${id}${suffix}`,
+      { ...init, method: "GET" },
+    );
+    return { ok: true, status, data };
+  } catch (error) {
+    return { ok: false, error: toGymtrackApiError(error) };
+  }
+}
+
+export async function tryRequestGymtrackImportPatchRow<T = unknown>(
+  draftId: string,
+  rowNumber: number,
+  patch: object,
+  init: Pick<GymtrackApiRequestInit, "organizationId" | "resolveAuth" | "fetcher" | "signal">,
+): Promise<GymtrackApiResult<T>> {
+  try {
+    const id = requireImportDraftId(draftId);
+    if (!Number.isInteger(rowNumber) || rowNumber < 2 || rowNumber > 100000) {
+      throw new GymtrackApiError("validation", "Invalid row.", { status: 400, code: "VALIDATION_ERROR" });
+    }
+    const { status, data } = await performGymtrackApiRequest<T>(
+      `/member-imports/drafts/${id}/rows/${rowNumber}`,
+      { ...init, method: "PATCH", body: patch },
+    );
+    return { ok: true, status, data };
+  } catch (error) {
+    return { ok: false, error: toGymtrackApiError(error) };
+  }
+}
+
+export async function tryRequestGymtrackImportSelection<T = unknown>(
+  draftId: string,
+  selection: { selectedRowNumbers: readonly number[] } | { action: "selectFirstReady" },
+  init: Pick<GymtrackApiRequestInit, "organizationId" | "resolveAuth" | "fetcher" | "signal">,
+): Promise<GymtrackApiResult<T>> {
+  try {
+    const id = requireImportDraftId(draftId);
+    let body: { selectedRowNumbers: readonly number[] } | { action: "selectFirstReady" };
+    if ("action" in selection) {
+      if (selection.action !== "selectFirstReady") {
+        throw new GymtrackApiError("validation", "Invalid selection.", { status: 400, code: "VALIDATION_ERROR" });
+      }
+      body = { action: "selectFirstReady" };
+    } else {
+      if (selection.selectedRowNumbers.length > 2000
+        || !selection.selectedRowNumbers.every((value) => Number.isInteger(value) && value >= 2)) {
+        throw new GymtrackApiError("validation", "Invalid selection.", { status: 400, code: "VALIDATION_ERROR" });
+      }
+      body = { selectedRowNumbers: selection.selectedRowNumbers };
+    }
+    const { status, data } = await performGymtrackApiRequest<T>(
+      `/member-imports/drafts/${id}/selection`,
+      { ...init, method: "PATCH", body },
+    );
+    return { ok: true, status, data };
+  } catch (error) {
+    return { ok: false, error: toGymtrackApiError(error) };
+  }
+}
+
+export async function tryRequestGymtrackImportSaveDraft<T = unknown>(
+  draftId: string,
+  init: Pick<GymtrackApiRequestInit, "organizationId" | "resolveAuth" | "fetcher" | "signal">,
+): Promise<GymtrackApiResult<T>> {
+  try {
+    const id = requireImportDraftId(draftId);
+    const { status, data } = await performGymtrackApiRequest<T>(
+      `/member-imports/drafts/${id}/save`,
+      { ...init, method: "POST" },
+    );
+    return { ok: true, status, data };
+  } catch (error) {
+    return { ok: false, error: toGymtrackApiError(error) };
+  }
+}
+
+export async function tryRequestGymtrackImportCancelDraft<T = unknown>(
+  draftId: string,
+  init: Pick<GymtrackApiRequestInit, "organizationId" | "resolveAuth" | "fetcher" | "signal">,
+): Promise<GymtrackApiResult<T>> {
+  try {
+    const id = requireImportDraftId(draftId);
+    const { status, data } = await performGymtrackApiRequest<T>(
+      `/member-imports/drafts/${id}/cancel`,
+      { ...init, method: "POST" },
+    );
+    return { ok: true, status, data };
+  } catch (error) {
+    return { ok: false, error: toGymtrackApiError(error) };
+  }
+}
+
 export async function tryRequestGymtrackPhoto(
   path: string,
   init: Pick<GymtrackApiRequestInit, "method" | "organizationId" | "binaryBody" | "binaryContentType" | "ifNoneMatch" | "resolveAuth" | "fetcher" | "signal">,

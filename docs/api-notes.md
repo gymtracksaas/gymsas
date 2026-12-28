@@ -16,8 +16,9 @@ own request and response shapes.
 | Notification items | [notifications](api/notifications.md) | [customer-domain-api-contract.yaml](customer-domain-api-contract.yaml), [admin-organizations-api.yaml](admin-organizations-api.yaml) |
 | Historique | [history](api/history.md) | [customer-domain-api-contract.yaml](customer-domain-api-contract.yaml) |
 | Photos | [profile photos](api/profile-photos.md) | [profile-photos-api.yaml](profile-photos-api.yaml) |
+| Member import drafts | [member imports](api/member-imports.md) | [member-imports-api.yaml](member-imports-api.yaml) |
 
-`pnpm check:contract` validates all six YAML files. It does not prove that the code
+`pnpm check:contract` validates all seven YAML files. It does not prove that the code
 matches them.
 
 ## Shared rules

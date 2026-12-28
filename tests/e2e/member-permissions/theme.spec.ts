@@ -12,7 +12,7 @@ test("appearance persists across navigation, reloads and tabs with readable form
   const dialog = page.getByRole("dialog", { name: "Ajouter un membre" });
   await expect(dialog).toBeVisible();
   await expect(dialog).toHaveCSS("background-color", "rgb(255, 255, 255)");
-  await expect(dialog.getByLabel("Prénom", { exact: true })).toHaveCSS("color", "rgb(11, 11, 12)");
+  await expect(dialog.getByLabel("Nom complet", { exact: true })).toHaveCSS("color", "rgb(11, 11, 12)");
   await page.reload();
   await expect(page.locator("html")).not.toHaveClass(/dark/);
   await page.goto(`${LOCAL_WEB_URL}/dashboard/plans/new?organization=${owner.organizationId}`);

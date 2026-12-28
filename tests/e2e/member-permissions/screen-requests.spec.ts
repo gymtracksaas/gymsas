@@ -406,7 +406,7 @@ test("a member edit is one scoped PATCH with no pre-write read", async ({ page, 
   const { memberId } = seed(acceptance);
   await signIn(page, owner);
   await open(page, `/dashboard/members/${memberId}/edit`, "Modifier le membre");
-  await page.getByLabel("Nom", { exact: true }).fill("Edited");
+  await page.getByLabel("Nom complet", { exact: true }).fill("Edited");
 
   const calls = await record(completions, async () => {
     await page.getByRole("button", { name: "Enregistrer le membre", exact: true }).click();
@@ -558,8 +558,7 @@ test("each staff save is authorized by its own write without a context read", as
       saved: `Saved${stamp} Member`,
       fill: async () => {
         await page.getByLabel("Site", { exact: true }).selectOption(site.id);
-        await page.getByLabel("Prénom", { exact: true }).fill(`Saved${stamp}`);
-        await page.getByLabel("Nom", { exact: true }).fill("Member");
+        await page.getByLabel("Nom complet", { exact: true }).fill(`Saved${stamp} Member`);
       },
     },
     {
@@ -597,7 +596,7 @@ test("each staff save is authorized by its own write without a context read", as
     expect(calls.filter(({ method }) => method !== "GET"), `${submit} writes once`).toHaveLength(1);
     expect(calls.filter(({ path: called }) => pathOnly(called) === CONTEXT), `${submit} reads no context`).toHaveLength(0);
   }
-  expect(acceptance.harness.queryRows(`SELECT id FROM app.customers WHERE first_name = 'Saved${stamp}'`), "one member is created").toHaveLength(1);
+  expect(acceptance.harness.queryRows(`SELECT id FROM app.customers WHERE full_name = 'Saved${stamp} Member'`), "one member is created").toHaveLength(1);
   expect(acceptance.harness.queryRows(`SELECT id FROM app.membership_plans WHERE name = 'Saved ${stamp}'`), "one plan is created").toHaveLength(1);
   expect(acceptance.harness.queryRows(`SELECT status::text AS status FROM app.memberships WHERE id = '${membershipId}'`), "the membership is updated").toEqual([{ status: "suspended" }]);
   expect(acceptance.harness.queryRows(`SELECT id FROM app.customers WHERE id = '${memberId}'`)).toHaveLength(1);
@@ -898,8 +897,7 @@ budgetTest("sidebar dashboard entry, two registrations and logout stay inside th
     if (lastName === "Second") await page.getByRole("button", { name: "Inscrire un autre membre" }).click();
     await page.getByLabel("Site", { exact: true }).selectOption(site.id);
     await page.getByLabel("Formule", { exact: true }).selectOption(planId);
-    await page.getByLabel("Prénom", { exact: true }).fill(`Budget${stamp}`);
-    await page.getByLabel("Nom", { exact: true }).fill(lastName);
+    await page.getByLabel("Nom complet", { exact: true }).fill(`Budget${stamp} ${lastName}`);
     await choosePayment(page, "Encaisser");
     await page.getByRole("button", { name: "Encaisser · 100,00 MAD", exact: true }).click();
     await expect(page.getByRole("link", { name: "Voir le membre" }), `${lastName} registration is confirmed`).toBeVisible();
@@ -910,7 +908,7 @@ budgetTest("sidebar dashboard entry, two registrations and logout stay inside th
   await recorder.settle();
   report.record("registration.twice", registration);
   expect(acceptance.harness.queryRows(`SELECT id FROM app.customers
-    WHERE organization_id = '${owner.organizationId}' AND first_name = 'Budget${stamp}'`), "each registration creates one distinct member").toHaveLength(2);
+    WHERE organization_id = '${owner.organizationId}' AND full_name LIKE 'Budget${stamp} %'`), "each registration creates one distinct member").toHaveLength(2);
 
   const logout = recorder.mark();
   await signOut(page);
@@ -1133,9 +1131,9 @@ test("a slow access check explains the wait and gives back the open dialog, type
   await page.goto(scoped("/dashboard/members"));
   await page.getByRole("button", { name: "Ajouter un membre" }).first().click();
   const dialog = page.getByRole("dialog", { name: "Ajouter un membre" });
-  const firstName = dialog.getByLabel("Prénom", { exact: true });
-  await firstName.fill("Typed before the switch");
-  await expect(firstName).toBeFocused();
+  const fullName = dialog.getByLabel("Nom complet", { exact: true });
+  await fullName.fill("Typed before the switch");
+  await expect(fullName).toBeFocused();
   await settled(completions);
   const from = events.length;
   const checking = page.getByRole("status").filter({ hasText: "Vérification de votre accès…" });
@@ -1157,8 +1155,8 @@ test("a slow access check explains the wait and gives back the open dialog, type
   }
   await expect(dialog).toBeVisible();
   await expect(checking).toHaveCount(0);
-  await expect(firstName).toHaveValue("Typed before the switch");
-  await expect(firstName).toBeFocused();
+  await expect(fullName).toHaveValue("Typed before the switch");
+  await expect(fullName).toBeFocused();
   await settled(completions);
   expect(apiStarts(events, from).filter(path => path === "/access-check"), "a retry during a check that succeeds adds no request").toHaveLength(1);
 });
