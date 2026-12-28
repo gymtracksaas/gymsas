@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { createCustomerApiRequester } from "@/lib/api/customer-api";
 import type { MembershipChanged } from "../_lib/membership-creation";
@@ -9,6 +10,7 @@ import { membershipCreationFields, membershipFormFields, validUuid } from "./con
 
 export interface MembershipFormState {
   savedHref?: string;
+  refreshOnClose?: boolean;
   message: string | null;
   outcomeUnknown?: boolean;
   membershipChanged?: MembershipChanged;
@@ -38,11 +40,15 @@ export async function createMembershipAction(state: MembershipFormState, data: F
     };
   }
   if (outcome.kind === "changed") return { message: null, membershipChanged: outcome.membershipChanged };
+  const savedHref = `/dashboard/memberships/${encodeURIComponent(outcome.id)}?organization=${encodeURIComponent(outcome.organizationId)}`;
+  const inDialog = data.get("inDialog") === "true";
+  if (inDialog && (await headers()).get("next-url")?.toLowerCase() === `/dashboard/members/${outcome.memberId.toLowerCase()}`) {
+    return { message: null, savedHref, refreshOnClose: true };
+  }
   revalidatePath("/dashboard/memberships");
   revalidatePath("/dashboard/deadlines");
   revalidatePath(`/dashboard/members/${outcome.memberId}`);
-  const savedHref = `/dashboard/memberships/${encodeURIComponent(outcome.id)}?organization=${encodeURIComponent(outcome.organizationId)}`;
-  if (data.get("inDialog") === "true") return { message: null, savedHref };
+  if (inDialog) return { message: null, savedHref };
   redirect(savedHref);
 }
 

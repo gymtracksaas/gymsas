@@ -98,10 +98,10 @@ test('member search, site and status filters survive pagination and can be clear
   expectedList.searchParams.set('siteId', primary.id);
   expectedList.searchParams.set('status', 'active');
   expectedList.searchParams.set('offset', '25');
-  const expectedRequest = `/members?${new URLSearchParams({ limit: '25', offset: '25', q: prefix, siteId: primary.id, status: 'active' })}`;
+  const expectedRequest = `/members?${new URLSearchParams({ limit: '25', offset: '25', q: prefix, siteId: primary.id, status: 'active', include: 'membership-summary' })}`;
 
-  async function expectRestoredList(currentPage: Page) {
-    await expect(currentPage, 'the profile return restores the filtered Members page').toHaveURL(expectedList.href);
+  async function expectRestoredList(currentPage: Page, expectedHref = expectedList.href) {
+    await expect(currentPage, 'the profile return restores the filtered Members page').toHaveURL(expectedHref);
     await expect(currentPage.getByLabel('Rechercher des membres', { exact: true })).toHaveValue(prefix);
     await expect(currentPage.getByLabel('Site', { exact: true })).toHaveValue(primary.id);
     await expect(currentPage.getByLabel('Statut', { exact: true })).toHaveValue('active');
@@ -266,13 +266,14 @@ test('member search, site and status filters survive pagination and can be clear
     });
 
     await test.step('close the profile popup on the same filtered Members page', async () => {
+      const pageTwoUrl = page.url();
       await links.click();
       const popup = page.getByRole('dialog', { name: 'Fiche du membre', exact: true });
       await expect(popup.getByRole('heading', { level: 1, name: `${prefix} Active0`, exact: true })).toBeVisible();
       const before = listRequests.length;
       await popup.getByRole('button', { name: 'Fermer la fenêtre', exact: true }).click();
       await expect(popup).toHaveCount(0);
-      await expectRestoredList(page);
+      await expectRestoredList(page, pageTwoUrl);
       expect(listRequests.slice(before), 'closing the profile reads no list').toEqual([]);
     });
 

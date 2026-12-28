@@ -949,7 +949,7 @@ test("direct login during an overview outage keeps workspace access closed witho
     await page.getByLabel("Mot de passe", { exact: true }).fill(FIXTURE_PASSWORD);
     await page.getByRole("button", { name: "Se connecter", exact: true }).click();
     await expect(page.getByRole("heading", { name: "Tableau de bord temporairement indisponible" })).toBeVisible();
-    await expect(page.getByRole("heading", { name: "Accueil" })).toHaveCount(0);
+    await expect(page.getByRole("heading", { level: 1, name: JOURNEY_FIXTURES.owner.organizationName })).toHaveCount(0);
     expect(traffic.count(watchedPaths.overview) - overviewBefore, "the authoritative bootstrap is tried once").toBe(1);
     expect(traffic.count(watchedPaths.context) - contextBefore, "an outage never falls back to a context read").toBe(0);
     expect(traffic.count(watchedPaths.onboarding) - onboardingBefore, "the outage verifies onboarding once").toBe(1);
@@ -1006,7 +1006,7 @@ for (const [role, fixture] of [
       }
       else {
         await expect(page).toHaveURL(url => url.pathname === "/dashboard" && url.searchParams.get("organization") === fixture.organizationId);
-        await expect(page.getByRole("heading", { name: "Accueil" })).toBeVisible();
+        await expect(page.getByRole("heading", { name: fixture.organizationName })).toBeVisible();
         await expect(page.getByRole("region", { name: "Résumé de la caisse" })).toHaveCount(0);
         if (role === "Manager") {
           await expect(page.getByRole("region", { name: "Abonnements bientôt expirés", exact: true })
@@ -1552,6 +1552,7 @@ test("Owner Caisse keeps malformed dates while changing another filter", async (
 test("an expired access token refreshes across tabs and revoked refresh cannot submit an open form", async ({ page, context, acceptance }) => {
   const owner = JOURNEY_FIXTURES.owner;
   const firstName = `Expired${randomUUID()}`;
+  const fullName = `${firstName} Expired`;
   await signIn(page, owner);
   const second = await context.newPage();
   try {
@@ -1565,8 +1566,7 @@ test("an expired access token refreshes across tabs and revoked refresh cannot s
     await addMemberControl(page).click();
     const dialog = page.getByRole("dialog", { name: "Ajouter un membre" });
     await dialog.getByLabel("Site", { exact: true }).selectOption(JOURNEY_SITES.primary.id);
-    await dialog.getByLabel("Prénom", { exact: true }).fill(firstName);
-    await dialog.getByLabel("Nom", { exact: true }).fill("Expired");
+    await dialog.getByLabel("Nom complet", { exact: true }).fill(fullName);
     await test.step("reject expired access after refresh revocation without a member write", async () => {
       acceptance.auth.revokeSessions(owner);
       await replaceAccessToken(context, acceptance.auth.tokenFor(owner, -60));
@@ -1574,14 +1574,14 @@ test("an expired access token refreshes across tabs and revoked refresh cannot s
       await expect(page).toHaveURL(/\/login(?:\?|$)/);
       await second.reload();
       await expect(second).toHaveURL(/\/login(?:\?|$)/);
-      expect(acceptance.harness.queryRows(`SELECT id FROM app.customers WHERE organization_id = '${owner.organizationId}' AND first_name = '${firstName}'`), "a revoked session writes no member").toHaveLength(0);
+      expect(acceptance.harness.queryRows(`SELECT id FROM app.customers WHERE organization_id = '${owner.organizationId}' AND full_name = '${fullName}'`), "a revoked session writes no member").toHaveLength(0);
     });
     await signIn(second, owner);
     await second.goto(membersUrl(owner.organizationId));
     await expect(second.getByRole("heading", { name: "Membres", exact: true })).toBeVisible();
   } finally {
     await second.close();
-    acceptance.harness.adminSql(`DELETE FROM app.customers WHERE organization_id = '${owner.organizationId}' AND first_name = '${firstName}'`);
+    acceptance.harness.adminSql(`DELETE FROM app.customers WHERE organization_id = '${owner.organizationId}' AND full_name = '${fullName}'`);
   }
 });
 
@@ -1629,13 +1629,13 @@ test("logout ends only the current device and its old session cannot be reused",
 test("a pending member submission disables repeated input and stores exactly one member", async ({ page, acceptance }) => {
   const owner = JOURNEY_FIXTURES.owner;
   const firstName = `Pending${randomUUID()}`;
+  const fullName = `${firstName} Pending`;
   await signIn(page, owner);
   await page.goto(membersUrl(owner.organizationId));
   await addMemberControl(page).click();
   const dialog = page.getByRole("dialog", { name: "Ajouter un membre" });
   await dialog.getByLabel("Site", { exact: true }).selectOption(JOURNEY_SITES.primary.id);
-  await dialog.getByLabel("Prénom", { exact: true }).fill(firstName);
-  await dialog.getByLabel("Nom", { exact: true }).fill("Pending");
+  await dialog.getByLabel("Nom complet", { exact: true }).fill(fullName);
   let release!: () => void;
   const held = new Promise<void>(resolve => { release = resolve; });
   let actions = 0;
@@ -1652,9 +1652,9 @@ test("a pending member submission disables repeated input and stores exactly one
       await dialog.getByRole("button", { name: "Ajouter le membre", exact: true }).click();
       await expect.poll(() => actions).toBe(1);
       await expect(dialog.getByRole("button", { name: "Enregistrement…", exact: true })).toBeDisabled();
-      await expect(dialog.getByLabel("Prénom", { exact: true })).toBeDisabled();
+      await expect(dialog.getByLabel("Nom complet", { exact: true })).toBeDisabled();
       await page.keyboard.press("Enter");
-      expect(acceptance.harness.queryRows(`SELECT id FROM app.customers WHERE organization_id = '${owner.organizationId}' AND first_name = '${firstName}'`), "the held action has not written yet").toHaveLength(0);
+      expect(acceptance.harness.queryRows(`SELECT id FROM app.customers WHERE organization_id = '${owner.organizationId}' AND full_name = '${fullName}'`), "the held action has not written yet").toHaveLength(0);
     });
     await test.step("release the real backend write and verify exactly one persisted member", async () => {
       release();
@@ -1664,14 +1664,14 @@ test("a pending member submission disables repeated input and stores exactly one
       await success.getByRole("link", { name: "Voir le membre" }).click();
       await expect(page).toHaveURL(/\/dashboard\/members\/[0-9a-f-]{36}/);
       await page.reload();
-      await expect(page.getByRole("heading", { name: `${firstName} Pending`, exact: true })).toBeVisible();
+      await expect(page.getByRole("heading", { name: fullName, exact: true })).toBeVisible();
       expect(actions, "only one Server Action was dispatched").toBe(1);
-      expect(acceptance.harness.queryRows(`SELECT id FROM app.customers WHERE organization_id = '${owner.organizationId}' AND first_name = '${firstName}'`), "the real backend persisted exactly one member").toHaveLength(1);
+      expect(acceptance.harness.queryRows(`SELECT id FROM app.customers WHERE organization_id = '${owner.organizationId}' AND full_name = '${fullName}'`), "the real backend persisted exactly one member").toHaveLength(1);
     });
   } finally {
     release();
     await page.unrouteAll({ behavior: "wait" });
-    acceptance.harness.adminSql(`DELETE FROM app.customers WHERE organization_id = '${owner.organizationId}' AND first_name = '${firstName}'`);
+    acceptance.harness.adminSql(`DELETE FROM app.customers WHERE organization_id = '${owner.organizationId}' AND full_name = '${fullName}'`);
   }
 });
 
@@ -1738,9 +1738,9 @@ test("Owner add-member dialog supports keyboard dismissal and return focus", asy
     await expect(dialog, "the dialog fits within the narrow viewport").toBeInViewport({ ratio: 1 });
     await expect(dialog.getByLabel("Site", { exact: true }), "initial focus reaches the first form field").toBeFocused();
     await page.keyboard.press("Tab");
-    await expect(dialog.getByLabel("Prénom", { exact: true }), "Tab advances to first name").toBeFocused();
+    await expect(dialog.getByLabel("Nom complet", { exact: true }), "Tab advances to the full name").toBeFocused();
     await page.keyboard.press("Tab");
-    await expect(dialog.getByLabel("Nom", { exact: true }), "Tab remains inside the form").toBeFocused();
+    await expect(dialog.getByLabel("Téléphone", { exact: true }), "Tab remains inside the form").toBeFocused();
     const cancel = dialog.getByRole("button", { name: "Annuler", exact: true });
     await cancel.focus();
     await page.keyboard.press("Tab");
