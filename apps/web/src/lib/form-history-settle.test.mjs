@@ -143,3 +143,32 @@ test("a claim whose popstate never arrives expires and clears itself", () => {
   assert.equal(popstate("https://gymtrack.test/dashboard/members/new"), false);
   assert.deepEqual(settled, []);
 });
+
+test("a late popstate after expiry is ignored and left to other listeners", () => {
+  const { guard, listeners, timers, popstate, expireAll } = settleHarness();
+  const settled = [];
+  const expired = [];
+  guard.claim(
+    "https://gymtrack.test/dashboard/members/new",
+    () => settled.push("claimed"),
+    () => expired.push("expired"),
+  );
+
+  expireAll();
+  assert.deepEqual(expired, ["expired"]);
+  assert.equal(listeners.size, 0);
+  assert.equal(timers.size, 0);
+  assert.equal(popstate("https://gymtrack.test/dashboard/members/new"), false);
+  assert.deepEqual(settled, []);
+  assert.deepEqual(expired, ["expired"]);
+  assert.equal(listeners.size, 0);
+});
+
+test("expiry resolves the claim by default when no expiry handler is given", () => {
+  const { guard, expireAll } = settleHarness();
+  const settled = [];
+  guard.claim("https://gymtrack.test/dashboard/members/new", () => settled.push("claimed"));
+
+  expireAll();
+  assert.deepEqual(settled, ["claimed"]);
+});
