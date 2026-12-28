@@ -13,7 +13,7 @@ type Admin = CustomerPostgresHarness['admin'];
 
 const PHONE = '+212612345678';
 const MEMBER_KEYS = [
-  'createdAt', 'email', 'firstName', 'id', 'lastName', 'memberCode', 'memberNumber', 'organizationId',
+  'archivedAt', 'createdAt', 'email', 'firstName', 'id', 'lastName', 'memberCode', 'memberNumber', 'organizationId',
   'phone', 'photoVersion', 'siteId', 'status', 'updatedAt',
 ];
 const DESK_PERMISSIONS = [
@@ -184,7 +184,7 @@ describe('possible duplicates on real PostgreSQL', () => {
       expect(answer.body).toEqual({
         possibleDuplicates: [{
           id: existing.id, memberCode: existing.code, firstName: 'Karim', lastName: 'Tazi',
-          siteId: gym.site, siteName: 'Casa', samePhone: true, sameName: false, membershipEndDate: null,
+          siteId: gym.site, siteName: 'Casa', samePhone: true, sameName: false, archived: false, membershipEndDate: null,
         }],
       });
       expect(await state(gym)).toEqual(before);
@@ -421,7 +421,7 @@ describe('possible duplicates on real PostgreSQL', () => {
     const { possibleDuplicates } = (await simple(gym, newcomer, { user: gym.limited }).expect(200)).body as Warning;
     expect(possibleDuplicates).toEqual([{
       id: existing.id, memberCode: existing.code, firstName: 'Karim', lastName: 'Tazi',
-      siteId: gym.site, siteName: 'Casa', samePhone: true, sameName: false,
+      siteId: gym.site, siteName: 'Casa', samePhone: true, sameName: false, archived: false,
     }]);
     await withPayment(gym, newcomer, { user: gym.limited }).expect(403).expect(forbiddenBody);
   });

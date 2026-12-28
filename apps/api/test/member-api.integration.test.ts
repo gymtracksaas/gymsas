@@ -366,7 +366,7 @@ describe('Member HTTP API through real restricted-role PostgreSQL', () => {
     expect(ownerIds).toContain(id(51));
     expect(ownerIds).not.toContain(id(52));
     expect(Object.keys(owner.body.items[0]).sort()).toEqual([
-      'createdAt', 'email', 'firstName', 'id', 'lastName', 'memberCode', 'memberNumber', 'organizationId',
+      'archivedAt', 'createdAt', 'email', 'firstName', 'id', 'lastName', 'memberCode', 'memberNumber', 'organizationId',
       'phone', 'photoVersion', 'siteId', 'status', 'updatedAt',
     ]);
 
@@ -379,7 +379,7 @@ describe('Member HTTP API through real restricted-role PostgreSQL', () => {
   it('returns the same generic 404 for foreign-site, foreign-organization, and missing detail IDs', async () => {
     const detail = await api().get('/members/' + id(50)).expect(200);
     expect(Object.keys(detail.body).sort()).toEqual([
-      'createdAt', 'email', 'firstName', 'id', 'lastName', 'memberCode', 'memberNumber', 'organizationId',
+      'archivedAt', 'createdAt', 'email', 'firstName', 'id', 'lastName', 'memberCode', 'memberNumber', 'organizationId',
       'phone', 'photoVersion', 'siteId', 'status', 'updatedAt',
     ]);
     const foreignSite = await api('manager', id(1)).get('/members/' + id(51)).expect(404);
@@ -550,7 +550,7 @@ describe('Member HTTP API through real restricted-role PostgreSQL', () => {
       phone: '+212612345678', email: 'Member@example.test', status: 'active',
     });
     expect(Object.keys(first.body).sort()).toEqual([
-      'createdAt', 'email', 'firstName', 'id', 'lastName', 'memberCode', 'memberNumber', 'organizationId',
+      'archivedAt', 'createdAt', 'email', 'firstName', 'id', 'lastName', 'memberCode', 'memberNumber', 'organizationId',
       'phone', 'photoVersion', 'siteId', 'status', 'updatedAt',
     ]);
     expect(typeof first.body.createdAt).toBe('string');
@@ -633,7 +633,7 @@ describe('Member HTTP API through real restricted-role PostgreSQL', () => {
     expect(updated.body.email).toBeNull();
     expect(updated.body.status).toBe('inactive');
     expect(Object.keys(updated.body).sort()).toEqual([
-      'createdAt', 'email', 'firstName', 'id', 'lastName', 'memberCode', 'memberNumber', 'organizationId',
+      'archivedAt', 'createdAt', 'email', 'firstName', 'id', 'lastName', 'memberCode', 'memberNumber', 'organizationId',
       'phone', 'photoVersion', 'siteId', 'status', 'updatedAt',
     ]);
     expect(updated.body.memberNumber).toBe(before.body.memberNumber);

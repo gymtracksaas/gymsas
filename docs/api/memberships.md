@@ -89,6 +89,7 @@ the oldest amount still owed. `payment` is `unpaid` as soon as any amount is owe
 
 - **Query:** `view=today|upcoming|overdue|expired` (default `today`), optional
   UUID `siteId`, `limit` (1–100, default 25), `offset` (0–100000, default 0).
+- **Archived members** are in no view. See [archive](members.md#archive-and-return).
 - **Authorization:** Owners read the whole organization; Managers read assigned
   sites; custom roles need `memberships.read` and `members.read`, plus
   `periods.read` for `overdue`. An inaccessible `siteId` returns `403`.

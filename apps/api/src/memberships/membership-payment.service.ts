@@ -82,6 +82,7 @@ async function agreement(tx: DatabaseTransaction, scope: CustomerScope, membersh
   const [row] = await tx.select({
     membership: memberships,
     memberStatus: customers.status,
+    archivedAt: customers.archivedAt,
     planName: membershipPlans.name,
     hasAmount: sql<boolean>`EXISTS (
       SELECT 1 FROM app.membership_periods AS period
@@ -184,7 +185,8 @@ export class MembershipPaymentService {
           const { resourceId, hash } = await replay(tx, command, { membershipId, price, payment });
           if (resourceId !== undefined) return recordedMembership(tx, scope, resourceId, payment);
 
-          const { membership, memberStatus, planName, hasAmount } = await agreement(tx, scope, membershipId);
+          const { membership, memberStatus, archivedAt, planName, hasAmount } = await agreement(tx, scope, membershipId);
+          if (archivedAt) throw new CustomerDomainError('MEMBER_ARCHIVED');
           if (hasAmount || membership.priceMinor !== BigInt(price.replace('.', '')) ||
             membership.endDate !== membershipEndDate(membership.startDate, membership.intervalMonths)) conflict();
           const free = membership.priceMinor === 0n;

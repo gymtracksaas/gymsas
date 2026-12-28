@@ -97,6 +97,22 @@ export class MembersController {
   }
 
   @CredentialGateInTransaction()
+  @Post(':memberId/archive')
+  @HttpCode(HttpStatus.OK)
+  archive(@CurrentUser() user: AuthenticatedUser, @Headers('x-organization-id') rawOrganizationId: unknown,
+    @Param('memberId') rawMemberId: unknown, @Headers('idempotency-key') key: unknown, @Body() body: unknown) {
+    return this.writes.setArchived(user, rawOrganizationId, rawMemberId, key, body, true);
+  }
+
+  @CredentialGateInTransaction()
+  @Post(':memberId/return')
+  @HttpCode(HttpStatus.OK)
+  bringBack(@CurrentUser() user: AuthenticatedUser, @Headers('x-organization-id') rawOrganizationId: unknown,
+    @Param('memberId') rawMemberId: unknown, @Headers('idempotency-key') key: unknown, @Body() body: unknown) {
+    return this.writes.setArchived(user, rawOrganizationId, rawMemberId, key, body, false);
+  }
+
+  @CredentialGateInTransaction()
   @Patch(':memberId')
   @HttpCode(HttpStatus.OK)
   patch(@CurrentUser() user: AuthenticatedUser, @Headers('x-organization-id') rawOrganizationId: unknown, @Param('memberId') rawMemberId: unknown, @Body() body: unknown) {

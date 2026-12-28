@@ -34,6 +34,6 @@ export function nextMoveAttempt(previous: MoveAttempt | null, move: MemberMove, 
   return previous?.uncertain ? previous : { key: previous?.key ?? createKey(), move, uncertain: false };
 }
 
-export function moveNotice(result: Extract<MemberMoveResult, { ok: false }>, attempt: MoveAttempt): string {
+export function moveNotice(result: Extract<MemberMoveResult, { ok: false }>, attempt: Pick<MoveAttempt, "uncertain">): string {
   return attempt.uncertain && !result.outcomeUnknown ? `${result.message} ${PRIOR_ATTEMPT_WARNING}` : result.message;
 }

@@ -235,6 +235,7 @@ reviewedSelectColumns['20261228125125'] = {
     'id', 'name', 'price_minor', 'duration_months', 'member_limit', 'is_active', 'created_at', 'updated_at',
   ],
 };
+reviewedSelectColumns['20261228131059'] = reviewedSelectColumns['20261228125125'];
 
 /**
  * The reviewed column-scoped SELECT pins of one catalog version.

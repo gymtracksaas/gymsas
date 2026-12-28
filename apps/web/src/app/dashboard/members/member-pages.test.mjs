@@ -311,3 +311,54 @@ test("a manager may collect an unpaid membership but never cancel it, and a hidd
   const list = await render("members/page.tsx", { "/members": page([member(1)]) }, { workspaceOrganization: customOrganization(["members.read"]) });
   assert.doesNotMatch(list.text, /Sans abonnement|Non payé|Payé/);
 });
+
+const archivedAt = "2026-12-28T13:00:00.000Z";
+
+test("the profile offers the archive only to people who may do it, without another read", async () => {
+  const keeper = customOrganization(["members.read", "members.archive"]);
+  for (const [workspaceOrganization, offered] of [
+    [organization, true], [keeper, true], [customOrganization(["members.read"]), false],
+    [{ ...organization, role: "manager" }, false], [{ ...organization, status: "suspended" }, false],
+  ]) {
+    for (const inDialog of [false, true]) {
+      const { text } = await profile({ inDialog, workspaceOrganization });
+      assert.equal(/Archiver/.test(text), offered, `${workspaceOrganization.role} ${inDialog}`);
+      assert.doesNotMatch(text, /Réactiver|Archivé le/);
+    }
+  }
+  assert.deepEqual((await profile({ workspaceOrganization: keeper })).paths, [`/members/${id(51)}`]);
+});
+
+test("an archived profile keeps its records and the payment, and offers no renewal, membership or reminder", async () => {
+  const { text } = await render("members/[memberId]/screen.tsx", {
+    [`/members/${id(51)}`]: member(1, { archivedAt, membershipSummary: unpaid }),
+    "/memberships": page([membership(1, "active", "2026-12-01", "2026-12-31")]),
+    "/membership-periods": { items: [period(1)], limit: 12, offset: 0, hasMore: false },
+  }, { name: "MemberProfileScreen" });
+  assert.match(text, /Archivé le 28\/12\/2026/);
+  assert.match(text, /Réactiver/);
+  assert.match(text, /Encaisser/);
+  assert.match(text, /Modifier le membre/);
+  assert.match(text, /Mensuel/);
+  assert.doesNotMatch(text, /Archiver|Renouveler|Créer un abonnement|Ajouter un abonnement|Rappel WhatsApp/);
+});
+
+test("the Members page lists the archives only when asked, in one request", async () => {
+  const usual = await render("members/page.tsx", { "/members": page([member(11)]) });
+  assert.equal(usual.queries["/members"].archived, undefined);
+  assert.match(usual.text, /Archivés/);
+  const { text, paths, queries } = await render("members/page.tsx", {
+    "/members": page([member(11, { archivedAt, membershipSummary: summary() })]),
+  }, { query: { status: "archived" } });
+  assert.deepEqual(paths, ["/members"]);
+  assert.equal(queries["/members"].archived, "true");
+  assert.equal(queries["/members"].status, undefined);
+  assert.match(text, /Archivé le 28\/12\/2026 Voir le membre/);
+  assert.doesNotMatch(text, /Renouveler|Ajouter un abonnement/);
+});
+
+test("the archive dialog sends one request at a time and keeps the warning after an uncertain answer", () => {
+  const dialog = readFileSync(new URL("./_components/archive-member-dialog.tsx", import.meta.url), "utf8");
+  assert.match(dialog, /if \(inFlight\.current\) return;\s+inFlight\.current = true;/);
+  assert.match(dialog, /setNotice\(moveNotice\(result, \{ uncertain \}\)\)/);
+});

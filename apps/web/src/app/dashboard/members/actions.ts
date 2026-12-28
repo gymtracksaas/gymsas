@@ -8,6 +8,7 @@ import type { MeContextOrganization } from "@/lib/api/me-context";
 import { normalizePhone } from "../../../lib/phone.ts";
 import { canCreateMemberAtSite, INVALID_MEMBER_PHONE_MESSAGE, MEMBER_GONE_UNSAVED_MESSAGE, MEMBER_CREATE_UNCERTAIN_MESSAGE, memberDetailHref, memberFailureMessage, memberResponseValidator, validUuid, type Member } from "./contracts";
 import { MOVE_REASON_LIMIT, MOVE_UNCERTAIN_MESSAGE, moveFailureMessage, type MemberMove, type MemberMoveResult } from "./member-move.ts";
+import { ARCHIVE_UNCERTAIN_MESSAGE, archiveFailureMessage, MEMBERSHIP_STILL_RUNNING, type MemberArchiveResult } from "./member-archive.ts";
 import { registrationReceiptLookup, type RegistrationReceiptLookup, registerCollectBody, registerCollectFields, registerCollectFailureMessage, registerCollectValidator, type RegisterCollectResult } from "./register-contract";
 import { confirmedDuplicates, createdOrDuplicateWarning, isDuplicateWarning, type DuplicateWarning, type PossibleDuplicate } from "./possible-duplicates.ts";
 import { parseReminder, parseSentReminder, type Reminder, type SentReminder } from "../_components/member-message/last-reminder.ts";
@@ -269,12 +270,45 @@ export async function moveMemberAction(organizationId: string, memberId: string,
       : { ok: false, message: moveFailureMessage(moved.failure, moved.code) };
   }
 
+  revalidateMemberLists(memberId);
+  return { ok: true, siteId: moved.data.siteId };
+}
+
+function revalidateMemberLists(memberId: string): void {
   revalidatePath("/dashboard");
   revalidatePath("/dashboard/deadlines");
   revalidatePath("/dashboard/members");
   revalidatePath("/dashboard/memberships");
   revalidatePath(`/dashboard/members/${memberId}`);
-  return { ok: true, siteId: moved.data.siteId };
+}
+
+export async function setMemberArchivedAction(
+  organizationId: string, memberId: string, key: string,
+  change: { archived: true; confirmsRunningMembership: boolean } | { archived: false },
+): Promise<MemberArchiveResult> {
+  if (![memberId, key].every((id) => typeof id === "string" && validUuid(id)) || typeof change?.archived !== "boolean" ||
+      (change.archived && typeof change.confirmsRunningMembership !== "boolean")) {
+    return { ok: false, message: archiveFailureMessage("validation") };
+  }
+
+  const saved = await createCustomerApiRequester().mutate<Member>({
+    path: `/members/${memberId}/${change.archived ? "archive" : "return"}`,
+    organizationId,
+    method: "POST",
+    idempotencyKey: key,
+    body: change.archived ? { confirmsRunningMembership: change.confirmsRunningMembership } : {},
+    validateResponse: memberResponseValidator(organizationId, memberId),
+  });
+  if (!saved.ok) {
+    if (saved.failure === "uncertain-mutation") return { ok: false, message: ARCHIVE_UNCERTAIN_MESSAGE, outcomeUnknown: true };
+    return {
+      ok: false, message: archiveFailureMessage(saved.failure, saved.code),
+      ...(saved.code === MEMBERSHIP_STILL_RUNNING ? { stillRunning: true as const } : {}),
+    };
+  }
+
+  revalidateMemberLists(memberId);
+  return { ok: true, archived: saved.data.archivedAt !== null };
 }
 
 const confirmRefusals: Partial<Record<CustomerFailure, ConfirmRefusal>> = {
