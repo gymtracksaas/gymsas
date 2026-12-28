@@ -7206,28 +7206,6 @@
       },
       {
         "schema": "private",
-        "table": "credential_delivery_intents",
-        "name": "credential_intent_staff_operation_immutable",
-        "function": "lock_staff_credential_operation_reference",
-        "before": true,
-        "row_level": true,
-        "on_insert": false,
-        "enabled": "O",
-        "definition": "CREATE TRIGGER credential_intent_staff_operation_immutable BEFORE UPDATE ON private.credential_delivery_intents FOR EACH ROW EXECUTE FUNCTION private.lock_staff_credential_operation_reference()"
-      },
-      {
-        "schema": "private",
-        "table": "credential_delivery_intents",
-        "name": "require_credential_intent_transition",
-        "function": "require_credential_intent_transition",
-        "before": true,
-        "row_level": true,
-        "on_insert": false,
-        "enabled": "O",
-        "definition": "CREATE TRIGGER require_credential_intent_transition BEFORE UPDATE ON private.credential_delivery_intents FOR EACH ROW EXECUTE FUNCTION private.require_credential_intent_transition()"
-      },
-      {
-        "schema": "private",
         "table": "credential_gates",
         "name": "credential_gate_staff_operation_immutable",
         "function": "lock_staff_credential_operation_reference",
@@ -7250,14 +7228,14 @@
       },
       {
         "schema": "private",
-        "table": "credential_gates",
-        "name": "require_credential_gate_transition",
-        "function": "require_credential_gate_transition",
+        "table": "credential_delivery_intents",
+        "name": "credential_intent_staff_operation_immutable",
+        "function": "lock_staff_credential_operation_reference",
         "before": true,
         "row_level": true,
         "on_insert": false,
         "enabled": "O",
-        "definition": "CREATE TRIGGER require_credential_gate_transition BEFORE UPDATE ON private.credential_gates FOR EACH ROW EXECUTE FUNCTION private.require_credential_gate_transition()"
+        "definition": "CREATE TRIGGER credential_intent_staff_operation_immutable BEFORE UPDATE ON private.credential_delivery_intents FOR EACH ROW EXECUTE FUNCTION private.lock_staff_credential_operation_reference()"
       },
       {
         "schema": "app",
@@ -7349,6 +7327,17 @@
       },
       {
         "schema": "app",
+        "table": "payments",
+        "name": "membership_periods_payment_origin_trigger",
+        "function": "sync_membership_period_origin",
+        "before": false,
+        "row_level": true,
+        "on_insert": true,
+        "enabled": "O",
+        "definition": "CREATE TRIGGER membership_periods_payment_origin_trigger AFTER INSERT ON app.payments FOR EACH ROW EXECUTE FUNCTION private.sync_membership_period_origin()"
+      },
+      {
+        "schema": "app",
         "table": "membership_periods",
         "name": "membership_periods_validate_trigger",
         "function": "validate_membership_period",
@@ -7416,17 +7405,6 @@
       {
         "schema": "app",
         "table": "payments",
-        "name": "membership_periods_payment_origin_trigger",
-        "function": "sync_membership_period_origin",
-        "before": false,
-        "row_level": true,
-        "on_insert": true,
-        "enabled": "O",
-        "definition": "CREATE TRIGGER membership_periods_payment_origin_trigger AFTER INSERT ON app.payments FOR EACH ROW EXECUTE FUNCTION private.sync_membership_period_origin()"
-      },
-      {
-        "schema": "app",
-        "table": "payments",
         "name": "payments_append_only_trigger",
         "function": "reject_financial_history_mutation",
         "before": true,
@@ -7470,6 +7448,28 @@
       },
       {
         "schema": "private",
+        "table": "credential_gates",
+        "name": "require_credential_gate_transition",
+        "function": "require_credential_gate_transition",
+        "before": true,
+        "row_level": true,
+        "on_insert": false,
+        "enabled": "O",
+        "definition": "CREATE TRIGGER require_credential_gate_transition BEFORE UPDATE ON private.credential_gates FOR EACH ROW EXECUTE FUNCTION private.require_credential_gate_transition()"
+      },
+      {
+        "schema": "private",
+        "table": "credential_delivery_intents",
+        "name": "require_credential_intent_transition",
+        "function": "require_credential_intent_transition",
+        "before": true,
+        "row_level": true,
+        "on_insert": false,
+        "enabled": "O",
+        "definition": "CREATE TRIGGER require_credential_intent_transition BEFORE UPDATE ON private.credential_delivery_intents FOR EACH ROW EXECUTE FUNCTION private.require_credential_intent_transition()"
+      },
+      {
+        "schema": "private",
         "table": "provisioning_operations",
         "name": "require_immutable_provisioning_anchor",
         "function": "require_immutable_provisioning_anchor",
@@ -7478,6 +7478,17 @@
         "on_insert": false,
         "enabled": "O",
         "definition": "CREATE TRIGGER require_immutable_provisioning_anchor BEFORE UPDATE ON private.provisioning_operations FOR EACH ROW EXECUTE FUNCTION private.require_immutable_provisioning_anchor()"
+      },
+      {
+        "schema": "app",
+        "table": "staff_memberships",
+        "name": "require_provisioning_owner_organization",
+        "function": "require_provisioning_owner_organization",
+        "before": true,
+        "row_level": true,
+        "on_insert": true,
+        "enabled": "O",
+        "definition": "CREATE TRIGGER require_provisioning_owner_organization BEFORE INSERT ON app.staff_memberships FOR EACH ROW EXECUTE FUNCTION private.require_provisioning_owner_organization()"
       },
       {
         "schema": "app",
@@ -7511,17 +7522,6 @@
         "on_insert": false,
         "enabled": "O",
         "definition": "CREATE TRIGGER sites_dashboard_cash_timezone_rebuild AFTER UPDATE OF timezone ON app.sites FOR EACH ROW WHEN (((old.timezone)::text IS DISTINCT FROM (new.timezone)::text)) EXECUTE FUNCTION private.dashboard_cash_rebuild_site_timezone()"
-      },
-      {
-        "schema": "app",
-        "table": "staff_memberships",
-        "name": "require_provisioning_owner_organization",
-        "function": "require_provisioning_owner_organization",
-        "before": true,
-        "row_level": true,
-        "on_insert": true,
-        "enabled": "O",
-        "definition": "CREATE TRIGGER require_provisioning_owner_organization BEFORE INSERT ON app.staff_memberships FOR EACH ROW EXECUTE FUNCTION private.require_provisioning_owner_organization()"
       },
       {
         "schema": "app",
