@@ -124,8 +124,13 @@ test("member import screens and actions stay inside their request budget", async
     expect(inspect.calls).toEqual(["POST /member-imports/inspect"]);
 
     const created = await measure("create draft", async () => {
+      const draftResponse = page.waitForResponse((response) =>
+        response.request().method() === "POST" && new URL(response.url()).pathname === "/dashboard/members/import/drafts");
       await page.getByRole("button", { name: "Vérifier les lignes", exact: true }).click();
-      await expect(page.getByRole("heading", { level: 2, name: "Vérifier et corriger les lignes" })).toBeVisible();
+      const draftCreated = await draftResponse;
+      expect(await draftCreated.json()).toMatchObject({ status: "draft", totalRows: 4 });
+      expect(draftCreated.status()).toBe(201);
+      await expect(page.getByRole("heading", { level: 2, name: "Vérifier et corriger les lignes", exact: true })).toBeVisible();
       await expect(page.getByText("Ligne 5", { exact: true })).toBeVisible();
     });
     expect(created.calls.filter((call) => call === "POST /member-imports/drafts")).toHaveLength(1);
@@ -166,7 +171,7 @@ test("member import screens and actions stay inside their request budget", async
 
     const reopened = await measure("reopen draft", async () => {
       await page.getByRole("button", { name: "Reprendre", exact: true }).click();
-      await expect(page.getByRole("heading", { level: 2, name: "Vérifier et corriger les lignes" })).toBeVisible();
+      await expect(page.getByRole("heading", { level: 2, name: "Vérifier et corriger les lignes", exact: true })).toBeVisible();
       await expect(page.getByText("Corrigée", { exact: true })).toBeVisible();
     });
     expect(reopened.calls).toEqual(["GET /member-imports/drafts/:id"]);

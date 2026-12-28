@@ -59,9 +59,14 @@ test("owner uploads, corrects, skips, compares, reopens and cancels an import dr
   await expect(page.getByRole("heading", { level: 2, name: /Associer les colonnes/ })).toBeVisible();
   const verify = page.getByRole("button", { name: "Vérifier les lignes", exact: true });
   await expect(verify).toBeEnabled();
+  const draftResponse = page.waitForResponse((response) =>
+    response.request().method() === "POST" && new URL(response.url()).pathname === "/dashboard/members/import/drafts");
   await verify.click();
+  const draftCreated = await draftResponse;
+  expect(await draftCreated.json()).toMatchObject({ status: "draft", totalRows: 4 });
+  expect(draftCreated.status()).toBe(201);
 
-  await expect(page.getByRole("heading", { level: 2, name: "Vérifier et corriger les lignes" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 2, name: "Vérifier et corriger les lignes", exact: true })).toBeVisible();
   await expectNoHorizontalOverflow(page);
 
   const row = (rowNumber: number) => page.locator("li").filter({
@@ -110,7 +115,7 @@ test("owner uploads, corrects, skips, compares, reopens and cancels an import dr
   await expect(draftCard).toContainText("1 ignorée");
   await draftCard.getByRole("button", { name: "Reprendre", exact: true }).click();
 
-  await expect(page.getByRole("heading", { level: 2, name: "Vérifier et corriger les lignes" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 2, name: "Vérifier et corriger les lignes", exact: true })).toBeVisible();
   await expect(row(3).getByText("Corrigée", { exact: true })).toBeVisible();
   await expect(row(3).getByRole("checkbox", { name: "Sélectionner la ligne 3 pour l’import" })).toBeChecked();
   await expect(row(4).getByText("Ignorée", { exact: true })).toBeVisible();
