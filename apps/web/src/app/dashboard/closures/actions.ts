@@ -2,6 +2,7 @@
 
 import { createCustomerApiRequester, type CustomerFailure } from "@/lib/api/customer-api";
 import {
+  CLOSURE_PAGE_SIZE,
   closureCreateResponse,
   closureDetailResponse,
   closureExtendResponse,
@@ -43,6 +44,27 @@ function validReason(value: unknown): value is string {
   return reason.length > 0 && [...reason].length <= 500;
 }
 
+function validPage(limit: unknown, offset: unknown): { limit: number; offset: number } | null {
+  const pageLimit = limit === undefined ? CLOSURE_PAGE_SIZE : limit;
+  const pageOffset = offset === undefined ? 0 : offset;
+  if (typeof pageLimit !== "number" || !Number.isSafeInteger(pageLimit) ||
+      pageLimit < 1 || pageLimit > 100 ||
+      typeof pageOffset !== "number" || !Number.isSafeInteger(pageOffset) ||
+      pageOffset < 0 || pageOffset > 100000) return null;
+  return { limit: pageLimit, offset: pageOffset };
+}
+
+function validMembershipIds(value: unknown): value is string[] | undefined {
+  if (value === undefined) return true;
+  if (!Array.isArray(value) || value.length === 0 || value.length > 200) return false;
+  const ids = value.filter(validUuid);
+  return ids.length === value.length && new Set(ids).size === value.length;
+}
+
+function pageQuery(page: { limit: number; offset: number }): string {
+  return `limit=${page.limit}&offset=${page.offset}`;
+}
+
 function failureMessage(failure: CustomerFailure, action: "preview" | "read" | "write"): string {
   if (failure === "organization-inactive") return "Cette salle est en lecture seule.";
   if (failure === "forbidden") return "Vous n’avez pas accès à cette fermeture ou à ce site.";
@@ -56,12 +78,18 @@ function failureMessage(failure: CustomerFailure, action: "preview" | "read" | "
   return "Le service est momentanément indisponible. Réessayez.";
 }
 
-export async function loadClosureDetailAction(input: { organizationId: string; id: string }): Promise<ClosureDetailOutcome> {
-  if (!validUuid(input?.organizationId) || !validUuid(input?.id)) {
+export async function loadClosureDetailAction(input: {
+  organizationId: string;
+  id: string;
+  limit?: number;
+  offset?: number;
+}): Promise<ClosureDetailOutcome> {
+  const page = validPage(input?.limit, input?.offset);
+  if (!validUuid(input?.organizationId) || !validUuid(input?.id) || !page) {
     return { ok: false, message: "Fermeture invalide." };
   }
   const response = await createCustomerApiRequester()({
-    path: `/closures/${input.id}`,
+    path: `/closures/${input.id}?${pageQuery(page)}`,
     organizationId: input.organizationId,
     validateResponse: closureDetailResponse,
   });
@@ -74,13 +102,17 @@ export async function previewClosureAction(input: {
   siteId: string;
   startsOn: string;
   endsOn: string;
+  limit?: number;
+  offset?: number;
 }): Promise<ClosurePreviewOutcome> {
-  if (!validUuid(input?.organizationId) || !validUuid(input?.siteId) || !validRange(input.startsOn, input.endsOn)) {
+  const page = validPage(input?.limit, input?.offset);
+  if (!validUuid(input?.organizationId) || !validUuid(input?.siteId) ||
+      !validRange(input.startsOn, input.endsOn) || !page) {
     return { ok: false, message: "Choisissez un site et des dates valides." };
   }
   const response = await createCustomerApiRequester().mutate({
     method: "POST",
-    path: "/closures/preview",
+    path: `/closures/preview?${pageQuery(page)}`,
     organizationId: input.organizationId,
     body: { siteId: input.siteId, startsOn: input.startsOn, endsOn: input.endsOn },
     validateResponse: closurePreviewResponse,
@@ -117,8 +149,10 @@ export async function extendClosureAction(input: {
   organizationId: string;
   id: string;
   key: string;
+  membershipIds?: string[];
 }): Promise<ClosureExtendOutcome> {
-  if (!validUuid(input?.organizationId) || !validUuid(input?.id) || !validKey(input.key)) {
+  if (!validUuid(input?.organizationId) || !validUuid(input?.id) || !validKey(input.key) ||
+      !validMembershipIds(input.membershipIds)) {
     return { ok: false, message: "Fermeture invalide." };
   }
   const response = await createCustomerApiRequester().mutate({
@@ -126,7 +160,7 @@ export async function extendClosureAction(input: {
     path: `/closures/${input.id}/extend`,
     organizationId: input.organizationId,
     idempotencyKey: input.key,
-    body: {},
+    body: input.membershipIds === undefined ? {} : { membershipIds: input.membershipIds },
     validateResponse: closureExtendResponse,
   });
   if (!response.ok) return { ok: false, message: failureMessage(response.failure, "write") };

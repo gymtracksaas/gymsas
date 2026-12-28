@@ -13,9 +13,12 @@ import {
 } from "./contracts.ts";
 
 const id = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+const previewCandidate = {
+  membershipId: id(10), name: "Amina Idrissi", memberCode: 124,
+  currentEndDate: "2026-04-30", lostDays: 5, newEndDate: "2026-05-05",
+};
 const candidate = {
-  membershipId: id(10), memberId: id(11), name: "Amina Idrissi", firstName: "Amina",
-  phone: "+212612345678", memberCode: 124, currentEndDate: "2026-04-30", lostDays: 5, newEndDate: "2026-05-05",
+  ...previewCandidate, memberId: id(11), firstName: "Amina", phone: "+212612345678",
 };
 const closure = {
   id: id(20), organizationId: id(1), siteId: id(2), siteName: "Centre",
@@ -23,7 +26,8 @@ const closure = {
   createdAt: "2026-02-01T10:00:00.000Z", createdByAuthUserId: id(99),
 };
 const detail = {
-  closure, closureDays: 5, concernedCount: 1, activeExtensionCount: 0, undoneExtensionCount: 0,
+  closure, closureDays: 5, concernedCount: 1, limit: 25, offset: 0, hasMore: false,
+  activeExtensionCount: 0, undoneExtensionCount: 0,
   candidates: [{ ...candidate, alreadyExtended: false, extensionStatus: null, extensionId: null }],
 };
 const change = {
@@ -39,13 +43,17 @@ const change = {
 test("a preview and its candidates are accepted only in the agreed shape", () => {
   const preview = {
     siteId: id(2), siteName: "Centre", startsOn: "2026-02-10", endsOn: "2026-02-14",
-    closureDays: 5, concernedCount: 1, candidates: [candidate],
+    closureDays: 5, concernedCount: 1, limit: 25, offset: 0, hasMore: false,
+    candidates: [previewCandidate],
   };
   assert.deepEqual(closurePreviewResponse(preview), preview);
   for (const wrong of [
     { ...preview, startsOn: "2026-02-15" }, { ...preview, endsOn: "2026-02-30" },
-    { ...preview, closureDays: -1 }, { ...preview, candidates: [{ ...candidate, lostDays: "5" }] },
+    { ...preview, closureDays: -1 }, { ...preview, candidates: [{ ...previewCandidate, lostDays: "5" }] },
+    { ...preview, candidates: [{ ...previewCandidate, membershipId: "not-a-uuid" }] },
+    { ...preview, candidates: [previewCandidate, previewCandidate], limit: 1 },
     { ...preview, siteId: "not-a-uuid" }, { ...preview, concernedCount: null },
+    { ...preview, limit: 0 }, { ...preview, offset: -1 }, { ...preview, hasMore: "no" },
   ]) assert.throws(() => closurePreviewResponse(wrong));
 });
 
@@ -66,6 +74,8 @@ test("a list, its detail and its summary keep the counts and dates of the API", 
   assert.throws(() => closureListResponse({ ...page, items: [{ ...item, endsOn: "2026-02-09" }] }));
   assert.throws(() => closureListResponse({ ...page, items: [item, item], limit: 1 }));
   assert.throws(() => closureDetailResponse({ ...detail, candidates: [{ ...detail.candidates[0], extensionStatus: "other" }] }));
+  assert.throws(() => closureDetailResponse({ ...detail, candidates: [detail.candidates[0], detail.candidates[0]], limit: 1 }));
+  assert.throws(() => closureDetailResponse({ ...detail, hasMore: undefined }));
 });
 
 test("an extension and an undo return the changed periods and skipped members", () => {
@@ -79,4 +89,12 @@ test("an extension and an undo return the changed periods and skipped members", 
   assert.deepEqual(closureUndoResponse(undone), undone);
   assert.throws(() => closureExtendResponse({ ...extended, extended: [{ ...change, periods: [{ ...change.periods[0], periodId: "x" }] }] }));
   assert.throws(() => closureUndoResponse({ ...undone, skipped: [{ ...undone.skipped[0], reason: 1 }] }));
+
+  const many = Array.from({ length: 201 }, (_, index) => ({ ...change, membershipId: id(1000 + index) }));
+  assert.equal(closureExtendResponse({ ...extended, extendedCount: 201, extended: many }).extended.length, 201);
+  assert.equal(closureUndoResponse({ ...undone, restoredCount: 201, restored: many }).restored.length, 201);
+  assert.equal(closureUndoResponse({
+    ...undone, skippedCount: 201, restoredCount: 0, restored: [],
+    skipped: Array.from({ length: 201 }, (_, index) => ({ ...undone.skipped[0], membershipId: id(1000 + index) })),
+  }).skipped.length, 201);
 });

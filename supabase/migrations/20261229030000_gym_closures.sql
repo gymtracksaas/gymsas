@@ -98,6 +98,14 @@ CREATE INDEX site_closure_extensions_closure_idx
   ON app.site_closure_extensions (organization_id, closure_id, created_at, id);
 CREATE INDEX site_closure_extensions_membership_idx
   ON app.site_closure_extensions (organization_id, membership_id, created_at, id);
+CREATE INDEX site_closure_extensions_site_idx
+  ON app.site_closure_extensions (organization_id, site_id, closure_id);
+CREATE INDEX site_closure_extensions_active_idx
+  ON app.site_closure_extensions (organization_id, closure_id, id)
+  WHERE status = 'active';
+CREATE INDEX memberships_site_closure_active_idx
+  ON app.memberships (organization_id, site_id, start_date, end_date)
+  WHERE status = 'active';
 
 CREATE TABLE app.site_closure_extension_periods (
   id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -132,6 +140,8 @@ CREATE INDEX site_closure_extension_periods_period_idx
   ON app.site_closure_extension_periods (organization_id, period_id, id);
 CREATE INDEX site_closure_extension_periods_membership_idx
   ON app.site_closure_extension_periods (organization_id, membership_id, id);
+CREATE INDEX site_closure_extension_periods_site_idx
+  ON app.site_closure_extension_periods (organization_id, site_id, extension_id);
 
 CREATE TABLE app.site_closure_extension_days (
   organization_id uuid NOT NULL,
@@ -158,6 +168,8 @@ CREATE UNIQUE INDEX site_closure_extension_days_active_key
   WHERE active;
 CREATE INDEX site_closure_extension_days_membership_idx
   ON app.site_closure_extension_days (organization_id, membership_id, active, day);
+CREATE INDEX site_closure_extension_days_site_idx
+  ON app.site_closure_extension_days (organization_id, site_id, day);
 
 ALTER TABLE app.site_closures OWNER TO postgres;
 ALTER TABLE app.site_closure_extensions OWNER TO postgres;
@@ -378,35 +390,40 @@ STABLE
 SECURITY DEFINER
 SET search_path = pg_catalog
 AS $$
-  SELECT m.id, c.id, c.full_name::text, COALESCE(c.first_name, c.full_name)::text,
-    c.phone::text, c.member_code, m.end_date,
-    COALESCE(ext.lost_days,
-      count(*) FILTER (WHERE dl.extension_id IS NULL)::integer),
-    COALESCE(ext.after_end_date,
-      (m.end_date + count(*) FILTER (WHERE dl.extension_id IS NULL)::integer)::date),
-    ext.id IS NOT NULL,
-    ext.status::text,
-    ext.id
-  FROM app.memberships m
-  JOIN app.customers c
-    ON c.organization_id = m.organization_id AND c.id = m.customer_id
-  JOIN LATERAL generate_series(
-    0, (LEAST(p_ends, m.end_date) - GREATEST(p_starts, m.start_date))
-  ) AS g(day_offset) ON true
-  LEFT JOIN app.site_closure_extension_days dl
-    ON dl.organization_id = m.organization_id AND dl.membership_id = m.id
-    AND dl.day = (GREATEST(p_starts, m.start_date) + g.day_offset::integer)::date AND dl.active
-  LEFT JOIN app.site_closure_extensions ext
-    ON ext.organization_id = m.organization_id AND ext.membership_id = m.id
-    AND ext.closure_id = p_closure_id
-  WHERE m.organization_id = p_organization_id
-    AND m.site_id = p_site_id
-    AND m.status = 'active'
-    AND c.archived_at IS NULL
-    AND m.start_date <= p_ends
-    AND m.end_date >= p_starts
-  GROUP BY m.id, c.id, ext.id, ext.status, ext.lost_days, ext.after_end_date
-  HAVING ext.id IS NOT NULL OR count(*) FILTER (WHERE dl.extension_id IS NULL) > 0;
+  WITH base AS (
+    SELECT m.id, c.id AS customer_id, c.full_name::text, COALESCE(c.first_name, c.full_name)::text AS first_name,
+      c.phone::text, c.member_code, m.end_date,
+      (LEAST(p_ends, m.end_date) - GREATEST(p_starts, m.start_date) + 1)::integer AS gross_days,
+      COALESCE(compensated.count, 0)::integer AS compensated_days,
+      ext.id AS extension_id, ext.lost_days AS extension_lost_days,
+      ext.after_end_date, ext.status::text AS extension_status
+    FROM app.memberships m
+    JOIN app.customers c
+      ON c.organization_id = m.organization_id AND c.id = m.customer_id
+    LEFT JOIN LATERAL (
+      SELECT count(*)::integer AS count
+      FROM app.site_closure_extension_days d
+      WHERE d.organization_id = m.organization_id AND d.membership_id = m.id AND d.active
+        AND d.day BETWEEN GREATEST(p_starts, m.start_date) AND LEAST(p_ends, m.end_date)
+    ) AS compensated ON true
+    LEFT JOIN app.site_closure_extensions ext
+      ON ext.organization_id = m.organization_id AND ext.membership_id = m.id
+      AND ext.closure_id = p_closure_id
+    WHERE m.organization_id = p_organization_id
+      AND m.site_id = p_site_id
+      AND m.status = 'active'
+      AND c.archived_at IS NULL
+      AND m.start_date <= p_ends
+      AND m.end_date >= p_starts
+  )
+  SELECT b.id, b.customer_id, b.full_name, b.first_name, b.phone, b.member_code, b.end_date,
+    COALESCE(b.extension_lost_days, b.gross_days - b.compensated_days),
+    COALESCE(b.after_end_date, (b.end_date + b.gross_days - b.compensated_days)::date),
+    b.extension_id IS NOT NULL,
+    b.extension_status,
+    b.extension_id
+  FROM base b
+  WHERE b.extension_id IS NOT NULL OR b.gross_days > b.compensated_days;
 $$;
 REVOKE ALL ON FUNCTION private.site_closure_candidate_rows(uuid, uuid, date, date, uuid)
   FROM PUBLIC, anon, authenticated, service_role, gymtrack_runtime;
@@ -744,7 +761,8 @@ GRANT EXECUTE ON FUNCTION private.site_closure_message_check(uuid, uuid)
   TO gymtrack_runtime;
 
 CREATE FUNCTION private.site_closure_preview(
-  p_organization_id uuid, p_site_id uuid, p_starts date, p_ends date
+  p_organization_id uuid, p_site_id uuid, p_starts date, p_ends date,
+  p_limit integer DEFAULT 25, p_offset integer DEFAULT 0
 ) RETURNS jsonb
 LANGUAGE plpgsql
 STABLE
@@ -767,24 +785,26 @@ BEGIN
   SELECT s.name INTO site_name FROM app.sites s
     WHERE s.organization_id = p_organization_id AND s.id = p_site_id;
   IF NOT FOUND THEN RETURN jsonb_build_object('state', 'not_found'); END IF;
-  IF p_starts IS NULL OR p_ends IS NULL OR p_ends < p_starts OR p_ends - p_starts > 366 THEN
+  IF p_starts IS NULL OR p_ends IS NULL OR p_ends < p_starts OR p_ends - p_starts > 366
+    OR p_limit IS NULL OR p_limit < 1 OR p_limit > 100
+    OR p_offset IS NULL OR p_offset < 0 OR p_offset > 100000
+  THEN
     RETURN jsonb_build_object('state', 'invalid');
   END IF;
-  SELECT count(*)::integer,
+  SELECT COALESCE(max(row.total_count), 0)::integer,
     COALESCE(jsonb_agg(jsonb_build_object(
       'membershipId', row.membership_id,
-      'memberId', row.customer_id,
       'name', row.full_name,
-      'firstName', row.first_name,
-      'phone', row.phone,
       'memberCode', row.member_code,
       'currentEndDate', row.current_end_date,
       'lostDays', row.lost_days,
       'newEndDate', row.new_end_date
-    ) ORDER BY row.full_name, row.membership_id) FILTER (WHERE row.rank <= 200), '[]'::jsonb)
+    ) ORDER BY row.full_name, row.membership_id)
+      FILTER (WHERE row.rank > p_offset AND row.rank <= p_offset + p_limit), '[]'::jsonb)
   INTO candidate_count, candidates
   FROM (
-    SELECT c.*, row_number() OVER (ORDER BY c.full_name, c.membership_id) AS rank
+    SELECT c.*, count(*) OVER () AS total_count,
+      row_number() OVER (ORDER BY c.full_name, c.membership_id) AS rank
     FROM private.site_closure_candidate_rows(
       p_organization_id, p_site_id, p_starts, p_ends, NULL
     ) c
@@ -797,13 +817,16 @@ BEGIN
     'endsOn', p_ends,
     'closureDays', (p_ends - p_starts + 1),
     'concernedCount', candidate_count,
+    'limit', p_limit,
+    'offset', p_offset,
+    'hasMore', candidate_count > p_offset + jsonb_array_length(candidates),
     'candidates', candidates
   );
 END;
 $$;
-REVOKE ALL ON FUNCTION private.site_closure_preview(uuid, uuid, date, date)
+REVOKE ALL ON FUNCTION private.site_closure_preview(uuid, uuid, date, date, integer, integer)
   FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION private.site_closure_preview(uuid, uuid, date, date)
+GRANT EXECUTE ON FUNCTION private.site_closure_preview(uuid, uuid, date, date, integer, integer)
   TO gymtrack_runtime;
 
 CREATE FUNCTION private.create_site_closure(
@@ -856,23 +879,11 @@ DECLARE
   actor uuid := NULLIF(current_setting('gymtrack.auth_user_id', true), '')::uuid;
   closure app.site_closures%ROWTYPE;
   org_status text;
-  agreement app.memberships%ROWTYPE;
-  member_archived timestamptz;
-  cand record;
-  period_rec record;
-  lost_dates date[];
-  lost_count integer;
-  v_extension_id uuid;
-  v_new_end date;
-  v_old_start date;
-  v_old_end date;
-  v_old_due date;
-  v_new_start date;
-  v_new_end_period date;
-  v_new_due date;
-  period_changes jsonb;
+  new_extension_ids uuid[] := ARRAY[]::uuid[];
   results jsonb := '[]'::jsonb;
   already_count integer := 0;
+  max_rank integer := 0;
+  rank_no integer;
   changed timestamptz := clock_timestamp();
 BEGIN
   IF NOT private.closure_actor_allowed(p_organization_id, NULL) THEN
@@ -893,120 +904,163 @@ BEGIN
   WHERE e.organization_id = p_organization_id AND e.closure_id = p_closure_id
     AND (p_membership_ids IS NULL OR e.membership_id = ANY (p_membership_ids));
 
-  FOR cand IN
-    SELECT * FROM private.site_closure_candidate_rows(
-      p_organization_id, closure.site_id, closure.starts_on, closure.ends_on, closure.id
-    ) c
-    WHERE NOT c.already_extended AND c.lost_days > 0
-      AND (p_membership_ids IS NULL OR c.membership_id = ANY (p_membership_ids))
-    ORDER BY c.full_name, c.membership_id
-  LOOP
-    SELECT * INTO agreement FROM app.memberships m
-      WHERE m.organization_id = p_organization_id AND m.id = cand.membership_id
-      FOR UPDATE;
-    SELECT c.archived_at INTO member_archived FROM app.customers c
-      WHERE c.organization_id = p_organization_id AND c.id = agreement.customer_id;
-    IF NOT FOUND OR agreement.status <> 'active' OR member_archived IS NOT NULL THEN
-      CONTINUE;
-    END IF;
-
-    SELECT COALESCE(array_agg(
-      (GREATEST(closure.starts_on, agreement.start_date) + g.day_offset::integer)::date
-      ORDER BY g.day_offset
-    ), ARRAY[]::date[]) INTO lost_dates
-    FROM generate_series(
-      0, (LEAST(closure.ends_on, agreement.end_date) - GREATEST(closure.starts_on, agreement.start_date))
-    ) AS g(day_offset)
+  WITH locked AS (
+    SELECT m.id, m.customer_id, m.start_date, m.end_date
+    FROM app.memberships m
+    JOIN app.customers c
+      ON c.organization_id = m.organization_id AND c.id = m.customer_id
+    WHERE m.organization_id = p_organization_id
+      AND m.site_id = closure.site_id
+      AND m.status = 'active'
+      AND c.archived_at IS NULL
+      AND m.start_date <= closure.ends_on
+      AND m.end_date >= closure.starts_on
+      AND (p_membership_ids IS NULL OR m.id = ANY (p_membership_ids))
+      AND NOT EXISTS (
+        SELECT 1 FROM app.site_closure_extensions e
+        WHERE e.organization_id = p_organization_id AND e.closure_id = closure.id
+          AND e.membership_id = m.id
+      )
+    ORDER BY m.id
+    FOR UPDATE OF m
+  ),
+  lost AS (
+    SELECT l.id AS membership_id, l.customer_id, l.end_date, d.day::date AS day
+    FROM locked l
+    CROSS JOIN LATERAL generate_series(
+      GREATEST(closure.starts_on, l.start_date),
+      LEAST(closure.ends_on, l.end_date),
+      interval '1 day'
+    ) AS d(day)
     WHERE NOT EXISTS (
-      SELECT 1 FROM app.site_closure_extension_days d
-      WHERE d.organization_id = p_organization_id AND d.membership_id = agreement.id
-        AND d.day = (GREATEST(closure.starts_on, agreement.start_date) + g.day_offset::integer)::date
-        AND d.active
-    );
-    lost_count := cardinality(lost_dates);
-    IF lost_count = 0 THEN CONTINUE; END IF;
-
-    IF EXISTS (
-      SELECT 1 FROM app.site_closure_extensions e
-      WHERE e.organization_id = p_organization_id AND e.closure_id = closure.id
-        AND e.membership_id = agreement.id
-    ) THEN
-      already_count := already_count + 1;
-      CONTINUE;
-    END IF;
-
-    v_new_end := agreement.end_date + lost_count;
+      SELECT 1 FROM app.site_closure_extension_days ed
+      WHERE ed.organization_id = p_organization_id AND ed.membership_id = l.id
+        AND ed.day = d.day::date AND ed.active
+    )
+  ),
+  computed AS (
+    SELECT l.membership_id AS id, l.customer_id, l.end_date,
+      count(*)::integer AS lost_days,
+      array_agg(l.day ORDER BY l.day) AS lost_dates
+    FROM lost l
+    GROUP BY l.membership_id, l.customer_id, l.end_date
+  ),
+  inserted AS (
     INSERT INTO app.site_closure_extensions(
       organization_id, site_id, closure_id, customer_id, membership_id,
       before_end_date, after_end_date, lost_days, status, created_by_auth_user_id, created_at
-    ) VALUES (
-      p_organization_id, closure.site_id, closure.id, agreement.customer_id, agreement.id,
-      agreement.end_date, v_new_end, lost_count, 'active', actor, changed
-    ) RETURNING id INTO v_extension_id;
-
+    )
+    SELECT p_organization_id, closure.site_id, closure.id, c.customer_id, c.id,
+      c.end_date, c.end_date + c.lost_days, c.lost_days, 'active', actor, changed
+    FROM computed c
+    RETURNING id, membership_id
+  ),
+  inserted_days AS (
     INSERT INTO app.site_closure_extension_days(
       organization_id, site_id, extension_id, membership_id, day, active
     )
-    SELECT p_organization_id, closure.site_id, v_extension_id, agreement.id, lost.day, true
-    FROM unnest(lost_dates) AS lost(day);
+    SELECT p_organization_id, closure.site_id, i.id, i.membership_id, d.day, true
+    FROM inserted i
+    JOIN computed c ON c.id = i.membership_id
+    CROSS JOIN LATERAL unnest(c.lost_dates) AS d(day)
+  ),
+  period_ledger AS (
+    INSERT INTO app.site_closure_extension_periods(
+      organization_id, site_id, extension_id, membership_id, period_id,
+      before_starts_on, before_ends_on_exclusive, before_due_date,
+      after_starts_on, after_ends_on_exclusive, after_due_date
+    )
+    SELECT p_organization_id, closure.site_id, i.id, i.membership_id, p.id,
+      p.starts_on, p.ends_on_exclusive, p.due_date,
+      p.starts_on + (count(d.day) FILTER (WHERE d.day < p.starts_on))::integer,
+      p.ends_on_exclusive + (count(d.day) FILTER (WHERE d.day < p.ends_on_exclusive))::integer,
+      p.due_date + (count(d.day) FILTER (WHERE d.day < p.due_date))::integer
+    FROM inserted i
+    JOIN computed c ON c.id = i.membership_id
+    JOIN app.membership_periods p
+      ON p.organization_id = p_organization_id AND p.membership_id = i.membership_id
+      AND p.status <> 'cancelled'
+    CROSS JOIN LATERAL unnest(c.lost_dates) AS d(day)
+    GROUP BY i.id, i.membership_id, p.id, p.starts_on, p.ends_on_exclusive, p.due_date
+  )
+  SELECT COALESCE(array_agg(id ORDER BY id), ARRAY[]::uuid[])
+  INTO new_extension_ids
+  FROM inserted;
 
-    period_changes := '[]'::jsonb;
-    FOR period_rec IN
-      SELECT p.* FROM app.membership_periods p
-      WHERE p.organization_id = p_organization_id AND p.membership_id = agreement.id
-        AND p.status <> 'cancelled'
-      ORDER BY p.starts_on DESC, p.id DESC
-    LOOP
-      v_old_start := period_rec.starts_on;
-      v_old_end := period_rec.ends_on_exclusive;
-      v_old_due := period_rec.due_date;
-      SELECT v_old_start + count(*)::integer INTO v_new_start
-      FROM unnest(lost_dates) AS lost(day) WHERE lost.day < v_old_start;
-      SELECT v_old_end + count(*)::integer INTO v_new_end_period
-      FROM unnest(lost_dates) AS lost(day) WHERE lost.day < v_old_end;
-      SELECT v_old_due + count(*)::integer INTO v_new_due
-      FROM unnest(lost_dates) AS lost(day) WHERE lost.day < v_old_due;
-      INSERT INTO app.site_closure_extension_periods(
-        organization_id, site_id, extension_id, membership_id, period_id,
-        before_starts_on, before_ends_on_exclusive, before_due_date,
-        after_starts_on, after_ends_on_exclusive, after_due_date
-      ) VALUES (
-        p_organization_id, closure.site_id, v_extension_id, agreement.id, period_rec.id,
-        v_old_start, v_old_end, v_old_due, v_new_start, v_new_end_period, v_new_due
-      );
-      IF (v_old_start, v_old_end, v_old_due)
-        IS DISTINCT FROM (v_new_start, v_new_end_period, v_new_due)
-      THEN
-        UPDATE app.membership_periods p
-        SET starts_on = v_new_start, ends_on_exclusive = v_new_end_period, due_date = v_new_due
-        WHERE p.organization_id = p_organization_id AND p.id = period_rec.id;
-      END IF;
-      period_changes := period_changes || jsonb_build_array(jsonb_build_object(
-        'periodId', period_rec.id,
-        'before', jsonb_build_object(
-          'startsOn', v_old_start, 'endsOnExclusive', v_old_end, 'dueDate', v_old_due
-        ),
-        'after', jsonb_build_object(
-          'startsOn', v_new_start, 'endsOnExclusive', v_new_end_period, 'dueDate', v_new_due
-        )
-      ));
+  IF cardinality(new_extension_ids) > 0 THEN
+    SELECT COALESCE(max(rn), 0) INTO max_rank
+    FROM (
+      SELECT row_number() OVER (
+        PARTITION BY ep.membership_id
+        ORDER BY ep.before_starts_on DESC, ep.period_id DESC
+      ) AS rn
+      FROM app.site_closure_extension_periods ep
+      WHERE ep.organization_id = p_organization_id
+        AND ep.extension_id = ANY (new_extension_ids)
+    ) ranked;
+
+    FOR rank_no IN 1..max_rank LOOP
+      UPDATE app.membership_periods p
+      SET starts_on = ep.after_starts_on,
+          ends_on_exclusive = ep.after_ends_on_exclusive,
+          due_date = ep.after_due_date
+      FROM (
+        SELECT ep.*, row_number() OVER (
+          PARTITION BY ep.membership_id
+          ORDER BY ep.before_starts_on DESC, ep.period_id DESC
+        ) AS rn
+        FROM app.site_closure_extension_periods ep
+        WHERE ep.organization_id = p_organization_id
+          AND ep.extension_id = ANY (new_extension_ids)
+      ) ep
+      WHERE p.organization_id = p_organization_id
+        AND p.id = ep.period_id
+        AND ep.rn = rank_no
+        AND (p.starts_on, p.ends_on_exclusive, p.due_date)
+          IS DISTINCT FROM (ep.after_starts_on, ep.after_ends_on_exclusive, ep.after_due_date);
     END LOOP;
 
     UPDATE app.memberships m
-    SET end_date = v_new_end, updated_at = changed
-    WHERE m.organization_id = p_organization_id AND m.id = agreement.id;
+    SET end_date = e.after_end_date, updated_at = changed
+    FROM app.site_closure_extensions e
+    WHERE e.organization_id = p_organization_id
+      AND e.id = ANY (new_extension_ids)
+      AND m.organization_id = e.organization_id
+      AND m.id = e.membership_id;
 
-    results := results || jsonb_build_array(jsonb_build_object(
-      'membershipId', agreement.id,
-      'extensionId', v_extension_id,
-      'memberId', agreement.customer_id,
-      'name', cand.full_name,
-      'beforeEndDate', agreement.end_date,
-      'afterEndDate', v_new_end,
-      'lostDays', lost_count,
-      'periods', period_changes
-    ));
-  END LOOP;
+    SELECT COALESCE(jsonb_agg(jsonb_build_object(
+      'membershipId', e.membership_id,
+      'extensionId', e.id,
+      'memberId', e.customer_id,
+      'name', c.full_name,
+      'beforeEndDate', e.before_end_date,
+      'afterEndDate', e.after_end_date,
+      'lostDays', e.lost_days,
+      'periods', COALESCE((
+        SELECT jsonb_agg(jsonb_build_object(
+          'periodId', ep.period_id,
+          'before', jsonb_build_object(
+            'startsOn', ep.before_starts_on,
+            'endsOnExclusive', ep.before_ends_on_exclusive,
+            'dueDate', ep.before_due_date
+          ),
+          'after', jsonb_build_object(
+            'startsOn', ep.after_starts_on,
+            'endsOnExclusive', ep.after_ends_on_exclusive,
+            'dueDate', ep.after_due_date
+          )
+        ) ORDER BY ep.before_starts_on, ep.period_id)
+        FROM app.site_closure_extension_periods ep
+        WHERE ep.organization_id = e.organization_id AND ep.extension_id = e.id
+      ), '[]'::jsonb)
+    ) ORDER BY c.full_name, e.id), '[]'::jsonb)
+    INTO results
+    FROM app.site_closure_extensions e
+    JOIN app.customers c
+      ON c.organization_id = e.organization_id AND c.id = e.customer_id
+    WHERE e.organization_id = p_organization_id
+      AND e.id = ANY (new_extension_ids);
+  END IF;
 
   RETURN jsonb_build_object(
     'state', 'ok',
@@ -1033,15 +1087,11 @@ DECLARE
   actor uuid := NULLIF(current_setting('gymtrack.auth_user_id', true), '')::uuid;
   closure app.site_closures%ROWTYPE;
   org_status text;
-  ext app.site_closure_extensions%ROWTYPE;
-  agreement app.memberships%ROWTYPE;
-  ledger_count integer;
-  current_count integer;
-  matching_count integer;
-  period_rec record;
-  period_changes jsonb;
+  eligible_ids uuid[] := ARRAY[]::uuid[];
   restored jsonb := '[]'::jsonb;
   skipped jsonb := '[]'::jsonb;
+  max_rank integer := 0;
+  rank_no integer;
   changed timestamptz := clock_timestamp();
 BEGIN
   IF NOT private.closure_actor_allowed(p_organization_id, NULL) THEN
@@ -1057,98 +1107,157 @@ BEGIN
   SELECT o.status INTO org_status FROM app.organizations o WHERE o.id = p_organization_id FOR SHARE;
   IF org_status IS DISTINCT FROM 'active' THEN RETURN jsonb_build_object('state', 'inactive'); END IF;
 
-  FOR ext IN
-    SELECT e.* FROM app.site_closure_extensions e
+  PERFORM 1 FROM app.site_closure_extensions e
     WHERE e.organization_id = p_organization_id AND e.closure_id = p_closure_id
       AND e.status = 'active'
     ORDER BY e.created_at, e.id
-    FOR UPDATE
-  LOOP
-    SELECT * INTO agreement FROM app.memberships m
-      WHERE m.organization_id = p_organization_id AND m.id = ext.membership_id
-      FOR UPDATE;
-    SELECT count(*)::integer INTO ledger_count
-    FROM app.site_closure_extension_periods ep
-    WHERE ep.organization_id = p_organization_id AND ep.extension_id = ext.id;
-    SELECT count(*)::integer INTO current_count
-    FROM app.membership_periods p
-    WHERE p.organization_id = p_organization_id AND p.membership_id = ext.membership_id
-      AND p.status <> 'cancelled';
-    SELECT count(*)::integer INTO matching_count
-    FROM app.site_closure_extension_periods ep
-    JOIN app.membership_periods p
-      ON p.organization_id = ep.organization_id AND p.id = ep.period_id
-    WHERE ep.organization_id = p_organization_id AND ep.extension_id = ext.id
-      AND p.membership_id = ext.membership_id
-      AND p.starts_on = ep.after_starts_on
-      AND p.ends_on_exclusive = ep.after_ends_on_exclusive
-      AND p.due_date = ep.after_due_date;
+    FOR UPDATE;
+  PERFORM 1 FROM app.memberships m
+    WHERE m.organization_id = p_organization_id
+      AND m.id IN (
+        SELECT e.membership_id FROM app.site_closure_extensions e
+        WHERE e.organization_id = p_organization_id AND e.closure_id = p_closure_id
+          AND e.status = 'active'
+      )
+    ORDER BY m.id
+    FOR UPDATE;
 
-    IF NOT FOUND OR agreement.id IS NULL OR agreement.status <> 'active'
-      OR agreement.end_date <> ext.after_end_date
-      OR current_count <> ledger_count OR matching_count <> ledger_count
-    THEN
-      skipped := skipped || jsonb_build_array(jsonb_build_object(
-        'membershipId', ext.membership_id,
-        'memberId', ext.customer_id,
-        'extensionId', ext.id,
-        'reason', 'changed'
-      ));
-      CONTINUE;
-    END IF;
+  WITH active_ext AS (
+    SELECT e.*, m.status AS membership_status, m.end_date AS current_end_date
+    FROM app.site_closure_extensions e
+    JOIN app.memberships m
+      ON m.organization_id = e.organization_id AND m.id = e.membership_id
+    WHERE e.organization_id = p_organization_id AND e.closure_id = p_closure_id
+      AND e.status = 'active'
+  ),
+  classified AS (
+    SELECT ae.*,
+      ae.membership_status = 'active'
+      AND ae.current_end_date = ae.after_end_date
+      AND NOT EXISTS (
+        SELECT 1 FROM app.membership_periods p
+        WHERE p.organization_id = ae.organization_id AND p.membership_id = ae.membership_id
+          AND p.status <> 'cancelled'
+          AND NOT EXISTS (
+            SELECT 1 FROM app.site_closure_extension_periods ep
+            WHERE ep.organization_id = ae.organization_id
+              AND ep.extension_id = ae.id AND ep.period_id = p.id
+          )
+      )
+      AND NOT EXISTS (
+        SELECT 1 FROM app.site_closure_extension_periods ep
+        WHERE ep.organization_id = ae.organization_id AND ep.extension_id = ae.id
+          AND NOT EXISTS (
+            SELECT 1 FROM app.membership_periods p
+            WHERE p.organization_id = ep.organization_id AND p.id = ep.period_id
+              AND p.membership_id = ae.membership_id AND p.status <> 'cancelled'
+              AND p.starts_on = ep.after_starts_on
+              AND p.ends_on_exclusive = ep.after_ends_on_exclusive
+              AND p.due_date = ep.after_due_date
+          )
+      )
+      AND NOT EXISTS (
+        SELECT 1 FROM app.memberships successor
+        WHERE successor.organization_id = ae.organization_id
+          AND successor.customer_id = ae.customer_id
+          AND successor.id <> ae.membership_id
+          AND successor.start_date > ae.after_end_date
+          AND successor.created_at > ae.created_at
+      ) AS eligible
+    FROM active_ext ae
+  )
+  SELECT
+    COALESCE(array_agg(id ORDER BY created_at, id) FILTER (WHERE eligible), ARRAY[]::uuid[]),
+    COALESCE(jsonb_agg(jsonb_build_object(
+      'membershipId', membership_id,
+      'memberId', customer_id,
+      'extensionId', id,
+      'reason', 'changed'
+    ) ORDER BY created_at, id) FILTER (WHERE NOT eligible), '[]'::jsonb)
+  INTO eligible_ids, skipped
+  FROM classified;
 
+  IF cardinality(eligible_ids) > 0 THEN
     UPDATE app.site_closure_extensions e
     SET status = 'undone', undone_by_auth_user_id = actor, undone_at = changed
-    WHERE e.organization_id = p_organization_id AND e.id = ext.id;
+    WHERE e.organization_id = p_organization_id
+      AND e.id = ANY (eligible_ids) AND e.status = 'active';
 
     UPDATE app.site_closure_extension_days d
     SET active = false
-    WHERE d.organization_id = p_organization_id AND d.extension_id = ext.id;
+    WHERE d.organization_id = p_organization_id
+      AND d.extension_id = ANY (eligible_ids);
 
-    period_changes := '[]'::jsonb;
-    FOR period_rec IN
-      SELECT ep.* FROM app.site_closure_extension_periods ep
-      WHERE ep.organization_id = p_organization_id AND ep.extension_id = ext.id
-      ORDER BY ep.before_starts_on, ep.period_id
-    LOOP
-      IF (period_rec.before_starts_on, period_rec.before_ends_on_exclusive, period_rec.before_due_date)
-        IS DISTINCT FROM (period_rec.after_starts_on, period_rec.after_ends_on_exclusive, period_rec.after_due_date)
-      THEN
-        UPDATE app.membership_periods p
-        SET starts_on = period_rec.before_starts_on,
-            ends_on_exclusive = period_rec.before_ends_on_exclusive,
-            due_date = period_rec.before_due_date
-        WHERE p.organization_id = p_organization_id AND p.id = period_rec.period_id;
-      END IF;
-      period_changes := period_changes || jsonb_build_array(jsonb_build_object(
-        'periodId', period_rec.period_id,
-        'before', jsonb_build_object(
-          'startsOn', period_rec.before_starts_on,
-          'endsOnExclusive', period_rec.before_ends_on_exclusive,
-          'dueDate', period_rec.before_due_date
-        ),
-        'after', jsonb_build_object(
-          'startsOn', period_rec.after_starts_on,
-          'endsOnExclusive', period_rec.after_ends_on_exclusive,
-          'dueDate', period_rec.after_due_date
-        )
-      ));
+    SELECT COALESCE(max(rn), 0) INTO max_rank
+    FROM (
+      SELECT row_number() OVER (
+        PARTITION BY ep.membership_id
+        ORDER BY ep.before_starts_on, ep.period_id
+      ) AS rn
+      FROM app.site_closure_extension_periods ep
+      WHERE ep.organization_id = p_organization_id
+        AND ep.extension_id = ANY (eligible_ids)
+    ) ranked;
+
+    FOR rank_no IN 1..max_rank LOOP
+      UPDATE app.membership_periods p
+      SET starts_on = ep.before_starts_on,
+          ends_on_exclusive = ep.before_ends_on_exclusive,
+          due_date = ep.before_due_date
+      FROM (
+        SELECT ep.*, row_number() OVER (
+          PARTITION BY ep.membership_id
+          ORDER BY ep.before_starts_on, ep.period_id
+        ) AS rn
+        FROM app.site_closure_extension_periods ep
+        WHERE ep.organization_id = p_organization_id
+          AND ep.extension_id = ANY (eligible_ids)
+      ) ep
+      WHERE p.organization_id = p_organization_id
+        AND p.id = ep.period_id
+        AND ep.rn = rank_no
+        AND (p.starts_on, p.ends_on_exclusive, p.due_date)
+          IS DISTINCT FROM (ep.before_starts_on, ep.before_ends_on_exclusive, ep.before_due_date);
     END LOOP;
 
     UPDATE app.memberships m
-    SET end_date = ext.before_end_date, updated_at = changed
-    WHERE m.organization_id = p_organization_id AND m.id = ext.membership_id;
+    SET end_date = e.before_end_date, updated_at = changed
+    FROM app.site_closure_extensions e
+    WHERE e.organization_id = p_organization_id
+      AND e.id = ANY (eligible_ids)
+      AND m.organization_id = e.organization_id
+      AND m.id = e.membership_id;
 
-    restored := restored || jsonb_build_array(jsonb_build_object(
-      'membershipId', ext.membership_id,
-      'extensionId', ext.id,
-      'memberId', ext.customer_id,
-      'beforeEndDate', ext.before_end_date,
-      'afterEndDate', ext.after_end_date,
-      'lostDays', ext.lost_days,
-      'periods', period_changes
-    ));
-  END LOOP;
+    SELECT COALESCE(jsonb_agg(jsonb_build_object(
+      'membershipId', e.membership_id,
+      'extensionId', e.id,
+      'memberId', e.customer_id,
+      'beforeEndDate', e.before_end_date,
+      'afterEndDate', e.after_end_date,
+      'lostDays', e.lost_days,
+      'periods', COALESCE((
+        SELECT jsonb_agg(jsonb_build_object(
+          'periodId', ep.period_id,
+          'before', jsonb_build_object(
+            'startsOn', ep.before_starts_on,
+            'endsOnExclusive', ep.before_ends_on_exclusive,
+            'dueDate', ep.before_due_date
+          ),
+          'after', jsonb_build_object(
+            'startsOn', ep.after_starts_on,
+            'endsOnExclusive', ep.after_ends_on_exclusive,
+            'dueDate', ep.after_due_date
+          )
+        ) ORDER BY ep.before_starts_on, ep.period_id)
+        FROM app.site_closure_extension_periods ep
+        WHERE ep.organization_id = e.organization_id AND ep.extension_id = e.id
+      ), '[]'::jsonb)
+    ) ORDER BY e.created_at, e.id), '[]'::jsonb)
+    INTO restored
+    FROM app.site_closure_extensions e
+    WHERE e.organization_id = p_organization_id
+      AND e.id = ANY (eligible_ids);
+  END IF;
 
   RETURN jsonb_build_object(
     'state', 'ok',
@@ -1166,7 +1275,8 @@ GRANT EXECUTE ON FUNCTION private.undo_site_closure(uuid, uuid)
   TO gymtrack_runtime;
 
 CREATE FUNCTION private.site_closure_detail(
-  p_organization_id uuid, p_closure_id uuid
+  p_organization_id uuid, p_closure_id uuid,
+  p_limit integer DEFAULT 25, p_offset integer DEFAULT 0
 ) RETURNS jsonb
 LANGUAGE plpgsql
 STABLE
@@ -1187,6 +1297,11 @@ BEGIN
   IF NOT private.closure_actor_allowed(p_organization_id, closure.site_id) THEN
     RETURN jsonb_build_object('state', 'denied');
   END IF;
+  IF p_limit IS NULL OR p_limit < 1 OR p_limit > 100
+    OR p_offset IS NULL OR p_offset < 0 OR p_offset > 100000
+  THEN
+    RETURN jsonb_build_object('state', 'invalid');
+  END IF;
   SELECT s.name INTO site_name FROM app.sites s
     WHERE s.organization_id = p_organization_id AND s.id = closure.site_id;
   SELECT count(*) FILTER (WHERE e.status = 'active')::integer,
@@ -1194,7 +1309,7 @@ BEGIN
   INTO active_count, undone_count
   FROM app.site_closure_extensions e
   WHERE e.organization_id = p_organization_id AND e.closure_id = closure.id;
-  SELECT count(*)::integer,
+  SELECT COALESCE(max(row.total_count), 0)::integer,
     COALESCE(jsonb_agg(jsonb_build_object(
       'membershipId', row.membership_id,
       'memberId', row.customer_id,
@@ -1208,10 +1323,12 @@ BEGIN
       'alreadyExtended', row.already_extended,
       'extensionStatus', row.extension_status,
       'extensionId', row.extension_id
-    ) ORDER BY row.full_name, row.membership_id) FILTER (WHERE row.rank <= 200), '[]'::jsonb)
+    ) ORDER BY row.full_name, row.membership_id)
+      FILTER (WHERE row.rank > p_offset AND row.rank <= p_offset + p_limit), '[]'::jsonb)
   INTO candidate_count, candidates
   FROM (
-    SELECT c.*, row_number() OVER (ORDER BY c.full_name, c.membership_id) AS rank
+    SELECT c.*, count(*) OVER () AS total_count,
+      row_number() OVER (ORDER BY c.full_name, c.membership_id) AS rank
     FROM private.site_closure_candidate_rows(
       p_organization_id, closure.site_id, closure.starts_on, closure.ends_on, closure.id
     ) c
@@ -1231,15 +1348,18 @@ BEGIN
     ),
     'closureDays', (closure.ends_on - closure.starts_on + 1),
     'concernedCount', candidate_count,
+    'limit', p_limit,
+    'offset', p_offset,
+    'hasMore', candidate_count > p_offset + jsonb_array_length(candidates),
     'activeExtensionCount', active_count,
     'undoneExtensionCount', undone_count,
     'candidates', candidates
   );
 END;
 $$;
-REVOKE ALL ON FUNCTION private.site_closure_detail(uuid, uuid)
+REVOKE ALL ON FUNCTION private.site_closure_detail(uuid, uuid, integer, integer)
   FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION private.site_closure_detail(uuid, uuid)
+GRANT EXECUTE ON FUNCTION private.site_closure_detail(uuid, uuid, integer, integer)
   TO gymtrack_runtime;
 
 COMMIT;

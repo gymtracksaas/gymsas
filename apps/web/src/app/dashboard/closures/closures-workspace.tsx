@@ -102,10 +102,16 @@ function CandidateFacts({ lostDays, endLabel, newEndLabel }: { lostDays: number;
   );
 }
 
-function PreviewCandidates({ preview }: { preview: ClosurePreview }) {
+function PreviewCandidates({ preview, busy, onPage }: {
+  preview: ClosurePreview;
+  busy: boolean;
+  onPage: (offset: number) => void;
+}) {
   if (preview.concernedCount === 0) {
     return <p className="text-sm text-muted-foreground">Aucun abonnement actif n’est concerné par ces dates.</p>;
   }
+  const firstShown = preview.offset + 1;
+  const lastShown = preview.offset + preview.candidates.length;
   return (
     <div className="space-y-2">
       <p className="text-sm font-medium">{memberCountLabel(preview.concernedCount)} concerné{preview.concernedCount > 1 ? "s" : ""}</p>
@@ -124,8 +130,30 @@ function PreviewCandidates({ preview }: { preview: ClosurePreview }) {
           </li>
         ))}
       </ul>
-      {preview.concernedCount > preview.candidates.length ? (
-        <p className="text-xs text-muted-foreground">Seuls les {preview.candidates.length} premiers abonnements sont affichés.</p>
+      {preview.offset > 0 || preview.hasMore ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            disabled={busy || preview.offset === 0}
+            onClick={() => onPage(Math.max(0, preview.offset - preview.limit))}
+            size="operational"
+            type="button"
+            variant="outline"
+          >
+            Précédents
+          </Button>
+          <span className="text-xs text-muted-foreground tabular-nums">
+            Abonnements {firstShown} à {lastShown} sur {preview.concernedCount}
+          </span>
+          <Button
+            disabled={busy || !preview.hasMore}
+            onClick={() => onPage(preview.offset + preview.limit)}
+            size="operational"
+            type="button"
+            variant="outline"
+          >
+            Suivants
+          </Button>
+        </div>
       ) : null}
     </div>
   );
@@ -219,6 +247,27 @@ export function ClosuresWorkspace({
     });
   }
 
+  async function loadPreviewPage(offset: number) {
+    if (!preview || previewing || creating) return;
+    setFormError("");
+    setPreviewing(true);
+    const request = preview.request;
+    const outcome = await previewClosureAction({
+      organizationId,
+      siteId: request.siteId,
+      startsOn: request.startsOn,
+      endsOn: request.endsOn,
+      limit: preview.data.limit,
+      offset,
+    });
+    setPreviewing(false);
+    if (!outcome.ok) {
+      setFormError(outcome.message);
+      return;
+    }
+    setPreview({ data: outcome.preview, request });
+  }
+
   async function createClosure() {
     if (!preview || creating) return;
     const key = createKey.current ?? crypto.randomUUID();
@@ -253,9 +302,9 @@ export function ClosuresWorkspace({
     setNotice("Fermeture enregistrée. Vous pouvez maintenant étendre les abonnements concernés.");
   }
 
-  async function loadDetail(id: string) {
+  async function loadDetail(id: string, offset = 0) {
     if (detailLoading) return;
-    if (detail?.closure.id === id) {
+    if (detail?.closure.id === id && detail.offset === offset) {
       detailHeading.current?.focus();
       return;
     }
@@ -264,7 +313,7 @@ export function ClosuresWorkspace({
     setConfirmingUndo(false);
     setDetailLoading(true);
     focusDetail.current = true;
-    const outcome = await loadClosureDetailAction({ organizationId, id });
+    const outcome = await loadClosureDetailAction({ organizationId, id, offset });
     setDetailLoading(false);
     if (!outcome.ok) {
       setDetail(null);
@@ -277,13 +326,17 @@ export function ClosuresWorkspace({
 
   async function extendClosure() {
     if (!detail || extending) return;
+    const membershipIds = detail.candidates
+      .filter((candidate) => !candidate.alreadyExtended && candidate.lostDays > 0)
+      .map((candidate) => candidate.membershipId);
+    if (membershipIds.length === 0) return;
     const id = detail.closure.id;
     const key = extendKeys.current.get(id) ?? crypto.randomUUID();
     extendKeys.current.set(id, key);
     setExtending(true);
     setDetailError("");
     setNotice("");
-    const outcome = await extendClosureAction({ organizationId, id, key });
+    const outcome = await extendClosureAction({ organizationId, id, key, membershipIds });
     setExtending(false);
     if (!outcome.ok) {
       setDetailError(outcome.message);
@@ -416,7 +469,11 @@ export function ClosuresWorkspace({
                   {closureCountLabel(preview.data.closureDays)} de fermeture. {memberCountLabel(preview.data.concernedCount)} concerné{preview.data.concernedCount > 1 ? "s" : ""}.
                 </p>
               </div>
-              <PreviewCandidates preview={preview.data} />
+              <PreviewCandidates
+                busy={busy}
+                onPage={(offset) => { void loadPreviewPage(offset); }}
+                preview={preview.data}
+              />
               <div className="flex flex-wrap items-center gap-3">
                 <Button disabled={creating} onClick={createClosure} size="operational" type="button">
                   {creating ? "Enregistrement…" : "Créer la fermeture"}
@@ -526,6 +583,11 @@ export function ClosuresWorkspace({
                 {undoing ? <p role="status" className="text-sm text-muted-foreground">Annulation de l’extension…</p> : null}
               </div>
             ) : null}
+            {canExtend && detail.hasMore ? (
+              <p className="text-sm text-muted-foreground">
+                L’extension porte sur les {memberCountLabel(pending.length)} affichés sur cette page.
+              </p>
+            ) : null}
 
             {confirmingUndo && canUndo ? (
               <div className="flex flex-col gap-3 rounded-2xl border border-warning-border bg-warning/30 p-4" role="group" aria-label="Confirmer l’annulation de l’extension">
@@ -558,7 +620,7 @@ export function ClosuresWorkspace({
                       <CandidateFacts
                         lostDays={candidate.lostDays}
                         endLabel={formatSiteDate(candidate.currentEndDate)}
-                        newEndLabel={candidate.extensionStatus === "active" ? null : formatSiteDate(candidate.newEndDate)}
+                        newEndLabel={candidate.extensionStatus === null ? formatSiteDate(candidate.newEndDate) : null}
                       />
                     </div>
                     {candidate.extensionStatus === "active" ? (
@@ -585,8 +647,34 @@ export function ClosuresWorkspace({
                 ))}
               </ul>
             )}
-            {detail.concernedCount > detail.candidates.length ? (
-              <p className="text-xs text-muted-foreground">Seuls les {detail.candidates.length} premiers abonnements sont affichés.</p>
+            {detail.concernedCount > 0 && detail.candidates.length > 0 ? (
+              <div className="flex flex-wrap items-center gap-2">
+                {detail.offset > 0 || detail.hasMore ? (
+                  <>
+                    <Button
+                      disabled={busy || detail.offset === 0}
+                      onClick={() => { void loadDetail(detail.closure.id, Math.max(0, detail.offset - detail.limit)); }}
+                      size="operational"
+                      type="button"
+                      variant="outline"
+                    >
+                      Précédents
+                    </Button>
+                    <Button
+                      disabled={busy || !detail.hasMore}
+                      onClick={() => { void loadDetail(detail.closure.id, detail.offset + detail.limit); }}
+                      size="operational"
+                      type="button"
+                      variant="outline"
+                    >
+                      Suivants
+                    </Button>
+                  </>
+                ) : null}
+                <p className="text-xs text-muted-foreground tabular-nums">
+                  Abonnements {detail.offset + 1} à {detail.offset + detail.candidates.length} sur {detail.concernedCount}
+                </p>
+              </div>
             ) : null}
           </div>
         ) : null}

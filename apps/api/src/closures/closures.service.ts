@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
-import { and, desc, eq, inArray, sql } from 'drizzle-orm';
-import { historyWrites, singleStatement } from '../admin-provisioning/admin-audit.service.js';
+import { and, desc, eq, inArray, sql, type SQL } from 'drizzle-orm';
+import { randomUUID } from 'node:crypto';
+import { singleStatement } from '../admin-provisioning/admin-audit.service.js';
 import type { AuthenticatedUser } from '../auth/auth-user.js';
 import { CredentialGateReadException, CredentialGateService } from '../auth/credential-gate.service.js';
 import { RbacRolloutState } from '../authorization/rbac-rollout.js';
@@ -14,7 +15,7 @@ import {
   withCustomerWrite,
   type CustomerScope,
 } from '../customer-domain/scope/customer-scope.js';
-import type { Pagination } from '../customer-domain/validation/query.js';
+import { PAGINATION, type Pagination } from '../customer-domain/validation/query.js';
 import { uuid } from '../customer-domain/validation/scalars.js';
 import { DatabaseService, type DatabaseTransaction, type IdentityReadBudget } from '../database/database.service.js';
 import { reserveReadStatement } from '../database/read-budget.js';
@@ -99,9 +100,11 @@ export type ClosurePreview = {
   endsOn: string;
   closureDays: number;
   concernedCount: number;
+  limit: number;
+  offset: number;
+  hasMore: boolean;
   candidates: Array<Pick<ClosureCandidate,
-    'membershipId' | 'memberId' | 'name' | 'firstName' | 'phone' | 'memberCode' |
-    'currentEndDate' | 'lostDays' | 'newEndDate'>>;
+    'membershipId' | 'name' | 'memberCode' | 'currentEndDate' | 'lostDays' | 'newEndDate'>>;
 };
 
 export type ClosureDetail = {
@@ -118,9 +121,17 @@ export type ClosureDetail = {
   };
   closureDays: number;
   concernedCount: number;
+  limit: number;
+  offset: number;
+  hasMore: boolean;
   activeExtensionCount: number;
   undoneExtensionCount: number;
   candidates: ClosureCandidate[];
+};
+
+const FIRST_PAGE: Pagination = {
+  limit: PAGINATION.defaultLimit,
+  offset: PAGINATION.defaultOffset,
 };
 
 type ExtensionChange = {
@@ -161,9 +172,13 @@ async function readDetail(
   tx: DatabaseTransaction,
   organizationId: string,
   closureId: string,
+  page: Pagination = FIRST_PAGE,
 ): Promise<ClosureDetail> {
   const [row] = await tx.execute<{ result: ({ state: string } & ClosureDetail) | Refused }>(sql`
-    SELECT private.site_closure_detail(${organizationId}::uuid, ${closureId}::uuid) AS result
+    SELECT private.site_closure_detail(
+      ${organizationId}::uuid, ${closureId}::uuid,
+      ${page.limit}::integer, ${page.offset}::integer
+    ) AS result
   `);
   const result = parseFunctionResult([row]);
   if ('state' in result && refused(result.state)) refuse(result.state);
@@ -172,36 +187,35 @@ async function readDetail(
   return detail;
 }
 
-type HistoryItem = {
-  actorAuthUserId: string;
-  organizationId: string;
-  siteId: string;
-  closureId: string;
-  eventType: string;
-  item: ExtensionChange;
+type HistoryRow = {
+  id: string;
+  actor_auth_user_id: string;
+  event_type: string;
+  organization_id: string;
+  resource_type: string;
+  resource_id: string;
+  metadata: Record<string, unknown>;
+  history_category: string;
+  site_id: string;
+  member_id: string;
 };
 
-function historyEventSql(event: HistoryItem) {
-  const { item } = event;
-  const change = event.eventType === 'closure.membership_extended'
-    ? { from: item.beforeEndDate, to: item.afterEndDate }
-    : { from: item.afterEndDate, to: item.beforeEndDate };
-  return historyWrites({
-    actorAuthUserId: event.actorAuthUserId,
-    eventType: event.eventType,
-    organizationId: event.organizationId,
-    resourceType: 'membership',
-    resourceId: item.membershipId,
-    metadata: {
-      membershipId: item.membershipId,
-      closureId: event.closureId,
-      extensionId: item.extensionId,
-      lostDays: item.lostDays,
-      periods: item.periods,
-      changes: { endDate: change },
-    },
-    history: { category: 'membership', siteId: event.siteId, memberId: item.memberId },
-  });
+function historyBatchSql(rows: readonly HistoryRow[]): SQL | null {
+  if (rows.length === 0) return null;
+  return sql`
+    INSERT INTO private.audit_events (
+      id, actor_auth_user_id, event_type, organization_id, resource_type, resource_id,
+      metadata, history_category, site_id, member_id
+    )
+    SELECT
+      row.id, row.actor_auth_user_id, row.event_type, row.organization_id,
+      row.resource_type, row.resource_id, row.metadata,
+      row.history_category, row.site_id, row.member_id
+    FROM jsonb_to_recordset(${JSON.stringify(rows)}::jsonb) AS row(
+      id uuid, actor_auth_user_id uuid, event_type text, organization_id uuid,
+      resource_type text, resource_id uuid, metadata jsonb,
+      history_category text, site_id uuid, member_id uuid
+    )`;
 }
 
 async function recordClosureChange(
@@ -234,19 +248,35 @@ async function recordClosureChange(
     metadata: summary,
   });
   const history = eventType
-    ? items.flatMap((item) => historyEventSql({
-      actorAuthUserId,
-      organizationId,
-      siteId,
-      closureId,
-      eventType,
-      item,
+    ? historyBatchSql(items.map((item) => {
+      const change = eventType === 'closure.membership_extended'
+        ? { from: item.beforeEndDate, to: item.afterEndDate }
+        : { from: item.afterEndDate, to: item.beforeEndDate };
+      return {
+        id: randomUUID(),
+        actor_auth_user_id: actorAuthUserId,
+        event_type: eventType,
+        organization_id: organizationId,
+        resource_type: 'membership',
+        resource_id: item.membershipId,
+        metadata: {
+          membershipId: item.membershipId,
+          closureId,
+          extensionId: item.extensionId,
+          lostDays: item.lostDays,
+          periods: item.periods,
+          changes: { endDate: change },
+        },
+        history_category: 'membership',
+        site_id: siteId,
+        member_id: item.memberId,
+      };
     }))
-    : [];
+    : null;
   await tx.execute(singleStatement([
     request.getSQL(),
     audit.getSQL(),
-    ...history,
+    ...(history ? [history] : []),
   ]));
 }
 
@@ -260,7 +290,7 @@ export class ClosuresService {
 
   async previewForRequest(
     user: AuthenticatedUser,
-    input: () => { organizationId: string; raw: unknown },
+    input: () => { organizationId: string; raw: unknown; page: Pagination },
     budget?: IdentityReadBudget,
   ): Promise<ClosurePreview> {
     const deferred = deferredInput(() => closurePreviewInput(input().raw));
@@ -273,10 +303,12 @@ export class ClosuresService {
         rbacRollout: this.rbacRollout,
       }, async (tx, scope) => {
         const { siteId, startsOn, endsOn } = deferred.value();
+        const { page } = input();
         await reserveReadStatement(tx, budget);
         const [row] = await tx.execute<{ result: ({ state: string } & ClosurePreview) | Refused }>(sql`
           SELECT private.site_closure_preview(
-            ${scope.organizationId}::uuid, ${siteId}::uuid, ${startsOn}::date, ${endsOn}::date
+            ${scope.organizationId}::uuid, ${siteId}::uuid, ${startsOn}::date, ${endsOn}::date,
+            ${page.limit}::integer, ${page.offset}::integer
           ) AS result
         `);
         const result = parseFunctionResult([row]);
@@ -407,16 +439,16 @@ export class ClosuresService {
 
   async detailForRequest(
     user: AuthenticatedUser,
-    input: () => { organizationId: string; id: string },
+    input: () => { organizationId: string; id: string; page: Pagination },
     budget?: IdentityReadBudget,
   ): Promise<ClosureDetail> {
     try {
       return await this.credentialGate.withAllowedIdentityRead(user, async (tx) => {
-        const { organizationId, id } = input();
+        const { organizationId, id, page } = input();
         const scope = await this.scope(tx, user, organizationId);
         assertCustomerPermission(scope, { resource: 'closures', permission: 'closures.manage' }, false, this.rbacRollout);
         await reserveReadStatement(tx, budget);
-        return readDetail(tx, scope.organizationId, id);
+        return readDetail(tx, scope.organizationId, id, page);
       }, budget);
     } catch (error) {
       if (error instanceof CredentialGateReadException) throw error;

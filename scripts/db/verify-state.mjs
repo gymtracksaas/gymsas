@@ -970,12 +970,23 @@ export async function inspectCatalog(tx, creatorContract = 'dev') {
             AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog']
             AND NOT has_function_privilege('gymtrack_runtime', p.oid, 'EXECUTE'))
           AND NOT (${history.some(row => row.version === '20261229030000')}
-            AND (p.proname, pg_get_function_identity_arguments(p.oid)) IN (
-              ('site_closure_message_check', 'p_organization_id uuid, p_membership_id uuid'),
-              ('site_closure_preview', 'p_organization_id uuid, p_site_id uuid, p_starts date, p_ends date'),
-              ('site_closure_detail', 'p_organization_id uuid, p_closure_id uuid')
-            )
-            AND p.pronargs > 0 AND p.pronargdefaults = 0 AND NOT p.proretset
+            AND p.proname = 'site_closure_message_check'
+            AND pg_get_function_identity_arguments(p.oid) = 'p_organization_id uuid, p_membership_id uuid'
+            AND p.pronargs = 2 AND p.pronargdefaults = 0 AND NOT p.proretset
+            AND p.prorettype = 'jsonb'::regtype AND p.prosecdef AND p.provolatile = 's'
+            AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog']
+            AND has_function_privilege('gymtrack_runtime', p.oid, 'EXECUTE'))
+          AND NOT (${history.some(row => row.version === '20261229030000')}
+            AND p.proname = 'site_closure_preview'
+            AND pg_get_function_identity_arguments(p.oid) = 'p_organization_id uuid, p_site_id uuid, p_starts date, p_ends date, p_limit integer, p_offset integer'
+            AND p.pronargs = 6 AND p.pronargdefaults = 2 AND NOT p.proretset
+            AND p.prorettype = 'jsonb'::regtype AND p.prosecdef AND p.provolatile = 's'
+            AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog']
+            AND has_function_privilege('gymtrack_runtime', p.oid, 'EXECUTE'))
+          AND NOT (${history.some(row => row.version === '20261229030000')}
+            AND p.proname = 'site_closure_detail'
+            AND pg_get_function_identity_arguments(p.oid) = 'p_organization_id uuid, p_closure_id uuid, p_limit integer, p_offset integer'
+            AND p.pronargs = 4 AND p.pronargdefaults = 2 AND NOT p.proretset
             AND p.prorettype = 'jsonb'::regtype AND p.prosecdef AND p.provolatile = 's'
             AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog']
             AND has_function_privilege('gymtrack_runtime', p.oid, 'EXECUTE'))

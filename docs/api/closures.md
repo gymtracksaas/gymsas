@@ -24,9 +24,13 @@ that uses it.
 
 ## Closure dates and preview
 
-`POST /closures/preview` takes `siteId`, inclusive `startsOn` and `endsOn` and writes nothing.
-A range must have `endsOn >= startsOn` and span at most 367 inclusive days. The preview returns
-`closureDays`, the total `concernedCount` and at most 200 `candidates` ordered by name.
+`POST /closures/preview` takes `siteId`, inclusive `startsOn` and `endsOn`, and optional
+`limit` and `offset` query parameters (default 25 and 0, maximum 100 and 100000), and writes
+nothing. A range must have `endsOn >= startsOn` and span at most 367 inclusive days. The preview
+returns `closureDays`, the total `concernedCount`, `limit`, `offset`, `hasMore` and one page of
+`candidates` ordered by name. Preview candidates carry only `membershipId`, `name`, `memberCode`,
+`currentEndDate`, `lostDays` and `newEndDate`; phone and split name stay on the detail response.
+The Web requests one page per action, so it never loads every member of a large closure.
 
 A membership is a candidate when it is active, its member is not archived, its site is the
 closure site and at least one closure date falls inside its inclusive membership coverage
@@ -45,7 +49,8 @@ server timezone conversion changes the count.
 `POST /closures/{id}/extend` takes `{}` to extend every eligible candidate, or
 `membershipIds` with 1 to 200 unique UUIDs to extend a bounded subset. It returns `200` with
 `extendedCount`, `alreadyExtended`, the per-membership `extended` changes and the updated
-detail.
+detail first page (`limit` 25, `offset` 0). The Web sends the current page's pending membership
+IDs, so staff can extend a large closure page by page and each response stays bounded.
 
 For each membership not yet extended by this closure:
 
@@ -69,13 +74,20 @@ one-by-one message popup for an extended member.
 ## Undo
 
 `POST /closures/{id}/undo` takes `{}`. It restores only dates changed by this closure's active
-extensions: membership end date and each recorded period's before dates. An extension whose
-membership is no longer active, whose end date or period count changed since the extension, or
-whose periods no longer hold the recorded after dates is skipped with `reason: "changed"`.
+extensions: membership end date and each recorded period's before dates. An extension is
+skipped with `reason: "changed"` and left untouched when:
+
+- its membership is no longer active;
+- its current end date no longer equals the extension's after end date;
+- a recorded period no longer exists as non-cancelled with its exact after dates;
+- another non-cancelled period was added to the membership after the extension; or
+- a newer membership of the same customer was created to start after the extended end date,
+  as happens after a renewal.
+
 The response reports `restoredCount`, `skippedCount`, `restored`, `skipped` and the updated
-detail. Each restored membership writes one `membership` history line
-(`closure.membership_undo`) with the forward and reverse end-date change and period before/after
-values. Repeating an undo changes nothing and writes no history line.
+detail first page (`limit` 25, `offset` 0). Each restored membership writes one `membership`
+history line (`closure.membership_undo`) with the forward and reverse end-date change and period
+before/after values. Repeating an undo changes nothing and writes no history line.
 
 ## Message check compatibility
 
@@ -89,8 +101,9 @@ returns the current phone and, when the end date differs, `details-changed` with
 
 - `GET /closures` accepts `limit`, `offset` and optional `siteId`, returns
   `{ items, limit, offset, hasMore }` newest first, and supports the workspace projection.
-- `GET /closures/{id}` returns the closure, counts and candidates, and supports the workspace
-  projection.
+- `GET /closures/{id}` accepts `limit` and `offset` (default 25 and 0, maximum 100 and 100000),
+  returns the closure, all totals, `hasMore` and one page of candidates, and supports the
+  workspace projection.
 - Reads are bounded by the standard read budget. The list is 1 request and 3 statements (gate,
   scope, list including extension counts); the detail and preview are also 3 statements each
   (gate, scope, business read). Message check is 3 statements for the closure purpose.
@@ -98,7 +111,16 @@ returns the current phone and, when the end date differs, `details-changed` with
   scope, idempotency replay, closure insert, idempotency/audit write, detail read), or 5 on
   replay. `POST /closures/{id}/extend` and `POST /closures/{id}/undo` are each 1 request and 1
   transaction with 8 statements (gate, organization lock, scope, closure lookup, idempotency
-  replay, SQL extension or undo, idempotency/audit/history write, detail read), or 6 on replay.
+  replay, one set-based SQL extension or undo, idempotency/audit/history write, detail read), or
+  6 on replay.
+- Extension and undo are set-based. Extensions, lost-day rows and the period before/after ledger
+  are inserted in one statement; period updates run once per period rank across all selected
+  memberships, never per member. Extending 2,000 memberships in bounded groups of 200 stays
+  below the 10-second write statement timeout and is covered by a timed integration test with
+  printed measurements. No preview, detail or write loads every member of the site into a
+  single browser page.
+- PostgreSQL RLS also limits closure tables and functions to the same organization and site
+  scope, so a direct table or function call cannot read or change another gym or site.
 - Payments, receipts and the checkout view are not updated by closure extensions. They continue
   to show the period as originally paid, while the current membership and period dates reflect
   the extension.

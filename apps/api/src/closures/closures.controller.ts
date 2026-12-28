@@ -38,12 +38,17 @@ export class ClosuresController {
     @CurrentUser() user: AuthenticatedUser,
     @Headers('x-organization-id') organization: unknown,
     @Body() body: unknown,
+    @Req() request: Request,
     @Res({ passthrough: true }) response: Response,
   ) {
-    return boundedRead(response, (budget) => this.closures.previewForRequest(user, () => ({
-      organizationId: organizationHeader(organization),
-      raw: body,
-    }), budget));
+    return boundedRead(response, (budget) => this.closures.previewForRequest(user, () => {
+      const query = queryRecord(rawCustomerQuery(request.originalUrl), ['limit', 'offset']);
+      return {
+        organizationId: organizationHeader(organization),
+        raw: body,
+        page: pagination(query),
+      };
+    }, budget));
   }
 
   @Post()
@@ -63,12 +68,17 @@ export class ClosuresController {
     @CurrentUser() user: AuthenticatedUser,
     @Headers('x-organization-id') organization: unknown,
     @Param('id') id: unknown,
+    @Req() request: Request,
     @Res({ passthrough: true }) response: Response,
   ) {
-    return boundedRead(response, (budget) => this.closures.detailForRequest(user, () => ({
-      organizationId: organizationHeader(organization),
-      id: uuid(id),
-    }), budget));
+    return boundedRead(response, (budget) => this.closures.detailForRequest(user, () => {
+      const query = queryRecord(rawCustomerQuery(request.originalUrl), ['limit', 'offset']);
+      return {
+        organizationId: organizationHeader(organization),
+        id: uuid(id),
+        page: pagination(query),
+      };
+    }, budget));
   }
 
   @Post(':id/extend')

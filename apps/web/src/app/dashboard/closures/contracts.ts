@@ -16,10 +16,7 @@ export type ClosurePeriodChange = {
 
 export type ClosurePreviewCandidate = {
   membershipId: string;
-  memberId: string;
   name: string;
-  firstName: string;
-  phone: string | null;
   memberCode: number;
   currentEndDate: string;
   lostDays: number;
@@ -33,10 +30,22 @@ export type ClosurePreview = {
   endsOn: string;
   closureDays: number;
   concernedCount: number;
+  limit: number;
+  offset: number;
+  hasMore: boolean;
   candidates: ClosurePreviewCandidate[];
 };
 
-export type ClosureCandidate = ClosurePreviewCandidate & {
+export type ClosureCandidate = {
+  membershipId: string;
+  memberId: string;
+  name: string;
+  firstName: string;
+  phone: string | null;
+  memberCode: number;
+  currentEndDate: string;
+  lostDays: number;
+  newEndDate: string;
   alreadyExtended: boolean;
   extensionStatus: "active" | "undone" | null;
   extensionId: string | null;
@@ -58,6 +67,9 @@ export type ClosureDetail = {
   closure: Closure;
   closureDays: number;
   concernedCount: number;
+  limit: number;
+  offset: number;
+  hasMore: boolean;
   activeExtensionCount: number;
   undoneExtensionCount: number;
   candidates: ClosureCandidate[];
@@ -144,7 +156,7 @@ function nullableText(value: unknown): string | null {
   return value === null ? null : text(value);
 }
 
-function array<T>(value: unknown, parse: (entry: unknown) => T, max: number): T[] {
+function array<T>(value: unknown, parse: (entry: unknown) => T, max = Number.POSITIVE_INFINITY): T[] {
   if (!Array.isArray(value) || value.length > max) invalid();
   return value.map(parse);
 }
@@ -168,10 +180,7 @@ function previewCandidate(value: unknown): ClosurePreviewCandidate {
   const row = record(value);
   return {
     membershipId: uuid(row.membershipId),
-    memberId: uuid(row.memberId),
     name: text(row.name),
-    firstName: text(row.firstName),
-    phone: nullableText(row.phone),
     memberCode: count(row.memberCode),
     currentEndDate: date(row.currentEndDate),
     lostDays: count(row.lostDays),
@@ -183,7 +192,15 @@ function candidate(value: unknown): ClosureCandidate {
   const row = record(value);
   if (row.extensionStatus !== null && row.extensionStatus !== "active" && row.extensionStatus !== "undone") invalid();
   return {
-    ...previewCandidate(row),
+    membershipId: uuid(row.membershipId),
+    memberId: uuid(row.memberId),
+    name: text(row.name),
+    firstName: text(row.firstName),
+    phone: nullableText(row.phone),
+    memberCode: count(row.memberCode),
+    currentEndDate: date(row.currentEndDate),
+    lostDays: count(row.lostDays),
+    newEndDate: date(row.newEndDate),
     alreadyExtended: flag(row.alreadyExtended),
     extensionStatus: row.extensionStatus,
     extensionId: row.extensionId === null ? null : uuid(row.extensionId),
@@ -211,7 +228,11 @@ function closureDetail(value: unknown): ClosureDetail {
   const row = record(value);
   const closure = record(row.closure);
   const { startsOn, endsOn } = range(date(closure.startsOn), date(closure.endsOn));
-  const detail: ClosureDetail = {
+  const limit = count(row.limit);
+  const offset = count(row.offset);
+  const candidates = array(row.candidates, candidate, 100);
+  if (candidates.length > limit) invalid();
+  return {
     closure: {
       id: uuid(closure.id),
       organizationId: uuid(closure.organizationId),
@@ -225,11 +246,13 @@ function closureDetail(value: unknown): ClosureDetail {
     },
     closureDays: count(row.closureDays),
     concernedCount: count(row.concernedCount),
+    limit,
+    offset,
+    hasMore: flag(row.hasMore),
     activeExtensionCount: count(row.activeExtensionCount),
     undoneExtensionCount: count(row.undoneExtensionCount),
-    candidates: array(row.candidates, candidate, 200),
+    candidates,
   };
-  return detail;
 }
 
 function extension(value: unknown): ClosureExtension {
@@ -250,6 +273,10 @@ function extension(value: unknown): ClosureExtension {
 export function closurePreviewResponse(value: unknown): ClosurePreview {
   const row = record(value);
   const { startsOn, endsOn } = range(date(row.startsOn), date(row.endsOn));
+  const limit = count(row.limit);
+  const offset = count(row.offset);
+  const candidates = array(row.candidates, previewCandidate, 100);
+  if (candidates.length > limit) invalid();
   return {
     siteId: uuid(row.siteId),
     siteName: text(row.siteName),
@@ -257,7 +284,10 @@ export function closurePreviewResponse(value: unknown): ClosurePreview {
     endsOn,
     closureDays: count(row.closureDays),
     concernedCount: count(row.concernedCount),
-    candidates: array(row.candidates, previewCandidate, 200),
+    limit,
+    offset,
+    hasMore: flag(row.hasMore),
+    candidates,
   };
 }
 
@@ -284,7 +314,7 @@ export function closureExtendResponse(value: unknown): ClosureExtendResult {
     closureId: uuid(row.closureId),
     extendedCount: count(row.extendedCount),
     alreadyExtended: count(row.alreadyExtended),
-    extended: array(row.extended, extension, 200),
+    extended: array(row.extended, extension),
     detail: closureDetail(row.detail),
   };
 }
@@ -295,7 +325,7 @@ export function closureUndoResponse(value: unknown): ClosureUndoResult {
     closureId: uuid(row.closureId),
     restoredCount: count(row.restoredCount),
     skippedCount: count(row.skippedCount),
-    restored: array(row.restored, extension, 200),
+    restored: array(row.restored, extension),
     skipped: array(row.skipped, (entry) => {
       const skip = record(entry);
       return {
@@ -304,7 +334,7 @@ export function closureUndoResponse(value: unknown): ClosureUndoResult {
         extensionId: uuid(skip.extensionId),
         reason: text(skip.reason),
       };
-    }, 200),
+    }),
     detail: closureDetail(row.detail),
   };
 }

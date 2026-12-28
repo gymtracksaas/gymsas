@@ -920,6 +920,135 @@ budgetTest("sidebar dashboard entry, two registrations and logout stay inside th
   report.assertWithinBudgets();
 });
 
+budgetTest("a closure journey previews pages, extends in bounded pages, opens WhatsApp and undoes inside its request budget", async ({ page, acceptance, budget: { recorder, report } }) => {
+  const stamp = randomUUID().slice(0, 8);
+  const closureSite = randomUUID();
+  const planId = randomUUID();
+  const closureSiteName = `Fermeture ${stamp}`;
+  acceptance.harness.adminSql(`
+    INSERT INTO app.sites(id, organization_id, name, timezone)
+    VALUES ('${closureSite}', '${owner.organizationId}', '${closureSiteName}', 'Africa/Casablanca');
+    INSERT INTO app.membership_plans(id, organization_id, name, duration_months, price)
+    VALUES ('${planId}', '${owner.organizationId}', 'Closure ${stamp}', 1, 100);
+    INSERT INTO app.customers(id, organization_id, site_id, first_name, last_name, phone, status)
+    SELECT gen_random_uuid(), '${owner.organizationId}', '${closureSite}', 'Closure${stamp}',
+      lpad(g::text, 2, '0'), '+2126' || lpad((10000000 + g)::text, 8, '0'), 'active'
+    FROM generate_series(1, 27) AS g;
+    INSERT INTO app.memberships(id, organization_id, site_id, customer_id, membership_plan_id, start_date, end_date, status)
+    SELECT gen_random_uuid(), '${owner.organizationId}', c.site_id, c.id, '${planId}',
+      '2026-02-01', '2026-04-30', 'active'
+    FROM app.customers c
+    WHERE c.organization_id = '${owner.organizationId}' AND c.site_id = '${closureSite}';
+    INSERT INTO app.membership_periods(
+      id, organization_id, site_id, customer_id, membership_id,
+      starts_on, ends_on_exclusive, due_date, price_minor, status
+    )
+    SELECT gen_random_uuid(), m.organization_id, m.site_id, m.customer_id, m.id,
+      ('2026-02-01'::date + make_interval(months => p.month))::date,
+      ('2026-02-01'::date + make_interval(months => p.month + 1))::date,
+      ('2026-02-01'::date + make_interval(months => p.month))::date,
+      10000, 'expected'
+    FROM app.memberships m
+    CROSS JOIN generate_series(0, 2) AS p(month)
+    WHERE m.organization_id = '${owner.organizationId}' AND m.site_id = '${closureSite}';
+  `);
+  await page.context().route("https://wa.me/**", (route) => route.fulfill({ contentType: "text/html", body: "<title>WhatsApp</title>" }));
+  await page.setViewportSize({ width: 390, height: 844 });
+  await signIn(page, owner);
+  await recorder.settle();
+
+  const journey = recorder.mark();
+  await open(page, "/dashboard/closures", "Fermetures");
+  await page.getByLabel("Site", { exact: true }).selectOption(closureSite);
+  await page.getByLabel("Motif", { exact: true }).fill("Travaux");
+  await page.getByLabel("Du", { exact: true }).fill("2026-02-10");
+  await page.getByLabel("Au", { exact: true }).fill("2026-02-14");
+  await page.getByRole("button", { name: "Afficher l’aperçu", exact: true }).click();
+  await expect(page.getByText("Abonnements 1 à 25 sur 27", { exact: true })).toBeVisible();
+  await expect(page.getByText("27 abonnements concernés", { exact: true }).first()).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth), "the closure form fits 390 px").toBeLessThanOrEqual(390);
+  await recorder.settle();
+
+  await page.getByRole("button", { name: "Suivants", exact: true }).press("Enter");
+  await expect(page.getByText("Abonnements 26 à 27 sur 27", { exact: true })).toBeVisible();
+  await recorder.settle();
+
+  await page.getByRole("button", { name: "Créer la fermeture", exact: true }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Fermeture enregistrée." })).toBeVisible();
+  await expect(page.getByText("Abonnements 1 à 25 sur 27", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Étendre 25 abonnements", exact: true })).toBeVisible();
+  await expect(page.getByText("L’extension porte sur les 25 abonnements affichés sur cette page.", { exact: true })).toBeVisible();
+  await recorder.settle();
+
+  await page.getByRole("button", { name: "Étendre 25 abonnements", exact: true }).click();
+  await expect(page.getByRole("status").filter({ hasText: "25 abonnements étendus." })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Étendre 25 abonnements", exact: true })).toHaveCount(0);
+  await recorder.settle();
+
+  await page.getByRole("button", { name: "Suivants", exact: true }).click();
+  await expect(page.getByText("Abonnements 26 à 27 sur 27", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Étendre 2 abonnements", exact: true })).toBeVisible();
+  await recorder.settle();
+
+  await page.getByRole("button", { name: "Étendre 2 abonnements", exact: true }).click();
+  await expect(page.getByRole("status").filter({ hasText: "2 abonnements étendus." })).toBeVisible();
+  await expect(page.getByText("Abonnements 1 à 25 sur 27", { exact: true })).toBeVisible();
+  await expect(page.getByText("27 étendus · 27 abonnements concernés", { exact: true }).first()).toBeVisible();
+  await recorder.settle();
+
+  const dialog = page.getByRole("dialog", { name: "Message WhatsApp" });
+  await page.getByRole("button", { name: /^Envoyer un message WhatsApp à / }).first().click();
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByLabel("Message", { exact: true })).toHaveValue(/prolongé jusqu’au 05\/05\/2026/);
+  await recorder.settle();
+  const opened = page.context().waitForEvent("page");
+  await dialog.getByRole("button", { name: "Ouvrir WhatsApp", exact: true }).click();
+  const whatsapp = await opened;
+  await whatsapp.waitForURL(/^https:\/\/wa\.me\/212610000001\?/);
+  await whatsapp.close();
+  await expect(dialog.getByRole("status").filter({ hasText: "WhatsApp est ouvert dans une autre fenêtre." })).toBeVisible();
+  await recorder.settle();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Annuler l’extension", exact: true }).click();
+  await expect(page.getByRole("group", { name: "Confirmer l’annulation de l’extension" })).toBeVisible();
+  await page.getByRole("button", { name: "Confirmer l’annulation", exact: true }).click();
+  await expect(page.getByRole("status").filter({ hasText: "27 abonnements restaurés." })).toBeVisible();
+  await expect(page.getByText("0 étendu · 27 annulés · 27 abonnements concernés", { exact: true }).first()).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth), "the extended detail fits 390 px").toBeLessThanOrEqual(390);
+  await recorder.settle();
+  report.record("closure.journey", journey);
+  report.assertWithinBudgets();
+
+  const rows = acceptance.harness.queryRows(`
+    SELECT m.end_date::text AS end_date,
+      (SELECT count(*)::int FROM app.site_closure_extensions e
+        WHERE e.membership_id = m.id AND e.status = 'undone')::int AS undone
+    FROM app.memberships m
+    WHERE m.organization_id = '${owner.organizationId}' AND m.site_id = '${closureSite}'
+  `);
+  expect(rows, "the undo restores every membership once").toHaveLength(27);
+  expect(rows.every(row => row.end_date === "2026-04-30" && row.undone === 1)).toBe(true);
+  const closureRows = acceptance.harness.queryRows(`
+    SELECT id::text AS id FROM app.site_closures
+    WHERE organization_id = '${owner.organizationId}' AND site_id = '${closureSite}'
+  `);
+  expect(closureRows, "one closure is recorded at the fresh site").toHaveLength(1);
+  const closureId = String(closureRows[0]!.id);
+  const history = acceptance.harness.queryRows(`
+    SELECT event_type::text AS event_type, count(*)::int AS count
+    FROM private.audit_events
+    WHERE organization_id = '${owner.organizationId}' AND resource_type = 'membership'
+      AND metadata->>'closureId' = '${closureId}'
+    GROUP BY event_type ORDER BY event_type
+  `);
+  expect(history, "every extension and every undo is written to history").toEqual([
+    { event_type: "closure.membership_extended", count: 27 },
+    { event_type: "closure.membership_undo", count: 27 },
+  ]);
+});
+
 async function hiddenFor(page: Page, ms: number): Promise<{ stale: string | null; contentShown: boolean }> {
   await setVisibility(page, "hidden");
   await page.clock.fastForward(ms);

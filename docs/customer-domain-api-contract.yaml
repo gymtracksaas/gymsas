@@ -1689,9 +1689,14 @@ paths:
       description: >-
         Computes, without writing, which active non-archived memberships at the
         site lose days inside the inclusive closure dates and how their end
-        dates would move. Up to 200 candidates are returned; concernedCount is
-        the full count. Dates already compensated by an active dictionary day
-        are not counted again.
+        dates would move. Returns one page of candidates ordered by name using
+        limit (default 25, maximum 100) and offset; concernedCount is the full
+        count and hasMore says whether another page exists. Only the fields
+        needed by the preview are returned. Dates already compensated by an
+        active extension day are not counted again.
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Offset"
       requestBody:
         required: true
         content:
@@ -1705,7 +1710,7 @@ paths:
               }
       responses:
         "200":
-          description: Closure preview and up to 200 candidates
+          description: Closure preview page and total concerned count
           headers: *cache
           content:
             application/json:
@@ -1727,13 +1732,18 @@ paths:
     get:
       operationId: getClosure
       description: >-
-        One closure with its extension counts and candidates. A foreign or
-        unauthorized closure is 403 or 404 with no data.
+        One closure with its extension counts and one page of candidates ordered
+        by name. concernedCount is the full count; limit and offset default to
+        25 and 0 with a maximum of 100 and 100000, and hasMore says whether
+        another page exists. A foreign or unauthorized closure is 403 or 404
+        with no data.
       parameters:
         - $ref: "#/components/parameters/WorkspaceProjection"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Offset"
       responses:
         "200":
-          description: Closure detail
+          description: Closure detail page
           headers: *cache
           content:
             application/json:
@@ -1757,12 +1767,14 @@ paths:
     post:
       operationId: extendClosure
       description: >-
-        Extends every eligible concerned membership by the closure days it
-        actually loses, shifting all its non-cancelled periods and recording
-        each change in history. Safe to repeat: a membership already extended
-        by this closure is reported in alreadyExtended and gains no days.
-        Optional membershipIds limits one request to at most 200 memberships.
-        Payments and receipts never change.
+        Extends the eligible concerned memberships by the closure days each
+        actually loses, shifting all non-cancelled periods and recording each
+        change in history in the same transaction. Omit membershipIds to extend
+        every eligible candidate, or send membershipIds to bound one request to
+        1 to 200 unique memberships, as the Web does for its displayed page.
+        Safe to repeat: a membership already extended by this closure is
+        reported in alreadyExtended and gains no days. Payments and receipts
+        never change. The returned detail is the first page.
       parameters:
         - $ref: "#/components/parameters/IdempotencyKey"
       requestBody:
@@ -1795,9 +1807,13 @@ paths:
     post:
       operationId: undoClosure
       description: >-
-        Restores the end dates and periods changed by this closure's active
-        extensions and marks them undone in history. A membership changed since
-        its extension is skipped with reason changed and remains untouched.
+        Restores only the end dates and periods changed by this closure's active
+        extensions and marks them undone in history. An extension is skipped
+        with reason changed and left untouched when its membership is no longer
+        active, its end date or a recorded period no longer matches the
+        extension, another non-cancelled period was added, or a newer
+        membership of the same customer was created to start after the extended
+        end date. The returned detail is the first page.
       parameters:
         - $ref: "#/components/parameters/IdempotencyKey"
       requestBody:
@@ -2844,13 +2860,10 @@ components:
     ClosurePreviewCandidate:
       type: object
       additionalProperties: false
-      required: [membershipId, memberId, name, firstName, phone, memberCode, currentEndDate, lostDays, newEndDate]
+      required: [membershipId, name, memberCode, currentEndDate, lostDays, newEndDate]
       properties:
         membershipId: { $ref: "#/components/schemas/Uuid" }
-        memberId: { $ref: "#/components/schemas/Uuid" }
         name: { type: string }
-        firstName: { type: string }
-        phone: { type: [string, "null"] }
         memberCode: { type: integer, minimum: 100 }
         currentEndDate: { $ref: "#/components/schemas/Date" }
         lostDays: { type: integer, minimum: 1 }
@@ -2858,7 +2871,7 @@ components:
     ClosurePreview:
       type: object
       additionalProperties: false
-      required: [siteId, siteName, startsOn, endsOn, closureDays, concernedCount, candidates]
+      required: [siteId, siteName, startsOn, endsOn, closureDays, concernedCount, limit, offset, hasMore, candidates]
       properties:
         siteId: { $ref: "#/components/schemas/Uuid" }
         siteName: { type: string }
@@ -2866,9 +2879,12 @@ components:
         endsOn: { $ref: "#/components/schemas/Date" }
         closureDays: { type: integer, minimum: 1 }
         concernedCount: { type: integer, minimum: 0 }
+        limit: { type: integer, minimum: 1, maximum: 100 }
+        offset: { type: integer, minimum: 0, maximum: 100000 }
+        hasMore: { type: boolean }
         candidates:
           type: array
-          maxItems: 200
+          maxItems: 100
           items: { $ref: "#/components/schemas/ClosurePreviewCandidate" }
     ClosureListItem:
       type: object
@@ -2919,7 +2935,7 @@ components:
     ClosureDetail:
       type: object
       additionalProperties: false
-      required: [closure, closureDays, concernedCount, activeExtensionCount, undoneExtensionCount, candidates]
+      required: [closure, closureDays, concernedCount, limit, offset, hasMore, activeExtensionCount, undoneExtensionCount, candidates]
       properties:
         closure:
           type: object
@@ -2937,11 +2953,14 @@ components:
             createdByAuthUserId: { $ref: "#/components/schemas/Uuid" }
         closureDays: { type: integer, minimum: 1 }
         concernedCount: { type: integer, minimum: 0 }
+        limit: { type: integer, minimum: 1, maximum: 100 }
+        offset: { type: integer, minimum: 0, maximum: 100000 }
+        hasMore: { type: boolean }
         activeExtensionCount: { type: integer, minimum: 0 }
         undoneExtensionCount: { type: integer, minimum: 0 }
         candidates:
           type: array
-          maxItems: 200
+          maxItems: 100
           items: { $ref: "#/components/schemas/ClosureCandidate" }
     ClosurePeriodDates:
       type: object
