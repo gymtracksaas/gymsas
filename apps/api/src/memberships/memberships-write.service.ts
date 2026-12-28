@@ -66,6 +66,7 @@ export async function activeMembershipMember(tx: DatabaseTransaction, scope: Cus
       siteId: customers.siteId,
       status: customers.status,
       archivedAt: customers.archivedAt,
+      fullName: customers.fullName,
       firstName: customers.firstName,
       lastName: customers.lastName,
       phone: customers.phone,

@@ -1,8 +1,9 @@
 import type { ReceiptSummary } from "./receipt.ts";
+import { memberFullName } from "../members/contracts.ts";
 import { createResponseReaders, UUID } from "./response-fields.ts";
 
 export type ReceiptMembership = Pick<ReceiptSummary, "membershipId" | "plan" | "startDate" | "endDate"> & {
-  member: Pick<ReceiptSummary["member"], "id" | "firstName" | "lastName">;
+  member: Pick<ReceiptSummary["member"], "id" | "fullName" | "firstName" | "lastName">;
   siteId: string;
 };
 
@@ -28,7 +29,12 @@ export function receiptMembership(value: unknown): ReceiptMembership {
   return {
     membershipId: uuid(row.membershipId),
     siteId: uuid(row.siteId),
-    member: { id: uuid(member.id), firstName: string(member.firstName), lastName: string(member.lastName) },
+    member: {
+      id: uuid(member.id),
+      fullName: typeof member.fullName === "string" && member.fullName.trim() ? member.fullName : memberFullName({ firstName: string(member.firstName), lastName: string(member.lastName) }),
+      firstName: string(member.firstName),
+      lastName: string(member.lastName),
+    },
     plan: { id: uuid(plan.id), name: string(plan.name), durationMonths: plan.durationMonths },
     startDate: date(row.startDate),
     endDate: date(row.endDate),

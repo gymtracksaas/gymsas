@@ -103,7 +103,7 @@ function setup(fixture: FinancialFixture, rollout = RbacRolloutState.disabled())
 
 function newMemberRow() {
   return {
-    id: newMemberId, organizationId, siteId, firstName: 'Nouvelle', lastName: 'Personne',
+    id: newMemberId, organizationId, siteId, fullName: 'Nouvelle Personne', firstName: 'Nouvelle', lastName: 'Personne',
     phone: '+212600000009', email: null, status: 'active' as const, memberNumber: '1', memberCode: 100,
     createdAt: new Date('2026-01-15T10:00:00.000Z'), updatedAt: new Date('2026-01-15T10:00:00.000Z'),
   };
@@ -227,7 +227,7 @@ describe('register-and-collect PIN gate', () => {
       paymentId: expect.stringMatching(/^[0-9a-f-]{36}$/i),
       exempt: false,
       member: {
-        id: newMemberId, firstName: 'Nouvelle', lastName: 'Personne',
+        id: newMemberId, fullName: 'Nouvelle Personne', firstName: 'Nouvelle', lastName: 'Personne',
         phone: '+212600000009', memberNumber: 'GT-000001', memberCode: '100',
       },
       site: { id: siteId, name: 'Atlas One' },
@@ -251,7 +251,7 @@ describe('register-and-collect PIN gate', () => {
 
   it('replays the stored receipt without a second write', async () => {
     const payload = {
-      siteId, firstName: 'Nouvelle', lastName: 'Personne', phone: '+212600000009',
+      siteId, fullName: 'Nouvelle Personne', firstName: 'Nouvelle', lastName: 'Personne', phone: '+212600000009',
       email: null, planId, startDate: '2026-01-15',
     };
     const { register, writes, selects } = setup(baseFixture({
@@ -284,7 +284,7 @@ describe('register-and-collect PIN gate', () => {
 
   it('replays an omitted start date across a site-local midnight', async () => {
     const intent = {
-      siteId, firstName: 'Nouvelle', lastName: 'Personne', phone: '+212600000009',
+      siteId, fullName: 'Nouvelle Personne', firstName: 'Nouvelle', lastName: 'Personne', phone: '+212600000009',
       email: null, planId, startDate: null,
     };
     const { register, writes } = setup(baseFixture({
@@ -308,7 +308,7 @@ describe('register-and-collect PIN gate', () => {
 
 describe('register-and-collect possible duplicates', () => {
   const duplicate = {
-    id: otherSiteId, memberCode: '124', firstName: 'Karim', lastName: 'Tazi', siteId, siteName: 'Atlas One',
+    id: otherSiteId, memberCode: '124', fullName: 'Karim Tazi', firstName: 'Karim', lastName: 'Tazi', siteId, siteName: 'Atlas One',
     samePhone: true, sameName: false, archived: false, membershipEndDate: '2026-12-31', shown: true,
   };
   const paidFixture = async () => baseFixture({
@@ -361,5 +361,26 @@ describe('register-and-collect free plans', () => {
     expect(sqlWrites.some((text) => text.includes('INSERT INTO app.payments'))).toBe(false);
     expect(sqlWrites.some((text) => text.includes('INSERT INTO app.membership_periods'))).toBe(true);
     expect(sqlWrites.some((text) => text.includes('staff_cash_pins'))).toBe(false);
+  });
+});
+
+describe('register-and-collect fullName support', () => {
+  it('registers a member with a single fullName (including Arabic) without splitting', async () => {
+    const { register } = setup(baseFixture({
+      insertedMembership: createdMembership(25000n),
+      insertedPeriod: createdPeriod(25000n),
+      insertedCustomerId: newMemberId,
+    }));
+    const result = await register({
+      siteId,
+      fullName: 'فاطمة الزهراء العلوي',
+      planId,
+      startDate: '2026-01-15',
+      phone: '+212600000009',
+    }) as { member: { fullName: string; firstName: string; lastName: string }; receipt: { member: { fullName: string; firstName: string; lastName: string } } };
+    expect(result.member.fullName).toBe('فاطمة الزهراء العلوي');
+    expect(result.member.firstName).toBe('فاطمة الزهراء العلوي');
+    expect(result.member.lastName).toBe('');
+    expect(result.receipt.member.fullName).toBe('فاطمة الزهراء العلوي');
   });
 });

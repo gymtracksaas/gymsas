@@ -11,7 +11,7 @@ import { FormDialogBody } from "../../_components/dashboard-form-dialog";
 import { Detail, DetailCard, DetailList, ReadOnlyNotice } from "../../_components/record-ui";
 import { ProfilePhoto } from "../../_components/profile-photo";
 import { createCustomerApiRequester } from "@/lib/api/customer-api";
-import { canArchiveMember, canEditMemberSite, canMoveMember, memberDetailHref, memberEditHref, memberListHref, memberSiteName, validUuid, type MemberListFilters } from "../contracts";
+import { canArchiveMember, canEditMemberSite, canMoveMember, memberDetailHref, memberEditHref, memberFullName, memberListHref, memberSiteName, validUuid, type MemberListFilters } from "../contracts";
 import { MemberFailure } from "../_components/member-state";
 import { WorkspaceRefusal, resolveRefusedWorkspace } from "../../_components/workspace-refusal";
 import { canReadMembers, pageRefusalMessage } from "../../_lib/page-access";
@@ -84,7 +84,7 @@ export async function MemberProfileScreen({ params, searchParams, inDialog = fal
     ? readMemberPeriods({ request, organizationId, memberId: member.id, offset: periodOffset })
     : null;
 
-  const memberName = `${member.firstName} ${member.lastName}`;
+  const memberName = memberFullName(member);
   const site = organization.sites.find((entry) => entry.id.toLowerCase() === member.siteId.toLowerCase());
   const reference = memberReference(member);
   const checkoutMember = { memberId: member.id, name: memberName, memberCode: member.memberCode, memberNumber: member.memberNumber ?? "", site: site?.name ?? "" };
@@ -109,7 +109,7 @@ export async function MemberProfileScreen({ params, searchParams, inDialog = fal
           {canArchiveMember(organization, member.siteId) ? <ArchiveMemberButton
             renewal={member.membershipSummary?.membershipId && member.status === "active" ? { ...checkoutMember, membershipId: member.membershipSummary.membershipId } : null}
             target={{
-              organizationId, memberId: member.id, name: memberName, archived: isArchived,
+              organizationId, memberId: member.id, siteId: member.siteId, isOwner: organization.role === "owner", name: memberName, archived: isArchived,
               runningUntil: runningUntil(member.membershipSummary), dueAmountMinor: member.membershipSummary?.dueAmountMinor ?? null,
             }}
           /> : null}
@@ -132,8 +132,7 @@ export async function MemberProfileScreen({ params, searchParams, inDialog = fal
     <DetailCard>
       <ProfilePhoto editable={canEdit} id={member.id} kind="members" label={memberName} organizationId={organizationId} photoVersion={member.photoVersion} />
       <DetailList className={inDialog ? undefined : "xl:grid-cols-1"}>
-        <Detail label="Prénom">{member.firstName}</Detail>
-        <Detail label="Nom">{member.lastName}</Detail>
+        <Detail label="Nom complet">{memberName}</Detail>
         <Detail label="Téléphone">{member.phone ?? "Non renseigné"}</Detail>
         <Detail label="E-mail">{member.email ?? "Non renseigné"}</Detail>
         <Detail label="Site">{memberSiteName(organization, member.siteId)}</Detail>

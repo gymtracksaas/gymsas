@@ -143,6 +143,7 @@ export async function RegisterCollectScreen({ searchParams, inDialog }: { inDial
             key={attemptScope}
             attemptScope={attemptScope}
             cashPinRequired={organization.cashPinRequired}
+            isOwner={organization.role === "owner"}
             hasCashPin={organization.hasCashPin}
             canCollect={canCollectCash(organization)}
             listHref={listHref}

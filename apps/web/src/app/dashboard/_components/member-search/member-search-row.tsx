@@ -8,7 +8,7 @@ import { memberReference } from "@/lib/member-code";
 import { membershipDateText, membershipPaymentText } from "../../_lib/membership-payment";
 import { matchReasonLabel, searchReminderFacts, type FoundMember, type MemberSearchItem } from "../../_lib/member-search-result";
 import { MemberPaymentActions } from "../../members/_components/member-membership-summary";
-import { memberDetailHref } from "../../members/contracts";
+import { memberDetailHref, memberFullName } from "../../members/contracts";
 import { workspaceHref } from "../../_lib/workspace-href";
 import { MessageButton } from "../member-message/message-button";
 import { PhoneForm, usePhoneForm } from "../member-message/phone-form";
@@ -62,7 +62,7 @@ export function MemberSearchRow({ item, onLeave, onPhoneSaved, organizationId }:
   organizationId: string;
 }) {
   const { member, membershipSummary, siteName } = item;
-  const name = `${member.firstName} ${member.lastName}`;
+  const name = memberFullName(member);
   return (
     <li className="flex flex-col gap-2 px-3 py-3" data-search-choice>
       <div className="min-w-0">

@@ -3,6 +3,7 @@ import { workspaceLinkClass } from "@/components/ui/link-styles";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import type { MembershipWithRelations } from "../relations";
+import { memberFullName } from "../../members/contracts";
 import { MAX_OFFSET } from "../navigation";
 import { workspaceHref } from "../../_lib/workspace-href";
 import { formatSiteDate } from "@/lib/format";
@@ -33,7 +34,7 @@ export function MembershipList({ items, organizationId, rowAction, showMember = 
       <div className="min-w-0 flex-1 lg:flex lg:items-center lg:gap-6">
         <div className="min-w-0 lg:flex-1">
           {showMember ? <p>{membership.member ? <Link className={`${recordInnerLinkClass} font-medium`} href={workspaceHref(`/dashboard/members/${membership.memberId}`, organizationId)} prefetch={false} scroll={false}>
-            {membership.member.firstName} {membership.member.lastName}
+            {memberFullName(membership.member)}
           </Link> : <span className="text-muted-foreground">Membre indisponible</span>}</p> : null}
           <p className={showMember ? "mt-0.5" : "font-medium"}>{membership.plan ? <Link className={showMember ? `${recordInnerLinkClass} text-muted-foreground` : recordInnerLinkClass} href={workspaceHref(`/dashboard/plans/${membership.planId}`, organizationId)} prefetch={false}>
             {membership.plan.name}

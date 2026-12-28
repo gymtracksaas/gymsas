@@ -6,9 +6,18 @@ import { redirect } from "next/navigation";
 import { createCustomerApiRequester, type CustomerApiRequester, type CustomerFailure } from "@/lib/api/customer-api";
 import type { MeContextOrganization } from "@/lib/api/me-context";
 import { normalizePhone } from "../../../lib/phone.ts";
-import { canCreateMemberAtSite, INVALID_MEMBER_PHONE_MESSAGE, MEMBER_GONE_UNSAVED_MESSAGE, MEMBER_CREATE_UNCERTAIN_MESSAGE, memberDetailHref, memberFailureMessage, memberResponseValidator, validUuid, type Member } from "./contracts";
+import { canCreateMemberAtSite, INVALID_MEMBER_PHONE_MESSAGE, MEMBER_FULL_NAME_MAX_LENGTH, MEMBER_GONE_UNSAVED_MESSAGE, MEMBER_CREATE_UNCERTAIN_MESSAGE, memberDetailHref, memberFailureMessage, memberResponseValidator, validUuid, type Member } from "./contracts";
 import { MOVE_REASON_LIMIT, MOVE_UNCERTAIN_MESSAGE, moveFailureMessage, type MemberMove, type MemberMoveResult } from "./member-move.ts";
 import { ARCHIVE_UNCERTAIN_MESSAGE, archiveFailureMessage, MEMBERSHIP_STILL_RUNNING, type MemberArchiveResult } from "./member-archive.ts";
+import {
+  MEMBER_LIMIT_REACHED,
+  validateArchiveMembersBatch,
+  validateMemberLimitAlert,
+  validateMemberLimitCandidates,
+  type ArchiveMembersBatchResult,
+  type MemberLimitAlertResult,
+  type MemberLimitCandidatesResult,
+} from "./member-limit.ts";
 import { registrationReceiptLookup, type RegistrationReceiptLookup, registerCollectBody, registerCollectFields, registerCollectFailureMessage, registerCollectValidator, type RegisterCollectResult } from "./register-contract";
 import { confirmedDuplicates, createdOrDuplicateWarning, isDuplicateWarning, type DuplicateWarning, type PossibleDuplicate } from "./possible-duplicates.ts";
 import { parseReminder, parseSentReminder, type Reminder, type SentReminder } from "../_components/member-message/last-reminder.ts";
@@ -25,6 +34,7 @@ export interface MemberFormState {
   message: string | null;
   outcomeUnknown?: boolean;
   possibleDuplicates?: PossibleDuplicate[];
+  limitReached?: boolean;
 }
 
 export type MemberPhoneResult = { ok: true; phone: string | null } | { ok: false; message: string; outcomeUnknown?: true };
@@ -41,6 +51,7 @@ export interface RegisterCollectFormState {
   unpaid?: { membership: Membership; price: string };
   membershipChanged?: MembershipChanged;
   possibleDuplicates?: PossibleDuplicate[];
+  limitReached?: boolean;
 }
 
 const REGISTER_UNCERTAIN_MESSAGE =
@@ -56,14 +67,13 @@ const value = (data: FormData, key: string): string => {
   return typeof entry === "string" ? entry.trim() : "";
 };
 
-function fields(data: FormData): { firstName: string; lastName: string; phone: string | null; email: string | null; status: "active" | "inactive" } | null {
-  const firstName = value(data, "firstName");
-  const lastName = value(data, "lastName");
+function fields(data: FormData): { fullName: string; phone: string | null; email: string | null; status: "active" | "inactive" } | null {
+  const fullName = value(data, "fullName");
   const status = value(data, "status");
   const phoneValue = value(data, "phone");
   const emailValue = value(data, "email");
-  if (!firstName || !lastName || (status !== "active" && status !== "inactive")) return null;
-  return { firstName, lastName, phone: phoneValue || null, email: emailValue || null, status };
+  if (!fullName || fullName.length > MEMBER_FULL_NAME_MAX_LENGTH || (status !== "active" && status !== "inactive")) return null;
+  return { fullName, phone: phoneValue || null, email: emailValue || null, status };
 }
 
 export async function createMemberAction(state: MemberFormState, data: FormData): Promise<MemberFormState> {
@@ -74,7 +84,7 @@ export async function createMemberAction(state: MemberFormState, data: FormData)
   const siteId = value(data, "siteId");
   const payload = fields(data);
   const confirmedDuplicateIds = confirmedDuplicates(data);
-  if (!payload || !siteId || !confirmedDuplicateIds || (idempotencyKey && !validUuid(idempotencyKey))) return { message: "Saisissez un prénom et un nom, puis choisissez un site." };
+  if (!payload || !siteId || !confirmedDuplicateIds || (idempotencyKey && !validUuid(idempotencyKey))) return { message: "Saisissez un nom complet, puis choisissez un site." };
 
   const result = await createCustomerApiRequester().mutate<Member | DuplicateWarning>({
     path: "/members",
@@ -87,6 +97,9 @@ export async function createMemberAction(state: MemberFormState, data: FormData)
   if (!result.ok) {
     if (result.failure === "uncertain-mutation") {
       return { message: MEMBER_CREATE_UNCERTAIN_MESSAGE, outcomeUnknown: true };
+    }
+    if (!priorOutcomeUnknown && result.code === MEMBER_LIMIT_REACHED) {
+      return { ...EMPTY_STATE, limitReached: true };
     }
     const refusal = memberFailureMessage(result.failure, result.code);
     return priorOutcomeUnknown
@@ -141,6 +154,9 @@ export async function registerAndCollectAction(state: RegisterCollectFormState, 
     const denial = result.failure === "forbidden"
       ? await registerDenial(request, fields.organizationId, fields.siteId, fields.payment)
       : "access";
+    if (result.code === MEMBER_LIMIT_REACHED) {
+      return { message: null, code: result.code, limitReached: true };
+    }
     const recovery = cashRecovery(result);
     return { message: registerCollectFailureMessage(result.failure, result.code, denial),
       ...(result.code ? { code: result.code } : {}), ...(recovery ? { recovery } : {}) };
@@ -199,7 +215,8 @@ export async function updateMemberAction(state: MemberFormState, data: FormData)
   const organizationId = value(data, "organizationId");
   const memberId = value(data, "memberId");
   const payload = fields(data);
-  if (!payload || !memberId) return { message: "Saisissez des informations de membre valides." };
+  if (!memberId) return { message: "Saisissez des informations de membre valides." };
+  if (!payload) return { message: "Saisissez un nom complet valide." };
 
   const updated = await createCustomerApiRequester().mutate<Member>({
     path: `/members/${memberId}`,
@@ -304,6 +321,7 @@ export async function setMemberArchivedAction(
     return {
       ok: false, message: archiveFailureMessage(saved.failure, saved.code),
       ...(saved.code === MEMBERSHIP_STILL_RUNNING ? { stillRunning: true as const } : {}),
+      ...(saved.code === MEMBER_LIMIT_REACHED ? { limitReached: true as const } : {}),
     };
   }
 
@@ -338,4 +356,87 @@ export async function confirmReminderAction(
     },
   });
   return saved.ok ? { ok: true } : { ok: false, reason: confirmRefusals[saved.failure] ?? "failed" };
+}
+
+export async function loadMemberLimitCandidatesAction(
+  organizationId: string,
+): Promise<MemberLimitCandidatesResult> {
+  if (typeof organizationId !== "string" || !validUuid(organizationId)) {
+    return { ok: false, message: memberFailureMessage("validation") };
+  }
+  const result = await createCustomerApiRequester()({
+    path: "/members/limit-candidates",
+    organizationId,
+    validateResponse: validateMemberLimitCandidates,
+  });
+  if (!result.ok) {
+    return {
+      ok: false,
+      message: result.failure === "forbidden"
+        ? "Seul le propriétaire peut consulter la liste des membres à archiver."
+        : memberFailureMessage(result.failure, result.code),
+      ...(result.failure === "forbidden" ? { forbidden: true as const } : {}),
+    };
+  }
+  return { ok: true, data: result.data };
+}
+
+export async function archiveMembersBatchAction(
+  organizationId: string,
+  key: string,
+  memberIds: string[],
+): Promise<ArchiveMembersBatchResult> {
+  if (
+    typeof organizationId !== "string" || !validUuid(organizationId) ||
+    typeof key !== "string" || !validUuid(key) ||
+    !Array.isArray(memberIds) || memberIds.length === 0 || memberIds.length > 50 ||
+    !memberIds.every((id) => typeof id === "string" && validUuid(id))
+  ) {
+    return { ok: false, message: memberFailureMessage("validation") };
+  }
+  const result = await createCustomerApiRequester().mutate({
+    path: "/members/archive-batch",
+    organizationId,
+    method: "POST",
+    idempotencyKey: key,
+    body: { memberIds },
+    validateResponse: validateArchiveMembersBatch,
+  });
+  if (!result.ok) {
+    return { ok: false, message: memberFailureMessage(result.failure, result.code) };
+  }
+  revalidatePath("/dashboard");
+  revalidatePath("/dashboard/deadlines");
+  revalidatePath("/dashboard/members");
+  revalidatePath("/dashboard/memberships");
+  revalidatePath("/dashboard/subscription");
+  return { ok: true, ...result.data };
+}
+
+export async function notifyOwnerLimitReachedAction(
+  organizationId: string,
+  siteId: string,
+): Promise<MemberLimitAlertResult> {
+  if (
+    typeof organizationId !== "string" || !validUuid(organizationId) ||
+    typeof siteId !== "string" || !validUuid(siteId)
+  ) {
+    return { ok: false, message: memberFailureMessage("validation") };
+  }
+  const result = await createCustomerApiRequester().mutate({
+    path: "/members/limit-alert",
+    organizationId,
+    method: "POST",
+    body: { siteId },
+    validateResponse: validateMemberLimitAlert,
+  });
+  if (!result.ok) {
+    return {
+      ok: false,
+      message: result.failure === "forbidden"
+        ? "Vous n’avez pas l’autorisation de prévenir le propriétaire pour ce site."
+        : memberFailureMessage(result.failure, result.code),
+    };
+  }
+  return { ok: true, status: result.data.status };
 }

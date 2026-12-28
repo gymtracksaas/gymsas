@@ -557,7 +557,7 @@ describe('member site moves on real PostgreSQL', () => {
     const paid = await register(gym, app);
     await move(gym, paid.memberId).expect(200);
     const details = {
-      siteName: 'Casa', timezone: 'Africa/Casablanca', memberCode: paid.code, firstName: 'Anas', lastName: 'Berrada',
+      siteName: 'Casa', timezone: 'Africa/Casablanca', memberCode: paid.code, fullName: 'Anas Berrada', firstName: 'Anas', lastName: 'Berrada',
       periodStart: paid.startDate, periodEnd: paid.endDate,
     };
     for (const user of [gym.staff.casaDesk, gym.staff.managerCasa]) {
@@ -612,7 +612,7 @@ describe('member site moves on real PostgreSQL', () => {
     expect(await read(gym.staff.casaReceipts)).toMatchObject({ memberCode: null, receiptDetails: null });
     await move(gym, paid.memberId).expect(200);
     const receiptDetails = {
-      siteName: 'Casa', timezone: 'Africa/Casablanca', memberCode: null, firstName: null, lastName: null,
+      siteName: 'Casa', timezone: 'Africa/Casablanca', memberCode: null, fullName: null, firstName: null, lastName: null,
       periodStart: paid.startDate, periodEnd: paid.endDate,
     };
     const rows = [
@@ -638,7 +638,7 @@ describe('member site moves on real PostgreSQL', () => {
       const rows = await details(gym.staff[user]);
       expect(rows, user).toHaveLength(1);
       expect(Object.keys(rows[0]).sort()).toEqual([
-        'collected_site_id', 'first_name', 'last_name', 'member_code', 'payment_id', 'period_end', 'period_start',
+        'collected_site_id', 'first_name', 'full_name', 'last_name', 'member_code', 'payment_id', 'period_end', 'period_start',
         'site_name', 'timezone',
       ]);
     }

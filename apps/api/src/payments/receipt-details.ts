@@ -5,6 +5,7 @@ export type ReceiptDetails = {
   siteName: string;
   timezone: string;
   memberCode: string | null;
+  fullName: string | null;
   firstName: string | null;
   lastName: string | null;
   periodStart: string;
@@ -23,7 +24,7 @@ export async function readReceiptDetails(
 ): Promise<Map<string, ReceiptDetails>> {
   const rows = await tx.execute<ReceiptDetailsRow>(sql`
     SELECT receipt.payment_id AS "paymentId", receipt.site_name AS "siteName", receipt.timezone, receipt.member_code AS "memberCode",
-      receipt.first_name AS "firstName", receipt.last_name AS "lastName",
+      receipt.full_name AS "fullName", receipt.first_name AS "firstName", receipt.last_name AS "lastName",
       receipt.period_start::text AS "periodStart", receipt.period_end::text AS "periodEnd"
     FROM private.payment_receipt_details(
       ${organizationId}::uuid, string_to_array(${paymentIds.join(',')}::text, ',')::uuid[]

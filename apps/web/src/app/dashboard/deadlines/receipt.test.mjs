@@ -20,6 +20,7 @@ const receipt = {
   exempt: false,
   member: {
     id: "00000000-0000-4000-8000-000000000002",
+    fullName: "Amina Idrissi",
     firstName: "Amina",
     lastName: "Idrissi",
     phone: "0612345678",

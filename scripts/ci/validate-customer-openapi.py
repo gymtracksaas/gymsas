@@ -226,6 +226,7 @@ def validate_customer():
         "/message-texts", "/message-texts/{message}/{language}",
         "/notifications/{id}/read", "/notifications/read-all",
         "/subscription",
+        "/members/limit-candidates", "/members/archive-batch", "/members/limit-alert",
     ])
     check(paths == expected, f"path set mismatch: {paths}")
     check(not any(p.startswith("/v1") for p in paths), "/v1 prefix found")
@@ -255,7 +256,7 @@ def validate_customer():
             for required in ("400", "401", "403", "500", "503"):
                 check(required in responses, f"{label}: missing {required}")
             if method == "post":
-                success_code = "200" if path in ("/staff", "/members/{memberId}/site", "/members/{memberId}/archive", "/members/{memberId}/return", "/memberships/{membershipId}/cancel-unpaid", "/announcements/{id}/withdraw", "/announcements/{id}/read", "/notifications/{id}/read", "/notifications/read-all") else "201"
+                success_code = "200" if path in ("/staff", "/members/{memberId}/site", "/members/{memberId}/archive", "/members/{memberId}/return", "/members/archive-batch", "/members/limit-alert", "/memberships/{membershipId}/cancel-unpaid", "/announcements/{id}/withdraw", "/announcements/{id}/read", "/notifications/{id}/read", "/notifications/read-all") else "201"
                 check(success_code in responses, f"{label}: missing {success_code}")
             if method == "patch" or (method == "get" and "{" in path):
                 check("404" in responses, f"{label}: missing 404")
@@ -264,7 +265,7 @@ def validate_customer():
             if method in ("post", "patch", "put"):
                 check(op["requestBody"]["required"] is True,
                       f"{label}: requestBody not required")
-    check(ops == 41, f"expected 41 operations, found {ops}")
+    check(ops == 44, f"expected 44 operations, found {ops}")
 
     # --- query allowlists --------------------------------------------------------
     def params(path, method, location="query"):

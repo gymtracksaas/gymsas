@@ -91,3 +91,13 @@ There is no email, SMS or push, and no retention limit yet.
 - When a renewal, extension, or new plan changes the active end date, stale
   `gym_subscription.reminder:` rows for the previous date are deleted on the next
   owner read (`GET /dashboard-overview`, `GET /subscription`, or `GET /announcements`).
+
+## Member limit notifications
+
+- `private.sync_member_limit_threshold` emits at most one notification per owner per
+  local ISO week per threshold level (`member_limit.threshold:80:<iso-week>`, `90`, `100`)
+  when non-archived member usage crosses 80%, 90%, or 100% of the active plan limit.
+  When several levels are crossed at once, only the highest level is created.
+- `private.notify_owner_member_limit_reached` lets authorized staff at the limit send at
+  most one daily alert to the owner (`member_limit.staff_alert:<local-date>`), returning
+  only `notified` or `already_notified` without leaking counts, member names, or other sites.

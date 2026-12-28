@@ -29,6 +29,7 @@ type PublicMemberKey =
   | 'siteId'
   | 'memberNumber'
   | 'memberCode'
+  | 'fullName'
   | 'firstName'
   | 'lastName'
   | 'phone'
@@ -48,6 +49,7 @@ const memberRow: CustomerRow = {
   id: '00000000-0000-4000-8000-000000000001',
   organizationId: '00000000-0000-4000-8000-000000000002',
   siteId: '00000000-0000-4000-8000-000000000003',
+  fullName: 'Amina Berrada',
   firstName: 'Amina',
   lastName: 'Berrada',
   phone: null,
@@ -115,13 +117,14 @@ describe('frozen list envelope', () => {
 });
 
 describe('member public projection', () => {
-  it('publishes exactly the fourteen public keys and drops unknown row properties', () => {
+  it('publishes exactly the fifteen public keys and drops unknown row properties', () => {
     const member = toMember(rowWithInternalField);
     expect(Object.keys(member).sort()).toEqual([
       'archivedAt',
       'createdAt',
       'email',
       'firstName',
+      'fullName',
       'id',
       'lastName',
       'memberCode',
@@ -180,6 +183,7 @@ describe('member public projection', () => {
       'createdAt',
       'email',
       'firstName',
+      'fullName',
       'id',
       'lastName',
       'memberCode',
@@ -191,5 +195,30 @@ describe('member public projection', () => {
       'status',
       'updatedAt',
     ]);
+  });
+});
+describe('member fullName compatibility projection', () => {
+  it('keeps firstName and lastName as text for full-name-only members without splitting', () => {
+    const member = toMember({
+      ...memberRow,
+      fullName: 'Fatima Zahra El Alami',
+      firstName: null,
+      lastName: null,
+    });
+    expect(member.fullName).toBe('Fatima Zahra El Alami');
+    expect(member.firstName).toBe('Fatima Zahra El Alami');
+    expect(member.lastName).toBe('');
+  });
+
+  it('preserves Arabic full names unchanged', () => {
+    const member = toMember({
+      ...memberRow,
+      fullName: 'فاطمة الزهراء العلوي',
+      firstName: null,
+      lastName: null,
+    });
+    expect(member.fullName).toBe('فاطمة الزهراء العلوي');
+    expect(member.firstName).toBe('فاطمة الزهراء العلوي');
+    expect(member.lastName).toBe('');
   });
 });

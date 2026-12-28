@@ -108,8 +108,8 @@ function deadlineRows(
   return tx.select({
     membershipId: memberships.id,
     periodId: membershipPeriods.id,
-    name: sql<string>`${customers.firstName} || ' ' || ${customers.lastName}`,
-    firstName: customers.firstName,
+    name: customers.fullName,
+    firstName: sql<string>`COALESCE(${customers.firstName}, ${customers.fullName})`,
     memberNumber: memberNumberSql,
     memberCode: memberCodeSql,
     phone: customers.phone,
@@ -370,8 +370,8 @@ function previewDetails(planEffective: boolean, periodEffective: boolean) {
     columns: sql`
       page.membership_id AS "membershipId",
       ${periodSelect},
-      ${customers.firstName} || ' ' || ${customers.lastName} AS name,
-      ${customers.firstName} AS "firstName",
+      ${customers.fullName} AS name,
+      COALESCE(${customers.firstName}, ${customers.fullName}) AS "firstName",
       ${memberNumberSql} AS "memberNumber",
       ${memberCodeSql} AS "memberCode",
       ${customers.phone} AS phone,

@@ -16,7 +16,7 @@ const read = (relations = {}) => ({
   },
 });
 const expected = {
-  membershipId: id(1), siteId: id(5), member: { id: id(3), firstName: "Hamza", lastName: "Alami" },
+  membershipId: id(1), siteId: id(5), member: { id: id(3), fullName: "Hamza Alami", firstName: "Hamza", lastName: "Alami" },
   plan: { id: id(4), name: "Mensuel", durationMonths: 1 }, startDate: "2026-01-15", endDate: "2026-12-14",
 };
 

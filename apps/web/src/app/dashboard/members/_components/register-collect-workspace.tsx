@@ -26,6 +26,7 @@ export function RegisterCollectWorkspace({
   cashPinRequired,
   hasCashPin,
   canCollect,
+  isOwner = false,
   sessionRevision,
   listHref,
   prefill = EMPTY_MEMBER_PREFILL,
@@ -38,6 +39,7 @@ export function RegisterCollectWorkspace({
   cashPinRequired: boolean;
   hasCashPin: boolean;
   canCollect: boolean;
+  isOwner?: boolean;
   sessionRevision: string | null;
   listHref: string;
   prefill?: MemberPrefill;
@@ -134,6 +136,7 @@ export function RegisterCollectWorkspace({
       cashPinRequired={cashPinRequired || pinRequiredByServer}
       hasCashPin={hasCashPin}
       canCollect={canCollect}
+      isOwner={isOwner}
       keptSiteId={keptSiteId}
       listHref={listHref}
       onReceipt={checkReceipt}

@@ -1,5 +1,5 @@
 import type { ReminderFacts } from "../_components/member-message/message-state.ts";
-import type { Member } from "../members/contracts.ts";
+import { memberFullName, type Member } from "../members/contracts.ts";
 import { memberMembershipSummaryField, type MembershipSummary } from "./membership-payment.ts";
 
 export const MEMBER_SEARCH_PATH = "/dashboard/member-search";
@@ -12,7 +12,7 @@ export type MemberMatchReason = keyof typeof matchReasonLabels;
 
 export type FoundMember = Pick<
   Member,
-  "id" | "siteId" | "firstName" | "lastName" | "memberCode" | "memberNumber" | "phone" | "status" | "archivedAt"
+  "id" | "siteId" | "fullName" | "firstName" | "lastName" | "memberCode" | "memberNumber" | "phone" | "status" | "archivedAt"
 >;
 
 export interface MemberSearchItem {
@@ -67,6 +67,7 @@ function parseItem(value: unknown): MemberSearchItem {
   const item = record(value);
   const member = record(item.member);
   const texts = [member.id, member.siteId, member.firstName, member.lastName, item.siteName];
+  const fullName = typeof member.fullName === "string" && member.fullName.trim() ? member.fullName : memberFullName({ firstName: member.firstName as string, lastName: member.lastName as string });
   const optionalTexts = [member.memberCode, member.memberNumber, member.phone, member.archivedAt ?? null];
   const rights = [item.canMessage, item.canEditPhone, item.canAddMembership];
   if (!texts.every((text) => typeof text === "string") ||
@@ -77,7 +78,8 @@ function parseItem(value: unknown): MemberSearchItem {
   }
   parseMatchReason(item.matchReason);
   memberMembershipSummaryField(item, false);
-  return value as MemberSearchItem;
+  const parsed = value as MemberSearchItem;
+  return { ...parsed, member: { ...parsed.member, fullName } };
 }
 
 export function parseMemberSearchAnswer(value: unknown): MemberSearchAnswer {

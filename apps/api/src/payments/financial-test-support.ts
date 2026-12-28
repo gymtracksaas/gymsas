@@ -160,8 +160,9 @@ export type FakeCustomerRow = {
   id: string;
   organizationId: string;
   siteId: string;
-  firstName: string;
-  lastName: string;
+  fullName: string;
+  firstName: string | null;
+  lastName: string | null;
   phone: string | null;
   email: string | null;
   status: 'active' | 'inactive';
@@ -573,14 +574,15 @@ export function financialHarness(fixture: FinancialFixture): FinancialHarness {
           return fixture.insertedMembership ? [fixture.insertedMembership] : [];
         if (/INSERT INTO app\.customers/.test(query.sql)) {
           if (fixture.insertedCustomerId === undefined) return [];
-          const [organizationId, siteId, firstName, lastName, phone, email, status] = query.params as [
-            string, string, string, string, string | null, string | null, string,
+          const [organizationId, siteId, fullName, firstName, lastName, phone, email, status] = query.params as [
+            string, string, string, string | null, string | null, string | null, string | null, string,
           ];
           const instant = new Date('2026-01-15T10:00:00.000Z');
           const insertedCustomer = {
             id: fixture.insertedCustomerId,
             organizationId,
             siteId,
+            fullName,
             firstName,
             lastName,
             phone,

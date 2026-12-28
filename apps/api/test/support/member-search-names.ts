@@ -205,8 +205,9 @@ export async function seedSearchMembers(
   await admin.begin(async (tx) => {
     await tx`SET LOCAL session_replication_role = 'replica'`;
     await tx`INSERT INTO app.customers
-      (organization_id, site_id, first_name, last_name, phone, status, member_code, created_at)
+      (organization_id, site_id, full_name, first_name, last_name, phone, status, member_code, created_at)
       SELECT ${organizationId}::uuid, ${siteId}::uuid,
+        split_part(${seededFirstNames}::text, '|', 1 + n % 12) || ' ' || split_part(${seededLastNames}::text, '|', 1 + n % 13),
         split_part(${seededFirstNames}::text, '|', 1 + n % 12),
         split_part(${seededLastNames}::text, '|', 1 + n % 13),
         '+2126' || lpad(n::text, 8, '0'), 'active',

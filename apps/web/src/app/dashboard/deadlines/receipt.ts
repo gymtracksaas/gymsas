@@ -1,5 +1,6 @@
 import { formatMad, formatSiteDate, formatSiteDateTime, MOROCCO_TIME_ZONE } from "../../../lib/format.ts";
 import { memberReference, parseMemberCode } from "../../../lib/member-code.ts";
+import { memberFullName } from "../members/contracts.ts";
 import { receiptWords, type MessageLanguage } from "../_components/member-message/texts.ts";
 import type { ResponseValidator } from "@/lib/api/customer-api";
 
@@ -10,7 +11,7 @@ export interface ReceiptSummary {
   gymName?: string;
   paymentId: string | null;
   exempt: boolean;
-  member: { id: string; firstName: string; lastName: string; phone: string | null; memberCode: string | null; memberNumber: string };
+  member: { id: string; fullName: string; firstName: string; lastName: string; phone: string | null; memberCode: string | null; memberNumber: string };
   site: { id: string; name: string };
   plan: { id: string; name: string; durationMonths: number };
   startDate: string;
@@ -62,6 +63,7 @@ export const parseReceiptSummary: ResponseValidator<ReceiptSummary> = (value) =>
     exempt: row.exempt,
     member: {
       id: uuid(member.id),
+      fullName: typeof member.fullName === "string" && member.fullName.trim() ? member.fullName : memberFullName({ firstName: string(member.firstName), lastName: string(member.lastName) }),
       firstName: string(member.firstName),
       lastName: string(member.lastName),
       phone: member.phone,
@@ -181,7 +183,7 @@ export function receiptText(
   return [
     `${title} — ${(() => { const gym = (gymName ?? receipt.gymName)?.trim(); return gym && gym !== receipt.site.name ? `${gym} · ${receipt.site.name}` : gym || receipt.site.name; })()}`,
     ...(cancelled ? [copy.cancelled] : []),
-    line(copy.member, `${receipt.member.firstName} ${receipt.member.lastName} (${memberReference(receipt.member)})`),
+    line(copy.member, `${memberFullName(receipt.member)} (${memberReference(receipt.member)})`),
     line(copy.plan, `${receipt.plan.name} · ${receipt.plan.durationMonths} ${copy.months(receipt.plan.durationMonths)}`),
     line(copy.period, receiptPeriodLine(receipt)),
     line(copy.membershipEnds, formatSiteDate(receipt.endDate)),

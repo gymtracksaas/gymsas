@@ -28,6 +28,7 @@ import type { ReceiptSummary } from "../../deadlines/receipt";
 import { useDialogDismiss } from "../../_components/dashboard-form-dialog";
 import { DuplicateWarningPanel, useDuplicateWarning } from "./duplicate-warning";
 import { RegistrationReceipt, formatRegisteredMemberLabel, RegistrationReceiptDialog, UnpaidRegistration } from "./registration-receipt-dialog";
+import { MemberLimitDialog } from "./member-limit-dialog";
 
 const LABEL = "block text-sm font-medium text-foreground";
 const HINT = "mt-1 text-sm text-muted-foreground";
@@ -47,6 +48,7 @@ export function RegisterCollectForm({
   cashPinRequired,
   hasCashPin,
   canCollect,
+  isOwner = false,
   anotherStatus,
   restarted,
   keptSiteId,
@@ -62,6 +64,7 @@ export function RegisterCollectForm({
   cashPinRequired: boolean;
   hasCashPin: boolean;
   canCollect: boolean;
+  isOwner?: boolean;
   anotherStatus: RegisterAnotherStatus;
   restarted: boolean;
   keptSiteId: string;
@@ -74,7 +77,8 @@ export function RegisterCollectForm({
   const own = useUnsavedChanges();
   const guard = surrounding ?? own;
   const { track, saved } = guard;
-  const [freshKey] = useState(() => crypto.randomUUID());
+  const [freshKey, setFreshKey] = useState(() => crypto.randomUUID());
+  const [limitDialogOpen, setLimitDialogOpen] = useState(false);
   const [storageFault, setStorageFault] = useState(false);
   const [acknowledgementFailed, setAcknowledgementFailed] = useState(false);
   const inFlight = useRef(false);
@@ -110,7 +114,11 @@ export function RegisterCollectForm({
       clearConfirmedAttempt(key);
       markDashboardDataChanged({ sessionRevision: currentSessionRevision(), organizationId });
     }
-    if (next.possibleDuplicates || next.membershipChanged) setAttempt(null);
+    if (next.possibleDuplicates || next.membershipChanged || next.limitReached) setAttempt(null);
+    if (next.limitReached) {
+      setLimitDialogOpen(true);
+      setFreshKey(crypto.randomUUID());
+    }
     return next;
   }, { message: null });
   const warning = useDuplicateWarning(state);
@@ -122,7 +130,7 @@ export function RegisterCollectForm({
 
   useEffect(() => {
     inFlight.current = false;
-    if ((!state.message && !state.possibleDuplicates && !state.membershipChanged) || state.receipt || state.outcomeUnknown) return;
+    if ((!state.message && !state.possibleDuplicates && !state.membershipChanged && !state.limitReached) || state.receipt || state.outcomeUnknown) return;
     try {
       clearRejectedRegistrationAttempt(window.sessionStorage, attemptScope, submittedKey.current ?? attemptKey, {
         priorOutcomeUnknown: recovering,
@@ -138,15 +146,14 @@ export function RegisterCollectForm({
   const startsWithSite = initialSite !== undefined;
   const [draft, setDraft] = useState(() => ({
     siteId: initialSite?.id ?? "",
-    firstName: prefill.firstName,
-    lastName: prefill.lastName,
+    fullName: prefill.fullName,
     phone: prefill.phone,
     email: "",
     planId: "",
     startDate: initialSite ? siteToday(initialSite.timezone) : "",
   }));
   const update = (key: keyof typeof draft) => (event: { target: { value: string } }) => {
-    if (key === "firstName" || key === "lastName" || key === "phone") warning.forget();
+    if (key === "fullName" || key === "phone") warning.forget();
     setDraft((current) => ({ ...current, [key]: event.target.value }));
   };
   const updateSite = (event: { target: { value: string } }) => {
@@ -233,7 +240,7 @@ export function RegisterCollectForm({
   }, [anotherStatus]);
 
   useEffect(() => {
-    if (restarted) document.getElementById(startsWithSite ? "register-firstName" : "register-site")?.focus();
+    if (restarted) document.getElementById(startsWithSite ? "register-fullName" : "register-site")?.focus();
   }, [restarted, startsWithSite]);
   const reportReceipt = useEffectEvent(onReceipt);
   useEffect(() => {
@@ -353,7 +360,7 @@ export function RegisterCollectForm({
         </>}
         alerts={confirmationAlerts}
         endDate={unpaid.membership.endDate}
-        memberName={`${draft.firstName} ${draft.lastName}`.trim()}
+        memberName={draft.fullName.trim()}
         planName={changed?.planName ?? plan?.name ?? ""}
         price={unpaid.price}
         siteName={sites.find((site) => site.id === unpaid.membership.siteId)?.name ?? ""}
@@ -481,15 +488,9 @@ export function RegisterCollectForm({
             {sites.map((site) => <option key={site.id} value={site.id}>{site.name}</option>)}
           </NativeSelect>
         </div>}
-        <div className="grid gap-4 sm:grid-cols-2">
         <div>
-          <label className={LABEL} htmlFor="register-firstName">Prénom</label>
-          <input autoComplete="given-name" className={`mt-1.5 ${operationalFieldClass}`} id="register-firstName" maxLength={100} name="firstName" onChange={update("firstName")} required value={draft.firstName} />
-        </div>
-        <div>
-          <label className={LABEL} htmlFor="register-lastName">Nom</label>
-          <input autoComplete="family-name" className={`mt-1.5 ${operationalFieldClass}`} id="register-lastName" maxLength={100} name="lastName" onChange={update("lastName")} required value={draft.lastName} />
-        </div>
+          <label className={LABEL} htmlFor="register-fullName">Nom complet</label>
+          <input autoComplete="name" className={`mt-1.5 ${operationalFieldClass}`} id="register-fullName" maxLength={200} name="fullName" onChange={update("fullName")} required value={draft.fullName} />
         </div>
         <div className="grid gap-4 sm:grid-cols-2">
         <div>
@@ -596,6 +597,13 @@ export function RegisterCollectForm({
         </div>
       ) : null}
     </form>
+    <MemberLimitDialog
+      open={limitDialogOpen}
+      organizationId={organizationId}
+      siteId={draft.siteId || undefined}
+      isOwner={isOwner}
+      onClose={() => setLimitDialogOpen(false)}
+    />
     {surrounding ? null : <DiscardChangesDialog guard={own} />}
     </>
   );

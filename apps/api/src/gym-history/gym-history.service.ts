@@ -69,9 +69,9 @@ export function historyPageSql(organizationId: string, query: HistoryQuery): SQL
       personal.personal_values AS personal,
       page.member_id AS "memberId", page.member_code AS "memberCode",
       member.member_code AS "liveMemberCode", member.id IS NOT NULL AS "memberAvailable",
-      member.first_name || ' ' || member.last_name AS "memberName",
+      member.full_name AS "memberName",
       CASE page.resource_type
-        WHEN 'member' THEN member.first_name || ' ' || member.last_name
+        WHEN 'member' THEN member.full_name
         WHEN 'staff_membership' THEN ${staffName('target_staff')}
         WHEN 'staff_role' THEN target_role.name
         WHEN 'membership_plan' THEN target_plan.name

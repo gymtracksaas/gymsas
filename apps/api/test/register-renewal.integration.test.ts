@@ -222,6 +222,7 @@ describe('AC1 atomic register-and-collect for a paid plan', () => {
       exempt: false,
       member: {
         id: member.id,
+        fullName: 'Salma Bennis',
         firstName: 'Salma',
         lastName: 'Bennis',
         phone: '+212601020304',

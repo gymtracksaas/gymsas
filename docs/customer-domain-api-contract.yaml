@@ -850,6 +850,87 @@ paths:
         "409": *conflict
         "500": *internal
         "503": *unavailable
+  /members/limit-candidates:
+    parameters:
+      - $ref: "#/components/parameters/Organization"
+    get:
+      operationId: memberLimitCandidates
+      description: >-
+        Owner-only read of the selected gym's member usage, active plan member limit,
+        and up to 50 unpaid non-archived members with their last payment date so the owner
+        can archive members at the limit. Non-owners and other gyms are refused with 403.
+      responses:
+        "200":
+          description: Current usage and unpaid candidates for the owner.
+          headers: *cache
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MemberLimitCandidatesResponse"
+        "400": *bad
+        "401": *unauth
+        "403": *forbidden
+        "500": *internal
+        "503": *unavailable
+  /members/archive-batch:
+    parameters:
+      - $ref: "#/components/parameters/Organization"
+    post:
+      operationId: archiveMembersBatch
+      description: >-
+        Owner-only batch archive of 1 to 50 members in one transaction from the
+        Limite atteinte dialog. Non-owners and other gyms are refused with 403.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ArchiveMembersBatchRequest"
+      responses:
+        "200":
+          description: Members archived and updated usage counts returned.
+          headers: *cache
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ArchiveMembersBatchResponse"
+        "400": *bad
+        "401": *unauth
+        "403": *forbidden
+        "409": *conflict
+        "500": *internal
+        "503": *unavailable
+  /members/limit-alert:
+    parameters:
+      - $ref: "#/components/parameters/Organization"
+    post:
+      operationId: notifyOwnerMemberLimitReached
+      description: >-
+        Allows staff at an authorized site to notify the gym owner once per local day
+        when the member limit blocks registration or unarchiving. Never returns member
+        names, counts, amounts, dates or other sites.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MemberLimitAlertRequest"
+      responses:
+        "200":
+          description: Owner notified (or already notified today).
+          headers: *cache
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MemberLimitAlertResponse"
+        "400": *bad
+        "401": *unauth
+        "403": *forbidden
+        "409": *conflict
+        "500": *internal
+        "503": *unavailable
   /subscription:
     parameters:
       - $ref: "#/components/parameters/Organization"
@@ -1715,7 +1796,8 @@ components:
       content: *errorContent
     Conflict:
       description: >-
-        409 ORGANIZATION_NOT_ACTIVE, MEMBERSHIP_STILL_RUNNING, MEMBER_ARCHIVED or
+        409 ORGANIZATION_NOT_ACTIVE, MEMBERSHIP_STILL_RUNNING, MEMBER_ARCHIVED,
+            MEMBER_LIMIT_REACHED or
         BUSINESS_CONFLICT. BUSINESS_CONFLICT is
         raised only for expected foreign key (SQLSTATE 23503) and unique
         (23505) integrity failures reached after the request has already passed
@@ -1803,13 +1885,13 @@ components:
             properties:
               field:
                 type: string
-                enum: [firstName, lastName, phone, email, status, planName, startDate, endDate, name, description, durationMonths, price, currency, isActive, roleName, timezone, cashPinRequired]
+                enum: [fullName, firstName, lastName, phone, email, status, planName, startDate, endDate, name, description, durationMonths, price, currency, isActive, roleName, timezone, cashPinRequired]
               from: { type: [string, "null"] }
               to: { type: [string, "null"] }
         erasedFields:
           type: array
           description: Changed personal fields whose values no longer exist.
-          items: { type: string, enum: [firstName, lastName, phone, email, reason] }
+          items: { type: string, enum: [fullName, firstName, lastName, phone, email, reason] }
         permissions:
           type: [object, "null"]
           additionalProperties: false
@@ -2137,12 +2219,19 @@ components:
         whitespace-only value means no search and normalizes to the filter being
         omitted. A longer value, a non-string value or a repeated parameter is
         400 VALIDATION_ERROR.
+    FullName:
+      type: string
+      minLength: 1
+      maxLength: 200
+      description: Member full name stored as one text value (trimmed; never split).
     CreateMember:
       type: object
       additionalProperties: false
-      required: [siteId, firstName, lastName]
+      required: [siteId]
+      description: Provide fullName (preferred) or legacy firstName and lastName.
       properties:
         siteId: { $ref: "#/components/schemas/Uuid" }
+        fullName: { $ref: "#/components/schemas/FullName" }
         firstName: { $ref: "#/components/schemas/Name" }
         lastName: { $ref: "#/components/schemas/Name" }
         phone: { $ref: "#/components/schemas/Phone" }
@@ -2172,12 +2261,13 @@ components:
     PossibleDuplicate:
       type: object
       additionalProperties: false
-      required: [id, memberCode, firstName, lastName, siteId, siteName, samePhone, sameName, archived]
+      required: [id, memberCode, fullName, firstName, lastName, siteId, siteName, samePhone, sameName, archived]
       properties:
         id: { $ref: "#/components/schemas/Uuid" }
         memberCode: { $ref: "#/components/schemas/MemberCode" }
-        firstName: { $ref: "#/components/schemas/Name" }
-        lastName: { $ref: "#/components/schemas/Name" }
+        fullName: { $ref: "#/components/schemas/FullName" }
+        firstName: { type: string }
+        lastName: { type: string }
         siteId: { $ref: "#/components/schemas/Uuid" }
         siteName: { type: string }
         samePhone: { type: boolean }
@@ -2196,6 +2286,7 @@ components:
       minProperties: 1
       description: Omitted preserves value; null clears only phone/email. Tenant, site, id and timestamps immutable.
       properties:
+        fullName: { $ref: "#/components/schemas/FullName" }
         firstName: { $ref: "#/components/schemas/Name" }
         lastName: { $ref: "#/components/schemas/Name" }
         phone: { $ref: "#/components/schemas/Phone" }
@@ -2227,14 +2318,16 @@ components:
     RegisterAndCollectInput:
       type: object
       additionalProperties: false
-      required: [siteId, firstName, lastName, planId]
+      required: [siteId, planId]
       description: >-
-        Member fields plus the plan to bill. The member is always created
-        active; there is no status key. Omitted startDate resolves to the
-        site's current local day on first execution only. payment, price and
-        endDate go together and also need startDate.
+        Member fields (fullName preferred, or legacy firstName and lastName)
+        plus the plan to bill. The member is always created active; there is no
+        status key. Omitted startDate resolves to the site's current local day
+        on first execution only. payment, price and endDate go together and
+        also need startDate.
       properties:
         siteId: { $ref: "#/components/schemas/Uuid" }
+        fullName: { $ref: "#/components/schemas/FullName" }
         firstName: { $ref: "#/components/schemas/Name" }
         lastName: { $ref: "#/components/schemas/Name" }
         phone: { $ref: "#/components/schemas/Phone" }
@@ -2397,6 +2490,7 @@ components:
           siteId,
           memberNumber,
           memberCode,
+          fullName,
           firstName,
           lastName,
           phone,
@@ -2411,8 +2505,9 @@ components:
         siteId: { $ref: "#/components/schemas/Uuid" }
         memberNumber: { type: string, pattern: '^GT-[0-9]{6,}$' }
         memberCode: { $ref: "#/components/schemas/MemberCode" }
-        firstName: { $ref: "#/components/schemas/Name" }
-        lastName: { $ref: "#/components/schemas/Name" }
+        fullName: { $ref: "#/components/schemas/FullName" }
+        firstName: { type: string }
+        lastName: { type: string }
         phone: { $ref: "#/components/schemas/Phone" }
         email: { $ref: "#/components/schemas/Email" }
         status: { $ref: "#/components/schemas/MemberStatus" }
@@ -2432,7 +2527,7 @@ components:
     MemberWithReminders:
       type: object
       additionalProperties: false
-      required: [id, organizationId, siteId, memberNumber, memberCode, firstName, lastName, phone, email, status, photoVersion, archivedAt, createdAt, updatedAt, reminders]
+      required: [id, organizationId, siteId, memberNumber, memberCode, fullName, firstName, lastName, phone, email, status, photoVersion, archivedAt, createdAt, updatedAt, reminders]
       properties:
         <<: *memberProperties
         reminders: &memberReminders
@@ -2447,7 +2542,7 @@ components:
     MemberWithMembershipSummary:
       type: object
       additionalProperties: false
-      required: [id, organizationId, siteId, memberNumber, memberCode, firstName, lastName, phone, email, status, photoVersion, archivedAt, createdAt, updatedAt, membershipSummary]
+      required: [id, organizationId, siteId, memberNumber, memberCode, fullName, firstName, lastName, phone, email, status, photoVersion, archivedAt, createdAt, updatedAt, membershipSummary]
       properties:
         <<: *memberProperties
         membershipSummary: &memberSummary
@@ -2458,7 +2553,7 @@ components:
     MemberSearchItem:
       type: object
       additionalProperties: false
-      required: [id, organizationId, siteId, memberNumber, memberCode, firstName, lastName, phone, email, status, photoVersion, archivedAt, createdAt, updatedAt, matchReason]
+      required: [id, organizationId, siteId, memberNumber, memberCode, fullName, firstName, lastName, phone, email, status, photoVersion, archivedAt, createdAt, updatedAt, matchReason]
       properties:
         <<: *memberProperties
         matchReason:
@@ -2469,7 +2564,7 @@ components:
     MemberProfile:
       type: object
       additionalProperties: false
-      required: [id, organizationId, siteId, memberNumber, memberCode, firstName, lastName, phone, email, status, photoVersion, archivedAt, createdAt, updatedAt, reminders]
+      required: [id, organizationId, siteId, memberNumber, memberCode, fullName, firstName, lastName, phone, email, status, photoVersion, archivedAt, createdAt, updatedAt, reminders]
       properties:
         <<: *memberProperties
         reminders: *memberReminders
@@ -2627,9 +2722,10 @@ components:
         member:
           type: [object, "null"]
           additionalProperties: false
-          required: [id, firstName, lastName]
+          required: [id, fullName, firstName, lastName]
           properties:
             id: { $ref: "#/components/schemas/Uuid" }
+            fullName: { type: string }
             firstName: { type: string }
             lastName: { type: string }
         plan:
@@ -2654,14 +2750,15 @@ components:
       oneOf:
         - type: object
           additionalProperties: false
-          required: [access, id, organizationId, siteId, firstName, lastName]
+          required: [access, id, organizationId, siteId, fullName, firstName, lastName]
           properties:
             access: { const: granted }
             id: { $ref: "#/components/schemas/Uuid" }
             organizationId: { $ref: "#/components/schemas/Uuid" }
             siteId: { $ref: "#/components/schemas/Uuid" }
-            firstName: { $ref: "#/components/schemas/Name" }
-            lastName: { $ref: "#/components/schemas/Name" }
+            fullName: { $ref: "#/components/schemas/FullName" }
+            firstName: { type: string }
+            lastName: { type: string }
         - type: object
           additionalProperties: false
           required: [access]
@@ -2888,6 +2985,65 @@ components:
         limit: { type: integer, minimum: 1, maximum: 100 }
         offset: { type: integer, minimum: 0, maximum: 100000 }
         hasMore: { $ref: "#/components/schemas/HasMore" }
+    MemberLimitCandidate:
+      type: object
+      additionalProperties: false
+      required: [id, siteId, siteName, memberCode, firstName, lastName, lastPaymentDate, dueAmountMinor, hasRunningMembership]
+      properties:
+        id: { type: string, format: uuid }
+        siteId: { type: string, format: uuid }
+        siteName: { type: string }
+        memberCode: { type: integer, minimum: 100 }
+        firstName: { type: string }
+        lastName: { type: string }
+        lastPaymentDate: { type: [string, "null"], format: date }
+        dueAmountMinor: { type: [string, "null"] }
+        hasRunningMembership: { type: boolean }
+    MemberLimitCandidatesResponse:
+      type: object
+      additionalProperties: false
+      required: [planName, memberLimit, membersUsed, candidates]
+      properties:
+        planName: { type: [string, "null"] }
+        memberLimit: { type: [integer, "null"], minimum: 1 }
+        membersUsed: { type: integer, minimum: 0 }
+        candidates:
+          type: array
+          maxItems: 50
+          items:
+            $ref: "#/components/schemas/MemberLimitCandidate"
+    ArchiveMembersBatchRequest:
+      type: object
+      additionalProperties: false
+      required: [memberIds]
+      properties:
+        memberIds:
+          type: array
+          minItems: 1
+          maxItems: 50
+          items:
+            type: string
+            format: uuid
+    ArchiveMembersBatchResponse:
+      type: object
+      additionalProperties: false
+      required: [archivedCount, membersUsed, memberLimit]
+      properties:
+        archivedCount: { type: integer, minimum: 0 }
+        membersUsed: { type: integer, minimum: 0 }
+        memberLimit: { type: [integer, "null"], minimum: 1 }
+    MemberLimitAlertRequest:
+      type: object
+      additionalProperties: false
+      required: [siteId]
+      properties:
+        siteId: { type: string, format: uuid }
+    MemberLimitAlertResponse:
+      type: object
+      additionalProperties: false
+      required: [status]
+      properties:
+        status: { type: string, enum: [notified, already_notified] }
     OwnerSubscription:
       type: object
       additionalProperties: false

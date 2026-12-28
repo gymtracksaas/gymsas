@@ -2,11 +2,12 @@ import { validCalendarDate } from "../../../lib/api/timestamp.ts";
 import { parseMemberCode } from "../../../lib/member-code.ts";
 import { asRecord } from "../../../lib/record.ts";
 import type { ResponseValidator } from "@/lib/api/customer-api";
-import { validUuid } from "./contracts.ts";
+import { memberFullName, validUuid } from "./contracts.ts";
 
 export interface PossibleDuplicate {
   id: string;
   memberCode: string;
+  fullName: string;
   firstName: string;
   lastName: string;
   siteId: string;
@@ -33,8 +34,9 @@ function possibleDuplicate(value: unknown): PossibleDuplicate {
       typeof row.samePhone !== "boolean" || typeof row.sameName !== "boolean") {
     throw new Error("Invalid possible duplicate");
   }
+  const fullName = text(row.fullName) && row.fullName.trim() ? row.fullName : memberFullName({ firstName: row.firstName, lastName: row.lastName });
   const match: PossibleDuplicate = {
-    id: row.id, memberCode, firstName: row.firstName, lastName: row.lastName,
+    id: row.id, memberCode, fullName, firstName: row.firstName, lastName: row.lastName,
     siteId: row.siteId, siteName: row.siteName, samePhone: row.samePhone, sameName: row.sameName,
     ...(row.archived === true ? { archived: true } : {}),
   };

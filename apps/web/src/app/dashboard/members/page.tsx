@@ -1,4 +1,4 @@
-import { PRIMARY_ACTION_CLASS } from "@/components/actions";
+import { PRIMARY_ACTION_CLASS, SECONDARY_ACTION_CLASS } from "@/components/actions";
 import { Pagination } from "@/components/pagination";
 import { workspaceLinkClass } from "@/components/ui/link-styles";
 import { NativeSelect } from "@/components/ui/select";
@@ -29,7 +29,7 @@ import { membershipDateText, membershipPaymentText } from "../_lib/membership-pa
 import { workspaceHref } from "../_lib/workspace-href";
 import { checkoutCapabilities } from "../deadlines/checkout-capabilities";
 import { CheckoutWorkspace } from "../deadlines/checkout-workspace";
-import { canCreateMember, canFilterBySite, memberDetailHref, memberListHref, memberPageResponseValidator, memberSiteName, validUuid, type MemberListFilters, type MemberPage } from "./contracts";
+import { canCreateMember, canFilterBySite, memberDetailHref, memberFullName, memberListHref, memberPageResponseValidator, memberSiteName, validUuid, type MemberListFilters, type MemberPage } from "./contracts";
 import { archivedOn } from "./member-archive";
 import { REGISTER_COLLECT_LABEL } from "./register-contract";
 import type { MeContextOrganization } from "@/lib/api/me-context";
@@ -99,6 +99,9 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
   const registerHref = canRegisterWithoutCollect(organization)
     ? `/dashboard/members/register?organization=${encodeURIComponent(organizationId)}`
     : null;
+  const importHref = organization.role === "owner" && !readOnly
+    ? `/dashboard/members/import?organization=${encodeURIComponent(organizationId)}`
+    : null;
   const filters = { q: q || undefined, siteId: siteId || undefined, status: status || undefined };
   return (
     <MembersWorkspace organization={organization} workspace={result.workspace}>
@@ -107,6 +110,11 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
         actions={
           <>
             <CodeButton />
+            {importHref ? (
+              <Link className={SECONDARY_ACTION_CLASS} href={importHref} prefetch={false}>
+                Importer
+              </Link>
+            ) : null}
             {registerHref ? (
               <Link aria-haspopup="dialog" scroll={false} className={PRIMARY_ACTION_CLASS} href={registerHref} prefetch={false}>
                 {REGISTER_COLLECT_LABEL}
@@ -117,6 +125,7 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
                 <MemberForm
                   action={createMemberAction}
                   organizationId={organizationId}
+                  isOwner={organization.role === "owner"}
                   sites={sites.map(({ id, name }) => ({ id, name }))}
                 />
               </AddMemberDialog>
@@ -227,12 +236,12 @@ function MemberRows({ page, organization, canCreate, filters, offset }: { page: 
       <ul className={recordListClass}>
         {page.items.map((member) => (
           <li className={recordRowClass} key={member.id}>
-            <InitialsMark name={`${member.firstName} ${member.lastName}`} />
+            <InitialsMark name={memberFullName(member)} />
             <div className="min-w-0 flex-1">
               <div className="lg:flex lg:items-center lg:gap-6">
                 <p className="min-w-0 break-words lg:flex-1">
                   <span className="font-medium">
-                    {member.firstName} {member.lastName}
+                    {memberFullName(member)}
                   </span>
                   {memberReference(member) ? (
                     <>

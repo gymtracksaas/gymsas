@@ -1,7 +1,7 @@
 import "server-only";
 
 import { createCustomerApiRequester } from "@/lib/api/customer-api";
-import { memberFailureMessage } from "../members/contracts";
+import { memberFailureMessage, memberFullName } from "../members/contracts";
 import { membershipDebtNotice } from "../_lib/membership-payment";
 import { canCreateMembershipAtSite } from "./contracts";
 import { narrowMemberSearchInput } from "./member-search-input";
@@ -49,7 +49,7 @@ export async function searchMembers(
   )?.name;
   const items: MemberSearchOption[] = result.data.items.map((member) => ({
     value: member.id,
-    label: `${member.firstName} ${member.lastName}`,
+    label: memberFullName(member),
     detail: [siteName, `#${member.id.slice(0, 8)}`, membershipDebtNotice(member.membershipSummary)].filter(Boolean).join(" · "),
   }));
   return { ok: true, items, hasMore: result.data.hasMore };

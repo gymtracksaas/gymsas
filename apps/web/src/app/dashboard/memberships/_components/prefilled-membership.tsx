@@ -8,6 +8,7 @@ import { WorkspaceRefusal, resolveRefusedWorkspace } from "../../_components/wor
 import { createMembershipAction } from "../actions";
 import { loadPrefilledCreation } from "../prefilled-creation";
 import { memberChoiceLabel } from "../navigation";
+import { memberFullName } from "../../members/contracts";
 import { workspaceHref } from "../../_lib/workspace-href";
 import { MembershipFailure } from "./membership-state";
 import { MembershipForm } from "./membership-form";
@@ -43,7 +44,7 @@ export async function PrefilledMembership(props: { organizationId: string; membe
     <UnsavedChangesScope>
       <CheckoutWorkspace capabilities={checkoutCapabilities(organization)}>
       <section className="flex flex-col gap-4 rounded-2xl border border-border bg-card p-5 sm:p-6">
-        <p className="text-[15px] leading-relaxed text-foreground">Créez un abonnement pour {member.firstName} {member.lastName}.</p>
+        <p className="text-[15px] leading-relaxed text-foreground">Créez un abonnement pour {memberFullName(member)}.</p>
         <LiveFilterForm refreshCurrentPage={!props.inDialog} className="flex flex-wrap items-end gap-3">
           <input name="organization" type="hidden" value={props.organizationId} />
           <input name="memberId" type="hidden" value={member.id} />

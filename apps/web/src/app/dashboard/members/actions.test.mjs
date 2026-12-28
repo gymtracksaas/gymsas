@@ -104,6 +104,7 @@ const member = {
   id: MEMBER_ID,
   organizationId: ORGANIZATION_ID,
   siteId: SITE_ID,
+  fullName: "Ranya Idrissi",
   firstName: "Ranya",
   lastName: "Idrissi",
   phone: null,
@@ -157,8 +158,7 @@ function createForm(overrides = {}) {
   const form = new FormData();
   form.set("organizationId", ORGANIZATION_ID);
   form.set("siteId", SITE_ID);
-  form.set("firstName", "Ranya");
-  form.set("lastName", "Idrissi");
+  form.set("fullName", "Ranya Idrissi");
   form.set("status", "active");
   for (const [key, value] of Object.entries(overrides)) form.set(key, value);
   return form;
@@ -238,7 +238,7 @@ test("a rejected creation can be corrected and submitted again", async () => {
   assert.deepEqual(probe.redirects, []);
 
   const destination = await captureRedirect(() =>
-    createMemberAction(rejected, createForm({ firstName: "Rania" })),
+    createMemberAction(rejected, createForm({ fullName: "Rania Idrissi" })),
   );
   assert.equal(destination, `/dashboard/members/${MEMBER_ID}?organization=${ORGANIZATION_ID}`);
   assert.equal(writes("POST").length, 2, "a definite rejection may be corrected and submitted again");
@@ -306,13 +306,13 @@ test("a forged member or organization id is refused before dispatch", async () =
 });
 
 test("an incomplete form dispatches no write at all", async () => {
-  const create = await createMemberAction({ message: null }, createForm({ firstName: "" }));
-  assert.equal(create.message, "Saisissez un prénom et un nom, puis choisissez un site.");
+  const create = await createMemberAction({ message: null }, createForm({ fullName: "   " }));
+  assert.equal(create.message, "Saisissez un nom complet, puis choisissez un site.");
   assert.equal(writes("POST").length, 0);
   assert.equal(calls.length, 0, "not even the context is read");
 
-  const update = await updateMemberAction({ message: null }, updateForm({ lastName: "" }));
-  assert.equal(update.message, "Saisissez des informations de membre valides.");
+  const update = await updateMemberAction({ message: null }, updateForm({ fullName: "   " }));
+  assert.equal(update.message, "Saisissez un nom complet valide.");
   assert.equal(writes("PATCH").length, 0);
   assert.equal(calls.length, 0, "not even the context is read");
 
@@ -363,7 +363,7 @@ test("a confirmed creation keeps the scoped redirect and revalidation", async ()
 });
 
 const ATTEMPT_KEY = id(44);
-const duplicate = { id: id(51), memberCode: "124", firstName: "Karim", lastName: "Idrissi", siteId: SITE_ID, siteName: "Centre", samePhone: true, sameName: false };
+const duplicate = { id: id(51), memberCode: "124", fullName: "Karim Idrissi", firstName: "Karim", lastName: "Idrissi", siteId: SITE_ID, siteName: "Centre", samePhone: true, sameName: false };
 
 test("a possible duplicate is shown before any creation and the confirmed save keeps the key", async () => {
   respond = () => Response.json({ possibleDuplicates: [duplicate] });

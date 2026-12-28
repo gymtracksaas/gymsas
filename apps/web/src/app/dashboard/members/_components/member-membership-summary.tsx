@@ -3,17 +3,17 @@ import { workspaceHref } from "../../_lib/workspace-href";
 import { CancelUnpaidButton } from "./cancel-unpaid-button";
 import { PeriodCollectButton, RenewButton, SettlementButton } from "../../deadlines/checkout-triggers";
 import { membershipDateText, membershipPaymentText, type MembershipSummary } from "../../_lib/membership-payment";
-import type { Member } from "../contracts";
+import { memberFullName, type Member } from "../contracts";
 import type { MeContextOrganization } from "@/lib/api/me-context";
 
 export function MemberPaymentActions({ member, siteName, summary }: {
-  member: Pick<Member, "id" | "firstName" | "lastName" | "memberCode" | "memberNumber" | "phone" | "status" | "archivedAt">;
+  member: Pick<Member, "id" | "fullName" | "firstName" | "lastName" | "memberCode" | "memberNumber" | "phone" | "status" | "archivedAt">;
   siteName: string;
   summary: MembershipSummary;
 }) {
   const target = {
     memberId: member.id,
-    name: `${member.firstName} ${member.lastName}`,
+    name: memberFullName(member),
     memberCode: member.memberCode,
     memberNumber: member.memberNumber ?? "",
     phone: member.phone,

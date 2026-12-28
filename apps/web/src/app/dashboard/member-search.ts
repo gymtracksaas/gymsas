@@ -47,10 +47,10 @@ function foundPageValidator(organizationId: string): ResponseValidator<FoundPage
 }
 
 function searchItem(organization: MeContextOrganization, { member, matchReason }: FoundPage["found"][number]): MemberSearchItem {
-  const { id, siteId, firstName, lastName, memberCode, memberNumber, phone, status, archivedAt, membershipSummary } = member;
+  const { id, siteId, fullName, firstName, lastName, memberCode, memberNumber, phone, status, archivedAt, membershipSummary } = member;
   const timeZone = organization.sites.find((site) => site.id.toLowerCase() === siteId.toLowerCase())?.timezone;
   return {
-    member: { id, siteId, firstName, lastName, memberCode, memberNumber, phone, status, archivedAt },
+    member: { id, siteId, fullName, firstName, lastName, memberCode, memberNumber, phone, status, archivedAt },
     siteName: memberSiteName(organization, siteId),
     matchReason,
     ...(membershipSummary === undefined ? {} : { membershipSummary }),

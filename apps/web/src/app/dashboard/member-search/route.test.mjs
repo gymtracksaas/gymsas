@@ -60,6 +60,7 @@ function found(overrides = {}) {
     siteId: SITE,
     memberCode: "190",
     memberNumber: null,
+    fullName: "Salma Alami",
     firstName: "Salma",
     lastName: "Alami",
     phone: "+212612345678",
@@ -121,7 +122,7 @@ test("the browser receives only what a result shows", async () => {
     ok: true,
     items: [{
       member: {
-        id: found().id, siteId: SITE, firstName: "Salma", lastName: "Alami", memberCode: "190", memberNumber: null,
+        id: found().id, siteId: SITE, fullName: "Salma Alami", firstName: "Salma", lastName: "Alami", memberCode: "190", memberNumber: null,
         phone: "+212612345678", status: "active", archivedAt: null,
       },
       siteName: "Centre",

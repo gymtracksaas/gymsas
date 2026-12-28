@@ -30,6 +30,7 @@ const MEMBER = {
   siteId: SITE_A,
   memberCode: "111",
   memberNumber: "GT-000011",
+  fullName: "Ranya Idrissi",
   firstName: "Ranya",
   lastName: "Idrissi",
   phone: null,
@@ -77,7 +78,7 @@ test("a member keeps its short code, and an API without codes stays valid", () =
 
 test("a possible duplicate keeps only its allowed fields and an end date only when the API sends one", () => {
   const validate = createdOrDuplicateWarning(memberResponseValidator(ORG));
-  const match = { id: MEMBER.id, memberCode: "124", firstName: "Karim", lastName: "Alaoui", siteId: SITE_A, siteName: "Centre", samePhone: true, sameName: false };
+  const match = { id: MEMBER.id, memberCode: "124", fullName: "Karim Alaoui", firstName: "Karim", lastName: "Alaoui", siteId: SITE_A, siteName: "Centre", samePhone: true, sameName: false };
   const other = (n) => ({ ...match, id: `00000000-0000-4000-8000-00000000006${n}` });
   assert.deepEqual(validate(MEMBER), MEMBER, "an answer without a warning is the created member");
   assert.deepEqual(validate({ possibleDuplicates: [{ ...match, phone: "+212600000001" }] }), { possibleDuplicates: [match] });
@@ -300,7 +301,7 @@ test("a refused phone keeps every other value typed in the member form", () => {
   const form = readFileSync(new URL("./_components/member-form.tsx", import.meta.url), "utf8");
   assert.match(form, /event\.preventDefault\(\)/, "a submit handled by the form action makes React reset the site and status selects");
   assert.match(form, /startTransition\(\(\) => formAction\(data\)\)/);
-  for (const field of ["siteId", "firstName", "lastName", "phone", "email", "status"]) {
+  for (const field of ["siteId", "fullName", "phone", "email", "status"]) {
     assert.ok(form.includes(`{...controlled("${field}")}`), field);
   }
 });
@@ -344,4 +345,27 @@ test("an archive date must be a real UTC date, and an API without archives stays
   const { archivedAt: _absent, ...previous } = MEMBER;
   assert.equal(validateMember(previous).archivedAt, null);
   for (const wrong of ["28/12/2026", true, 5]) assert.throws(() => validateMember({ ...MEMBER, archivedAt: wrong }));
+});
+
+test("validateMember accepts full-name-only members (multi-word, single-word, Arabic) and legacy fallback", () => {
+  const arabic = validateMember({
+    ...MEMBER,
+    fullName: "يوسف بن علي العلوي",
+    firstName: "يوسف بن علي العلوي",
+    lastName: "",
+  });
+  assert.equal(arabic?.fullName, "يوسف بن علي العلوي");
+  assert.equal(arabic?.lastName, "");
+
+  const singleWord = validateMember({
+    ...MEMBER,
+    fullName: "Youssef",
+    firstName: "Youssef",
+    lastName: "",
+  });
+  assert.equal(singleWord?.fullName, "Youssef");
+
+  const { fullName: _omitted, ...legacyPayload } = MEMBER;
+  const legacyOnly = validateMember(legacyPayload);
+  assert.equal(legacyOnly?.fullName, "Ranya Idrissi");
 });
