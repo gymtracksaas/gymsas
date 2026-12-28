@@ -261,7 +261,7 @@ export default async function OrganizationDetailPage({
               What this gym pays Gymtrack for. It is separate from the plans the gym sells to its members.
             </p>
             {subscription ? (
-              <SubscriptionDetails section={subscription} organizationId={organization.id} timeZone={organization.timezone}
+              <SubscriptionDetails section={subscription} organizationId={organization.id} organizationName={organization.name} timeZone={organization.timezone}
                 now={requestTime()} />
             ) : (
               <p className="mt-5 text-sm" role="alert">Subscription data is unavailable. Reload the page.</p>

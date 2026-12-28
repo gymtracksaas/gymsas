@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
-  buildAssignSubscriptionBody, buildGymtrackPlanBody, madToMinor, normalizeGymSubscriptionSection, subscriptionErrorMessage,
+  buildAssignSubscriptionBody, buildCancelPaymentBody, buildGymtrackPlanBody, buildRecordPaymentBody, madToMinor,
+  normalizeGymSubscriptionSection, subscriptionErrorMessage,
 } from "./admin-subscriptions.ts";
 import { AdminApiError } from "./admin-client.ts";
 import {
@@ -51,7 +52,14 @@ test("the subscription answer is checked field by field", () => {
     items: [{ ...facts, priceMinor: null, cancelledAt: null }],
     plans: [plan],
   };
-  assert.deepEqual(normalizeGymSubscriptionSection(answer), answer);
+  assert.deepEqual(normalizeGymSubscriptionSection(answer), {
+    ...answer,
+    items: [{ ...facts, priceMinor: null, durationMonths: null, cancelledAt: null }],
+    payments: [],
+    extensions: [],
+    memberCount: 0,
+    lastActivityAt: null,
+  });
   assert.equal(normalizeGymSubscriptionSection({ current: null, items: [], plans: [] }).current, null);
   assert.throws(() => normalizeGymSubscriptionSection({ ...answer, current: { ...facts, state: "other" } }));
   assert.throws(() => normalizeGymSubscriptionSection({ ...answer, items: [facts] }));
@@ -72,4 +80,19 @@ test("states and dates are shown for the gym, not for the server", () => {
   assert.equal(formatMemberLimit(null), "No limit");
   assert.equal(dateInputValue("2026-12-31T23:30:00.000Z", "Asia/Dubai"), "2027-01-01");
   assert.equal(dateInputValue("2026-12-31T23:30:00.000Z", "UTC"), "2026-12-31");
+});
+
+test("payment and cancellation builders validate inputs cleanly", () => {
+  assert.deepEqual(
+    buildRecordPaymentBody({ id: ID, amount: "250.50", paidOn: "2026-12-28", methodNote: " Bank transfer ", newEndsOn: "2027-01-28" }),
+    { id: ID, amountMinor: 25050, paidOn: "2026-12-28", methodNote: "Bank transfer", newEndsOn: "2027-01-28" },
+  );
+  assert.throws(() => buildRecordPaymentBody({ id: ID, amount: "-5", paidOn: "2026-12-28", methodNote: "Cash" }), /Amount/);
+  assert.throws(() => buildRecordPaymentBody({ id: ID, amount: "250", paidOn: "2026-12-28", methodNote: " " }), /Method note/);
+
+  assert.deepEqual(
+    buildCancelPaymentBody({ reason: " Duplicate entry ", expectedTimelineVersion: "abc123", confirmedEndsOn: "2027-01-31", correctionReason: " Kept second payment " }),
+    { reason: "Duplicate entry", expectedTimelineVersion: "abc123", confirmedEndsOn: "2027-01-31", correctionReason: "Kept second payment" },
+  );
+  assert.throws(() => buildCancelPaymentBody({ reason: " " }), /Reason/);
 });

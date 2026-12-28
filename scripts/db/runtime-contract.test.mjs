@@ -248,7 +248,24 @@ selectedColumns['20261228125125'] = {
   ],
 };
 selectedColumns['20261228131059'] = selectedColumns['20261228125125'];
-selectedColumns['20261228150000'] = selectedColumns['20261228131059'];
+selectedColumns['20261228140000'] = {
+  ...selectedColumns['20261228131059'],
+  'app.gym_subscriptions': [
+    ...selectedColumns['20261228131059']['app.gym_subscriptions'],
+    'base_ends_at',
+  ],
+  'private.gym_subscription_payments': [
+    'id', 'organization_id', 'subscription_id', 'amount_minor', 'paid_on', 'method_note',
+    'period_starts_on', 'new_ends_on', 'duration_months', 'duration_days', 'started_from',
+    'recorded_by_auth_user_id', 'recorded_by_label', 'recorded_at',
+    'cancelled_at', 'cancelled_by_auth_user_id', 'cancelled_by_label', 'cancellation_reason',
+  ],
+  'private.gym_subscription_extensions': [
+    'id', 'organization_id', 'subscription_id', 'days', 'reason',
+    'created_by_auth_user_id', 'created_by_label', 'created_at',
+  ],
+};
+selectedColumns['20261228150000'] = selectedColumns['20261228140000'];
 
 test('financial indexes and policy changes retain all reviewed column grants', () => {
   const before = reviewedSelectColumnsFor('20261212095226');

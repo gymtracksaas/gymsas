@@ -31,6 +31,10 @@ const subscription = {
   },
   items: [],
   plans: [],
+  payments: [],
+  extensions: [],
+  memberCount: 0,
+  lastActivityAt: null,
 };
 const invitationExpiresAt = new Date('2027-01-01T00:00:00.000Z');
 const invitationCreatedAt = new Date('2026-12-01T00:00:00.000Z');

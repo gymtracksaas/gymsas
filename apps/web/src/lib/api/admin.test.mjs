@@ -627,7 +627,7 @@ test("the workspace loads organization, sites, readiness and invitations in one 
         sites: [SITE],
         readiness: READY,
         invitations: [INVITATION],
-        subscription: { current: null, items: [], plans: [] },
+        subscription: { current: null, items: [], plans: [], payments: [], extensions: [], memberCount: 0, lastActivityAt: null },
       },
     });
     assert.equal(calls.length, 1);
