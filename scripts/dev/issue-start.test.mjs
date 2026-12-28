@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { branchName, readArgs, start } from './issue-start.mjs';
+import { branchName, fetchedBranchName, readArgs, start } from './issue-start.mjs';
 
 const SHA = 'a'.repeat(40);
 
@@ -31,6 +31,7 @@ function fakeGit({ linked = false, dirty = '', url = 'https://github.com/gymtrac
   const git = (_cwd, args) => {
     calls.push(args.join(' '));
     if (args[0] === 'remote') return `${url}\n`;
+    if (args[0] === 'for-each-ref' && args.at(-1) === 'refs/remotes/origin/') return 'refs/remotes/origin/develop\nrefs/remotes/origin/fix/12-ecran_show_the_member_photo\n';
     if (args.includes('--git-dir')) return `/work/gym/.git${linked ? '/worktrees/x' : ''}\n/work/gym/.git\n`;
     if (args.includes('--show-toplevel')) return '/elsewhere/x\n';
     return args[0] === 'status' ? dirty : '';
@@ -116,4 +117,30 @@ test('validates arguments and builds short branch names', () => {
   assert.equal(branchName({ number: 7, name: 'part_two', type: 'perf' }, { title: 'x', labels: [] }), 'perf/7-part_two');
   assert.equal(branchName({ number: 7 }, { title: '[Task]: ', labels: ['chore'] }), 'chore/7-work');
   assert.ok(branchName({ number: 7 }, { title: 'long '.repeat(40), labels: [] }).length < 50);
+});
+
+test('branch names passed to Git come from the fetched ref listing', () => {
+  const listing = 'refs/remotes/origin/develop\nrefs/remotes/origin/fix/12-ecran_show_the_member_photo\n';
+  const calls = [];
+  const git = (_cwd, args) => { calls.push(args); return listing; };
+  assert.equal(fetchedBranchName('/work/gym', git, 'fix/12-ecran_show_the_member_photo'), 'fix/12-ecran_show_the_member_photo');
+  assert.deepEqual(calls, [['for-each-ref', '--format=%(refname)', 'refs/remotes/origin/']]);
+  assert.throws(() => fetchedBranchName('/work/gym', git, 'feat/12-missing'), /was not fetched/);
+  for (const bad of ['--upload-pack=touch', '-c', 'fix/12-a b', 'other/12-x', '']) {
+    assert.throws(() => fetchedBranchName('/work/gym', git, bad), /generated issue branch name/);
+  }
+});
+
+test('a local branch with the same name stops before any write', async () => {
+  const github = fakeGitHub();
+  const calls = [];
+  const base = fakeGit();
+  const git = (cwd, args) => {
+    calls.push(args.join(' '));
+    if (args[0] === 'for-each-ref' && args.at(-1) === 'refs/heads/') return 'refs/heads/develop\nrefs/heads/fix/12-ecran_show_the_member_photo\n';
+    return base.git(cwd, args);
+  };
+  await assert.rejects(start(['12'], { gh: github.gh, git, resolveSha: () => SHA, cwd: '/work/gym' }), /already exists/);
+  assert.deepEqual(github.writes, []);
+  assert.ok(!calls.some(call => call.startsWith('branch ')));
 });

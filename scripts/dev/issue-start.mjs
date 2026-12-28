@@ -74,11 +74,23 @@ export function conflict(issue, { another }) {
   return null;
 }
 
+const BRANCH_NAME = /^(?:feat|fix|perf|refactor|docs|chore)\/[1-9]\d{0,8}-[a-z0-9]+(?:_[a-z0-9]+)*$/;
+
+export function fetchedBranchName(cwd, git, branch) {
+  if (!BRANCH_NAME.test(branch)) throw new Error('Expected a generated issue branch name.');
+  const prefix = 'refs/remotes/origin/';
+  const refs = git(cwd, ['for-each-ref', '--format=%(refname)', 'refs/remotes/origin/']).split('\n').map(ref => ref.trim());
+  const fetched = refs.find(ref => ref === `${prefix}${branch}`)?.slice(prefix.length);
+  if (!fetched || !BRANCH_NAME.test(fetched)) throw new Error(`origin/${branch} was not fetched.`);
+  return fetched;
+}
+
 function planCheckout({ here, branch, cwd, git }) {
   const url = git(cwd, ['remote', 'get-url', 'origin']).trim().replace(/\.git$/, '');
   if (!url.endsWith(`github.com/${REPOSITORY}`) && !url.endsWith(`github.com:${REPOSITORY}`)) throw new Error(`origin is not ${REPOSITORY}.`);
   const [gitDir, commonDir] = git(cwd, ['rev-parse', '--path-format=absolute', '--git-dir', '--git-common-dir']).trim().split('\n');
-  if (git(cwd, ['branch', '--list', branch]).trim()) throw new Error(`A local branch named ${branch} already exists. Use --name.`);
+  const localBranches = git(cwd, ['for-each-ref', '--format=%(refname)', 'refs/heads/']).split('\n').map(ref => ref.trim());
+  if (localBranches.includes(`refs/heads/${branch}`)) throw new Error(`A local branch named ${branch} already exists. Use --name.`);
   if (here) {
     if (resolve(gitDir) === resolve(commonDir)) throw new Error('--here needs a separate worktree, not the main checkout.');
     if (git(cwd, ['status', '--porcelain']).trim()) throw new Error('--here needs a worktree without uncommitted changes.');
@@ -124,10 +136,12 @@ export async function start(argv, { gh = runGh, git = localGit, resolveSha = res
   const release = await claim(number, issue, gh);
   await createBranch(branch, sha, release, gh);
   await setStatus(number, issue.labels, IN_PROGRESS, gh);
-  git(cwd, ['fetch', '--quiet', 'origin', `+refs/heads/${branch}:refs/remotes/origin/${branch}`]);
+  git(cwd, ['fetch', '--quiet', 'origin', '+refs/heads/*:refs/remotes/origin/*']);
+  // Take the branch name from Git's own ref listing, so command-line text never becomes a Git argument.
+  const fetched = fetchedBranchName(cwd, git, branch);
   git(cwd, here
-    ? ['switch', '--quiet', '--track', '-c', branch, `origin/${branch}`]
-    : ['worktree', 'add', '--quiet', '--track', '-b', branch, path, `origin/${branch}`]);
+    ? ['switch', '--quiet', '--track', '-c', fetched, `origin/${fetched}`]
+    : ['worktree', 'add', '--quiet', '--track', '-b', fetched, join(dirname(path), fetched.slice(fetched.indexOf('/') + 1)), `origin/${fetched}`]);
   return [
     `#${number} ${oneLine(issue.title)}`,
     `claimed by ${issue.me}, ${IN_PROGRESS}`,
