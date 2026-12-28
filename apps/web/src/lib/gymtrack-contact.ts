@@ -1,7 +1,7 @@
+import { isLongMessage, whatsappHref } from "../app/dashboard/_components/member-message/link.ts";
 import { normalizePhone } from "./phone.ts";
 
 export const GYMTRACK_WHATSAPP_LABEL = "Contacter GymTrack sur WhatsApp";
-const GYMTRACK_WHATSAPP_LONG_LINK_LENGTH = 4000;
 
 export type GymtrackContactContext =
   | "trial_form"
@@ -87,10 +87,9 @@ export function buildGymtrackWhatsappMessage(input: {
 }
 
 export function buildGymtrackWhatsappHref(contact: GymtrackWhatsappContact, message: string): string {
-  const safe = message.replace(/\p{Surrogate}/gu, "\ufffd");
-  return `https://wa.me/${contact.digits}?text=${encodeURIComponent(safe)}`;
+  return whatsappHref(contact.phone, message);
 }
 
 export function isGymtrackWhatsappMessageTooLong(contact: GymtrackWhatsappContact, message: string): boolean {
-  return buildGymtrackWhatsappHref(contact, message).length > GYMTRACK_WHATSAPP_LONG_LINK_LENGTH;
+  return isLongMessage(contact.phone, message);
 }
