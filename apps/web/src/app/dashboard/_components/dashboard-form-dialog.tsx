@@ -79,15 +79,26 @@ export function DashboardFormDialog({ title, wide, record = false, children }: {
       go: (delta, reason) => {
         if (reason === "settle") {
           pending.settleCleanup?.();
-          pending.settleCleanup = claimFormHistorySettle(window.location.href, () => {
-            pending.settleCleanup = null;
-            pending.history?.traversed(true);
+          return new Promise<void>((resolve) => {
+            let done = false;
+            const finish = () => {
+              if (done) return;
+              done = true;
+              pending.settleCleanup = null;
+              pending.history?.traversed(true);
+              resolve();
+            };
+            const release = claimFormHistorySettle(window.location.href, finish, finish);
+            pending.settleCleanup = () => {
+              release();
+              finish();
+            };
+            window.history.go(-1);
           });
-          window.history.go(-1);
-          return;
         }
         if (delta === -1) router.back();
         else window.history.go(delta);
+        return undefined;
       },
       isChanged,
       ask: run,
@@ -101,9 +112,9 @@ export function DashboardFormDialog({ title, wide, record = false, children }: {
       },
     };
   });
-  const saved = useCallback(() => {
+  const saved = useCallback(async () => {
     forgetChanges();
-    window.setTimeout(history.settle, 0);
+    await history.settle();
   }, [forgetChanges, history]);
   const guard = useMemo(() => ({ ...changes, saved }), [changes, saved]);
 

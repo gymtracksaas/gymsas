@@ -1,6 +1,6 @@
 export interface FormHistoryBrowser {
   push(): void;
-  go(delta: number, reason?: "settle"): void;
+  go(delta: number, reason?: "settle"): void | Promise<void>;
   isChanged(): boolean;
   ask(leave: () => void): void;
 }
@@ -30,7 +30,7 @@ export function createFormHistory({ push, go, isChanged, ask }: FormHistoryBrows
       if (!duplicated || leaving) return;
       duplicated = false;
       settling = true;
-      go(-1, "settle");
+      return go(-1, "settle");
     },
     traversed(stillOpen: boolean) {
       if (settling) {

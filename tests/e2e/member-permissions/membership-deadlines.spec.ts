@@ -173,7 +173,7 @@ test("Owner views local membership deadlines, exports all matching rows and sees
     page.off("pageerror", recordPageError);
 
     await view.selectOption("upcoming");
-    await expect(table.getByRole("columnheader", { name: "Fin d'abonnement", exact: true })).toBeVisible();
+    await expect(table.getByRole("columnheader", { name: "Valable jusqu’au", exact: true })).toBeVisible();
     await expect(table.getByRole("row")).toHaveCount(5);
     await expect(table.getByText(/Tomorrow/)).toBeVisible();
     await expect(table.getByText(/Day seven/)).toBeVisible();

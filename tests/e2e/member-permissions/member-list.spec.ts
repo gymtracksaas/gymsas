@@ -98,7 +98,7 @@ test('member search, site and status filters survive pagination and can be clear
   expectedList.searchParams.set('siteId', primary.id);
   expectedList.searchParams.set('status', 'active');
   expectedList.searchParams.set('offset', '25');
-  const expectedRequest = `/members?${new URLSearchParams({ limit: '25', offset: '25', q: prefix, siteId: primary.id, status: 'active' })}`;
+  const expectedRequest = `/members?${new URLSearchParams({ limit: '25', offset: '25', q: prefix, siteId: primary.id, status: 'active', include: 'membership-summary' })}`;
 
   async function expectRestoredList(currentPage: Page, expectedHref = expectedList.href) {
     await expect(currentPage, 'the profile return restores the filtered Members page').toHaveURL(expectedHref);

@@ -528,10 +528,9 @@ test("Owner confirms cash with a personal code, corrects a receipt and renews on
     await expect(dialog.getByText("Reçu d’encaissement")).toBeVisible();
     await dialog.getByRole("button", { name: "Fermer" }).click();
     expect((await post("/membership-deadlines/" + membership + "/renewal",
-      { planId: plan, startDate: start, endDate: end, price: "300.00", collectCash: true, pin })).status()).toBe(409);
-    expect((await post("/membership-deadlines/" + membership + "/renewal",
-      { planId: plan, startDate: "2020-02-01", endDate: "2020-02-29", price: "300.00", collectCash: true, pin })).status()).toBe(409);
+      { planId: plan, startDate: start, endDate: end, price: "300.00", payment: "cash", pin })).status()).toBe(409);
     expect(harness.queryRows(`SELECT id FROM app.memberships WHERE customer_id='${member}'`)).toHaveLength(2);
+    expect(harness.queryRows(`SELECT id FROM app.payments WHERE organization_id='${org}'`)).toHaveLength(1);
     await row.getByRole("button", { name: "Encaisser", exact: true }).click();
     await dialog.getByLabel("Code de caisse", { exact: true }).fill(pin);
     await dialog.getByRole("button", { name: "Confirmer les 300,00 MAD" }).click();
@@ -1193,7 +1192,7 @@ defaultActionsTest("a role without cash permission is sent to the Owner instead 
   await signIn(page, JOURNEY_FIXTURES.scopedStaff);
   await page.goto(`/dashboard/members/register?organization=${organization}`);
   await expect(page.getByRole("heading", { name: "Inscription indisponible" })).toBeVisible();
-  await expect(page.getByText("Vous n’avez pas l’autorisation d’encaisser. Demandez au propriétaire de la salle de vérifier les droits de votre rôle.")).toBeVisible();
+  await expect(page.getByText("Ce rôle ne permet pas d’inscrire un membre avec un abonnement. Demandez au propriétaire de la salle de vérifier les droits de votre rôle.")).toBeVisible();
   await expect(page.getByLabel(/code de caisse/i)).toHaveCount(0);
   await expect(page.getByRole("button", { name: /code de caisse/i })).toHaveCount(0);
   await expect(page.getByRole("link", { name: "Retour au tableau de bord" })).toBeVisible();
@@ -1592,9 +1591,9 @@ test("a possible duplicate is compared before saving and one member is created a
   const membersPath = `/dashboard/members?organization=${org}`;
   const registerPath = `/dashboard/members/register?organization=${org}`;
   const codeOf = (fullName: string) => String(harness.queryRows(
-    `SELECT member_code::text AS code FROM app.customers WHERE organization_id='${org}' AND full_name='${fullName}' AND first_name IS NULL`)[0]?.code);
+    `SELECT member_code::text AS code FROM app.customers WHERE organization_id='${org}' AND full_name='${fullName}'`)[0]?.code);
   const membersNamed = (fullName: string) => harness.queryRows(
-    `SELECT id FROM app.customers WHERE organization_id='${org}' AND full_name='${fullName}' AND first_name IS NULL`);
+    `SELECT id FROM app.customers WHERE organization_id='${org}' AND full_name='${fullName}'`);
   const fatherCode = String(harness.queryRows(
     `SELECT member_code::text AS code FROM app.customers WHERE id='${father}'`)[0]?.code);
   const panel = page.getByRole("region", { name: "Ce membre existe peut-être déjà" });

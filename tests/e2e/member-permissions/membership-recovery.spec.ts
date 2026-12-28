@@ -76,8 +76,10 @@ test('a stale plan selection saves nothing, explains why and refreshed choices s
       await expect(page.getByRole('heading', { name: 'Détails de l’abonnement', exact: true }), 'the recovered result survives refresh').toBeVisible();
       await expect(page.getByRole('link', { name: memberName, exact: true }), 'the result belongs to the intended member').toHaveAttribute('href', `/dashboard/members/${memberId}?organization=${owner.organizationId}`);
       await expect(page.getByRole('link', { name: currentPlanName, exact: true }), 'the result uses the corrected plan').toHaveAttribute('href', `/dashboard/plans/${currentPlanId}?organization=${owner.organizationId}`);
-      await expect(page.getByText(startDate.split('-').reverse().join('/'), { exact: true }), 'the recovered result retains the chosen start date').toBeVisible();
-      await expect(page.getByText(endDate.split('-').reverse().join('/'), { exact: true }), 'the recovered result retains the chosen end date').toBeVisible();
+      const startDetail = page.locator('dl > div').filter({ has: page.getByText('Date de début', { exact: true }) }).locator('dd');
+      await expect(startDetail.getByText(startDate.split('-').reverse().join('/'), { exact: true }), 'the recovered result retains the chosen start date').toBeVisible();
+      const endDetail = page.locator('dl > div').filter({ has: page.getByText("Fin d'abonnement", { exact: true }) }).locator('dd');
+      await expect(endDetail.getByText(endDate.split('-').reverse().join('/'), { exact: true }), 'the recovered result retains the chosen end date').toBeVisible();
       expect(rows(), 'only the successful corrected submission creates a row').toEqual([{
         customer_id: memberId, membership_plan_id: currentPlanId, start_date: startDate, end_date: endDate, status: 'active',
       }]);

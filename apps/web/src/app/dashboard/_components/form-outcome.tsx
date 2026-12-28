@@ -8,7 +8,7 @@ import { DialogActions, DialogClose, DialogHeader, firstField } from "@/componen
 import { useSurroundingUnsavedChanges } from "@/components/unsaved-changes";
 
 type Creation = { title: string; another: string; view: string; href: string };
-const Complete = createContext<((result: Creation | string, siteId: string) => void) | null>(null);
+const Complete = createContext<((result: Creation | string, siteId: string) => void | Promise<void>) | null>(null);
 const KeptSite = createContext("");
 const CloseForRecord = createContext<(() => void) | undefined>(undefined);
 const Notify = createContext<(message: string) => void>(() => undefined);
@@ -50,7 +50,7 @@ export function useDialogAction<State extends { savedHref?: string; message: str
     data.set("inDialog", "true");
     const result = await action(state, data);
     const siteId = data.get("siteId");
-    if (result.savedHref) complete(typeof outcome === "string" ? outcome : { ...outcome, href: result.savedHref }, typeof siteId === "string" ? siteId : "");
+    if (result.savedHref) await complete(typeof outcome === "string" ? outcome : { ...outcome, href: result.savedHref }, typeof siteId === "string" ? siteId : "");
     return result;
   };
 }
@@ -62,8 +62,8 @@ export function FormOutcome({ children, dismiss, onView }: { children: (confirma
   const notify = useSaveFeedback();
   const heading = useRef<HTMLDivElement>(null);
 
-  function complete(result: Creation | string, siteId: string) {
-    guard?.saved();
+  async function complete(result: Creation | string, siteId: string) {
+    await guard?.saved();
     if (typeof result === "string") {
       notify(result);
       dismiss();
