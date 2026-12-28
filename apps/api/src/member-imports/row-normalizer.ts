@@ -4,6 +4,7 @@ import type { ImportTargetField } from './column-matcher.js';
 import type { ParsedDataRow } from './reader/spreadsheet-reader.js';
 
 const MAX_MEMBER_FULL_NAME_LENGTH = 200;
+const MAX_UNREADABLE_TEXT_LENGTH = 1000;
 
 export type ImportCellErrorCode = 'NAME_TOO_LONG' | 'INVALID_PHONE' | 'INVALID_EMAIL' | 'UNCLEAR_DATE';
 
@@ -25,6 +26,20 @@ export type NormalizedPreviewRow = {
   errors: ImportCellError[];
   hasFormula: boolean;
 };
+
+export type ImportUnreadableOriginals = {
+  phone: string | null;
+  email: string | null;
+  endDate: string | null;
+};
+
+export type NormalizedDraftRow = NormalizedPreviewRow & {
+  unreadable: ImportUnreadableOriginals;
+};
+
+function boundedOriginal(value: string | undefined): string | null {
+  return value === undefined ? null : value.slice(0, MAX_UNREADABLE_TEXT_LENGTH);
+}
 
 function isValidIsoCalendarDate(iso: string): boolean {
   try {
@@ -56,10 +71,10 @@ export function normalizeImportDate(raw: string): string | null {
   return null;
 }
 
-export function normalizePreviewRow(
+function normalizedImportRow(
   row: ParsedDataRow,
   mapping: ReadonlyArray<ImportTargetField | null>,
-): NormalizedPreviewRow {
+): NormalizedDraftRow {
   const values = new Map<ImportTargetField, string>();
   const errors: ImportCellError[] = [];
   let hasFormula = false;
@@ -81,33 +96,39 @@ export function normalizePreviewRow(
   }
 
   let normalizedPhone: string | null = null;
+  let unreadablePhone: string | null = null;
   const rawPhone = values.get('phone');
   if (rawPhone) {
     const parsed = normalizePhone(rawPhone);
     if (parsed) {
       normalizedPhone = parsed;
     } else {
+      unreadablePhone = boundedOriginal(rawPhone);
       errors.push({ field: 'phone', code: 'INVALID_PHONE' });
     }
   }
 
   let normalizedEmail: string | null = null;
+  let unreadableEmail: string | null = null;
   const rawEmail = values.get('email');
   if (rawEmail) {
     try {
       normalizedEmail = validateEmail(rawEmail);
     } catch {
+      unreadableEmail = boundedOriginal(rawEmail);
       errors.push({ field: 'email', code: 'INVALID_EMAIL' });
     }
   }
 
   let normalizedEndDate: string | null = null;
+  let unreadableEndDate: string | null = null;
   const rawEndDate = values.get('endDate');
   if (rawEndDate) {
     const parsed = normalizeImportDate(rawEndDate);
     if (parsed) {
       normalizedEndDate = parsed;
     } else {
+      unreadableEndDate = boundedOriginal(rawEndDate);
       errors.push({ field: 'endDate', code: 'UNCLEAR_DATE' });
     }
   }
@@ -124,5 +145,25 @@ export function normalizePreviewRow(
     },
     errors,
     hasFormula,
+    unreadable: {
+      phone: unreadablePhone,
+      email: unreadableEmail,
+      endDate: unreadableEndDate,
+    },
   };
+}
+
+export function normalizePreviewRow(
+  row: ParsedDataRow,
+  mapping: ReadonlyArray<ImportTargetField | null>,
+): NormalizedPreviewRow {
+  const { unreadable: _unreadable, ...preview } = normalizedImportRow(row, mapping);
+  return preview;
+}
+
+export function normalizeDraftRow(
+  row: ParsedDataRow,
+  mapping: ReadonlyArray<ImportTargetField | null>,
+): NormalizedDraftRow {
+  return normalizedImportRow(row, mapping);
 }

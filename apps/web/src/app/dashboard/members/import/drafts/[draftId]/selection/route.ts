@@ -2,8 +2,15 @@ import { tryRequestGymtrackImportSelection } from "@/lib/api/server-api";
 import { validateImportDraftSelectionResult } from "../../../contracts";
 import { jsonError, proxiedJson, readJsonRecord, uuidParam } from "../../../_lib/draft-proxy";
 
-function parseSelection(record: Record<string, unknown>): number[] | null {
+type SelectionRequest =
+  | { selectedRowNumbers: number[] }
+  | { action: "selectFirstReady" };
+
+function parseSelection(record: Record<string, unknown>): SelectionRequest | null {
   const keys = Object.keys(record);
+  if (keys.length === 1 && keys[0] === "action") {
+    return record.action === "selectFirstReady" ? { action: "selectFirstReady" } : null;
+  }
   if (keys.length !== 1 || keys[0] !== "selectedRowNumbers") return null;
   const rows = record.selectedRowNumbers;
   if (!Array.isArray(rows) || rows.length > 2000) return null;
@@ -14,7 +21,7 @@ function parseSelection(record: Record<string, unknown>): number[] | null {
     seen.add(entry);
     selected.push(entry);
   }
-  return selected;
+  return { selectedRowNumbers: selected };
 }
 
 export async function PATCH(
@@ -27,10 +34,10 @@ export async function PATCH(
   const draftId = uuidParam(rawDraftId);
   if (!organizationId || !draftId) return jsonError("VALIDATION_ERROR", 400);
   const record = await readJsonRecord(request);
-  const selectedRowNumbers = record ? parseSelection(record) : null;
-  if (!selectedRowNumbers) return jsonError("VALIDATION_ERROR", 400);
+  const selection = record ? parseSelection(record) : null;
+  if (!selection) return jsonError("VALIDATION_ERROR", 400);
 
-  const result = await tryRequestGymtrackImportSelection(draftId, selectedRowNumbers, {
+  const result = await tryRequestGymtrackImportSelection(draftId, selection, {
     organizationId,
     signal: request.signal,
   });

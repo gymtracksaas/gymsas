@@ -72,7 +72,9 @@ paths:
         '503': { $ref: '#/components/responses/Error' }
     get:
       operationId: listMemberImportDrafts
-      description: Lists the caller's active drafts for the organization.
+      description: >-
+        Lists the caller's active drafts for the organization without deleting
+        expired drafts.
       parameters:
         - $ref: '#/components/parameters/ListPage'
         - $ref: '#/components/parameters/ListPageSize'
@@ -89,7 +91,9 @@ paths:
       - $ref: '#/components/parameters/DraftId'
     get:
       operationId: getMemberImportDraft
-      description: Opens one draft with its counts, free places and one page of rows.
+      description: >-
+        Opens one draft with its counts, free places and one page of rows. A
+        read never deletes an expired draft; an expired draft answers 410.
       parameters:
         - $ref: '#/components/parameters/RowStatus'
         - $ref: '#/components/parameters/Page'
@@ -112,8 +116,10 @@ paths:
     patch:
       operationId: patchMemberImportRow
       description: >-
-        Corrects fields, skips or restores one row. The row and every row that
-        had or now has the same phone or a close name are checked again.
+        Corrects the supplied fields only, skips or restores one row. Untouched
+        errors and unreadable originals stay until their field is corrected or
+        explicitly cleared with null. The row and every row that had or now has
+        the same phone or a close name are checked again.
       requestBody: { $ref: '#/components/requestBodies/RowPatch' }
       responses:
         '200': { $ref: '#/components/responses/RowPatchResult' }
@@ -131,7 +137,10 @@ paths:
       - $ref: '#/components/parameters/DraftId'
     patch:
       operationId: updateMemberImportSelection
-      description: Replaces the selection with ready rows. Refuses more rows than free places.
+      description: >-
+        Replaces the selection with ready rows, or selects the first free-place
+        count of ready rows in file order with {action: selectFirstReady}.
+        Refuses more rows than free places.
       requestBody: { $ref: '#/components/requestBodies/Selection' }
       responses:
         '200': { $ref: '#/components/responses/SelectionResult' }
@@ -410,14 +419,17 @@ components:
     DraftRow:
       type: object
       additionalProperties: false
-      required: [rowNumber, fullName, phone, email, planName, endDate, state, errorCodes, duplicateMatches, selected, wasCorrected]
+      required: [rowNumber, fullName, phone, unreadablePhone, email, unreadableEmail, planName, endDate, unreadableEndDate, state, errorCodes, duplicateMatches, selected, wasCorrected]
       properties:
         rowNumber: { type: integer }
         fullName: { type: [string, 'null'] }
         phone: { type: [string, 'null'] }
+        unreadablePhone: { type: [string, 'null'], maxLength: 1000 }
         email: { type: [string, 'null'] }
+        unreadableEmail: { type: [string, 'null'], maxLength: 1000 }
         planName: { type: [string, 'null'] }
         endDate: { type: [string, 'null'] }
+        unreadableEndDate: { type: [string, 'null'], maxLength: 1000 }
         state: { type: string, enum: [ready, duplicate, error, skipped] }
         errorCodes:
           type: array
@@ -526,7 +538,7 @@ components:
     RowPatchResult:
       type: object
       additionalProperties: false
-      required: [row, affected, counts, freePlaces]
+      required: [row, affected, counts, freePlaces, newlyReadyUnselected]
       properties:
         row: { $ref: '#/components/schemas/DraftRow' }
         affected:
@@ -534,22 +546,34 @@ components:
           items: { $ref: '#/components/schemas/DraftRow' }
         counts: { $ref: '#/components/schemas/Counts' }
         freePlaces: { $ref: '#/components/schemas/FreePlaces' }
-    Selection:
-      type: object
-      additionalProperties: false
-      required: [selectedRowNumbers]
-      properties:
-        selectedRowNumbers:
+        newlyReadyUnselected:
           type: array
-          maxItems: 2000
           items: { type: integer, minimum: 2, maximum: 100000 }
+    Selection:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [selectedRowNumbers]
+          properties:
+            selectedRowNumbers:
+              type: array
+              maxItems: 2000
+              items: { type: integer, minimum: 2, maximum: 100000 }
+        - type: object
+          additionalProperties: false
+          required: [action]
+          properties:
+            action: { type: string, const: selectFirstReady }
     SelectionResult:
       type: object
       additionalProperties: false
-      required: [counts, freePlaces]
+      required: [counts, freePlaces, selectedRowNumbers]
       properties:
         counts: { $ref: '#/components/schemas/Counts' }
         freePlaces: { $ref: '#/components/schemas/FreePlaces' }
+        selectedRowNumbers:
+          type: array
+          items: { type: integer, minimum: 2, maximum: 100000 }
     DraftSaved:
       allOf:
         - { $ref: '#/components/schemas/DraftSummary' }

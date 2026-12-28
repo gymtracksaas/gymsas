@@ -39,7 +39,7 @@ import {
 import { claimDraftForImport, type DraftClaimOutcome } from './draft-transitions.js';
 import { readImportUpload } from './import-file.js';
 import { readSpreadsheet } from './reader/spreadsheet-reader.js';
-import { normalizePreviewRow } from './row-normalizer.js';
+import { normalizeDraftRow } from './row-normalizer.js';
 
 type FailureCode =
   | 'NOT_FOUND'
@@ -82,9 +82,12 @@ type RowRecord = {
   rowNumber: number;
   fullName: string | null;
   phone: string | null;
+  unreadablePhone: string | null;
   email: string | null;
+  unreadableEmail: string | null;
   planName: string | null;
   endDate: string | null;
+  unreadableEndDate: string | null;
   state: MemberImportRowState;
   errorCodes: unknown;
   duplicateMatches: unknown;
@@ -177,9 +180,12 @@ function toDraftRow(record: RowRecord): ImportDraftRow {
     rowNumber: record.rowNumber,
     fullName: record.fullName,
     phone: record.phone,
+    unreadablePhone: record.unreadablePhone,
     email: record.email,
+    unreadableEmail: record.unreadableEmail,
     planName: record.planName,
     endDate: record.endDate,
+    unreadableEndDate: record.unreadableEndDate,
     state: record.state,
     errorCodes: rowErrors(record.errorCodes),
     duplicateMatches: duplicateMatches(record.duplicateMatches),
@@ -247,9 +253,12 @@ type InsertRow = {
   row_number: number;
   full_name: string | null;
   phone: string | null;
+  unreadable_phone: string | null;
   email: string | null;
+  unreadable_email: string | null;
   plan_name: string | null;
   end_date: string | null;
+  unreadable_end_date: string | null;
   state: MemberImportRowState;
   error_codes: ImportDraftRowError[];
 };
@@ -353,7 +362,7 @@ export class MemberImportDraftsService {
   ): Promise<FailureCode> {
     await tx.execute(sql`
       DELETE FROM app.member_import_drafts
-      WHERE organization_id = ${organizationId}::uuid AND id = ${draftId}::uuid
+      WHERE organization_id = ${organizationId}::uuid AND id = ${draftId}::uuid AND status = 'draft'
     `);
     return 'IMPORT_DRAFT_EXPIRED';
   }
@@ -429,6 +438,60 @@ export class MemberImportDraftsService {
         ), eligible AS (
           SELECT * FROM targets
           WHERE state <> 'skipped' AND error_codes = '[]'::jsonb
+        ), draft_eligible AS (
+          SELECT id, row_number, full_name, phone, name_key
+          FROM app.member_import_rows
+          WHERE organization_id = ${organizationId}::uuid
+            AND draft_id = ${draftId}::uuid
+            AND state <> 'skipped'
+            AND error_codes = '[]'::jsonb
+        ), gym_customers AS MATERIALIZED (
+          SELECT customer.id, customer.member_code, customer.full_name, customer.first_name,
+            customer.last_name, customer.site_id, site.name AS site_name, customer.archived_at,
+            customer.phone, customer.created_at, customer.search_key
+          FROM app.customers customer
+          JOIN app.sites site
+            ON site.organization_id = customer.organization_id AND site.id = customer.site_id
+          WHERE customer.organization_id = ${organizationId}::uuid
+        ), customer_forms AS MATERIALIZED (
+          SELECT DISTINCT customer.id AS customer_id, E'\n' || form || E'\n' AS form_key
+          FROM gym_customers customer
+          CROSS JOIN LATERAL pg_catalog.unnest(pg_catalog.string_to_array(customer.search_key, E'\n')) AS form
+          WHERE form <> ''
+        ), target_name_keys AS MATERIALIZED (
+          SELECT DISTINCT name_key FROM eligible WHERE name_key IS NOT NULL
+        ), matched_customer_forms AS MATERIALIZED (
+          SELECT keys.name_key, forms.customer_id
+          FROM target_name_keys keys
+          JOIN customer_forms forms ON forms.form_key = keys.name_key
+        ), phone_pairs AS (
+          SELECT target.id AS target_id, customer.id AS customer_id
+          FROM eligible target
+          JOIN gym_customers customer
+            ON target.phone IS NOT NULL AND customer.phone = target.phone
+        ), name_pairs AS (
+          SELECT target.id AS target_id, matched.customer_id
+          FROM eligible target
+          JOIN matched_customer_forms matched ON matched.name_key = target.name_key
+        ), member_pair_flags AS (
+          SELECT target_id, customer_id,
+            bool_or(by_phone) AS same_phone, bool_or(by_name) AS same_name
+          FROM (
+            SELECT target_id, customer_id, true AS by_phone, false AS by_name FROM phone_pairs
+            UNION ALL
+            SELECT target_id, customer_id, false, true FROM name_pairs
+          ) AS pairs
+          GROUP BY target_id, customer_id
+        ), ranked_members AS (
+          SELECT flags.target_id, customer.*, flags.same_phone, flags.same_name,
+            row_number() OVER (
+              PARTITION BY flags.target_id
+              ORDER BY flags.same_phone DESC, customer.created_at DESC, customer.id DESC
+            ) AS place
+          FROM member_pair_flags flags
+          JOIN gym_customers customer ON customer.id = flags.customer_id
+        ), limited_members AS (
+          SELECT * FROM ranked_members WHERE place <= 5
         ), member_matches AS (
           SELECT target.id AS row_id,
             COALESCE(jsonb_agg(jsonb_build_object(
@@ -436,32 +499,51 @@ export class MemberImportDraftsService {
               'fullName', found.full_name, 'firstName', COALESCE(found.first_name, found.full_name),
               'lastName', COALESCE(found.last_name, ''), 'siteId', found.site_id,
               'siteName', found.site_name, 'samePhone', found.same_phone, 'sameName', found.same_name,
-              'archived', found.archived_at IS NOT NULL, 'membershipEndDate', found.membership_end_date
-            ) ORDER BY found.same_phone DESC, found.created_at DESC, found.id DESC)
-            FILTER (WHERE found.id IS NOT NULL), '[]'::jsonb) AS matches
-          FROM eligible target
-          LEFT JOIN LATERAL (
-            SELECT customer.id, customer.member_code, customer.full_name, customer.first_name,
-              customer.last_name, customer.site_id, site.name AS site_name, customer.archived_at,
-              customer.created_at,
-              COALESCE(customer.phone = target.phone, false) AS same_phone,
-              COALESCE(strpos(customer.search_key, target.name_key) > 0, false) AS same_name,
-              (SELECT max(membership.end_date)::text FROM app.memberships membership
-                WHERE membership.organization_id = customer.organization_id
-                  AND membership.site_id = customer.site_id
-                  AND membership.customer_id = customer.id
-                  AND membership.status <> 'cancelled') AS membership_end_date
-            FROM app.customers customer
-            JOIN app.sites site ON site.organization_id = customer.organization_id AND site.id = customer.site_id
-            WHERE customer.organization_id = ${organizationId}::uuid
-              AND (
-                (target.phone IS NOT NULL AND customer.phone = target.phone)
-                OR (target.name_key IS NOT NULL AND strpos(customer.search_key, target.name_key) > 0)
+              'archived', found.archived_at IS NOT NULL, 'membershipEndDate', (
+                SELECT max(membership.end_date)::text FROM app.memberships membership
+                WHERE membership.organization_id = ${organizationId}::uuid
+                  AND membership.site_id = found.site_id
+                  AND membership.customer_id = found.id
+                  AND membership.status <> 'cancelled'
               )
-            ORDER BY COALESCE(customer.phone = target.phone, false) DESC, customer.created_at DESC, customer.id DESC
-            LIMIT 5
-          ) AS found ON true
+            ) ORDER BY found.place) FILTER (WHERE found.id IS NOT NULL), '[]'::jsonb) AS matches
+          FROM eligible target
+          LEFT JOIN limited_members found ON found.target_id = target.id
           GROUP BY target.id
+        ), phone_row_pairs AS (
+          SELECT target.id AS target_id, other.id AS other_id
+          FROM eligible target
+          JOIN draft_eligible other
+            ON other.id <> target.id
+              AND target.phone IS NOT NULL
+              AND other.phone = target.phone
+        ), name_row_pairs AS (
+          SELECT target.id AS target_id, other.id AS other_id
+          FROM eligible target
+          JOIN draft_eligible other
+            ON other.id <> target.id
+              AND target.name_key IS NOT NULL
+              AND other.name_key = target.name_key
+        ), row_pair_flags AS (
+          SELECT target_id, other_id,
+            bool_or(by_phone) AS same_phone, bool_or(by_name) AS same_name
+          FROM (
+            SELECT target_id, other_id, true AS by_phone, false AS by_name FROM phone_row_pairs
+            UNION ALL
+            SELECT target_id, other_id, false, true FROM name_row_pairs
+          ) AS pairs
+          GROUP BY target_id, other_id
+        ), ranked_rows AS (
+          SELECT flags.target_id, other.id, other.row_number, other.full_name, other.phone,
+            flags.same_phone, flags.same_name,
+            row_number() OVER (
+              PARTITION BY flags.target_id
+              ORDER BY flags.same_phone DESC, other.row_number
+            ) AS place
+          FROM row_pair_flags flags
+          JOIN draft_eligible other ON other.id = flags.other_id
+        ), limited_rows AS (
+          SELECT * FROM ranked_rows WHERE place <= 5
         ), row_matches AS (
           SELECT target.id AS row_id,
             COALESCE(jsonb_agg(jsonb_build_object(
@@ -470,32 +552,7 @@ export class MemberImportDraftsService {
             ) ORDER BY found.same_phone DESC, found.row_number)
             FILTER (WHERE found.id IS NOT NULL), '[]'::jsonb) AS matches
           FROM eligible target
-          LEFT JOIN LATERAL (
-            SELECT other.id, other.row_number, other.full_name, other.phone,
-              COALESCE(other.phone = target.phone, false) AS same_phone,
-              COALESCE(
-                target.name_key IS NOT NULL
-                AND other.name_key IS NOT NULL
-                AND (strpos(other.name_key, target.name_key) > 0 OR strpos(target.name_key, other.name_key) > 0),
-                false
-              ) AS same_name
-            FROM app.member_import_rows other
-            WHERE other.organization_id = ${organizationId}::uuid
-              AND other.draft_id = ${draftId}::uuid
-              AND other.id <> target.id
-              AND other.state <> 'skipped'
-              AND other.error_codes = '[]'::jsonb
-              AND (
-                (target.phone IS NOT NULL AND other.phone = target.phone)
-                OR (
-                  target.name_key IS NOT NULL
-                  AND other.name_key IS NOT NULL
-                  AND (strpos(other.name_key, target.name_key) > 0 OR strpos(target.name_key, other.name_key) > 0)
-                )
-              )
-            ORDER BY COALESCE(other.phone = target.phone, false) DESC, other.row_number
-            LIMIT 5
-          ) AS found ON true
+          LEFT JOIN limited_rows found ON found.target_id = target.id
           GROUP BY target.id
         ), combined AS (
           SELECT target.id AS row_id,
@@ -538,15 +595,19 @@ export class MemberImportDraftsService {
     for (const rowsChunk of chunked(rows, 500)) {
       await tx.execute(sql`
         INSERT INTO app.member_import_rows (
-          organization_id, draft_id, row_number, full_name, phone, email, plan_name,
-          end_date, state, error_codes, duplicate_matches, selected, was_corrected
+          organization_id, draft_id, row_number, full_name, phone, unreadable_phone, email,
+          unreadable_email, plan_name, end_date, unreadable_end_date, state, error_codes,
+          duplicate_matches, selected, was_corrected
         )
         SELECT ${organizationId}::uuid, ${draftId}::uuid, input.row_number, input.full_name,
-          input.phone, input.email, input.plan_name, input.end_date, input.state,
+          input.phone, input.unreadable_phone, input.email, input.unreadable_email,
+          input.plan_name, input.end_date, input.unreadable_end_date, input.state,
           input.error_codes, '[]'::jsonb, false, false
         FROM jsonb_to_recordset(${JSON.stringify(rowsChunk)}::jsonb) AS input(
-          row_number integer, full_name varchar(201), phone varchar(30), email varchar(255),
-          plan_name varchar(150), end_date date, state text, error_codes jsonb
+          row_number integer, full_name varchar(201), phone varchar(30),
+          unreadable_phone varchar(1000), email varchar(255), unreadable_email varchar(1000),
+          plan_name varchar(150), end_date date, unreadable_end_date varchar(1000),
+          state text, error_codes jsonb
         )
       `);
     }
@@ -561,36 +622,43 @@ export class MemberImportDraftsService {
     request: Pick<Request, 'headers'> & AsyncIterable<unknown>,
   ): Promise<ImportDraftCreated> {
     try {
-      const outcome = await this.gate.withAllowedIdentityWrite<TransactionOutcome<ImportDraftCreated>>(user, async (tx) => {
-        const organizationId = organizationHeader(rawOrganizationId);
+      const organizationId = organizationHeader(rawOrganizationId);
+      const siteId = uuid(rawSiteId);
+      const requestedSheet = parseOptionalSheet(rawSheet);
+      await this.gate.withAllowedIdentityRead(user, async (tx) => {
         const scope = await this.ownerScope(tx, user, organizationId);
-        const siteId = uuid(rawSiteId);
-        const requestedSheet = parseOptionalSheet(rawSheet);
+        await this.assertSite(tx, scope.organizationId, siteId);
+      });
+      const upload = await readImportUpload(request);
+      const parsed = readSpreadsheet(upload.bytes, {
+        filename: upload.filename,
+        sheet: requestedSheet,
+      });
+      const mapping = parseDraftMapping(rawMapping, parsed.headers.length)
+        ?? suggestColumnMapping(parsed.headers);
+      assertNameMapping(mapping);
+      const rows: InsertRow[] = parsed.rows.map((row) => {
+        const normalized = normalizeDraftRow(row, mapping);
+        const errorCodes = mergeCellErrors(normalized.errors, normalized.normalized);
+        const bounded = boundedRowValues(normalized.normalized);
+        return {
+          row_number: normalized.rowNumber,
+          full_name: bounded.fullName,
+          phone: normalized.normalized.phone,
+          unreadable_phone: normalized.unreadable.phone,
+          email: normalized.normalized.email,
+          unreadable_email: normalized.unreadable.email,
+          plan_name: bounded.planName,
+          end_date: normalized.normalized.endDate,
+          unreadable_end_date: normalized.unreadable.endDate,
+          state: errorCodes.length > 0 ? 'error' : 'ready',
+          error_codes: errorCodes,
+        };
+      });
+      return await this.gate.withAllowedIdentityWrite<ImportDraftCreated>(user, async (tx) => {
+        const scope = await this.ownerScope(tx, user, organizationId);
         await this.assertSite(tx, scope.organizationId, siteId);
         await this.purgeExpired(tx, scope.organizationId);
-        const upload = await readImportUpload(request);
-        const parsed = readSpreadsheet(upload.bytes, {
-          filename: upload.filename,
-          sheet: requestedSheet,
-        });
-        const mapping = parseDraftMapping(rawMapping, parsed.headers.length)
-          ?? suggestColumnMapping(parsed.headers);
-        assertNameMapping(mapping);
-        const rows: InsertRow[] = parsed.rows.map((row) => {
-          const normalized = normalizePreviewRow(row, mapping);
-          const bounded = boundedRowValues(normalized.normalized);
-          const errorCodes = mergeCellErrors(normalized.errors, bounded);
-          return {
-            row_number: normalized.rowNumber,
-            full_name: bounded.fullName,
-            phone: normalized.normalized.phone,
-            email: normalized.normalized.email,
-            plan_name: bounded.planName,
-            end_date: normalized.normalized.endDate,
-            state: errorCodes.length > 0 ? 'error' : 'ready',
-            error_codes: errorCodes,
-          };
-        });
         const [draft] = await tx.execute<{ id: string }>(sql`
           INSERT INTO app.member_import_drafts (
             organization_id, site_id, created_by_auth_user_id, total_rows, expires_at
@@ -619,8 +687,6 @@ export class MemberImportDraftsService {
         if (!summary) throw new CustomerDomainError('INTERNAL_ERROR');
         return { ...summary, freePlaces, allReadySelected };
       });
-      if ('failure' in outcome) throw new CustomerDomainError(outcome.failure);
-      return outcome;
     } catch (error) {
       throw translateCustomerDatabaseError(error);
     }
@@ -633,11 +699,10 @@ export class MemberImportDraftsService {
     rawPageSize: unknown,
   ): Promise<ImportDraftList> {
     try {
-      return await this.gate.withAllowedIdentityWrite(user, async (tx) => {
+      return await this.gate.withAllowedIdentityRead(user, async (tx) => {
         const organizationId = organizationHeader(rawOrganizationId);
         const scope = await this.ownerScope(tx, user, organizationId);
         const { page, pageSize } = parseDraftPageQuery(rawPage, rawPageSize, 25, LIST_MAX_PAGE_SIZE);
-        await this.purgeExpired(tx, scope.organizationId);
         const [totalRow] = await tx.execute<{ total: number }>(sql`
           SELECT count(*)::int AS total
           FROM app.member_import_drafts
@@ -704,23 +769,22 @@ export class MemberImportDraftsService {
     rawPageSize: unknown,
   ): Promise<ImportDraftDetail> {
     try {
-      const outcome = await this.gate.withAllowedIdentityWrite<TransactionOutcome<ImportDraftDetail>>(user, async (tx) => {
+      const outcome = await this.gate.withAllowedIdentityRead<TransactionOutcome<ImportDraftDetail>>(user, async (tx) => {
         const organizationId = organizationHeader(rawOrganizationId);
         const scope = await this.ownerScope(tx, user, organizationId);
         const draftId = uuid(rawDraftId);
         const filter = parseDraftRowFilter(rawStatus);
         const { page, pageSize } = parseDraftPageQuery(rawPage, rawPageSize);
-        const draft = await this.loadDraft(tx, scope.organizationId, draftId, true);
+        const draft = await this.loadDraft(tx, scope.organizationId, draftId, false);
         if (!draft) {
           return { failure: await this.missingDraftFailure(tx, scope.organizationId, draftId) };
-        }
-        if (draft.expired) {
-          return { failure: await this.expireDraft(tx, scope.organizationId, draftId) };
         }
         if (draft.status !== 'draft') {
           return { failure: 'IMPORT_DRAFT_NOT_EDITABLE' };
         }
-        await this.purgeExpired(tx, scope.organizationId, draftId);
+        if (draft.expired) {
+          return { failure: 'IMPORT_DRAFT_EXPIRED' };
+        }
         const counts = await this.loadCounts(tx, scope.organizationId, draftId);
         const freePlaces = await this.loadFreePlaces(tx, scope.organizationId);
         let totalFiltered = counts.total;
@@ -735,9 +799,11 @@ export class MemberImportDraftsService {
           totalFiltered = row?.total ?? 0;
         }
         const rows = await tx.execute<RowRecord>(sql`
-          SELECT row_number AS "rowNumber", full_name AS "fullName", phone, email,
-            plan_name AS "planName", to_char(end_date, 'YYYY-MM-DD') AS "endDate", state,
-            error_codes AS "errorCodes", duplicate_matches AS "duplicateMatches",
+          SELECT row_number AS "rowNumber", full_name AS "fullName", phone,
+            unreadable_phone AS "unreadablePhone", email,
+            unreadable_email AS "unreadableEmail", plan_name AS "planName",
+            to_char(end_date, 'YYYY-MM-DD') AS "endDate", unreadable_end_date AS "unreadableEndDate",
+            state, error_codes AS "errorCodes", duplicate_matches AS "duplicateMatches",
             selected, was_corrected AS "wasCorrected"
           FROM app.member_import_rows
           WHERE organization_id = ${scope.organizationId}::uuid AND draft_id = ${draftId}::uuid
@@ -779,7 +845,7 @@ export class MemberImportDraftsService {
     await tx.execute(sql`
       UPDATE app.member_import_drafts
       SET updated_at = now()
-      WHERE organization_id = ${organizationId}::uuid AND id = ${draftId}::uuid
+      WHERE organization_id = ${organizationId}::uuid AND id = ${draftId}::uuid AND status = 'draft'
     `);
   }
 
@@ -791,9 +857,11 @@ export class MemberImportDraftsService {
   ): Promise<ImportDraftRow[]> {
     if (ids.length === 0) return [];
     const rows = await tx.execute<RowRecord>(sql`
-      SELECT row_number AS "rowNumber", full_name AS "fullName", phone, email,
-        plan_name AS "planName", to_char(end_date, 'YYYY-MM-DD') AS "endDate", state,
-        error_codes AS "errorCodes", duplicate_matches AS "duplicateMatches",
+      SELECT row_number AS "rowNumber", full_name AS "fullName", phone,
+        unreadable_phone AS "unreadablePhone", email,
+        unreadable_email AS "unreadableEmail", plan_name AS "planName",
+        to_char(end_date, 'YYYY-MM-DD') AS "endDate", unreadable_end_date AS "unreadableEndDate",
+        state, error_codes AS "errorCodes", duplicate_matches AS "duplicateMatches",
         selected, was_corrected AS "wasCorrected"
       FROM app.member_import_rows
       WHERE organization_id = ${organizationId}::uuid AND draft_id = ${draftId}::uuid
@@ -821,16 +889,18 @@ export class MemberImportDraftsService {
         if (!draft) {
           return { failure: await this.missingDraftFailure(tx, scope.organizationId, draftId) };
         }
-        if (draft.expired) {
-          return { failure: await this.expireDraft(tx, scope.organizationId, draftId) };
-        }
         if (draft.status !== 'draft') {
           return { failure: 'IMPORT_DRAFT_NOT_EDITABLE' };
         }
+        if (draft.expired) {
+          return { failure: await this.expireDraft(tx, scope.organizationId, draftId) };
+        }
         const [existing] = await tx.execute<RowRecord>(sql`
-          SELECT id, row_number AS "rowNumber", full_name AS "fullName", phone, email,
-            plan_name AS "planName", to_char(end_date, 'YYYY-MM-DD') AS "endDate", state,
-            error_codes AS "errorCodes", duplicate_matches AS "duplicateMatches",
+          SELECT id, row_number AS "rowNumber", full_name AS "fullName", phone,
+            unreadable_phone AS "unreadablePhone", email,
+            unreadable_email AS "unreadableEmail", plan_name AS "planName",
+            to_char(end_date, 'YYYY-MM-DD') AS "endDate", unreadable_end_date AS "unreadableEndDate",
+            state, error_codes AS "errorCodes", duplicate_matches AS "duplicateMatches",
             selected, was_corrected AS "wasCorrected", name_key AS "nameKey"
           FROM app.member_import_rows
           WHERE organization_id = ${scope.organizationId}::uuid
@@ -840,9 +910,12 @@ export class MemberImportDraftsService {
         if (!existing) return { failure: 'NOT_FOUND' };
         let nextFullName = existing.fullName;
         let nextPhone = existing.phone;
+        let nextUnreadablePhone = existing.unreadablePhone;
         let nextEmail = existing.email;
+        let nextUnreadableEmail = existing.unreadableEmail;
         let nextPlanName = existing.planName;
         let nextEndDate = existing.endDate;
+        let nextUnreadableEndDate = existing.unreadableEndDate;
         let nextErrors = rowErrors(existing.errorCodes);
         let nextState: MemberImportRowState = existing.state;
         let wasCorrected = existing.wasCorrected;
@@ -861,10 +934,12 @@ export class MemberImportDraftsService {
           }
           if (Object.hasOwn(patch, 'phone')) {
             nextPhone = patch.phone ?? null;
+            nextUnreadablePhone = null;
             correctedFields.add('phone');
           }
           if (Object.hasOwn(patch, 'email')) {
             nextEmail = patch.email ?? null;
+            nextUnreadableEmail = null;
             correctedFields.add('email');
           }
           if (Object.hasOwn(patch, 'planName')) {
@@ -873,6 +948,7 @@ export class MemberImportDraftsService {
           }
           if (Object.hasOwn(patch, 'endDate')) {
             nextEndDate = patch.endDate ?? null;
+            nextUnreadableEndDate = null;
             correctedFields.add('endDate');
           }
           nextErrors = nextErrors.filter((error) => !correctedFields.has(error.field));
@@ -893,8 +969,10 @@ export class MemberImportDraftsService {
         }
         const [updated] = await tx.execute<{ phone: string | null; nameKey: string | null }>(sql`
           UPDATE app.member_import_rows
-          SET full_name = ${nextFullName}, phone = ${nextPhone}, email = ${nextEmail},
-            plan_name = ${nextPlanName}, end_date = ${nextEndDate}::date,
+          SET full_name = ${nextFullName}, phone = ${nextPhone},
+            unreadable_phone = ${nextUnreadablePhone}, email = ${nextEmail},
+            unreadable_email = ${nextUnreadableEmail}, plan_name = ${nextPlanName},
+            end_date = ${nextEndDate}::date, unreadable_end_date = ${nextUnreadableEndDate},
             state = ${nextState}, error_codes = ${JSON.stringify(nextErrors)}::jsonb,
             selected = ${selected}, was_corrected = ${wasCorrected}, updated_at = now()
           WHERE organization_id = ${scope.organizationId}::uuid
@@ -904,32 +982,60 @@ export class MemberImportDraftsService {
         if (!updated) throw new CustomerDomainError('INTERNAL_ERROR');
         const oldPhone = existing.phone;
         const oldNameKey = existing.nameKey ?? null;
-        const affected = await tx.execute<{ id: string }>(sql`
-          SELECT id FROM app.member_import_rows
+        const affected = await tx.execute<{ id: string; rowNumber: number; state: MemberImportRowState }>(sql`
+          SELECT id, row_number AS "rowNumber", state
+          FROM app.member_import_rows
           WHERE organization_id = ${scope.organizationId}::uuid AND draft_id = ${draftId}::uuid
             AND (
               row_number = ${rowNumber}
               OR (${oldPhone}::text IS NOT NULL AND phone = ${oldPhone}::text)
               OR (
                 ${oldNameKey}::text IS NOT NULL AND name_key IS NOT NULL
-                AND (strpos(name_key, ${oldNameKey}::text) > 0 OR strpos(${oldNameKey}::text, name_key) > 0)
+                AND name_key = ${oldNameKey}::text
               )
               OR (${updated.phone}::text IS NOT NULL AND phone = ${updated.phone}::text)
               OR (
                 ${updated.nameKey}::text IS NOT NULL AND name_key IS NOT NULL
-                AND (strpos(name_key, ${updated.nameKey}::text) > 0 OR strpos(${updated.nameKey}::text, name_key) > 0)
+                AND name_key = ${updated.nameKey}::text
               )
             )
         `);
+        const oldStates = new Map<number, MemberImportRowState>();
+        for (const entry of affected) oldStates.set(entry.rowNumber, entry.state);
+        oldStates.set(rowNumber, existing.state);
         const affectedIds = affected.map((row) => row.id);
         await this.refreshRows(tx, scope.organizationId, draftId, affectedIds);
         await this.updateDraftTimestamp(tx, scope.organizationId, draftId);
-        const affectedRows = await this.loadAffectedRows(tx, scope.organizationId, draftId, affectedIds);
+        let affectedRows = await this.loadAffectedRows(tx, scope.organizationId, draftId, affectedIds);
+        const newlyReady = affectedRows.filter((row) =>
+          oldStates.get(row.rowNumber) !== 'ready' && row.state === 'ready' && !row.selected);
+        let counts = await this.loadCounts(tx, scope.organizationId, draftId);
+        const freePlaces = await this.loadFreePlaces(tx, scope.organizationId);
+        const capacity = freePlaces.freePlaces === null
+          ? newlyReady.length
+          : Math.max(0, freePlaces.freePlaces - counts.selected);
+        const autoSelected = newlyReady.slice(0, capacity);
+        if (autoSelected.length > 0) {
+          await tx.execute(sql`
+            UPDATE app.member_import_rows
+            SET selected = true, updated_at = now()
+            WHERE organization_id = ${scope.organizationId}::uuid
+              AND draft_id = ${draftId}::uuid
+              AND row_number = ANY (${intArray(autoSelected.map((row) => row.rowNumber))})
+              AND state = 'ready'
+          `);
+          affectedRows = await this.loadAffectedRows(tx, scope.organizationId, draftId, affectedIds);
+          counts = await this.loadCounts(tx, scope.organizationId, draftId);
+        }
         const row = affectedRows.find((entry) => entry.rowNumber === rowNumber);
         if (!row) throw new CustomerDomainError('INTERNAL_ERROR');
-        const counts = await this.loadCounts(tx, scope.organizationId, draftId);
-        const freePlaces = await this.loadFreePlaces(tx, scope.organizationId);
-        return { row, affected: affectedRows, counts, freePlaces };
+        return {
+          row,
+          affected: affectedRows,
+          counts,
+          freePlaces,
+          newlyReadyUnselected: newlyReady.slice(capacity).map((entry) => entry.rowNumber),
+        };
       });
       if ('failure' in outcome) throw new CustomerDomainError(outcome.failure);
       return outcome;
@@ -949,40 +1055,64 @@ export class MemberImportDraftsService {
         const organizationId = organizationHeader(rawOrganizationId);
         const scope = await this.ownerScope(tx, user, organizationId);
         const draftId = uuid(rawDraftId);
-        const selectedRowNumbers = parseSelectionBody(body);
+        const selection = parseSelectionBody(body);
         const draft = await this.loadDraft(tx, scope.organizationId, draftId, true);
         if (!draft) {
           return { failure: await this.missingDraftFailure(tx, scope.organizationId, draftId) };
         }
-        if (draft.expired) {
-          return { failure: await this.expireDraft(tx, scope.organizationId, draftId) };
-        }
         if (draft.status !== 'draft') {
           return { failure: 'IMPORT_DRAFT_NOT_EDITABLE' };
         }
+        if (draft.expired) {
+          return { failure: await this.expireDraft(tx, scope.organizationId, draftId) };
+        }
         const freePlaces = await this.loadFreePlaces(tx, scope.organizationId);
-        if (selectedRowNumbers.length > 0) {
-          const [ready] = await tx.execute<{ count: number }>(sql`
-            SELECT count(*)::int AS count FROM app.member_import_rows
-            WHERE organization_id = ${scope.organizationId}::uuid AND draft_id = ${draftId}::uuid
-              AND row_number = ANY (${intArray(selectedRowNumbers)}) AND state = 'ready'
+        let selectedRowNumbers: number[];
+        if (selection.kind === 'selectFirstReady') {
+          const targets = await tx.execute<{ id: string; rowNumber: number }>(sql`
+            SELECT id, row_number AS "rowNumber"
+            FROM app.member_import_rows
+            WHERE organization_id = ${scope.organizationId}::uuid
+              AND draft_id = ${draftId}::uuid
+              AND state = 'ready'
+            ORDER BY row_number ASC
+            ${freePlaces.freePlaces === null ? sql`` : sql`LIMIT ${freePlaces.freePlaces}`}
           `);
-          if ((ready?.count ?? 0) !== selectedRowNumbers.length) invalidRequest();
+          const targetIds = targets.map((row) => row.id);
+          const targetSelection = uuidArray(targetIds);
+          await tx.execute(sql`
+            UPDATE app.member_import_rows row
+            SET selected = (row.id = ANY (${targetSelection})), updated_at = now()
+            WHERE row.organization_id = ${scope.organizationId}::uuid
+              AND row.draft_id = ${draftId}::uuid
+              AND (row.selected OR row.id = ANY (${targetSelection}))
+          `);
+          selectedRowNumbers = targets.map((row) => row.rowNumber);
+        } else {
+          selectedRowNumbers = [...selection.selectedRowNumbers].sort((left, right) => left - right);
+          if (selectedRowNumbers.length > 0) {
+            const [ready] = await tx.execute<{ count: number }>(sql`
+              SELECT count(*)::int AS count FROM app.member_import_rows
+              WHERE organization_id = ${scope.organizationId}::uuid AND draft_id = ${draftId}::uuid
+                AND row_number = ANY (${intArray(selectedRowNumbers)}) AND state = 'ready'
+            `);
+            if ((ready?.count ?? 0) !== selectedRowNumbers.length) invalidRequest();
+          }
+          if (freePlaces.freePlaces !== null && selectedRowNumbers.length > freePlaces.freePlaces) {
+            throw new CustomerDomainError(SELECTION_LIMIT_CODE);
+          }
+          const selectionArray = intArray(selectedRowNumbers);
+          await tx.execute(sql`
+            UPDATE app.member_import_rows row
+            SET selected = (row.row_number = ANY (${selectionArray})), updated_at = now()
+            WHERE row.organization_id = ${scope.organizationId}::uuid
+              AND row.draft_id = ${draftId}::uuid
+              AND (row.selected OR row.row_number = ANY (${selectionArray}))
+          `);
         }
-        if (freePlaces.freePlaces !== null && selectedRowNumbers.length > freePlaces.freePlaces) {
-          throw new CustomerDomainError(SELECTION_LIMIT_CODE);
-        }
-        const selection = intArray(selectedRowNumbers);
-        await tx.execute(sql`
-          UPDATE app.member_import_rows row
-          SET selected = (row.row_number = ANY (${selection})), updated_at = now()
-          WHERE row.organization_id = ${scope.organizationId}::uuid
-            AND row.draft_id = ${draftId}::uuid
-            AND (row.selected OR row.row_number = ANY (${selection}))
-        `);
         await this.updateDraftTimestamp(tx, scope.organizationId, draftId);
         const counts = await this.loadCounts(tx, scope.organizationId, draftId);
-        return { counts, freePlaces };
+        return { counts, freePlaces, selectedRowNumbers };
       });
       if ('failure' in outcome) throw new CustomerDomainError(outcome.failure);
       return outcome;
@@ -1005,11 +1135,11 @@ export class MemberImportDraftsService {
         if (!draft) {
           return { failure: await this.missingDraftFailure(tx, scope.organizationId, draftId) };
         }
-        if (draft.expired) {
-          return { failure: await this.expireDraft(tx, scope.organizationId, draftId) };
-        }
         if (draft.status !== 'draft') {
           return { failure: 'IMPORT_DRAFT_NOT_EDITABLE' };
+        }
+        if (draft.expired) {
+          return { failure: await this.expireDraft(tx, scope.organizationId, draftId) };
         }
         if (!draft.savedOnPurpose) {
           await tx.execute(sql`
@@ -1044,11 +1174,11 @@ export class MemberImportDraftsService {
         if (!draft) {
           return { failure: await this.missingDraftFailure(tx, scope.organizationId, draftId) };
         }
-        if (draft.expired) {
-          return { failure: await this.expireDraft(tx, scope.organizationId, draftId) };
-        }
         if (draft.status !== 'draft') {
           return { failure: 'IMPORT_DRAFT_NOT_EDITABLE' };
+        }
+        if (draft.expired) {
+          return { failure: await this.expireDraft(tx, scope.organizationId, draftId) };
         }
         const counts = await this.loadCounts(tx, scope.organizationId, draftId);
         const [deleted] = await tx.execute<{ id: string }>(sql`

@@ -315,9 +315,12 @@ export interface ImportDraftRow {
   rowNumber: number;
   fullName: string | null;
   phone: string | null;
+  unreadablePhone: string | null;
   email: string | null;
+  unreadableEmail: string | null;
   planName: string | null;
   endDate: string | null;
+  unreadableEndDate: string | null;
   state: ImportDraftRowState;
   errorCodes: ImportDraftRowError[];
   duplicateMatches: ImportDraftDuplicateMatch[];
@@ -387,11 +390,13 @@ export interface ImportDraftRowPatchResult {
   affected: ImportDraftRow[];
   counts: ImportDraftCounts;
   freePlaces: ImportDraftFreePlaces;
+  newlyReadyUnselected: number[];
 }
 
 export interface ImportDraftSelectionResult {
   counts: ImportDraftCounts;
   freePlaces: ImportDraftFreePlaces;
+  selectedRowNumbers: number[];
 }
 
 export interface ImportDraftSaved extends ImportDraftSummary {
@@ -526,11 +531,23 @@ function parseDuplicateMatches(value: unknown): ImportDraftDuplicateMatch[] | nu
   return matches;
 }
 
+function parseRowNumberList(value: unknown): number[] | null {
+  if (!Array.isArray(value)) return null;
+  const rows: number[] = [];
+  for (const rowNumber of value) {
+    if (!isCount(rowNumber) || rowNumber < 2) return null;
+    rows.push(rowNumber);
+  }
+  return rows;
+}
+
 function parseDraftRow(value: unknown): ImportDraftRow | null {
   if (!isRecord(value)) return null;
   if (!isCount(value.rowNumber) || value.rowNumber < 2) return null;
   if (!isNullableText(value.fullName) || !isNullableText(value.phone) || !isNullableText(value.email)
-    || !isNullableText(value.planName) || !isNullableText(value.endDate)) return null;
+    || !isNullableText(value.unreadablePhone) || !isNullableText(value.unreadableEmail)
+    || !isNullableText(value.planName) || !isNullableText(value.endDate)
+    || !isNullableText(value.unreadableEndDate)) return null;
   if (!isDraftRowState(value.state)) return null;
   const errorCodes = parseRowErrors(value.errorCodes);
   const duplicateMatches = parseDuplicateMatches(value.duplicateMatches);
@@ -539,9 +556,12 @@ function parseDraftRow(value: unknown): ImportDraftRow | null {
     rowNumber: value.rowNumber,
     fullName: value.fullName,
     phone: value.phone,
+    unreadablePhone: value.unreadablePhone,
     email: value.email,
+    unreadableEmail: value.unreadableEmail,
     planName: value.planName,
     endDate: value.endDate,
+    unreadableEndDate: value.unreadableEndDate,
     state: value.state,
     errorCodes,
     duplicateMatches,
@@ -583,11 +603,8 @@ export function validateImportDraftDetail(value: unknown): ImportDraftDetail | n
   const items = parseDraftRows(rows.items);
   if (!items || !isCount(rows.page) || rows.page < 1 || !isCount(rows.pageSize) || rows.pageSize < 1
     || !isCount(rows.totalFiltered) || !isCount(rows.totalPages) || typeof rows.hasMore !== "boolean") return null;
-  const selectedRowNumbers: number[] = [];
-  for (const rowNumber of value.selectedRowNumbers) {
-    if (!isCount(rowNumber) || rowNumber < 2) return null;
-    selectedRowNumbers.push(rowNumber);
-  }
+  const selectedRowNumbers = parseRowNumberList(value.selectedRowNumbers);
+  if (!selectedRowNumbers) return null;
   return {
     ...summary,
     freePlaces,
@@ -617,16 +634,18 @@ export function validateImportDraftRowPatchResult(value: unknown): ImportDraftRo
   const affected = parseDraftRows(value.affected);
   const counts = parseDraftCounts(value.counts);
   const freePlaces = parseDraftFreePlaces(value.freePlaces);
-  if (!row || !affected || !counts || !freePlaces) return null;
-  return { row, affected, counts, freePlaces };
+  const newlyReadyUnselected = parseRowNumberList(value.newlyReadyUnselected);
+  if (!row || !affected || !counts || !freePlaces || !newlyReadyUnselected) return null;
+  return { row, affected, counts, freePlaces, newlyReadyUnselected };
 }
 
 export function validateImportDraftSelectionResult(value: unknown): ImportDraftSelectionResult | null {
   if (!isRecord(value)) return null;
   const counts = parseDraftCounts(value.counts);
   const freePlaces = parseDraftFreePlaces(value.freePlaces);
-  if (!counts || !freePlaces) return null;
-  return { counts, freePlaces };
+  const selectedRowNumbers = parseRowNumberList(value.selectedRowNumbers);
+  if (!counts || !freePlaces || !selectedRowNumbers) return null;
+  return { counts, freePlaces, selectedRowNumbers };
 }
 
 export function validateImportDraftSaved(value: unknown): ImportDraftSaved | null {

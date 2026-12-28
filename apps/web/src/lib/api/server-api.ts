@@ -845,17 +845,27 @@ export async function tryRequestGymtrackImportPatchRow<T = unknown>(
 
 export async function tryRequestGymtrackImportSelection<T = unknown>(
   draftId: string,
-  selectedRowNumbers: readonly number[],
+  selection: { selectedRowNumbers: readonly number[] } | { action: "selectFirstReady" },
   init: Pick<GymtrackApiRequestInit, "organizationId" | "resolveAuth" | "fetcher" | "signal">,
 ): Promise<GymtrackApiResult<T>> {
   try {
     const id = requireImportDraftId(draftId);
-    if (selectedRowNumbers.length > 2000 || !selectedRowNumbers.every((value) => Number.isInteger(value) && value >= 2)) {
-      throw new GymtrackApiError("validation", "Invalid selection.", { status: 400, code: "VALIDATION_ERROR" });
+    let body: { selectedRowNumbers: readonly number[] } | { action: "selectFirstReady" };
+    if ("action" in selection) {
+      if (selection.action !== "selectFirstReady") {
+        throw new GymtrackApiError("validation", "Invalid selection.", { status: 400, code: "VALIDATION_ERROR" });
+      }
+      body = { action: "selectFirstReady" };
+    } else {
+      if (selection.selectedRowNumbers.length > 2000
+        || !selection.selectedRowNumbers.every((value) => Number.isInteger(value) && value >= 2)) {
+        throw new GymtrackApiError("validation", "Invalid selection.", { status: 400, code: "VALIDATION_ERROR" });
+      }
+      body = { selectedRowNumbers: selection.selectedRowNumbers };
     }
     const { status, data } = await performGymtrackApiRequest<T>(
       `/member-imports/drafts/${id}/selection`,
-      { ...init, method: "PATCH", body: { selectedRowNumbers } },
+      { ...init, method: "PATCH", body },
     );
     return { ok: true, status, data };
   } catch (error) {

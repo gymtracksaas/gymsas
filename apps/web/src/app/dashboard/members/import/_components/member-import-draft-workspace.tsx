@@ -97,6 +97,7 @@ export function MemberImportDraftWorkspace({
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [noticeTone, setNoticeTone] = useState<"positive" | "caution">("positive");
   const [cancelOpen, setCancelOpen] = useState(false);
   const [cancelError, setCancelError] = useState<string | null>(null);
   const requestRef = useRef(0);
@@ -183,8 +184,24 @@ export function MemberImportDraftWorkspace({
         setActionError(importDraftErrorMessage(undefined));
         return false;
       }
-      setDetail((prev) => prev ? applyRowPatchResult(prev, parsed, filter) : prev);
-      setNotice(successNotice);
+      if (detail) {
+        const nextDetail = applyRowPatchResult(detail, parsed, filter);
+        setDetail(nextDetail);
+        if (filter && nextDetail.rows.items.length === 0 && parsed.counts[filter] > 0) {
+          const targetPage = Math.min(page, Math.max(1, Math.ceil(parsed.counts[filter] / detail.rows.pageSize)));
+          setLoading(true);
+          if (targetPage !== page) setPage(targetPage);
+          else void loadDetail(filter, targetPage);
+        }
+      }
+      if (parsed.newlyReadyUnselected.length > 0) {
+        const rows = parsed.newlyReadyUnselected.map((value) => `ligne ${value}`).join(", ");
+        setNoticeTone("caution");
+        setNotice(`${successNotice} ${rows} ${parsed.newlyReadyUnselected.length > 1 ? "sont devenues prêtes" : "est devenue prête"} mais non sélectionnée${parsed.newlyReadyUnselected.length > 1 ? "s" : ""} faute de place : cochez-la pour l’importer.`);
+      } else {
+        setNoticeTone("positive");
+        setNotice(successNotice);
+      }
       return true;
     } catch {
       setActionError(importDraftErrorMessage(undefined));
@@ -194,7 +211,7 @@ export function MemberImportDraftWorkspace({
     }
   }
 
-  async function sendSelection(next: number[]) {
+  async function sendSelection(payload: { selectedRowNumbers: number[] } | { action: "selectFirstReady" }) {
     setBusy(true);
     setActionError(null);
     setNotice(null);
@@ -204,25 +221,25 @@ export function MemberImportDraftWorkspace({
         {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ selectedRowNumbers: next }),
+          body: JSON.stringify(payload),
         },
       );
-      const payload: unknown = await response.json().catch(() => null);
+      const payloadBody: unknown = await response.json().catch(() => null);
       if (!response.ok) {
-        setActionError(importDraftErrorMessage(importDraftErrorCode(payload)));
+        setActionError(importDraftErrorMessage(importDraftErrorCode(payloadBody)));
         return;
       }
-      const parsed = validateImportDraftSelectionResult(payload);
+      const parsed = validateImportDraftSelectionResult(payloadBody);
       if (!parsed) {
         setActionError(importDraftErrorMessage(undefined));
         return;
       }
-      const selectedSet = new Set(next);
+      const selectedSet = new Set(parsed.selectedRowNumbers);
       setDetail((prev) => prev ? {
         ...prev,
         counts: parsed.counts,
         freePlaces: parsed.freePlaces,
-        selectedRowNumbers: next,
+        selectedRowNumbers: parsed.selectedRowNumbers,
         rows: {
           ...prev.rows,
           items: prev.rows.items.map((row) => row.state === "ready"
@@ -238,23 +255,48 @@ export function MemberImportDraftWorkspace({
     }
   }
 
+  function rejectSelectionLimit(next: number[]): boolean {
+    if (!detail) return false;
+    const freePlaces = detail.freePlaces.freePlaces;
+    if (freePlaces !== null && next.length > freePlaces) {
+      setNotice(null);
+      setActionError(importDraftErrorMessage("IMPORT_SELECTION_LIMIT_REACHED"));
+      return true;
+    }
+    return false;
+  }
+
   async function toggleSelected(rowNumber: number, selected: boolean) {
     if (!detail) return;
     const current = detail.selectedRowNumbers;
     const next = selected
       ? Array.from(new Set([...current, rowNumber])).sort((a, b) => a - b)
       : current.filter((value) => value !== rowNumber);
-    const freePlaces = detail.freePlaces.freePlaces;
-    if (selected && freePlaces !== null && next.length > freePlaces) {
-      setNotice(null);
-      setActionError(importDraftErrorMessage("IMPORT_SELECTION_LIMIT_REACHED"));
-      return;
-    }
-    await sendSelection(next);
+    if (selected && rejectSelectionLimit(next)) return;
+    await sendSelection({ selectedRowNumbers: next });
   }
 
   async function clearSelection() {
-    await sendSelection([]);
+    await sendSelection({ selectedRowNumbers: [] });
+  }
+
+  async function selectFirstReady() {
+    await sendSelection({ action: "selectFirstReady" });
+  }
+
+  async function selectCurrentPage() {
+    if (!detail) return;
+    const ready = detail.rows.items.filter((row) => row.state === "ready").map((row) => row.rowNumber);
+    const next = Array.from(new Set([...detail.selectedRowNumbers, ...ready])).sort((a, b) => a - b);
+    if (rejectSelectionLimit(next)) return;
+    await sendSelection({ selectedRowNumbers: next });
+  }
+
+  async function clearCurrentPage() {
+    if (!detail) return;
+    const onPage = new Set(detail.rows.items.filter((row) => row.state === "ready").map((row) => row.rowNumber));
+    const next = detail.selectedRowNumbers.filter((value) => !onPage.has(value));
+    await sendSelection({ selectedRowNumbers: next });
   }
 
   async function saveDraft() {
@@ -350,6 +392,13 @@ export function MemberImportDraftWorkspace({
 
   const overflow = detail.freePlaces.freePlaces !== null && detail.counts.ready > detail.freePlaces.freePlaces;
   const expiresLabel = formatSiteDateTime(detail.expiresAt, siteTimezone);
+  const firstReadyCount = detail.freePlaces.freePlaces === null
+    ? detail.counts.ready
+    : Math.min(detail.counts.ready, detail.freePlaces.freePlaces);
+  const pageReadyRowNumbers = detail.rows.items.filter((row) => row.state === "ready").map((row) => row.rowNumber);
+  const selectedSet = new Set(detail.selectedRowNumbers);
+  const pageUnselectedReady = pageReadyRowNumbers.filter((rowNumber) => !selectedSet.has(rowNumber));
+  const pageSelectedReady = pageReadyRowNumbers.filter((rowNumber) => selectedSet.has(rowNumber));
 
   return (
     <div className="flex flex-col gap-5" aria-busy={busy}>
@@ -361,7 +410,7 @@ export function MemberImportDraftWorkspace({
         <StatusPill label="Brouillon privé" tone="neutral" />
       </div>
 
-      {notice ? <StatusMessage label="Enregistré" tone="positive">{notice}</StatusMessage> : null}
+      {notice ? <StatusMessage label={noticeTone === "caution" ? "Attention" : "Enregistré"} tone={noticeTone}>{notice}</StatusMessage> : null}
       {actionError ? <StatusMessage label="Attention" tone="critical">{actionError}</StatusMessage> : null}
       {loading ? (
         <p aria-live="polite" className="text-sm text-muted-foreground">Mise à jour du brouillon…</p>
@@ -410,13 +459,28 @@ export function MemberImportDraftWorkspace({
               Limite : {detail.freePlaces.memberLimit} membre{detail.freePlaces.memberLimit > 1 ? "s" : ""} · Utilisés : {detail.freePlaces.membersUsed} · Places libres : {detail.freePlaces.freePlaces ?? 0}
             </p>
           ) : null}
-          {detail.counts.selected > 0 ? (
-            <div>
+          <div className="flex flex-wrap gap-2">
+            {firstReadyCount > 0 ? (
+              <Button className="min-h-11" disabled={busy} onClick={() => void selectFirstReady()} size="operational" type="button" variant="outline">
+                Sélectionner les {firstReadyCount} premières lignes prêtes
+              </Button>
+            ) : null}
+            {pageUnselectedReady.length > 0 ? (
+              <Button className="min-h-11" disabled={busy} onClick={() => void selectCurrentPage()} size="operational" type="button" variant="outline">
+                Sélectionner la page
+              </Button>
+            ) : null}
+            {pageSelectedReady.length > 0 ? (
+              <Button className="min-h-11" disabled={busy} onClick={() => void clearCurrentPage()} size="operational" type="button" variant="outline">
+                Désélectionner la page
+              </Button>
+            ) : null}
+            {detail.counts.selected > 0 ? (
               <Button className="min-h-11" disabled={busy} onClick={() => void clearSelection()} size="operational" type="button" variant="outline">
                 Tout désélectionner
               </Button>
-            </div>
-          ) : null}
+            ) : null}
+          </div>
         </div>
 
         <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">

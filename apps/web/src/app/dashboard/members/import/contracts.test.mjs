@@ -109,9 +109,12 @@ describe("Member import draft web contracts (Issue #811)", () => {
     rowNumber: 3,
     fullName: "Salma Groupe",
     phone: "+212600000500",
+    unreadablePhone: null,
     email: null,
+    unreadableEmail: null,
     planName: null,
     endDate: null,
+    unreadableEndDate: null,
     state: "duplicate",
     errorCodes: [],
     duplicateMatches: [
@@ -179,10 +182,35 @@ describe("Member import draft web contracts (Issue #811)", () => {
       affected: [duplicateRow],
       counts,
       freePlaces: { memberLimit: 20, membersUsed: 3, freePlaces: 17 },
+      newlyReadyUnselected: [4],
     }) !== null);
+    assert.equal(validateImportDraftRowPatchResult({
+      row: duplicateRow,
+      affected: [duplicateRow],
+      counts,
+      freePlaces: { memberLimit: 20, membersUsed: 3, freePlaces: 17 },
+    }), null);
     assert.ok(validateImportDraftSelectionResult({
       counts,
       freePlaces: { memberLimit: 20, membersUsed: 3, freePlaces: 17 },
+      selectedRowNumbers: [2],
+    }) !== null);
+    assert.equal(validateImportDraftSelectionResult({
+      counts,
+      freePlaces: { memberLimit: 20, membersUsed: 3, freePlaces: 17 },
+    }), null);
+    assert.ok(validateImportDraftDetail({
+      ...summary,
+      freePlaces: { memberLimit: 20, membersUsed: 3, freePlaces: 17 },
+      selectedRowNumbers: [2],
+      rows: {
+        items: [{ ...duplicateRow, phone: null, unreadablePhone: "pas-un-numero" }],
+        page: 1,
+        pageSize: 25,
+        totalFiltered: 1,
+        totalPages: 1,
+        hasMore: false,
+      },
     }) !== null);
     assert.ok(validateImportDraftSaved({
       ...summary,

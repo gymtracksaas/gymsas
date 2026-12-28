@@ -828,6 +828,14 @@
       {
         "name": "member_import_rows",
         "position": 7,
+        "column": "unreadable_phone",
+        "type": "character varying(1000)",
+        "required": false,
+        "default": null
+      },
+      {
+        "name": "member_import_rows",
+        "position": 8,
         "column": "email",
         "type": "character varying(255)",
         "required": false,
@@ -835,7 +843,15 @@
       },
       {
         "name": "member_import_rows",
-        "position": 8,
+        "position": 9,
+        "column": "unreadable_email",
+        "type": "character varying(1000)",
+        "required": false,
+        "default": null
+      },
+      {
+        "name": "member_import_rows",
+        "position": 10,
         "column": "plan_name",
         "type": "character varying(150)",
         "required": false,
@@ -843,7 +859,7 @@
       },
       {
         "name": "member_import_rows",
-        "position": 9,
+        "position": 11,
         "column": "end_date",
         "type": "date",
         "required": false,
@@ -851,7 +867,15 @@
       },
       {
         "name": "member_import_rows",
-        "position": 10,
+        "position": 12,
+        "column": "unreadable_end_date",
+        "type": "character varying(1000)",
+        "required": false,
+        "default": null
+      },
+      {
+        "name": "member_import_rows",
+        "position": 13,
         "column": "state",
         "type": "text",
         "required": true,
@@ -859,7 +883,7 @@
       },
       {
         "name": "member_import_rows",
-        "position": 11,
+        "position": 14,
         "column": "error_codes",
         "type": "jsonb",
         "required": true,
@@ -867,7 +891,7 @@
       },
       {
         "name": "member_import_rows",
-        "position": 12,
+        "position": 15,
         "column": "duplicate_matches",
         "type": "jsonb",
         "required": true,
@@ -875,7 +899,7 @@
       },
       {
         "name": "member_import_rows",
-        "position": 13,
+        "position": 16,
         "column": "selected",
         "type": "boolean",
         "required": true,
@@ -883,7 +907,7 @@
       },
       {
         "name": "member_import_rows",
-        "position": 14,
+        "position": 17,
         "column": "was_corrected",
         "type": "boolean",
         "required": true,
@@ -891,15 +915,15 @@
       },
       {
         "name": "member_import_rows",
-        "position": 15,
+        "position": 18,
         "column": "name_key",
         "type": "text",
         "required": false,
-        "default": "\nCASE\n    WHEN ((full_name IS NOT NULL) AND (char_length(private.search_words((full_name)::text)) > 1)) THEN (('\n'::text || private.search_key(private.search_words((full_name)::text))) || '\n'::text)\n    ELSE NULL::text\nEND"
+        "default": "private.member_duplicate_name_key((full_name)::text)"
       },
       {
         "name": "member_import_rows",
-        "position": 16,
+        "position": 19,
         "column": "created_at",
         "type": "timestamp with time zone",
         "required": true,
@@ -907,7 +931,7 @@
       },
       {
         "name": "member_import_rows",
-        "position": 17,
+        "position": 20,
         "column": "updated_at",
         "type": "timestamp with time zone",
         "required": true,
@@ -3108,6 +3132,11 @@
       },
       {
         "name": "customers",
+        "index_name": "customers_org_phone_idx",
+        "definition": "CREATE INDEX customers_org_phone_idx ON app.customers USING btree (organization_id, phone) WHERE (phone IS NOT NULL)"
+      },
+      {
+        "name": "customers",
         "index_name": "customers_org_site_created_at_idx",
         "definition": "CREATE INDEX customers_org_site_created_at_idx ON app.customers USING btree (organization_id, site_id, created_at DESC, id DESC)"
       },
@@ -3205,11 +3234,6 @@
         "name": "member_import_drafts",
         "index_name": "member_import_drafts_pkey",
         "definition": "CREATE UNIQUE INDEX member_import_drafts_pkey ON app.member_import_drafts USING btree (id)"
-      },
-      {
-        "name": "member_import_rows",
-        "index_name": "member_import_rows_draft_order_idx",
-        "definition": "CREATE INDEX member_import_rows_draft_order_idx ON app.member_import_rows USING btree (draft_id, row_number)"
       },
       {
         "name": "member_import_rows",
@@ -7049,6 +7073,19 @@
         "runtime_execute": false
       },
       {
+        "name": "member_duplicate_name_key",
+        "arguments": "value text",
+        "returns": "text",
+        "source": "\n  SELECT CASE\n    WHEN pg_catalog.length(form.key) > 1 THEN E'\\n' || form.key || E'\\n'\n    ELSE NULL\n  END\n  FROM (\n    SELECT private.search_key(private.search_words(value)) AS key\n  ) AS form\n",
+        "language": "sql",
+        "security_definer": false,
+        "configuration": [
+          "search_path=pg_catalog"
+        ],
+        "runtime_owned": false,
+        "runtime_execute": true
+      },
+      {
         "name": "member_search_key",
         "arguments": "first_name text, last_name text",
         "returns": "text",
@@ -7230,6 +7267,19 @@
         ],
         "runtime_owned": false,
         "runtime_execute": true
+      },
+      {
+        "name": "purge_expired_member_import_drafts",
+        "arguments": "",
+        "returns": "integer",
+        "source": "\nDECLARE\n  removed integer := 0;\n  batch integer;\nBEGIN\n  LOOP\n    WITH expired AS (\n      SELECT draft.id\n      FROM app.member_import_drafts AS draft\n      WHERE draft.status = 'draft'\n        AND draft.expires_at <= now()\n      ORDER BY draft.expires_at, draft.id\n      LIMIT 500\n      FOR UPDATE SKIP LOCKED\n    )\n    DELETE FROM app.member_import_drafts AS draft\n    USING expired\n    WHERE draft.id = expired.id;\n    GET DIAGNOSTICS batch = ROW_COUNT;\n    EXIT WHEN batch = 0;\n    removed := removed + batch;\n  END LOOP;\n  RETURN removed;\nEND;\n",
+        "language": "plpgsql",
+        "security_definer": true,
+        "configuration": [
+          "search_path=pg_catalog"
+        ],
+        "runtime_owned": false,
+        "runtime_execute": false
       },
       {
         "name": "rebuild_dashboard_cash_site",
@@ -10271,9 +10321,12 @@
           "row_number",
           "full_name",
           "phone",
+          "unreadable_phone",
           "email",
+          "unreadable_email",
           "plan_name",
           "end_date",
+          "unreadable_end_date",
           "state",
           "error_codes",
           "duplicate_matches",
@@ -10290,9 +10343,12 @@
           "row_number",
           "full_name",
           "phone",
+          "unreadable_phone",
           "email",
+          "unreadable_email",
           "plan_name",
           "end_date",
+          "unreadable_end_date",
           "state",
           "error_codes",
           "duplicate_matches",

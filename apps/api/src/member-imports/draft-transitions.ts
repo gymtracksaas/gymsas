@@ -38,15 +38,15 @@ export async function claimDraftForImport(
     `);
     return { outcome: cancelled ? 'cancelled' : 'not_found' };
   }
+  if (draft.status !== 'draft') {
+    return { outcome: 'conflict' };
+  }
   if (draft.expired) {
     await tx.execute(sql`
       DELETE FROM app.member_import_drafts
-      WHERE organization_id = ${organizationId}::uuid AND id = ${draftId}::uuid
+      WHERE organization_id = ${organizationId}::uuid AND id = ${draftId}::uuid AND status = 'draft'
     `);
     return { outcome: 'expired' };
-  }
-  if (draft.status !== 'draft') {
-    return { outcome: 'conflict' };
   }
   const [claimed] = await tx.execute<{ id: string }>(sql`
     UPDATE app.member_import_drafts

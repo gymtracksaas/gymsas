@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { CredentialGateService } from '../src/auth/credential-gate.service.js';
 import { rbacRolloutFromList } from '../src/authorization/rbac-rollout.js';
 import { GymHistoryService } from '../src/gym-history/gym-history.service.js';
+import { MemberImportDraftsService } from '../src/member-imports/member-import-drafts.service.js';
 import { newVerifier } from '../src/payments/cash-code.js';
 import { getActiveTelemetryRuntime, setActiveTelemetryRuntime } from '../src/telemetry/telemetry.runtime.js';
 import { startCustomerPostgres, type CustomerPostgresHarness } from './support/customer-postgres-harness.js';
@@ -451,5 +452,104 @@ describe('possible duplicates on real PostgreSQL', () => {
     await simple(gym, newcomer, { key: null }).expect(201);
     expect(await state(gym)).toMatchObject({ members: 1, requests: 0, events: 0 });
     await simple(gym, newcomer, { key: null }).expect(200);
+  });
+
+  it('matches the same phone, name, accent, Arabic and short-name cases as the import draft check', async () => {
+    const drafts = new MemberImportDraftsService(new CredentialGateService(harness.database));
+    const importMatches = async (gym: Gym, fullName: string, phone: string) => {
+      const csv = Buffer.from(
+        '"Nom complet";"Téléphone";"Email";"Formule";"Date de fin"\r\n'
+        + `"${fullName.replaceAll('"', '""')}";"${phone}";"";"";""\r\n`,
+        'utf8',
+      );
+      const request = {
+        headers: { 'content-type': 'text/csv', 'x-import-filename': 'membres.csv' },
+        async *[Symbol.asyncIterator]() {
+          yield csv;
+        },
+      };
+      const created = await drafts.createDraft(
+        { id: gym.owner }, gym.org, gym.site, undefined, undefined, request,
+      );
+      const detail = await drafts.getDraft({ id: gym.owner }, gym.org, created.id, undefined, '1', '100');
+      return detail.rows.items[0]!.duplicateMatches
+        .filter((match) => match.kind === 'member')
+        .map(({ id, samePhone, sameName, archived }) => ({ id, samePhone, sameName, archived }))
+        .sort((left, right) => left.id.localeCompare(right.id));
+    };
+    const registrationMatches = async (gym: Gym, person: Person) => {
+      const answer = await simple(gym, person);
+      if (answer.status === 200) {
+        return (answer.body as Warning).possibleDuplicates
+          .map(({ id, samePhone, sameName, archived }) => ({ id, samePhone, sameName, archived }))
+          .sort((left, right) => left.id.localeCompare(right.id));
+      }
+      expect(answer.status).toBe(201);
+      return [];
+    };
+    const cases: Array<{
+      label: string;
+      existing: { firstName: string; lastName: string; phone?: string | null };
+      archived?: boolean;
+      candidate: Person;
+      fullName: string;
+      phone: string;
+    }> = [
+      {
+        label: 'same phone',
+        existing: { firstName: 'Karim', lastName: 'Tazi', phone: PHONE },
+        candidate: { firstName: 'Anas', lastName: 'Berrada', phone: '06 12 34 56 78' },
+        fullName: 'Anas Berrada',
+        phone: '06 12 34 56 78',
+      },
+      {
+        label: 'accented close name',
+        existing: { firstName: 'Amina', lastName: 'El Amrani' },
+        candidate: { firstName: 'Amîna', lastName: 'El Amrani' },
+        fullName: 'Amîna El Amrani',
+        phone: '',
+      },
+      {
+        label: 'Arabic close name',
+        existing: { firstName: 'أمينة', lastName: 'العلوي' },
+        candidate: { firstName: 'أمينة', lastName: 'العلوي' },
+        fullName: 'أمينة العلوي',
+        phone: '',
+      },
+      {
+        label: 'short names',
+        existing: { firstName: '-', lastName: '-' },
+        candidate: { firstName: '-', lastName: '-' },
+        fullName: '-',
+        phone: '',
+      },
+      {
+        label: 'archived member',
+        existing: { firstName: 'Karim', lastName: 'Tazi', phone: PHONE },
+        archived: true,
+        candidate: { firstName: 'Anas', lastName: 'Berrada', phone: '06 12 34 56 78' },
+        fullName: 'Anas Berrada',
+        phone: '06 12 34 56 78',
+      },
+    ];
+    for (const item of cases) {
+      const gym = await createGym(admin);
+      const member = await add(gym, item.existing);
+      if (item.archived) {
+        await admin`UPDATE app.customers SET archived_at = now() WHERE id = ${member.id}`;
+      }
+      const imported = await importMatches(gym, item.fullName, item.phone);
+      const registered = await registrationMatches(gym, item.candidate);
+      expect(registered, `${item.label} registration`).toEqual(imported);
+      if (item.label === 'short names') {
+        expect(imported, 'short names match nothing').toEqual([]);
+      } else {
+        expect(imported, `${item.label} match`).toHaveLength(1);
+        expect(imported[0]!.id, `${item.label} member`).toBe(member.id);
+        expect(imported[0]!.archived, `${item.label} archived`).toBe(Boolean(item.archived));
+        expect(imported[0]!.samePhone, `${item.label} same phone`).toBe(item.label.includes('phone') || item.archived === true);
+        expect(imported[0]!.sameName, `${item.label} same name`).toBe(item.label.includes('name'));
+      }
+    }
   });
 });

@@ -43,8 +43,7 @@ export function possibleDuplicatesColumn(
   const { fullName, phone, confirmedDuplicateIds } = candidate;
   if (confirmedDuplicateIds === undefined) return sql<FoundDuplicate[] | null>`NULL::jsonb`;
   const samePhone = phone === null ? sql`false` : sql`coalesce(${customers.phone} = ${phone}, false)`;
-  const nameKey = sql`(SELECT E'\\n' || form || E'\\n'
-    FROM private.search_key(private.search_words(${fullName})) AS form WHERE length(form) > 1)`;
+  const nameKey = sql`private.member_duplicate_name_key(${fullName})`;
   const confirmed = confirmedDuplicateIds.length === 0
     ? sql`false`
     : inArray(customers.id, [...confirmedDuplicateIds]);

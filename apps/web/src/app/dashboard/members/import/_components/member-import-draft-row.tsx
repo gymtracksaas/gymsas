@@ -23,6 +23,8 @@ const STATE_TONES: Record<ImportDraftRowState, "positive" | "caution" | "critica
   skipped: "neutral",
 };
 
+type UnreadableField = "phone" | "email" | "endDate";
+
 function MatchCard({ match }: { match: ImportDraftDuplicateMatch }) {
   if (match.kind === "member") {
     return (
@@ -72,31 +74,90 @@ export function MemberImportDraftRowCard({
   const fieldId = useId();
   const [editing, setEditing] = useState(false);
   const [fullName, setFullName] = useState(row.fullName ?? "");
-  const [phone, setPhone] = useState(row.phone ?? "");
-  const [email, setEmail] = useState(row.email ?? "");
+  const [phone, setPhone] = useState(row.phone ?? row.unreadablePhone ?? "");
+  const [email, setEmail] = useState(row.email ?? row.unreadableEmail ?? "");
   const [planName, setPlanName] = useState(row.planName ?? "");
-  const [endDate, setEndDate] = useState(row.endDate ?? "");
+  const [endDate, setEndDate] = useState(row.endDate ?? row.unreadableEndDate ?? "");
+  const [initial, setInitial] = useState({
+    fullName: row.fullName ?? "",
+    phone: row.phone ?? row.unreadablePhone ?? "",
+    email: row.email ?? row.unreadableEmail ?? "",
+    planName: row.planName ?? "",
+    endDate: row.endDate ?? row.unreadableEndDate ?? "",
+  });
+  const [cleared, setCleared] = useState<Record<UnreadableField, boolean>>({
+    phone: false,
+    email: false,
+    endDate: false,
+  });
+  const [formError, setFormError] = useState<string | null>(null);
 
   function openEdit() {
-    setFullName(row.fullName ?? "");
-    setPhone(row.phone ?? "");
-    setEmail(row.email ?? "");
-    setPlanName(row.planName ?? "");
-    setEndDate(row.endDate ?? "");
+    const nextInitial = {
+      fullName: row.fullName ?? "",
+      phone: row.phone ?? row.unreadablePhone ?? "",
+      email: row.email ?? row.unreadableEmail ?? "",
+      planName: row.planName ?? "",
+      endDate: row.endDate ?? row.unreadableEndDate ?? "",
+    };
+    setInitial(nextInitial);
+    setFullName(nextInitial.fullName);
+    setPhone(nextInitial.phone);
+    setEmail(nextInitial.email);
+    setPlanName(nextInitial.planName);
+    setEndDate(nextInitial.endDate);
+    setCleared({ phone: false, email: false, endDate: false });
+    setFormError(null);
     setEditing(true);
+  }
+
+  function clearUnreadable(field: UnreadableField) {
+    if (field === "phone") setPhone("");
+    else if (field === "email") setEmail("");
+    else setEndDate("");
+    setCleared((current) => ({ ...current, [field]: true }));
+    setFormError(null);
+  }
+
+  function restoreUnreadable(field: UnreadableField) {
+    if (field === "phone") setPhone(initial.phone);
+    else if (field === "email") setEmail(initial.email);
+    else setEndDate(initial.endDate);
+    setCleared((current) => ({ ...current, [field]: false }));
+    setFormError(null);
   }
 
   async function submitCorrection(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    setFormError(null);
+    const unreadable = {
+      phone: row.unreadablePhone !== null,
+      email: row.unreadableEmail !== null,
+      endDate: row.unreadableEndDate !== null,
+    };
+    for (const field of ["phone", "email", "endDate"] as const) {
+      const value = field === "phone" ? phone : field === "email" ? email : endDate;
+      if (unreadable[field] && !cleared[field] && value.trim() === "") {
+        setFormError("Utilisez le bouton d’effacement pour retirer une valeur d’origine illisible.");
+        return;
+      }
+    }
+    const patch: ImportDraftRowPatch = {};
+    if (fullName !== initial.fullName) patch.fullName = fullName.trim() === "" ? null : fullName;
+    if (cleared.phone) patch.phone = null;
+    else if (phone !== initial.phone) patch.phone = phone.trim() === "" ? null : phone;
+    if (cleared.email) patch.email = null;
+    else if (email !== initial.email) patch.email = email.trim() === "" ? null : email;
+    if (planName !== initial.planName) patch.planName = planName.trim() === "" ? null : planName;
+    if (cleared.endDate) patch.endDate = null;
+    else if (endDate !== initial.endDate) patch.endDate = endDate.trim() === "" ? null : endDate;
+    if (Object.keys(patch).length === 0) {
+      setEditing(false);
+      return;
+    }
     const ok = await onPatch(
       row.rowNumber,
-      {
-        fullName: fullName.trim() === "" ? null : fullName,
-        phone: phone.trim() === "" ? null : phone,
-        email: email.trim() === "" ? null : email,
-        planName: planName.trim() === "" ? null : planName,
-        endDate: endDate.trim() === "" ? null : endDate,
-      },
+      patch,
       `Ligne ${row.rowNumber} corrigée et vérifiée.`,
     );
     if (ok) setEditing(false);
@@ -195,6 +256,11 @@ export function MemberImportDraftRowCard({
           </div>
           <div className="flex flex-col gap-1.5">
             <FieldLabel htmlFor={`${fieldId}-phone`}>Téléphone</FieldLabel>
+            {row.unreadablePhone !== null ? (
+              <p className="text-xs text-danger-foreground [overflow-wrap:anywhere]">
+                Valeur d’origine illisible : {row.unreadablePhone}
+              </p>
+            ) : null}
             <input
               id={`${fieldId}-phone`}
               autoComplete="off"
@@ -202,12 +268,31 @@ export function MemberImportDraftRowCard({
               disabled={busy}
               inputMode="tel"
               maxLength={30}
-              onChange={(event) => setPhone(event.target.value)}
+              onChange={(event) => {
+                setPhone(event.target.value);
+                if (event.target.value !== "") setCleared((current) => ({ ...current, phone: false }));
+              }}
               value={phone}
             />
+            {row.unreadablePhone !== null ? (
+              cleared.phone && phone.trim() === "" ? (
+                <Button className="min-h-11 self-start" disabled={busy} onClick={() => restoreUnreadable("phone")} size="operational" type="button" variant="outline">
+                  Rétablir la valeur illisible
+                </Button>
+              ) : (
+                <Button className="min-h-11 self-start" disabled={busy} onClick={() => clearUnreadable("phone")} size="operational" type="button" variant="outline">
+                  Effacer le téléphone illisible
+                </Button>
+              )
+            ) : null}
           </div>
           <div className="flex flex-col gap-1.5">
             <FieldLabel htmlFor={`${fieldId}-email`}>E-mail</FieldLabel>
+            {row.unreadableEmail !== null ? (
+              <p className="text-xs text-danger-foreground [overflow-wrap:anywhere]">
+                Valeur d’origine illisible : {row.unreadableEmail}
+              </p>
+            ) : null}
             <input
               id={`${fieldId}-email`}
               autoComplete="off"
@@ -215,10 +300,24 @@ export function MemberImportDraftRowCard({
               disabled={busy}
               inputMode="email"
               maxLength={255}
-              onChange={(event) => setEmail(event.target.value)}
+              onChange={(event) => {
+                setEmail(event.target.value);
+                if (event.target.value !== "") setCleared((current) => ({ ...current, email: false }));
+              }}
               type="email"
               value={email}
             />
+            {row.unreadableEmail !== null ? (
+              cleared.email && email.trim() === "" ? (
+                <Button className="min-h-11 self-start" disabled={busy} onClick={() => restoreUnreadable("email")} size="operational" type="button" variant="outline">
+                  Rétablir la valeur illisible
+                </Button>
+              ) : (
+                <Button className="min-h-11 self-start" disabled={busy} onClick={() => clearUnreadable("email")} size="operational" type="button" variant="outline">
+                  Effacer l’e-mail illisible
+                </Button>
+              )
+            ) : null}
           </div>
           <div className="flex flex-col gap-1.5">
             <FieldLabel htmlFor={`${fieldId}-plan`}>Formule</FieldLabel>
@@ -234,17 +333,39 @@ export function MemberImportDraftRowCard({
           </div>
           <div className="flex flex-col gap-1.5">
             <FieldLabel htmlFor={`${fieldId}-end`}>Date de fin (AAAA-MM-JJ)</FieldLabel>
+            {row.unreadableEndDate !== null ? (
+              <p className="text-xs text-danger-foreground [overflow-wrap:anywhere]">
+                Valeur d’origine illisible : {row.unreadableEndDate}
+              </p>
+            ) : null}
             <input
               id={`${fieldId}-end`}
               className={operationalFieldClass}
               disabled={busy}
               inputMode="numeric"
               maxLength={10}
-              onChange={(event) => setEndDate(event.target.value)}
+              onChange={(event) => {
+                setEndDate(event.target.value);
+                if (event.target.value !== "") setCleared((current) => ({ ...current, endDate: false }));
+              }}
               placeholder="2027-03-15"
               value={endDate}
             />
+            {row.unreadableEndDate !== null ? (
+              cleared.endDate && endDate.trim() === "" ? (
+                <Button className="min-h-11 self-start" disabled={busy} onClick={() => restoreUnreadable("endDate")} size="operational" type="button" variant="outline">
+                  Rétablir la valeur illisible
+                </Button>
+              ) : (
+                <Button className="min-h-11 self-start" disabled={busy} onClick={() => clearUnreadable("endDate")} size="operational" type="button" variant="outline">
+                  Effacer la date illisible
+                </Button>
+              )
+            ) : null}
           </div>
+          {formError ? (
+            <p className="text-sm text-danger-foreground sm:col-span-2" role="alert">{formError}</p>
+          ) : null}
           <div className="flex flex-col gap-2 sm:col-span-2 sm:flex-row sm:justify-end">
             <Button
               className="min-h-11"
@@ -269,11 +390,21 @@ export function MemberImportDraftRowCard({
           </div>
           <div className="flex flex-col">
             <dt className="text-xs text-muted-foreground">Téléphone</dt>
-            <dd className="font-mono text-xs [overflow-wrap:anywhere]">{row.phone ?? "—"}</dd>
+            <dd className="font-mono text-xs [overflow-wrap:anywhere]">
+              {row.phone ?? row.unreadablePhone ?? "—"}
+              {row.phone === null && row.unreadablePhone !== null ? (
+                <span className="ml-2 font-sans text-danger-foreground">Valeur d’origine illisible</span>
+              ) : null}
+            </dd>
           </div>
           <div className="flex flex-col">
             <dt className="text-xs text-muted-foreground">E-mail</dt>
-            <dd className="[overflow-wrap:anywhere]">{row.email ?? "—"}</dd>
+            <dd className="[overflow-wrap:anywhere]">
+              {row.email ?? row.unreadableEmail ?? "—"}
+              {row.email === null && row.unreadableEmail !== null ? (
+                <span className="ml-2 text-danger-foreground">Valeur d’origine illisible</span>
+              ) : null}
+            </dd>
           </div>
           <div className="flex flex-col">
             <dt className="text-xs text-muted-foreground">Formule</dt>
@@ -281,7 +412,16 @@ export function MemberImportDraftRowCard({
           </div>
           <div className="flex flex-col">
             <dt className="text-xs text-muted-foreground">Date de fin</dt>
-            <dd className="font-mono text-xs tabular-nums">{row.endDate ? formatSiteDate(row.endDate) : "—"}</dd>
+            <dd className="font-mono text-xs tabular-nums">
+              {row.endDate
+                ? formatSiteDate(row.endDate)
+                : row.unreadableEndDate !== null ? (
+                  <>
+                    {row.unreadableEndDate}
+                    <span className="ml-2 font-sans text-danger-foreground">Valeur d’origine illisible</span>
+                  </>
+                ) : "—"}
+            </dd>
           </div>
         </dl>
       )}

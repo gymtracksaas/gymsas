@@ -264,9 +264,10 @@ reviewedSelectColumns['20261229020000'] = {
     'saved_on_purpose', 'expires_at', 'created_at', 'updated_at',
   ],
   'app.member_import_rows': [
-    'id', 'organization_id', 'draft_id', 'row_number', 'full_name', 'phone', 'email', 'plan_name',
-    'end_date', 'state', 'error_codes', 'duplicate_matches', 'selected', 'was_corrected',
-    'name_key', 'created_at', 'updated_at',
+    'id', 'organization_id', 'draft_id', 'row_number', 'full_name', 'phone', 'unreadable_phone',
+    'email', 'unreadable_email', 'plan_name', 'end_date', 'unreadable_end_date', 'state',
+    'error_codes', 'duplicate_matches', 'selected', 'was_corrected', 'name_key', 'created_at',
+    'updated_at',
   ],
 };
 

@@ -46,9 +46,12 @@ export type ImportDraftRow = {
   rowNumber: number;
   fullName: string | null;
   phone: string | null;
+  unreadablePhone: string | null;
   email: string | null;
+  unreadableEmail: string | null;
   planName: string | null;
   endDate: string | null;
+  unreadableEndDate: string | null;
   state: MemberImportRowState;
   errorCodes: ImportDraftRowError[];
   duplicateMatches: ImportDraftDuplicateMatch[];
@@ -127,11 +130,13 @@ export type ImportDraftRowPatchResult = {
   affected: ImportDraftRow[];
   counts: ImportDraftCounts;
   freePlaces: ImportDraftFreePlaces;
+  newlyReadyUnselected: number[];
 };
 
 export type ImportDraftSelectionResult = {
   counts: ImportDraftCounts;
   freePlaces: ImportDraftFreePlaces;
+  selectedRowNumbers: number[];
 };
 
 export type ImportDraftCancelResult = {
@@ -279,9 +284,18 @@ export function parseDraftRowPatch(body: unknown): ImportDraftRowPatch {
   return patch;
 }
 
-export function parseSelectionBody(body: unknown): number[] {
+export type ImportDraftSelectionInput =
+  | { kind: 'rows'; selectedRowNumbers: number[] }
+  | { kind: 'selectFirstReady' };
+
+export function parseSelectionBody(body: unknown): ImportDraftSelectionInput {
   const input = bodyRecord(body);
-  if (Object.keys(input).some((key) => key !== 'selectedRowNumbers')) invalidRequest();
+  const keys = Object.keys(input);
+  if (keys.length === 1 && keys[0] === 'action') {
+    if (input.action === 'selectFirstReady') return { kind: 'selectFirstReady' };
+    invalidRequest();
+  }
+  if (keys.some((key) => key !== 'selectedRowNumbers')) invalidRequest();
   const value = input.selectedRowNumbers;
   if (!Array.isArray(value) || value.length > 2000) invalidRequest();
   const rows = value.map((entry: unknown) => {
@@ -289,7 +303,7 @@ export function parseSelectionBody(body: unknown): number[] {
     return entry;
   });
   if (new Set(rows).size !== rows.length) invalidRequest();
-  return rows;
+  return { kind: 'rows', selectedRowNumbers: rows };
 }
 
 export function mergeCellErrors(

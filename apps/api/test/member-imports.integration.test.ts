@@ -288,14 +288,54 @@ describe('member import drafts on real PostgreSQL', () => {
     expect(list.body.items).toContainEqual(expect.objectContaining({ id: draftId, counts: expect.objectContaining({ corrected: 1 }) }));
   });
 
-  it('AC6 opens a 2,000-row preview in pages and reports its timing', async () => {
+  it('AC6 opens a 2,000-row preview with 2,000 existing members in pages and measures set-based checks', async () => {
+    const existing = Array.from({ length: 2000 }, (_, index) => {
+      if (index < 200) {
+        const n = index + 1;
+        return { full_name: `Membre ${n}`, first_name: 'Membre', last_name: `${n}`, phone: uniquePhone(n) };
+      }
+      if (index < 500) {
+        const n = index + 1;
+        return { full_name: `Membre ${n} Bis`, first_name: 'Membre', last_name: `${n} Bis`, phone: uniquePhone(300000 + index) };
+      }
+      const n = index + 1;
+      return { full_name: `Ancien ${n}`, first_name: 'Ancien', last_name: `${n}`, phone: uniquePhone(100000 + index) };
+    });
+    await admin`INSERT INTO app.customers(organization_id, site_id, full_name, first_name, last_name, phone)
+      SELECT ${gym.org}::uuid, ${gym.site}::uuid, item.full_name, item.first_name, item.last_name, item.phone
+      FROM jsonb_to_recordset(${admin.json(existing)})
+        AS item(full_name text, first_name text, last_name text, phone text)`;
     const rows = readyRows(2000);
     const file = csv(rows);
-    const started = performance.now();
-    const created = await uploadDraft(gym, gym.owner, file).expect(201);
-    const createMs = Math.round(performance.now() - started);
-    const draftId = created.body.id as string;
-    expect(created.body.counts).toMatchObject({ total: 2000, ready: 2000 });
+    const client = harness.database.db.$client as unknown as { options: { debug?: unknown } };
+    const previousDebug = client.options.debug;
+    const statements: Array<{ text: string; values: unknown[]; at: number }> = [];
+    client.options.debug = (_connection: number, text: string, values?: unknown[]) => {
+      statements.push({ text, values: values ?? [], at: performance.now() });
+    };
+    let created: { body: Record<string, unknown> } = { body: {} };
+    let createMs = 0;
+    try {
+      const started = performance.now();
+      const response = await uploadDraft(gym, gym.owner, file).expect(201);
+      createMs = Math.round(performance.now() - started);
+      created = response;
+    } finally {
+      client.options.debug = previousDebug;
+    }
+    const finishedAt = performance.now();
+    const gaps = statements.map((statement, index) => ({
+      text: statement.text,
+      values: statement.values,
+      ms: Math.round((statements[index + 1]?.at ?? finishedAt) - statement.at),
+    }));
+    const measured = gaps.filter((statement) =>
+      /^\s*(?:WITH|INSERT|UPDATE|DELETE|SELECT)\b/i.test(statement.text)
+      && !statement.text.trim().toLowerCase().startsWith('select set_config'));
+    const slowest = measured.reduce((worst, current) => current.ms > worst.ms ? current : worst, { text: '', values: [], ms: 0 });
+    const refresh = gaps.find((statement) => statement.text.includes('UPDATE app.member_import_rows target_row'));
+    expect(created!.body.counts).toMatchObject({ total: 2000, ready: 1800, duplicate: 200 });
+    const draftId = created!.body.id as string;
     const pageStarted = performance.now();
     const first = await auth(gym.owner, gym.org)
       .get(`/member-imports/drafts/${draftId}?page=1&pageSize=100`).expect(200);
@@ -311,10 +351,31 @@ describe('member import drafts on real PostgreSQL', () => {
     const overflow = await auth(gym.owner, gym.org)
       .get(`/member-imports/drafts/${draftId}?pageSize=101`).expect(400);
     expect(overflow.body.code).toBe('VALIDATION_ERROR');
-    console.info(`[measure] member import preview 2000 rows: create=${createMs}ms pages=${pageMs}ms`);
+    expect(createMs).toBeLessThan(3000);
+    expect(slowest.ms).toBeLessThan(2000);
+    console.info(`[measure] member import 2000 rows + 2000 existing members: create=${createMs}ms pages=${pageMs}ms slowest=${slowest.ms}ms (${slowest.text.replace(/\s+/g, ' ').slice(0, 80)})`);
+    const explainStatement = refresh ?? slowest;
+    expect(explainStatement.text).toContain('UPDATE app.member_import_rows target_row');
+    let plan = '';
+    const rollbackExplain = new Error('rollback explain');
+    try {
+      await admin.begin(async (tx) => {
+        await tx.unsafe(`PREPARE import_measure_plan AS ${explainStatement.text}`);
+        const placeholders = explainStatement.values.map((_, index) => `$${index + 1}`).join(', ');
+        const result = await tx.unsafe<Record<string, string>[]>(
+          `EXPLAIN (ANALYZE, BUFFERS) EXECUTE import_measure_plan(${placeholders})`,
+          explainStatement.values as Array<string | number | boolean | null>,
+        );
+        plan = result.map((row) => row['QUERY PLAN']).join('\n');
+        throw rollbackExplain;
+      });
+    } catch (error) {
+      if (error !== rollbackExplain) throw error;
+    }
+    console.info(`[measure] EXPLAIN (ANALYZE, BUFFERS) of the duplicate refresh:\n${plan}`);
   });
 
-  it('AC7 expires drafts after 24 hours, keeps saved drafts 7 days, and deletes rows on expiry', async () => {
+  it('AC7 expires drafts after 24 hours, keeps saved drafts 7 days, and deletes rows only on a write', async () => {
     const created = await uploadDraft(gym, gym.owner, csv(readyRows(3))).expect(201);
     const draftId = created.body.id as string;
     const [fresh] = await admin<{ expiresInHours: number }[]>`
@@ -339,6 +400,15 @@ describe('member import drafts on real PostgreSQL', () => {
     const gone = await auth(gym.owner, gym.org)
       .get(`/member-imports/drafts/${draftId}`).expect(410);
     expect(gone.body.code).toBe('IMPORT_DRAFT_EXPIRED');
+    const [retained] = await admin<{ drafts: number; rows: number }[]>`
+      SELECT (SELECT count(*)::int FROM app.member_import_drafts WHERE id = ${draftId}) AS drafts,
+        (SELECT count(*)::int FROM app.member_import_rows WHERE draft_id = ${draftId}) AS rows`;
+    expect(retained).toEqual({ drafts: 1, rows: 3 });
+    const listed = await auth(gym.owner, gym.org).get('/member-imports/drafts').expect(200);
+    expect(listed.body.items.map((item: { id: string }) => item.id)).not.toContain(draftId);
+    const expiredWrite = await auth(gym.owner, gym.org)
+      .patch(`/member-imports/drafts/${draftId}/rows/2`).send({ skipped: true }).expect(410);
+    expect(expiredWrite.body.code).toBe('IMPORT_DRAFT_EXPIRED');
     const [remaining] = await admin<{ drafts: number; rows: number }[]>`
       SELECT (SELECT count(*)::int FROM app.member_import_drafts WHERE id = ${draftId}) AS drafts,
         (SELECT count(*)::int FROM app.member_import_rows WHERE draft_id = ${draftId}) AS rows`;
@@ -493,6 +563,283 @@ describe('member import drafts on real PostgreSQL', () => {
     const [unchanged] = await admin<{ phone: string | null }[]>`
       SELECT phone FROM app.member_import_rows WHERE draft_id = ${draftId} AND row_number = 2`;
     expect(unchanged!.phone).toBe(uniquePhone(1));
+  });
+
+  it('keeps no transaction open while an upload stream stalls and rechecks owner scope before storing', async () => {
+    const stateCounts = async () => {
+      const [row] = await admin<{ drafts: number; rows: number }[]>`
+        SELECT (SELECT count(*)::int FROM app.member_import_drafts WHERE organization_id = ${gym.org}) AS drafts,
+          (SELECT count(*)::int FROM app.member_import_rows WHERE organization_id = ${gym.org}) AS rows`;
+      return row;
+    };
+    const before = await stateCounts();
+    const file = csv(readyRows(2));
+    let release!: () => void;
+    let chunkPulled!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const firstChunk = new Promise<void>((resolve) => { chunkPulled = resolve; });
+    let stage = 0;
+    const iterator = {
+      async next(): Promise<IteratorResult<Uint8Array>> {
+        if (stage === 0) {
+          stage = 1;
+          chunkPulled();
+          return { done: false, value: file.subarray(0, 10) };
+        }
+        if (stage === 1) {
+          stage = 2;
+          await gate;
+          return { done: false, value: file.subarray(10) };
+        }
+        return { done: true, value: undefined };
+      },
+    };
+    const pending = drafts.createDraft(
+      { id: gym.owner },
+      gym.org,
+      gym.site,
+      undefined,
+      undefined,
+      {
+        headers: { 'content-type': 'text/csv', 'x-import-filename': 'membres.csv' },
+        [Symbol.asyncIterator]: () => iterator,
+      },
+    );
+    await firstChunk;
+    const [activity] = await admin<{ count: number }[]>`
+      SELECT count(*)::int AS count FROM pg_stat_activity
+      WHERE datname = current_database()
+        AND usename = 'gymtrack_runtime'
+        AND xact_start IS NOT NULL`;
+    expect(activity!.count).toBe(0);
+    let failure: unknown;
+    try {
+      await admin`UPDATE app.staff_memberships SET role = 'manager'
+        WHERE organization_id = ${gym.org} AND auth_user_id = ${gym.owner}`;
+      release();
+      failure = await pending.then(() => null, (error: unknown) => error);
+    } finally {
+      release();
+      await admin`UPDATE app.staff_memberships SET role = 'owner'
+        WHERE organization_id = ${gym.org} AND auth_user_id = ${gym.owner}`;
+    }
+    expect(failure).not.toBeNull();
+    expect((failure as { getStatus?: () => number }).getStatus?.()).toBe(403);
+    expect((failure as { getResponse?: () => unknown }).getResponse?.()).toMatchObject({ code: 'FORBIDDEN' });
+    expect(await stateCounts()).toEqual(before);
+  });
+
+  it('purges expired drafts of every gym in bounded batches and ignores fresh and importing drafts', async () => {
+    const fresh = await uploadDraft(gym, gym.owner, csv(readyRows(1))).expect(201);
+    const importing = await uploadDraft(gym, gym.owner, csv(readyRows(1))).expect(201);
+    expect(await drafts.claimForImport({ id: gym.owner }, gym.org, importing.body.id))
+      .toEqual({ outcome: 'claimed', draftId: importing.body.id, siteId: gym.site });
+    await admin`UPDATE app.member_import_drafts SET expires_at = now() - interval '1 hour'
+      WHERE id = ${importing.body.id}`;
+    await admin`INSERT INTO app.member_import_drafts (
+        id, organization_id, site_id, created_by_auth_user_id, total_rows, status, expires_at
+      )
+      SELECT gen_random_uuid(), ${gym.org}::uuid, ${gym.site}::uuid, ${gym.owner}::uuid,
+        1, 'draft', now() - interval '1 hour'
+      FROM generate_series(1, 300)`;
+    await admin`INSERT INTO app.member_import_drafts (
+        id, organization_id, site_id, created_by_auth_user_id, total_rows, status, expires_at
+      )
+      SELECT gen_random_uuid(), ${otherGym.org}::uuid, ${otherGym.site}::uuid, ${otherGym.owner}::uuid,
+        1, 'draft', now() - interval '1 hour'
+      FROM generate_series(1, 251)`;
+    const [expired] = await admin<{ count: number }[]>`
+      SELECT count(*)::int AS count FROM app.member_import_drafts
+      WHERE status = 'draft' AND expires_at <= now()`;
+    expect(expired!.count).toBe(551);
+    const [purged] = await admin<{ removed: number }[]>`
+      SELECT private.purge_expired_member_import_drafts() AS removed`;
+    expect(Number.isInteger(purged!.removed)).toBe(true);
+    expect(purged!.removed).toBe(551);
+    const remaining = await admin<{ id: string; status: string; organizationId: string; expired: boolean }[]>`
+      SELECT id, status, organization_id AS "organizationId", (expires_at <= now()) AS expired
+      FROM app.member_import_drafts
+      WHERE organization_id IN (${gym.org}, ${otherGym.org})`;
+    expect(remaining).toHaveLength(2);
+    expect(remaining.find((row) => row.id === fresh.body.id)).toMatchObject({ status: 'draft', expired: false });
+    expect(remaining.find((row) => row.id === importing.body.id)).toMatchObject({ status: 'importing', expired: true });
+    const [grants] = await admin<{
+      anon: boolean; authenticated: boolean; serviceRole: boolean; runtime: boolean; definer: boolean;
+    }[]>`
+      SELECT
+        has_function_privilege('anon', 'private.purge_expired_member_import_drafts()', 'EXECUTE') AS anon,
+        has_function_privilege('authenticated', 'private.purge_expired_member_import_drafts()', 'EXECUTE') AS authenticated,
+        has_function_privilege('service_role', 'private.purge_expired_member_import_drafts()', 'EXECUTE') AS "serviceRole",
+        has_function_privilege('gymtrack_runtime', 'private.purge_expired_member_import_drafts()', 'EXECUTE') AS runtime,
+        (SELECT prosecdef FROM pg_proc WHERE oid = 'private.purge_expired_member_import_drafts()'::regprocedure) AS definer`;
+    expect(grants).toEqual({
+      anon: false, authenticated: false, serviceRole: false, runtime: false, definer: true,
+    });
+  });
+
+  it('keeps expired importing drafts unreadable but never editable or purged', async () => {
+    const created = await uploadDraft(gym, gym.owner, csv(readyRows(2))).expect(201);
+    const draftId = created.body.id as string;
+    expect(await drafts.claimForImport({ id: gym.owner }, gym.org, draftId))
+      .toEqual({ outcome: 'claimed', draftId, siteId: gym.site });
+    await admin`UPDATE app.member_import_drafts SET expires_at = now() - interval '1 hour' WHERE id = ${draftId}`;
+    const detail = await auth(gym.owner, gym.org).get(`/member-imports/drafts/${draftId}`).expect(409);
+    expect(detail.body.code).toBe('IMPORT_DRAFT_NOT_EDITABLE');
+    const list = await auth(gym.owner, gym.org).get('/member-imports/drafts').expect(200);
+    expect(list.body.items.map((item: { id: string }) => item.id)).not.toContain(draftId);
+    const patched = await auth(gym.owner, gym.org)
+      .patch(`/member-imports/drafts/${draftId}/rows/2`).send({ skipped: true }).expect(409);
+    expect(patched.body.code).toBe('IMPORT_DRAFT_NOT_EDITABLE');
+    const selected = await auth(gym.owner, gym.org)
+      .patch(`/member-imports/drafts/${draftId}/selection`).send({ action: 'selectFirstReady' }).expect(409);
+    expect(selected.body.code).toBe('IMPORT_DRAFT_NOT_EDITABLE');
+    const saved = await auth(gym.owner, gym.org).post(`/member-imports/drafts/${draftId}/save`).expect(409);
+    expect(saved.body.code).toBe('IMPORT_DRAFT_NOT_EDITABLE');
+    const cancelled = await auth(gym.owner, gym.org).post(`/member-imports/drafts/${draftId}/cancel`).expect(409);
+    expect(cancelled.body.code).toBe('IMPORT_DRAFT_NOT_EDITABLE');
+    await admin`SELECT private.purge_expired_member_import_drafts()`;
+    const [stored] = await admin<{ drafts: number; rows: number; status: string }[]>`
+      SELECT (SELECT count(*)::int FROM app.member_import_drafts WHERE id = ${draftId}) AS drafts,
+        (SELECT count(*)::int FROM app.member_import_rows WHERE draft_id = ${draftId}) AS rows,
+        (SELECT status FROM app.member_import_drafts WHERE id = ${draftId}) AS status`;
+    expect(stored).toEqual({ drafts: 1, rows: 2, status: 'importing' });
+    expect(await drafts.claimForImport({ id: gym.owner }, gym.org, draftId)).toEqual({ outcome: 'conflict' });
+  });
+
+  it('keeps unreadable originals bounded, preserves untouched errors on partial correction and requires an explicit clear', async () => {
+    const longPhone = 'x'.repeat(1500);
+    const longEmail = `${'y'.repeat(1500)}@`;
+    const longDate = 'z'.repeat(1500);
+    const created = await uploadDraft(gym, gym.owner, csv([
+      ['Amina Source', 'pas-un-numero', 'pas-un-email', 'Mensuel', 'demain'],
+      ['Salma Longue', longPhone, longEmail, null, longDate],
+    ])).expect(201);
+    const draftId = created.body.id as string;
+    expect(created.body.counts).toMatchObject({ ready: 0, error: 2 });
+    const page = await auth(gym.owner, gym.org).get(`/member-imports/drafts/${draftId}?pageSize=100`).expect(200);
+    const row2 = page.body.rows.items.find((row: { rowNumber: number }) => row.rowNumber === 2);
+    expect(row2).toMatchObject({
+      phone: null, unreadablePhone: 'pas-un-numero',
+      email: null, unreadableEmail: 'pas-un-email',
+      endDate: null, unreadableEndDate: 'demain',
+      state: 'error',
+    });
+    expect(row2.errorCodes).toEqual(expect.arrayContaining([
+      { field: 'phone', code: 'INVALID_PHONE' },
+      { field: 'email', code: 'INVALID_EMAIL' },
+      { field: 'endDate', code: 'UNCLEAR_DATE' },
+    ]));
+    const row3 = page.body.rows.items.find((row: { rowNumber: number }) => row.rowNumber === 3);
+    expect(row3.unreadablePhone).toHaveLength(1000);
+    expect(row3.unreadableEmail).toHaveLength(1000);
+    expect(row3.unreadableEndDate).toHaveLength(1000);
+    expect(row3.phone).toBeNull();
+    expect(row3.email).toBeNull();
+    expect(row3.endDate).toBeNull();
+
+    const partial = await auth(gym.owner, gym.org)
+      .patch(`/member-imports/drafts/${draftId}/rows/2`)
+      .send({ email: 'amina@example.test' }).expect(200);
+    expect(partial.body.row).toMatchObject({
+      email: 'amina@example.test', unreadableEmail: null,
+      phone: null, unreadablePhone: 'pas-un-numero',
+      endDate: null, unreadableEndDate: 'demain',
+      state: 'error', wasCorrected: true,
+    });
+    expect(partial.body.row.errorCodes).toEqual(expect.arrayContaining([
+      { field: 'phone', code: 'INVALID_PHONE' },
+      { field: 'endDate', code: 'UNCLEAR_DATE' },
+    ]));
+    expect(partial.body.row.errorCodes).toHaveLength(2);
+    expect(partial.body.counts).toMatchObject({ error: 2, corrected: 1 });
+
+    const cleared = await auth(gym.owner, gym.org)
+      .patch(`/member-imports/drafts/${draftId}/rows/2`)
+      .send({ phone: null, endDate: null }).expect(200);
+    expect(cleared.body.row).toMatchObject({
+      phone: null, unreadablePhone: null,
+      email: 'amina@example.test', unreadableEmail: null,
+      endDate: null, unreadableEndDate: null,
+      state: 'ready', errorCodes: [],
+    });
+    expect(cleared.body.counts).toMatchObject({ error: 1, ready: 1 });
+  });
+
+  it('reports too-long names and plan names before bounding them on upload and rejects them on correction', async () => {
+    const name200 = 'N'.repeat(200);
+    const name201 = 'M'.repeat(201);
+    const plan150 = 'P'.repeat(150);
+    const plan151 = 'Q'.repeat(151);
+    const created = await uploadDraft(gym, gym.owner, csv([
+      [name200, uniquePhone(810), null, plan150, null],
+      [name201, uniquePhone(811), null, null, null],
+      ['Formule Longue', uniquePhone(812), null, plan151, null],
+    ])).expect(201);
+    const draftId = created.body.id as string;
+    expect(created.body.counts).toMatchObject({ ready: 1, error: 2 });
+    const page = await auth(gym.owner, gym.org).get(`/member-imports/drafts/${draftId}?pageSize=100`).expect(200);
+    const byNumber = (rowNumber: number) => page.body.rows.items.find((row: { rowNumber: number }) => row.rowNumber === rowNumber);
+    expect(byNumber(2)).toMatchObject({ fullName: name200, planName: plan150, state: 'ready', errorCodes: [] });
+    expect(byNumber(3)).toMatchObject({ fullName: name201, state: 'error' });
+    expect(byNumber(3).errorCodes).toEqual([{ field: 'fullName', code: 'NAME_TOO_LONG' }]);
+    expect(byNumber(4)).toMatchObject({ planName: plan151.slice(0, 150), state: 'error' });
+    expect(byNumber(4).errorCodes).toEqual([{ field: 'planName', code: 'PLAN_NAME_TOO_LONG' }]);
+    const tooLongName = await auth(gym.owner, gym.org)
+      .patch(`/member-imports/drafts/${draftId}/rows/2`).send({ fullName: name201 }).expect(400);
+    expect(tooLongName.body.code).toBe('VALIDATION_ERROR');
+    const tooLongPlan = await auth(gym.owner, gym.org)
+      .patch(`/member-imports/drafts/${draftId}/rows/2`).send({ planName: plan151 }).expect(400);
+    expect(tooLongPlan.body.code).toBe('VALIDATION_ERROR');
+  });
+
+  it('selects the first free places in file order with selectFirstReady', async () => {
+    await setMemberLimit(admin, gym.org, 20);
+    const created = await uploadDraft(gym, gym.owner, csv(readyRows(25))).expect(201);
+    const draftId = created.body.id as string;
+    expect(created.body).toMatchObject({ allReadySelected: false, counts: { ready: 25, selected: 0 } });
+    const selected = await auth(gym.owner, gym.org)
+      .patch(`/member-imports/drafts/${draftId}/selection`)
+      .send({ action: 'selectFirstReady' }).expect(200);
+    const expected = Array.from({ length: 20 }, (_, index) => index + 2);
+    expect(selected.body.counts).toMatchObject({ selected: 20, ready: 25 });
+    expect(selected.body.selectedRowNumbers).toEqual(expected);
+    const detail = await auth(gym.owner, gym.org).get(`/member-imports/drafts/${draftId}`).expect(200);
+    expect(detail.body.selectedRowNumbers).toEqual(expected);
+    const cleared = await auth(gym.owner, gym.org)
+      .patch(`/member-imports/drafts/${draftId}/selection`)
+      .send({ selectedRowNumbers: [] }).expect(200);
+    expect(cleared.body.counts.selected).toBe(0);
+    expect(cleared.body.selectedRowNumbers).toEqual([]);
+  });
+
+  it('auto-selects a newly ready row while a place is free and signs the ones left unselected when full', async () => {
+    await setMemberLimit(admin, gym.org, 2);
+    const created = await uploadDraft(gym, gym.owner, csv([
+      ['Prêt Un', uniquePhone(820), null, null, null],
+      ['Prêt Deux', uniquePhone(821), null, null, null],
+      ['Erreur Trois', 'pas-un-numero', null, null, null],
+      ['Erreur Quatre', 'abc', null, null, null],
+    ])).expect(201);
+    const draftId = created.body.id as string;
+    expect(created.body.counts).toMatchObject({ ready: 2, error: 2, selected: 2 });
+    const full = await auth(gym.owner, gym.org)
+      .patch(`/member-imports/drafts/${draftId}/rows/4`)
+      .send({ phone: uniquePhone(824) }).expect(200);
+    expect(full.body.row).toMatchObject({ rowNumber: 4, state: 'ready', selected: false });
+    expect(full.body.counts).toMatchObject({ ready: 3, selected: 2 });
+    expect(full.body.newlyReadyUnselected).toEqual([4]);
+    const deselect = await auth(gym.owner, gym.org)
+      .patch(`/member-imports/drafts/${draftId}/selection`)
+      .send({ selectedRowNumbers: [3] }).expect(200);
+    expect(deselect.body.selectedRowNumbers).toEqual([3]);
+    const auto = await auth(gym.owner, gym.org)
+      .patch(`/member-imports/drafts/${draftId}/rows/5`)
+      .send({ phone: uniquePhone(825) }).expect(200);
+    expect(auto.body.row).toMatchObject({ rowNumber: 5, state: 'ready', selected: true });
+    expect(auto.body.counts).toMatchObject({ ready: 4, selected: 2 });
+    expect(auto.body.newlyReadyUnselected).toEqual([]);
+    const detail = await auth(gym.owner, gym.org).get(`/member-imports/drafts/${draftId}`).expect(200);
+    expect(detail.body.selectedRowNumbers).toEqual([3, 5]);
   });
 
   it('validates files and row corrections with the shared rules', async () => {
