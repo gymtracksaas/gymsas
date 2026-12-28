@@ -4,7 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import ts from "typescript";
+import ts from "../../../../../../scripts/dev/ts-api.mjs";
 
 const WEB_SRC = new URL("../../../", import.meta.url);
 const HEADER_MODEL_URL = new URL("./workspace-header-model.ts", import.meta.url).href;

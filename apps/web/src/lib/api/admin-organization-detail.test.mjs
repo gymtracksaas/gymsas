@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
+import ts from "../../../../../scripts/dev/ts-api.mjs";
 import * as admin from "./admin.ts";
 import * as createFields from "../../app/admin/organizations/_components/create-organization-fields.ts";
 
@@ -465,7 +466,6 @@ test("a confirmation prompt needs no dialog library, portal or focus trap", () =
 
 test("the retired invitation page preserves pending details and revoke without offering issuance", async () => {
   const require = createRequire(new URL("../../../package.json", import.meta.url));
-  const ts = require("typescript");
   const React = require("react");
   const { renderToReadableStream } = require("react-dom/server");
   const invitation = {
@@ -491,7 +491,7 @@ test("the retired invitation page preserves pending details and revoke without o
   new Function("require", "exports", source)((name) => {
     if (name === "react") return { ...React, cache: (fn) => fn };
     if (name === "react/jsx-runtime") return require(name);
-    if (name === "next/link") return { default: ({ children, ...props }) => React.createElement("a", props, children) };
+    if (name === "next/link") return { __esModule: true, default: ({ children, ...props }) => React.createElement("a", props, children) };
     if (name === "next/navigation") return { notFound: () => { throw new Error("Unexpected not found"); } };
     if (name === "@/lib/api/admin") return { ...admin, loadAdminOrganizationWorkspace: async () => ({ kind: "loaded", workspace }) };
     if (name === "@/components/ui/link-styles") return { outlinedLinkClass: "" };
@@ -621,7 +621,6 @@ test("the site forms use shrinkable tracks, so they stay usable on mobile", () =
 
 function loadAdminModule(path, modules) {
   const require = createRequire(new URL("../../../package.json", import.meta.url));
-  const ts = require("typescript");
   const source = ts.transpileModule(readFileSync(new URL(path, DETAIL_DIR), "utf8"), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, target: ts.ScriptTarget.ES2022 },
   }).outputText;

@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 
 const root = resolve(import.meta.dirname, '../..');
 const require = createRequire(new URL('../../apps/api/package.json', import.meta.url));
-const ts = require('typescript');
+import ts from './ts-api.mjs';
 
 const TEST_FILE_RE = /(?:^|\/)(?:[^/]+\.(?:spec|e2e-spec|integration\.test)\.ts|[^/]+\.test\.mjs|[^/]+\.test\.ts)$/;
 const BROWSER_TEST_RE = /^(?:tests\/e2e\/.+\.spec\.ts|apps\/web\/test-support\/.+\.browser\.test\.mjs)$/;

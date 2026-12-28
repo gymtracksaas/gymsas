@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import module from "node:module";
 import { fileURLToPath } from "node:url";
 import { renderToReadableStream } from "react-dom/server";
-import ts from "typescript";
+import ts from "../../../scripts/dev/ts-api.mjs";
 
 const WEB_SRC = new URL("../src/", import.meta.url);
 const DASHBOARD = new URL("app/dashboard/", WEB_SRC);

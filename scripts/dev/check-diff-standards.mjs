@@ -1,5 +1,4 @@
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
-import { createRequire } from 'node:module';
 import { join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
@@ -7,8 +6,7 @@ import { git, resolveCommit } from './local-git.mjs';
 import { changedPaths, resolveMergeBase } from './checks-changed.mjs';
 
 const root = resolve(import.meta.dirname, '../..');
-const require = createRequire(new URL('../../apps/api/package.json', import.meta.url));
-const ts = require('typescript');
+import ts from './ts-api.mjs';
 
 export function isExcludedPath(path) {
   const normalized = String(path).replaceAll('\\', '/');
