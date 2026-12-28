@@ -44,6 +44,8 @@ matches them.
   they send another ([rules](api/memberships.md#confirmed-reminders)).
 - Staff can prepare several reminders one after another. Each member is read again by
   membership before the message ([rules](api/memberships.md#several-reminders)).
+- The Owner can write the gym's own WhatsApp texts. Staff read them to prepare a message
+  ([rules](api/memberships.md#whatsapp-message-texts)).
 
 ## Bounded reads
 
@@ -56,7 +58,7 @@ These reads use `boundedRead` in `apps/api/src/database/read-budget.ts`:
   `/memberships/{id}`, `/membership-plans`, `/membership-plans/{id}`
 - `/membership-deadlines`, its `/export`, `/reminder-queue`, `/{id}/reminder-state`,
   `/{id}/renewal` and `/{id}/message-check`
-- `/history`
+- `/history`, `/message-texts`
 - `/announcements/history`, `/announcements/recipients`, `/announcements/{id}/readers`
 - `/sites`, `/staff`, `/staff/{id}`, the `/staff-roles` routes, `/access-check`,
   `/v1/me/context`

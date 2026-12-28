@@ -195,6 +195,7 @@ describe('reminders prepared one after another on real PostgreSQL', () => {
       const rows = await list(gym, view);
       const once = rows.filter((row, index) => rows.findIndex(({ memberId }) => memberId === row.memberId) === index);
       expect(once.length).toBeGreaterThan(1);
+      expect(new Set(rows.map(({ firstName }) => firstName))).toEqual(new Set(['Youssef']));
       expect((await queue(gym, gym.owner, `view=${view}`).expect(200)).body).toEqual({ items: once.map(person), hasMore: false });
       for (const { membershipId, periodId, siteId } of once) {
         const site = siteId === gym.sites.casa ? 'casa' : 'rabat';

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { formatSiteDate } from "@/lib/format";
 import { memberReference } from "@/lib/member-code";
 import { Button } from "@/components/ui/button";
@@ -15,6 +15,19 @@ export function ReceiptSummaryCard({ receipt, operation, timeZone, className }: 
   className?: string;
 }) {
   const [copyState, setCopyState] = useState<"idle" | "copied" | "failed">("idle");
+  const [knownPhone, setKnownPhone] = useState<{ receipt: string; phone: string | null } | null>(null);
+  const receiptKey = receipt.paymentId ?? receipt.membershipId;
+  const rememberPhone = useCallback((phone: string | null) => setKnownPhone({ receipt: receiptKey, phone }), [receiptKey]);
+  const recipient = {
+    membershipId: receipt.membershipId,
+    memberId: receipt.member.id,
+    siteId: receipt.site.id,
+    name: `${receipt.member.firstName} ${receipt.member.lastName}`,
+    firstName: receipt.member.firstName,
+    memberCode: receipt.member.memberCode,
+    phone: knownPhone?.receipt === receiptKey ? knownPhone.phone : receipt.member.phone,
+    facts: { purpose: "receipt", paymentId: receipt.paymentId, status: "valid", startDate: receipt.startDate, endDate: receipt.endDate },
+  } as const;
   const renewalFrom = receiptRenewalFrom(receipt, operation, timeZone);
   const text = receiptText(receipt, timeZone, operation);
   const title = receipt.exempt ? receiptLabels.freeTitle : receiptLabels.title;
@@ -48,20 +61,20 @@ export function ReceiptSummaryCard({ receipt, operation, timeZone, className }: 
     <p className="mt-2 text-xs text-muted-foreground">{methodLabel} · {receiptRecordedAt(receipt, timeZone)}</p>
     <div className="mt-3 flex flex-wrap gap-2">
       <MessageButton
-        key={receipt.paymentId ?? receipt.membershipId}
+        key={receiptKey}
+        onPhoneChange={rememberPhone}
         size="operational"
-        subject={{
-          membershipId: receipt.membershipId,
-          memberId: receipt.member.id,
-          siteId: receipt.site.id,
-          name: `${receipt.member.firstName} ${receipt.member.lastName}`,
-          phone: receipt.member.phone,
-          facts: { purpose: "receipt", paymentId: receipt.paymentId, status: "valid", startDate: receipt.startDate, endDate: receipt.endDate },
-          receipt,
-          operation,
-          timeZone,
-        }}
+        subject={{ ...recipient, receipt, operation, timeZone }}
       >{receiptLabels.whatsapp}</MessageButton>
+      {operation === "registration" ? (
+        <MessageButton
+          key={`welcome-${receiptKey}`}
+          onPhoneChange={rememberPhone}
+          size="operational"
+          subject={{ ...recipient, welcome: true }}
+          variant="outline"
+        >{receiptLabels.welcome}</MessageButton>
+      ) : null}
       <Button type="button" variant="outline" size="operational" onClick={copy}>{receiptLabels.copy}</Button>
       <p aria-live="polite" className="w-full text-sm text-muted-foreground empty:hidden">
         {copyState === "copied" ? receiptLabels.copied : copyState === "failed" ? receiptLabels.copyFailed : ""}

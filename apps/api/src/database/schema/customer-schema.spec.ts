@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { getTableConfig } from 'drizzle-orm/pg-core';
-import { customers, membershipPlans, memberships, memberReminders, memberSiteMoves } from './index.js';
+import { customers, membershipPlans, memberships, memberReminders, memberSiteMoves, organizationMessageTexts } from './index.js';
 import {
   toMember,
   toMembershipPlan,
@@ -145,6 +145,16 @@ describe('canonical customer SQL mapping', () => {
       ['member_reminders_period_fkey', 'restrict'],
     ]);
     expect(config.indexes.map((item) => item.config.name)).toEqual(['member_reminders_customer_idx']);
+  });
+  it('maps the message texts of a gym', () => {
+    const config = getTableConfig(organizationMessageTexts);
+    expect([config.schema, config.name]).toEqual(['app', 'organization_message_texts']);
+    expect(config.columns.map((column) => column.name)).toEqual([
+      'organization_id', 'message', 'language', 'body', 'closing', 'updated_at',
+    ]);
+    expect(config.columns.filter((column) => !column.notNull).map((column) => column.name)).toEqual(['closing']);
+    expect(config.primaryKeys.map((key) => key.columns.map((column) => column.name))).toEqual([['organization_id', 'message', 'language']]);
+    expect(config.foreignKeys.map((fk) => [fk.getName(), fk.onDelete])).toEqual([['organization_message_texts_organization_fkey', 'cascade']]);
   });
   it('maps public names and exact values without SQL aliases leaking', () => {
     const base = {

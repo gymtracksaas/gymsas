@@ -12,6 +12,7 @@ export type DashboardNavKey =
   | "staff"
   | "announcements"
   | "roles"
+  | "messages"
   | "history";
 
 export interface DashboardNavItem {
@@ -177,6 +178,7 @@ export function dashboardNavigation({
         { key: "roles" as const, label: "Rôles", href: href("/dashboard/roles") },
         { key: "sites" as const, label: "Sites", href: href("/dashboard/sites") },
         { key: "announcements" as const, label: "Annonces", href: href("/dashboard/announcements") },
+        { key: "messages" as const, label: "Messages WhatsApp", href: href("/dashboard/messages") },
         { key: "history" as const, label: "Historique", href: href("/dashboard/history") },
       ].filter((item) => allowed.has(item.key))
     : [];

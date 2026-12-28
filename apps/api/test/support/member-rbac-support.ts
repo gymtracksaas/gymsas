@@ -24,6 +24,8 @@ import { RegisterAndCollectService } from '../../src/members/register-and-collec
 import { MembershipDeadlinesController } from '../../src/membership-deadlines/membership-deadlines.controller.js';
 import { MembershipDeadlinesService } from '../../src/membership-deadlines/membership-deadlines.service.js';
 import { RenewalService } from '../../src/membership-deadlines/renewal.service.js';
+import { MessageTextsController } from '../../src/message-texts/message-texts.controller.js';
+import { MessageTextsService } from '../../src/message-texts/message-texts.service.js';
 import { MembershipPlansController } from '../../src/membership-plans/membership-plans.controller.js';
 import { MembershipPlansReadService } from '../../src/membership-plans/membership-plans-read.service.js';
 import { MembershipPlansWriteService } from '../../src/membership-plans/membership-plans-write.service.js';
@@ -97,6 +99,16 @@ export const memberApi = (
       .patch(path)
       .set('Authorization', 'Bearer ' + token)
       .set('X-Organization-Id', organizationId),
+  put: (path: string) =>
+    request(target.getHttpServer())
+      .put(path)
+      .set('Authorization', 'Bearer ' + token)
+      .set('X-Organization-Id', organizationId),
+  delete: (path: string) =>
+    request(target.getHttpServer())
+      .delete(path)
+      .set('Authorization', 'Bearer ' + token)
+      .set('X-Organization-Id', organizationId),
 });
 
 /**
@@ -121,6 +133,7 @@ export async function buildRbacTestApp(options: {
       MembershipPeriodsController,
       PaymentsController,
       CashCommandController,
+      MessageTextsController,
       StaffController,
       MeController,
     ],
@@ -135,6 +148,7 @@ export async function buildRbacTestApp(options: {
       { provide: MembersWriteService, useValue: new MembersWriteService(database, rollout) },
       { provide: RegisterAndCollectService, useValue: new RegisterAndCollectService(database, rollout) },
       { provide: MembershipDeadlinesService, useValue: new MembershipDeadlinesService(database, rollout) },
+      { provide: MessageTextsService, useValue: new MessageTextsService(database, new CredentialGateService(database), rollout) },
       { provide: RenewalService, useValue: new RenewalService(database, rollout) },
       { provide: MembershipPlansReadService, useValue: new MembershipPlansReadService(database) },
       { provide: MembershipPlansWriteService, useValue: new MembershipPlansWriteService(database) },

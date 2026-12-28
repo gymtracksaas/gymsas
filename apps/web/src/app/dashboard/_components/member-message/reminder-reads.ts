@@ -1,3 +1,4 @@
+import { parseMemberCode } from "../../../../lib/member-code.ts";
 import { deadlineRow, views, type Deadline, type DeadlineView } from "../../deadlines/contracts.ts";
 import { createResponseReaders } from "../../deadlines/response-fields.ts";
 import { exactly, flag, identifier, minorUnits, nullable, oneOf, parseRefusedOutcome, type RefusedOutcome } from "./check.ts";
@@ -11,7 +12,7 @@ const skipReasons = ["paid", "renewed", "moved", "cancelled", "gone"] as const;
 
 export type SkipReason = typeof skipReasons[number];
 export type ReminderPerson = Pick<Deadline, "membershipId" | "memberId" | "siteId" | "periodId" | "name" | "phone" | "amountMinor">;
-export type ShownReminder = Pick<Deadline, "siteId" | "periodId" | "name" | "phone" | "date" | "amountMinor">;
+export type ShownReminder = Pick<Deadline, "siteId" | "periodId" | "name" | "firstName" | "memberCode" | "phone" | "date" | "amountMinor">;
 export type ReminderQueueRequest = { organizationId: string; view: DeadlineView; siteId: string | null };
 export type ReminderStateRequest = {
   organizationId: string;
@@ -101,8 +102,8 @@ export function reminderStateAnswer(membershipId: string) {
     exactly(row, ["result", "item"]);
     const item = deadlineRow(row.item);
     if (item.membershipId.toLowerCase() !== membershipId.toLowerCase()) throw new Error("Wrong membership");
-    const { siteId, periodId, name, phone, date: day, amountMinor } = item;
-    return { result: "current", item: { siteId, periodId, name, phone, date: day, amountMinor } };
+    const { siteId, periodId, name, firstName, memberCode, phone, date: day, amountMinor } = item;
+    return { result: "current", item: { siteId, periodId, name, firstName, memberCode, phone, date: day, amountMinor } };
   };
 }
 
@@ -113,13 +114,15 @@ export function parseReminderStateOutcome(value: unknown): ReminderStateOutcome 
   if (oneOf(row.result, ["current", "skipped"]) === "skipped") return skippedReminder(row);
   exactly(row, ["result", "item"]);
   const item = record(row.item);
-  exactly(item, ["siteId", "periodId", "name", "phone", "date", "amountMinor"]);
+  exactly(item, ["siteId", "periodId", "name", "firstName", "memberCode", "phone", "date", "amountMinor"]);
   return {
     result: "current",
     item: {
       siteId: identifier(item.siteId),
       periodId: nullable(item.periodId, identifier),
       name: string(item.name),
+      firstName: nullable(item.firstName, string),
+      memberCode: parseMemberCode(item.memberCode),
       phone: nullable(item.phone, string),
       date: date(item.date),
       amountMinor: nullable(item.amountMinor, minorUnits),

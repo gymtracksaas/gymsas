@@ -11,6 +11,7 @@ export const WORKSPACE_PAGE_KEYS = [
   "staff",
   "announcements",
   "roles",
+  "messages",
   "history",
 ] as const;
 
@@ -27,6 +28,7 @@ const WORKSPACE_PAGE_LABELS: Record<WorkspacePageKey, string> = {
   staff: "Équipe",
   announcements: "Annonces",
   roles: "Rôles",
+  messages: "Messages WhatsApp",
   history: "Historique",
 };
 
@@ -83,6 +85,7 @@ export function canOpenWorkspacePage(
     case "staff":
     case "announcements":
     case "roles":
+    case "messages":
     case "history":
       return organization.role === "owner";
   }

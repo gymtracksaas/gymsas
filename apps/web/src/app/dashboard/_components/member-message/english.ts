@@ -1,10 +1,11 @@
-import type { ReceiptWords, ReminderTexts } from "./texts.ts";
+import type { DefaultTexts, ReceiptWords } from "./texts.ts";
 
-export const englishTexts: ReminderTexts = {
-  ending: ({ name, gym, date }) => `Hello ${name}, your membership at ${gym} ends on ${date}. You can renew it on your next visit. Thank you!`,
-  ended: ({ name, gym, date }) => `Hello ${name}, your membership at ${gym} ended on ${date}. You can renew it on your next visit. Thank you!`,
-  payment: ({ name, gym, amount }) => `Hello ${name}, ${amount} is still due for your membership at ${gym}. You can pay on your next visit. Thank you!`,
-  receipt: ({ name, gym }) => `Hello ${name}, here is your receipt from ${gym}. Thank you!`,
+export const englishTexts: DefaultTexts = {
+  welcome: "Welcome to {salle}, {prenom}! Your member code is {code}. Enjoy your training!",
+  ending: "Hello {prenom}, your membership at {salle} ends on {date}. You can renew it on your next visit. Thank you!",
+  comeback: "Hello {prenom}, your membership at {salle} ended on {date}. You can renew it on your next visit. Thank you!",
+  unpaid: "Hello {prenom}, {montant} is still due for your membership at {salle}. You can pay on your next visit. Thank you!",
+  receipt: "Hello {prenom}, here is your receipt from {salle}. Thank you!",
 };
 
 export const englishReceipt: ReceiptWords = {

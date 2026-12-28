@@ -20,7 +20,7 @@ announcements and normal daily work (payments, registrations, renewals).
 | `role` | `staff_role.created`, `staff_role.permissions_updated` |
 | `plan` | `membership_plan.created`, `membership_plan.updated` |
 | `site` | `site.created`, `site.updated` by the Owner |
-| `settings` | `settings.cash_pin_policy_updated` |
+| `settings` | `settings.cash_pin_policy_updated`, `settings.message_text_updated`, `settings.message_text_restored` |
 
 - RLS shows these lines only to the live Owner of the gym. The API refuses every other
   role. Nothing in the app can update or delete a line.
@@ -36,6 +36,8 @@ announcements and normal daily work (payments, registrations, renewals).
 - `member.site_moved` has the old site in `sites.removedIds`, the new one in `sites.addedIds`
   and the optional reason ([rules](members.md#move-to-another-site)). The reason is a
   personal value.
+- A WhatsApp text line names its message and language in `messageText`, never the text
+  ([rules](memberships.md#whatsapp-message-texts)). `messageText` is null for other actions.
 - Lines written before migration `20261228005500` have no member code and may have no
   old values. They still open.
 

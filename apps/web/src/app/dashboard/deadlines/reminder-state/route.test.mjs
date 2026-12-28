@@ -33,8 +33,8 @@ beforeEach(() => {
 });
 after(() => { globalThis.fetch = realFetch; });
 
-const shown = { siteId: id(4), periodId: id(5), name: "Amina", phone: "+212612345678", date: "2026-12-02", amountMinor: "20000" };
-const item = { ...shown, membershipId: id(2), memberId: id(3), memberCode: "124", memberNumber: "GT-000124", site: "Centre", plan: null, paymentState: "overdue" };
+const shown = { siteId: id(4), periodId: id(5), name: "Amina Idrissi", firstName: "Amina", memberCode: "124", phone: "+212612345678", date: "2026-12-02", amountMinor: "20000" };
+const item = { ...shown, membershipId: id(2), memberId: id(3), memberNumber: "GT-000124", site: "Centre", plan: null, paymentState: "overdue" };
 const request = { organizationId: id(1), membershipId: id(2), view: "overdue", siteId: id(4), periodId: id(5), owed: true };
 const send = (body) => POST(new Request("https://web.example.test/dashboard/deadlines/reminder-state", { method: "POST", body: JSON.stringify(body) }));
 

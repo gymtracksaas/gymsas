@@ -6,7 +6,7 @@ import { MessageButton } from "../_components/member-message/message-button";
 import type { Deadline } from "./contracts";
 import { reminderFacts } from "./reminder";
 
-type ReminderRow = Pick<Deadline, "membershipId" | "memberId" | "siteId" | "periodId" | "name" | "phone" | "date" | "amountMinor">;
+type ReminderRow = Pick<Deadline, "membershipId" | "memberId" | "siteId" | "periodId" | "name" | "firstName" | "memberCode" | "phone" | "date" | "amountMinor">;
 
 export function ReminderButtons({ row, kind, compact = false }: { row: ReminderRow; kind: ReminderKind; compact?: boolean }) {
   return (
@@ -17,6 +17,8 @@ export function ReminderButtons({ row, kind, compact = false }: { row: ReminderR
         memberId: row.memberId,
         siteId: row.siteId,
         name: row.name,
+        firstName: row.firstName,
+        memberCode: row.memberCode,
         phone: row.phone,
         facts: reminderFacts(row, kind),
       }}

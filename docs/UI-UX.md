@@ -154,7 +154,7 @@ Forms ask before discarding typed values, through
 - A submitted change still asks after a refused or uncertain save. The question never claims
   that nothing was saved.
 - Dialog forms ask on Cancel, the close button and Escape. Clicking outside does nothing.
-- Full-page workspace forms (**Nouveau membre et encaissement**, **Annonces**, **Modifier le
+- Full-page workspace forms (**Nouveau membre et encaissement**, **Annonces**, **Messages WhatsApp**, **Modifier le
   rôle et les sites**, and the six dialog forms opened directly as a page) share the shell guard
   (`useUnsavedChanges({ beforeUnload: true })`). Internal links ask before leaving, closing the
   mobile menu first: sidebar, member search, organization switch, back links, registration
@@ -326,12 +326,17 @@ Forms ask before discarding typed values, through
 
 - Échéances and the Dashboard deadline lists always offer **Rappel WhatsApp**, also for a member
   without a phone number. A receipt offers **Envoyer le reçu WhatsApp** and **Copier le reçu**.
-- Both WhatsApp buttons open the same **Message WhatsApp** popup. It shows the member, phone, reason
+- A receipt after a registration also offers **Envoyer la bienvenue**. It opens the same popup, without receipt lines and without the question.
+- All WhatsApp buttons open the same **Message WhatsApp** popup. It shows the member, phone, reason
   and current details, a language choice (Français, Darija, English), an editable message,
   **Copier le message** and **Ouvrir WhatsApp**. The text names the gym, never Gymtrack. It speaks
   about money only when the member owes an amount. Changing the language after an edit asks first.
-- For a receipt, only the introduction is editable. The receipt lines stay read-only below it and are
-  always part of the copied and opened text.
+- The popup reads the texts of the gym once when it opens, and once for the whole queue. A text that the gym did not change is the
+  default one. Texts use the first name. While it reads, the popup shows « Chargement du message… » and nothing can be sent. A failed read gives the default text
+  with a notice and **Réessayer**, and never replaces typed words. An edit for one member never changes the text of the gym.
+- When a detail of the text has no value, the message is empty and the popup names what is missing. Never show a sentence with a hole.
+- For a receipt, only the introduction and, when the gym saved one, **Fin du message** are editable. The receipt lines stay read-only
+  between them and are always part of the copied and opened text.
 - **Ouvrir WhatsApp** opens an empty window on the click, checks the phone and details once, then
   opens WhatsApp with the checked phone. If something changed, the window closes and the popup shows
   the current values and keeps the typed words. If the browser blocks the window, the popup shows a link.
@@ -382,6 +387,16 @@ Forms ask before discarding typed values, through
 - **Voir la modification exacte** opens a dialog "Modifier l’accès de <name> ?" with the role before and after, sites removed, sites added, then **Ne pourra plus** (danger tokens, icon) before **Pourra maintenant** (success tokens, icon). Permission keys are shown with the role editor's catalog labels. The proposal ID and expiry time are not shown. Removing the last site adds "<name> ne verra aucun site tant que vous n’en attribuez pas." An unchanged selection shows "Rien à modifier." without a confirm button. **Annuler**, **Fermer** or Escape keeps the selection and returns focus to **Voir la modification exacte**. Confirming sends only the reviewed proposal once; success changes the dialog to "Accès mis à jour" and leaves a success message on the page. A conflict or expired review closes the dialog and asks for a new preview; an unknown result stays in the dialog without a confirm button and blocks another preview until reload. Deactivation keeps its warning and confirmation steps; its result uses the same success or error style.
 - **Créer un rôle** displays catalog task names, availability and prerequisites together.
   Requirements are explained beside the checkbox and never selected automatically.
+
+## Messages WhatsApp
+
+- **Messages WhatsApp**, in **Administration**, is for the Owner only. It makes one read. It lists five messages: **Bienvenue**, **Fin d’abonnement proche**,
+  **Invitation à revenir**, **Paiement à régler** and **Reçu**. The insurance message arrives with insurance (#832).
+- Each message has one text per language. Buttons insert the allowed details at the cursor. The preview uses an invented member and the
+  same filling as the popup. `member-message/message-templates.ts` owns the default texts’ rules, which must equal those of the API.
+- A receipt has **Début du message** and **Fin du message (facultatif)**. Say that the amount, dates and number are always added.
+- A refused text stays in the field with the reason next to it. An uncertain save says so and can be repeated.
+- **Rétablir le texte par défaut** appears only for a changed text, asks first, and changes only this message in this language.
 
 ## History
 

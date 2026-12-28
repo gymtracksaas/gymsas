@@ -50,6 +50,7 @@ export type Deadline = {
   siteId: string;
   periodId: string | null;
   name: string;
+  firstName: string | null;
   memberCode: string | null;
   memberNumber: string;
   phone: string | null;
@@ -134,18 +135,18 @@ export function deadlinePage(value: unknown): { items: Deadline[]; hasMore: bool
 
 export function deadlineRow(value: unknown): Deadline {
   if (!value || typeof value !== "object") throw new Error("Invalid deadline");
-  const { membershipId, memberId, siteId, periodId, name, memberCode, memberNumber, phone, site, plan, date, amountMinor, paymentState } = value as Record<string, unknown>;
+  const { membershipId, memberId, siteId, periodId, name, firstName, memberCode, memberNumber, phone, site, plan, date, amountMinor, paymentState } = value as Record<string, unknown>;
   if (typeof membershipId !== "string" || typeof memberId !== "string" || !UUID.test(memberId) ||
     typeof siteId !== "string" || !UUID.test(siteId) ||
     !(amountMinor === null || (typeof amountMinor === "string" && /^\d+$/.test(amountMinor))) || !(periodId === null || typeof periodId === "string") ||
-    typeof name !== "string" || typeof memberNumber !== "string" || !/^GT-\d{6,}$/.test(memberNumber) ||
+    typeof name !== "string" || !(firstName === undefined || typeof firstName === "string") || typeof memberNumber !== "string" || !/^GT-\d{6,}$/.test(memberNumber) ||
     !((phone === null || typeof phone === "string")) ||
     typeof site !== "string" || !((plan === null || typeof plan === "string")) ||
     typeof date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(date) ||
     typeof paymentState !== "string" || !Object.hasOwn(paymentLabels, paymentState)) {
     throw new Error("Invalid deadline");
   }
-  return { membershipId, memberId, siteId, periodId, name, memberCode: parseMemberCode(memberCode), memberNumber, phone, site, plan, date, amountMinor, paymentState: paymentState as keyof typeof paymentLabels };
+  return { membershipId, memberId, siteId, periodId, name, firstName: firstName ?? null, memberCode: parseMemberCode(memberCode), memberNumber, phone, site, plan, date, amountMinor, paymentState: paymentState as keyof typeof paymentLabels };
 }
 
 export function deadlineExport(value: unknown): ReadableStream<Uint8Array> {

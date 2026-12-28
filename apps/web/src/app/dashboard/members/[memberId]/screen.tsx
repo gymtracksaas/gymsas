@@ -88,7 +88,7 @@ export async function MemberProfileScreen({ params, searchParams, inDialog = fal
   const sectionHref = (memberships: number | null, periods: number | null) =>
     memberDetailHref(member.id, organizationId, query, memberships || undefined, periods || undefined);
   const reminderButton = (reminder: ReminderChoice | null) => canRemind && reminder
-    ? <ReminderButtons kind={reminder.kind} row={{ ...reminder, memberId: member.id, siteId: member.siteId, name: memberName, phone: member.phone }} />
+    ? <ReminderButtons kind={reminder.kind} row={{ ...reminder, memberId: member.id, siteId: member.siteId, name: memberName, firstName: member.firstName, memberCode: member.memberCode, phone: member.phone }} />
     : null;
 
   return <ProfileWorkspace organization={organization} workspace={result.workspace}>

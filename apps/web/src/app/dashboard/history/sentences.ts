@@ -1,4 +1,6 @@
 import { formatMad, formatPrice, formatSiteDate } from "../../../lib/format.ts";
+import { messageLabels } from "../_components/member-message/message-templates.ts";
+import { messageLanguages } from "../_components/member-message/texts.ts";
 import { memberDetailHref } from "../members/contracts.ts";
 import { roleDetailHref, UNKNOWN_PERMISSION_LABEL } from "../roles/contracts.ts";
 import { permissionInFrench } from "../roles/permission-words.ts";
@@ -111,6 +113,12 @@ function quoted(entry: HistoryEntry, noun: string, unnamed: string): string {
   return name ? `${noun} « ${name} »` : unnamed;
 }
 
+function changedMessage({ messageText }: HistoryEntry): string | null {
+  const label = messageText && known(messageLabels, messageText.message);
+  const language = messageLanguages.find(({ key }) => key === messageText?.language)?.label;
+  return label && language ? `« ${label} » (${language})` : null;
+}
+
 function actionWords(entry: HistoryEntry, sites: readonly { id: string; name: string }[]): string {
   switch (entry.action) {
     case "member.updated":
@@ -147,6 +155,14 @@ function actionWords(entry: HistoryEntry, sites: readonly { id: string; name: st
       return `a ajouté ${quoted(entry, "le site", "un site")}`;
     case "site.updated":
       return `a modifié ${quoted(entry, "le site", "un site")}`;
+    case "settings.message_text_updated": {
+      const changed = changedMessage(entry);
+      return changed ? `a modifié le message ${changed}` : "a modifié un message WhatsApp";
+    }
+    case "settings.message_text_restored": {
+      const changed = changedMessage(entry);
+      return changed ? `a rétabli le texte par défaut du message ${changed}` : "a rétabli le texte par défaut d’un message WhatsApp";
+    }
     case "settings.cash_pin_policy_updated": {
       const required = entry.changes.find((change) => change.field === "cashPinRequired")?.to;
       if (required === "true") return "a rendu le code de caisse obligatoire";

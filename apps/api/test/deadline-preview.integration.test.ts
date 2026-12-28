@@ -223,7 +223,7 @@ describe('deadline preview pagination', () => {
           expect(second.hasMore).toBe(false);
           for (const item of [...first.items, ...second.items]) {
             expect(Object.keys(item).sort()).toEqual([
-              'amountMinor', 'date', 'memberCode', 'memberId', 'memberNumber', 'membershipId', 'name', 'paymentState', 'periodId', 'phone', 'plan', 'planId', 'site', 'siteId',
+              'amountMinor', 'date', 'firstName', 'memberCode', 'memberId', 'memberNumber', 'membershipId', 'name', 'paymentState', 'periodId', 'phone', 'plan', 'planId', 'site', 'siteId',
             ]);
             expect(typeof item.membershipId).toBe('string');
             expect(typeof item.date).toBe('string');
@@ -886,7 +886,7 @@ describe('dashboard deadline previews', () => {
         const result = await readAll(actor.userId);
         for (const item of [...result.paired.upcoming.items, ...result.paired.expired.items]) {
           expect(Object.keys(item).sort()).toEqual([
-            'amountMinor', 'date', 'memberCode', 'memberId', 'memberNumber', 'membershipId', 'name', 'paymentState', 'periodId', 'phone', 'plan', 'planId', 'site', 'siteId',
+            'amountMinor', 'date', 'firstName', 'memberCode', 'memberId', 'memberNumber', 'membershipId', 'name', 'paymentState', 'periodId', 'phone', 'plan', 'planId', 'site', 'siteId',
           ]);
           expect(item.memberNumber).toMatch(/^GT-\d{6,}$/);
           expect(item.memberCode).toMatch(/^[1-9]\d{2,}$/);

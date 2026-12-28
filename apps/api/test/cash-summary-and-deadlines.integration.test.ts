@@ -1758,6 +1758,7 @@ describe('issue 62 expired deadlines (AC4)', () => {
       siteId: atlasOne,
       amountMinor: null,
       name: 'Expired Paid',
+      firstName: 'Expired',
       site: 'Atlas One',
     });
     expect(

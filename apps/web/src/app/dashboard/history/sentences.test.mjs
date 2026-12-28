@@ -10,7 +10,7 @@ const entry = (action, overrides = {}) => ({
   id: id(1), action, category: "member", createdAt: "2026-12-28T10:00:00.000Z", siteId: id(2),
   actor: { authUserId: id(10), name: "Karim Alaoui" }, member: null,
   target: { type: "member", id: id(3), name: null },
-  membershipId: null, amountMinor: null, reason: null, changes: [], erasedFields: [], permissions: null, sites: null, duplicateCodes: [], ...overrides,
+  membershipId: null, amountMinor: null, reason: null, changes: [], erasedFields: [], permissions: null, sites: null, duplicateCodes: [], messageText: null, ...overrides,
 });
 const member = { id: id(3), code: "124", name: "Amina B", available: true };
 const named = (type, name) => ({ target: { type, id: id(6), name } });
@@ -43,6 +43,10 @@ test("each action has its own French sentence", () => {
     ["settings.cash_pin_policy_updated", { changes: [change("cashPinRequired", "false", "true")] }, "a rendu le code de caisse obligatoire"],
     ["settings.cash_pin_policy_updated", { changes: [change("cashPinRequired", "true", "false")] }, "a rendu le code de caisse facultatif"],
     ["settings.cash_pin_policy_updated", {}, "a modifié le réglage du code de caisse"],
+    ["settings.message_text_updated", { messageText: { message: "ending", language: "darija" } }, "a modifié le message « Fin d’abonnement proche » (Darija)"],
+    ["settings.message_text_restored", { messageText: { message: "receipt", language: "fr" } }, "a rétabli le texte par défaut du message « Reçu » (Français)"],
+    ["settings.message_text_updated", { messageText: { message: "insurance", language: "fr" } }, "a modifié un message WhatsApp"],
+    ["settings.message_text_restored", {}, "a rétabli le texte par défaut d’un message WhatsApp"],
     ["locker.opened", {}, "a effectué une action dans la salle"],
   ]) assert.equal(historySentence(entry(action, overrides), sites), `Karim Alaoui ${expected}`);
 });

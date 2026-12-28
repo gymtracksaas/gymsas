@@ -498,7 +498,7 @@ async function performGymtrackApiRequest<T>(
     response.headers.get(WORKSPACE_PROJECTION_HEADER) === WORKSPACE_PROJECTION_SELECTED;
   let data: unknown;
   try {
-    data = await response.json();
+    data = init.method === "DELETE" && response.status === 204 ? null : await response.json();
   } catch {
     trace?.("body", response.status, callerSignal?.aborted ? "cancelled" : "failed");
     if (signalCancelled(callerSignal, composedSignal)) {

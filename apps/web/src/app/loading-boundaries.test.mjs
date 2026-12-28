@@ -68,6 +68,7 @@ test("payment, deadline, site and form routes have local loading states", () => 
   for (const [segment, skeleton] of [
     ["dashboard/deadlines", "OperationalListSkeleton"],
     ["dashboard/history", "OperationalListSkeleton"],
+    ["dashboard/messages", "OperationalListSkeleton"],
     ["dashboard/payments", "OperationalListSkeleton"],
     ["dashboard/sites", "OperationalListSkeleton"],
     ["admin/organizations/new", "FormFieldsSkeleton"],

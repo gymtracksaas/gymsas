@@ -20,7 +20,8 @@ info:
     and the restrictions on agreement corrections.
     Platform Admin alone grants no access. Suspended organizations retain reads
     according to RLS; all mutations require active organization status.
-    PostgreSQL RLS is the final guard. No physical deletion is supported.
+    PostgreSQL RLS is the final guard. No physical deletion is supported,
+    except that restoring a WhatsApp message text deletes the text saved by the gym.
     Staff directory reads used for ledger collector resolution accept an optional
     exact authUserId filter under the same Owner authority and tenant checks.
     The Staff page adds excludeOwner=true; the default keeps the Owner. The
@@ -41,7 +42,8 @@ info:
     credential or an internal exception message.
     All responses, including errors, use Cache-Control private, no-store.
     Selected-workspace projection: a customer GET (Members, Membership Plans,
-    Memberships, membership deadlines, staff, custom roles, sites and gym history) may send
+    Memberships, membership deadlines, staff, custom roles, sites, gym history and message
+    texts) may send
     the optional X-Gymtrack-Workspace: selected header. When the route resolved
     the requested organization's live scope in its own authorized transaction,
     the 200 body becomes {data, workspace}, where data is the documented
@@ -1182,6 +1184,85 @@ paths:
         "404": *missing
         "500": *internal
         "503": *unavailable
+  /message-texts:
+    parameters:
+      - $ref: "#/components/parameters/Organization"
+    get:
+      operationId: listMessageTexts
+      description: |
+        The WhatsApp texts this gym changed, ordered by message then language.
+        A message and language without a line uses the text of the application.
+        Requires memberships.read and members.read. The texts belong to the
+        gym, so every site reads the same ones.
+      parameters:
+        - $ref: "#/components/parameters/WorkspaceProjection"
+      responses:
+        "200":
+          description: The changed texts of the gym
+          headers: *cache
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/MessageTexts"
+                  - $ref: "#/components/schemas/WorkspaceEnvelope"
+        "400": *bad
+        "401": *unauth
+        "403": *forbidden
+        "500": *internal
+        "503": *unavailable
+  /message-texts/{message}/{language}:
+    parameters:
+      - $ref: "#/components/parameters/Organization"
+      - name: message
+        in: path
+        required: true
+        schema: { $ref: "#/components/schemas/MessageTextMessage" }
+      - name: language
+        in: path
+        required: true
+        schema: { $ref: "#/components/schemas/ReminderLanguage" }
+    put:
+      operationId: saveMessageText
+      description: |
+        Owner only. Saves the text of one message in one language and returns
+        it as stored. The last save wins. Saving the same text again changes
+        nothing and writes no history line.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SaveMessageText" }
+            example: { body: "Bonjour {prenom}, votre abonnement chez {salle} se termine le {date}.", closing: null }
+      responses:
+        "200":
+          description: The saved text
+          headers: *cache
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MessageText" }
+        "400": *bad
+        "401": *unauth
+        "403": *forbidden
+        "409": *conflict
+        "500": *internal
+        "503": *unavailable
+    delete:
+      operationId: restoreMessageText
+      description: |
+        Owner only. Deletes the saved text of one message in one language, so
+        the text of the application is used again. The answer is the same when
+        no text was saved.
+      responses:
+        "204":
+          description: The text of the application is used
+          headers: *cache
+        "400": *bad
+        "401": *unauth
+        "403": *forbidden
+        "409": *conflict
+        "500": *internal
+        "503": *unavailable
 components:
   securitySchemes:
     SupabaseBearer: { type: http, scheme: bearer, bearerFormat: JWT }
@@ -1321,7 +1402,7 @@ components:
     GymHistoryEntry:
       type: object
       additionalProperties: false
-      required: [id, action, category, createdAt, siteId, actor, member, target, membershipId, amountMinor, reason, changes, erasedFields, permissions, sites, duplicateCodes]
+      required: [id, action, category, createdAt, siteId, actor, member, target, membershipId, amountMinor, reason, changes, erasedFields, permissions, sites, duplicateCodes, messageText]
       properties:
         id: { $ref: "#/components/schemas/Uuid" }
         action: { type: string, description: Event type. Later versions may add values. }
@@ -1349,7 +1430,7 @@ components:
           additionalProperties: false
           required: [type, id, name]
           properties:
-            type: { type: string, enum: [member, membership, payment, membership_plan, staff_membership, staff_role, site, cash_settings] }
+            type: { type: string, enum: [member, membership, payment, membership_plan, staff_membership, staff_role, site, cash_settings, message_texts] }
             id: { $ref: "#/components/schemas/Uuid" }
             name: { type: [string, "null"] }
         membershipId:
@@ -1393,6 +1474,14 @@ components:
           maxItems: 5
           description: Codes of the similar members accepted when the member was created, empty for any other action.
           items: { $ref: "#/components/schemas/MemberCode" }
+        messageText:
+          type: [object, "null"]
+          additionalProperties: false
+          description: The WhatsApp text that was changed or restored, null for any other action. The text itself is never recorded.
+          required: [message, language]
+          properties:
+            message: { $ref: "#/components/schemas/MessageTextMessage" }
+            language: { $ref: "#/components/schemas/ReminderLanguage" }
     GymHistory:
       type: object
       additionalProperties: false
@@ -1586,7 +1675,7 @@ components:
       type: object
       additionalProperties: false
       description: The plan name is null when the caller cannot read the plan; planId is always reported.
-      required: [membershipId, periodId, name, memberNumber, memberCode, phone, site, plan, planId, date, paymentState, memberId, siteId, amountMinor]
+      required: [membershipId, periodId, name, firstName, memberNumber, memberCode, phone, site, plan, planId, date, paymentState, memberId, siteId, amountMinor]
       properties:
         membershipId: { $ref: "#/components/schemas/Uuid" }
         periodId:
@@ -1594,6 +1683,7 @@ components:
             - $ref: "#/components/schemas/Uuid"
             - type: "null"
         name: { type: string }
+        firstName: { type: string, description: First name of the member for the messages of the gym. }
         memberNumber: { type: string, pattern: '^GT-[0-9]{6,}$' }
         memberCode: { $ref: "#/components/schemas/MemberCode" }
         phone: { type: [string, "null"] }
@@ -1938,6 +2028,37 @@ components:
           type: [string, "null"]
           maxLength: 120
           description: Name of the sender at that moment, or null when the account had no name.
+    MessageTextMessage:
+      type: string
+      enum: [welcome, ending, comeback, unpaid, receipt]
+    MessageTexts:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items: { type: array, maxItems: 15, items: { $ref: "#/components/schemas/MessageText" } }
+    MessageText:
+      type: object
+      additionalProperties: false
+      required: [message, language, body, closing]
+      properties:
+        message: { $ref: "#/components/schemas/MessageTextMessage" }
+        language: { $ref: "#/components/schemas/ReminderLanguage" }
+        body: { type: string, minLength: 1, maxLength: 600 }
+        closing: { type: [string, "null"], minLength: 1, maxLength: 250 }
+    SaveMessageText:
+      type: object
+      additionalProperties: false
+      description: |
+        Line breaks become \n and spaces around the text are removed. Then the
+        text needs 1 to 600 characters, or 1 to 250 for each part of the
+        receipt. Other control characters are refused. Braces only surround a
+        detail of the message: {prenom}, {salle} and {code} everywhere, {date}
+        in welcome, ending and comeback, {montant} in unpaid.
+      required: [body, closing]
+      properties:
+        body: { type: string }
+        closing: { type: [string, "null"], description: "Last part of the receipt, null for every other message" }
     LastReminder:
       type: object
       additionalProperties: false

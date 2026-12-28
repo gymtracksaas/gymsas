@@ -186,7 +186,7 @@ test("mutations stop before dispatch when organization access is missing or deni
       },
     ];
 
-    for (const method of ["POST", "PATCH"]) {
+    for (const method of ["POST", "PUT", "PATCH", "DELETE"]) {
       for (const scenario of scenarios) {
         let resourceCalls = 0;
         const result = await requestCustomerApi({
@@ -222,7 +222,7 @@ test("mutations stop before dispatch when organization access is missing or deni
 
 test("a successful mutation verifies context and organization before its write", async () => {
   await withApiEnv(async () => {
-    for (const method of ["POST", "PATCH"]) {
+    for (const method of ["POST", "PUT", "PATCH", "DELETE"]) {
       const events = [];
       let contextStarted;
       let releaseContext;

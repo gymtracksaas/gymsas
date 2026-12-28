@@ -228,7 +228,7 @@ test("an invalidated API session can reach reauthentication with a signed cookie
 });
 
 test("JSON and CSV dashboard route handlers bypass proxy redirects", () => {
-  for (const pathname of [...PROXY_PASSTHROUGH_ROUTES, "/dashboard/deadlines/reminder-queue", "/dashboard/deadlines/reminder-state"]) {
+  for (const pathname of [...PROXY_PASSTHROUGH_ROUTES, "/dashboard/deadlines/message-texts", "/dashboard/deadlines/reminder-queue", "/dashboard/deadlines/reminder-state"]) {
     assert.deepEqual(
       decideProxyRoute({ pathname, authenticated: false }),
       { kind: "pass" },

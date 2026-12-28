@@ -33,6 +33,7 @@ export type DeadlineRow = {
   membershipId: string;
   periodId: string | null;
   name: string;
+  firstName: string;
   memberNumber: string;
   memberCode: string;
   phone: string | null;
@@ -107,6 +108,7 @@ function deadlineRows(
     membershipId: memberships.id,
     periodId: membershipPeriods.id,
     name: sql<string>`${customers.firstName} || ' ' || ${customers.lastName}`,
+    firstName: customers.firstName,
     memberNumber: memberNumberSql,
     memberCode: memberCodeSql,
     phone: customers.phone,
@@ -364,6 +366,7 @@ function previewDetails(planEffective: boolean, periodEffective: boolean) {
       page.membership_id AS "membershipId",
       ${periodSelect},
       ${customers.firstName} || ' ' || ${customers.lastName} AS name,
+      ${customers.firstName} AS "firstName",
       ${memberNumberSql} AS "memberNumber",
       ${memberCodeSql} AS "memberCode",
       ${customers.phone} AS phone,
@@ -619,7 +622,7 @@ export class MembershipDeadlinesService {
           await tx.execute(sql`DECLARE deadline_export NO SCROLL CURSOR FOR
             SELECT name, "memberCode", site, plan, date, "paymentState"
             FROM (${query.getSQL()}) AS deadlines(
-              membership_id, period_id, name, "memberNumber", "memberCode", phone, site, plan, plan_id, date, "paymentState",
+              membership_id, period_id, name, first_name, "memberNumber", "memberCode", phone, site, plan, plan_id, date, "paymentState",
               member_id, site_id, amount_minor
             )`);
           return boundedDeadlineExport(async () => {

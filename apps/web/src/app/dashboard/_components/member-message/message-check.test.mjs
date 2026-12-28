@@ -4,7 +4,7 @@ import test from "node:test";
 import { parseMessageCheckAnswer, parseMessageCheckOutcome, parseMessageCheckRequest } from "./check.ts";
 import { answeredState, HIDDEN_CHANGE_MESSAGE, messageCheckBody, stoppedMessage } from "./message-state.ts";
 import { reminderFacts } from "../../deadlines/reminder.ts";
-import { reminderMessage } from "./texts.ts";
+import { detailValues, fillText, messageText, reminderMessageKey } from "./message-templates.ts";
 
 const id = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const PHONE = "+212612345678";
@@ -68,7 +68,8 @@ test("a membership that ended since the page loaded gets the ended text and can 
   assert.match(notice, /ont changé/);
   assert.equal(stoppedMessage(next), null);
   assert.deepEqual(messageCheckBody(next), { ...messageCheckBody(shown), ended: true });
-  assert.match(reminderMessage("fr", { name: "Amina", gym: "Atlas Gym", ...next.facts }), /a pris fin le 26\/12\/2026/);
+  const values = detailValues({ firstName: "Amina", gym: "Atlas Gym", memberCode: "124", ...next.facts });
+  assert.match(fillText(messageText([], reminderMessageKey(next.facts), "fr").body, values).text, /a pris fin le 26\/12\/2026/);
 });
 
 test("a settled, renewed or cancelled state explains why nothing can be sent", () => {

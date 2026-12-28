@@ -64,11 +64,12 @@ export function createSentQuestion(createKey: () => string) {
 export type MessageDraft = {
   language: MessageLanguage;
   text: string | null;
+  closing: string | null;
   asked: "open" | "uncertain" | null;
   question: ReturnType<typeof createSentQuestion>;
 };
 export type ChangeDraft = (update: (current: MessageDraft) => MessageDraft) => void;
 
 export function newMessageDraft(language: MessageLanguage, createKey: () => string): MessageDraft {
-  return { language, text: null, asked: null, question: createSentQuestion(createKey) };
+  return { language, text: null, closing: null, asked: null, question: createSentQuestion(createKey) };
 }

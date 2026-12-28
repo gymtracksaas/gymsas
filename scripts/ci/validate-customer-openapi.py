@@ -222,6 +222,7 @@ def validate_customer():
         "/memberships", "/memberships/{membershipId}",
         "/dashboard-overview", "/membership-deadlines", "/membership-deadlines/export", "/membership-deadlines/reminder-queue",
         "/membership-deadlines/{membershipId}/reminder-state", "/history",
+        "/message-texts", "/message-texts/{message}/{language}",
     ])
     check(paths == expected, f"path set mismatch: {paths}")
     check(not any(p.startswith("/v1") for p in paths), "/v1 prefix found")
@@ -243,8 +244,11 @@ def validate_customer():
                     cache == {"schema": {"type": "string", "const": "private, no-store"}},
                     f"{label} {code}: missing private, no-store header",
                 )
-                check("$ref" in response or "content" in response,
-                      f"{label} {code}: no content schema")
+                if code == "204":
+                    check("content" not in response, f"{label} 204: unexpected content")
+                else:
+                    check("$ref" in response or "content" in response,
+                          f"{label} {code}: no content schema")
             for required in ("400", "401", "403", "500", "503"):
                 check(required in responses, f"{label}: missing {required}")
             if method == "post":
@@ -252,11 +256,12 @@ def validate_customer():
                 check(success_code in responses, f"{label}: missing {success_code}")
             if method == "patch" or (method == "get" and "{" in path):
                 check("404" in responses, f"{label}: missing 404")
-            if method in ("post", "patch"):
+            if method in ("post", "patch", "put", "delete"):
                 check("409" in responses, f"{label}: missing 409")
+            if method in ("post", "patch", "put"):
                 check(op["requestBody"]["required"] is True,
                       f"{label}: requestBody not required")
-    check(ops == 30, f"expected 30 operations, found {ops}")
+    check(ops == 33, f"expected 33 operations, found {ops}")
 
     # --- query allowlists --------------------------------------------------------
     def params(path, method, location="query"):
@@ -266,7 +271,7 @@ def validate_customer():
             if resolve(p)["in"] == location
         )
 
-    for projected in ("/announcements", "/announcements/count", "/announcements/history", "/members", "/membership-plans", "/memberships", "/membership-deadlines", "/history"):
+    for projected in ("/announcements", "/announcements/count", "/announcements/history", "/members", "/membership-plans", "/memberships", "/membership-deadlines", "/history", "/message-texts"):
         check("X-Gymtrack-Workspace" in params(projected, "get", "header"),
               f"{projected} list must accept the workspace projection header")
 
@@ -336,6 +341,11 @@ def validate_customer():
           "a member with reminders is the member plus reminders")
     check(set(schemas["Reminder"]["properties"]) == {"id", "kind", "language", "subjectDate", "sentAt", "sentByName"},
           "a reminder never carries a phone, a text, a user ID, an email or a site")
+
+    check(set(schemas["MessageText"]["properties"]) == {"message", "language", "body", "closing"},
+          "a message text names only its message, language and parts")
+    check(set(schemas["GymHistoryEntry"]["properties"]["messageText"]["properties"]) == {"message", "language"},
+          "the gym history never carries a message text")
 
     duplicate = schemas["PossibleDuplicate"]
     check(set(duplicate["properties"]) - set(duplicate["required"]) == {"membershipEndDate"},
