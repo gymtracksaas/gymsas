@@ -16,7 +16,7 @@ import { currentSessionRevision } from "@/lib/auth/session-revision";
 import { markDashboardDataChanged } from "@/lib/view-data/route-freshness";
 import type { MemberFormAction } from "../actions";
 import { EMPTY_MEMBER_PREFILL, type MemberPrefill } from "../../_lib/member-prefill";
-import { MEMBER_CREATE_UNCERTAIN_MESSAGE, memberDetailHref, memberListHref, type Member } from "../contracts";
+import { MEMBER_CREATE_UNCERTAIN_MESSAGE, MEMBER_FULL_NAME_MAX_LENGTH, memberDetailHref, memberFullName, memberListHref, type Member } from "../contracts";
 import { setConfirmedDuplicates } from "../possible-duplicates";
 import { DuplicateWarningPanel, useDuplicateWarning } from "./duplicate-warning";
 
@@ -77,8 +77,7 @@ export function MemberForm({
   const unresolved = Boolean(state.outcomeUnknown);
   const [draft, setDraft] = useState({
     siteId: sites.some((site) => site.id === keptSite) ? keptSite : "",
-    firstName: member?.firstName ?? prefill.firstName,
-    lastName: member?.lastName ?? prefill.lastName,
+    fullName: member ? memberFullName(member) : prefill.fullName,
     phone: member?.phone ?? prefill.phone,
     email: member?.email ?? "",
     status: member?.status ?? "active",
@@ -165,15 +164,9 @@ export function MemberForm({
           </NativeSelect>
         </div>
       )}
-      <div className="grid gap-5 sm:grid-cols-2">
       <div>
-        <FieldLabel htmlFor="firstName">Prénom</FieldLabel>
-        <input autoComplete="given-name" className={inputClass} id="firstName" maxLength={100} name="firstName" required {...controlled("firstName")} />
-      </div>
-      <div>
-        <FieldLabel htmlFor="lastName">Nom</FieldLabel>
-        <input autoComplete="family-name" className={inputClass} id="lastName" maxLength={100} name="lastName" required {...controlled("lastName")} />
-      </div>
+        <FieldLabel htmlFor="fullName">Nom complet</FieldLabel>
+        <input autoComplete="name" className={inputClass} id="fullName" maxLength={MEMBER_FULL_NAME_MAX_LENGTH} name="fullName" required {...controlled("fullName")} />
       </div>
       <div>
         <FieldLabel htmlFor="phone">Téléphone</FieldLabel>

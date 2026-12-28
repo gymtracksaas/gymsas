@@ -97,8 +97,9 @@ export class MembersWriteService {
           siteId: string;
           memberNumber: bigint | string;
           memberCode: number;
-          firstName: string;
-          lastName: string;
+          fullName: string;
+          firstName: string | null;
+          lastName: string | null;
           phone: string | null;
           email: string | null;
           status: 'active' | 'inactive';
@@ -106,14 +107,14 @@ export class MembersWriteService {
           updatedAt: Date | string;
         }>(sql`
           INSERT INTO app.customers (
-            organization_id, site_id, first_name, last_name, phone, email, status
+            organization_id, site_id, full_name, first_name, last_name, phone, email, status
           ) VALUES (
-            ${values.organizationId}, ${values.siteId}, ${values.firstName},
+            ${values.organizationId}, ${values.siteId}, ${values.fullName}, ${values.firstName},
             ${values.lastName}, ${values.phone}, ${values.email}, ${values.status}
           )
           RETURNING id, organization_id AS "organizationId", site_id AS "siteId",
-            member_number AS "memberNumber", member_code AS "memberCode", first_name AS "firstName",
-            last_name AS "lastName", phone, email, status,
+            member_number AS "memberNumber", member_code AS "memberCode", full_name AS "fullName",
+            first_name AS "firstName", last_name AS "lastName", phone, email, status,
             created_at AS "createdAt", updated_at AS "updatedAt"
         `);
         if (!inserted || inserted.organizationId !== scope.organizationId || inserted.siteId !== input.siteId) {
@@ -177,6 +178,7 @@ export class MembersWriteService {
       }, async (tx, scope) => {
         const { memberId, patch } = deferred.value();
         const [previous] = await tx.select({
+          fullName: customers.fullName,
           firstName: customers.firstName,
           lastName: customers.lastName,
           phone: customers.phone,
@@ -184,14 +186,22 @@ export class MembersWriteService {
           status: customers.status,
         }).from(customers).where(and(eq(customers.id, memberId), customerPredicate(scope, customers)));
         if (!previous) throw new CustomerDomainError('NOT_FOUND');
-        const [row] = await tx.update(customers).set(memberUpdate(patch, new Date()))
+        const [row] = await tx.update(customers).set(memberUpdate(patch, new Date(), previous))
           .where(and(eq(customers.id, memberId), customerPredicate(scope, customers)))
           .returning();
         if (!row) throw new CustomerDomainError('NOT_FOUND');
-        const { status: previousStatus, ...previousPersonal } = previous;
-        const personal = historyChanges(previousPersonal, {
-          firstName: row.firstName, lastName: row.lastName, phone: row.phone, email: row.email,
-        });
+        const { status: previousStatus } = previous;
+        const legacyNamePatch = !Object.hasOwn(patch, 'fullName')
+          && (Object.hasOwn(patch, 'firstName') || Object.hasOwn(patch, 'lastName'));
+        const personal = legacyNamePatch
+          ? historyChanges(
+              { firstName: previous.firstName, lastName: previous.lastName, phone: previous.phone, email: previous.email },
+              { firstName: row.firstName, lastName: row.lastName, phone: row.phone, email: row.email },
+            )
+          : historyChanges(
+              { fullName: previous.fullName, phone: previous.phone, email: previous.email },
+              { fullName: row.fullName, phone: row.phone, email: row.email },
+            );
         const changes = historyChanges({ status: previousStatus }, { status: row.status });
         if (Object.keys(personal).length > 0 || Object.keys(changes).length > 0) {
           await recordAuditEvent(tx, {

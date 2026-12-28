@@ -13,6 +13,7 @@ export const ERASED_VALUE_LABEL = "Valeurs effacées avec le membre";
 const EMPTY_VALUE_LABEL = "Non renseigné";
 
 const FIELD_LABELS: Readonly<Record<string, string>> = {
+  fullName: "Nom complet",
   firstName: "Prénom",
   lastName: "Nom",
   phone: "Téléphone",

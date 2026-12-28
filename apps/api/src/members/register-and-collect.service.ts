@@ -16,6 +16,7 @@ import {
   type CustomerScope,
 } from '../customer-domain/scope/customer-scope.js';
 import { bodyRecord, required } from '../customer-domain/validation/body.js';
+import { createMemberNames } from '../customer-domain/validation/resources.js';
 import * as scalar from '../customer-domain/validation/scalars.js';
 import { DatabaseService, type DatabaseTransaction, type IdentityReadBudget } from '../database/database.service.js';
 import { idempotencyRequests, membershipPlans, memberships, sites } from '../database/schema/index.js';
@@ -56,14 +57,14 @@ function registrationPayment(body: Record<string, unknown>) {
 
 function registerAndCollectBody(value: unknown) {
   const body = bodyRecord(value, [
-    'siteId', 'firstName', 'lastName', 'phone', 'email', 'planId', 'startDate', 'endDate',
+    'siteId', 'fullName', 'firstName', 'lastName', 'phone', 'email', 'planId', 'startDate', 'endDate',
     'price', 'payment', 'pin', 'confirmedDuplicateIds',
   ]);
-  required(body, ['siteId', 'firstName', 'lastName', 'planId']);
+  required(body, ['siteId', 'planId']);
+  const names = createMemberNames(body);
   return {
     siteId: scalar.uuid(body.siteId),
-    firstName: scalar.memberName(body.firstName),
-    lastName: scalar.memberName(body.lastName),
+    ...names,
     phone: Object.hasOwn(body, 'phone') ? scalar.phone(body.phone) : null,
     email: Object.hasOwn(body, 'email') ? scalar.email(body.email) : null,
     planId: scalar.uuid(body.planId),
@@ -105,6 +106,7 @@ function registrationCommand(organizationId: string, actorAuthUserId: string, ke
 function registrationPayload(body: RegisterAndCollectInput) {
   return {
     siteId: body.siteId,
+    fullName: body.fullName,
     firstName: body.firstName,
     lastName: body.lastName,
     phone: body.phone,
@@ -195,6 +197,7 @@ export class RegisterAndCollectService {
           const endDate = membershipEndDate(startDate, plan.durationMonths);
           const values = memberInsert(organizationId, {
             siteId: body.siteId,
+            fullName: body.fullName,
             firstName: body.firstName,
             lastName: body.lastName,
             phone: body.phone,
@@ -207,8 +210,9 @@ export class RegisterAndCollectService {
             siteId: string;
             memberNumber: bigint | string;
             memberCode: number;
-            firstName: string;
-            lastName: string;
+            fullName: string;
+            firstName: string | null;
+            lastName: string | null;
             phone: string | null;
             email: string | null;
             status: 'active' | 'inactive';
@@ -216,14 +220,14 @@ export class RegisterAndCollectService {
             updatedAt: Date | string;
           }>(sql`
             INSERT INTO app.customers (
-              organization_id, site_id, first_name, last_name, phone, email, status
+              organization_id, site_id, full_name, first_name, last_name, phone, email, status
             ) VALUES (
-              ${values.organizationId}, ${values.siteId}, ${values.firstName},
+              ${values.organizationId}, ${values.siteId}, ${values.fullName}, ${values.firstName},
               ${values.lastName}, ${values.phone}, ${values.email}, ${values.status}
             )
             RETURNING id, organization_id AS "organizationId", site_id AS "siteId",
-              member_number AS "memberNumber", member_code AS "memberCode", first_name AS "firstName",
-              last_name AS "lastName", phone, email, status,
+              member_number AS "memberNumber", member_code AS "memberCode", full_name AS "fullName",
+              first_name AS "firstName", last_name AS "lastName", phone, email, status,
               created_at AS "createdAt", updated_at AS "updatedAt"
           `));
           const memberId = inserted?.id;

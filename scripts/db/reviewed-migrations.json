@@ -56,5 +56,14 @@
       "data rewrite"
     ],
     "reason": "Fills only the new base_ends_at column of app.gym_subscriptions from the existing ends_at where ends_at is set. No row is removed, no existing column value changes, and the previous API keeps working."
+  },
+  "20261228170000_member_full_name.sql": {
+    "checksum": "ef02b24fc430bd25a8bf1e0dae580071ad68c7c2038c31f3cfb2f746c18c274e",
+    "risks": [
+      "DROP",
+      "ALTER TABLE DROP",
+      "data rewrite"
+    ],
+    "reason": "Adds full_name to app.customers, backfills only the new full_name column from existing first_name and last_name without altering existing values, relaxes first_name/last_name checks to allow NULL when a member is saved with full_name only, updates generated search columns to cover full_name, adds a BEFORE INSERT OR UPDATE trigger so the previous API keeps working when writing first_name/last_name, and replaces private.payment_receipt_details in the same transaction to also expose full_name while preserving non-null first_name/last_name columns."
   }
 }

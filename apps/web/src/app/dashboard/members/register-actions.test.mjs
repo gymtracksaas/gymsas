@@ -78,6 +78,7 @@ const member = {
   id: MEMBER_ID,
   organizationId: ORGANIZATION_ID,
   siteId: SITE_ID,
+  fullName: "Amina Idrissi",
   firstName: "Amina",
   lastName: "Idrissi",
   phone: "+212612345678",
@@ -104,7 +105,7 @@ const receipt = {
   membershipId: membership.id,
   paymentId: id(21),
   exempt: false,
-  member: { id: MEMBER_ID, firstName: "Amina", lastName: "Idrissi", phone: "0612345678", memberCode: "124", memberNumber: "GT-000123" },
+  member: { id: MEMBER_ID, fullName: "Amina Idrissi", firstName: "Amina", lastName: "Idrissi", phone: "0612345678", memberCode: "124", memberNumber: "GT-000123" },
   site: { id: SITE_ID, name: "Downtown" },
   plan: { id: PLAN_ID, name: "Mensuel", durationMonths: 1 },
   startDate: "2026-11-01",
@@ -175,8 +176,7 @@ function registrationForm(overrides = {}) {
   form.set("organizationId", ORGANIZATION_ID);
   form.set("siteId", SITE_ID);
   form.set("idempotencyKey", ATTEMPT_KEY);
-  form.set("firstName", "Amina");
-  form.set("lastName", "Idrissi");
+  form.set("fullName", "Amina Idrissi");
   form.set("planId", PLAN_ID);
   form.set("startDate", "2026-11-01");
   form.set("phone", "0612345678");
@@ -199,8 +199,7 @@ test("a paid registration dispatches one idempotent POST and shows the receipt s
   assert.equal(dispatched[0].headers["idempotency-key"], ATTEMPT_KEY);
   assert.deepEqual(JSON.parse(dispatched[0].body), {
     siteId: SITE_ID,
-    firstName: "Amina",
-    lastName: "Idrissi",
+    fullName: "Amina Idrissi",
     planId: PLAN_ID,
     phone: "0612345678",
     startDate: "2026-11-01",
@@ -259,7 +258,7 @@ test("a retry after an unknown outcome reuses the same idempotency key and verif
 });
 
 test("a possible duplicate stops the registration as a certain answer and the confirmed one keeps the key", async () => {
-  const possibleDuplicates = [{ id: id(51), memberCode: "124", firstName: "Karim", lastName: "Idrissi", siteId: SITE_ID, siteName: "Centre", samePhone: true, sameName: false }];
+  const possibleDuplicates = [{ id: id(51), memberCode: "124", fullName: "Karim Idrissi", firstName: "Karim", lastName: "Idrissi", siteId: SITE_ID, siteName: "Centre", samePhone: true, sameName: false }];
   respond = () => Response.json({ possibleDuplicates });
   const warned = await registerAndCollectAction({ message: null }, registrationForm());
   assert.deepEqual(warned, { message: null, possibleDuplicates });

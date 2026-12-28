@@ -12,8 +12,7 @@ import { customers, memberships, sites } from '../database/schema/index.js';
 const MAX_SHOWN_DUPLICATES = 5;
 
 type DuplicateCandidate = {
-  firstName: string;
-  lastName: string;
+  fullName: string;
   phone: string | null;
   confirmedDuplicateIds?: readonly string[];
 };
@@ -21,6 +20,7 @@ type DuplicateCandidate = {
 type PossibleDuplicate = {
   id: string;
   memberCode: string;
+  fullName: string;
   firstName: string;
   lastName: string;
   siteId: string;
@@ -40,11 +40,11 @@ export function possibleDuplicatesColumn(
   candidate: DuplicateCandidate,
   rollout: RbacRolloutState,
 ): SQL<FoundDuplicate[] | null> {
-  const { firstName, lastName, phone, confirmedDuplicateIds } = candidate;
+  const { fullName, phone, confirmedDuplicateIds } = candidate;
   if (confirmedDuplicateIds === undefined) return sql<FoundDuplicate[] | null>`NULL::jsonb`;
   const samePhone = phone === null ? sql`false` : sql`coalesce(${customers.phone} = ${phone}, false)`;
   const nameKey = sql`(SELECT E'\\n' || form || E'\\n'
-    FROM private.search_key(private.search_words(${`${firstName} ${lastName}`})) AS form WHERE length(form) > 1)`;
+    FROM private.search_key(private.search_words(${fullName})) AS form WHERE length(form) > 1)`;
   const confirmed = confirmedDuplicateIds.length === 0
     ? sql`false`
     : inArray(customers.id, [...confirmedDuplicateIds]);
@@ -60,7 +60,9 @@ export function possibleDuplicatesColumn(
   return sql<FoundDuplicate[] | null>`(
     SELECT jsonb_agg(jsonb_build_object(
       'id', ranked.id, 'memberCode', ranked.member_code::text,
-      'firstName', ranked.first_name, 'lastName', ranked.last_name,
+      'fullName', ranked.full_name,
+      'firstName', COALESCE(ranked.first_name, ranked.full_name),
+      'lastName', COALESCE(ranked.last_name, ''),
       'siteId', ranked.site_id, 'siteName', site.name,
       'samePhone', ranked.same_phone, 'sameName', ranked.same_name, 'archived', ranked.archived_at IS NOT NULL,
       'shown', ranked.matched AND ranked.place <= ${MAX_SHOWN_DUPLICATES}
@@ -72,7 +74,7 @@ export function possibleDuplicatesColumn(
       ) AS place
       FROM (
         SELECT customers.id, customers.organization_id, customers.site_id, customers.member_code,
-          customers.first_name, customers.last_name, customers.created_at, customers.archived_at,
+          customers.full_name, customers.first_name, customers.last_name, customers.created_at, customers.archived_at,
           ${samePhone} AS same_phone,
           coalesce(strpos(customers.search_key, ${nameKey}) > 0, false) AS same_name,
           ${confirmed} AS confirmed
@@ -90,6 +92,7 @@ function toPossibleDuplicate(found: FoundDuplicate): PossibleDuplicate {
   return {
     id: found.id,
     memberCode: found.memberCode,
+    fullName: found.fullName,
     firstName: found.firstName,
     lastName: found.lastName,
     siteId: found.siteId,

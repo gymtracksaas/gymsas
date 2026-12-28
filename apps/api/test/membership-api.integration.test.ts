@@ -532,6 +532,7 @@ describe('Membership HTTP API through restricted PostgreSQL role', () => {
     expect(Object.keys(response.body.relations.member).sort()).toEqual([
       'access',
       'firstName',
+      'fullName',
       'id',
       'lastName',
       'organizationId',

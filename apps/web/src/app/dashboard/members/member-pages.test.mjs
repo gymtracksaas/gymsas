@@ -24,7 +24,7 @@ const organization = {
 };
 const member = (n, overrides = {}) => ({
   id: id(50 + n), organizationId: organization.id, siteId: id(2), memberCode: String(99 + n), memberNumber: `GT-${String(n).padStart(6, "0")}`,
-  firstName: "Amine", lastName: "Demo", phone: "+212600000011", email: "amine@example.test", status: "active",
+  fullName: "Amine Demo", firstName: "Amine", lastName: "Demo", phone: "+212600000011", email: "amine@example.test", status: "active",
   createdAt: "2026-10-12T12:00:00.000Z", updatedAt: "2026-10-12T12:00:00.000Z", ...overrides,
 });
 const page = (items) => ({ items, limit: 25, offset: 0, hasMore: false });
@@ -101,7 +101,7 @@ const membership = (n, status, startDate, endDate, localDate = "2026-12-20") => 
   id: id(70 + n), organizationId: organization.id, siteId: id(2), memberId: id(51), planId: id(5),
   startDate, endDate, status: "active", createdAt: "2026-10-12T12:00:00.000Z", updatedAt: "2026-10-12T12:00:00.000Z",
   validity: { status, localDate, timezone: "Africa/Casablanca", evaluatedAt: `${localDate}T12:00:00.000Z` },
-  member: { id: id(51), firstName: "Amine", lastName: "Demo" }, plan: { id: id(5), name: "Mensuel" },
+  member: { id: id(51), fullName: "Amine Demo", firstName: "Amine", lastName: "Demo" }, plan: { id: id(5), name: "Mensuel" },
 });
 const period = (n, overrides = {}) => ({
   id: id(80 + n), membershipId: id(71), memberId: id(51), siteId: id(2), startsOn: "2026-12-01", endsOnExclusive: "2027-01-01",
@@ -188,7 +188,7 @@ test("the page and the popup use one profile screen and links return to the righ
 
 test("the duplicate panel shows an end date only when the role may read it", async () => {
   const { DuplicateWarningPanel } = await import("./_components/duplicate-warning.tsx");
-  const match = { id: id(51), memberCode: "124", firstName: "Karim", lastName: "Alaoui", siteId: id(2), siteName: "Centre", samePhone: true, sameName: false };
+  const match = { id: id(51), memberCode: "124", fullName: "Karim Alaoui", firstName: "Karim", lastName: "Alaoui", siteId: id(2), siteName: "Centre", samePhone: true, sameName: false };
   const panel = (possible) => renderToStaticMarkup(createElement(DuplicateWarningPanel, {
     duplicates: [possible], organizationId: organization.id, pending: false, onCreate() {}, onEdit() {}, onOpenProfile() {},
   }));

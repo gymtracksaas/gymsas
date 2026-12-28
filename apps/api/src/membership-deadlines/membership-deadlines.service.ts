@@ -108,8 +108,8 @@ function deadlineRows(
   return tx.select({
     membershipId: memberships.id,
     periodId: membershipPeriods.id,
-    name: sql<string>`${customers.firstName} || ' ' || ${customers.lastName}`,
-    firstName: customers.firstName,
+    name: customers.fullName,
+    firstName: sql<string>`COALESCE(${customers.firstName}, ${customers.fullName})`,
     memberNumber: memberNumberSql,
     memberCode: memberCodeSql,
     phone: customers.phone,

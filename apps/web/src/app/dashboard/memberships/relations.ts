@@ -1,9 +1,10 @@
 import type { ResponseValidator } from "@/lib/api/customer-api";
 import { validateMembershipPage } from "./contracts.ts";
+import { memberFullName } from "../members/contracts.ts";
 import { validateMembershipRead, type MembershipRead } from "./validity.ts";
 
 export interface MembershipWithRelations extends MembershipRead {
-  member: { id: string; firstName: string; lastName: string } | null;
+  member: { id: string; fullName: string; firstName: string; lastName: string } | null;
   plan: { id: string; name: string } | null;
 }
 
@@ -28,7 +29,14 @@ export const validateMembershipRelations: ResponseValidator<MembershipWithRelati
   if (plan && typeof plan.name !== "string") throw new Error("Invalid plan summary");
   return {
     ...membership,
-    member: member ? { id: membership.memberId, firstName: member.firstName as string, lastName: member.lastName as string } : null,
+    member: member
+      ? {
+          id: membership.memberId,
+          fullName: typeof member.fullName === "string" && member.fullName.trim() ? member.fullName : memberFullName({ firstName: member.firstName as string, lastName: member.lastName as string }),
+          firstName: member.firstName as string,
+          lastName: member.lastName as string,
+        }
+      : null,
     plan: plan ? { id: membership.planId, name: plan.name as string } : null,
   };
 };

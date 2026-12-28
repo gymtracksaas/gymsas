@@ -34,8 +34,7 @@ export const REGISTRATION_INACCESSIBLE_MESSAGE =
 export interface RegisterCollectFields {
   organizationId: string;
   siteId: string;
-  firstName: string;
-  lastName: string;
+  fullName: string;
   phone: string | null;
   email: string | null;
   planId: string;
@@ -84,11 +83,10 @@ export function registerCollectFields(data: FormData): RegisterCollectFields | n
   const organizationId = value("organizationId");
   const siteId = value("siteId");
   const idempotencyKey = value("idempotencyKey");
-  const firstName = value("firstName");
-  const lastName = value("lastName");
+  const fullName = value("fullName");
   const planId = value("planId");
   if (!UUID.test(organizationId) || !UUID.test(siteId) || !UUID.test(idempotencyKey) || !UUID.test(planId) ||
-      !firstName || firstName.length > 100 || !lastName || lastName.length > 100) {
+      !fullName || fullName.length > 200) {
     return null;
   }
   const phone = value("phone");
@@ -114,8 +112,7 @@ export function registerCollectFields(data: FormData): RegisterCollectFields | n
   return {
     organizationId,
     siteId,
-    firstName,
-    lastName,
+    fullName,
     phone: phone || null,
     email: email || null,
     planId,
@@ -132,8 +129,7 @@ export function registerCollectFields(data: FormData): RegisterCollectFields | n
 export function registerCollectBody(fields: RegisterCollectFields): Record<string, unknown> {
   return {
     siteId: fields.siteId,
-    firstName: fields.firstName,
-    lastName: fields.lastName,
+    fullName: fields.fullName,
     planId: fields.planId,
     ...(fields.phone ? { phone: fields.phone } : {}),
     ...(fields.email ? { email: fields.email } : {}),

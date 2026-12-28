@@ -29,7 +29,7 @@ import { membershipDateText, membershipPaymentText } from "../_lib/membership-pa
 import { workspaceHref } from "../_lib/workspace-href";
 import { checkoutCapabilities } from "../deadlines/checkout-capabilities";
 import { CheckoutWorkspace } from "../deadlines/checkout-workspace";
-import { canCreateMember, canFilterBySite, memberDetailHref, memberListHref, memberPageResponseValidator, memberSiteName, validUuid, type MemberListFilters, type MemberPage } from "./contracts";
+import { canCreateMember, canFilterBySite, memberDetailHref, memberFullName, memberListHref, memberPageResponseValidator, memberSiteName, validUuid, type MemberListFilters, type MemberPage } from "./contracts";
 import { archivedOn } from "./member-archive";
 import { REGISTER_COLLECT_LABEL } from "./register-contract";
 import type { MeContextOrganization } from "@/lib/api/me-context";
@@ -227,12 +227,12 @@ function MemberRows({ page, organization, canCreate, filters, offset }: { page: 
       <ul className={recordListClass}>
         {page.items.map((member) => (
           <li className={recordRowClass} key={member.id}>
-            <InitialsMark name={`${member.firstName} ${member.lastName}`} />
+            <InitialsMark name={memberFullName(member)} />
             <div className="min-w-0 flex-1">
               <div className="lg:flex lg:items-center lg:gap-6">
                 <p className="min-w-0 break-words lg:flex-1">
                   <span className="font-medium">
-                    {member.firstName} {member.lastName}
+                    {memberFullName(member)}
                   </span>
                   {memberReference(member) ? (
                     <>

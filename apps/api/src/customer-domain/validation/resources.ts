@@ -9,6 +9,7 @@ import { pagination, queryRecord } from './query.js';
 import { effectiveMembershipStatuses } from '../contracts/membership-validity.js';
 
 const memberFields = {
+  fullName: scalar.memberFullName,
   firstName: scalar.memberName,
   lastName: scalar.memberName,
   phone: scalar.nullable(scalar.phone),
@@ -30,13 +31,38 @@ const membershipFields = {
   status: scalar.enumValue(membershipStatuses),
 };
 
+export function createMemberNames(body: Record<string, unknown>): {
+  fullName: string;
+  firstName: string | null;
+  lastName: string | null;
+} {
+  const hasFull = Object.hasOwn(body, 'fullName');
+  const hasFirst = Object.hasOwn(body, 'firstName');
+  const hasLast = Object.hasOwn(body, 'lastName');
+  if (!hasFull && !hasFirst && !hasLast) invalidRequest();
+  if (hasFull) {
+    const fullName = scalar.memberFullName(body.fullName);
+    if (hasFirst !== hasLast) invalidRequest();
+    const firstName = hasFirst ? scalar.memberName(body.firstName) : null;
+    const lastName = hasLast ? scalar.memberName(body.lastName) : null;
+    return { fullName, firstName, lastName };
+  }
+  if (!hasFirst || !hasLast) invalidRequest();
+  const firstName = scalar.memberName(body.firstName);
+  const lastName = scalar.memberName(body.lastName);
+  return {
+    fullName: `${firstName} ${lastName}`,
+    firstName,
+    lastName,
+  };
+}
 export function createMember(value: unknown) {
   const body = bodyRecord(value, ['siteId', ...Object.keys(memberFields), 'confirmedDuplicateIds']);
-  required(body, ['siteId', 'firstName', 'lastName']);
+  required(body, ['siteId']);
+  const names = createMemberNames(body);
   return {
     siteId: scalar.uuid(body.siteId),
-    firstName: scalar.memberName(body.firstName),
-    lastName: scalar.memberName(body.lastName),
+    ...names,
     phone: Object.hasOwn(body, 'phone') ? memberFields.phone(body.phone) : null,
     email: Object.hasOwn(body, 'email') ? memberFields.email(body.email) : null,
     status: Object.hasOwn(body, 'status')

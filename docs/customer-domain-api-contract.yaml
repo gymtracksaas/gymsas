@@ -1803,13 +1803,13 @@ components:
             properties:
               field:
                 type: string
-                enum: [firstName, lastName, phone, email, status, planName, startDate, endDate, name, description, durationMonths, price, currency, isActive, roleName, timezone, cashPinRequired]
+                enum: [fullName, firstName, lastName, phone, email, status, planName, startDate, endDate, name, description, durationMonths, price, currency, isActive, roleName, timezone, cashPinRequired]
               from: { type: [string, "null"] }
               to: { type: [string, "null"] }
         erasedFields:
           type: array
           description: Changed personal fields whose values no longer exist.
-          items: { type: string, enum: [firstName, lastName, phone, email, reason] }
+          items: { type: string, enum: [fullName, firstName, lastName, phone, email, reason] }
         permissions:
           type: [object, "null"]
           additionalProperties: false
@@ -2137,12 +2137,19 @@ components:
         whitespace-only value means no search and normalizes to the filter being
         omitted. A longer value, a non-string value or a repeated parameter is
         400 VALIDATION_ERROR.
+    FullName:
+      type: string
+      minLength: 1
+      maxLength: 200
+      description: Member full name stored as one text value (trimmed; never split).
     CreateMember:
       type: object
       additionalProperties: false
-      required: [siteId, firstName, lastName]
+      required: [siteId]
+      description: Provide fullName (preferred) or legacy firstName and lastName.
       properties:
         siteId: { $ref: "#/components/schemas/Uuid" }
+        fullName: { $ref: "#/components/schemas/FullName" }
         firstName: { $ref: "#/components/schemas/Name" }
         lastName: { $ref: "#/components/schemas/Name" }
         phone: { $ref: "#/components/schemas/Phone" }
@@ -2172,12 +2179,13 @@ components:
     PossibleDuplicate:
       type: object
       additionalProperties: false
-      required: [id, memberCode, firstName, lastName, siteId, siteName, samePhone, sameName, archived]
+      required: [id, memberCode, fullName, firstName, lastName, siteId, siteName, samePhone, sameName, archived]
       properties:
         id: { $ref: "#/components/schemas/Uuid" }
         memberCode: { $ref: "#/components/schemas/MemberCode" }
-        firstName: { $ref: "#/components/schemas/Name" }
-        lastName: { $ref: "#/components/schemas/Name" }
+        fullName: { $ref: "#/components/schemas/FullName" }
+        firstName: { type: string }
+        lastName: { type: string }
         siteId: { $ref: "#/components/schemas/Uuid" }
         siteName: { type: string }
         samePhone: { type: boolean }
@@ -2196,6 +2204,7 @@ components:
       minProperties: 1
       description: Omitted preserves value; null clears only phone/email. Tenant, site, id and timestamps immutable.
       properties:
+        fullName: { $ref: "#/components/schemas/FullName" }
         firstName: { $ref: "#/components/schemas/Name" }
         lastName: { $ref: "#/components/schemas/Name" }
         phone: { $ref: "#/components/schemas/Phone" }
@@ -2227,14 +2236,16 @@ components:
     RegisterAndCollectInput:
       type: object
       additionalProperties: false
-      required: [siteId, firstName, lastName, planId]
+      required: [siteId, planId]
       description: >-
-        Member fields plus the plan to bill. The member is always created
-        active; there is no status key. Omitted startDate resolves to the
-        site's current local day on first execution only. payment, price and
-        endDate go together and also need startDate.
+        Member fields (fullName preferred, or legacy firstName and lastName)
+        plus the plan to bill. The member is always created active; there is no
+        status key. Omitted startDate resolves to the site's current local day
+        on first execution only. payment, price and endDate go together and
+        also need startDate.
       properties:
         siteId: { $ref: "#/components/schemas/Uuid" }
+        fullName: { $ref: "#/components/schemas/FullName" }
         firstName: { $ref: "#/components/schemas/Name" }
         lastName: { $ref: "#/components/schemas/Name" }
         phone: { $ref: "#/components/schemas/Phone" }
@@ -2397,6 +2408,7 @@ components:
           siteId,
           memberNumber,
           memberCode,
+          fullName,
           firstName,
           lastName,
           phone,
@@ -2411,8 +2423,9 @@ components:
         siteId: { $ref: "#/components/schemas/Uuid" }
         memberNumber: { type: string, pattern: '^GT-[0-9]{6,}$' }
         memberCode: { $ref: "#/components/schemas/MemberCode" }
-        firstName: { $ref: "#/components/schemas/Name" }
-        lastName: { $ref: "#/components/schemas/Name" }
+        fullName: { $ref: "#/components/schemas/FullName" }
+        firstName: { type: string }
+        lastName: { type: string }
         phone: { $ref: "#/components/schemas/Phone" }
         email: { $ref: "#/components/schemas/Email" }
         status: { $ref: "#/components/schemas/MemberStatus" }
@@ -2432,7 +2445,7 @@ components:
     MemberWithReminders:
       type: object
       additionalProperties: false
-      required: [id, organizationId, siteId, memberNumber, memberCode, firstName, lastName, phone, email, status, photoVersion, archivedAt, createdAt, updatedAt, reminders]
+      required: [id, organizationId, siteId, memberNumber, memberCode, fullName, firstName, lastName, phone, email, status, photoVersion, archivedAt, createdAt, updatedAt, reminders]
       properties:
         <<: *memberProperties
         reminders: &memberReminders
@@ -2447,7 +2460,7 @@ components:
     MemberWithMembershipSummary:
       type: object
       additionalProperties: false
-      required: [id, organizationId, siteId, memberNumber, memberCode, firstName, lastName, phone, email, status, photoVersion, archivedAt, createdAt, updatedAt, membershipSummary]
+      required: [id, organizationId, siteId, memberNumber, memberCode, fullName, firstName, lastName, phone, email, status, photoVersion, archivedAt, createdAt, updatedAt, membershipSummary]
       properties:
         <<: *memberProperties
         membershipSummary: &memberSummary
@@ -2458,7 +2471,7 @@ components:
     MemberSearchItem:
       type: object
       additionalProperties: false
-      required: [id, organizationId, siteId, memberNumber, memberCode, firstName, lastName, phone, email, status, photoVersion, archivedAt, createdAt, updatedAt, matchReason]
+      required: [id, organizationId, siteId, memberNumber, memberCode, fullName, firstName, lastName, phone, email, status, photoVersion, archivedAt, createdAt, updatedAt, matchReason]
       properties:
         <<: *memberProperties
         matchReason:
@@ -2469,7 +2482,7 @@ components:
     MemberProfile:
       type: object
       additionalProperties: false
-      required: [id, organizationId, siteId, memberNumber, memberCode, firstName, lastName, phone, email, status, photoVersion, archivedAt, createdAt, updatedAt, reminders]
+      required: [id, organizationId, siteId, memberNumber, memberCode, fullName, firstName, lastName, phone, email, status, photoVersion, archivedAt, createdAt, updatedAt, reminders]
       properties:
         <<: *memberProperties
         reminders: *memberReminders
@@ -2627,9 +2640,10 @@ components:
         member:
           type: [object, "null"]
           additionalProperties: false
-          required: [id, firstName, lastName]
+          required: [id, fullName, firstName, lastName]
           properties:
             id: { $ref: "#/components/schemas/Uuid" }
+            fullName: { type: string }
             firstName: { type: string }
             lastName: { type: string }
         plan:
@@ -2654,14 +2668,15 @@ components:
       oneOf:
         - type: object
           additionalProperties: false
-          required: [access, id, organizationId, siteId, firstName, lastName]
+          required: [access, id, organizationId, siteId, fullName, firstName, lastName]
           properties:
             access: { const: granted }
             id: { $ref: "#/components/schemas/Uuid" }
             organizationId: { $ref: "#/components/schemas/Uuid" }
             siteId: { $ref: "#/components/schemas/Uuid" }
-            firstName: { $ref: "#/components/schemas/Name" }
-            lastName: { $ref: "#/components/schemas/Name" }
+            fullName: { $ref: "#/components/schemas/FullName" }
+            firstName: { type: string }
+            lastName: { type: string }
         - type: object
           additionalProperties: false
           required: [access]

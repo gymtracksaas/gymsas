@@ -36,9 +36,10 @@ export function membershipFilters(params: SearchValues) {
 }
 
 export function memberChoiceLabel(
-  member: { firstName: string; lastName: string; phone: string | null; siteId: string },
+  member: { fullName?: string | null; firstName: string; lastName: string; phone: string | null; siteId: string },
   sites: readonly { id: string; name: string }[],
 ): string {
   const site = sites.find((entry) => entry.id.toLowerCase() === member.siteId.toLowerCase());
-  return [`${member.firstName} ${member.lastName}`, site?.name, member.phone].filter(Boolean).join(" · ");
+  const name = member.fullName?.trim() || [member.firstName, member.lastName].filter(Boolean).join(" ");
+  return [name, site?.name, member.phone].filter(Boolean).join(" · ");
 }

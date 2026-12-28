@@ -13,7 +13,7 @@ type Admin = CustomerPostgresHarness['admin'];
 
 const PHONE = '+212612345678';
 const MEMBER_KEYS = [
-  'archivedAt', 'createdAt', 'email', 'firstName', 'id', 'lastName', 'memberCode', 'memberNumber', 'organizationId',
+  'archivedAt', 'createdAt', 'email', 'firstName', 'fullName', 'id', 'lastName', 'memberCode', 'memberNumber', 'organizationId',
   'phone', 'photoVersion', 'siteId', 'status', 'updatedAt',
 ];
 const DESK_PERMISSIONS = [

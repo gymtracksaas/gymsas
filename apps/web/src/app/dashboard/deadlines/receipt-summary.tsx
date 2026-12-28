@@ -3,6 +3,7 @@
 import { useCallback, useState } from "react";
 import { formatSiteDate } from "@/lib/format";
 import { memberReference } from "@/lib/member-code";
+import { memberFullName } from "../members/contracts";
 import { Button } from "@/components/ui/button";
 import { MessageButton } from "../_components/member-message/message-button";
 
@@ -22,7 +23,7 @@ export function ReceiptSummaryCard({ receipt, operation, timeZone, className }: 
     membershipId: receipt.membershipId,
     memberId: receipt.member.id,
     siteId: receipt.site.id,
-    name: `${receipt.member.firstName} ${receipt.member.lastName}`,
+    name: memberFullName(receipt.member),
     firstName: receipt.member.firstName,
     memberCode: receipt.member.memberCode,
     phone: knownPhone?.receipt === receiptKey ? knownPhone.phone : receipt.member.phone,
@@ -33,7 +34,7 @@ export function ReceiptSummaryCard({ receipt, operation, timeZone, className }: 
   const title = receipt.exempt ? receiptLabels.freeTitle : receiptLabels.title;
   const methodLabel = receipt.exempt ? receiptLabels.free : receiptLabels.cash;
   const rows: Array<[string, string]> = [
-    [receiptLabels.member, `${receipt.member.firstName} ${receipt.member.lastName} · ${memberReference(receipt.member)}`],
+    [receiptLabels.member, `${memberFullName(receipt.member)} · ${memberReference(receipt.member)}`],
     [receiptLabels.site, receipt.site.name],
     [receiptLabels.plan, `${receipt.plan.name} · ${receipt.plan.durationMonths} mois`],
     [receiptLabels.period, receiptPeriodLine(receipt)],

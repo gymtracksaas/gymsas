@@ -12,6 +12,7 @@ import { validateMembershipDetailRead } from "../validity";
 import { MembershipValidityView } from "../_components/membership-validity";
 import { selectedOrganization } from "@/app/dashboard/_lib/selected-organization";
 import { workspaceHref } from "../../_lib/workspace-href";
+import { memberFullName } from "../../members/contracts";
 import { MEMBERSHIP_LINK } from "../_components/membership-list";
 import { formatPrice, formatSiteDate } from "@/lib/format";
 import { CheckoutWorkspace } from "../../deadlines/checkout-workspace";
@@ -71,7 +72,7 @@ export default async function MembershipDetailPage({ params, searchParams }: { p
   const periods = periodsResult?.ok && periodsResult.organizationId === membershipResult.organizationId ? periodsResult.data : null;
   const cashTarget = {
     membershipId: membership.id,
-    name: memberResult.ok ? `${memberResult.data.firstName} ${memberResult.data.lastName}` : "",
+    name: memberResult.ok ? memberFullName(memberResult.data) : "",
     memberCode: null,
     memberNumber: "",
     site: site?.name ?? "",
@@ -93,7 +94,7 @@ export default async function MembershipDetailPage({ params, searchParams }: { p
     <div className="grid items-start gap-5 xl:grid-cols-2">
     <DetailCard>
       <DetailList>
-        <Detail label="Membre">{memberResult.ok ? <Link className={MEMBERSHIP_LINK} href={workspaceHref(`/dashboard/members/${membership.memberId}`, membershipResult.organizationId)} prefetch={false} scroll={false}>{memberResult.data.firstName} {memberResult.data.lastName}</Link> : <span className="text-muted-foreground">{membershipRelationLabel(memberResult.failure, "member")}</span>}</Detail>
+        <Detail label="Membre">{memberResult.ok ? <Link className={MEMBERSHIP_LINK} href={workspaceHref(`/dashboard/members/${membership.memberId}`, membershipResult.organizationId)} prefetch={false} scroll={false}>{memberFullName(memberResult.data)}</Link> : <span className="text-muted-foreground">{membershipRelationLabel(memberResult.failure, "member")}</span>}</Detail>
         <Detail label="Formule">{planResult.ok ? <><Link className={MEMBERSHIP_LINK} href={workspaceHref(`/dashboard/plans/${membership.planId}`, membershipResult.organizationId)} prefetch={false}>{planResult.data.name}</Link> · {formatPrice(planResult.data.price, planResult.data.currency)}</> : <span className="text-muted-foreground">{membershipRelationLabel(planResult.failure, "plan")}</span>}</Detail>
         <Detail label="Date de début"><time dateTime={membership.startDate}>{formatSiteDate(membership.startDate)}</time></Detail>
         <Detail label={dateMeaningLabels.membershipEnds}><time dateTime={membership.endDate}>{formatSiteDate(membership.endDate)}</time></Detail>

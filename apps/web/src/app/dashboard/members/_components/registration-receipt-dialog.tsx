@@ -7,11 +7,12 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { formatPrice, formatSiteDate } from "@/lib/format";
 import { memberReference } from "@/lib/member-code";
+import { memberFullName } from "../contracts";
 import type { ReceiptSummary } from "../../deadlines/receipt";
 import { ReceiptSummaryCard } from "../../deadlines/receipt-summary";
 
 export function formatRegisteredMemberLabel(receipt: ReceiptSummary): string {
-  return `${receipt.member.firstName} ${receipt.member.lastName} · ${memberReference(receipt.member)}`;
+  return `${memberFullName(receipt.member)} · ${memberReference(receipt.member)}`;
 }
 
 type ReceiptProps = {

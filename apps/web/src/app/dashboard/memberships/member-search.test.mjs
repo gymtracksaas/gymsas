@@ -16,6 +16,7 @@ function member(overrides = {}) {
     siteId: SITE,
     memberCode: "190",
     memberNumber: "GT-000090",
+    fullName: "Test Member",
     firstName: "Test",
     lastName: "Member",
     phone: null,

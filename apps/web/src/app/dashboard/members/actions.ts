@@ -6,7 +6,7 @@ import { redirect } from "next/navigation";
 import { createCustomerApiRequester, type CustomerApiRequester, type CustomerFailure } from "@/lib/api/customer-api";
 import type { MeContextOrganization } from "@/lib/api/me-context";
 import { normalizePhone } from "../../../lib/phone.ts";
-import { canCreateMemberAtSite, INVALID_MEMBER_PHONE_MESSAGE, MEMBER_GONE_UNSAVED_MESSAGE, MEMBER_CREATE_UNCERTAIN_MESSAGE, memberDetailHref, memberFailureMessage, memberResponseValidator, validUuid, type Member } from "./contracts";
+import { canCreateMemberAtSite, INVALID_MEMBER_PHONE_MESSAGE, MEMBER_FULL_NAME_MAX_LENGTH, MEMBER_GONE_UNSAVED_MESSAGE, MEMBER_CREATE_UNCERTAIN_MESSAGE, memberDetailHref, memberFailureMessage, memberResponseValidator, validUuid, type Member } from "./contracts";
 import { MOVE_REASON_LIMIT, MOVE_UNCERTAIN_MESSAGE, moveFailureMessage, type MemberMove, type MemberMoveResult } from "./member-move.ts";
 import { ARCHIVE_UNCERTAIN_MESSAGE, archiveFailureMessage, MEMBERSHIP_STILL_RUNNING, type MemberArchiveResult } from "./member-archive.ts";
 import { registrationReceiptLookup, type RegistrationReceiptLookup, registerCollectBody, registerCollectFields, registerCollectFailureMessage, registerCollectValidator, type RegisterCollectResult } from "./register-contract";
@@ -56,14 +56,13 @@ const value = (data: FormData, key: string): string => {
   return typeof entry === "string" ? entry.trim() : "";
 };
 
-function fields(data: FormData): { firstName: string; lastName: string; phone: string | null; email: string | null; status: "active" | "inactive" } | null {
-  const firstName = value(data, "firstName");
-  const lastName = value(data, "lastName");
+function fields(data: FormData): { fullName: string; phone: string | null; email: string | null; status: "active" | "inactive" } | null {
+  const fullName = value(data, "fullName");
   const status = value(data, "status");
   const phoneValue = value(data, "phone");
   const emailValue = value(data, "email");
-  if (!firstName || !lastName || (status !== "active" && status !== "inactive")) return null;
-  return { firstName, lastName, phone: phoneValue || null, email: emailValue || null, status };
+  if (!fullName || fullName.length > MEMBER_FULL_NAME_MAX_LENGTH || (status !== "active" && status !== "inactive")) return null;
+  return { fullName, phone: phoneValue || null, email: emailValue || null, status };
 }
 
 export async function createMemberAction(state: MemberFormState, data: FormData): Promise<MemberFormState> {
@@ -74,7 +73,7 @@ export async function createMemberAction(state: MemberFormState, data: FormData)
   const siteId = value(data, "siteId");
   const payload = fields(data);
   const confirmedDuplicateIds = confirmedDuplicates(data);
-  if (!payload || !siteId || !confirmedDuplicateIds || (idempotencyKey && !validUuid(idempotencyKey))) return { message: "Saisissez un prénom et un nom, puis choisissez un site." };
+  if (!payload || !siteId || !confirmedDuplicateIds || (idempotencyKey && !validUuid(idempotencyKey))) return { message: "Saisissez un nom complet, puis choisissez un site." };
 
   const result = await createCustomerApiRequester().mutate<Member | DuplicateWarning>({
     path: "/members",
@@ -199,7 +198,8 @@ export async function updateMemberAction(state: MemberFormState, data: FormData)
   const organizationId = value(data, "organizationId");
   const memberId = value(data, "memberId");
   const payload = fields(data);
-  if (!payload || !memberId) return { message: "Saisissez des informations de membre valides." };
+  if (!memberId) return { message: "Saisissez des informations de membre valides." };
+  if (!payload) return { message: "Saisissez un nom complet valide." };
 
   const updated = await createCustomerApiRequester().mutate<Member>({
     path: `/members/${memberId}`,
