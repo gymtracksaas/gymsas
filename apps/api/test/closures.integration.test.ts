@@ -1293,27 +1293,30 @@ describe('gym closures on real PostgreSQL', () => {
       CROSS JOIN generate_series(0, 3) AS m
     `;
     await admin`
-      WITH inserted_periods AS (
-        INSERT INTO app.membership_periods(
-          organization_id, site_id, customer_id, membership_id,
-          starts_on, ends_on_exclusive, due_date, price_minor, status
-        )
-        SELECT ${gym.org}::uuid, ${gym.siteA}::uuid,
-          ('00000000-0000-4000-8000-' || lpad((400000 + g)::text, 12, '0'))::uuid,
-          ('00000000-0000-4000-8000-' || lpad((300000 + g / 2)::text, 12, '0'))::uuid,
-          '2026-05-01'::date, '2026-06-01'::date, '2026-05-01'::date,
-          25000, 'expected'
-        FROM generate_series(2, 2000, 2) AS g
-        RETURNING id, organization_id
-      ),
-      inserted_payments AS (
+      INSERT INTO app.membership_periods(
+        organization_id, site_id, customer_id, membership_id,
+        starts_on, ends_on_exclusive, due_date, price_minor, status
+      )
+      SELECT ${gym.org}::uuid, ${gym.siteA}::uuid,
+        ('00000000-0000-4000-8000-' || lpad((400000 + g)::text, 12, '0'))::uuid,
+        ('00000000-0000-4000-8000-' || lpad((300000 + g / 2)::text, 12, '0'))::uuid,
+        '2026-05-01'::date, '2026-06-01'::date, '2026-05-01'::date,
+        25000, 'expected'
+      FROM generate_series(2, 2000, 2) AS g
+    `;
+    await admin`
+      WITH inserted_payments AS (
         INSERT INTO app.payments(
           organization_id, membership_period_id, amount_minor,
           received_at, recorded_at, recorded_by_auth_user_id, collected_site_id
         )
-        SELECT organization_id, id, 25000, '2026-05-02T10:00:00Z'::timestamptz,
+        SELECT p.organization_id, p.id, 25000, '2026-05-02T10:00:00Z'::timestamptz,
           '2026-05-02T10:00:00Z'::timestamptz, ${gym.owner}::uuid, ${gym.siteA}::uuid
-        FROM inserted_periods
+        FROM app.membership_periods p
+        JOIN app.memberships m
+          ON m.organization_id = p.organization_id AND m.id = p.membership_id
+        WHERE p.organization_id = ${gym.org}
+          AND m.start_date = '2026-05-01'::date
         RETURNING id, organization_id, membership_period_id
       )
       INSERT INTO app.period_settlements(organization_id, membership_period_id, payment_id)
