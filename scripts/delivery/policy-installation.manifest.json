@@ -10,7 +10,7 @@
   "pnpm": {
     "version": "11.15.0",
     "lockfile": "pnpm-lock.yaml",
-    "lockfileSha256": "f4e38cc38c589f22b18befbaa3f9aba4151eff69be363355e9ea42cbee7f9f9b"
+    "lockfileSha256": "c6732600ddb694ef6b3bd9a5dbb5e4d3c735ab3d783fe44d5fef3aac9e313a5d"
   },
   "sops": {
     "version": "v3.13.3",
