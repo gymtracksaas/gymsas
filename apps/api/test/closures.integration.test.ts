@@ -1004,10 +1004,10 @@ describe('gym closures on real PostgreSQL', () => {
       movedCount: 2, movedStartDate: '2026-03-06', movedEndDate: '2026-05-05', skipReason: null,
     });
 
-    const created = await owner.post('/closures').set('Idempotency-Key', 'gap-create-0001')
+    const created = await owner.post('/closures').set('Idempotency-Key', 'small-gap-create-0001')
       .send({ siteId: gym.siteA, ...CLOSURE, reason: 'Travaux' }).expect(201);
     const extended = await owner.post(`/closures/${created.body.closure.id}/extend`)
-      .set('Idempotency-Key', 'gap-extend-0001').send({}).expect(200);
+      .set('Idempotency-Key', 'small-gap-extend-0001').send({}).expect(200);
     expect(extended.body).toMatchObject({ extendedCount: 6, alreadyExtended: 0, skippedCount: 0 });
 
     const memberships = await admin<{ id: string; start_date: string; end_date: string }[]>`
@@ -1372,7 +1372,7 @@ describe('gym closures on real PostgreSQL', () => {
       const chunk = membershipIds.slice(index, index + 200);
       const started = performance.now();
       const extended = await owner.post(`/closures/${closureId}/extend`)
-        .set('Idempotency-Key', `perf-extend-${index}`)
+        .set('Idempotency-Key', `perf-extend-group-${index}`)
         .send({ membershipIds: chunk }).expect(200);
       timings.push(performance.now() - started);
       expect(extended.body).toMatchObject({ extendedCount: 300, alreadyExtended: 0, skippedCount: 0 });

@@ -1244,7 +1244,7 @@ DECLARE
   already_count integer := 0;
   max_rank integer := 0;
   rank_no integer;
-  changed timestamptz := clock_timestamp();
+  changed_at timestamptz := clock_timestamp();
   root_ids uuid[] := ARRAY[]::uuid[];
   chain_ids uuid[] := ARRAY[]::uuid[];
 BEGIN
@@ -1333,7 +1333,7 @@ BEGIN
     )
     SELECT p_organization_id, p.site_id, closure.id, p.customer_id, p.membership_id,
       p.before_start_date, p.after_start_date, p.before_end_date, p.after_end_date,
-      p.lost_days, 'active', actor, changed
+      p.lost_days, 'active', actor, changed_at
     FROM plan p
     RETURNING id, membership_id, site_id, customer_id,
       before_start_date, after_start_date, before_end_date, after_end_date, lost_days
@@ -1437,7 +1437,7 @@ BEGIN
     UPDATE app.memberships m
     SET start_date = e.after_start_date,
         end_date = e.after_end_date,
-        updated_at = changed
+        updated_at = changed_at
     FROM app.site_closure_extensions e
     WHERE e.organization_id = p_organization_id
       AND e.id = ANY (new_extension_ids)
@@ -1514,7 +1514,7 @@ DECLARE
   skipped jsonb := '[]'::jsonb;
   max_rank integer := 0;
   rank_no integer;
-  changed timestamptz := clock_timestamp();
+  changed_at timestamptz := clock_timestamp();
   chain_ids uuid[] := ARRAY[]::uuid[];
 BEGIN
   IF NOT private.closure_actor_allowed(p_organization_id, NULL) THEN
@@ -1638,7 +1638,7 @@ BEGIN
 
   IF cardinality(eligible_ids) > 0 THEN
     UPDATE app.site_closure_extensions e
-    SET status = 'undone', undone_by_auth_user_id = actor, undone_at = changed
+    SET status = 'undone', undone_by_auth_user_id = actor, undone_at = changed_at
     WHERE e.organization_id = p_organization_id
       AND e.id = ANY (eligible_ids) AND e.status = 'active';
 
@@ -1686,7 +1686,7 @@ BEGIN
     UPDATE app.memberships m
     SET start_date = e.before_start_date,
         end_date = e.before_end_date,
-        updated_at = changed
+        updated_at = changed_at
     FROM app.site_closure_extensions e
     WHERE e.organization_id = p_organization_id
       AND e.id = ANY (eligible_ids)

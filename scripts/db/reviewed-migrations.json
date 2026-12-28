@@ -67,7 +67,7 @@
     "reason": "Adds full_name to app.customers, backfills only the new full_name column from existing first_name and last_name without altering existing values, relaxes first_name/last_name checks to allow NULL when a member is saved with full_name only, updates generated search columns to cover full_name, adds a BEFORE INSERT OR UPDATE trigger so the previous API keeps working when writing first_name/last_name, and replaces private.payment_receipt_details in the same transaction to also expose full_name while preserving non-null first_name/last_name columns."
   },
   "20261229030000_gym_closures.sql": {
-    "checksum": "4c233760f9d75610d19220d666a8c58106eb350344c2a7a377ac6b6e65d12b81",
+    "checksum": "79866a4885acef531cb96c7a07afbe1879dbc756eddfffea9c1188b50b02ea2b",
     "risks": [
       "DROP",
       "ALTER TABLE DROP"
