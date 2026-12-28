@@ -1,9 +1,9 @@
 openapi: 3.1.0
 info:
-  title: Gymtrack public Book a Demo request API
+  title: Gymtrack public free trial request API
   version: "1.0.0"
   description: |
-    The public, unauthenticated Book a Demo intake operation. A visitor submits
+    The public, unauthenticated free trial request operation. A visitor submits
     a request for review; it is not an account, organization, staff membership,
     role grant or scheduled appointment. The route is unversioned; existing
     `/v1/admin/...` and `/v1/me/context` routes are unchanged.
@@ -12,14 +12,18 @@ info:
     15-second browser deadline, PostgreSQL quotas (5 per address per 10 minutes,
     60 globally per hour), and an atomic transaction writing the applicant row
     plus a digest-only receipt separate from Admin-readable applicant data.
-    `/signup` redirects to `/invite/account`.
+    `/signup` redirects to `/invite/account`. The public page is `/free-trial`;
+    the earlier `/book-demo` address redirects to it permanently.
 
     Product decisions recorded with the owner on 2026-10-19:
     - D4: every distinct submission is stored; there is no email-based
       deduplication and no account-existence oracle. Only a technical retry
       with the same `Idempotency-Key` and the same normalized body is collapsed.
-    - D5: "Demander une démo" means a request the team will review and answer.
-      No calendar booking, approval or sent email is promised.
+
+    Changed for #806: the request asks for a 14-day free trial. A person reviews
+    it, and the access arrives by email only after an approval. No delay is
+    promised, and the answer never tells whether an email already has an account
+    or a request.
 servers:
   - url: https://api.example.invalid
     description: Deployment-provided `NEXT_PUBLIC_API_URL`
@@ -27,7 +31,7 @@ paths:
   /demo-requests:
     post:
       operationId: submitDemoRequest
-      summary: Submit one pending Book a Demo request
+      summary: Submit one pending free trial request
       security: []
       parameters:
         - name: Idempotency-Key

@@ -17,6 +17,7 @@
  */
 
 import { SIGNUP_CONFIRMATION_MESSAGE, SIGNUP_GENERIC_ERROR } from "../auth/auth-flow.ts";
+import { TRIAL_REQUEST_LABEL, TRIAL_REQUEST_PATH } from "./demo-request.ts";
 import { linkAction, type ActionCopy, type PageCopy, type StatusTone } from "./presentation.ts";
 
 export type AuthScreen = "login" | "signup";
@@ -97,7 +98,7 @@ export function pageCopyFor(screen: AuthScreen): PageCopy {
         eyebrow: "Espace Gymtrack",
         title: "Créer un compte",
         lead: "Utilisez l’adresse e-mail qui a reçu votre invitation Gymtrack.",
-        note: "L’inscription publique d’une salle est fermée. Cette page crée seulement le compte lié à votre invitation ; acceptez l’invitation depuis le même navigateur. Pour ajouter une nouvelle salle à Gymtrack, demandez une démo.",
+        note: "L’inscription publique d’une salle est fermée. Cette page crée seulement le compte lié à votre invitation ; acceptez l’invitation depuis le même navigateur. Pour ajouter une nouvelle salle à Gymtrack, demandez un essai gratuit.",
       };
 }
 
@@ -146,7 +147,7 @@ export function crossNavigation(screen: AuthScreen): {
     ? {
         prompt: "Vous ouvrez une salle ou vous êtes déjà invité ?",
         actions: [
-          linkAction("/book-demo", "Demander une démo", "primary"),
+          linkAction(TRIAL_REQUEST_PATH, TRIAL_REQUEST_LABEL, "primary"),
           linkAction("/invite", "J’ai un lien d’invitation"),
         ],
       }
@@ -154,7 +155,7 @@ export function crossNavigation(screen: AuthScreen): {
         prompt: "Vous avez déjà un compte Gymtrack ?",
         actions: [
           linkAction("/login", "Se connecter", "primary"),
-          linkAction("/book-demo", "Demander une démo"),
+          linkAction(TRIAL_REQUEST_PATH, TRIAL_REQUEST_LABEL),
         ],
       };
 }

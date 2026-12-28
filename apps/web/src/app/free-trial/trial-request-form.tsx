@@ -55,7 +55,6 @@ const EMPTY: DemoRequestValues = {
 
 const FIELD_CODES: readonly FieldCode[] = ["REQUIRED", "INVALID", "TOO_LONG"];
 
-/** Route-local control styling: the same dark field the other forms use. */
 const INPUT_CLASS =
   "mt-2 h-11 w-full rounded-lg border border-border bg-background px-3 text-base text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-wait disabled:opacity-60 sm:text-sm";
 
@@ -83,15 +82,7 @@ function errorMessages(value: unknown): Partial<Record<DemoRequestField, string>
   return result;
 }
 
-/**
- * Accessible public request form.
- *
- * The browser sends only the four approved values and a technical retry key to
- * the same-origin relay. Native validation is disabled so every message is the
- * same fixed, translated copy; focus moves to the first invalid field or to the
- * success heading. No value is ever placed in a URL or console.
- */
-export default function BookDemoForm() {
+export default function TrialRequestForm() {
   const [values, setValues] = useState<DemoRequestValues>(EMPTY);
   const [state, setState] = useState<FormState>({ kind: "idle" });
   const attempt = useRef<{ key: string; fingerprint: string } | null>(null);
@@ -100,8 +91,6 @@ export default function BookDemoForm() {
 
   const pending = state.kind === "submitting";
 
-  // Move focus to the receipt once it replaces the form, so keyboard and
-  // screen-reader users are not left on a removed control.
   useEffect(() => {
     if (state.kind === "success") successHeading.current?.focus();
   }, [state.kind]);
@@ -151,7 +140,7 @@ export default function BookDemoForm() {
     let response: Response;
     let body: Record<string, unknown> | null;
     try {
-      response = await fetch("/book-demo/submit", {
+      response = await fetch("/free-trial/submit", {
         method: "POST",
         headers: {
           "content-type": "application/json",
@@ -161,12 +150,8 @@ export default function BookDemoForm() {
         cache: "no-store",
         signal: deadline.signal,
       });
-      // The same signal aborts a stalled response body read.
       body = await readBody(response);
     } catch {
-      // A network failure, an aborted body read or the deadline expiring all
-      // collapse to the neutral "could not confirm" outcome; the idempotency
-      // key is preserved so a retry is not a duplicate.
       if (attemptSequence.current === sequence) {
         setState({ kind: "problem", message: serviceFailureMessage() });
       }
@@ -175,8 +160,6 @@ export default function BookDemoForm() {
       deadline.dispose();
     }
 
-    // A superseded attempt (for example after "send another request" or a
-    // restart) must never overwrite the current screen.
     if (attemptSequence.current !== sequence) return;
 
     if (response.ok && body?.status === "pending" && body.code === undefined) {
@@ -185,8 +168,6 @@ export default function BookDemoForm() {
       return;
     }
     if (response.ok) {
-      // A 2xx that does not carry the documented pending receipt is not proof
-      // that the request was stored; keep the retry key and report unavailable.
       setState({ kind: "problem", message: serviceFailureMessage() });
       return;
     }
@@ -236,14 +217,14 @@ export default function BookDemoForm() {
   if (state.kind === "success") {
     return (
       <section
-        aria-labelledby="demo-success-title"
+        aria-labelledby="trial-success-title"
         className="rounded-2xl border border-success-border bg-success/30 p-5 sm:p-6"
         role="status"
       >
         <StatusPill tone="positive" label={DEMO_REQUEST_SUCCESS_COPY.status} />
         <h2
           className="mt-4 text-xl font-semibold tracking-tight focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none sm:text-2xl"
-          id="demo-success-title"
+          id="trial-success-title"
           ref={successHeading}
           tabIndex={-1}
         >
@@ -352,8 +333,8 @@ export default function BookDemoForm() {
         {pending ? submitButtonLabel(true) : ""}
       </p>
       <p className="text-center text-xs leading-relaxed text-muted-foreground">
-        Ces informations servent uniquement à examiner votre demande. Elles ne
-        créent ni compte ni accès à Gymtrack.
+        Ces informations servent uniquement à examiner votre demande. L’envoi ne
+        crée pas encore de compte.
       </p>
     </form>
   );

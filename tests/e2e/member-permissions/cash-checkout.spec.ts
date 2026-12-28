@@ -1441,7 +1441,7 @@ test("Register & collect never blocks logout, session changes or browser Back", 
   await signOut(page);
   await expect(page).toHaveURL(new URL("/", page.url()).href);
   await expect(page.getByRole("heading", { level: 1 })).toContainText("Votre salle");
-  await expect(page.getByRole("link", { name: "Demander une démo" }).first()).toBeVisible();
+  await expect(page.getByRole("link", { name: "Commencer l’essai gratuit de 14 jours" }).first()).toBeVisible();
   expect(unexpectedUnload, "logout never triggers beforeunload").toBe(0);
   page.off("dialog", onUnexpected);
 
