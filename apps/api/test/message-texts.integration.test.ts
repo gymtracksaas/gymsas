@@ -69,7 +69,7 @@ describe('message texts of a gym on real PostgreSQL', () => {
   };
   type Gym = Awaited<ReturnType<typeof createGym>>;
 
-  const read = (gym: Gym, user: string = gym.owner) => memberApi(app, user, gym.org).get('/message-texts');
+  const read = (gym: Gym, user: string = gym.owner, query = '') => memberApi(app, user, gym.org).get(`/message-texts${query}`);
   const save = (gym: Gym, target: string, body: unknown, closing: unknown = null, user: string = gym.owner) =>
     memberApi(app, user, gym.org).put(`/message-texts/${target}`).send({ body, closing });
   const restore = (gym: Gym, target: string, user: string = gym.owner) =>
@@ -124,6 +124,25 @@ describe('message texts of a gym on real PostgreSQL', () => {
     expect(await items(gym)).toEqual(expected);
     expect((await stored(gym)).rows).toEqual(expected);
     expect(await items(neighbour)).toEqual([]);
+  });
+
+  it('keeps closure texts out of the historical read and returns them only on request', async () => {
+    const gym = await createGym();
+    await save(gym, 'welcome/fr', FRENCH).expect(200);
+    await save(gym, 'closure/fr', 'Bonjour {prenom}, prolongé jusqu’au {date}').expect(200);
+    expect(await items(gym)).toEqual([{ message: 'welcome', language: 'fr', body: FRENCH, closing: null }]);
+    const included = await read(gym, gym.owner, '?include=closure').expect(200);
+    expect(included.body.items).toEqual([
+      { message: 'closure', language: 'fr', body: 'Bonjour {prenom}, prolongé jusqu’au {date}', closing: null },
+      { message: 'welcome', language: 'fr', body: FRENCH, closing: null },
+    ]);
+    for (const query of ['?include=insurance', '?include=closure&include=closure', '?include=']) {
+      await read(gym, gym.owner, query).expect(400).expect(customerHttpErrors.validation);
+    }
+    const before = await stored(gym);
+    await save(gym, 'closure/fr', 'Bonjour {montant}', null).expect(400).expect(customerHttpErrors.validation);
+    await save(gym, 'closure/en', 'Hello {prenom}', 'Closing').expect(400).expect(customerHttpErrors.validation);
+    expect(await stored(gym)).toEqual(before);
   });
 
   it('restores one language of one message and leaves the others', async () => {

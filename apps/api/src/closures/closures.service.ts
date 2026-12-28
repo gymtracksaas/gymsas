@@ -40,7 +40,7 @@ const refusals = {
 
 type Refused = { state: RefusalState };
 
-function refused(state: string): boolean {
+function refused(state: string): state is RefusalState {
   return state === 'denied' || state === 'inactive' || state === 'invalid' || state === 'not_found';
 }
 
@@ -166,8 +166,9 @@ async function readDetail(
     SELECT private.site_closure_detail(${organizationId}::uuid, ${closureId}::uuid) AS result
   `);
   const result = parseFunctionResult([row]);
-  if ('state' in result && refused(result.state)) refuse(result.state as RefusalState);
-  const { state: _state, ...detail } = result as { state: string } & ClosureDetail;
+  if ('state' in result && refused(result.state)) refuse(result.state);
+  if (!('closure' in result)) throw new CustomerDomainError('INTERNAL_ERROR');
+  const { state: _state, ...detail } = result;
   return detail;
 }
 
@@ -279,9 +280,9 @@ export class ClosuresService {
           ) AS result
         `);
         const result = parseFunctionResult([row]);
-        if ('state' in result && refused(result.state)) refuse(result.state as RefusalState);
-        if (!('state' in result) || result.state !== 'ok') throw new CustomerDomainError('INTERNAL_ERROR');
-        const { state: _state, ...preview } = result as { state: string } & ClosurePreview;
+        if ('state' in result && refused(result.state)) refuse(result.state);
+        if (result.state !== 'ok' || !('candidates' in result)) throw new CustomerDomainError('INTERNAL_ERROR');
+        const { state: _state, ...preview } = result;
         return preview;
       }, deferred.validate, budget);
     } catch (error) {
@@ -388,7 +389,7 @@ export class ClosuresService {
         ) AS result
       `);
       const result = parseFunctionResult([row]);
-      if (refused(result.state)) refuse(result.state as RefusalState);
+      if (refused(result.state)) refuse(result.state);
       if (result.state !== 'created' || !('closureId' in result) || typeof result.closureId !== 'string') {
         throw new CustomerDomainError('INTERNAL_ERROR');
       }
@@ -483,7 +484,7 @@ export class ClosuresService {
         ) AS result
       `);
       const result = parseFunctionResult([row]);
-      if (refused(result.state)) refuse(result.state as RefusalState);
+      if (refused(result.state)) refuse(result.state);
       if (result.state !== 'ok') throw new CustomerDomainError('INTERNAL_ERROR');
       const extended = result.extended ?? [];
       await recordClosureChange(
@@ -561,7 +562,7 @@ export class ClosuresService {
         ) AS result
       `);
       const result = parseFunctionResult([row]);
-      if (refused(result.state)) refuse(result.state as RefusalState);
+      if (refused(result.state)) refuse(result.state);
       if (result.state !== 'ok') throw new CustomerDomainError('INTERNAL_ERROR');
       const restored = result.restored ?? [];
       await recordClosureChange(

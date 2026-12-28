@@ -224,6 +224,7 @@ def validate_customer():
         "/dashboard-overview", "/membership-deadlines", "/membership-deadlines/export", "/membership-deadlines/reminder-queue",
         "/membership-deadlines/{membershipId}/reminder-state", "/history",
         "/message-texts", "/message-texts/{message}/{language}",
+        "/closures", "/closures/preview", "/closures/{id}", "/closures/{id}/extend", "/closures/{id}/undo",
         "/notifications/{id}/read", "/notifications/read-all",
         "/subscription",
         "/members/limit-candidates", "/members/archive-batch", "/members/limit-alert",
@@ -256,7 +257,7 @@ def validate_customer():
             for required in ("400", "401", "403", "500", "503"):
                 check(required in responses, f"{label}: missing {required}")
             if method == "post":
-                success_code = "200" if path in ("/staff", "/members/{memberId}/site", "/members/{memberId}/archive", "/members/{memberId}/return", "/members/archive-batch", "/members/limit-alert", "/memberships/{membershipId}/cancel-unpaid", "/announcements/{id}/withdraw", "/announcements/{id}/read", "/notifications/{id}/read", "/notifications/read-all") else "201"
+                success_code = "200" if path in ("/staff", "/members/{memberId}/site", "/members/{memberId}/archive", "/members/{memberId}/return", "/members/archive-batch", "/members/limit-alert", "/memberships/{membershipId}/cancel-unpaid", "/announcements/{id}/withdraw", "/announcements/{id}/read", "/notifications/{id}/read", "/notifications/read-all", "/closures/preview", "/closures/{id}/extend", "/closures/{id}/undo") else "201"
                 check(success_code in responses, f"{label}: missing {success_code}")
             if method == "patch" or (method == "get" and "{" in path):
                 check("404" in responses, f"{label}: missing 404")
@@ -265,7 +266,7 @@ def validate_customer():
             if method in ("post", "patch", "put"):
                 check(op["requestBody"]["required"] is True,
                       f"{label}: requestBody not required")
-    check(ops == 44, f"expected 44 operations, found {ops}")
+    check(ops == 50, f"expected 50 operations, found {ops}")
 
     # --- query allowlists --------------------------------------------------------
     def params(path, method, location="query"):
@@ -275,7 +276,7 @@ def validate_customer():
             if resolve(p)["in"] == location
         )
 
-    for projected in ("/announcements", "/announcements/count", "/announcements/history", "/members", "/membership-plans", "/memberships", "/membership-deadlines", "/history", "/message-texts", "/subscription"):
+    for projected in ("/announcements", "/announcements/count", "/announcements/history", "/members", "/membership-plans", "/memberships", "/membership-deadlines", "/closures", "/history", "/message-texts", "/subscription"):
         check("X-Gymtrack-Workspace" in params(projected, "get", "header"),
               f"{projected} list must accept the workspace projection header")
 
@@ -310,6 +311,16 @@ def validate_customer():
     ), "overview sections support omission and null")
     check(params("/membership-deadlines", "get") == ["limit", "offset", "siteId", "view"],
           "deadline list query keys")
+    check(params("/closures", "get") == ["limit", "offset", "siteId"], "closure list query keys")
+    check(params("/message-texts", "get") == ["include"], "message text query keys")
+    message_include = next(
+        resolve(p) for p in doc["paths"]["/message-texts"]["get"]["parameters"]
+        if resolve(p)["name"] == "include"
+    )
+    check(message_include["schema"] == {"type": "string", "enum": ["closure"]},
+          "message text include must only opt into closure")
+    check(doc["components"]["schemas"]["MessageTexts"]["properties"]["items"]["maxItems"] == 18,
+          "message texts bound covers six messages and three languages")
     check(params("/membership-deadlines/export", "get") == ["siteId", "view"],
           "deadline export query keys")
     check(params("/membership-deadlines/reminder-queue", "get") == ["siteId", "view"],

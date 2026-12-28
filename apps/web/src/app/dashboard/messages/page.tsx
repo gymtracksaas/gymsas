@@ -22,7 +22,7 @@ export default async function MessagesPage({ searchParams }: {
   const { organization: requested } = await searchParams;
   const request = createCustomerApiRequester();
   const selection = await selectedOwnerRead(requested, MESSAGES_PATH, request, (organizationId) => request({
-    path: "/message-texts",
+    path: "/message-texts?include=closure",
     organizationId,
     validateResponse: parseSavedTexts,
     authorizeOrganization: (organization) => organization.role === "owner",

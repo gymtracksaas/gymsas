@@ -9,7 +9,7 @@ import { describeError } from './redact.mjs';
 
 const migrations = new URL('../../supabase/migrations/', import.meta.url);
 export const businessTables = ['organizations', 'site_assignments', 'sites', 'staff_memberships'];
-export const inspectedBusinessTables = ['announcement_people', 'announcement_reads', 'announcement_roles', 'announcement_sites', 'announcements', 'customers', 'dashboard_cash_collectors', 'dashboard_cash_daily', 'dashboard_cash_site_state', 'gym_subscriptions', 'member_archive_events', 'member_reminders', 'member_site_moves', 'membership_periods', 'membership_plans', 'memberships', 'organization_cash_settings', 'organization_message_texts', 'payment_reversals', 'payments', 'period_settlements', 'staff_notifications', 'staff_roles', 'staff_role_permissions', ...businessTables].sort((a, b) => a.localeCompare(b));
+export const inspectedBusinessTables = ['announcement_people', 'announcement_reads', 'announcement_roles', 'announcement_sites', 'announcements', 'customers', 'dashboard_cash_collectors', 'dashboard_cash_daily', 'dashboard_cash_site_state', 'gym_subscriptions', 'member_archive_events', 'member_reminders', 'member_site_moves', 'membership_periods', 'membership_plans', 'memberships', 'organization_cash_settings', 'organization_message_texts', 'payment_reversals', 'payments', 'period_settlements', 'site_closure_extension_days', 'site_closure_extension_periods', 'site_closure_extensions', 'site_closures', 'staff_notifications', 'staff_roles', 'staff_role_permissions', ...businessTables].sort((a, b) => a.localeCompare(b));
 export const expectedPolicies = JSON.parse(readFileSync(new URL('./context-policies.json', import.meta.url), 'utf8'));
 export const expectedBusinessCatalog = JSON.parse(readFileSync(new URL('./business-catalog.json', import.meta.url), 'utf8'));
 // Operator-supplied authorized read-only DEV audit captured 2026-10-01.
@@ -945,6 +945,51 @@ export async function inspectCatalog(tx, creatorContract = 'dev') {
             AND p.pronargs = 0 AND p.prorettype = 'trigger'::regtype
             AND NOT p.prosecdef
             AND COALESCE(p.proconfig, ARRAY[]::text[]) @> ARRAY['search_path=pg_catalog'])
+          AND NOT (${history.some(row => row.version === '20261229030000')}
+            AND (p.proname, pg_get_function_identity_arguments(p.oid)) IN (
+              ('closure_actor_allowed', 'p_organization_id uuid, p_site_id uuid'),
+              ('closure_shifted_date', 'p_organization_id uuid, p_membership_id uuid, p_base_date date')
+            )
+            AND p.pronargs = CASE WHEN p.proname = 'closure_actor_allowed' THEN 2 ELSE 3 END
+            AND p.pronargdefaults = 0 AND NOT p.proretset
+            AND p.prosecdef AND p.provolatile = 's'
+            AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog']
+            AND NOT has_function_privilege('gymtrack_runtime', p.oid, 'EXECUTE'))
+          AND NOT (${history.some(row => row.version === '20261229030000')}
+            AND p.proname = 'membership_shifted_dates'
+            AND pg_get_function_identity_arguments(p.oid) = 'p_organization_id uuid, p_membership_id uuid, p_starts_on date, p_ends_on_exclusive date'
+            AND p.pronargs = 4 AND p.pronargdefaults = 0 AND p.proretset
+            AND p.prorettype = 'record'::regtype AND p.prosecdef AND p.provolatile = 's'
+            AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog']
+            AND has_function_privilege('gymtrack_runtime', p.oid, 'EXECUTE'))
+          AND NOT (${history.some(row => row.version === '20261229030000')}
+            AND p.proname = 'site_closure_candidate_rows'
+            AND pg_get_function_identity_arguments(p.oid) = 'p_organization_id uuid, p_site_id uuid, p_starts date, p_ends date, p_closure_id uuid'
+            AND p.pronargs = 5 AND p.pronargdefaults = 0 AND p.proretset
+            AND p.prorettype = 'record'::regtype AND p.prosecdef AND p.provolatile = 's'
+            AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog']
+            AND NOT has_function_privilege('gymtrack_runtime', p.oid, 'EXECUTE'))
+          AND NOT (${history.some(row => row.version === '20261229030000')}
+            AND (p.proname, pg_get_function_identity_arguments(p.oid)) IN (
+              ('site_closure_message_check', 'p_organization_id uuid, p_membership_id uuid'),
+              ('site_closure_preview', 'p_organization_id uuid, p_site_id uuid, p_starts date, p_ends date'),
+              ('site_closure_detail', 'p_organization_id uuid, p_closure_id uuid')
+            )
+            AND p.pronargs > 0 AND p.pronargdefaults = 0 AND NOT p.proretset
+            AND p.prorettype = 'jsonb'::regtype AND p.prosecdef AND p.provolatile = 's'
+            AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog']
+            AND has_function_privilege('gymtrack_runtime', p.oid, 'EXECUTE'))
+          AND NOT (${history.some(row => row.version === '20261229030000')}
+            AND (p.proname, pg_get_function_identity_arguments(p.oid)) IN (
+              ('create_site_closure', 'p_organization_id uuid, p_site_id uuid, p_starts date, p_ends date, p_reason text'),
+              ('extend_site_closure', 'p_organization_id uuid, p_closure_id uuid, p_membership_ids uuid[]'),
+              ('undo_site_closure', 'p_organization_id uuid, p_closure_id uuid')
+            )
+            AND p.pronargdefaults = CASE WHEN p.proname = 'extend_site_closure' THEN 1 ELSE 0 END
+            AND NOT p.proretset
+            AND p.prorettype = 'jsonb'::regtype AND p.prosecdef AND p.provolatile = 'v'
+            AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog']
+            AND has_function_privilege('gymtrack_runtime', p.oid, 'EXECUTE'))
           AND NOT (p.proname IN (
             'require_credential_gate_transition',
             'require_credential_intent_transition'

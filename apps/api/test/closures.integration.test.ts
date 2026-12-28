@@ -343,7 +343,9 @@ describe('gym closures on real PostgreSQL', () => {
       WHERE organization_id = ${gym.org} AND event_type = 'closure.membership_extended'`;
     expect(audit).toHaveLength(6);
     const auditFull = audit.find((row) => (row.metadata as { membershipId?: string }).membershipId === s.membershipFull);
-    expect((auditFull?.metadata as { periods?: unknown[] }).periods).toHaveLength(4);
+    expect(auditFull).toBeDefined();
+    const auditFullPeriods = (auditFull ? auditFull.metadata : {}) as { periods?: unknown[] };
+    expect(auditFullPeriods.periods).toHaveLength(4);
     const history = await new GymHistoryService(new CredentialGateService(harness.database))
       .list({ id: gym.owner }, () => ({ organizationId: gym.org, query: { limit: 25, category: 'membership' } }));
     expect(history.items).toHaveLength(6);
@@ -419,7 +421,11 @@ describe('gym closures on real PostgreSQL', () => {
       WHERE organization_id = ${gym.org} AND event_type = 'closure.membership_undo'`;
     expect(audit).toHaveLength(6);
     const auditFull = audit.find((row) => (row.metadata as { membershipId?: string }).membershipId === s.membershipFull);
-    expect((auditFull?.metadata as { changes?: { endDate?: { from?: string; to?: string } } }).changes?.endDate)
+    expect(auditFull).toBeDefined();
+    const auditFullChanges = (auditFull ? auditFull.metadata : {}) as {
+      changes?: { endDate?: { from?: string; to?: string } };
+    };
+    expect(auditFullChanges.changes?.endDate)
       .toEqual({ from: '2026-05-05', to: '2026-04-30' });
     const detail = await owner.get(`/closures/${closureId}`).expect(200);
     expect(detail.body).toMatchObject({ activeExtensionCount: 0, undoneExtensionCount: 6 });

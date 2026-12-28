@@ -145,6 +145,10 @@ function actionWords(entry: HistoryEntry, sites: readonly { id: string; name: st
     }
     case "membership.updated":
       return `a modifié l’abonnement ${ofMember(entry)}`;
+    case "closure.membership_extended":
+      return `a étendu l’abonnement ${ofMember(entry)} après une fermeture`;
+    case "closure.membership_undo":
+      return `a annulé l’extension de l’abonnement ${ofMember(entry)} après une fermeture`;
     case "membership.recorded_unpaid":
       return `a enregistré un abonnement non payé${termsSuffix(entry)}`;
     case "membership.unpaid_cancelled":

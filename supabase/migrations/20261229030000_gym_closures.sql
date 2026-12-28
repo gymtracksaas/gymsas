@@ -209,25 +209,25 @@ CREATE POLICY site_closures_staff_select ON app.site_closures
   FOR SELECT TO gymtrack_runtime
   USING (
     organization_id = ANY ((SELECT private.actor_owner_organization_ids())::uuid[])
-    OR site_id = ANY ((SELECT private.actor_permission_site_ids(ARRAY['closures.manage']))::uuid[])
+    OR site_id = ANY ((SELECT private.actor_permission_site_ids('{closures.manage}'::text[]))::uuid[])
   );
 CREATE POLICY site_closure_extensions_staff_select ON app.site_closure_extensions
   FOR SELECT TO gymtrack_runtime
   USING (
     organization_id = ANY ((SELECT private.actor_owner_organization_ids())::uuid[])
-    OR site_id = ANY ((SELECT private.actor_permission_site_ids(ARRAY['closures.manage']))::uuid[])
+    OR site_id = ANY ((SELECT private.actor_permission_site_ids('{closures.manage}'::text[]))::uuid[])
   );
 CREATE POLICY site_closure_extension_periods_staff_select ON app.site_closure_extension_periods
   FOR SELECT TO gymtrack_runtime
   USING (
     organization_id = ANY ((SELECT private.actor_owner_organization_ids())::uuid[])
-    OR site_id = ANY ((SELECT private.actor_permission_site_ids(ARRAY['closures.manage']))::uuid[])
+    OR site_id = ANY ((SELECT private.actor_permission_site_ids('{closures.manage}'::text[]))::uuid[])
   );
 CREATE POLICY site_closure_extension_days_staff_select ON app.site_closure_extension_days
   FOR SELECT TO gymtrack_runtime
   USING (
     organization_id = ANY ((SELECT private.actor_owner_organization_ids())::uuid[])
-    OR site_id = ANY ((SELECT private.actor_permission_site_ids(ARRAY['closures.manage']))::uuid[])
+    OR site_id = ANY ((SELECT private.actor_permission_site_ids('{closures.manage}'::text[]))::uuid[])
   );
 
 CREATE FUNCTION private.closure_actor_allowed(p_organization_id uuid, p_site_id uuid)

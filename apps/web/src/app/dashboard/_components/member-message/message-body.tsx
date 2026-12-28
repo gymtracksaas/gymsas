@@ -32,6 +32,7 @@ import {
   NO_PHONE_MESSAGE,
   reminderKind,
   stoppedMessage,
+  type ClosureFacts,
   type MessageState,
   type ReceiptFacts,
   type ReminderFacts,
@@ -55,6 +56,7 @@ export type MessageSubject = {
   phone: string | null;
 } & (
   | { facts: ReminderFacts }
+  | { facts: ClosureFacts }
   | { facts: ReceiptFacts; welcome: true }
   | { facts: ReceiptFacts; receipt: ReceiptSummary; operation: ReceiptOperation; timeZone: string }
 );
@@ -68,6 +70,7 @@ export type QueueHandlers = {
 
 function reason(facts: MessageState["facts"], kind: MessageKey, exempt: boolean): string {
   if (kind === "welcome") return messageLabels.welcome;
+  if (facts.purpose === "closure") return messageLabels.closure;
   if (facts.purpose === "receipt") return exempt ? receiptWords.fr.freeTitle : receiptWords.fr.title;
   if (owesMoney(facts.amountMinor)) return "Paiement à régler";
   return facts.ended ? "Abonnement terminé" : "Abonnement bientôt terminé";
@@ -140,7 +143,7 @@ export function MessageBody({ draft, onAccessRefused, onDenied, onDraft, onLeave
   const { phone, facts, lock } = state;
   const receipt = "receipt" in subject ? subject.receipt : null;
   const isWelcome = "welcome" in subject;
-  const kind = isWelcome ? "welcome" : facts.purpose === "receipt" ? "receipt" : reminderMessageKey(facts);
+  const kind = isWelcome ? "welcome" : facts.purpose === "closure" ? "closure" : facts.purpose === "receipt" ? "receipt" : reminderMessageKey(facts);
   const template = messageText(savedTexts.items, kind, language);
   const values = detailValues({
     amountMinor: facts.purpose === "reminder" ? facts.amountMinor : null,
@@ -240,6 +243,9 @@ export function MessageBody({ draft, onAccessRefused, onDenied, onDraft, onLeave
     ["Téléphone", phone ?? "Aucun numéro"],
     ["Motif", reason(facts, kind, receipt?.exempt ?? false)],
   ];
+  if (facts.purpose === "closure") {
+    rows.push([dateMeaningLabels.membershipEnds, formatSiteDate(facts.endDate)]);
+  }
   if (facts.purpose === "reminder") {
     if (facts.endDate) rows.push([dateMeaningLabels.membershipEnds, formatSiteDate(facts.endDate)]);
     if (facts.dueDate && owesMoney(facts.amountMinor)) rows.push([dateMeaningLabels.paymentDueOn, formatSiteDate(facts.dueDate)]);

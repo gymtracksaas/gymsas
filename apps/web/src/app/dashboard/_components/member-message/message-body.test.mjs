@@ -72,6 +72,15 @@ test("a receipt keeps its amount, dates and number between both texts of the gym
   assert.match(show(paid, read(), { text: "" }).html, new RegExp(id(4)), "an emptied introduction leaves the receipt");
 });
 
+test("a closure message names the new end date and opens WhatsApp", () => {
+  const subject = { ...person, facts: { purpose: "closure", endDate: "2027-04-05" } };
+  const { html, texts, canOpen } = show(subject, read([{ message: "closure", language: "fr", body: "Prolongé jusqu’au {date} pour {prenom}", closing: null }]));
+  assert.deepEqual([texts.message, canOpen], ["Prolongé jusqu’au 05/04/2027 pour Amina", true]);
+  assert.match(html, /Fermeture de la salle/);
+  assert.match(html, /05\/04\/2027/);
+  assert.match(show(subject, read()).texts.message, /^Bonjour Amina, votre abonnement chez Atlas Gym est prolongé jusqu’au 05\/04\/2027/);
+});
+
 test("the welcome message has no receipt lines", () => {
   const { html, texts } = show({ ...person, facts, welcome: true }, read());
   assert.equal(texts.message, "Bienvenue chez Atlas Gym, Amina ! Votre code membre est 124. Bon entraînement !");

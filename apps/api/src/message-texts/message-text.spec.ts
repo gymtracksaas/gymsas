@@ -11,6 +11,7 @@ describe('message text rules', () => {
     ['comeback', ['prenom', 'salle', 'code', 'date']],
     ['unpaid', ['prenom', 'salle', 'code', 'montant']],
     ['receipt', ['prenom', 'salle', 'code']],
+    ['closure', ['prenom', 'salle', 'code', 'date']],
   ])('accepts only the details of %s', (message, allowed) => {
     for (const detail of ['prenom', 'salle', 'code', 'date', 'montant', 'telephone', 'Prenom', ' prenom', '']) {
       const body = `Bonjour {${detail}}`;
@@ -49,7 +50,7 @@ describe('message text rules', () => {
 
   it('keeps the closing for the receipt', () => {
     expect(save('receipt', 'Merci {prenom}', null).closing).toBeNull();
-    for (const message of ['welcome', 'ending', 'comeback', 'unpaid']) {
+    for (const message of ['welcome', 'ending', 'comeback', 'unpaid', 'closure']) {
       expect(() => save(message, 'Bonjour', 'Merci')).toThrow(refused);
     }
   });

@@ -32,6 +32,8 @@ test("each action has its own French sentence", () => {
     ["member.site_moved", { member, sites: { removedIds: [id(4)], addedIds: [id(2)] } }, "a déplacé le membre 124 d’Agdal à Centre"],
     ["member.site_moved", { sites: { removedIds: [id(8)], addedIds: [id(2)] } }, "a déplacé un membre d’un autre site à Centre"],
     ["membership.updated", { member }, "a modifié l’abonnement du membre 124"],
+    ["closure.membership_extended", { member }, "a étendu l’abonnement du membre 124 après une fermeture"],
+    ["closure.membership_undo", { member }, "a annulé l’extension de l’abonnement du membre 124 après une fermeture"],
     ["membership.recorded_unpaid", { member, membershipTerms }, "a enregistré un abonnement non payé : Mensuel, 200,00\u00a0MAD, du 01/12/2026 au 31/12/2026"],
     ["membership.unpaid_cancelled", { member, membershipTerms }, "a annulé un abonnement non payé : Mensuel, 200,00\u00a0MAD, du 01/12/2026 au 31/12/2026"],
     ["membership.unpaid_cancelled", { member }, "a annulé un abonnement non payé"],

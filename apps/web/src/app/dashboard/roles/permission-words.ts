@@ -72,6 +72,10 @@ const PERMISSIONS: Readonly<Record<string, PermissionWords>> = {
     label: "Voir les totaux des encaissements",
     explanation: "Voir les totaux encaissés sur les sites attribués.",
   },
+  "closures.manage": {
+    label: "Gérer les fermetures",
+    explanation: "Annoncer une fermeture d’un site attribué, étendre les abonnements concernés, annuler l’extension et envoyer les messages de fermeture.",
+  },
 };
 
 const GROUPS: Readonly<Record<string, string>> = {

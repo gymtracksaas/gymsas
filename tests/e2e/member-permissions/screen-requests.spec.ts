@@ -157,6 +157,7 @@ test("each staff screen stays inside its request budget", async ({ page, accepta
     { path: `/dashboard/payments?recordedByAuthUserId=${owner.userId}`, heading: "Caisse", budget: ["GET /payments/ledger-stream"], bell: 0 },
     { path: `/dashboard/payments?recordedByAuthUserId=${owner.userId}&receivedFrom=2099-01-01`, heading: "Caisse", budget: ["GET /payments/ledger-stream"], bell: 0 },
     { path: "/dashboard/deadlines", heading: "Échéances", budget: ["GET /membership-deadlines"], bell: 0 },
+    { path: "/dashboard/closures", heading: "Fermetures", budget: ["GET /closures"], bell: 0 },
     { path: "/dashboard/staff", heading: "Équipe", budget: ["GET /staff"], bell: 0 },
     { path: "/dashboard/roles", heading: "Rôles", budget: ["GET /staff-roles"] },
     { path: "/dashboard/roles/new", heading: "Créer un rôle", budget: ["GET /staff-roles/permissions"] },
