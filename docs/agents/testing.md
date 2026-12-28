@@ -145,6 +145,7 @@ pnpm perf:database
 | `.write.json` | Payment and reversal write latency at concurrency 1/2/4/8, lock waits and deadlocks |
 | `.plan-cost.json` | Planner memory, planning time and connection memory for the main screens |
 | `.session-gate.json` | The credential and session gate alone, one Members page and the dashboard. Fails if any opens a second transaction or writes |
+| `.member-search.json` | Median, 95th percentile, results and statements of each kind of member search |
 | `.drivers.failure.json` | Evidence from a driver comparison that stopped early |
 
 | Variable | Default | Use |
@@ -165,6 +166,12 @@ One part alone:
 
 ```sh
 pnpm --filter api exec vitest run --config vitest.config.performance.ts test/performance/plan-cost.perf.ts
+```
+
+The member search alone, with 1,000 members and then with 10,000. It measures 30 runs by default and prints the report when `GYMTRACK_PERF_OUTPUT` is unset:
+
+```sh
+GYMTRACK_PERF_MEMBERS=1000 GYMTRACK_PERF_WARMUP_RUNS=3 GYMTRACK_PERF_WARM_RUNS=30 pnpm perf:database member-search.perf.ts
 ```
 
 ### Compare two captures

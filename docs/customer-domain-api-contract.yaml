@@ -65,7 +65,7 @@ paths:
         - $ref: "#/components/parameters/Offset"
         - name: afterId
           in: query
-          description: Resume after a matching visible member in descending creation time and ID order. Offset is echoed for display only. A missing or out-of-scope anchor returns an empty page.
+          description: Resume after a matching visible member in the order of the list, which is descending creation time and ID, with exact matches before variants when q is a name search. Offset is echoed for display only. A missing, out-of-scope or no longer matching anchor returns an empty page.
           schema: { type: string, format: uuid }
         - $ref: "#/components/parameters/MemberSearch"
         - $ref: "#/components/parameters/SiteFilter"
@@ -1019,8 +1019,15 @@ components:
       description: >-
         Optional search term owned by GYM-40. Trimmed before validation, maximum
         100 characters after trim; blank or omitted means no search and omits the
-        filter. Search is a case-insensitive literal prefix over firstName,
-        lastName and the stored normalized phone. It also finds the phone when
+        filter. A name is found when the term starts the full name in either
+        order, first name first or last name first. Capitals, accents, Arabic
+        short vowels, apostrophes, hyphens, dots and repeated spaces do not
+        matter. Joined words, repeated letters and a short reviewed list of usual
+        spellings also match, as variants. Exact matches come first, then
+        variants, each by descending creation time and ID. A term of one
+        character returns the first page only, with hasMore false; a later page
+        is empty. Search is also a case-insensitive literal prefix over the
+        stored normalized phone. It also finds the phone when
         the term is a full number in any format the Phone schema accepts, or when
         it is 4 to 15 digits that end the stored phone. Spaces, dots, hyphens and
         parentheses between these digits are ignored. An exact displayed member
@@ -1029,7 +1036,7 @@ components:
         member with exactly that short code.
         Every search applies the authorized organization/site predicate. Email
         and notes are never searched. The SQL implementation
-        must treat % and _ as literal user characters by escaping LIKE wildcards
+        must treat % and _ as literal user characters
         and must use parameterized statements only. Repeated q is 400.
       schema: { $ref: "#/components/schemas/SearchTerm" }
     PlanSearch:

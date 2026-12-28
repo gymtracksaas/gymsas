@@ -779,6 +779,19 @@ export async function inspectCatalog(tx, creatorContract = 'dev') {
             AND p.prorettype = 'integer'::regtype AND p.prosecdef AND p.provolatile = 'v'
             AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog']
             AND NOT has_function_privilege('gymtrack_runtime', p.oid, 'EXECUTE'))
+          AND NOT (${history.some(row => row.version === '20261228014000')}
+            AND (p.proname, pg_get_function_identity_arguments(p.oid)) IN (
+              ('search_words', 'value text'),
+              ('search_key', 'words text'),
+              ('member_search_words', 'first_name text, last_name text'),
+              ('member_search_key', 'first_name text, last_name text')
+            )
+            AND p.pronargdefaults = 0 AND NOT p.proretset
+            AND p.prorettype = 'text'::regtype AND NOT p.prosecdef
+            AND p.provolatile = 'i' AND p.proparallel = 's'
+            AND p.prolang = (SELECT oid FROM pg_language WHERE lanname = 'plpgsql')
+            AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog']
+            AND has_function_privilege('gymtrack_runtime', p.oid, 'EXECUTE'))
           AND NOT (${history.some(row => row.version === '20261219090000')}
             AND p.proname = 'rebuild_dashboard_cash_site'
             AND pg_get_function_identity_arguments(p.oid) = 'p_organization_id uuid, p_site_id uuid'
