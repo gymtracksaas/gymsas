@@ -3,8 +3,15 @@
   "description": "Pinned tool/dependency closure for the future ops/delivery-policy installation. scripts/delivery/policy-installation.test.mjs re-derives the recorded versions and digests from the repository; verifying them inside the policy-installation context remains an owner action. This file authorizes no live use.",
   "policyBranch": "ops/delivery-policy",
   "stateBranch": "ops/delivery-state",
-  "node": { "version": "24.24.0", "installer": "scripts/ci/install-node.sh" },
-  "pnpm": { "version": "11.15.0", "lockfile": "pnpm-lock.yaml", "lockfileSha256": "3c1260ec03e0d42d35ac40359edea9ba63da620540fd84a3ba6fb67995ff8c74" },
+  "node": {
+    "version": "24.24.0",
+    "installer": "scripts/ci/install-node.sh"
+  },
+  "pnpm": {
+    "version": "11.15.0",
+    "lockfile": "pnpm-lock.yaml",
+    "lockfileSha256": "f4e38cc38c589f22b18befbaa3f9aba4151eff69be363355e9ea42cbee7f9f9b"
+  },
   "sops": {
     "version": "v3.13.3",
     "checksums": {
@@ -13,7 +20,12 @@
     },
     "installPath": "/usr/local/bin/sops"
   },
-  "vercel": { "version": "54.14.5", "install": "npm install --global --ignore-scripts vercel@54.14.5", "status": "gap-recorded", "gap": "npm resolves the version from the registry at install time with no integrity hash recorded here; a mutable or compromised registry response can change the installed bytes. Pin an integrity digest before activation." },
+  "vercel": {
+    "version": "54.14.5",
+    "install": "npm install --global --ignore-scripts vercel@54.14.5",
+    "status": "gap-recorded",
+    "gap": "npm resolves the version from the registry at install time with no integrity hash recorded here; a mutable or compromised registry response can change the installed bytes. Pin an integrity digest before activation."
+  },
   "postgresClient": {
     "status": "gap-recorded",
     "requirement": "Privileged PostgreSQL clients must resolve from the approved tool/dependency root, never from candidate app dependencies. No approved client path is pinned in this package."
