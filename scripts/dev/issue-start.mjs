@@ -137,7 +137,6 @@ export async function start(argv, { gh = runGh, git = localGit, resolveSha = res
   await createBranch(branch, sha, release, gh);
   await setStatus(number, issue.labels, IN_PROGRESS, gh);
   git(cwd, ['fetch', '--quiet', 'origin', '+refs/heads/*:refs/remotes/origin/*']);
-  // Take the branch name from Git's own ref listing, so command-line text never becomes a Git argument.
   const fetched = fetchedBranchName(cwd, git, branch);
   git(cwd, here
     ? ['switch', '--quiet', '--track', '-c', fetched, `origin/${fetched}`]
