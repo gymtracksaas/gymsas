@@ -85,6 +85,12 @@ export function fetchedBranchName(cwd, git, branch) {
   return fetched;
 }
 
+function worktreePath(cwd, git, fetched) {
+  const commonDir = git(cwd, ['rev-parse', '--path-format=absolute', '--git-common-dir']).trim();
+  const main = dirname(resolve(commonDir));
+  return join(dirname(main), `${basename(main)}-worktrees`, fetched.slice(fetched.indexOf('/') + 1));
+}
+
 function planCheckout({ here, branch, cwd, git }) {
   const url = git(cwd, ['remote', 'get-url', 'origin']).trim().replace(/\.git$/, '');
   if (!url.endsWith(`github.com/${REPOSITORY}`) && !url.endsWith(`github.com:${REPOSITORY}`)) throw new Error(`origin is not ${REPOSITORY}.`);
@@ -140,7 +146,7 @@ export async function start(argv, { gh = runGh, git = localGit, resolveSha = res
   const fetched = fetchedBranchName(cwd, git, branch);
   git(cwd, here
     ? ['switch', '--quiet', '--track', '-c', fetched, `origin/${fetched}`]
-    : ['worktree', 'add', '--quiet', '--track', '-b', fetched, join(dirname(path), fetched.slice(fetched.indexOf('/') + 1)), `origin/${fetched}`]);
+    : ['worktree', 'add', '--quiet', '--track', '-b', fetched, worktreePath(cwd, git, fetched), `origin/${fetched}`]);
   return [
     `#${number} ${oneLine(issue.title)}`,
     `claimed by ${issue.me}, ${IN_PROGRESS}`,
