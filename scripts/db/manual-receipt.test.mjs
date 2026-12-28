@@ -166,10 +166,10 @@ test('a stale success receipt is invalidated before application and never surviv
   const failed = await attempt({ failAt: push });
   assert.equal(failed.error.message, 'Migration step failed; inspect the database before retrying.');
   assert.equal(failed.sawStaleReceipt, false, 'the stale receipt must be gone before the first migration step');
-  assert.equal(existsSync(receiptPath), false);
+  assert.throws(() => readFileSync(receiptPath), { code: 'ENOENT' });
   assert.deepEqual(tempSiblings(), []);
 
-  writeFileSync(receiptPath, JSON.stringify(stale, null, 2) + '\n');
+  writeFileSync(receiptPath, JSON.stringify(stale, null, 2) + '\n', { flag: 'wx' });
   const succeeded = await attempt();
   assert.equal(succeeded.error, undefined);
   assert.equal(succeeded.sawStaleReceipt, false);
