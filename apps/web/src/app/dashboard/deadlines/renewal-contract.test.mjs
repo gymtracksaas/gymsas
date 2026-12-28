@@ -77,10 +77,22 @@ test("a renewal response whose defaults contradict its own signals is rejected",
   }
 });
 
-test("a collectCash renewal response carries the created agreement and receipt", () => {
-  const result = parseRenewalResult({ id: id(31), periodId: id(32), receipt });
+test("a paid renewal answer carries the new membership and its receipt", () => {
+  const result = parseRenewalResult({ id: id(31), periodId: id(32), receipt }, "cash");
+  assert.equal(result.kind, "saved");
   assert.equal(result.id, id(31));
   assert.equal(result.receipt.amountMinor, "30000");
-  assert.throws(() => parseRenewalResult({ id: id(31), periodId: id(32) }), "collectCash always returns a receipt");
-  assert.throws(() => parseRenewalResult({ id: id(31), periodId: id(32), receipt: { ...receipt, exempt: "no" } }));
+  assert.throws(() => parseRenewalResult({ id: id(31), periodId: id(32) }, "cash"), "a collected renewal always has a receipt");
+  assert.throws(() => parseRenewalResult({ id: id(31), periodId: id(32), receipt: { ...receipt, exempt: "no" } }, "cash"));
+});
+
+test("an unpaid renewal never shows a receipt, and changed terms are read as such", () => {
+  assert.deepEqual(parseRenewalResult({ id: id(31), periodId: id(32), receipt: null }, "later"),
+    { kind: "saved", id: id(31), periodId: id(32), receipt: null });
+  assert.throws(() => parseRenewalResult({ id: id(31), periodId: id(32), receipt }, "later"));
+  const membershipChanged = { planId: id(4), planName: "Mensuel", price: "350.00", startDate: "2026-11-01", endDate: "2026-11-30", planActive: false };
+  assert.deepEqual(parseRenewalResult({ membershipChanged }, "later"), { kind: "changed", membershipChanged });
+  for (const bad of [{ price: "350" }, { planActive: "no" }, { endDate: "2026-10-30" }, { planName: " " }]) {
+    assert.throws(() => parseRenewalResult({ membershipChanged: { ...membershipChanged, ...bad } }, "later"), JSON.stringify(bad));
+  }
 });

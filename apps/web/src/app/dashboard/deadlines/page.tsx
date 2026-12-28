@@ -31,7 +31,7 @@ import { viewReminderKind } from "./reminder";
 import { ReminderButtons } from "./reminder-buttons";
 import { deadlineRowKey } from "./reminder-rows";
 import { ReminderSelection, SelectDeadline } from "./reminder-selection";
-import { canCollectCash, canReadCashReceipts, canRenewWithCollect, deadlineDateLabels, paymentLabels, paymentTones, PLAN_UNKNOWN_LABEL, views } from "./contracts";
+import { canCollectCash, canReadCashReceipts, canRenewWithoutCollect, canSettleMembershipWithoutCollect, deadlineDateLabels, paymentLabels, paymentTones, PLAN_UNKNOWN_LABEL, views } from "./contracts";
 import { DEADLINE_PAGE_SIZE, DEADLINES_PATH, deadlineExportHref, deadlineFilters, deadlinesHref, listDeadlines, type DeadlineSearch } from "./data";
 
 export const dynamic = "force-dynamic";
@@ -67,7 +67,8 @@ export default async function DeadlinesPage({ searchParams }: { searchParams: Pr
   const organizationId = organization.id;
 
   const exportHref = deadlineExportHref(organizationId, filters);
-  const canOperate = canCollectCash(organization) || canReadCashReceipts(organization) || canRenewWithCollect(organization);
+  const canOperate = canCollectCash(organization) || canReadCashReceipts(organization) ||
+    canRenewWithoutCollect(organization) || canSettleMembershipWithoutCollect(organization);
 
   return (
     <WorkspaceShell organization={organization} workspace={result.workspace}>

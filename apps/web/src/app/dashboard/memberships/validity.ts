@@ -11,7 +11,7 @@ export interface MembershipValidity {
   evaluatedAt: string;
 }
 export interface MembershipRead extends Membership { validity: MembershipValidity }
-export interface MembershipDetailRead extends MembershipRead { relations: MembershipRelations }
+export interface MembershipDetailRead extends MembershipRead { relations: MembershipRelations; agreedPriceMinor: string | null }
 
 function validEvaluationInstant(value: unknown): value is string {
   return validUtcTimestamp(value) && value.length <= 24;
@@ -52,8 +52,14 @@ export function validateMembershipRead(value: unknown): MembershipRead {
   return { ...member, validity: parseValidity(row.validity, member) };
 }
 
+function agreedPrice(value: unknown): string | null {
+  if (value === undefined) return null;
+  if (typeof value !== "string" || !/^(0|[1-9]\d{0,18})$/.test(value)) throw new Error("Invalid agreed membership price");
+  return value;
+}
+
 export function validateMembershipDetailRead(value: unknown): MembershipDetailRead {
   const read = validateMembershipRead(value);
   const row = value as Record<string, unknown>;
-  return { ...read, relations: validateMembershipDetailRelations(row.relations) };
+  return { ...read, relations: validateMembershipDetailRelations(row.relations), agreedPriceMinor: agreedPrice(row.agreedPriceMinor) };
 }

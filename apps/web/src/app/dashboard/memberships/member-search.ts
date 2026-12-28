@@ -2,6 +2,7 @@ import "server-only";
 
 import { createCustomerApiRequester } from "@/lib/api/customer-api";
 import { memberFailureMessage } from "../members/contracts";
+import { membershipDebtNotice } from "../_lib/membership-payment";
 import { canCreateMembershipAtSite } from "./contracts";
 import { narrowMemberSearchInput } from "./member-search-input";
 import { memberSearchPageValidator } from "./member-search-validation";
@@ -22,6 +23,7 @@ export async function searchMembers(
     offset: String(offset),
     status: "active",
     siteId,
+    include: "membership-summary",
   });
   if (query) parameters.set("q", query);
 
@@ -48,7 +50,7 @@ export async function searchMembers(
   const items: MemberSearchOption[] = result.data.items.map((member) => ({
     value: member.id,
     label: `${member.firstName} ${member.lastName}`,
-    detail: [siteName, `#${member.id.slice(0, 8)}`].filter(Boolean).join(" · "),
+    detail: [siteName, `#${member.id.slice(0, 8)}`, membershipDebtNotice(member.membershipSummary)].filter(Boolean).join(" · "),
   }));
   return { ok: true, items, hasMore: result.data.hasMore };
 }

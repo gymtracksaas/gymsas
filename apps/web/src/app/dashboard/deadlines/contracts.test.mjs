@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { canCollectCash, canReadCashReceipts, canReadCashSummary, canReadPayments, canReadPeriods, canRegisterAndCollect, canRenewWithCollect, canReverseCash, canViewDeadlines, canViewOverduePayments, cashSetupNeeded, deadlinePage, memberPeriodsPage, membershipPeriodsPage, PLAN_UNKNOWN_LABEL } from "./contracts.ts";
+import { canCollectCash, canReadCashReceipts, canReadCashSummary, canReadPayments, canReadPeriods, canRegisterWithoutCollect, canRenewWithCollect, canReverseCash, canViewDeadlines, canViewOverduePayments, cashSetupNeeded, deadlinePage, memberPeriodsPage, membershipPeriodsPage, PLAN_UNKNOWN_LABEL } from "./contracts.ts";
 
 const id = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 
@@ -28,7 +28,7 @@ test("legacy owner and manager staff keep full cash capabilities while active", 
     assert.equal(canCollectCash(org), true);
     assert.equal(canReadCashReceipts(org), true);
     assert.equal(canRenewWithCollect(org), true);
-    assert.equal(canRegisterAndCollect(org), true);
+    assert.equal(canRegisterWithoutCollect(org), true);
   }
 });
 
@@ -53,11 +53,11 @@ test("a custom role needs the renewal grants to renew and collect", () => {
   assert.equal(canRenewWithCollect(custom(grants.slice(1))), false, "one missing grant denies the whole flow");
 });
 
-test("a custom role needs the register grants and a site to register and collect", () => {
-  const grants = ["members.create", "members.read", "plans.read", "memberships.create", "memberships.read", "periods.generate", "periods.read", "payments.collect"];
-  assert.equal(canRegisterAndCollect(custom(grants)), true);
-  assert.equal(canRegisterAndCollect(custom(grants.slice(2))), false, "one missing grant denies the flow");
-  assert.equal(canRegisterAndCollect(custom(grants, { sites: [] })), false, "no assigned site offers no screen");
+test("a custom role needs the register grants and a site to register a membership, without the right to collect", () => {
+  const grants = ["members.create", "members.read", "plans.read", "memberships.create", "memberships.read", "periods.generate", "periods.read"];
+  assert.equal(canRegisterWithoutCollect(custom(grants)), true);
+  assert.equal(canRegisterWithoutCollect(custom(grants.slice(2))), false, "one missing grant denies the flow");
+  assert.equal(canRegisterWithoutCollect(custom(grants, { sites: [] })), false, "no assigned site offers no screen");
 });
 
 test("a suspended organization is read-only for every cash action", () => {
@@ -66,7 +66,7 @@ test("a suspended organization is read-only for every cash action", () => {
     assert.equal(canCollectCash(org), false);
     assert.equal(canReadCashReceipts(org), false);
     assert.equal(canRenewWithCollect(org), false);
-    assert.equal(canRegisterAndCollect(org), false);
+    assert.equal(canRegisterWithoutCollect(org), false);
     assert.equal(canCollectCash(custom(["payments.collect"], { status })), false);
   }
 });

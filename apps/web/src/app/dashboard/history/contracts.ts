@@ -31,6 +31,13 @@ export interface HistoryPerson {
   name: string | null;
 }
 
+export interface MembershipTerms {
+  planName: string;
+  priceMinor: string;
+  startDate: string;
+  endDate: string;
+}
+
 export interface HistoryEntry {
   id: string;
   action: string;
@@ -48,6 +55,7 @@ export interface HistoryEntry {
   permissions: { added: string[]; removed: string[] } | null;
   sites: { addedIds: string[]; removedIds: string[] } | null;
   duplicateCodes: string[];
+  membershipTerms: MembershipTerms | null;
   messageText: { message: string; language: string } | null;
 }
 
@@ -118,6 +126,14 @@ function amount(value: unknown): string {
   return typeof value === "string" && MINOR.test(value) ? value : invalid();
 }
 
+function membershipTerms(value: unknown): MembershipTerms | null {
+  if (value === undefined || value === null) return null;
+  const row = record(value);
+  const planName = text(row.planName);
+  if (!planName.trim() || !validCalendarDate(row.startDate) || !validCalendarDate(row.endDate) || row.endDate < row.startDate) invalid();
+  return { planName, priceMinor: amount(row.priceMinor), startDate: row.startDate, endDate: row.endDate };
+}
+
 function duplicateCodes(value: unknown): string[] {
   if (value === undefined || value === null) return [];
   const codes = list(value, (code) => parseMemberCode(code) ?? invalid());
@@ -155,6 +171,7 @@ function entry(value: unknown): HistoryEntry {
       return { addedIds: list(addedIds, uuid), removedIds: list(removedIds, uuid) };
     }),
     duplicateCodes: duplicateCodes(row.duplicateCodes),
+    membershipTerms: membershipTerms(row.membershipTerms),
     messageText: messageText(row.messageText),
   };
 }

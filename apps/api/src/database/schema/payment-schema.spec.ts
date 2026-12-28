@@ -26,7 +26,15 @@ describe('payment domain SQL mapping', () => {
       'status',
       'exempt_reason',
       'created_at',
+      'origin',
+      'cancelled_at',
+      'cancelled_by_auth_user_id',
+      'cancel_reason',
     ]);
+    expect(membershipPeriods.origin.notNull).toBe(true);
+    expect(membershipPeriods.cancelledAt.notNull).toBe(false);
+    expect(membershipPeriods.cancelledByAuthUserId.notNull).toBe(false);
+    expect(membershipPeriods.cancelReason.notNull).toBe(false);
     expect(config.foreignKeys).toHaveLength(1);
     expect(config.foreignKeys[0].getName()).toBe('membership_periods_membership_fkey');
     expect(config.foreignKeys[0].reference().columns.map((c) => c.name)).toEqual([
@@ -44,6 +52,8 @@ describe('payment domain SQL mapping', () => {
     expect(checkNames).toContain('membership_periods_status_check');
     expect(checkNames).toContain('membership_periods_exempt_check');
     expect(checkNames).toContain('membership_periods_expected_price_check');
+    expect(checkNames).toContain('membership_periods_origin_check');
+    expect(checkNames).toContain('membership_periods_cancel_check');
 
     const indexNames = config.indexes.map((i) => i.config.name);
     const uniqueNames = config.uniqueConstraints?.map((c) => c.name) || [];

@@ -6,19 +6,20 @@ import type { AuthenticatedUser } from '../auth/auth-user.js';
 import { CustomerDomainHttp, enumValue, memberQuery, organizationHeader, queryRecord, rawCustomerQuery, uuid } from '../customer-domain/index.js';
 import { boundedRead } from '../database/read-budget.js';
 import { reminderKind } from '../member-reminders/member-reminders.js';
-import { MembersReadService } from './members-read.service.js';
+import { memberIncludes, MembersReadService } from './members-read.service.js';
 import { MembersWriteService } from './members-write.service.js';
 import { isDuplicateWarning } from './possible-duplicates.js';
 import { RegisterAndCollectService } from './register-and-collect.service.js';
+import { isMembershipChanged } from '../memberships/membership-creation.js';
 
-function memberInclude(request: Request): 'reminders' | undefined {
+function memberInclude(request: Request) {
   const { include } = queryRecord(rawCustomerQuery(request.originalUrl), ['include']);
-  return include === undefined ? undefined : enumValue(['reminders'])(include);
+  return include === undefined ? undefined : enumValue(memberIncludes)(include);
 }
 
 async function withWarningStatus<T extends object>(response: Response, saved: Promise<T>): Promise<T> {
   const answer = await saved;
-  if (isDuplicateWarning(answer)) response.status(HttpStatus.OK);
+  if (isDuplicateWarning(answer) || isMembershipChanged(answer)) response.status(HttpStatus.OK);
   return answer;
 }
 

@@ -6,15 +6,14 @@ import { validateMembership, type Membership } from "../memberships/contracts.ts
 import { cashCodeCopy } from "../deadlines/cash-code-copy.ts";
 import { cashRecovery } from "../deadlines/checkout-recovery.ts";
 import { parseReceiptSummary, type ReceiptSummary } from "../deadlines/receipt.ts";
+import { parseMembershipChanged, type MembershipChanged } from "../_lib/membership-creation.ts";
+import { parsePaymentChoice, type PaymentChoice } from "../_lib/membership-payment.ts";
 
 export const REGISTER_COLLECT_LABEL = "Nouveau membre et encaissement";
 
-export interface RegisterCollectResult {
-  member: Member;
-  membership: Membership;
-  periodId: string;
-  receipt: ReceiptSummary;
-}
+export type RegisterCollectResult =
+  | { kind: "saved"; member: Member; membership: Membership; periodId: string; receipt: ReceiptSummary | null }
+  | { kind: "changed"; membershipChanged: MembershipChanged };
 
 export type RegistrationReceiptLookup = { status: "found"; receipt: ReceiptSummary } | { status: "unconfirmed" };
 
@@ -41,6 +40,9 @@ export interface RegisterCollectFields {
   email: string | null;
   planId: string;
   startDate: string | null;
+  endDate: string | null;
+  price: string | null;
+  payment: PaymentChoice | null;
   pin: string | null;
   idempotencyKey: string;
   confirmedDuplicateIds: string[];
@@ -49,25 +51,28 @@ export interface RegisterCollectFields {
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const PIN = /^[0-9]{4}$/;
+const PRICE = /^(0|[1-9][0-9]{0,9})\.[0-9]{2}$/;
 
-export function registerCollectValidator(organizationId: string): ResponseValidator<RegisterCollectResult> {
+export function registerCollectValidator(organizationId: string, payment?: PaymentChoice | null): ResponseValidator<RegisterCollectResult> {
   const expectedOrganizationId = organizationId.toLowerCase();
   return (value) => {
     if (typeof value !== "object" || value === null || Array.isArray(value)) throw new Error("Invalid registration");
     const row = value as Record<string, unknown>;
+    if (Object.hasOwn(row, "membershipChanged")) {
+      if (!payment) throw new Error("Unexpected membership change");
+      return { kind: "changed", membershipChanged: parseMembershipChanged(row.membershipChanged) };
+    }
     const member = validateMember(row.member);
     const membership = validateMembership(row.membership);
     if (typeof row.periodId !== "string" || !UUID.test(row.periodId) ||
         member.organizationId.toLowerCase() !== expectedOrganizationId ||
-        membership.organizationId.toLowerCase() !== expectedOrganizationId) {
+        membership.organizationId.toLowerCase() !== expectedOrganizationId ||
+        membership.memberId.toLowerCase() !== member.id.toLowerCase()) {
       throw new Error("Invalid registration scope");
     }
-    return {
-      member,
-      membership,
-      periodId: row.periodId,
-      receipt: parseReceiptSummary(row.receipt),
-    };
+    const receipt = payment === "later" ? null : parseReceiptSummary(row.receipt);
+    if (payment === "later" && row.receipt !== null) throw new Error("Unexpected registration receipt");
+    return { kind: "saved", member, membership, periodId: row.periodId, receipt };
   };
 }
 
@@ -89,9 +94,21 @@ export function registerCollectFields(data: FormData): RegisterCollectFields | n
   const phone = value("phone");
   const email = value("email");
   const startDate = value("startDate");
+  const endDate = value("endDate");
+  const price = value("price");
+  const paymentValue = value("payment");
   const pin = value("pin");
   if (startDate && !DATE.test(startDate)) return null;
   if (pin && !PIN.test(pin)) return null;
+  let payment: PaymentChoice | null = null;
+  if (paymentValue) {
+    payment = parsePaymentChoice(paymentValue);
+    if (!payment) return null;
+    if (!DATE.test(startDate) || !DATE.test(endDate) || endDate < startDate || !PRICE.test(price)) return null;
+    if (payment === "later" && pin) return null;
+  } else if (endDate || price) {
+    return null;
+  }
   const confirmedDuplicateIds = confirmedDuplicates(data);
   if (!confirmedDuplicateIds) return null;
   return {
@@ -103,7 +120,10 @@ export function registerCollectFields(data: FormData): RegisterCollectFields | n
     email: email || null,
     planId,
     startDate: startDate || null,
-    pin: pin || null,
+    endDate: payment ? endDate : null,
+    price: payment ? price : null,
+    payment,
+    pin: payment === "later" ? null : pin || null,
     idempotencyKey,
     confirmedDuplicateIds,
   };
@@ -118,6 +138,7 @@ export function registerCollectBody(fields: RegisterCollectFields): Record<strin
     ...(fields.phone ? { phone: fields.phone } : {}),
     ...(fields.email ? { email: fields.email } : {}),
     ...(fields.startDate ? { startDate: fields.startDate } : {}),
+    ...(fields.payment ? { endDate: fields.endDate, price: fields.price, payment: fields.payment } : {}),
     ...(fields.pin ? { pin: fields.pin } : {}),
     confirmedDuplicateIds: fields.confirmedDuplicateIds,
   };
@@ -143,8 +164,15 @@ export function cashCodeSetupResolved(input: { recovery?: ReturnType<typeof cash
   return input.recovery === "required" && input.requiredVersion !== null && input.codeSavedVersion > input.requiredVersion;
 }
 
-export function registerPinRequired(input: { cashPinRequired: boolean; recoveryCode?: string; recovery?: ReturnType<typeof cashRecovery>; planPrice: string | null }): boolean {
+export function registerPinRequired(input: {
+  cashPinRequired: boolean;
+  recoveryCode?: string;
+  recovery?: ReturnType<typeof cashRecovery>;
+  planPrice: string | null;
+  payment?: PaymentChoice | null;
+}): boolean {
   if (input.recovery === "permission") return false;
+  if (input.payment === "later") return false;
   if (input.planPrice === null || input.planPrice === "0.00") return false;
   return input.cashPinRequired || input.recoveryCode === "CASH_CODE_REQUIRED";
 }

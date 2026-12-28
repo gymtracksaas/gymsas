@@ -17,23 +17,25 @@ export type DeadlineView = typeof views[number]["key"];
 
 export const dateMeaningLabels = {
   membershipEnds: "Fin d'abonnement",
+  validUntil: "Valable jusqu’au",
+  expiredOn: "Expiré le",
   renewalFrom: "Renouvellement à partir du",
   paymentDueOn: "Paiement dû le",
 } as const;
 
 export const deadlineDateLabels = {
-  today: dateMeaningLabels.membershipEnds,
-  upcoming: dateMeaningLabels.membershipEnds,
-  expired: dateMeaningLabels.membershipEnds,
+  today: dateMeaningLabels.validUntil,
+  upcoming: dateMeaningLabels.validUntil,
+  expired: dateMeaningLabels.expiredOn,
   overdue: dateMeaningLabels.paymentDueOn,
 } as const satisfies Record<DeadlineView, string>;
 
 export const paymentLabels = {
   paid: "Payé",
-  unpaid: "À payer",
-  overdue: "En retard",
-  exempt: "Exonéré",
-  review: "À vérifier",
+  unpaid: "Non payé",
+  overdue: "Non payé",
+  exempt: "Gratuit",
+  review: "Règlement non enregistré",
 } as const;
 
 export const paymentTones: Record<keyof typeof paymentLabels, StatusTone> = {
@@ -196,21 +198,45 @@ export function canReadCashReceipts(organization: MeContextOrganization): boolea
     customRoleHolds(organization, ["payments.read", "periods.read"]));
 }
 
-export function canRenewWithCollect(organization: MeContextOrganization): boolean {
-  return activeStaff(organization) || (organization.status === "active" && customRoleHolds(organization, [
-    "memberships.create", "periods.generate", "memberships.read", "plans.read",
-    "payments.collect", "members.read", "periods.read",
-  ]));
+const RENEWAL_GRANTS = [
+  "memberships.create", "periods.generate", "memberships.read", "plans.read",
+  "members.read", "periods.read",
+] as const;
+const REGISTRATION_GRANTS = [
+  "members.create", "members.read", "plans.read", "memberships.create",
+  "memberships.read", "periods.generate", "periods.read",
+] as const;
+const SETTLEMENT_GRANTS = [
+  "periods.generate", "periods.read", "memberships.read", "members.read", "plans.read",
+] as const;
+
+export function canSettleMembershipWithoutCollect(organization: MeContextOrganization): boolean {
+  return activeStaff(organization) ||
+    (organization.status === "active" && customRoleHolds(organization, SETTLEMENT_GRANTS));
 }
 
-export function canRegisterAndCollect(organization: MeContextOrganization): boolean {
+export function canSettleMembershipWithCollect(organization: MeContextOrganization): boolean {
+  return activeStaff(organization) ||
+    (organization.status === "active" && customRoleHolds(organization, [...SETTLEMENT_GRANTS, "payments.collect"]));
+}
+
+export function canRenewWithoutCollect(organization: MeContextOrganization): boolean {
+  return activeStaff(organization) || (organization.status === "active" && customRoleHolds(organization, RENEWAL_GRANTS));
+}
+
+export function canRenewWithCollect(organization: MeContextOrganization): boolean {
+  return activeStaff(organization) || (organization.status === "active" && customRoleHolds(organization, [...RENEWAL_GRANTS, "payments.collect"]));
+}
+
+export function canRegisterWithoutCollect(organization: MeContextOrganization): boolean {
   if (organization.status !== "active" || organization.sites.length === 0) return false;
-  return activeStaff(organization) || customRoleHolds(organization, [
-    "members.create", "members.read", "plans.read", "memberships.create",
-    "memberships.read", "periods.generate", "periods.read", "payments.collect",
-  ]);
+  return activeStaff(organization) || customRoleHolds(organization, REGISTRATION_GRANTS);
 }
 
 export function canReverseCash(organization: MeContextOrganization): boolean {
+  return organization.status === "active" && organization.role === "owner";
+}
+
+export function canCancelUnpaidMembership(organization: MeContextOrganization): boolean {
   return organization.status === "active" && organization.role === "owner";
 }

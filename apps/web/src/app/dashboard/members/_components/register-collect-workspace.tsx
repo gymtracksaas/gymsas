@@ -24,6 +24,7 @@ export function RegisterCollectWorkspace({
   plansFetchedAt,
   cashPinRequired,
   hasCashPin,
+  canCollect,
   sessionRevision,
   listHref,
 }: {
@@ -34,6 +35,7 @@ export function RegisterCollectWorkspace({
   plansFetchedAt: number;
   cashPinRequired: boolean;
   hasCashPin: boolean;
+  canCollect: boolean;
   sessionRevision: string | null;
   listHref: string;
 }) {
@@ -128,6 +130,7 @@ export function RegisterCollectWorkspace({
       attemptScope={attemptScope}
       cashPinRequired={cashPinRequired || pinRequiredByServer}
       hasCashPin={hasCashPin}
+      canCollect={canCollect}
       keptSiteId={keptSiteId}
       listHref={listHref}
       onReceipt={checkReceipt}

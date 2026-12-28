@@ -14,6 +14,10 @@ import { parseReminder, parseSentReminder, type Reminder, type SentReminder } fr
 import type { ConfirmRefusal, ConfirmReminderResult } from "../_components/member-message/sent-question.ts";
 import { cashRecovery, type CashRecovery } from "../deadlines/checkout-recovery.ts";
 import { withRecordedAtText } from "../deadlines/receipt.ts";
+import type { MembershipChanged } from "../_lib/membership-creation.ts";
+import type { PaymentChoice } from "../_lib/membership-payment.ts";
+import type { Membership } from "../memberships/contracts.ts";
+import type { ReceiptSummary } from "../deadlines/receipt.ts";
 
 export interface MemberFormState {
   savedHref?: string;
@@ -32,7 +36,9 @@ export interface RegisterCollectFormState {
   code?: string;
   recovery?: CashRecovery;
   memberId?: string;
-  receipt?: RegisterCollectResult["receipt"];
+  receipt?: ReceiptSummary;
+  unpaid?: { membership: Membership; price: string };
+  membershipChanged?: MembershipChanged;
   possibleDuplicates?: PossibleDuplicate[];
 }
 
@@ -125,41 +131,62 @@ export async function registerAndCollectAction(state: RegisterCollectFormState, 
     method: "POST",
     idempotencyKey: fields.idempotencyKey,
     body: registerCollectBody(fields),
-    validateResponse: createdOrDuplicateWarning(registerCollectValidator(fields.organizationId)),
+    validateResponse: createdOrDuplicateWarning(registerCollectValidator(fields.organizationId, fields.payment)),
   });
   if (!result.ok) {
     if (result.failure === "uncertain-mutation") {
       return { message: REGISTER_UNCERTAIN_MESSAGE, outcomeUnknown: true };
     }
-    const denial = result.failure === "forbidden" ? await registerDenial(request, fields.organizationId, fields.siteId) : "access";
+    const denial = result.failure === "forbidden"
+      ? await registerDenial(request, fields.organizationId, fields.siteId, fields.payment)
+      : "access";
     const recovery = cashRecovery(result);
     return { message: registerCollectFailureMessage(result.failure, result.code, denial),
       ...(result.code ? { code: result.code } : {}), ...(recovery ? { recovery } : {}) };
   }
 
   if (isDuplicateWarning(result.data)) return { message: null, possibleDuplicates: result.data.possibleDuplicates };
+  if (result.data.kind === "changed") return { message: null, membershipChanged: result.data.membershipChanged };
 
+  const saved = result.data;
+  const receipt = saved.receipt;
+  if (receipt === null) {
+    return {
+      message: null,
+      memberId: saved.member.id,
+      unpaid: { membership: saved.membership, price: fields.price ?? "0.00" },
+    };
+  }
   return {
     message: null,
-    memberId: result.data.member.id,
-    receipt: withRecordedAtText(result.data.receipt, value(data, "siteTimeZone:" + fields.siteId)),
+    memberId: saved.member.id,
+    receipt: withRecordedAtText(receipt, value(data, "siteTimeZone:" + fields.siteId)),
   };
 }
 
-async function registerDenial(request: CustomerApiRequester, organizationId: string, siteId: string): Promise<"access" | "cash"> {
+async function registerDenial(
+  request: CustomerApiRequester,
+  organizationId: string,
+  siteId: string,
+  payment: PaymentChoice | null,
+): Promise<"access" | "cash"> {
   const context = await request.getContext();
   if (!context.ok) return "access";
   const organization = context.context.organizations.find((item) => item.id.toLowerCase() === organizationId.toLowerCase());
   if (!organization || !canCreateMemberAtSite(organization, siteId)) return "access";
-  return organization.role === "custom" && !registerRoleAllows(organization) ? "cash" : "access";
+  return organization.role === "custom" && payment !== "later" && !registerRoleAllows(organization, true) && registerRoleAllows(organization, false)
+    ? "cash"
+    : "access";
 }
 
-function registerRoleAllows(organization: MeContextOrganization): boolean {
+function registerRoleAllows(organization: MeContextOrganization, requiresCollect: boolean): boolean {
   const granted = organization.customRole?.permissions ?? [];
-  return [
+  const required = [
     "members.create", "members.read", "plans.read", "memberships.create",
-    "memberships.read", "periods.generate", "periods.read", "payments.collect",
-  ].every((permission) => granted.includes(permission));
+    "memberships.read", "periods.generate", "periods.read",
+    ...(requiresCollect ? ["payments.collect"] : []),
+  ];
+  return required.every((permission) => granted.includes(permission));
 }
 
 function updateFailureMessage(failure: CustomerFailure, code?: string): string {

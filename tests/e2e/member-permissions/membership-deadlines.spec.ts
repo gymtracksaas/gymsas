@@ -181,7 +181,7 @@ test("Owner views local membership deadlines, exports all matching rows and sees
     await expect(paidRow.getByRole("cell", { name: "Payé", exact: true })).toBeVisible();
     await expect(paidRow.getByRole("checkbox")).toHaveAccessibleName(/^Sélectionner Upcoming paid Équipe /);
     await expect(paidRow.getByRole("button", { name: "Voir le reçu", exact: true })).toBeVisible();
-    await expect(table.getByRole("row").filter({ hasText: "Upcoming exempt" }).getByText("Exonéré", { exact: true })).toBeVisible();
+    await expect(table.getByRole("row").filter({ hasText: "Upcoming exempt" }).getByText("Gratuit", { exact: true })).toBeVisible();
     await expect(table.getByText(/Day eight/)).toHaveCount(0);
 
     await view.selectOption("overdue");
@@ -189,7 +189,7 @@ test("Owner views local membership deadlines, exports all matching rows and sees
     await expect(table.getByRole("row")).toHaveCount(2);
     await expect(table.getByText(/Overdue fixture/)).toBeVisible();
     await expect(table.getByText(/Paid fixture|Due today fixture/)).toHaveCount(0);
-    await expect(table.getByText("En retard", { exact: true })).toBeVisible();
+    await expect(table.getByText("Non payé", { exact: true })).toBeVisible();
 
     const headers = { authorization: `Bearer ${acceptance.auth.tokenFor(owner)}`, "x-organization-id": organizationId };
     const api = `${LOCAL_API_URL}/membership-deadlines`;

@@ -26,6 +26,7 @@ import { MembershipPlansWriteService } from '../src/membership-plans/membership-
 import { MembershipsController } from '../src/memberships/memberships.controller.js';
 import { MembershipsReadService } from '../src/memberships/memberships-read.service.js';
 import { MembershipsWriteService } from '../src/memberships/memberships-write.service.js';
+import { MembershipPaymentService } from '../src/memberships/membership-payment.service.js';
 import { MembershipPeriodsController, PaymentsController } from '../src/payments/financial.controller.js';
 import { FinancialReadService } from '../src/payments/financial-read.service.js';
 import { FinancialWriteService } from '../src/payments/financial-write.service.js';
@@ -274,6 +275,7 @@ beforeAll(async () => {
       { provide: MembershipPlansWriteService, useValue: {} },
       { provide: MembershipsReadService, useValue: new MembershipsReadService(database, rollout) },
       { provide: MembershipsWriteService, useValue: {} },
+      { provide: MembershipPaymentService, useValue: {} },
       { provide: FinancialReadService, useValue: new FinancialReadService(database, rollout) },
       { provide: FinancialWriteService, useValue: {} },
       {

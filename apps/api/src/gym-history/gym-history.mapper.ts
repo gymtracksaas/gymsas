@@ -40,6 +40,9 @@ type HistoryTargetType = (typeof targetTypes)[number];
 
 const namedByMetadata: readonly HistoryTargetType[] = ['membership_plan', 'staff_role', 'site'];
 
+const MINOR_AMOUNT = /^(0|[1-9][0-9]{0,18})$/;
+const CALENDAR_DATE = /^\d{4}-\d{2}-\d{2}$/;
+
 type PersonalField = (typeof personalFields)[number];
 
 export type HistoryRow = {
@@ -82,6 +85,7 @@ type HistoryEntry = {
   permissions: { added: string[]; removed: string[] } | null;
   sites: { addedIds: string[]; removedIds: string[] } | null;
   duplicateCodes: string[];
+  membershipTerms: { planName: string; priceMinor: string; startDate: string; endDate: string } | null;
   messageText: {
     message: (typeof messageTextMessages)[number];
     language: (typeof messageTextLanguages)[number];
@@ -168,6 +172,15 @@ function duplicateCodes(metadata: Record<string, unknown>): string[] {
   return (textsOf(metadata.duplicateCodes) ?? []).filter((code) => /^[1-9][0-9]{2,9}$/.test(code)).slice(0, 5);
 }
 
+function membershipTerms(type: HistoryTargetType, metadata: Record<string, unknown>): HistoryEntry['membershipTerms'] {
+  if (type !== 'membership') return null;
+  const planName = textOf(metadata.planName);
+  const priceMinor = matching(metadata.priceMinor, MINOR_AMOUNT);
+  const startDate = matching(metadata.startDate, CALENDAR_DATE);
+  const endDate = matching(metadata.endDate, CALENDAR_DATE);
+  return planName && priceMinor && startDate && endDate ? { planName, priceMinor, startDate, endDate } : null;
+}
+
 function messageText(type: HistoryTargetType, metadata: Record<string, unknown>): HistoryEntry['messageText'] {
   if (type !== 'message_texts') return null;
   const message = messageTextMessages.find((known) => known === metadata.message);
@@ -204,13 +217,14 @@ export function historyEntry(row: HistoryRow): HistoryEntry | null {
       name: row.targetName ?? (namedByMetadata.includes(type) ? textOf(metadata.name) : null),
     },
     membershipId: matching(metadata.membershipId, UUID_PATTERN) ?? (type === 'membership' ? row.resourceId : null),
-    amountMinor: matching(metadata.amountMinor, /^(0|[1-9][0-9]{0,18})$/),
+    amountMinor: matching(metadata.amountMinor, MINOR_AMOUNT),
     reason: textOf(personal.reason),
     changes: entryChanges(metadata, personal),
     erasedFields: erasedFields(metadata, personal),
     permissions: permissionChange(row, metadata),
     sites: siteChange(metadata),
     duplicateCodes: duplicateCodes(metadata),
+    membershipTerms: membershipTerms(type, metadata),
     messageText: messageText(type, metadata),
   };
 }

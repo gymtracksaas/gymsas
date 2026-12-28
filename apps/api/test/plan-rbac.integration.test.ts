@@ -17,6 +17,7 @@ import { MembershipPlansWriteService } from '../src/membership-plans/membership-
 import { MembershipsController } from '../src/memberships/memberships.controller.js';
 import { MembershipsReadService } from '../src/memberships/memberships-read.service.js';
 import { MembershipsWriteService } from '../src/memberships/memberships-write.service.js';
+import { MembershipPaymentService } from '../src/memberships/membership-payment.service.js';
 import { PaymentsController } from '../src/payments/financial.controller.js';
 import { FinancialReadService } from '../src/payments/financial-read.service.js';
 import { PlatformAdminService } from '../src/platform-admin/platform-admin.service.js';
@@ -180,10 +181,8 @@ async function buildApp(rollout: RbacRolloutState): Promise<INestApplication> {
         provide: MembershipsReadService,
         useValue: new MembershipsReadService(database),
       },
-      {
-        provide: MembershipsWriteService,
-        useValue: new MembershipsWriteService(database),
-      },
+      { provide: MembershipsWriteService, useValue: new MembershipsWriteService(database) },
+      { provide: MembershipPaymentService, useValue: new MembershipPaymentService(database) },
       { provide: FinancialReadService, useValue: new FinancialReadService(database) },
       { provide: StaffReadService, useValue: new StaffReadService(database) },
       { provide: StaffWriteService, useValue: new StaffWriteService(database) },

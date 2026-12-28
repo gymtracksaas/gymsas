@@ -36,6 +36,53 @@ generation never reads the plan's current terms. Once a period exists, plan and
 date edits to that agreement are rejected. Custom roles are always refused plan
 and date corrections with `403`.
 
+## Paid or not paid
+
+Staff say for each membership whether the cash is received now (`cash`) or later (`later`).
+Shapes are in [customer-domain-api-contract.yaml](../customer-domain-api-contract.yaml).
+
+| Request | Effect |
+| --- | --- |
+| `POST /memberships/record` | Creates one membership with its first period, for a member who exists |
+| `POST /memberships/{id}/settlement` | Records the amount of a membership that has none |
+| `POST /memberships/{id}/cancel-unpaid` | Owner only. Cancels a membership recorded by mistake and its unpaid amount |
+| [Registration](members.md#register-and-collect), [renewal](#renewal) | Accept the same `payment` field |
+
+- **Rights:** `memberships.create`, `periods.generate`, `memberships.read`, `periods.read`,
+  `members.read` and `plans.read`. A settlement does not need `memberships.create`. Only
+  `cash` needs `payments.collect` and follows the [cash code](payments.md#cash-pin).
+- **What the person saw:** `price`, `startDate` and `endDate` are sent back. When the plan no
+  longer matches them, the answer is `200 { membershipChanged }` with the current terms.
+  Nothing is saved and the `Idempotency-Key` stays free.
+- **`later`** writes the period as expected, no payment and no receipt (`receipt` is null),
+  and one `membership.recorded_unpaid` line. The amount is owed from the start date and is
+  collected with `POST /payments`. A `pin` is refused.
+- **Free plan:** both choices write an exempt period, with no payment and no line.
+- **Overlap:** a membership of the same member and plan on common dates is a `409`.
+- **Settlement:** uses the price agreed at creation, never the current plan price. An amount
+  that exists, or dates that are not whole months of the agreement, is a `409`.
+- **Cancellation:** `private.cancel_unpaid_membership` checks the live Owner again under the
+  organization lock. A settled period is a `409`. The rows stay, with the time, the person
+  and the reason, and the same dates can be used again.
+- **`membership_periods.origin`** is `collected`, `unpaid` or `free`. Only the database sets
+  it: a payment written in the transaction of the period makes it `collected`. A later
+  collection keeps `unpaid`, so a report can tell late payments apart.
+
+Each command is one request and one transaction. `POST /memberships` stays for older clients
+and records no amount. Migration `20261228113000` must be applied before the API that uses it.
+
+### Membership summary
+
+`GET /members?include=membership-summary` and `GET /members/{id}?include=membership-summary`
+or `include=profile` add `membershipSummary`: the last membership that is not cancelled, and
+the oldest amount still owed. `payment` is `unpaid` as soon as any amount is owed, else
+`paid`, `free` or `unrecorded` for the last membership.
+
+- The key is absent without `memberships.read` and `periods.read`, and `null` when the member
+  has no membership and owes nothing.
+- It is one more column of the statement that already reads the members. It adds no request
+  and no statement.
+
 ## Deadlines list
 
 `GET /membership-deadlines` returns `200 { items, hasMore }`.
@@ -97,11 +144,14 @@ runtime role shows a measured gain.
   It returns `{ id, periodId }`, or `{ id, periodId, receipt }` with
   `collectCash: true`, which requires a 16–200 character `Idempotency-Key` and
   `payments.collect` for custom roles.
+- **`payment`** replaces `collectCash` and follows [Paid or not paid](#paid-or-not-paid). The
+  web sends it. It also requires an `Idempotency-Key`.
 - Under the organization write lock it validates the active plan and price, a start
   after the old end, the anniversary end date and no overlapping non-cancelled
   agreement on the same plan.
-- One original membership is renewed at most once, whatever the key. The same key
-  with a different membership or body is a `409`.
+- Without `payment`, one original membership is renewed at most once, whatever the key. With
+  it, the overlap rule prevents a double renewal, so a cancelled renewal can be recorded
+  again. The same key with a different membership or body is a `409`.
 
 ## WhatsApp reminders
 

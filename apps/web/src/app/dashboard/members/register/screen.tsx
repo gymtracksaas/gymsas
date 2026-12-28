@@ -10,7 +10,7 @@ import { Card } from "@/components/ui/card";
 import { createCustomerApiRequester } from "@/lib/api/customer-api";
 import { SESSION_REVISION_COOKIE } from "@/lib/auth/session-revision";
 import { validatePlanPage } from "../../memberships/contracts";
-import { canCollectCash, canRegisterAndCollect } from "../../deadlines/contracts";
+import { canCollectCash, canRegisterWithoutCollect } from "../../deadlines/contracts";
 import { checkoutCapabilities } from "../../deadlines/checkout-capabilities";
 import { CheckoutWorkspace } from "../../deadlines/checkout-workspace";
 import { RegisterCollectWorkspace } from "../_components/register-collect-workspace";
@@ -68,14 +68,12 @@ export async function RegisterCollectScreen({ searchParams, inDialog }: { inDial
 
   const listHref = `/dashboard/members?organization=${encodeURIComponent(organization.id)}`;
 
-  if (!canRegisterAndCollect(organization)) {
+  if (!canRegisterWithoutCollect(organization)) {
     const reason = organization.status !== "active"
       ? "Cette salle est en lecture seule tant qu’elle n’est pas active."
-      : !canCollectCash(organization)
-        ? "Votre rôle ne permet pas d’encaisser. Demandez au propriétaire de la salle de vérifier les droits de votre rôle."
-        : organization.role === "custom"
-          ? "Ce rôle ne permet pas d’inscrire un membre avec encaissement. Demandez au propriétaire de la salle de vérifier les droits de votre rôle."
-          : "Aucun site actif autorisé n’est disponible pour l’inscription. Demandez au propriétaire de la salle de vérifier votre accès aux sites.";
+      : organization.role === "custom"
+        ? "Ce rôle ne permet pas d’inscrire un membre avec un abonnement. Demandez au propriétaire de la salle de vérifier les droits de votre rôle."
+        : "Aucun site actif autorisé n’est disponible pour l’inscription. Demandez au propriétaire de la salle de vérifier votre accès aux sites.";
     return (
       <Workspace organization={organization} workspace={workspace}>
         <section aria-labelledby="register-state-heading" className="flex flex-col gap-3">
@@ -145,6 +143,7 @@ export async function RegisterCollectScreen({ searchParams, inDialog }: { inDial
             attemptScope={attemptScope}
             cashPinRequired={organization.cashPinRequired}
             hasCashPin={organization.hasCashPin}
+            canCollect={canCollectCash(organization)}
             listHref={listHref}
             organizationId={organization.id}
             plans={plansResult.data.items.map(({ id, name, price, durationMonths }) => ({ id, name, price, durationMonths }))}

@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { Frame, Page, Request, TestInfo } from "@playwright/test";
 
 import { test as journeyTest, expect } from "./journey-fixtures.ts";
-import { signIn, signOut } from "./browser-steps.ts";
+import { choosePayment, signIn, signOut } from "./browser-steps.ts";
 import { FIXTURE_PASSWORD, LOCAL_ADMIN_KEY, LOCAL_AUTH_URL } from "./local-auth-server.ts";
 import { JOURNEY_FIXTURES, JOURNEY_SITES, LOCAL_API_URL, LOCAL_WEB_URL } from "./local-harness.ts";
 import { BudgetReport, REQUEST_BUDGETS, RequestRecorder, budgetViolations, evaluateBudgets } from "./request-budget.ts";
@@ -899,7 +899,8 @@ budgetTest("sidebar dashboard entry, two registrations and logout stay inside th
     await page.getByLabel("Formule", { exact: true }).selectOption(planId);
     await page.getByLabel("Prénom", { exact: true }).fill(`Budget${stamp}`);
     await page.getByLabel("Nom", { exact: true }).fill(lastName);
-    await page.getByRole("button", { name: "Confirmer l’encaissement" }).click();
+    await choosePayment(page, "Encaisser");
+    await page.getByRole("button", { name: "Encaisser · 100,00 MAD", exact: true }).click();
     await expect(page.getByRole("link", { name: "Voir le membre" }), `${lastName} registration is confirmed`).toBeVisible();
     await recorder.settle();
   }

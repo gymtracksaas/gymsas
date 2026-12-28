@@ -2,7 +2,7 @@
 
 import { Button } from "@/components/ui/button";
 import { cashCodeCopy } from "./cash-code-copy";
-import type { CheckoutTask, RenewalTarget } from "./checkout-capabilities";
+import type { CheckoutTask, RenewalTarget, SettlementTarget } from "./checkout-capabilities";
 import { useCheckoutWorkspace } from "./checkout-workspace";
 import type { Deadline } from "./contracts";
 
@@ -20,11 +20,26 @@ export function RenewButton({ membership, className, variant = "outline" }: { me
   return <Button type="button" size="operational" variant={variant} className={className} onClick={event => workspace.open({ kind: "renew", row: membership }, event.currentTarget)}>Renouveler</Button>;
 }
 
+export function PeriodCollectButton({ target, label = "Encaisser" }: {
+  target: Extract<CheckoutTask, { kind: "cash" }>["row"];
+  label?: string;
+}) {
+  const workspace = useCheckoutWorkspace();
+  if (!workspace?.canCollect || !target.periodId) return null;
+  return <Button type="button" size="operational" onClick={event => workspace.open({ kind: "cash", row: target }, event.currentTarget)}>{label}</Button>;
+}
+
+export function SettlementButton({ target, label = "Encaisser ou Non payé" }: { target: SettlementTarget; label?: string }) {
+  const workspace = useCheckoutWorkspace();
+  if (!workspace?.canSettle) return null;
+  return <Button type="button" size="operational" onClick={event => workspace.open({ kind: "settle", row: target }, event.currentTarget)}>{label}</Button>;
+}
+
 export function PeriodCashButton({ target, paymentState }: { target: Extract<CheckoutTask, { kind: "cash" }>["row"]; paymentState: Deadline["paymentState"] }) {
   const workspace = useCheckoutWorkspace();
   if (!workspace || !target.periodId) return null;
   if (workspace.canCollect && (paymentState === "unpaid" || paymentState === "overdue")) {
-    return <Button type="button" size="operational" onClick={event => workspace.open({ kind: "cash", row: target }, event.currentTarget)}>Encaisser</Button>;
+    return <PeriodCollectButton target={target} />;
   }
   if (paymentState === "paid" && workspace.canViewReceipts) {
     return <Button type="button" size="operational" variant="outline" onClick={event => workspace.open({ kind: "cash", row: target }, event.currentTarget)}>Voir le reçu</Button>;
@@ -38,7 +53,7 @@ export function RowActions({ row }: { row: Deadline }) {
   return <div className="flex flex-wrap items-center gap-2 sm:flex-nowrap">
     <PeriodCashButton paymentState={row.paymentState}
       target={{ membershipId: row.membershipId, periodId: row.periodId, name: row.name, memberCode: row.memberCode, memberNumber: row.memberNumber, phone: row.phone, site: row.site }} />
-    {row.paymentState === "review" && <small>Période de règlement manquante</small>}
-    {workspace.canRenew && <RenewButton membership={{ membershipId: row.membershipId, name: row.name, memberCode: row.memberCode, memberNumber: row.memberNumber, site: row.site }} />}
+    {row.paymentState === "review" && <SettlementButton target={{ membershipId: row.membershipId, memberId: row.memberId, name: row.name, memberCode: row.memberCode, memberNumber: row.memberNumber, phone: row.phone, site: row.site }} />}
+    {workspace.canRenew && <RenewButton membership={{ memberId: row.memberId, membershipId: row.membershipId, name: row.name, memberCode: row.memberCode, memberNumber: row.memberNumber, site: row.site }} />}
   </div>;
 }

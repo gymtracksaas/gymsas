@@ -19,7 +19,7 @@ Gymtrack helps Moroccan gym operators manage organizations, sites, members, plan
 - **Profile photo:** A private image for a customer or an Auth account. Customer photos belong to an organization and follow Member read/update site permissions. An Auth account owns its photo across organizations; an Owner can view it from that account's staff membership, but cannot edit it there.
 - **Membership plan:** organization-scoped offer. Customers and customer memberships have site scope; a customer membership references a customer at that site and a plan in the same organization.
 - **Agreement:** the terms a customer membership captures at creation: price, interval, calendar rule and currency. A later plan edit never changes it.
-- **Payment period:** one calendar period of an agreement. It is paid, unpaid, overdue, exempt or cancelled. **Receipt:** the immutable record of a full cash payment. **Reversal:** an Owner's reasoned correction; the original receipt stays. See [payments](docs/api/payments.md).
+- **Payment period:** one calendar period of an agreement. It is paid, unpaid, overdue, exempt or cancelled. **Not paid:** a membership whose amount staff record for later collection; it has no receipt until it is collected. **Receipt:** the immutable record of a full cash payment. **Reversal:** an Owner's reasoned correction; the original receipt stays. See [payments](docs/api/payments.md).
 - **Cash code (PIN):** a personal 4-digit code for each staff member in one organization, required for collection when the Owner turns it on.
 - **Membership deadlines:** agreements ending today or within the next seven days, expired agreements without a successor, and overdue payment periods, all by the site date. Authorized staff read and renew; only the Owner exports. See [deadlines](docs/api/memberships.md#deadlines-list).
 - **Session:** a signed-in period with [two limits](docs/agents/architecture.md#session-expiry): one hour without recorded activity, and 8 hours in total.
@@ -46,7 +46,9 @@ The Owner approved the first nine words on 2026-12-24 (#647). The others are alr
 | Deadlines, cash ledger, announcements | Échéances, Caisse, Annonces |
 | Collection, receipt, collector | Encaissement, Reçu, Encaisseur |
 | Active, inactive, suspended | Actif, Inactif, Suspendu (agree with the noun) |
-| Overdue, due, expired | En retard, À payer, Expiré |
+| Overdue list, not paid, no amount recorded | Paiements en retard, Non payé, Règlement non enregistré |
+| Paid, free | Payé, Gratuit |
+| Valid until, expired on | Valable jusqu’au, Expiré le |
 | Clear filters | Réinitialiser |
 | Permission | Autorisation |
 | Billing period | Période de règlement |

@@ -178,13 +178,20 @@ paths:
 
         Duplicate protection is twofold: one original membership is renewed at
         most once regardless of key (the guard always yields the single
-        existing agreement), and the same key never identifies two different
+        existing agreement, unless payment was sent, where the overlap rule
+        protects it), and the same key never identifies two different
         requests - the same key with a different membership or a different body
         is a 409. A key resolved through the guard is bound to that membership
         in the same transaction before the response, so reusing it for another
         agreement conflicts too. The receipt's financial fields come from the
         recorded period and its recorded payment, so replays after a reversal
         or a later recollection keep reporting the original payment.
+
+        payment replaces collectCash. cash behaves like collectCash true; later
+        records the renewal as not paid, needs no payments.collect, refuses pin
+        and returns receipt null. Both need the Idempotency-Key header. A plan
+        that no longer matches price, startDate and endDate answers 200 with
+        its current terms and records nothing.
       parameters:
         - {$ref: '#/components/parameters/RenewalRetryKey'}
       requestBody:
@@ -212,12 +219,26 @@ paths:
                     price: {$ref: '#/components/schemas/PlanPrice'}
                     collectCash: {type: boolean, enum: [true]}
                     pin: {$ref: '#/components/schemas/CashCode'}
+                - type: object
+                  additionalProperties: false
+                  required: [planId, startDate, endDate, price, payment]
+                  properties:
+                    planId: {type: string, format: uuid}
+                    startDate: {type: string, format: date}
+                    endDate: {type: string, format: date}
+                    price: {$ref: '#/components/schemas/PlanPrice'}
+                    payment: {$ref: './customer-domain-api-contract.yaml#/components/schemas/PaymentChoice'}
+                    pin: {$ref: '#/components/schemas/CashCode'}
       responses:
+        '200':
+          description: Current terms of a changed plan, only when payment was sent. Nothing was recorded.
+          headers: *cacheHeaders
+          content: {application/json: {schema: {$ref: './customer-domain-api-contract.yaml#/components/schemas/MembershipChanged'}}}
         '201':
           description: |
             The renewal after commit or a verified replay; live scope rechecked.
             The legacy shape returns { id, periodId }; the collectCash shape
-            returns { id, periodId, receipt }.
+            returns { id, periodId, receipt }. With payment later receipt is null.
           headers: *cacheHeaders
           content:
             application/json:
@@ -225,6 +246,7 @@ paths:
                 oneOf:
                   - {$ref: '#/components/schemas/RenewalSummary'}
                   - {$ref: '#/components/schemas/RenewalReceipt'}
+                  - {$ref: './customer-domain-api-contract.yaml#/components/schemas/RecordedMembership'}
         default: {$ref: '#/components/responses/Error'}
   /membership-deadlines/{id}/message-check:
     parameters:

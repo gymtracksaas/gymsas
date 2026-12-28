@@ -16,9 +16,11 @@ import { MembershipMemberSearch } from "../_components/member-combobox";
 import { MembershipForm } from "../_components/membership-form";
 import { PrefilledMembership } from "../_components/prefilled-membership";
 import { createMembershipAction } from "../actions";
-import { canCreateMembership, validatePlanPage } from "../contracts";
+import { canCreateMembership, canRecordMembershipWithCollect, validatePlanPage } from "../contracts";
 import { searchId, searchText, workspaceHref, type SearchValues } from "../navigation";
 import { selectedOrganization } from "@/app/dashboard/_lib/selected-organization";
+import { checkoutCapabilities } from "../../deadlines/checkout-capabilities";
+import { CheckoutWorkspace } from "../../deadlines/checkout-workspace";
 
 const LIMIT = 100;
 const PATH = "/dashboard/memberships/new";
@@ -127,7 +129,7 @@ function ChoiceFilters({ organization, filters, inDialog }: { organization: MeCo
 
 function CreationForm({ organization, filters, plans }: {
   organization: MeContextOrganization; filters: CreationFilters;
-  plans: Array<{ id: string; name: string; price: string; currency: string; isActive: boolean }>;
+  plans: Array<{ id: string; name: string; price: string; currency: string; durationMonths: number; isActive: boolean }>;
 }) {
   const site = organization.sites.find((entry) => entry.id.toLowerCase() === filters.siteId);
   if (!site) return <p className="rounded-2xl border border-border bg-card p-5 text-sm text-muted-foreground">Choisissez un site pour voir ses membres.</p>;
@@ -158,8 +160,10 @@ function CreationForm({ organization, filters, plans }: {
       >Ouvrir les formules</Link> : undefined}
     />;
   }
-  return <section className="flex flex-col gap-4 rounded-2xl border border-border bg-card p-5 sm:p-7">
-    <p className="text-sm text-muted-foreground">Choisissez les dates de début et de fin de cet abonnement.</p>
-    <MembershipForm action={createMembershipAction} organizationId={organization.id} siteId={site.id} sites={organization.sites} memberPicker plans={plans} />
-  </section>;
+  return <CheckoutWorkspace capabilities={checkoutCapabilities(organization)}>
+    <section className="flex flex-col gap-4 rounded-2xl border border-border bg-card p-5 sm:p-7">
+      <p className="text-sm text-muted-foreground">Choisissez la formule et la date de début, vérifiez le prix et la fin de l’abonnement, puis choisissez le paiement.</p>
+      <MembershipForm action={createMembershipAction} canCollect={canRecordMembershipWithCollect(organization)} cashPinRequired={organization.cashPinRequired} organizationId={organization.id} siteId={site.id} sites={organization.sites} memberPicker plans={plans} />
+    </section>
+  </CheckoutWorkspace>;
 }

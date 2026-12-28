@@ -9,12 +9,12 @@ is named **Historique**. The shape is in the
 
 All lines live in `private.audit_events`. A line is visible only when its writer gives it
 a `history_category`. Without one it stays private: Platform Admin actions, credentials,
-announcements and normal daily work (payments, registrations, renewals).
+announcements and normal daily work (payments, paid registrations and renewals).
 
 | Category | Actions |
 | --- | --- |
 | `member` | `member.updated`, `member.duplicate_confirmed`, `member.site_moved` |
-| `membership` | `membership.updated` |
+| `membership` | `membership.updated`, `membership.recorded_unpaid`, `membership.unpaid_cancelled` |
 | `payment` | `payment.reverse` |
 | `staff` | `staff.created`, `staff_membership.deactivated`, `staff.assignment_changed`, `staff.cash_pin_reset` |
 | `role` | `staff_role.created`, `staff_role.permissions_updated` |
@@ -38,6 +38,9 @@ announcements and normal daily work (payments, registrations, renewals).
   personal value.
 - A WhatsApp text line names its message and language in `messageText`, never the text
   ([rules](memberships.md#whatsapp-message-texts)). `messageText` is null for other actions.
+- `membership.recorded_unpaid` and `membership.unpaid_cancelled` carry the plan name, price and
+  dates in `membershipTerms` ([rules](memberships.md#paid-or-not-paid)). It is null for other
+  actions. The reason of a cancellation is a personal value.
 - Lines written before migration `20261228005500` have no member code and may have no
   old values. They still open.
 

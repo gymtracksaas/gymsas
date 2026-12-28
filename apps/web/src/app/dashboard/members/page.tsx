@@ -19,12 +19,16 @@ import { MemberFailure } from "./_components/member-state";
 import { WorkspaceRefusal, resolveRefusedWorkspace } from "../_components/workspace-refusal";
 import { canReadMembers, pageRefusalMessage } from "../_lib/page-access";
 import { hasAppliedFilter } from "../_lib/applied-filters";
-import { filterBarClass, InitialsMark, RecordLink, recordListClass, recordRowClass } from "../_components/record-ui";
+import { filterBarClass, InitialsMark, recordInnerLinkClass, RecordLink, recordListClass, recordRowClass } from "../_components/record-ui";
+import { MemberPaymentActions } from "./_components/member-membership-summary";
 import { MembersWorkspace } from "./_components/members-workspace";
-import { canRegisterAndCollect } from "../deadlines/contracts";
+import { canRegisterWithoutCollect } from "../deadlines/contracts";
+import { canCreateMembership } from "../memberships/contracts";
+import { CodeButton } from "../deadlines/checkout-triggers";
+import { membershipDateText, membershipPaymentText } from "../_lib/membership-payment";
+import { workspaceHref } from "../memberships/navigation";
 import { checkoutCapabilities } from "../deadlines/checkout-capabilities";
 import { CheckoutWorkspace } from "../deadlines/checkout-workspace";
-import { CodeButton } from "../deadlines/checkout-triggers";
 import { canCreateMember, canFilterBySite, memberDetailHref, memberListHref, memberPageResponseValidator, memberSiteName, validUuid, type MemberListFilters, type MemberPage } from "./contracts";
 import { REGISTER_COLLECT_LABEL } from "./register-contract";
 import type { MeContextOrganization } from "@/lib/api/me-context";
@@ -66,6 +70,7 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
   if (siteId) query.set("siteId", siteId.toLowerCase());
   if (status) query.set("status", status);
   const selectedId = selection.organizationId.toLowerCase();
+  query.set("include", "membership-summary");
   const result = await request<MemberPage>({
     path: `/members?${query}`,
     organizationId: selectedId,
@@ -89,7 +94,7 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
   // Presentation only: a custom role sees Add member only with the live
   // members.create grant; the API enforces it again on dispatch.
   const canCreate = canCreateMember(organization);
-  const registerHref = canRegisterAndCollect(organization)
+  const registerHref = canRegisterWithoutCollect(organization)
     ? `/dashboard/members/register?organization=${encodeURIComponent(organizationId)}`
     : null;
   const filters = { q: q || undefined, siteId: siteId || undefined, status: status || undefined };
@@ -220,21 +225,29 @@ function MemberRows({ page, organization, canCreate, filters, offset }: { page: 
         {page.items.map((member) => (
           <li className={recordRowClass} key={member.id}>
             <InitialsMark name={`${member.firstName} ${member.lastName}`} />
-            <div className="min-w-0 flex-1 lg:flex lg:items-center lg:gap-6">
-              <p className="min-w-0 break-words lg:flex-1">
-                <span className="font-medium">
-                  {member.firstName} {member.lastName}
-                </span>
-                {memberReference(member) ? (
-                  <>
-                    {" "}
-                    <span className="text-sm whitespace-nowrap text-muted-foreground tabular-nums">{memberReference(member)}</span>
-                  </>
-                ) : null}
-              </p>
-              <p className="mt-0.5 min-w-0 text-sm break-words text-muted-foreground tabular-nums lg:mt-0 lg:flex-1">
-                {member.phone ?? "Sans téléphone"} · {memberSiteName(organization, member.siteId)}
-              </p>
+            <div className="min-w-0 flex-1">
+              <div className="lg:flex lg:items-center lg:gap-6">
+                <p className="min-w-0 break-words lg:flex-1">
+                  <span className="font-medium">
+                    {member.firstName} {member.lastName}
+                  </span>
+                  {memberReference(member) ? (
+                    <>
+                      {" "}
+                      <span className="text-sm whitespace-nowrap text-muted-foreground tabular-nums">{memberReference(member)}</span>
+                    </>
+                  ) : null}
+                </p>
+                <p className="mt-0.5 min-w-0 text-sm break-words text-muted-foreground tabular-nums lg:mt-0 lg:flex-1">
+                  {member.phone ?? "Sans téléphone"} · {memberSiteName(organization, member.siteId)}
+                </p>
+              </div>
+              <MemberSummaryFacts
+                canCreateMembership={canCreateMembership(organization) && member.status === "active"}
+                member={member}
+                organizationId={organizationId}
+                siteName={memberSiteName(organization, member.siteId)}
+              />
             </div>
             <StatusPill
               label={member.status === "active" ? "Actif" : "Inactif"}
@@ -250,4 +263,24 @@ function MemberRows({ page, organization, canCreate, filters, offset }: { page: 
       Résultats {offset + (page.items.length ? 1 : 0)}–{offset + page.items.length}
     </Pagination>
   </>;
+}
+
+function MemberSummaryFacts({ canCreateMembership, member, organizationId, siteName }: {
+  canCreateMembership: boolean;
+  member: MemberPage["items"][number];
+  organizationId: string;
+  siteName: string;
+}) {
+  const summary = member.membershipSummary;
+  if (summary === undefined) return null;
+  return <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
+    {summary === null ? <>
+      <p>Sans abonnement</p>
+      {canCreateMembership ? <Link className={recordInnerLinkClass} href={workspaceHref("/dashboard/memberships/new", organizationId, { memberId: member.id })} scroll={false} prefetch={false}>Ajouter un abonnement</Link> : null}
+    </> : <>
+      <p className="font-medium">{membershipPaymentText(summary)}</p>
+      <p className="text-muted-foreground tabular-nums">{membershipDateText(summary)}</p>
+      <div className="relative z-10"><MemberPaymentActions member={member} siteName={siteName} summary={summary} /></div>
+    </>}
+  </div>;
 }

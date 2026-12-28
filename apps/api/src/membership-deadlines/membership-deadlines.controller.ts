@@ -8,6 +8,7 @@ import { CurrentUser } from '../auth/current-user.decorator.js';
 import { CredentialGateInService, CredentialGateInTransaction } from '../auth/auth.module.js';
 import { CustomerDomainHttp, invalidRequest, pagination, queryRecord, rawCustomerQuery, uuid } from '../customer-domain/index.js';
 import { boundedRead, EXPORT_READ_LIMITS } from '../database/read-budget.js';
+import { isMembershipChanged } from '../memberships/membership-creation.js';
 import { MembershipDeadlinesService, type DeadlineFilters } from './membership-deadlines.service.js';
 import { messageCheckInput } from './message-check.js';
 import { REMINDER_STATE_QUERY, reminderStateInput } from './reminder-queue.js';
@@ -65,9 +66,11 @@ export class MembershipDeadlinesController {
 
   @CredentialGateInTransaction()
   @Post(':id/renewal')
-  renew(@CurrentUser() user: AuthenticatedUser, @Headers('x-organization-id') org: unknown, @Param('id') id: unknown,
-    @Headers('idempotency-key') key: unknown, @Body() body: unknown) {
-    return this.renewals.renew(user, org, id, body, key);
+  async renew(@CurrentUser() user: AuthenticatedUser, @Headers('x-organization-id') org: unknown, @Param('id') id: unknown,
+    @Headers('idempotency-key') key: unknown, @Body() body: unknown, @Res({ passthrough: true }) response: Response) {
+    const answer = await this.renewals.renew(user, org, id, body, key);
+    if (isMembershipChanged(answer)) response.status(200);
+    return answer;
   }
 
   @CredentialGateInTransaction()

@@ -1,10 +1,12 @@
-import { and, desc, eq, or, sql, type SQL } from 'drizzle-orm';
+import { and, desc, eq, getTableColumns, or, sql, type SQL } from 'drizzle-orm';
 import type { MemberQuery } from '../customer-domain/contracts/requests.js';
 import { normalizePhone } from '../customer-domain/validation/phone.js';
 import { displayedMemberNumber, literalPrefixPattern, memberCodeTerm, phoneLastDigits } from '../customer-domain/validation/query.js';
 import type { DatabaseTransaction } from '../database/database.service.js';
 import { customers } from '../database/schema/customers.schema.js';
+import type { WithMembershipSummary } from './membership-summary.js';
 
+type MembershipSummary = NonNullable<WithMembershipSummary['membershipSummary']>;
 type MemberSearch = { match: SQL; rank?: SQL };
 type MemberPage = Pick<MemberQuery, 'q' | 'afterId' | 'limit' | 'offset'>;
 
@@ -37,7 +39,12 @@ export function memberSearch(term: string): MemberSearch {
   };
 }
 
-export function memberPageQuery(tx: Pick<DatabaseTransaction, 'select'>, filters: readonly SQL[], page: MemberPage) {
+export function memberPageQuery(
+  tx: Pick<DatabaseTransaction, 'select'>,
+  filters: readonly SQL[],
+  page: MemberPage,
+  options?: { membershipSummary?: SQL<MembershipSummary | null> },
+) {
   const search = page.q === undefined ? undefined : memberSearch(page.q);
   const predicates = search === undefined ? [...filters] : [...filters, search.match];
   const rank = search?.rank;
@@ -52,7 +59,11 @@ export function memberPageQuery(tx: Pick<DatabaseTransaction, 'select'>, filters
       predicates.push(sql`(-(${rank}), ${customers.createdAt}, ${customers.id}) < ${anchor}`);
     }
   }
-  return tx.select().from(customers).where(and(...predicates))
+  const selection = {
+    ...getTableColumns(customers),
+    membershipSummary: options?.membershipSummary ?? sql<MembershipSummary | null>`NULL::jsonb`,
+  };
+  return tx.select(selection).from(customers).where(and(...predicates))
     .orderBy(...(rank === undefined ? [] : [rank]), desc(customers.createdAt), desc(customers.id))
     .limit(page.limit + 1).offset(page.afterId === undefined ? page.offset : 0);
 }

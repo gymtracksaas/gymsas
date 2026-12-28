@@ -35,7 +35,7 @@ import { checkoutCapabilities } from "./deadlines/checkout-capabilities";
 import { CheckoutWorkspace } from "./deadlines/checkout-workspace";
 import { CodeButton } from "./deadlines/checkout-triggers";
 import { CashSetupPrompt } from "./deadlines/cash-setup-prompt";
-import { canCollectCash, canReadCashSummary, canRegisterAndCollect, canViewDeadlines, canViewOverduePayments, cashSetupNeeded } from "./deadlines/contracts";
+import { canCollectCash, canReadCashSummary, canRegisterWithoutCollect, canViewDeadlines, canViewOverduePayments, cashSetupNeeded } from "./deadlines/contracts";
 import { validUuid } from "./members/contracts";
 import { DASHBOARD_ENTRY_PATHS, loadDashboardOverview, type DashboardOverviewSections } from "./payments/data";
 import type { MeContextOrganization, SelectedWorkspace, WorkspaceAnnouncementSummary } from "@/lib/api/me-context";
@@ -255,7 +255,7 @@ async function renderReadyWorkspace({
 
   const isOwner = organization.role === "owner";
   const organizationQuery = encodeURIComponent(organization.id);
-  const registerHref = canRegisterAndCollect(organization)
+  const registerHref = canRegisterWithoutCollect(organization)
     ? `/dashboard/members/register?organization=${organizationQuery}`
     : null;
   const ledgerHref = isOwner ? `/dashboard/payments?organization=${organizationQuery}` : null;

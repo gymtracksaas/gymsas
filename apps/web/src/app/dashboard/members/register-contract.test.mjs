@@ -67,6 +67,15 @@ test("a registration answer from another organization is a contract error", () =
   }
 });
 
+test("an unpaid registration has no receipt and changed terms are read only when they were sent", () => {
+  assert.equal(registerCollectValidator(ORGANIZATION_ID, "later")({ ...payload(), receipt: null }).receipt, null);
+  assert.throws(() => registerCollectValidator(ORGANIZATION_ID, "later")(payload()));
+  assert.throws(() => registerCollectValidator(ORGANIZATION_ID, "cash")({ ...payload(), receipt: null }));
+  const membershipChanged = { planId: id(12), planName: "Mensuel", price: "350.00", startDate: "2026-11-01", endDate: "2026-11-30", planActive: true };
+  assert.deepEqual(registerCollectValidator(ORGANIZATION_ID, "cash")({ membershipChanged }), { kind: "changed", membershipChanged });
+  assert.throws(() => registerCollectValidator(ORGANIZATION_ID)({ membershipChanged }));
+});
+
 function form(overrides = {}) {
   const data = new FormData();
   data.set("organizationId", ORGANIZATION_ID);
@@ -95,6 +104,9 @@ test("complete form fields are trimmed with contacts and dates optional", () => 
     phone: "0612345678",
     email: "amina@example.test",
     startDate: "2026-11-01",
+    endDate: null,
+    price: null,
+    payment: null,
     pin: "5614",
     confirmedDuplicateIds: [],
   });
@@ -117,9 +129,20 @@ test("an incomplete or tampered form is refused before any request", () => {
     form({ pin: "56145" }),
     form({ pin: "561a" }),
     form({ confirmedDuplicateIds: "124" }),
+    form({ endDate: "2026-11-30", price: "300.00" }),
+    form({ payment: "card", endDate: "2026-11-30", price: "300.00" }),
+    form({ payment: "later", endDate: "2026-11-30" }),
+    form({ payment: "later", endDate: "2026-10-30", price: "300.00" }),
+    form({ payment: "later", endDate: "2026-11-30", price: "300.00", pin: "5614" }),
   ]) {
     assert.equal(registerCollectFields(bad), null, String(bad.get("idempotencyKey")));
   }
+});
+
+test("the request body carries the price and dates of the chosen payment", () => {
+  const body = registerCollectBody(registerCollectFields(form({ payment: "later", endDate: "2026-11-30", price: "300.00" })));
+  assert.equal(body.payment, "later");
+  assert.deepEqual([body.price, body.startDate, body.endDate, "pin" in body], ["300.00", "2026-11-01", "2026-11-30", false]);
 });
 
 test("the request body carries only the provided fields", () => {
