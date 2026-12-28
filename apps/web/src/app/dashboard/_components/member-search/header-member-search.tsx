@@ -18,7 +18,7 @@ const MemberSearchResults = dynamic(() => import("./member-search-results"), {
 });
 
 const TITLE = "Rechercher un membre";
-const OPEN_POPUP = ':is([role="dialog"], [role="alertdialog"])[data-state="open"]';
+const OPEN_POPUP = '[role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"]';
 
 function leaves(area: HTMLElement | null, target: EventTarget | null) {
   return target instanceof Node && !area?.contains(target) && !document.querySelector(OPEN_POPUP);
