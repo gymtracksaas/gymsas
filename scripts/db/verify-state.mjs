@@ -973,7 +973,7 @@ export async function inspectCatalog(tx, creatorContract = 'dev') {
             AND NOT has_function_privilege('gymtrack_runtime', p.oid, 'EXECUTE'))
           AND NOT (${history.some(row => row.version === '20261229030000')}
             AND p.proname = 'membership_shifted_dates'
-            AND pg_get_function_identity_arguments(p.oid) = 'p_organization_id uuid, p_membership_id uuid, p_starts_on date, p_ends_on_exclusive date'
+            AND pg_get_function_identity_arguments(p.oid) = 'p_organization_id uuid, p_membership_id uuid, p_start_months integer, p_end_months integer'
             AND p.pronargs = 4 AND p.pronargdefaults = 0 AND p.proretset
             AND p.prorettype = 'record'::regtype AND p.prosecdef AND p.provolatile = 's'
             AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog']

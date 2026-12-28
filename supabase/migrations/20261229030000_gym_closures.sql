@@ -323,8 +323,8 @@ REVOKE ALL ON FUNCTION private.closure_shifted_date(uuid, uuid, date)
 CREATE FUNCTION private.membership_shifted_dates(
   p_organization_id uuid,
   p_membership_id uuid,
-  p_starts_on date,
-  p_ends_on_exclusive date
+  p_start_months integer,
+  p_end_months integer
 )
 RETURNS TABLE (starts_on date, ends_on_exclusive date)
 LANGUAGE plpgsql
@@ -336,17 +336,19 @@ DECLARE
   actor uuid := NULLIF(current_setting('gymtrack.auth_user_id', true), '')::uuid;
   staff app.staff_memberships%ROWTYPE;
   member_site uuid;
+  member_start date;
   permissions text[];
   move_days integer;
 BEGIN
   IF actor IS NULL OR NOT private.credential_gate_allows_business_access()
-    OR p_starts_on IS NULL OR p_ends_on_exclusive IS NULL OR p_ends_on_exclusive <= p_starts_on
+    OR p_start_months IS NULL OR p_end_months IS NULL
+    OR p_start_months < 0 OR p_end_months <= p_start_months
   THEN RETURN; END IF;
   SELECT * INTO staff FROM app.staff_memberships m
     WHERE m.organization_id = p_organization_id AND m.auth_user_id = actor
       AND m.revoked_at IS NULL;
   IF NOT FOUND THEN RETURN; END IF;
-  SELECT m.site_id INTO member_site FROM app.memberships m
+  SELECT m.site_id, m.start_date INTO member_site, member_start FROM app.memberships m
     WHERE m.organization_id = p_organization_id AND m.id = p_membership_id;
   IF NOT FOUND THEN RETURN; END IF;
   IF staff.role IS DISTINCT FROM 'owner' THEN
@@ -369,23 +371,26 @@ BEGIN
       ) THEN RETURN; END IF;
     END IF;
   END IF;
-  SELECT COALESCE(sum((e.after_start_date - e.before_start_date)::integer), 0)
+  SELECT sum((e.after_start_date - e.before_start_date)::integer)::integer
     INTO move_days
   FROM app.site_closure_extensions e
   WHERE e.organization_id = p_organization_id AND e.membership_id = p_membership_id
     AND e.status = 'active';
+  IF move_days IS NULL THEN RETURN; END IF;
   RETURN QUERY
     SELECT private.closure_shifted_date(
-        p_organization_id, p_membership_id, (p_starts_on - move_days)::date
+        p_organization_id, p_membership_id,
+        (member_start - move_days + make_interval(months => p_start_months))::date
       ),
       private.closure_shifted_date(
-        p_organization_id, p_membership_id, (p_ends_on_exclusive - move_days)::date
+        p_organization_id, p_membership_id,
+        (member_start - move_days + make_interval(months => p_end_months))::date
       );
 END;
 $$;
-REVOKE ALL ON FUNCTION private.membership_shifted_dates(uuid, uuid, date, date)
+REVOKE ALL ON FUNCTION private.membership_shifted_dates(uuid, uuid, integer, integer)
   FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION private.membership_shifted_dates(uuid, uuid, date, date)
+GRANT EXECUTE ON FUNCTION private.membership_shifted_dates(uuid, uuid, integer, integer)
   TO gymtrack_runtime;
 
 CREATE FUNCTION private.site_closure_chain_plan(
@@ -835,10 +840,6 @@ RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog AS $$
 DECLARE
   agreement app.memberships%ROWTYPE;
   month_offset integer;
-  original_start date;
-  move_days integer;
-  base_start date;
-  base_end date;
   expected_start date;
   expected_end date;
 BEGIN
@@ -943,32 +944,38 @@ BEGIN
   IF month_offset < 0 THEN
     RAISE EXCEPTION 'coverage conflicts with agreement' USING ERRCODE = '23514';
   END IF;
-  month_offset := month_offset - (month_offset % agreement.interval_months);
-  SELECT COALESCE(sum((e.after_start_date - e.before_start_date)::integer), 0)
-    INTO move_days
-  FROM app.site_closure_extensions e
-  WHERE e.organization_id = agreement.organization_id AND e.membership_id = agreement.id
-    AND e.status = 'active';
-  original_start := agreement.start_date - move_days;
-  LOOP
-    base_start := (original_start + make_interval(months => month_offset))::date;
-    base_end := (original_start + make_interval(months => month_offset + agreement.interval_months))::date;
-    expected_start := private.closure_shifted_date(NEW.organization_id, NEW.membership_id, base_start);
-    expected_end := private.closure_shifted_date(NEW.organization_id, NEW.membership_id, base_end);
-    IF expected_start <= NEW.starts_on THEN
-      IF NEW.starts_on <> expected_start
-        OR NEW.ends_on_exclusive <> expected_end
-        OR NEW.ends_on_exclusive > agreement.end_date + 1
-        OR NEW.due_date <> NEW.starts_on
-        OR NEW.price_minor <> agreement.price_minor
-        OR agreement.currency <> 'MAD'
-      THEN RAISE EXCEPTION 'coverage conflicts with agreement' USING ERRCODE = '23514'; END IF;
-      RETURN NEW;
+  SELECT d.starts_on, d.ends_on_exclusive INTO expected_start, expected_end
+  FROM private.membership_shifted_dates(
+    NEW.organization_id, NEW.membership_id, 0, agreement.interval_months
+  ) d;
+  IF NOT FOUND THEN
+    IF month_offset % agreement.interval_months <> 0 THEN
+      RAISE EXCEPTION 'coverage conflicts with agreement' USING ERRCODE = '23514';
     END IF;
-    EXIT WHEN month_offset = 0;
-    month_offset := month_offset - agreement.interval_months;
-  END LOOP;
-  RAISE EXCEPTION 'coverage conflicts with agreement' USING ERRCODE = '23514';
+    expected_start := (agreement.start_date + make_interval(months => month_offset))::date;
+    expected_end := (agreement.start_date
+      + make_interval(months => month_offset + agreement.interval_months))::date;
+  ELSE
+    month_offset := month_offset - (month_offset % agreement.interval_months)
+      + agreement.interval_months;
+    LOOP
+      SELECT d.starts_on, d.ends_on_exclusive INTO expected_start, expected_end
+      FROM private.membership_shifted_dates(
+        NEW.organization_id, NEW.membership_id,
+        month_offset, month_offset + agreement.interval_months
+      ) d;
+      EXIT WHEN month_offset = 0 OR expected_start <= NEW.starts_on;
+      month_offset := month_offset - agreement.interval_months;
+    END LOOP;
+  END IF;
+  IF NEW.starts_on <> expected_start
+    OR NEW.ends_on_exclusive <> expected_end
+    OR NEW.ends_on_exclusive > agreement.end_date + 1
+    OR NEW.due_date <> NEW.starts_on
+    OR NEW.price_minor <> agreement.price_minor
+    OR agreement.currency <> 'MAD'
+  THEN RAISE EXCEPTION 'coverage conflicts with agreement' USING ERRCODE = '23514'; END IF;
+  RETURN NEW;
 END $$;
 
 REVOKE ALL ON FUNCTION private.validate_membership_period()

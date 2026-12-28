@@ -56,6 +56,10 @@ function skipReasonMessage(reason: ClosureSkipReason): string {
   return "Non étendu : les nouvelles dates chevaucheraient un autre abonnement.";
 }
 
+function canBeExtended(candidate: ClosureCandidate): boolean {
+  return !candidate.alreadyExtended && candidate.lostDays > 0 && candidate.skipReason === null;
+}
+
 function skipReasonShort(reason: string): string {
   if (reason === "successor_site") return "renouvellement sur un site non accessible";
   if (reason === "successor_changed") return "renouvellement déjà modifié";
@@ -403,12 +407,13 @@ export function ClosuresWorkspace({
   async function extendClosure() {
     if (!detail || extending) return;
     const membershipIds = detail.candidates
-      .filter((candidate) => !candidate.alreadyExtended && candidate.lostDays > 0)
+      .filter((candidate) => canBeExtended(candidate))
       .map((candidate) => candidate.membershipId);
     if (membershipIds.length === 0) return;
     const id = detail.closure.id;
-    const key = extendKeys.current.get(id) ?? crypto.randomUUID();
-    extendKeys.current.set(id, key);
+    const attempt = `${id}:${membershipIds.join()}`;
+    const key = extendKeys.current.get(attempt) ?? crypto.randomUUID();
+    extendKeys.current.set(attempt, key);
     setExtending(true);
     setDetailError("");
     setNotice("");
@@ -418,7 +423,7 @@ export function ClosuresWorkspace({
       setDetailError(outcome.message);
       return;
     }
-    extendKeys.current.delete(id);
+    extendKeys.current.delete(attempt);
     setDetail(outcome.result.detail);
     updateListFromDetail(outcome.result.detail);
     setNotice(ExtensionMessage({
@@ -457,7 +462,7 @@ export function ClosuresWorkspace({
     }));
   }
 
-  const pending = detail?.candidates.filter((candidate) => !candidate.alreadyExtended && candidate.lostDays > 0) ?? [];
+  const pending = detail?.candidates.filter((candidate) => canBeExtended(candidate)) ?? [];
   const canExtend = !readOnly && detail !== null && pending.length > 0;
   const canUndo = !readOnly && detail !== null && detail.activeExtensionCount > 0;
   const busy = previewing || creating || extending || undoing || detailLoading;
