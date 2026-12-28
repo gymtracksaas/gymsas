@@ -966,6 +966,85 @@ test("a confirmed reminder is saved once and warns a colleague who can still con
   expect(saved(), "closing the question saves nothing").toHaveLength(1);
 });
 
+test("three selected reminders are prepared one after another and summed up", async ({ page, acceptance }) => {
+  const { owner } = JOURNEY_FIXTURES;
+  const { harness } = acceptance;
+  const org = randomUUID(), site = randomUUID(), plan = randomUUID();
+  const names = ["Amina", "Brahim", "Chaima"];
+  const members = names.map((name, index) => ({ name, id: randomUUID(), membership: randomUUID(), phone: index < 2 ? `'+21260000079${index}'` : "NULL", end: `2020-01-1${index}` }));
+  harness.adminSql(`
+    INSERT INTO app.organizations(id,name,slug,status) VALUES ('${org}','Queue test','queue-${org}','active');
+    INSERT INTO app.sites(id,organization_id,name,timezone) VALUES ('${site}','${org}','Queue site','Africa/Casablanca');
+    INSERT INTO app.staff_memberships(organization_id,auth_user_id,role) VALUES ('${org}','${owner.userId}','owner');
+    INSERT INTO app.membership_plans(id,organization_id,name,duration_months,price) VALUES ('${plan}','${org}','Mensuel',1,300);
+    ${members.map(({ name, id, membership, phone, end }) => `
+    INSERT INTO app.customers(id,organization_id,site_id,first_name,last_name,phone) VALUES ('${id}','${org}','${site}','${name}','Member',${phone});
+    INSERT INTO app.memberships(id,organization_id,site_id,customer_id,membership_plan_id,start_date,end_date)
+      VALUES ('${membership}','${org}','${site}','${id}','${plan}','2020-01-01','${end}');`).join("")}`);
+  await page.context().route("https://wa.me/**", (route) => route.fulfill({ contentType: "text/html", body: "<title>WhatsApp</title>" }));
+  await page.setViewportSize({ width: 390, height: 844 });
+  await signIn(page, owner);
+  await page.goto(`/dashboard/deadlines?organization=${org}&view=expired`);
+  await page.getByRole("checkbox", { name: "Sélectionner la page", exact: true }).check();
+  await expect(page.getByRole("status").filter({ hasText: "3 membres sélectionnés" })).toBeVisible();
+  const start = page.getByRole("button", { name: "Préparer les rappels (3)", exact: true });
+  await start.press("Enter");
+
+  const dialog = page.getByRole("dialog", { name: "Préparer les rappels" });
+  const heading = (name: string | RegExp) => dialog.getByRole("heading", { level: 3, name });
+  const message = dialog.getByLabel("Message", { exact: true });
+  const next = dialog.getByRole("button", { name: "Suivant", exact: true });
+  await expect(heading(/^(?:Amina|Brahim) Member · 1 sur 2$/)).toBeFocused();
+  const [confirmedName, passedName] = (await heading(/1 sur 2/).innerText()).startsWith("Amina") ? ["Amina", "Brahim"] : ["Brahim", "Amina"];
+  await expect(message).toHaveValue(new RegExp(`^Bonjour ${confirmedName} Member`));
+  const opened = page.context().waitForEvent("page");
+  await dialog.getByRole("button", { name: "Ouvrir WhatsApp", exact: true }).click();
+  const whatsapp = await opened;
+  await whatsapp.waitForURL(/^https:\/\/wa\.me\/21260000079\d\?/);
+  await whatsapp.close();
+  await dialog.getByRole("button", { name: "Message envoyé", exact: true }).press("Enter");
+  await expect(dialog.getByRole("status").filter({ hasText: "Rappel enregistré." })).toBeVisible();
+  await expect(next, "the next member is one key away").toBeFocused();
+
+  await next.press("Enter");
+  await expect(heading(`${passedName} Member · 2 sur 2`)).toBeFocused();
+  await message.fill("Salut");
+  await dialog.getByRole("button", { name: "Précédent", exact: true }).click();
+  await expect(heading(`${confirmedName} Member · 1 sur 2`)).toBeFocused();
+  await expect(dialog.getByText("Rappel confirmé.", { exact: true })).toBeVisible();
+  await next.click();
+  await expect(message, "a text survives going back").toHaveValue("Salut");
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
+  await dialog.getByRole("button", { name: "Passer", exact: true }).click();
+
+  await expect(heading("Résumé")).toBeFocused();
+  const confirmed = dialog.getByRole("region", { name: "Rappels confirmés (1)", exact: true });
+  const passed = dialog.getByRole("region", { name: "Membres passés (1)", exact: true });
+  await expect(confirmed.getByRole("listitem")).toHaveText([`${confirmedName} Member`]);
+  await expect(passed.getByRole("listitem")).toHaveText([`${passedName} MemberPassé`]);
+  await dialog.getByRole("button", { name: "Ajouter un numéro : Chaima Member", exact: true }).click();
+  await dialog.getByLabel("Téléphone", { exact: true }).fill("06 00 00 07 92");
+  await dialog.getByRole("button", { name: "Enregistrer le numéro", exact: true }).click();
+  const prepare = dialog.getByRole("button", { name: "Préparer le message : Chaima Member", exact: true });
+  await expect(prepare).toBeFocused();
+  await prepare.press("Enter");
+  await expect(heading("Chaima Member · 3 sur 3")).toBeFocused();
+  await expect(message).toHaveValue(/^Bonjour Chaima Member/);
+  await next.click();
+  await expect(passed).toHaveCount(0);
+  await expect(dialog.getByRole("region", { name: "Membres passés (2)", exact: true })).toContainText("Sans confirmation");
+
+  await dialog.getByRole("button", { name: "Fermer", exact: true }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Continuer la saisie" }).click();
+  await expect(dialog, "the edited text is not lost without a question").toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.getByRole("alertdialog").getByRole("button", { name: "Abandonner" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(start).toBeFocused();
+  expect(harness.queryRows(`SELECT customer_id::text AS member FROM app.member_reminders WHERE organization_id = '${org}'`), "only the confirmed reminder is saved")
+    .toEqual([{ member: members.find(({ name }) => name === confirmedName)!.id }]);
+});
+
 test("reversal offers code setup after a reset leaves the loaded page with a stale configured code", async ({ page, request, acceptance }) => {
   const owner = JOURNEY_FIXTURES.owner;
   const { harness, auth } = acceptance;

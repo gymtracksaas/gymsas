@@ -12,7 +12,7 @@ export const routeTemplates = [
   "/", "/admin", "/admin/applications", "/admin/applications/[applicationId]", "/admin/organizations",
   "/admin/organizations/new", "/admin/organizations/[organizationId]", "/api/profile-photos/me",
   "/api/profile-photos/members/[memberId]", "/api/profile-photos/staff/[staffMembershipId]", "/api/session/activity", "/auth/callback", "/book-demo", "/book-demo/submit",
-  "/dashboard", "/dashboard/announcements", "/dashboard/caisse", "/dashboard/deadlines", "/dashboard/deadlines/checkout-read", "/dashboard/deadlines/export", "/dashboard/deadlines/last-reminder", "/dashboard/deadlines/message-check", "/dashboard/history",
+  "/dashboard", "/dashboard/announcements", "/dashboard/caisse", "/dashboard/deadlines", "/dashboard/deadlines/checkout-read", "/dashboard/deadlines/export", "/dashboard/deadlines/last-reminder", "/dashboard/deadlines/message-check", "/dashboard/deadlines/reminder-queue", "/dashboard/deadlines/reminder-state", "/dashboard/history",
   "/dashboard/members", "/dashboard/members/new", "/dashboard/members/payments-read", "/dashboard/members/register", "/dashboard/members/[memberId]",
   "/dashboard/members/[memberId]/edit", "/dashboard/memberships", "/dashboard/memberships/new",
   "/dashboard/memberships/member-search", "/dashboard/memberships/[membershipId]", "/dashboard/memberships/[membershipId]/edit",

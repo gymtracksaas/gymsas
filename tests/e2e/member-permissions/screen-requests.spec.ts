@@ -461,6 +461,59 @@ test("the member popup costs the page reads, one payment read on demand and noth
   expect(labels(closing), "closing an unchanged profile reads nothing").toEqual([]);
 });
 
+test("several reminders start without a read from a selection and with one read from the list, then read each shown member once", async ({ page, acceptance, completions }) => {
+  const first = seed(acceptance);
+  const second = seed(acceptance);
+  acceptance.harness.adminSql(`
+    UPDATE app.customers SET phone = '+212600000794' WHERE id IN ('${first.memberId}', '${second.memberId}');
+    UPDATE app.memberships SET start_date = CURRENT_DATE - 40, end_date = CURRENT_DATE - 5 WHERE id IN ('${first.membershipId}', '${second.membershipId}');
+  `);
+  await signIn(page, owner);
+  await open(page, `/dashboard/deadlines?view=expired`, "Échéances");
+  const labels = (calls: Completion[]) => calls.map(({ method, path }) => `${method} ${pathOnly(path)}`).sort();
+  const shown = ["GET /members/:id/last-reminder", "GET /membership-deadlines/:id/reminder-state"];
+  const dialog = page.getByRole("dialog", { name: "Préparer les rappels" });
+  const message = dialog.getByLabel("Message", { exact: true });
+
+  const selecting = await record(completions, async () => {
+    for (const { stamp } of [first, second]) {
+      await page.getByRole("row").filter({ hasText: `Budget${stamp}` }).getByRole("checkbox").check();
+    }
+    await expect(page.getByRole("status").filter({ hasText: "2 membres sélectionnés" })).toBeVisible();
+  });
+  expect(labels(selecting), "selecting reads nothing").toEqual([]);
+
+  const starting = await record(completions, async () => {
+    await page.getByRole("button", { name: "Préparer les rappels (2)", exact: true }).click();
+    await expect(dialog.getByRole("heading", { name: / · 1 sur 2$/ })).toBeVisible();
+    await expect(message).toBeVisible();
+  });
+  expect(labels(starting), "a selection starts with the first member only").toEqual(shown);
+
+  const following = await record(completions, async () => {
+    await dialog.getByRole("button", { name: "Suivant", exact: true }).click();
+    await expect(dialog.getByRole("heading", { name: / · 2 sur 2$/ })).toBeVisible();
+    await expect(message).toBeVisible();
+  });
+  expect(labels(following)).toEqual(shown);
+
+  const ending = await record(completions, async () => {
+    await dialog.getByRole("button", { name: "Suivant", exact: true }).click();
+    await expect(dialog.getByRole("heading", { name: "Résumé", exact: true })).toBeVisible();
+    await dialog.getByRole("button", { name: "Fermer", exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+    await page.getByRole("button", { name: "Effacer la sélection", exact: true }).click();
+  });
+  expect(labels(ending), "the summary and closing read nothing").toEqual([]);
+
+  const whole = await record(completions, async () => {
+    await page.getByRole("button", { name: "Préparer les rappels", exact: true }).click();
+    await expect(dialog).toBeVisible();
+    await expect(message).toBeVisible();
+  });
+  expect(labels(whole), "the whole list adds one read").toEqual([...shown, "GET /membership-deadlines/reminder-queue"].sort());
+});
+
 test("a WhatsApp reminder reads the last one when it opens, makes one check per click and one write per confirmation", async ({ page, acceptance, completions }) => {
   const { memberId, membershipId, stamp } = seed(acceptance);
   acceptance.harness.adminSql(`

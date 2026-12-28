@@ -1,11 +1,5 @@
-import { createCustomerApiRequester, type CustomerFailure } from "@/lib/api/customer-api";
-import { parseMessageCheckAnswer, parseMessageCheckRequest, type MessageCheckOutcome } from "../../_components/member-message/check.ts";
-
-function refusal(failure: CustomerFailure): MessageCheckOutcome {
-  if (failure === "unauthenticated") return { result: "denied", reason: "session" };
-  if (failure === "forbidden" || failure === "not-found") return { result: "denied", reason: "access" };
-  return { result: "unavailable" };
-}
+import { createCustomerApiRequester } from "@/lib/api/customer-api";
+import { parseMessageCheckAnswer, parseMessageCheckRequest, refusedOutcome, type MessageCheckOutcome } from "../../_components/member-message/check.ts";
 
 async function checkMessage(input: unknown, signal: AbortSignal): Promise<MessageCheckOutcome> {
   const request = parseMessageCheckRequest(input);
@@ -19,7 +13,7 @@ async function checkMessage(input: unknown, signal: AbortSignal): Promise<Messag
     signal,
     validateResponse: (value) => parseMessageCheckAnswer(value, check.purpose),
   });
-  return answer.ok ? answer.data : refusal(answer.failure);
+  return answer.ok ? answer.data : refusedOutcome(answer.failure);
 }
 
 export async function POST(request: Request) {

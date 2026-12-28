@@ -24,6 +24,10 @@ export type ReceiptCheck = {
 
 export type MessageCheck = ReminderCheck | ReceiptCheck;
 
+export type MessageSubject =
+  | Pick<ReminderCheck, 'purpose' | 'dateKind' | 'periodId'>
+  | Pick<ReceiptCheck, 'purpose' | 'paymentId'>;
+
 export type MessageCheckRow = {
   phone: string | null;
   membershipStatus: 'active' | 'expired' | 'cancelled' | 'suspended';
@@ -109,7 +113,7 @@ function phoneAnswer(current: string | null, submitted: string | null): MessageC
     : { result: 'phone-changed', phone: current };
 }
 
-function reminderStatus(row: MessageCheckRow, dateKind: ReminderCheck['dateKind'], owes: boolean): ReminderDetails['status'] {
+export function reminderStatus(row: MessageCheckRow, dateKind: ReminderCheck['dateKind'], owes: boolean): ReminderDetails['status'] {
   if (dateKind === 'payment-due') {
     if (row.periodStatus === null || row.periodStatus === 'cancelled') return 'cancelled';
     return owes ? 'current' : 'settled';

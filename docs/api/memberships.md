@@ -133,6 +133,40 @@ same route checks [receipts](payments.md#receipts). Shapes are in
   (`membership_message_check`), only on the click. The phone and the message are never
   logged, and the answer is `private, no-store`.
 
+### Several reminders
+
+Staff prepare the reminders of a list one after another. It is never a bulk send. Two reads
+serve it, and nothing is stored. Shapes are in
+[customer-domain-api-contract.yaml](../customer-domain-api-contract.yaml).
+
+- **`GET /membership-deadlines/reminder-queue?view=&siteId=`** returns `{ items, hasMore }`:
+  the people in the order of the list, one line per member: the first, or a membership that
+  ends later in the list when nothing is owed on the first. It reads at most 500 rows, and
+  `hasMore` says that the list is longer. Rights and refusals are those of the
+  [list](#deadlines-list).
+- **`GET /membership-deadlines/{membershipId}/reminder-state?view=&siteId=&periodId=&owed=`**
+  reads one member again by membership, never by page position. `siteId`, `periodId` and
+  `owed` say what the caller saw at the start. `periodId` is required for `overdue`. It
+  returns `{ result: "current", item }` with one fresh list row, or
+  `{ result: "skipped", reason }`.
+
+The first reason that applies wins:
+
+| `reason` | Meaning |
+| --- | --- |
+| `moved` | The member is at another site, and the caller can see that site |
+| `cancelled` | The membership is cancelled. For `overdue`, the period is: the debt of a cancelled membership is still owed |
+| `renewed` | Nothing is owed and an active membership ends later. For `expired`, any active membership that ends today or later, even with a debt. Never for `overdue` |
+| `paid` | `overdue`: the period is settled. Other views: `owed=true`, and nothing is due now for the current period |
+| `gone` | The member is no longer in this list, or the period is not one of this membership |
+
+- **Access:** `memberships.read` and `members.read`, plus `periods.read` for `overdue`. A
+  hidden or unknown membership is a `404`, also after a move to a site the caller cannot see.
+- Without `periods.read`, `owed` is ignored, so the answer never tells that a member paid.
+- **Cost:** 1 request and 1 read transaction each. The queue takes 1 business statement
+  (`membership_deadline_rows`), plus the site check with `siteId`. The state takes 1
+  (`membership_reminder_state`) for a skipped member and 2 for a current one. No lock.
+
 ### Confirmed reminders
 
 `POST /membership-deadlines/{membershipId}/reminders` records that a staff member says they

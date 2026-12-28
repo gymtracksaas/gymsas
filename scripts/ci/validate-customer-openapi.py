@@ -220,7 +220,8 @@ def validate_customer():
         "/announcements/{id}/withdraw", "/announcements/{id}/read", "/announcements/{id}/readers",
         "/membership-plans", "/membership-plans/{planId}",
         "/memberships", "/memberships/{membershipId}",
-        "/dashboard-overview", "/membership-deadlines", "/membership-deadlines/export", "/history",
+        "/dashboard-overview", "/membership-deadlines", "/membership-deadlines/export", "/membership-deadlines/reminder-queue",
+        "/membership-deadlines/{membershipId}/reminder-state", "/history",
     ])
     check(paths == expected, f"path set mismatch: {paths}")
     check(not any(p.startswith("/v1") for p in paths), "/v1 prefix found")
@@ -255,7 +256,7 @@ def validate_customer():
                 check("409" in responses, f"{label}: missing 409")
                 check(op["requestBody"]["required"] is True,
                       f"{label}: requestBody not required")
-    check(ops == 28, f"expected 28 operations, found {ops}")
+    check(ops == 30, f"expected 30 operations, found {ops}")
 
     # --- query allowlists --------------------------------------------------------
     def params(path, method, location="query"):
@@ -302,6 +303,10 @@ def validate_customer():
           "deadline list query keys")
     check(params("/membership-deadlines/export", "get") == ["siteId", "view"],
           "deadline export query keys")
+    check(params("/membership-deadlines/reminder-queue", "get") == ["siteId", "view"],
+          "reminder queue query keys")
+    check(params("/membership-deadlines/{membershipId}/reminder-state", "get") == ["owed", "periodId", "siteId", "view"],
+          "reminder state query keys")
     export_response = doc["paths"]["/membership-deadlines/export"]["get"]["responses"]["200"]
     check(export_response["content"] == {"text/csv": {"schema": {"type": "string"}}},
           "deadline export must return CSV")

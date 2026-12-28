@@ -32,12 +32,14 @@ export function reminderKind({ dateKind, ended }: ReminderFacts): ReminderKind {
   return ended ? "expired" : "expiring";
 }
 
+export const SESSION_ENDED_MESSAGE = "Votre session est terminée. Reconnectez-vous.";
+export const ACCESS_LOST_MESSAGE = "Vous n’avez plus accès à ce membre.";
 export const HIDDEN_CHANGE_MESSAGE = "Ce reçu ou cet abonnement a changé. Demandez au propriétaire.";
 export const BLOCKED_WINDOW_MESSAGE = "Votre navigateur a bloqué la fenêtre. Ouvrez WhatsApp avec ce lien ou copiez le message.";
 export const NO_PHONE_MESSAGE = "Ce membre n'a pas de numéro. Demandez au propriétaire ou à un responsable de l'ajouter.";
 export const LONG_MESSAGE_WARNING = "Ce message est long. WhatsApp peut le couper : copiez-le plutôt.";
 
-const stoppedMessages = {
+export const stoppedMessages = {
   settled: "Ce paiement est déjà réglé. Ce rappel n’est plus utile.",
   renewed: "Cet abonnement est déjà renouvelé. Ce rappel n’est plus utile.",
   cancelled: "Cet abonnement ou ce paiement est annulé. Ce rappel n’est plus utile.",
@@ -98,8 +100,8 @@ export function answeredState(state: MessageState, outcome: Exclude<MessageCheck
       return {
         state: { ...state, phone: null, lock: "denied" },
         notice: outcome.reason === "session"
-          ? "Votre session est terminée. Reconnectez-vous. Rien n’a été ouvert."
-          : "Vous n’avez plus accès à ce membre. Rien n’a été ouvert.",
+          ? `${SESSION_ENDED_MESSAGE} Rien n’a été ouvert.`
+          : `${ACCESS_LOST_MESSAGE} Rien n’a été ouvert.`,
       };
     case "unavailable":
       return { state, notice: "La vérification n’a pas abouti. Rien n’a été ouvert. Votre texte est conservé." };

@@ -50,6 +50,8 @@ export const PROXY_PASSTHROUGH_ROUTES = [
   "/dashboard/deadlines/checkout-read",
   "/dashboard/deadlines/last-reminder",
   "/dashboard/deadlines/message-check",
+  "/dashboard/deadlines/reminder-queue",
+  "/dashboard/deadlines/reminder-state",
   "/dashboard/members/payments-read",
   "/dashboard/memberships/member-search",
   "/dashboard/payments/collector-search",

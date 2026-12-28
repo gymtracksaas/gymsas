@@ -1,6 +1,10 @@
 import type { ReminderKind } from "../_components/member-message/last-reminder.ts";
 import type { ReminderFacts } from "../_components/member-message/message-state.ts";
-import type { Deadline } from "./contracts";
+import type { Deadline, DeadlineView } from "./contracts";
+
+export function viewReminderKind(view: DeadlineView): ReminderKind {
+  return view === "overdue" || view === "expired" ? view : "expiring";
+}
 
 export function reminderFacts(row: Pick<Deadline, "periodId" | "date" | "amountMinor">, kind: ReminderKind): ReminderFacts {
   const overdue = kind === "overdue";

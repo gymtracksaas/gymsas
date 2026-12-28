@@ -47,6 +47,7 @@ const presentationModules = new Map([
   ["./action-cells", "export const ActionCells = ({ reminder, actions }) => [reminder, actions]"],
   ["./deadline-export", "export const DeadlineExport = () => null"],
   ["./reminder-buttons", "export const ReminderButtons = () => null"],
+  ["./reminder-selection", "export const ReminderSelection = ({ children }) => children; export const SelectDeadline = () => null"],
   ["./_components/add-member-dialog", "export const AddMemberDialog = () => null"],
   ["./_components/member-form", "export const MemberForm = () => null"],
   ["./_components/members-workspace", "export const MembersWorkspace = ({ children }) => children"],

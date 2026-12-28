@@ -36,6 +36,7 @@ export type DatabaseOperationName =
   | 'membership_deadline_rows'
   | 'membership_deadline_site'
   | 'membership_message_check'
+  | 'membership_reminder_state'
   | 'staff_admin_scope_bind'
   | 'payments_ledger'
   | 'payments_ledger_page'

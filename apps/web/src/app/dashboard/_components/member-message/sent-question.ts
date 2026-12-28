@@ -1,4 +1,6 @@
 import type { SentReminder } from "./last-reminder.ts";
+import { ACCESS_LOST_MESSAGE, SESSION_ENDED_MESSAGE } from "./message-state.ts";
+import type { MessageLanguage } from "./texts.ts";
 
 export type ConfirmRefusal = "session" | "access" | "inactive" | "failed" | "uncertain";
 export type ConfirmReminderResult = { ok: true } | { ok: false; reason: ConfirmRefusal };
@@ -10,8 +12,8 @@ type SentAnswer =
 const UNCERTAIN_NOTICE = "Nous n’avons pas pu confirmer l’enregistrement. Réessayez.";
 const FAILED_NOTICE = "Le rappel n’a pas pu être enregistré. Réessayez.";
 const closedNotices = {
-  session: "Votre session est terminée. Reconnectez-vous.",
-  access: "Vous n’avez plus accès à ce membre.",
+  session: SESSION_ENDED_MESSAGE,
+  access: ACCESS_LOST_MESSAGE,
   inactive: "Cette salle est en lecture seule.",
 } as const;
 
@@ -57,4 +59,16 @@ export function createSentQuestion(createKey: () => string) {
   }
 
   return { ask, dismiss, confirm };
+}
+
+export type MessageDraft = {
+  language: MessageLanguage;
+  text: string | null;
+  asked: "open" | "uncertain" | null;
+  question: ReturnType<typeof createSentQuestion>;
+};
+export type ChangeDraft = (update: (current: MessageDraft) => MessageDraft) => void;
+
+export function newMessageDraft(language: MessageLanguage, createKey: () => string): MessageDraft {
+  return { language, text: null, asked: null, question: createSentQuestion(createKey) };
 }

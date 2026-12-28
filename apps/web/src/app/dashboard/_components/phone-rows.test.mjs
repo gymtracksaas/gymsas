@@ -53,6 +53,7 @@ async function rows(file, organization, items) {
     return {
       name: row.match(/aria-label="([^"]*)"/)?.[1],
       role: row.match(/role="([^"]*)"/)?.[1],
+      select: row.match(/<input[^>]*aria-label="([^"]*)"/)?.[1],
       text: row.split("<").map((piece) => piece.slice(piece.indexOf(">") + 1)).filter((piece) => piece.trim()).join(" | "),
     };
   });
@@ -69,6 +70,7 @@ test("Échéances renders each member once with a named row and the actions of t
   const [unpaid, review, paid, ...rest] = await rows("deadlines/page.tsx", owner, items);
   assert.deepEqual(rest, []);
   assert.deepEqual([unpaid.name, unpaid.role], ["Member 1 101", undefined]);
+  assert.equal(unpaid.select, "Sélectionner Member 1 101");
   for (const part of ["Member 1", "101", "Centre", "Mensuel", "02/12/2026", "En retard", "Encaisser", "Renouveler", "Rappel WhatsApp"]) {
     assert.equal(count(unpaid.text, part), 1, part);
   }

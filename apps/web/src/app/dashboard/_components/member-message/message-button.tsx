@@ -3,7 +3,7 @@
 import dynamic from "next/dynamic";
 import { useCallback, useRef, useState, type ComponentProps } from "react";
 import { Button } from "@/components/ui/button";
-import type { MessageSubject } from "./message-popup";
+import type { MessageSubject } from "./message-body";
 import { useMessageScope } from "./message-scope";
 
 const MessagePopup = dynamic(() => import("./message-popup"), {

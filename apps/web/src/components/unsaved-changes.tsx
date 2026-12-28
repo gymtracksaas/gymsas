@@ -158,9 +158,8 @@ function createUnsavedChanges(
     track,
     isChanged,
     keep,
-    run(leave: () => void) {
+    run(leave: () => void, changed = isChanged()) {
       if (pendingLeave) return;
-      const changed = findChanged();
       if (!changed) {
         leave();
         return;

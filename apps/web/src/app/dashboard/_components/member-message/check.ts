@@ -1,3 +1,4 @@
+import type { CustomerFailure } from "@/lib/api/customer-api";
 import { createResponseReaders, UUID } from "../../deadlines/response-fields.ts";
 
 const MAX_PHONE_LENGTH = 30;
@@ -46,10 +47,8 @@ export type MessageCheckAnswer =
   | { result: "details-changed"; phone: string | null; details: ReminderDetails | ReceiptDetails }
   | { result: "details-hidden" };
 
-export type MessageCheckOutcome =
-  | MessageCheckAnswer
-  | { result: "denied"; reason: "session" | "access" }
-  | { result: "unavailable" };
+export type RefusedOutcome = { result: "denied"; reason: "session" | "access" } | { result: "unavailable" };
+export type MessageCheckOutcome = MessageCheckAnswer | RefusedOutcome;
 
 const { record, string, date } = createResponseReaders({
   record: () => new Error("Invalid message check"),
@@ -75,7 +74,7 @@ function matching(value: unknown, pattern: RegExp): string {
   return text;
 }
 
-const nullable = <T>(value: unknown, read: (value: unknown) => T): T | null => value === null ? null : read(value);
+export const nullable = <T>(value: unknown, read: (value: unknown) => T): T | null => value === null ? null : read(value);
 
 function phoneText(value: unknown): string {
   const text = string(value);
@@ -83,13 +82,13 @@ function phoneText(value: unknown): string {
   return text;
 }
 
-function flag(value: unknown): boolean {
+export function flag(value: unknown): boolean {
   if (typeof value !== "boolean") throw new Error("Invalid message check state");
   return value;
 }
 
 export const identifier = (value: unknown) => matching(value, UUID);
-const minorUnits = (value: unknown) => matching(value, MINOR);
+export const minorUnits = (value: unknown) => matching(value, MINOR);
 
 function messageCheck(value: unknown): MessageCheck {
   const row = record(value);
@@ -158,9 +157,19 @@ export function parseMessageCheckAnswer(value: unknown, purpose: MessageCheck["p
   return result === "ready" ? { result, phone: string(row.phone) } : { result, phone: nullable(row.phone, string) };
 }
 
-export function parseMessageCheckOutcome(value: unknown, purpose: MessageCheck["purpose"]): MessageCheckOutcome {
+export function refusedOutcome(failure: CustomerFailure): RefusedOutcome {
+  if (failure === "unauthenticated") return { result: "denied", reason: "session" };
+  if (failure === "forbidden" || failure === "not-found") return { result: "denied", reason: "access" };
+  return { result: "unavailable" };
+}
+
+export function parseRefusedOutcome(value: unknown): RefusedOutcome | null {
   const row = record(value);
   if (row.result === "unavailable") return { result: "unavailable" };
   if (row.result === "denied") return { result: "denied", reason: oneOf(row.reason, ["session", "access"]) };
-  return parseMessageCheckAnswer(row, purpose);
+  return null;
+}
+
+export function parseMessageCheckOutcome(value: unknown, purpose: MessageCheck["purpose"]): MessageCheckOutcome {
+  return parseRefusedOutcome(value) ?? parseMessageCheckAnswer(value, purpose);
 }
