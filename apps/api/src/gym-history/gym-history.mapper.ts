@@ -1,6 +1,10 @@
 import type { HistoryCategory } from '../admin-provisioning/admin-audit.service.js';
 import type { HistoryChange } from '../admin-provisioning/history-changes.js';
 import { UUID_PATTERN } from '../customer-domain/validation/scalars.js';
+import {
+  messageTextLanguages,
+  messageTextMessages,
+} from '../database/schema/organization-message-texts.schema.js';
 
 const personalFields = ['firstName', 'lastName', 'phone', 'email'] as const;
 
@@ -30,6 +34,7 @@ const targetTypes = [
   'staff_role',
   'site',
   'cash_settings',
+  'message_texts',
 ] as const;
 type HistoryTargetType = (typeof targetTypes)[number];
 
@@ -77,6 +82,10 @@ type HistoryEntry = {
   permissions: { added: string[]; removed: string[] } | null;
   sites: { addedIds: string[]; removedIds: string[] } | null;
   duplicateCodes: string[];
+  messageText: {
+    message: (typeof messageTextMessages)[number];
+    language: (typeof messageTextLanguages)[number];
+  } | null;
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -159,6 +168,13 @@ function duplicateCodes(metadata: Record<string, unknown>): string[] {
   return (textsOf(metadata.duplicateCodes) ?? []).filter((code) => /^[1-9][0-9]{2,9}$/.test(code)).slice(0, 5);
 }
 
+function messageText(type: HistoryTargetType, metadata: Record<string, unknown>): HistoryEntry['messageText'] {
+  if (type !== 'message_texts') return null;
+  const message = messageTextMessages.find((known) => known === metadata.message);
+  const language = messageTextLanguages.find((known) => known === metadata.language);
+  return message && language ? { message, language } : null;
+}
+
 function entryMember(row: HistoryRow): HistoryEntry['member'] {
   if (row.memberId === null) return null;
   return {
@@ -195,5 +211,6 @@ export function historyEntry(row: HistoryRow): HistoryEntry | null {
     permissions: permissionChange(row, metadata),
     sites: siteChange(metadata),
     duplicateCodes: duplicateCodes(metadata),
+    messageText: messageText(type, metadata),
   };
 }

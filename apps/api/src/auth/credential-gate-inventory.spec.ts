@@ -14,6 +14,7 @@ import { MembersController } from '../members/members.controller.js';
 import { MembershipDeadlinesController } from '../membership-deadlines/membership-deadlines.controller.js';
 import { AnnouncementManagementController } from '../announcements/announcement-management.controller.js';
 import { AnnouncementsController } from '../announcements/announcements.module.js';
+import { MessageTextsController } from '../message-texts/message-texts.controller.js';
 import { MembershipPlansController } from '../membership-plans/membership-plans.controller.js';
 import { MembershipsController } from '../memberships/memberships.controller.js';
 import { CashCommandController } from '../payments/cash-command.controller.js';
@@ -33,7 +34,7 @@ const controllers = [
   AccessCheckController, AnnouncementManagementController, AnnouncementsController, DashboardOverviewController, MembersController, MembershipDeadlinesController, MembershipPlansController,
   MembershipsController, CashCommandController, MembershipPeriodsController, PaymentsController,
   SitesController, StaffRolesController, StaffController, ProfilePhotosController, SessionActivityController,
-  GymHistoryController,
+  GymHistoryController, MessageTextsController,
 ];
 
 const writesGatedInTransaction = [
@@ -42,7 +43,7 @@ const writesGatedInTransaction = [
   'CashCommandController.policy', 'MembersController.create', 'MembersController.moveSite', 'MembersController.patch',
   'MembersController.register', 'MembershipDeadlinesController.confirmReminder', 'MembershipDeadlinesController.renew', 'MembershipPeriodsController.create',
   'MembershipPlansController.create', 'MembershipPlansController.patch', 'MembershipsController.create',
-  'MembershipsController.patch', 'SitesController.create', 'SitesController.edit',
+  'MembershipsController.patch', 'MessageTextsController.restore', 'MessageTextsController.save', 'SitesController.create', 'SitesController.edit',
   'StaffController.confirmAssignment', 'StaffController.create', 'StaffController.deactivate',
   'StaffController.previewAssignment', 'StaffController.reissueCredential', 'StaffController.resetCashPin', 'StaffRolesController.confirmEdit',
   'StaffRolesController.create', 'StaffRolesController.previewEdit',

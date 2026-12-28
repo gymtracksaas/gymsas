@@ -613,7 +613,7 @@ test("ledger credits the original collector after the owner corrects the assista
   await expect(messageText).toHaveValue(/Collector credit test/);
   await expect(messageText).toHaveValue(/100,00\sMAD/);
   await messageDialog.getByLabel("Langue du message").selectOption({ label: "English" });
-  await expect(messageText).toHaveValue(/^Hello Assistantpay Member/);
+  await expect(messageText).toHaveValue(/^Hello Assistantpay,/);
   await messageText.fill("Salut 💪\nسلام");
   await messageDialog.getByLabel("Langue du message").selectOption({ label: "Darija" });
   await page.getByRole("alertdialog").getByRole("button", { name: "Continuer la saisie" }).click();
@@ -996,7 +996,7 @@ test("three selected reminders are prepared one after another and summed up", as
   const next = dialog.getByRole("button", { name: "Suivant", exact: true });
   await expect(heading(/^(?:Amina|Brahim) Member · 1 sur 2$/)).toBeFocused();
   const [confirmedName, passedName] = (await heading(/1 sur 2/).innerText()).startsWith("Amina") ? ["Amina", "Brahim"] : ["Brahim", "Amina"];
-  await expect(message).toHaveValue(new RegExp(`^Bonjour ${confirmedName} Member`));
+  await expect(message).toHaveValue(new RegExp(`^Bonjour ${confirmedName},`));
   const opened = page.context().waitForEvent("page");
   await dialog.getByRole("button", { name: "Ouvrir WhatsApp", exact: true }).click();
   const whatsapp = await opened;
@@ -1029,7 +1029,7 @@ test("three selected reminders are prepared one after another and summed up", as
   await expect(prepare).toBeFocused();
   await prepare.press("Enter");
   await expect(heading("Chaima Member · 3 sur 3")).toBeFocused();
-  await expect(message).toHaveValue(/^Bonjour Chaima Member/);
+  await expect(message).toHaveValue(/^Bonjour Chaima,/);
   await next.click();
   await expect(passed).toHaveCount(0);
   await expect(dialog.getByRole("region", { name: "Membres passés (2)", exact: true })).toContainText("Sans confirmation");
@@ -1043,6 +1043,90 @@ test("three selected reminders are prepared one after another and summed up", as
   await expect(start).toBeFocused();
   expect(harness.queryRows(`SELECT customer_id::text AS member FROM app.member_reminders WHERE organization_id = '${org}'`), "only the confirmed reminder is saved")
     .toEqual([{ member: members.find(({ name }) => name === confirmedName)!.id }]);
+});
+
+test("the owner writes the Darija reminder of the gym, uses it for a member, restores it, and the manager is refused", async ({ page, acceptance }) => {
+  const { owner, manager } = JOURNEY_FIXTURES;
+  const { harness } = acceptance;
+  const org = randomUUID(), site = randomUUID(), staff = randomUUID(), member = randomUUID(), plan = randomUUID(), membership = randomUUID();
+  harness.adminSql(`
+    INSERT INTO app.organizations(id,name,slug,status) VALUES ('${org}','Texts test','texts-${org}','active');
+    INSERT INTO app.sites(id,organization_id,name,timezone) VALUES ('${site}','${org}','Texts site','Africa/Casablanca');
+    INSERT INTO app.staff_memberships(organization_id,auth_user_id,role,display_name) VALUES ('${org}','${owner.userId}','owner','Karim Alaoui');
+    INSERT INTO app.staff_memberships(id,organization_id,auth_user_id,role) VALUES ('${staff}','${org}','${manager.userId}','manager');
+    INSERT INTO app.site_assignments(organization_id,staff_membership_id,site_id) VALUES ('${org}','${staff}','${site}');
+    INSERT INTO app.customers(id,organization_id,site_id,first_name,last_name,phone) VALUES ('${member}','${org}','${site}','Amina','Member','+212600000730');
+    INSERT INTO app.membership_plans(id,organization_id,name,duration_months,price) VALUES ('${plan}','${org}','Mensuel',1,300);
+    INSERT INTO app.memberships(id,organization_id,site_id,customer_id,membership_plan_id,start_date,end_date)
+      VALUES ('${membership}','${org}','${site}','${member}','${plan}','2020-01-01','2020-01-31');`);
+  const saved = () => harness.queryRows(`SELECT message, language, body, closing FROM app.organization_message_texts WHERE organization_id = '${org}'`);
+  const settings = `/dashboard/messages?organization=${org}`;
+  const template = "Salam {prenom} 💪\nسلام, twa7chnak f {salle}!";
+  const form = page.getByRole("region", { name: "Invitation à revenir", exact: true });
+  const text = form.getByLabel("Texte du message", { exact: true });
+  const choose = async () => {
+    await page.getByRole("list", { name: "Messages de la salle" }).getByRole("button", { name: /^Invitation à revenir/ }).press("Enter");
+    await expect(form.getByRole("heading", { name: "Invitation à revenir" })).toBeFocused();
+    await form.getByLabel("Langue du message").selectOption({ label: "Darija" });
+  };
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.context().route("https://wa.me/**", (route) => route.fulfill({ contentType: "text/html", body: "<title>WhatsApp</title>" }));
+  await signIn(page, owner);
+  await page.goto(settings);
+  await choose();
+  await expect(form.getByText("Texte par défaut", { exact: true })).toBeVisible();
+  await text.fill("Salam {unknown}");
+  await form.getByRole("button", { name: "Enregistrer", exact: true }).click();
+  await expect(form.getByRole("alert")).toContainText("{unknown}");
+  await expect(text, "a refused text stays").toHaveValue("Salam {unknown}");
+  expect(saved()).toEqual([]);
+  await text.fill(template);
+  await expect(form.getByRole("region", { name: "Aperçu" })).toContainText("Salam Fatima 💪");
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
+  await form.getByRole("button", { name: "Enregistrer", exact: true }).press("Enter");
+  await expect(form.getByRole("status")).toHaveText("Texte enregistré.");
+  expect(saved()).toEqual([{ message: "comeback", language: "darija", body: template, closing: null }]);
+
+  const openReminder = async () => {
+    await page.goto(`/dashboard/deadlines?organization=${org}&view=expired`);
+    await page.getByRole("row").filter({ hasText: "Amina" }).getByRole("button", { name: "Rappel WhatsApp", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "Message WhatsApp" });
+    await expect(dialog.getByLabel("Message", { exact: true }), "the French text did not change").toHaveValue(/^Bonjour Amina,/);
+    await dialog.getByLabel("Langue du message").selectOption({ label: "Darija" });
+    return dialog;
+  };
+  const dialog = await openReminder();
+  const filled = "Salam Amina 💪\nسلام, twa7chnak f Texts test!";
+  await expect(dialog.getByLabel("Message", { exact: true })).toHaveValue(filled);
+  const opened = page.context().waitForEvent("page");
+  await dialog.getByRole("button", { name: "Ouvrir WhatsApp", exact: true }).click();
+  const whatsapp = await opened;
+  await whatsapp.waitForURL(/^https:\/\/wa\.me\/212600000730\?/);
+  expect(new URL(whatsapp.url()).searchParams.get("text")).toBe(filled);
+  await whatsapp.close();
+
+  await page.goto(settings);
+  await choose();
+  await expect(text).toHaveValue(template);
+  await form.getByRole("button", { name: "Rétablir le texte par défaut", exact: true }).click();
+  const confirmation = page.getByRole("dialog", { name: "Rétablir le texte par défaut ?" });
+  await confirmation.getByRole("button", { name: "Rétablir", exact: true }).click();
+  await expect(confirmation).toHaveCount(0);
+  await expect(form.getByRole("status")).toHaveText("Texte par défaut rétabli.");
+  expect(saved()).toEqual([]);
+  await expect((await openReminder()).getByLabel("Message", { exact: true })).toHaveValue(/^Salam Amina, l'abonnement/);
+
+  await page.goto(`/dashboard/history?organization=${org}`);
+  await expect(page.getByRole("row", { name: /a modifié le message « Invitation à revenir » \(Darija\)/ })).toBeVisible();
+  await expect(page.getByRole("row", { name: /a rétabli le texte par défaut du message « Invitation à revenir » \(Darija\)/ })).toBeVisible();
+
+  await signOut(page);
+  await expect(page).toHaveURL(/\/$/);
+  await signIn(page, manager);
+  await page.goto(settings);
+  await expect(page.getByText("Votre rôle ne donne pas accès à la page Messages WhatsApp.")).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "Texte du message" })).toHaveCount(0);
 });
 
 test("reversal offers code setup after a reset leaves the loaded page with a stale configured code", async ({ page, request, acceptance }) => {

@@ -6,6 +6,7 @@ const row: DeadlineRow = {
   membershipId: 'membership',
   periodId: null,
   name: 'Équipe',
+  firstName: 'Équipe',
   memberNumber: 'GT-000123',
   memberCode: '124',
   phone: '+212600000000',

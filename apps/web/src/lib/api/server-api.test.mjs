@@ -307,6 +307,23 @@ test("a malformed 200 body is an unavailable transport error, not a successful e
   });
 });
 
+test("only a DELETE may be answered without a body", async () => {
+  await withApiEnv({ NEXT_PUBLIC_API_URL: "https://api.example.test" }, async () => {
+    const answered = (method) => tryRequestGymtrackApi("/message-texts/welcome/fr", {
+      method,
+      organizationId: "00000000-0000-4000-8000-000000000001",
+      resolveAuth: authenticated,
+      fetcher: async () => new Response(null, { status: 204 }),
+    });
+    const deleted = await answered("DELETE");
+    assert.equal(deleted.ok, true);
+    assert.equal(deleted.data, null);
+    const saved = await answered("PUT");
+    assert.equal(saved.ok, false);
+    assert.equal(saved.error.code, MALFORMED_RESPONSE_CODE);
+  });
+});
+
 test("a JSON null body parses but is handed to the caller's normalizer as null", async () => {
   await withApiEnv({ NEXT_PUBLIC_API_URL: "https://api.example.test" }, async () => {
     const result = await tryRequestGymtrackApi("/v1/me/context", {

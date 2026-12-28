@@ -11,7 +11,7 @@ const MessagePopup = dynamic(() => import("./message-popup"), {
   loading: () => <p className="fixed right-4 bottom-4 z-50 rounded-lg border border-border bg-card px-4 py-2 shadow-lg" role="status" lang="fr-MA">Chargement…</p>,
 });
 
-export function MessageButton({ subject, ...props }: { subject: MessageSubject } & Omit<ComponentProps<typeof Button>, "asChild" | "onClick" | "ref" | "type">) {
+export function MessageButton({ onPhoneChange, subject, ...props }: { onPhoneChange?: (phone: string | null) => void; subject: MessageSubject } & Omit<ComponentProps<typeof Button>, "asChild" | "onClick" | "ref" | "type">) {
   const scope = useMessageScope();
   const trigger = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
@@ -19,7 +19,10 @@ export function MessageButton({ subject, ...props }: { subject: MessageSubject }
   const received = subject.phone;
   const phone = known?.received === received ? known.phone : received;
   const close = useCallback(() => setOpen(false), []);
-  const rememberPhone = useCallback((next: string | null) => setKnown({ received, phone: next }), [received]);
+  const rememberPhone = useCallback((next: string | null) => {
+    setKnown({ received, phone: next });
+    onPhoneChange?.(next);
+  }, [onPhoneChange, received]);
 
   return (
     <>

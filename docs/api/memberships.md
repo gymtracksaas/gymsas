@@ -45,7 +45,7 @@ and date corrections with `403`.
 - **Authorization:** Owners read the whole organization; Managers read assigned
   sites; custom roles need `memberships.read` and `members.read`, plus
   `periods.read` for `overdue`. An inaccessible `siteId` returns `403`.
-- **Item fields:** `membershipId`, nullable `periodId`, `name`, `memberNumber`,
+- **Item fields:** `membershipId`, nullable `periodId`, `name`, `firstName`, `memberNumber`,
   `memberCode`, nullable `phone`, `site`, nullable `plan`, `planId`, `date`, `paymentState`
   (`paid`, `unpaid`, `overdue`, `exempt`, `review`), `memberId`, `siteId` and nullable
   `amountMinor` (the price of a period that is still to pay).
@@ -192,3 +192,40 @@ delivered it. Receipts are not recorded.
   scope, key, line (`member_reminder_insert`), then the key and audit records.
 
 Migration `20261228064000` must be applied before the API that uses it.
+
+## WhatsApp message texts
+
+Each gym can write its own WhatsApp texts. There is one set per gym, for all its sites. A
+row of `app.organization_message_texts` exists only for a changed text; every other message
+keeps the text of the application.
+
+| Message | Used for | Details |
+| --- | --- | --- |
+| `welcome` | A new member | `{prenom}` `{salle}` `{code}` `{date}` |
+| `ending` | A membership that ends soon or today | `{prenom}` `{salle}` `{code}` `{date}` |
+| `comeback` | An expired membership | `{prenom}` `{salle}` `{code}` `{date}` |
+| `unpaid` | An unpaid period | `{prenom}` `{salle}` `{code}` `{montant}` |
+| `receipt` | The words before (`body`) and after (`closing`) the receipt | `{prenom}` `{salle}` `{code}` |
+
+Languages are `fr`, `darija` and `en`. The insurance message joins this list with
+[#832](https://github.com/gymtracksaas/gymsas/issues/832).
+
+- **`GET /message-texts`** returns `{ items }` with the changed texts, 15 at most. It needs
+  `memberships.read` and `members.read`, like the deadlines.
+- **`PUT /message-texts/{message}/{language}`** takes exactly `{ body, closing }` and returns
+  the saved text. `closing` is `null` for every message except `receipt`, where it is
+  optional. The last save wins.
+- **`DELETE /message-texts/{message}/{language}`** restores the text of the application and
+  returns 204, also when nothing was saved.
+- **Rights:** only the Owner saves or restores, checked by the API and by RLS. The gym must
+  be active.
+- **Rules:** line breaks become `\n` and the text is trimmed. It then has 1 to 600
+  characters, or 250 for each part of the receipt. An unknown detail, a detail of another
+  message, any other brace and any other control character are a 400.
+- **History:** a real change writes one `settings` line with the message and the language,
+  never the text. The same text again, or a restore without a saved text, writes none.
+- **Cost:** the read is 1 transaction with 3 statements (`message_texts_read`). A save
+  (`message_text_save`) or restore (`message_text_restore`) is 1 request and 1 transaction
+  with 5 statements, or 4 when nothing changes: gate, gym lock, scope, write, history.
+
+Migration `20261228073000` must be applied before the API that uses it.

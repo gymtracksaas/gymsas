@@ -338,6 +338,7 @@ it('keeps active and expired credential-gated identities outside every business 
     'organizations', 'sites', 'site_assignments', 'staff_memberships', 'customers',
     'announcement_people', 'announcement_reads', 'announcement_roles', 'announcement_sites', 'announcements', 'membership_plans', 'memberships', 'membership_periods', 'payments',
     'period_settlements', 'payment_reversals', 'staff_roles', 'staff_role_permissions', 'member_site_moves', 'member_reminders',
+    'organization_message_texts',
   ];
   try {
     await admin`INSERT INTO private.credential_gates

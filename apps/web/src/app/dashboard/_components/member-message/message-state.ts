@@ -45,9 +45,12 @@ export const stoppedMessages = {
   cancelled: "Cet abonnement ou ce paiement est annulé. Ce rappel n’est plus utile.",
 } as const;
 
-export function stoppedMessage({ facts, lock }: MessageState): string | null {
+export function stoppedMessage({ facts, lock }: MessageState, isWelcome = false): string | null {
   if (lock === "hidden") return HIDDEN_CHANGE_MESSAGE;
-  if (facts.purpose === "receipt") return facts.status === "cancelled" ? "Ce paiement a été annulé. Ce reçu ne peut plus être envoyé." : null;
+  if (facts.purpose === "receipt") {
+    if (facts.status !== "cancelled") return null;
+    return isWelcome ? "Ce paiement a été annulé. Ce message n’est plus utile." : "Ce paiement a été annulé. Ce reçu ne peut plus être envoyé.";
+  }
   return facts.status === "current" ? null : stoppedMessages[facts.status];
 }
 

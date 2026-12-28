@@ -1,4 +1,3 @@
-import { formatMad, formatSiteDate } from "../../../../lib/format.ts";
 import { englishReceipt, englishTexts } from "./english.ts";
 
 export const messageLanguages = [
@@ -9,8 +8,7 @@ export const messageLanguages = [
 
 export type MessageLanguage = typeof messageLanguages[number]["key"];
 
-type TextValues = { name: string; gym: string; date: string; amount: string };
-export type ReminderTexts = Record<"ending" | "ended" | "payment" | "receipt", (values: TextValues) => string>;
+export type DefaultTexts = Record<"welcome" | "ending" | "comeback" | "unpaid" | "receipt", string>;
 
 export interface ReceiptWords {
   title: string;
@@ -31,18 +29,20 @@ export interface ReceiptWords {
   separator: string;
 }
 
-const texts: Record<MessageLanguage, ReminderTexts> = {
+export const defaultTexts: Record<MessageLanguage, DefaultTexts> = {
   fr: {
-    ending: ({ name, gym, date }) => `Bonjour ${name}, votre abonnement chez ${gym} se termine le ${date}. Pensez à le renouveler lors de votre prochain passage. Merci !`,
-    ended: ({ name, gym, date }) => `Bonjour ${name}, votre abonnement chez ${gym} a pris fin le ${date}. Vous pouvez le renouveler lors de votre prochain passage. Merci !`,
-    payment: ({ name, gym, amount }) => `Bonjour ${name}, il reste ${amount} à régler pour votre abonnement chez ${gym}. Vous pouvez payer lors de votre prochain passage. Merci !`,
-    receipt: ({ name, gym }) => `Bonjour ${name}, voici votre reçu de ${gym}. Merci !`,
+    welcome: "Bienvenue chez {salle}, {prenom} ! Votre code membre est {code}. Bon entraînement !",
+    ending: "Bonjour {prenom}, votre abonnement chez {salle} se termine le {date}. Pensez à le renouveler lors de votre prochain passage. Merci !",
+    comeback: "Bonjour {prenom}, votre abonnement chez {salle} a pris fin le {date}. Vous pouvez le renouveler lors de votre prochain passage. Merci !",
+    unpaid: "Bonjour {prenom}, il reste {montant} à régler pour votre abonnement chez {salle}. Vous pouvez payer lors de votre prochain passage. Merci !",
+    receipt: "Bonjour {prenom}, voici votre reçu de {salle}. Merci !",
   },
   darija: {
-    ending: ({ name, gym, date }) => `Salam ${name}, l'abonnement dyalek f ${gym} ghadi ysali nhar ${date}. T9der tjeddedo mlli tji l la salle. Chokran!`,
-    ended: ({ name, gym, date }) => `Salam ${name}, l'abonnement dyalek f ${gym} sala nhar ${date}. T9der tjeddedo mlli tji l la salle. Chokran!`,
-    payment: ({ name, gym, amount }) => `Salam ${name}, ba9i ${amount} f l'abonnement dyalek f ${gym}. T9der tkhelles mlli tji l la salle. Chokran!`,
-    receipt: ({ name, gym }) => `Salam ${name}, hada reçu dyalek mn ${gym}. Chokran!`,
+    welcome: "Mer7ba bik f {salle}, {prenom}! Lcode dyalek houwa {code}. Tadrib mowaffa9!",
+    ending: "Salam {prenom}, l'abonnement dyalek f {salle} ghadi ysali nhar {date}. T9der tjeddedo mlli tji l la salle. Chokran!",
+    comeback: "Salam {prenom}, l'abonnement dyalek f {salle} sala nhar {date}. T9der tjeddedo mlli tji l la salle. Chokran!",
+    unpaid: "Salam {prenom}, ba9i {montant} f l'abonnement dyalek f {salle}. T9der tkhelles mlli tji l la salle. Chokran!",
+    receipt: "Salam {prenom}, hada reçu dyalek mn {salle}. Chokran!",
   },
   en: englishTexts,
 };
@@ -87,25 +87,6 @@ export const receiptWords: Record<MessageLanguage, ReceiptWords> = {
   en: englishReceipt,
 };
 
-export interface MessageFacts {
-  name: string;
-  gym: string;
-  endDate: string | null;
-  ended: boolean;
-  amountMinor: string | null;
-}
-
 export function owesMoney(amountMinor: string | null): amountMinor is string {
   return amountMinor !== null && /^0*[1-9]\d*$/.test(amountMinor);
-}
-
-export function reminderMessage(language: MessageLanguage, { name, gym, endDate, ended, amountMinor }: MessageFacts): string {
-  const values = { name: name.trim(), gym, date: endDate ? formatSiteDate(endDate) : "", amount: "" };
-  if (owesMoney(amountMinor)) return texts[language].payment({ ...values, amount: formatMad(amountMinor) });
-  if (!values.date) return "";
-  return ended ? texts[language].ended(values) : texts[language].ending(values);
-}
-
-export function receiptIntroduction(language: MessageLanguage, { name, gym }: Pick<MessageFacts, "name" | "gym">): string {
-  return texts[language].receipt({ name: name.trim(), gym, date: "", amount: "" });
 }

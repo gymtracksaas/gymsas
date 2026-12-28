@@ -68,6 +68,7 @@ const stubs = new Map([
      export const History = Icon("History");
      export const Megaphone = Icon("Megaphone");
      export const Menu = Icon("Menu");
+     export const MessageCircle = Icon("MessageCircle");
      export const PanelLeft = Icon("PanelLeft");
      export const PanelLeftClose = Icon("PanelLeftClose");
      export const Search = Icon("Search");

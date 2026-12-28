@@ -110,6 +110,13 @@ test("page predicates match canOpenWorkspacePage for every permission combinatio
   }
 });
 
+test("only the owner opens Messages WhatsApp", () => {
+  assert.equal(canOpenWorkspacePage(org(), "messages"), true);
+  assert.equal(canOpenWorkspacePage(org({ role: "manager" }), "messages"), false);
+  assert.equal(canOpenWorkspacePage(custom(["members.read", "memberships.read"]), "messages"), false);
+  assert.equal(pageAccessDeniedMessage("messages", custom([])), "Votre rôle ne donne pas accès à la page Messages WhatsApp.");
+});
+
 test("only the owner opens Historique, also while the gym is suspended", () => {
   assert.equal(canOpenWorkspacePage(org(), "history"), true);
   assert.equal(canOpenWorkspacePage(org({ status: "suspended" }), "history"), true);

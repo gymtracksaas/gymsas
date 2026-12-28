@@ -11,7 +11,7 @@ const entry = (overrides = {}) => ({
   target: { type: "member", id: id(3), name: null },
   membershipId: null, amountMinor: null, reason: null,
   changes: [{ field: "phone", from: "+212600000001", to: "+212600000002" }],
-  erasedFields: [], permissions: null, sites: null, duplicateCodes: [], ...overrides,
+  erasedFields: [], permissions: null, sites: null, duplicateCodes: [], messageText: null, ...overrides,
 });
 const page = (items, overrides = {}) => ({ items, hasNewer: false, hasOlder: true, ...overrides });
 
@@ -19,12 +19,13 @@ test("a valid page keeps every field and drops what it does not know", () => {
   const full = entry({
     permissions: { added: ["members.read"], removed: [] }, sites: { addedIds: [id(2)], removedIds: [id(4)] },
     amountMinor: "20000", membershipId: id(5), reason: "Erreur", duplicateCodes: ["124", "126"],
+    messageText: { message: "ending", language: "darija" },
   });
   assert.deepEqual(historyPageValidator()(page([{ ...full, future: "value" }])), page([full]));
   const empty = entry({ actor: null, member: null, siteId: null, changes: [] });
   assert.deepEqual(historyPageValidator()(page([empty])).items, [empty]);
-  const { duplicateCodes, ...previous } = entry();
-  assert.deepEqual(historyPageValidator()(page([previous])).items, [{ ...previous, duplicateCodes }], "an API without these codes stays valid");
+  const { duplicateCodes, messageText, ...previous } = entry();
+  assert.deepEqual(historyPageValidator()(page([previous])).items, [{ ...previous, duplicateCodes, messageText }], "an API without these fields stays valid");
 });
 
 test("an action, a type or a changed field added later does not refuse the page", () => {
@@ -46,6 +47,7 @@ test("a malformed page is refused", () => {
     { membershipId: "x" }, { amountMinor: 20000 }, { amountMinor: "-1" }, { reason: 1 },
     { changes: null }, { changes: [{ field: "phone", from: 1, to: null }] }, { changes: [{ field: "phone", to: null }] },
     { erasedFields: [1] }, { permissions: { added: [] } }, { sites: { addedIds: ["x"], removedIds: [] } },
+    { messageText: "ending" }, { messageText: { message: "ending" } }, { messageText: { message: 1, language: "fr" } },
     { duplicateCodes: "124" }, { duplicateCodes: [124] }, { duplicateCodes: ["Amina"] }, { duplicateCodes: ["124", "125", "126", "127", "128", "129"] },
   ]) assert.throws(() => validate(page([entry(overrides)])), undefined, JSON.stringify(overrides));
 });

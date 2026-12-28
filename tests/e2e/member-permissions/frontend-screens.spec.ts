@@ -229,6 +229,11 @@ test("every staff page renders for an Owner with its own heading and control", a
         probe: (p) => p.getByRole("button", { name: "Ajouter un site", exact: true }),
       },
       {
+        path: "/dashboard/messages",
+        heading: "Messages WhatsApp",
+        probe: (p) => p.getByRole("button", { name: "Enregistrer", exact: true }),
+      },
+      {
         path: "/dashboard/history",
         heading: "Historique",
         probe: (p) => p.getByRole("combobox", { name: "Type d’action", exact: true }),
@@ -546,6 +551,7 @@ test("staff routes do not overflow the document at mobile and desktop widths", a
     "/dashboard/sites",
     "/dashboard/deadlines",
     "/dashboard/payments",
+    "/dashboard/messages",
     "/dashboard/history",
   ];
   for (const width of [360, 375, 390, 1280]) {
@@ -647,6 +653,7 @@ test("daily gym screens show no English text and stay inside narrow screens", as
     "/dashboard/deadlines",
     "/dashboard/payments",
     "/dashboard/announcements",
+    "/dashboard/messages",
     "/dashboard/history",
   ];
 

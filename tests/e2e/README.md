@@ -92,6 +92,7 @@ Then run `pnpm typecheck:e2e` and `pnpm lint:e2e`. Both are static. Running the 
 - **Staff:** role options are read once, when the add-person form opens. A visit to the list reads none.
 - **Registration:** the screen reads plans once more after a successful collection. The revalidation that causes it keeps browser Back and Forward from restoring stale totals.
 - **Historique:** one `/history` read, also with a selected person. The person list is read only when the picker opens.
+- **WhatsApp popup:** one `/message-texts` read when it opens, for the texts of the gym. The popup for several reminders reads them once for all members.
 - **Revenue ledger:** one `/payments?view=ledger` read. The API refuses it to every non-Owner before it reads a payment row.
 
 Summarize repeated runs with `node scripts/qa/screen-budget-report.mjs <journey-or-test-results-dir>`. Pass 0 is the first visit in the browser session, not a server cold start. Repeat targets need two repeat samples per screen. Local timings are not hosted measurements.

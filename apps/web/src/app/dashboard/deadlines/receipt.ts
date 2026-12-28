@@ -132,6 +132,7 @@ export const receiptLabels = {
   site: "Site",
   cash: "Espèces",
   whatsapp: "Envoyer le reçu WhatsApp",
+  welcome: "Envoyer la bienvenue",
   copy: "Copier le reçu",
   copied: "Reçu copié.",
   copyFailed: "Copie impossible. Sélectionnez le texte du reçu.",

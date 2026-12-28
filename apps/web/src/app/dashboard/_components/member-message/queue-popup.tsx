@@ -33,6 +33,7 @@ import { parseReminderStateOutcome, REMINDER_STATE_PATH, type ReminderPerson, ty
 import type { ChangeDraft } from "./sent-question";
 import { SentQuestionPanel } from "./sent-question-panel";
 import { owesMoney } from "./texts";
+import { useSavedTexts } from "./use-saved-texts";
 import { useSessionEnd } from "./use-session-end";
 import { CHECK_TIMEOUT_MS } from "./window-flow";
 
@@ -110,6 +111,7 @@ export default function QueuePopup({ onClose, onCloseAutoFocus, partial, people,
   useSessionEnd(revision, onClose);
 
   const { organizationId } = scope;
+  const savedTexts = useSavedTexts(organizationId);
   const { position, steps, visit } = queue;
   const member = shownMember(queue);
   const start = member?.start ?? null;
@@ -229,12 +231,15 @@ export default function QueuePopup({ onClose, onCloseAutoFocus, partial, people,
               onPhoneChange={(phone) => setQueue((latest) => rememberPhone(latest, membershipId, phone))}
               queue={handlers}
               revision={revision}
+              savedTexts={savedTexts}
               scope={scope}
               subject={{
                 membershipId,
                 memberId: member.start.memberId,
                 siteId: current.siteId,
                 name: current.name,
+                firstName: current.firstName,
+                memberCode: current.memberCode,
                 phone: current.phone,
                 facts: reminderFacts(current, viewReminderKind(view)),
               }}

@@ -7,6 +7,7 @@ import {
   IdCard,
   LayoutDashboard,
   Megaphone,
+  MessageCircle,
   ShieldCheck,
   UserRound,
   Users,
@@ -36,6 +37,7 @@ const NAV_ICONS: Record<DashboardNavKey, LucideIcon> = {
   staff: UserRound,
   announcements: Megaphone,
   roles: ShieldCheck,
+  messages: MessageCircle,
   history: History,
 };
 

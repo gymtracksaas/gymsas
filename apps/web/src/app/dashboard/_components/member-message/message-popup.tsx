@@ -8,6 +8,7 @@ import { currentSessionRevision } from "@/lib/auth/session-revision";
 import { MessageBody, type MessageSubject } from "./message-body";
 import type { MessageScope } from "./message-scope";
 import { newMessageDraft } from "./sent-question";
+import { useSavedTexts } from "./use-saved-texts";
 import { useSessionEnd } from "./use-session-end";
 
 export default function MessagePopup({ subject, scope, onClose, onCloseAutoFocus, onPhoneChange }: {
@@ -18,6 +19,7 @@ export default function MessagePopup({ subject, scope, onClose, onCloseAutoFocus
   onPhoneChange: (phone: string | null) => void;
 }) {
   const [draft, setDraft] = useState(() => newMessageDraft("fr", () => crypto.randomUUID()));
+  const savedTexts = useSavedTexts(scope.organizationId);
   const [denied, setDenied] = useState("");
   const [revision] = useState(currentSessionRevision);
   const accessRefused = useRef(false);
@@ -59,6 +61,7 @@ export default function MessagePopup({ subject, scope, onClose, onCloseAutoFocus
           onLeave={onClose}
           onPhoneChange={onPhoneChange}
           revision={revision}
+          savedTexts={savedTexts}
           scope={scope}
           subject={subject}
         />

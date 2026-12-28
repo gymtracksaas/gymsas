@@ -15,6 +15,16 @@ import { parseMessageCheckOutcome } from "./check";
 import { isLongMessage, whatsappDigits } from "./link";
 import type { MessageScope } from "./message-scope";
 import {
+  composedMessage,
+  detailValues,
+  fillText,
+  messageLabels,
+  messageText,
+  missingNotice,
+  reminderMessageKey,
+  type MessageKey,
+} from "./message-templates";
+import {
   answeredState,
   BLOCKED_WINDOW_MESSAGE,
   LONG_MESSAGE_WARNING,
@@ -31,7 +41,8 @@ import { postForJson } from "./post-for-json";
 import { RecentReminder } from "./recent-reminder";
 import type { ChangeDraft, MessageDraft } from "./sent-question";
 import { SentQuestionPanel } from "./sent-question-panel";
-import { messageLanguages, owesMoney, receiptIntroduction, receiptWords, reminderMessage, type MessageLanguage } from "./texts";
+import { messageLanguages, owesMoney, receiptWords, type MessageLanguage } from "./texts";
+import type { SavedTextsRead } from "./use-saved-texts";
 import { createWhatsappOpener, openEmptyWindow } from "./window-flow";
 
 export type MessageSubject = {
@@ -39,9 +50,12 @@ export type MessageSubject = {
   memberId: string;
   siteId: string;
   name: string;
+  firstName: string | null;
+  memberCode: string | null;
   phone: string | null;
 } & (
   | { facts: ReminderFacts }
+  | { facts: ReceiptFacts; welcome: true }
   | { facts: ReceiptFacts; receipt: ReceiptSummary; operation: ReceiptOperation; timeZone: string }
 );
 
@@ -52,13 +66,14 @@ export type QueueHandlers = {
   onStopped: (status: Exclude<ReminderFacts["status"], "current">) => void;
 };
 
-function reason(facts: MessageState["facts"], exempt: boolean): string {
+function reason(facts: MessageState["facts"], kind: MessageKey, exempt: boolean): string {
+  if (kind === "welcome") return messageLabels.welcome;
   if (facts.purpose === "receipt") return exempt ? receiptWords.fr.freeTitle : receiptWords.fr.title;
   if (owesMoney(facts.amountMinor)) return "Paiement à régler";
   return facts.ended ? "Abonnement terminé" : "Abonnement bientôt terminé";
 }
 
-export function MessageBody({ draft, onAccessRefused, onDenied, onDraft, onLeave, onPhoneChange, queue, revision, scope, subject }: {
+export function MessageBody({ draft, onAccessRefused, onDenied, onDraft, onLeave, onPhoneChange, queue, revision, savedTexts, scope, subject }: {
   draft: MessageDraft;
   onAccessRefused: () => void;
   onDenied: (notice: string, reason: "session" | "access") => void;
@@ -67,6 +82,7 @@ export function MessageBody({ draft, onAccessRefused, onDenied, onDraft, onLeave
   onPhoneChange: (phone: string | null) => void;
   queue?: QueueHandlers;
   revision: string | null;
+  savedTexts: SavedTextsRead;
   scope: MessageScope;
   subject: MessageSubject;
 }) {
@@ -123,29 +139,44 @@ export function MessageBody({ draft, onAccessRefused, onDenied, onDraft, onLeave
 
   const { phone, facts, lock } = state;
   const receipt = "receipt" in subject ? subject.receipt : null;
-  const gym = scope.organizationName;
-  const prepared = facts.purpose === "receipt"
-    ? receiptIntroduction(language, { name: subject.name, gym })
-    : reminderMessage(language, { name: subject.name, gym, endDate: facts.endDate, ended: facts.ended, amountMinor: facts.amountMinor });
-  const written = draft.text ?? prepared;
+  const isWelcome = "welcome" in subject;
+  const kind = isWelcome ? "welcome" : facts.purpose === "receipt" ? "receipt" : reminderMessageKey(facts);
+  const template = messageText(savedTexts.items, kind, language);
+  const values = detailValues({
+    amountMinor: facts.purpose === "reminder" ? facts.amountMinor : null,
+    endDate: facts.endDate,
+    firstName: subject.firstName,
+    gym: scope.organizationName,
+    memberCode: subject.memberCode,
+  });
+  const prepared = fillText(template.body, values);
+  const preparedClosing = template.closing === null ? null : fillText(template.closing, values);
+  const written = draft.text ?? prepared.text;
+  const writtenClosing = draft.closing ?? preparedClosing?.text ?? null;
+  const loading = savedTexts.status === "loading";
+  const missing = loading ? "" : missingNotice([
+    ...(draft.text === null ? prepared.missing : []),
+    ...(draft.closing === null ? preparedClosing?.missing ?? [] : []),
+  ]);
   const receiptLines = facts.purpose === "receipt" && "receipt" in subject
     ? receiptText({ ...subject.receipt, startDate: facts.startDate, endDate: facts.endDate }, subject.timeZone, subject.operation,
       { language, cancelled: facts.status === "cancelled" })
     : "";
-  const message = [written.trim() ? written : "", receiptLines].filter(Boolean).join("\n\n");
+  const message = loading ? "" : composedMessage(written, receiptLines, writtenClosing ?? "");
   const usablePhone = whatsappDigits(phone) !== null;
-  const stopped = stoppedMessage(state);
+  const stopped = stoppedMessage(state, isWelcome);
   const canEditPhone = scope.editableSiteIds.includes(subject.siteId.toLowerCase());
   const canOpen = usablePhone && !stopped && message !== "" && !saving;
   const lang = messageLanguages.find((item) => item.key === language)?.lang;
 
   function changeLanguage(next: MessageLanguage) {
     const apply = () => {
-      onDraft((current) => ({ ...current, language: next, text: null }));
+      onDraft((current) => ({ ...current, language: next, text: null, closing: null }));
       clearOutcome();
       forgetEdit();
     };
-    askBefore(apply, draft.text !== null && draft.text !== prepared);
+    askBefore(apply, (draft.text !== null && draft.text !== prepared.text) ||
+      (draft.closing !== null && draft.closing !== (preparedClosing?.text ?? "")));
   }
 
   async function copy() {
@@ -207,7 +238,7 @@ export function MessageBody({ draft, onAccessRefused, onDenied, onDraft, onLeave
 
   const rows: Array<[string, string]> = [
     ["Téléphone", phone ?? "Aucun numéro"],
-    ["Motif", reason(facts, receipt?.exempt ?? false)],
+    ["Motif", reason(facts, kind, receipt?.exempt ?? false)],
   ];
   if (facts.purpose === "reminder") {
     if (facts.endDate) rows.push([dateMeaningLabels.membershipEnds, formatSiteDate(facts.endDate)]);
@@ -252,31 +283,80 @@ export function MessageBody({ draft, onAccessRefused, onDenied, onDraft, onLeave
           </NativeSelect>
         </div>
 
-        <div className="space-y-1.5" ref={track}>
-          <FieldLabel htmlFor={`${fieldId}-message`}>{receipt ? "Introduction" : "Message"}</FieldLabel>
-          <textarea
-            className={cn(operationalFieldClass, "block h-auto min-h-32 resize-y py-2")}
-            dir="auto"
-            id={`${fieldId}-message`}
-            lang={lang}
-            name="message"
-            onChange={(event) => {
-              const text = event.target.value;
-              onDraft((current) => ({ ...current, text }));
-              clearOutcome();
-            }}
-            readOnly={checking}
-            rows={receipt ? 3 : 5}
-            value={written}
-          />
-        </div>
-
-        {receiptLines ? (
-          <section aria-label="Reçu ajouté au message" className="space-y-1.5">
-            <p className="text-sm font-medium">Reçu ajouté au message</p>
-            <p className="rounded-lg border border-border bg-muted px-3 py-2 text-sm whitespace-pre-line wrap-anywhere tabular-nums" lang={lang}>{receiptLines}</p>
-          </section>
+        {savedTexts.status === "failed" || savedTexts.status === "retrying" ? (
+          <div className="space-y-2 rounded-lg border border-warning-border bg-warning/50 px-4 py-3 text-sm text-warning-foreground">
+            <p role="alert">Les textes de votre salle n’ont pas pu être chargés. Voici le texte par défaut.</p>
+            <Button
+              aria-disabled={savedTexts.status === "retrying" || undefined}
+              aria-label={savedTexts.status === "retrying" ? undefined : "Réessayer de charger les textes"}
+              className="aria-disabled:opacity-50"
+              onClick={() => {
+                if (savedTexts.status !== "failed") return;
+                clearOutcome();
+                savedTexts.retry();
+              }}
+              size="operational"
+              type="button"
+              variant="outline"
+            >
+              {savedTexts.status === "retrying" ? "Chargement…" : "Réessayer"}
+            </Button>
+          </div>
         ) : null}
+
+        {loading ? (
+          <p className="min-h-32 text-sm text-muted-foreground" role="status">Chargement du message…</p>
+        ) : (
+          <div className="space-y-4" ref={track}>
+            <div className="space-y-1.5">
+              <FieldLabel htmlFor={`${fieldId}-message`}>{receipt ? "Introduction" : "Message"}</FieldLabel>
+              <textarea
+                className={cn(operationalFieldClass, "block h-auto min-h-32 resize-y py-2")}
+                dir="auto"
+                id={`${fieldId}-message`}
+                lang={lang}
+                name="message"
+                onChange={(event) => {
+                  const text = event.target.value;
+                  onDraft((current) => ({ ...current, text }));
+                  clearOutcome();
+                }}
+                readOnly={checking}
+                rows={receipt ? 3 : 5}
+                value={written}
+              />
+              <p className="text-sm text-warning-foreground empty:sr-only" role="status">{missing}</p>
+            </div>
+
+            {receiptLines ? (
+              <section aria-label="Reçu ajouté au message" className="space-y-1.5">
+                <p className="text-sm font-medium">Reçu ajouté au message</p>
+                <p className="rounded-lg border border-border bg-muted px-3 py-2 text-sm whitespace-pre-line wrap-anywhere tabular-nums" lang={lang}>{receiptLines}</p>
+              </section>
+            ) : null}
+
+            {receipt && writtenClosing !== null ? (
+              <div className="space-y-1.5">
+                <FieldLabel htmlFor={`${fieldId}-closing`}>Fin du message</FieldLabel>
+                <textarea
+                  className={cn(operationalFieldClass, "block h-auto min-h-20 resize-y py-2")}
+                  dir="auto"
+                  id={`${fieldId}-closing`}
+                  lang={lang}
+                  name="closing"
+                  onChange={(event) => {
+                    const closing = event.target.value;
+                    onDraft((current) => ({ ...current, closing }));
+                    clearOutcome();
+                  }}
+                  readOnly={checking}
+                  rows={2}
+                  value={writtenClosing}
+                />
+              </div>
+            ) : null}
+          </div>
+        )}
 
         {isLongMessage(phone, message) ? <p className="text-sm text-warning-foreground" role="status">{LONG_MESSAGE_WARNING}</p> : null}
         <p aria-live="polite" className="text-sm empty:sr-only" role="status">{checking ? "Vérification…" : confirming ? "Enregistrement…" : notice}</p>

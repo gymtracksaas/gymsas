@@ -48,6 +48,7 @@ export interface HistoryEntry {
   permissions: { added: string[]; removed: string[] } | null;
   sites: { addedIds: string[]; removedIds: string[] } | null;
   duplicateCodes: string[];
+  messageText: { message: string; language: string } | null;
 }
 
 export interface HistoryPage {
@@ -123,6 +124,12 @@ function duplicateCodes(value: unknown): string[] {
   return codes.length <= MAX_DUPLICATE_CODES ? codes : invalid();
 }
 
+function messageText(value: unknown): HistoryEntry["messageText"] {
+  if (value === undefined || value === null) return null;
+  const row = record(value);
+  return { message: text(row.message), language: text(row.language) };
+}
+
 function entry(value: unknown): HistoryEntry {
   const row = record(value);
   return {
@@ -148,6 +155,7 @@ function entry(value: unknown): HistoryEntry {
       return { addedIds: list(addedIds, uuid), removedIds: list(removedIds, uuid) };
     }),
     duplicateCodes: duplicateCodes(row.duplicateCodes),
+    messageText: messageText(row.messageText),
   };
 }
 

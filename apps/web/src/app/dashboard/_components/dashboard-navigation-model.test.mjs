@@ -28,6 +28,15 @@ test("Historique is the last administration entry and only the owner has it", ()
   for (const role of ["manager", "custom"]) assert.equal(keysOf(navigation(role)).includes("history"), false, role);
 });
 
+test("Messages WhatsApp is an administration entry that only the owner has", () => {
+  const navigation = (role) => dashboardNavigation({ organizationId: ORGANIZATION, role, allowedPages: allowedWorkspacePages({ role, status: "active" }) });
+  const administration = navigation("owner").groups.find((group) => group.id === "administration");
+  assert.deepEqual(administration?.items.find((item) => item.key === "messages"), {
+    key: "messages", label: "Messages WhatsApp", href: `/dashboard/messages?organization=${ORGANIZATION}`,
+  });
+  for (const role of ["manager", "custom"]) assert.equal(keysOf(navigation(role)).includes("messages"), false, role);
+});
+
 test("non-owner roles have no Caisse entry and no administration group", () => {
   for (const role of ["manager", "custom"]) {
     const navigation = dashboardNavigation({ organizationId: ORGANIZATION, role, allowedPages: allowedWorkspacePages({ role, status: "active" }) });

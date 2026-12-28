@@ -213,6 +213,10 @@ reviewedSelectColumns['20261228064000'] = {
     'id', 'organization_id', 'customer_id', 'kind', 'language', 'subject_date', 'sent_at', 'sent_by_name',
   ],
 };
+reviewedSelectColumns['20261228073000'] = {
+  ...reviewedSelectColumns['20261228064000'],
+  'app.organization_message_texts': ['organization_id', 'message', 'language', 'body', 'closing'],
+};
 
 /**
  * The reviewed column-scoped SELECT pins of one catalog version.

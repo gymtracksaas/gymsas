@@ -161,6 +161,7 @@ test("each staff screen stays inside its request budget", async ({ page, accepta
     { path: "/dashboard/roles", heading: "Rôles", budget: ["GET /staff-roles"] },
     { path: "/dashboard/roles/new", heading: "Créer un rôle", budget: ["GET /staff-roles/permissions"] },
     { path: "/dashboard/sites", heading: "Sites", budget: ["GET /sites"], bell: 0 },
+    { path: "/dashboard/messages", heading: "Messages WhatsApp", budget: ["GET /message-texts"], bell: 0 },
     { path: "/dashboard/history", heading: "Historique", budget: ["GET /history"], bell: 0 },
     { path: `/dashboard/history?actorAuthUserId=${owner.userId}`, heading: "Historique", budget: ["GET /history"], bell: 0 },
   ];
@@ -461,7 +462,7 @@ test("the member popup costs the page reads, one payment read on demand and noth
   expect(labels(closing), "closing an unchanged profile reads nothing").toEqual([]);
 });
 
-test("several reminders start without a read from a selection and with one read from the list, then read each shown member once", async ({ page, acceptance, completions }) => {
+test("several reminders read the gym texts once, add one read for the whole list, then read each shown member once", async ({ page, acceptance, completions }) => {
   const first = seed(acceptance);
   const second = seed(acceptance);
   acceptance.harness.adminSql(`
@@ -488,7 +489,7 @@ test("several reminders start without a read from a selection and with one read 
     await expect(dialog.getByRole("heading", { name: / · 1 sur 2$/ })).toBeVisible();
     await expect(message).toBeVisible();
   });
-  expect(labels(starting), "a selection starts with the first member only").toEqual(shown);
+  expect(labels(starting), "a selection starts with the first member and one read of the gym texts").toEqual([...shown, "GET /message-texts"].sort());
 
   const following = await record(completions, async () => {
     await dialog.getByRole("button", { name: "Suivant", exact: true }).click();
@@ -511,10 +512,10 @@ test("several reminders start without a read from a selection and with one read 
     await expect(dialog).toBeVisible();
     await expect(message).toBeVisible();
   });
-  expect(labels(whole), "the whole list adds one read").toEqual([...shown, "GET /membership-deadlines/reminder-queue"].sort());
+  expect(labels(whole), "the whole list adds one read").toEqual([...shown, "GET /membership-deadlines/reminder-queue", "GET /message-texts"].sort());
 });
 
-test("a WhatsApp reminder reads the last one when it opens, makes one check per click and one write per confirmation", async ({ page, acceptance, completions }) => {
+test("a WhatsApp reminder reads the last one and the gym texts when it opens, makes one check per click and one write per confirmation", async ({ page, acceptance, completions }) => {
   const { memberId, membershipId, stamp } = seed(acceptance);
   acceptance.harness.adminSql(`
     UPDATE app.customers SET phone = '+212600000792' WHERE id = '${memberId}';
@@ -528,9 +529,10 @@ test("a WhatsApp reminder reads the last one when it opens, makes one check per 
   const opening = await record(completions, async () => {
     await row.getByRole("button", { name: "Rappel WhatsApp", exact: true }).click();
     await expect(dialog).toBeVisible();
+    await expect(dialog.getByLabel("Message", { exact: true })).toBeVisible();
     await expect.poll(() => completions.some(({ path }) => pathOnly(path) === "/members/:id/last-reminder")).toBe(true);
   });
-  expect(opening.map(({ method, path }) => `${method} ${pathOnly(path)}`)).toEqual(["GET /members/:id/last-reminder"]);
+  expect(opening.map(({ method, path }) => `${method} ${pathOnly(path)}`).sort()).toEqual(["GET /members/:id/last-reminder", "GET /message-texts"]);
   const checking = await record(completions, async () => {
     const opened = page.context().waitForEvent("page");
     await dialog.getByRole("button", { name: "Ouvrir WhatsApp", exact: true }).click();

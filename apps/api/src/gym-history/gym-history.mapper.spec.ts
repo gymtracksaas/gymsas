@@ -59,6 +59,7 @@ describe('gym history mapper', () => {
       permissions: null,
       sites: null,
       duplicateCodes: [],
+      messageText: null,
     });
   });
 
@@ -126,6 +127,19 @@ describe('gym history mapper', () => {
     expect(line(['100', 'Karim', 124, '', null, '099'])).toEqual(['100']);
     expect(line(['100', '101', '102', '103', '104', '105'])).toEqual(['100', '101', '102', '103', '104']);
     expect(line('124')).toEqual([]);
+  });
+
+  it('names the changed message and language, and never its text', () => {
+    const line = (metadata: unknown, resourceType = 'message_texts') => historyEntry(row({
+      action: 'settings.message_text_updated', category: 'settings', resourceType, memberId: null, targetName: null, metadata,
+    }));
+    const entry = line({ message: 'ending', language: 'darija', body: 'Salam {prenom}' });
+    expect(entry).toMatchObject({ target: { type: 'message_texts', name: null }, messageText: { message: 'ending', language: 'darija' } });
+    expect(JSON.stringify(entry)).not.toContain('Salam');
+    for (const metadata of [null, {}, { message: 'ending' }, { message: 'insurance', language: 'fr' }, { message: 'ending', language: 'ar' }]) {
+      expect(line(metadata)?.messageText).toBeNull();
+    }
+    expect(line({ message: 'ending', language: 'fr' }, 'cash_settings')?.messageText).toBeNull();
   });
 
   it('drops a line whose target cannot be shown', () => {

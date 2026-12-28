@@ -130,6 +130,7 @@ describe('restricted-runtime Owner first-site command', () => {
         'payment_reversals',
         'member_site_moves',
         'member_reminders',
+        'organization_message_texts',
         'staff_roles',
         'staff_role_permissions',
       ];
