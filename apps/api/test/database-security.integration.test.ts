@@ -652,6 +652,10 @@ it('returns the organization workspace with exact detail-read parity in one snap
       current: { ...existingAccess, state: 'active' },
       items: [{ ...existingAccess, priceMinor: null, durationMonths: null, cancelledAt: null }],
       plans: [],
+      payments: [],
+      extensions: [],
+      memberCount: 0,
+      lastActivityAt: null,
     },
   });
 });

@@ -8,7 +8,8 @@ ALTER TABLE app.gym_subscriptions
   ADD CONSTRAINT gym_subscriptions_organization_id_id_key UNIQUE (organization_id, id);
 
 UPDATE app.gym_subscriptions
-SET base_ends_at = ends_at;
+SET base_ends_at = ends_at
+WHERE ends_at IS NOT NULL;
 
 GRANT SELECT (base_ends_at) ON app.gym_subscriptions TO gymtrack_runtime;
 GRANT INSERT (base_ends_at) ON app.gym_subscriptions TO gymtrack_runtime;
