@@ -46,13 +46,7 @@ A missing bucket or key makes photo writes answer 503 and does not affect other 
 
 ## Import draft cleanup
 
-The member-import migration `20261229020000` creates `private.purge_expired_member_import_drafts()`, a `SECURITY DEFINER` function with a fixed `search_path` that deletes expired `draft` records in bounded `SKIP LOCKED` batches across every gym and returns only a row count. Browser roles and `gymtrack_runtime` cannot execute it. The migration does not install `pg_cron` or schedule anything, because the owner chooses the scheduler and a production release must not enable it by itself. For each environment:
-
-1. Apply the migration first. The script stops with a clear message if the purge function is missing.
-2. Run `node --env-file=<env file> scripts/db/import-draft-cleanup.mjs --check` to report whether `pg_cron` and the cleanup job are ready; `--check` writes nothing.
-3. Run `node --env-file=<env file> scripts/db/import-draft-cleanup.mjs --apply <Supabase project ref>`. It takes the connection from `MIGRATION_DATABASE_URL`, never prints it, and refuses when the connection does not belong to that project ref. It creates the `pg_cron` extension when missing, then reconciles exactly one hourly job named `gymtrack-import-draft-cleanup` (`0 * * * *`) that runs only `SELECT private.purge_expired_member_import_drafts()`. Re-running is idempotent. It reports the job name, schedule and last run status without row data.
-
-To remove the job, run `SELECT cron.unschedule('gymtrack-import-draft-cleanup');` as the migration role on the same database after confirming the target. Removing the job leaves the function and existing drafts unchanged. On DEV, run steps 2 and 3 after the migration is applied. On PROD, the [automated release](production/rollout.md#steps-outside-the-job) applies the migration and deploys the API; installing `pg_cron` and scheduling the job need the owner's separate authorization for that change. No release check looks for the job. If the job is missing, the opportunistic purge during an owner's draft creation still works, but drafts belonging to owners who never return remain until the job runs or the owner acts.
+The member-import migration `20261229020000` creates `private.purge_expired_member_import_drafts()`, a `SECURITY DEFINER` function with a fixed `search_path` that deletes expired `draft` records in bounded `SKIP LOCKED` batches across every gym and returns only a row count. Browser roles and `gymtrack_runtime` cannot execute it. No scheduled caller is connected yet. Creating a draft also opportunistically purges expired drafts for that gym, and only rows with status `draft` can expire; importing, imported or cancelled drafts are never removed by expiry.
 
 ## Dashboard cash projection maintenance
 

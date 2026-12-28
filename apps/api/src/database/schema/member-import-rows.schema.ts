@@ -30,7 +30,7 @@ export const memberImportRows = pgSchema('app').table(
     unreadablePhone: varchar('unreadable_phone', { length: 1000 }),
     email: varchar('email', { length: 255 }),
     unreadableEmail: varchar('unreadable_email', { length: 1000 }),
-    planName: varchar('plan_name', { length: 150 }),
+    planName: varchar('plan_name', { length: 151 }),
     endDate: date('end_date', { mode: 'string' }),
     unreadableEndDate: varchar('unreadable_end_date', { length: 1000 }),
     state: text('state').$type<(typeof memberImportRowStates)[number]>().notNull().default('ready'),

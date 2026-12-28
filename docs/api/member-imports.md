@@ -55,8 +55,8 @@ state, its error codes and up to five matches per source.
   the Owner can see and correct them. They follow the same deletion rules as the draft and
   are never logged or written to history. Clearing one requires an explicit clear action.
 - `planName` longer than 150 characters and a full name longer than 200 characters are
-  reported as row errors (`PLAN_NAME_TOO_LONG`, `NAME_TOO_LONG`) before the stored value is
-  bounded.
+  reported as row errors (`PLAN_NAME_TOO_LONG`, `NAME_TOO_LONG`) without cutting the
+  offending value (stored bounded to 151 and 201 characters).
 - A skipped row keeps its values and can be restored. Its duplicate warning disappears
   while it is skipped; it does not match other rows while skipped.
 - Nothing is merged automatically.
@@ -88,12 +88,11 @@ select/clear of the ready rows on the current page, each in one request.
   the same row lock. Cancel and confirm cannot both win: the draft lock serializes them.
   The loser receives `409 IMPORT_DRAFT_NOT_EDITABLE` for cancel, or a `cancelled` outcome
   for the confirmation owner (#812).
-- The repository has no scheduled database job yet. The migration adds
-  `private.purge_expired_member_import_drafts()`: a `SECURITY DEFINER` function with a fixed
-  `search_path`, deleting all gyms' expired `draft` rows in bounded batches with
-  `SKIP LOCKED` and returning only a count. It has no browser or runtime grant and nothing
-  calls it yet; a scheduler (`pg_cron`, route or workflow) needs the Owner's decision. An
-  idle gym keeps its expired draft rows until its next write call or that purge runs.
+- The migration adds `private.purge_expired_member_import_drafts()`: a `SECURITY DEFINER`
+  function with a fixed `search_path`, deleting all gyms' expired `draft` rows in bounded
+  batches with `SKIP LOCKED` and returning only a count. It has no browser or runtime
+  grant. A scheduled caller is not connected yet. An idle gym keeps its expired draft rows
+  until its next owner write call or that purge runs.
 
 ## History
 

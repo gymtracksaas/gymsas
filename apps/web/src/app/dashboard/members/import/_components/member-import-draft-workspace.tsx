@@ -134,6 +134,14 @@ export function MemberImportDraftWorkspace({
         setLoading(false);
         return;
       }
+      if (statusFilter && parsed.rows.items.length === 0 && parsed.counts[statusFilter] > 0) {
+        const lastPage = Math.max(1, Math.ceil(parsed.counts[statusFilter] / parsed.rows.pageSize));
+        if (lastPage < targetPage) {
+          setLoading(true);
+          setPage(lastPage);
+          return;
+        }
+      }
       setDetail(parsed);
       setErrorCode(null);
       setLoading(false);

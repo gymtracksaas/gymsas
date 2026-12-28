@@ -65,7 +65,7 @@ CREATE TABLE app.member_import_rows (
   unreadable_phone varchar(1000),
   email varchar(255),
   unreadable_email varchar(1000),
-  plan_name varchar(150),
+  plan_name varchar(151),
   end_date date,
   unreadable_end_date varchar(1000),
   state text NOT NULL DEFAULT 'ready',

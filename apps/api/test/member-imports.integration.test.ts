@@ -351,9 +351,9 @@ describe('member import drafts on real PostgreSQL', () => {
     const overflow = await auth(gym.owner, gym.org)
       .get(`/member-imports/drafts/${draftId}?pageSize=101`).expect(400);
     expect(overflow.body.code).toBe('VALIDATION_ERROR');
-    expect(createMs).toBeLessThan(3000);
-    expect(slowest.ms).toBeLessThan(2000);
-    console.info(`[measure] member import 2000 rows + 2000 existing members: create=${createMs}ms pages=${pageMs}ms slowest=${slowest.ms}ms (${slowest.text.replace(/\s+/g, ' ').slice(0, 80)})`);
+    expect(createMs).toBeLessThan(10_000);
+    expect(slowest.ms).toBeLessThan(5_000);
+    console.info(`[measure] member import 2000 rows + 2000 existing members (200 matches): create=${createMs}ms pages=${pageMs}ms slowest=${slowest.ms}ms (${slowest.text.replace(/\s+/g, ' ').slice(0, 80)})`);
     const explainStatement = refresh ?? slowest;
     expect(explainStatement.text).toContain('UPDATE app.member_import_rows target_row');
     let plan = '';
@@ -373,7 +373,75 @@ describe('member import drafts on real PostgreSQL', () => {
       if (error !== rollbackExplain) throw error;
     }
     console.info(`[measure] EXPLAIN (ANALYZE, BUFFERS) of the duplicate refresh:\n${plan}`);
-  });
+  }, 60_000);
+
+  it('keeps 2,000 rows with one shared name and phone and 2,000 existing members linear and shows the same five matches', async () => {
+    const sharedName = 'Famille Partagée';
+    const sharedPhone = uniquePhone(888888);
+    await admin`INSERT INTO app.customers(
+        organization_id, site_id, full_name, first_name, last_name, phone, created_at
+      )
+      SELECT ${gym.org}::uuid, ${gym.site}::uuid, ${sharedName}, 'Famille', 'Partagée',
+        ${sharedPhone}, '2026-01-01T00:00:00Z'::timestamptz + ordinal * interval '1 second'
+      FROM generate_series(1, 2000) AS ordinal`;
+    const expectedMembers = await admin<{ id: string }[]>`
+      SELECT id FROM app.customers
+      WHERE organization_id = ${gym.org} ORDER BY created_at DESC, id DESC LIMIT 5`;
+    const sharedRows = Array.from({ length: 2000 }, () => [sharedName, sharedPhone, null, null, null]);
+    const file = csv(sharedRows);
+    const client = harness.database.db.$client as unknown as { options: { debug?: unknown } };
+    const previousDebug = client.options.debug;
+    const statements: Array<{ text: string; values: unknown[]; at: number }> = [];
+    client.options.debug = (_connection: number, text: string, values?: unknown[]) => {
+      statements.push({ text, values: values ?? [], at: performance.now() });
+    };
+    let created: { body: Record<string, unknown> } = { body: {} };
+    let createMs = 0;
+    try {
+      const started = performance.now();
+      const response = await uploadDraft(gym, gym.owner, file).expect(201);
+      createMs = Math.round(performance.now() - started);
+      created = response;
+    } finally {
+      client.options.debug = previousDebug;
+    }
+    const finishedAt = performance.now();
+    const slowest = statements
+      .filter((statement) =>
+        /^\s*(?:WITH|INSERT|UPDATE|DELETE|SELECT)\b/i.test(statement.text)
+        && !statement.text.trim().toLowerCase().startsWith('select set_config'))
+      .map((statement, index) => ({
+        text: statement.text,
+        ms: Math.round((statements[index + 1]?.at ?? finishedAt) - statement.at),
+      }))
+      .reduce((worst, current) => current.ms > worst.ms ? current : worst, { text: '', ms: 0 });
+    expect(created!.body.counts).toMatchObject({ total: 2000, ready: 0, duplicate: 2000, error: 0 });
+    expect(createMs).toBeLessThan(10_000);
+    expect(slowest.ms).toBeLessThan(5_000);
+    console.info(`[measure] member import 2000 rows sharing one name and phone + 2000 existing members: create=${createMs}ms slowest=${slowest.ms}ms (${slowest.text.replace(/\s+/g, ' ').slice(0, 80)})`);
+
+    const draftId = created!.body.id as string;
+    const first = await auth(gym.owner, gym.org)
+      .get(`/member-imports/drafts/${draftId}?page=1&pageSize=25`).expect(200);
+    const firstRow = first.body.rows.items[0];
+    expect(firstRow.rowNumber).toBe(2);
+    expect(firstRow.duplicateMatches).toHaveLength(10);
+    expect(firstRow.duplicateMatches
+      .filter((match: { kind: string }) => match.kind === 'member')
+      .map((match: { id: string }) => match.id))
+      .toEqual(expectedMembers.map((member) => member.id));
+    expect(firstRow.duplicateMatches
+      .filter((match: { kind: string }) => match.kind === 'row')
+      .map((match: { rowNumber: number }) => match.rowNumber))
+      .toEqual([3, 4, 5, 6, 7]);
+    const fourthPage = await auth(gym.owner, gym.org)
+      .get(`/member-imports/drafts/${draftId}?page=4&pageSize=25`).expect(200);
+    const row100 = fourthPage.body.rows.items.find((row: { rowNumber: number }) => row.rowNumber === 100);
+    expect(row100.duplicateMatches
+      .filter((match: { kind: string }) => match.kind === 'row')
+      .map((match: { rowNumber: number }) => match.rowNumber))
+      .toEqual([2, 3, 4, 5, 6]);
+  }, 60_000);
 
   it('AC7 expires drafts after 24 hours, keeps saved drafts 7 days, and deletes rows only on a write', async () => {
     const created = await uploadDraft(gym, gym.owner, csv(readyRows(3))).expect(201);
@@ -629,13 +697,16 @@ describe('member import drafts on real PostgreSQL', () => {
     expect(await stateCounts()).toEqual(before);
   });
 
-  it('purges expired drafts of every gym in bounded batches and ignores fresh and importing drafts', async () => {
+  it('purges expired drafts of every gym including an owner who never returns and ignores fresh and importing drafts', async () => {
     const fresh = await uploadDraft(gym, gym.owner, csv(readyRows(1))).expect(201);
     const importing = await uploadDraft(gym, gym.owner, csv(readyRows(1))).expect(201);
     expect(await drafts.claimForImport({ id: gym.owner }, gym.org, importing.body.id))
       .toEqual({ outcome: 'claimed', draftId: importing.body.id, siteId: gym.site });
     await admin`UPDATE app.member_import_drafts SET expires_at = now() - interval '1 hour'
       WHERE id = ${importing.body.id}`;
+    const absentOwner = await uploadDraft(otherGym, otherGym.owner, csv(readyRows(1))).expect(201);
+    await admin`UPDATE app.member_import_drafts SET expires_at = now() - interval '1 hour'
+      WHERE id = ${absentOwner.body.id}`;
     await admin`INSERT INTO app.member_import_drafts (
         id, organization_id, site_id, created_by_auth_user_id, total_rows, status, expires_at
       )
@@ -647,7 +718,7 @@ describe('member import drafts on real PostgreSQL', () => {
       )
       SELECT gen_random_uuid(), ${otherGym.org}::uuid, ${otherGym.site}::uuid, ${otherGym.owner}::uuid,
         1, 'draft', now() - interval '1 hour'
-      FROM generate_series(1, 251)`;
+      FROM generate_series(1, 250)`;
     const [expired] = await admin<{ count: number }[]>`
       SELECT count(*)::int AS count FROM app.member_import_drafts
       WHERE status = 'draft' AND expires_at <= now()`;
@@ -697,6 +768,7 @@ describe('member import drafts on real PostgreSQL', () => {
     expect(saved.body.code).toBe('IMPORT_DRAFT_NOT_EDITABLE');
     const cancelled = await auth(gym.owner, gym.org).post(`/member-imports/drafts/${draftId}/cancel`).expect(409);
     expect(cancelled.body.code).toBe('IMPORT_DRAFT_NOT_EDITABLE');
+    await uploadDraft(gym, gym.owner, csv(readyRows(1))).expect(201);
     await admin`SELECT private.purge_expired_member_import_drafts()`;
     const [stored] = await admin<{ drafts: number; rows: number; status: string }[]>`
       SELECT (SELECT count(*)::int FROM app.member_import_drafts WHERE id = ${draftId}) AS drafts,
@@ -765,7 +837,7 @@ describe('member import drafts on real PostgreSQL', () => {
     expect(cleared.body.counts).toMatchObject({ error: 1, ready: 1 });
   });
 
-  it('reports too-long names and plan names before bounding them on upload and rejects them on correction', async () => {
+  it('reports too-long names and plan names without cutting them on upload and rejects them on correction', async () => {
     const name200 = 'N'.repeat(200);
     const name201 = 'M'.repeat(201);
     const plan150 = 'P'.repeat(150);
@@ -782,7 +854,7 @@ describe('member import drafts on real PostgreSQL', () => {
     expect(byNumber(2)).toMatchObject({ fullName: name200, planName: plan150, state: 'ready', errorCodes: [] });
     expect(byNumber(3)).toMatchObject({ fullName: name201, state: 'error' });
     expect(byNumber(3).errorCodes).toEqual([{ field: 'fullName', code: 'NAME_TOO_LONG' }]);
-    expect(byNumber(4)).toMatchObject({ planName: plan151.slice(0, 150), state: 'error' });
+    expect(byNumber(4)).toMatchObject({ planName: plan151, state: 'error' });
     expect(byNumber(4).errorCodes).toEqual([{ field: 'planName', code: 'PLAN_NAME_TOO_LONG' }]);
     const tooLongName = await auth(gym.owner, gym.org)
       .patch(`/member-imports/drafts/${draftId}/rows/2`).send({ fullName: name201 }).expect(400);

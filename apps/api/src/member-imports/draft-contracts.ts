@@ -329,6 +329,6 @@ export function boundedRowValues(values: {
 }): { fullName: string | null; planName: string | null } {
   return {
     fullName: values.fullName === null ? null : values.fullName.slice(0, 201),
-    planName: values.planName === null ? null : values.planName.slice(0, 150),
+    planName: values.planName === null ? null : values.planName.slice(0, 151),
   };
 }

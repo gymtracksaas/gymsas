@@ -445,6 +445,31 @@ export class MemberImportDraftsService {
             AND draft_id = ${draftId}::uuid
             AND state <> 'skipped'
             AND error_codes = '[]'::jsonb
+        ), draft_phone_candidates AS (
+          SELECT ranked.id, ranked.row_number, ranked.full_name, ranked.phone
+          FROM (
+            SELECT candidate.id, candidate.row_number, candidate.full_name, candidate.phone,
+              row_number() OVER (
+                PARTITION BY candidate.phone
+                ORDER BY candidate.row_number ASC
+              ) AS place
+            FROM draft_eligible candidate
+            WHERE candidate.phone IS NOT NULL
+          ) ranked
+          WHERE ranked.place <= 6
+        ), draft_name_candidates AS (
+          SELECT ranked.id, ranked.row_number, ranked.full_name, ranked.phone, ranked.name_key
+          FROM (
+            SELECT candidate.id, candidate.row_number, candidate.full_name, candidate.phone,
+              candidate.name_key,
+              row_number() OVER (
+                PARTITION BY candidate.name_key
+                ORDER BY candidate.row_number ASC
+              ) AS place
+            FROM draft_eligible candidate
+            WHERE candidate.name_key IS NOT NULL
+          ) ranked
+          WHERE ranked.place <= 6
         ), gym_customers AS MATERIALIZED (
           SELECT customer.id, customer.member_code, customer.full_name, customer.first_name,
             customer.last_name, customer.site_id, site.name AS site_name, customer.archived_at,
@@ -453,21 +478,51 @@ export class MemberImportDraftsService {
           JOIN app.sites site
             ON site.organization_id = customer.organization_id AND site.id = customer.site_id
           WHERE customer.organization_id = ${organizationId}::uuid
+        ), target_phones AS MATERIALIZED (
+          SELECT DISTINCT phone
+          FROM eligible
+          WHERE phone IS NOT NULL
+        ), target_name_keys AS MATERIALIZED (
+          SELECT DISTINCT name_key FROM eligible WHERE name_key IS NOT NULL
+        ), customer_phone_candidates AS (
+          SELECT ranked.id, ranked.phone
+          FROM (
+            SELECT customer.id, customer.phone,
+              row_number() OVER (
+                PARTITION BY customer.phone
+                ORDER BY customer.created_at DESC, customer.id DESC
+              ) AS place
+            FROM gym_customers customer
+            WHERE customer.phone IS NOT NULL
+              AND EXISTS (
+                SELECT 1
+                FROM target_phones
+                WHERE target_phones.phone = customer.phone
+              )
+          ) ranked
+          WHERE ranked.place <= 6
         ), customer_forms AS MATERIALIZED (
           SELECT DISTINCT customer.id AS customer_id, E'\n' || form || E'\n' AS form_key
           FROM gym_customers customer
           CROSS JOIN LATERAL pg_catalog.unnest(pg_catalog.string_to_array(customer.search_key, E'\n')) AS form
           WHERE form <> ''
-        ), target_name_keys AS MATERIALIZED (
-          SELECT DISTINCT name_key FROM eligible WHERE name_key IS NOT NULL
-        ), matched_customer_forms AS MATERIALIZED (
-          SELECT keys.name_key, forms.customer_id
-          FROM target_name_keys keys
-          JOIN customer_forms forms ON forms.form_key = keys.name_key
+        ), matched_customer_forms AS (
+          SELECT ranked.name_key, ranked.customer_id
+          FROM (
+            SELECT keys.name_key, forms.customer_id,
+              row_number() OVER (
+                PARTITION BY keys.name_key
+                ORDER BY customer.created_at DESC, customer.id DESC
+              ) AS place
+            FROM target_name_keys keys
+            JOIN customer_forms forms ON forms.form_key = keys.name_key
+            JOIN gym_customers customer ON customer.id = forms.customer_id
+          ) ranked
+          WHERE ranked.place <= 6
         ), phone_pairs AS (
           SELECT target.id AS target_id, customer.id AS customer_id
           FROM eligible target
-          JOIN gym_customers customer
+          JOIN customer_phone_candidates customer
             ON target.phone IS NOT NULL AND customer.phone = target.phone
         ), name_pairs AS (
           SELECT target.id AS target_id, matched.customer_id
@@ -513,14 +568,14 @@ export class MemberImportDraftsService {
         ), phone_row_pairs AS (
           SELECT target.id AS target_id, other.id AS other_id
           FROM eligible target
-          JOIN draft_eligible other
+          JOIN draft_phone_candidates other
             ON other.id <> target.id
               AND target.phone IS NOT NULL
               AND other.phone = target.phone
         ), name_row_pairs AS (
           SELECT target.id AS target_id, other.id AS other_id
           FROM eligible target
-          JOIN draft_eligible other
+          JOIN draft_name_candidates other
             ON other.id <> target.id
               AND target.name_key IS NOT NULL
               AND other.name_key = target.name_key
@@ -606,7 +661,7 @@ export class MemberImportDraftsService {
         FROM jsonb_to_recordset(${JSON.stringify(rowsChunk)}::jsonb) AS input(
           row_number integer, full_name varchar(201), phone varchar(30),
           unreadable_phone varchar(1000), email varchar(255), unreadable_email varchar(1000),
-          plan_name varchar(150), end_date date, unreadable_end_date varchar(1000),
+          plan_name varchar(151), end_date date, unreadable_end_date varchar(1000),
           state text, error_codes jsonb
         )
       `);
