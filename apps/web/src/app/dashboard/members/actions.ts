@@ -6,8 +6,9 @@ import { redirect } from "next/navigation";
 import { createCustomerApiRequester, type CustomerApiRequester } from "@/lib/api/customer-api";
 import type { MeContextOrganization } from "@/lib/api/me-context";
 import { normalizePhone } from "../../../lib/phone.ts";
-import { canCreateMemberAtSite, INVALID_MEMBER_PHONE_MESSAGE, memberDetailHref, memberFailureMessage, memberResponseValidator, validUuid, type Member } from "./contracts";
+import { canCreateMemberAtSite, INVALID_MEMBER_PHONE_MESSAGE, MEMBER_CREATE_UNCERTAIN_MESSAGE, memberDetailHref, memberFailureMessage, memberResponseValidator, validUuid, type Member } from "./contracts";
 import { registrationReceiptLookup, type RegistrationReceiptLookup, registerCollectBody, registerCollectFields, registerCollectFailureMessage, registerCollectValidator, type RegisterCollectResult } from "./register-contract";
+import { confirmedDuplicates, createdOrDuplicateWarning, isDuplicateWarning, type DuplicateWarning, type PossibleDuplicate } from "./possible-duplicates.ts";
 import { cashRecovery, type CashRecovery } from "../deadlines/checkout-recovery.ts";
 import { withRecordedAtText } from "../deadlines/receipt.ts";
 
@@ -15,6 +16,7 @@ export interface MemberFormState {
   savedHref?: string;
   message: string | null;
   outcomeUnknown?: boolean;
+  possibleDuplicates?: PossibleDuplicate[];
 }
 
 export type MemberPhoneResult = { ok: true; phone: string | null } | { ok: false; message: string; outcomeUnknown?: true };
@@ -28,6 +30,7 @@ export interface RegisterCollectFormState {
   recovery?: CashRecovery;
   memberId?: string;
   receipt?: RegisterCollectResult["receipt"];
+  possibleDuplicates?: PossibleDuplicate[];
 }
 
 const REGISTER_UNCERTAIN_MESSAGE =
@@ -35,8 +38,6 @@ const REGISTER_UNCERTAIN_MESSAGE =
 
 const EMPTY_STATE: MemberFormState = { message: null };
 
-const CREATE_UNCERTAIN_MESSAGE =
-  "Nous n’avons pas pu confirmer la création du membre. Vérifiez la liste des membres de cette salle avant d’en créer un autre.";
 const UPDATE_UNCERTAIN_MESSAGE =
   "Nous n’avons pas pu confirmer l’enregistrement du membre. Ouvrez sa fiche avant de réessayer.";
 
@@ -56,25 +57,33 @@ function fields(data: FormData): { firstName: string; lastName: string; phone: s
 }
 
 export async function createMemberAction(state: MemberFormState, data: FormData): Promise<MemberFormState> {
-  if (state?.outcomeUnknown) return state;
+  const idempotencyKey = value(data, "idempotencyKey");
+  const priorOutcomeUnknown = state?.outcomeUnknown === true;
+  if (priorOutcomeUnknown && !idempotencyKey) return state;
   const organizationId = value(data, "organizationId");
   const siteId = value(data, "siteId");
   const payload = fields(data);
-  if (!payload || !siteId) return { message: "Saisissez un prénom et un nom, puis choisissez un site." };
+  const confirmedDuplicateIds = confirmedDuplicates(data);
+  if (!payload || !siteId || !confirmedDuplicateIds || (idempotencyKey && !validUuid(idempotencyKey))) return { message: "Saisissez un prénom et un nom, puis choisissez un site." };
 
-  const result = await createCustomerApiRequester().mutate<Member>({
+  const result = await createCustomerApiRequester().mutate<Member | DuplicateWarning>({
     path: "/members",
     organizationId,
     method: "POST",
-    body: { siteId, ...payload },
-    validateResponse: memberResponseValidator(organizationId, undefined, siteId),
+    ...(idempotencyKey ? { idempotencyKey } : {}),
+    body: { siteId, ...payload, confirmedDuplicateIds },
+    validateResponse: createdOrDuplicateWarning(memberResponseValidator(organizationId, undefined, siteId)),
   });
   if (!result.ok) {
     if (result.failure === "uncertain-mutation") {
-      return { message: CREATE_UNCERTAIN_MESSAGE, outcomeUnknown: true };
+      return { message: MEMBER_CREATE_UNCERTAIN_MESSAGE, outcomeUnknown: true };
     }
-    return { ...EMPTY_STATE, message: memberFailureMessage(result.failure, result.code) };
+    const refusal = memberFailureMessage(result.failure, result.code);
+    return priorOutcomeUnknown
+      ? { message: `${refusal} ${MEMBER_CREATE_UNCERTAIN_MESSAGE}`, outcomeUnknown: true }
+      : { ...EMPTY_STATE, message: refusal };
   }
+  if (isDuplicateWarning(result.data)) return { message: null, possibleDuplicates: result.data.possibleDuplicates };
 
   revalidatePath("/dashboard");
   revalidatePath("/dashboard/members");
@@ -107,13 +116,13 @@ export async function registerAndCollectAction(state: RegisterCollectFormState, 
   if (!fields) return { message: "Saisissez les informations du membre, choisissez un site et une formule, puis réessayez." };
 
   const request = createCustomerApiRequester();
-  const result = await request.mutate<RegisterCollectResult>({
+  const result = await request.mutate<RegisterCollectResult | DuplicateWarning>({
     path: "/members/register-and-collect",
     organizationId: fields.organizationId,
     method: "POST",
     idempotencyKey: fields.idempotencyKey,
     body: registerCollectBody(fields),
-    validateResponse: registerCollectValidator(fields.organizationId, fields.siteId),
+    validateResponse: createdOrDuplicateWarning(registerCollectValidator(fields.organizationId, fields.siteId)),
   });
   if (!result.ok) {
     if (result.failure === "uncertain-mutation") {
@@ -124,6 +133,8 @@ export async function registerAndCollectAction(state: RegisterCollectFormState, 
     return { message: registerCollectFailureMessage(result.failure, result.code, denial),
       ...(result.code ? { code: result.code } : {}), ...(recovery ? { recovery } : {}) };
   }
+
+  if (isDuplicateWarning(result.data)) return { message: null, possibleDuplicates: result.data.possibleDuplicates };
 
   return {
     message: null,

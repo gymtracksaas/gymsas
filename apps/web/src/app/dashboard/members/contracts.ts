@@ -107,6 +107,9 @@ export function validUuid(value: string | undefined): value is string {
 
 export const INVALID_MEMBER_PHONE_MESSAGE = "Saisissez un numéro marocain, comme 06 12 34 56 78 ou +212 6 12 34 56 78, ou un numéro étranger commençant par + et l’indicatif du pays. Vous pouvez aussi laisser le champ Téléphone vide.";
 
+export const MEMBER_CREATE_UNCERTAIN_MESSAGE =
+  "Nous n’avons pas pu confirmer la création du membre. Choisissez « Réessayer » : si le membre est déjà créé, vous retrouverez sa fiche, sans deuxième création. Vous pouvez aussi vérifier la liste des membres.";
+
 export function memberFailureMessage(failure: CustomerFailure, code?: string): string {
   switch (failure) {
     case "unauthenticated": return "Votre session est terminée. Reconnectez-vous.";

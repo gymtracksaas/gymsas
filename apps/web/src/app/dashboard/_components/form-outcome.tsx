@@ -10,6 +10,7 @@ import { useSurroundingUnsavedChanges } from "@/components/unsaved-changes";
 type Creation = { title: string; another: string; view: string; href: string };
 const Complete = createContext<((result: Creation | string, siteId: string) => void) | null>(null);
 const KeptSite = createContext("");
+const CloseForRecord = createContext<(() => void) | undefined>(undefined);
 const Notify = createContext<(message: string) => void>(() => undefined);
 
 export function SaveFeedback({ children }: { children: ReactNode }) {
@@ -33,6 +34,10 @@ export function useSaveFeedback() {
 
 export function useKeptSite() {
   return useContext(KeptSite);
+}
+
+export function useCloseForRecord() {
+  return useContext(CloseForRecord);
 }
 
 export function useDialogAction<State extends { savedHref?: string; message: string | null }>(
@@ -91,5 +96,5 @@ export function FormOutcome({ children, dismiss, onView }: { children: (confirma
     </div>
   ) : null;
 
-  return <Complete.Provider value={complete}><KeptSite.Provider value={keptSite}>{children(confirmation)}</KeptSite.Provider></Complete.Provider>;
+  return <Complete.Provider value={complete}><KeptSite.Provider value={keptSite}><CloseForRecord.Provider value={onView}>{children(confirmation)}</CloseForRecord.Provider></KeptSite.Provider></Complete.Provider>;
 }

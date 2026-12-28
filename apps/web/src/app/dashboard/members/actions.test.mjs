@@ -123,7 +123,7 @@ const realFetch = globalThis.fetch;
 globalThis.fetch = async (url, init = {}) => {
   const method = (init.method ?? "GET").toUpperCase();
   const target = String(url);
-  calls.push({ method, url: target, body: init.body });
+  calls.push({ method, url: target, body: init.body, headers: init.headers });
   return respond({ method, url: target, body: init.body });
 };
 
@@ -360,6 +360,50 @@ test("a confirmed creation keeps the scoped redirect and revalidation", async ()
     probe.revalidated.map((entry) => entry.path),
     ["/dashboard", "/dashboard/members"],
   );
+});
+
+const ATTEMPT_KEY = id(44);
+const duplicate = { id: id(51), memberCode: "124", firstName: "Karim", lastName: "Idrissi", siteId: SITE_ID, siteName: "Centre", samePhone: true, sameName: false };
+
+test("a possible duplicate is shown before any creation and the confirmed save keeps the key", async () => {
+  respond = () => Response.json({ possibleDuplicates: [duplicate] });
+  const warned = await createMemberAction({ message: null }, createForm({ idempotencyKey: ATTEMPT_KEY }));
+  assert.deepEqual(warned, { message: null, possibleDuplicates: [duplicate] });
+  assert.deepEqual(probe.revalidated, []);
+  assert.deepEqual(probe.redirects, []);
+
+  respond = () => Response.json(member, { status: 201 });
+  await captureRedirect(() => createMemberAction(warned, createForm({ idempotencyKey: ATTEMPT_KEY, confirmedDuplicateIds: duplicate.id })));
+  assert.deepEqual(writes("POST").map((call) => JSON.parse(call.body).confirmedDuplicateIds), [[], [duplicate.id]]);
+  assert.deepEqual(writes("POST").map((call) => call.headers["idempotency-key"]), [ATTEMPT_KEY, ATTEMPT_KEY]);
+});
+
+test("a retry after a lost answer sends the same key and opens the member already created", async () => {
+  respond = serverError;
+  const form = createForm({ idempotencyKey: ATTEMPT_KEY });
+  const lost = await createMemberAction({ message: null }, form);
+  assert.equal(lost.outcomeUnknown, true);
+
+  respond = () => clientError(403, "FORBIDDEN");
+  const refused = await createMemberAction(lost, form);
+  assert.equal(refused.outcomeUnknown, true, "a refused retry does not prove that nothing was saved");
+  assert.match(refused.message, /pas accès.*pas pu confirmer/);
+
+  respond = () => Response.json(member);
+  assert.match(await captureRedirect(() => createMemberAction(refused, form)), new RegExp(MEMBER_ID));
+  const [first, ...retries] = writes("POST");
+  assert.equal(retries.length, 2);
+  for (const retry of retries) {
+    assert.equal(retry.body, first.body);
+    assert.equal(retry.headers["idempotency-key"], ATTEMPT_KEY);
+  }
+});
+
+test("a malformed key or confirmation never reaches the API", async () => {
+  for (const bad of [{ idempotencyKey: "short" }, { confirmedDuplicateIds: "124" }]) {
+    assert.notEqual((await createMemberAction({ message: null }, createForm(bad))).message, null);
+  }
+  assert.equal(calls.length, 0);
 });
 
 test("a confirmed update keeps the scoped redirect and revalidation", async () => {

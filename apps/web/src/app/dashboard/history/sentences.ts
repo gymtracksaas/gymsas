@@ -77,8 +77,17 @@ function targetName(entry: HistoryEntry): string | null {
   return cleaned(entry.target.name) ?? cleaned(named?.to) ?? cleaned(named?.from);
 }
 
+function memberName(entry: HistoryEntry): string | null {
+  return entry.member?.code ?? cleaned(entry.member?.name);
+}
+
+function despiteDuplicates({ duplicateCodes }: HistoryEntry): string {
+  const codes = duplicateCodes.length ? ` (${duplicateCodes.join(", ")})` : "";
+  return duplicateCodes.length > 1 ? `malgré des profils semblables${codes}` : `malgré un profil semblable${codes}`;
+}
+
 function ofMember(entry: HistoryEntry): string {
-  const reference = entry.member?.code ?? cleaned(entry.member?.name);
+  const reference = memberName(entry);
   return reference ? `du membre ${reference}` : "d’un membre";
 }
 
@@ -97,6 +106,10 @@ function actionWords(entry: HistoryEntry): string {
   switch (entry.action) {
     case "member.updated":
       return `a modifié la fiche ${ofMember(entry)}`;
+    case "member.duplicate_confirmed": {
+      const reference = memberName(entry);
+      return `a créé ${reference ? `le membre ${reference}` : "un membre"} ${despiteDuplicates(entry)}`;
+    }
     case "membership.updated":
       return `a modifié l’abonnement ${ofMember(entry)}`;
     case "payment.reverse":

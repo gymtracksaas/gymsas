@@ -76,6 +76,7 @@ type HistoryEntry = {
   erasedFields: string[];
   permissions: { added: string[]; removed: string[] } | null;
   sites: { addedIds: string[]; removedIds: string[] } | null;
+  duplicateCodes: string[];
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -154,6 +155,10 @@ function siteChange(metadata: Record<string, unknown>) {
   return { addedIds: idsOf(metadata.addedSiteIds), removedIds: idsOf(metadata.removedSiteIds) };
 }
 
+function duplicateCodes(metadata: Record<string, unknown>): string[] {
+  return (textsOf(metadata.duplicateCodes) ?? []).filter((code) => /^[1-9][0-9]{2,9}$/.test(code)).slice(0, 5);
+}
+
 function entryMember(row: HistoryRow): HistoryEntry['member'] {
   if (row.memberId === null) return null;
   return {
@@ -189,5 +194,6 @@ export function historyEntry(row: HistoryRow): HistoryEntry | null {
     erasedFields: erasedFields(metadata, personal),
     permissions: permissionChange(row, metadata),
     sites: siteChange(metadata),
+    duplicateCodes: duplicateCodes(metadata),
   };
 }

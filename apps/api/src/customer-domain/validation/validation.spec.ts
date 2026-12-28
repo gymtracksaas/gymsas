@@ -189,6 +189,16 @@ describe('request contracts', () => {
       offset: 0,
     });
   });
+  it('keeps confirmed duplicates only when a member is created with valid, distinct ids', () => {
+    const member = { siteId: id, firstName: 'A', lastName: 'B' };
+    expect(createMember(member)).not.toHaveProperty('confirmedDuplicateIds');
+    expect(createMember({ ...member, confirmedDuplicateIds: [] }).confirmedDuplicateIds).toEqual([]);
+    expect(createMember({ ...member, confirmedDuplicateIds: [id.toUpperCase()] }).confirmedDuplicateIds).toEqual([id]);
+    for (const confirmedDuplicateIds of [null, id, ['x'], [id, id.toUpperCase()], Array.from({ length: 6 }, () => id)]) {
+      expect(() => createMember({ ...member, confirmedDuplicateIds })).toThrow();
+    }
+    expect(() => patchMember({ firstName: 'A', confirmedDuplicateIds: [] })).toThrow();
+  });
   it('applies create defaults and distinguishes nullable PATCH from omission', () => {
     expect(
       createMember({ siteId: id, firstName: ' A ', lastName: ' B ' }),

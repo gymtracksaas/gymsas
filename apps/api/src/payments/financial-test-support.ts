@@ -51,6 +51,7 @@ import type {
   DatabaseService,
   DatabaseTransaction,
 } from '../database/database.service.js';
+import type { FoundDuplicate } from '../members/possible-duplicates.js';
 import type { PaymentState } from './validation.js';
 
 export type FakeStaffMembership = {
@@ -197,6 +198,7 @@ export type FinancialFixture = {
   plans?: FakePlan[];
   siteRows?: FakeSite[];
   customerRows?: FakeCustomerRow[];
+  duplicates?: FoundDuplicate[];
   cashPinRequired?: boolean;
   staffCashPin?: { verifier: string; failures: number; blockedUntil: Date | null } | null;
   /** A table whose insert fails, to model a failing receipt or audit write. */
@@ -477,6 +479,7 @@ export function financialHarness(fixture: FinancialFixture): FinancialHarness {
           return rows.map(site => ({
             ...(projection.cashPinRequired === undefined ? {} : { cashPinRequired: fixture.cashPinRequired === true }),
             ...(previous === undefined ? {} : { previous }),
+            ...(projection.duplicates === undefined ? {} : { duplicates: fixture.duplicates ?? null }),
             siteName: (site as FakeSite).name,
             timezone: (site as FakeSite).timezone,
             plan,

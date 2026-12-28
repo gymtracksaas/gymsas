@@ -1,20 +1,37 @@
 "use client";
 
 import { useDialogDismiss } from "../../_components/dashboard-form-dialog";
-import { useDialogAction, useKeptSite } from "../../_components/form-outcome";
+import { useCloseForRecord, useDialogAction, useKeptSite } from "../../_components/form-outcome";
 
 import { operationalFieldClass, FieldLabel } from "@/components/ui/field";
 import { Button } from "@/components/ui/button";
 import { NativeSelect } from "@/components/ui/select";
-import { startTransition, useActionState, useEffect, useRef, useState, type FormEvent } from "react";
+import { startTransition, useActionState, useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
 import Link from "next/link";
+import { unstable_isUnrecognizedActionError, unstable_rethrow, useRouter } from "next/navigation";
 
 import { FORM_SUBMIT_CLASS } from "@/components/actions";
 import { useSurroundingUnsavedChanges } from "@/components/unsaved-changes";
 import { currentSessionRevision } from "@/lib/auth/session-revision";
 import { markDashboardDataChanged } from "@/lib/view-data/route-freshness";
 import type { MemberFormAction } from "../actions";
-import { memberDetailHref, memberListHref, type Member } from "../contracts";
+import { MEMBER_CREATE_UNCERTAIN_MESSAGE, memberDetailHref, memberListHref, type Member } from "../contracts";
+import { setConfirmedDuplicates } from "../possible-duplicates";
+import { DuplicateWarningPanel, useDuplicateWarning } from "./duplicate-warning";
+
+const subscribeHydration = () => () => {};
+
+function keepingLostAnswers(action: MemberFormAction): MemberFormAction {
+  return async (state, data) => {
+    try {
+      return await action(state, data);
+    } catch (error) {
+      unstable_rethrow(error);
+      if (unstable_isUnrecognizedActionError(error)) throw error;
+      return { message: MEMBER_CREATE_UNCERTAIN_MESSAGE, outcomeUnknown: true };
+    }
+  };
+}
 
 function SubmitButton({ label, pending, blocked }: { label: string; pending: boolean; blocked: boolean }) {
   return <Button variant="unstyled" className={FORM_SUBMIT_CLASS} disabled={pending || blocked} type="submit">{pending ? "Enregistrement…" : label}</Button>;
@@ -32,12 +49,18 @@ export function MemberForm({
   sites: Array<{ id: string; name: string }>;
   member?: Member;
 }) {
-  const submitAction = useDialogAction(action, member ? "Membre mis à jour" : { title: "Membre ajouté", another: "Ajouter un autre membre", view: "Voir le membre" });
+  const submitAction = useDialogAction(member ? action : keepingLostAnswers(action), member ? "Membre mis à jour" : { title: "Membre ajouté", another: "Ajouter un autre membre", view: "Voir le membre" });
   const [state, formAction, pending] = useActionState(submitAction, { message: null });
   const guard = useSurroundingUnsavedChanges();
   const track = guard?.track;
   const dismiss = useDialogDismiss();
   const keptSite = useKeptSite();
+  const closeForRecord = useCloseForRecord();
+  const router = useRouter();
+  const hydrated = useSyncExternalStore(subscribeHydration, () => true, () => false);
+  const warning = useDuplicateWarning(state);
+  const attemptKey = useRef<string | null>(null);
+  const attempt = useRef<FormData | null>(null);
   const inFlight = useRef(false);
   useEffect(() => {
     inFlight.current = false;
@@ -57,18 +80,51 @@ export function MemberForm({
     email: member?.email ?? "",
     status: member?.status ?? "active",
   });
-  const update = (key: keyof typeof draft) => (event: { target: { value: string } }) =>
+  const update = (key: keyof typeof draft) => (event: { target: { value: string } }) => {
+    if (key !== "email" && key !== "status") warning.forget();
     setDraft((current) => ({ ...current, [key]: event.target.value }));
+  };
 
   const controlled = (key: keyof typeof draft) => ({ value: draft[key], onChange: update(key) });
   const inputClass = `mt-1.5 ${operationalFieldClass}`;
 
-  const submit = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
+  const send = (form: HTMLFormElement, confirmedIds: readonly string[]) => {
     if (pending || unresolved || inFlight.current) return;
     inFlight.current = true;
-    const data = new FormData(event.currentTarget);
+    const data = new FormData(form);
+    if (!member) {
+      attemptKey.current ??= crypto.randomUUID();
+      data.set("idempotencyKey", attemptKey.current);
+      setConfirmedDuplicates(data, confirmedIds);
+      attempt.current = data;
+    }
     startTransition(() => formAction(data));
+  };
+
+  const submit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (warning.duplicates) return;
+    send(event.currentTarget, warning.confirmedIds);
+  };
+
+  const retry = () => {
+    const data = attempt.current;
+    if (!data || pending || inFlight.current) return;
+    inFlight.current = true;
+    startTransition(() => formAction(data));
+  };
+
+  const openProfile = (href: string) => {
+    const leave = () => {
+      if (!closeForRecord) {
+        window.location.assign(href);
+        return;
+      }
+      closeForRecord();
+      router.push(href, { scroll: false });
+    };
+    if (guard) guard.run(leave);
+    else leave();
   };
 
   const checkMember = (memberId: string) => {
@@ -90,7 +146,7 @@ export function MemberForm({
       <input name="organizationId" type="hidden" value={organizationId} />
       {member ? <input name="memberId" type="hidden" value={member.id} /> : null}
       {unresolved ? (
-        <p aria-live="polite" className="rounded-lg border border-warning-border bg-warning/50 px-4 py-3 text-sm text-warning-foreground" role="status">{state.message}</p>
+        <p ref={errorSummary} tabIndex={-1} aria-live="polite" className="rounded-lg border border-warning-border bg-warning/50 px-4 py-3 text-sm text-warning-foreground" role="status">{state.message}</p>
       ) : null}
       <fieldset className="space-y-5 disabled:opacity-70" disabled={pending || unresolved}>
       {member ? (
@@ -134,10 +190,26 @@ export function MemberForm({
         </NativeSelect>
       </div>
       {state.message && !unresolved ? <p ref={errorSummary} tabIndex={-1} aria-live="polite" className="rounded-lg border border-danger-border bg-danger/50 px-4 py-3 text-sm text-danger-foreground" role="alert">{state.message}</p> : null}
-      <SubmitButton blocked={unresolved} label={member ? "Enregistrer le membre" : "Ajouter le membre"} pending={pending} />
+      {warning.duplicates ? (
+        <DuplicateWarningPanel
+          duplicates={warning.duplicates}
+          onCreate={(form) => send(form, warning.confirm())}
+          onEdit={warning.forget}
+          onOpenProfile={openProfile}
+          organizationId={organizationId}
+          pending={pending}
+        />
+      ) : (
+        <SubmitButton blocked={unresolved || (!member && !hydrated)} label={member ? "Enregistrer le membre" : "Ajouter le membre"} pending={pending} />
+      )}
       </fieldset>
+      {unresolved && !member ? (
+        <Button className="w-full sm:w-auto" disabled={pending} onClick={retry} size="operational" type="button">
+          {pending ? "Vérification…" : "Réessayer"}
+        </Button>
+      ) : null}
       {unresolved ? (
-        <Link className="inline-block text-sm font-semibold text-primary underline" href={recoveryHref} onNavigate={member ? (event) => {
+        <Link className="inline-flex min-h-11 items-center text-sm font-semibold text-primary underline" href={recoveryHref} onNavigate={member ? (event) => {
           event.preventDefault();
           checkMember(member.id);
         } : undefined} prefetch={false}>{recoveryLabel}</Link>

@@ -27,10 +27,17 @@ import { buildImmediateCashReceipt, readCashResult, type CashReceipt } from '../
 import { idempotencyKey } from '../payments/validation.js';
 import { insertScopedMembership } from '../memberships/memberships-write.service.js';
 import { runObservedDatabaseTransaction } from '../telemetry/telemetry.database.js';
+import {
+  duplicateWarning,
+  possibleDuplicatesColumn,
+  recordConfirmedDuplicates,
+  type PossibleDuplicates,
+} from './possible-duplicates.js';
 
 function registerAndCollectBody(value: unknown) {
   const body = bodyRecord(value, [
     'siteId', 'firstName', 'lastName', 'phone', 'email', 'planId', 'startDate', 'pin',
+    'confirmedDuplicateIds',
   ]);
   required(body, ['siteId', 'firstName', 'lastName', 'planId']);
   return {
@@ -42,6 +49,9 @@ function registerAndCollectBody(value: unknown) {
     planId: scalar.uuid(body.planId),
     startDate: body.startDate === undefined ? undefined : scalar.date(body.startDate),
     pin: body.pin === undefined ? null : cashPin(body.pin),
+    ...(Object.hasOwn(body, 'confirmedDuplicateIds')
+      ? { confirmedDuplicateIds: scalar.confirmedDuplicateIds(body.confirmedDuplicateIds) }
+      : {}),
   };
 }
 export type RegisterAndCollectInput = ReturnType<typeof registerAndCollectBody>;
@@ -80,18 +90,20 @@ function registrationPayload(body: RegisterAndCollectInput) {
   };
 }
 
-async function registerSelection(tx: DatabaseTransaction, command: CommandIdentity, siteId: string, planId: string) {
+async function registerSelection(tx: DatabaseTransaction, scope: CustomerScope, command: CommandIdentity,
+  body: RegisterAndCollectInput, rollout: RbacRolloutState) {
   const { organizationId } = command;
   const [selection] = await tx.select({
     cashPinRequired: cashPinRequiredColumn(organizationId),
     previous: previousRequestColumn(command),
+    duplicates: possibleDuplicatesColumn(scope, body, rollout),
     siteName: sites.name,
     timezone: sites.timezone,
     plan: membershipPlans,
   }).from(sites)
     .leftJoin(membershipPlans, and(eq(membershipPlans.organizationId, sites.organizationId),
-      eq(membershipPlans.id, planId)))
-    .where(and(eq(sites.organizationId, organizationId), eq(sites.id, siteId)));
+      eq(membershipPlans.id, body.planId)))
+    .where(and(eq(sites.organizationId, organizationId), eq(sites.id, body.siteId)));
   return selection;
 }
 
@@ -103,7 +115,7 @@ export class RegisterAndCollectService {
   ) {}
 
   async registerAndCollect(user: AuthenticatedUser, organizationHeader: unknown, rawKey: unknown, input: unknown):
-    Promise<RegisterAndCollectResult> {
+    Promise<RegisterAndCollectResult | PossibleDuplicates> {
     const deferred = deferredInput(() => ({
       organizationId: scalar.uuid(organizationHeader),
       body: registerAndCollectBody(input),
@@ -121,13 +133,15 @@ export class RegisterAndCollectService {
     try {
       return await withCashGate(this.database, user, operation, () => deferred.value().body.pin,
         {
-          withPolicy: async (tx) => {
+          withPolicy: async (tx, scope) => {
             const { organizationId, body, key } = deferred.value();
             const command = registrationCommand(organizationId, user.id, key);
-            const selection = await registerSelection(tx, command, body.siteId, body.planId);
+            const selection = await registerSelection(tx, scope, command, body, this.rbacRollout);
+            const warned = selection?.previous === null
+              && duplicateWarning(selection.duplicates, body.confirmedDuplicateIds) !== undefined;
             return {
               pinRequired: selection?.cashPinRequired === true,
-              applies: selection?.plan?.isActive === true && selection.plan.price !== '0.00',
+              applies: !warned && selection?.plan?.isActive === true && selection.plan.price !== '0.00',
               value: selection ?? null,
             };
           },
@@ -137,7 +151,7 @@ export class RegisterAndCollectService {
           const cmd = registrationCommand(scope.organizationId, user.id, key);
           const payload = registrationPayload(body);
           const selection = gateSelection === undefined
-            ? await registerSelection(tx, cmd, body.siteId, body.planId)
+            ? await registerSelection(tx, scope, cmd, body, this.rbacRollout)
             : gateSelection;
           const previous = selection
             ? replayDecision(selection.previous, payload)
@@ -147,6 +161,8 @@ export class RegisterAndCollectService {
           const startDate = body.startDate ?? siteDate(new Date(), selection.timezone);
           const { plan } = selection;
           if (!plan || !plan.isActive) conflict();
+          const warning = duplicateWarning(selection.duplicates, body.confirmedDuplicateIds);
+          if (warning) return warning;
           const endDate = addCalendarDays(calendarAnniversary(startDate, plan.durationMonths), -1);
           const values = memberInsert(organizationId, {
             siteId: body.siteId,
@@ -184,6 +200,9 @@ export class RegisterAndCollectService {
           const memberId = inserted?.id;
           if (typeof memberId !== 'string') throw new CustomerDomainError('INTERNAL_ERROR');
           if (inserted.siteId !== body.siteId || inserted.status !== 'active') conflict();
+          await recordConfirmedDuplicates(tx, {
+            organizationId, siteId: body.siteId, memberId, actorAuthUserId: user.id,
+          }, selection.duplicates, body.confirmedDuplicateIds);
           const member = {
             ...inserted,
             memberNumber: BigInt(inserted.memberNumber),

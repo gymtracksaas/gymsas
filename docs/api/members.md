@@ -32,7 +32,8 @@ generated columns of `app.customers`, so an edited name is searchable at once.
   `-`, matches no name.
 - Matches by phone, code or words come first, then matches by key only. Each group is
   ordered by creation time and ID, newest first.
-- A term without a letter, or of one character, compares words only and has no rank.
+- A term without a letter, or of one character, compares words, phone and code, without
+  variants or a rank.
   A term of one character returns the first page only: `hasMore` is `false`, and a later
   page is empty.
 - `Fatima` / `Fatma`, `Amina` / `Amine` and `Ibrahim` / `Brahim` are different names
@@ -41,8 +42,8 @@ generated columns of `app.customers`, so an edited name is searchable at once.
   Karima.
 
 The columns are not in the Drizzle table and never in a response. The runtime role
-cannot write them. The duplicate warning (#789) and import must reuse these functions
-and columns instead of a second comparison.
+cannot write them. The [duplicate warning](#possible-duplicates) reuses these functions
+and columns. Import must do the same instead of a second comparison.
 
 There is no search index: `strpos` runs on the rows of one gym after row security.
 Measure before you add one.
@@ -80,6 +81,40 @@ the other.
 
 Migration `20261227230805` must be applied before the API that reads the column.
 The same rule applies to `20261228014000` and the [name search](#names).
+
+## Possible duplicates
+
+`POST /members` and `POST /members/register-and-collect` accept
+`confirmedDuplicateIds`, 0 to 5 member ids. Its presence asks for the check, so an older
+client keeps its behaviour. `apps/api/src/members/possible-duplicates.ts` owns the query,
+the decision and the history line. Every new way to register must use it.
+
+- **Match:** same saved phone, or same full `search_key` in either order, at any member
+  status and at every site the person may see. At most five, same phone first, then the
+  newest.
+- **Answer:** `200` with `possibleDuplicates` when a match is not in the confirmed ids,
+  and nothing is written. `201` when the member is created. A warning never blocks: the
+  same request with the ids shown creates the member.
+- **Fields:** `membershipEndDate` is the last end date of the memberships that are not
+  cancelled. The key is absent when the person may not read memberships. The answer never
+  has a phone, email, plan or amount.
+- **Another site:** a match the person cannot open changes nothing in the answer, the
+  status, the statements or the history, even when its id is sent as confirmed.
+- **Cash code:** the warning comes first. The code is not read or counted.
+- **History:** a creation with at least one visible confirmed id writes one
+  `member.duplicate_confirmed` line with the codes, in the same transaction.
+- **Two people at once:** the organization lock runs saves one after the other, so the
+  second one sees the member of the first.
+
+`POST /members` also accepts an `Idempotency-Key`. The same key and member data return the
+member already created, without a new check or line. Other data is a conflict.
+`confirmedDuplicateIds` is never part of this comparison, in either route.
+
+| Statements added | `POST /members` | Register and collect |
+| --- | --- | --- |
+| Check and previous request | 1, only with the field or a key | 0, one more column of the selection |
+| Record the key | 1, only with a key | 0 |
+| History, after a confirmation | 1 | 1 |
 
 ## Paging
 

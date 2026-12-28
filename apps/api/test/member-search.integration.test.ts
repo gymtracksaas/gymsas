@@ -227,6 +227,7 @@ describe('member search on real PostgreSQL', () => {
     const user = { id: gym.owner };
     const writes = new MembersWriteService(harness.database);
     const created = await writes.create(user, gym.org, { siteId: gym.site, firstName: 'Zineb', lastName: 'El Alami' });
+    if ('possibleDuplicates' in created) throw new Error('Expected a created member');
     const patched = await writes.patch(user, gym.org, created.id, { lastName: 'El Idrissi' });
     const [listed] = (await list(gym, { q: 'zaineb elidrissi' })).items;
     const keys = [

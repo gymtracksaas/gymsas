@@ -91,6 +91,20 @@ paths:
         "503": &unavailable { $ref: "#/components/responses/Unavailable" }
     post:
       operationId: createMember
+      description: |
+        Creates one member. confirmedDuplicateIds asks for the duplicate check:
+        200 lists the visible matches and creates nothing, 201 is the created
+        member. Without this field there is no check.
+
+        With an Idempotency-Key, the same key and member data return the member
+        already created, whatever confirmedDuplicateIds holds; other data
+        conflicts.
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: false
+          description: 16-200 ASCII letters, digits, underscores or hyphens; retained by the client for same-body retries.
+          schema: { type: string, pattern: '^[A-Za-z0-9_-]{16,200}$' }
       requestBody:
         required: true
         content:
@@ -105,8 +119,16 @@ paths:
                 email: "Amina@EXAMPLE.COM",
               }
       responses:
+        "200":
+          description: >-
+            Possible duplicates that confirmedDuplicateIds does not hold. Nothing
+            was created and no key was recorded.
+          headers: *cache
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PossibleDuplicates" }
         "201":
-          description: Created member
+          description: Created member, or the one already created by the same key and data
           headers: *cache
           content:
             application/json:
@@ -190,6 +212,9 @@ paths:
         a different body under the same key conflicts. An omitted startDate
         resolves to the site-local day on first execution and the stored
         agreement supplies it on replay.
+
+        With confirmedDuplicateIds, a possible duplicate answers 200 before the
+        PIN is read or counted. The field is not part of the replay comparison.
       requestBody:
         required: true
         content:
@@ -204,6 +229,14 @@ paths:
                 planId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
               }
       responses:
+        "200":
+          description: >-
+            Possible duplicates that confirmedDuplicateIds does not hold. Nothing
+            was created and no key was recorded.
+          headers: *cache
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PossibleDuplicates" }
         "201":
           description: Created registration or replay of the same key and body; live scope rechecked.
           headers: *cache
@@ -1023,7 +1056,8 @@ components:
         order, first name first or last name first. Capitals, accents, Arabic
         short vowels, apostrophes, hyphens, dots and repeated spaces do not
         matter. Joined words, repeated letters and a short reviewed list of usual
-        spellings also match, as variants. Exact matches come first, then
+        spellings also match, as variants, when the term has a letter. Exact
+        matches come first, then
         variants, each by descending creation time and ID. A term of one
         character returns the first page only, with hasMore false; a later page
         is empty. Search is also a case-insensitive literal prefix over the
@@ -1117,7 +1151,7 @@ components:
     GymHistoryEntry:
       type: object
       additionalProperties: false
-      required: [id, action, category, createdAt, siteId, actor, member, target, membershipId, amountMinor, reason, changes, erasedFields, permissions, sites]
+      required: [id, action, category, createdAt, siteId, actor, member, target, membershipId, amountMinor, reason, changes, erasedFields, permissions, sites, duplicateCodes]
       properties:
         id: { $ref: "#/components/schemas/Uuid" }
         action: { type: string, description: Event type. Later versions may add values. }
@@ -1184,6 +1218,11 @@ components:
           properties:
             addedIds: { type: array, items: { $ref: "#/components/schemas/Uuid" } }
             removedIds: { type: array, items: { $ref: "#/components/schemas/Uuid" } }
+        duplicateCodes:
+          type: array
+          maxItems: 5
+          description: Codes of the similar members accepted when the member was created, empty for any other action.
+          items: { $ref: "#/components/schemas/MemberCode" }
     GymHistory:
       type: object
       additionalProperties: false
@@ -1439,6 +1478,47 @@ components:
         phone: { $ref: "#/components/schemas/Phone" }
         email: { $ref: "#/components/schemas/Email" }
         status: { $ref: "#/components/schemas/MemberStatus" }
+        confirmedDuplicateIds: { $ref: "#/components/schemas/ConfirmedDuplicateIds" }
+    ConfirmedDuplicateIds:
+      type: array
+      maxItems: 5
+      uniqueItems: true
+      description: >-
+        Its presence asks for the duplicate check. It holds the ids of the
+        possible duplicates the person has seen and accepts, and is empty on the
+        first save. An id the person may not see is ignored without a sign.
+      items: { $ref: "#/components/schemas/Uuid" }
+    PossibleDuplicates:
+      type: object
+      additionalProperties: false
+      required: [possibleDuplicates]
+      properties:
+        possibleDuplicates:
+          type: array
+          minItems: 1
+          maxItems: 5
+          description: Members the person may see, same phone first, then the newest.
+          items: { $ref: "#/components/schemas/PossibleDuplicate" }
+    PossibleDuplicate:
+      type: object
+      additionalProperties: false
+      required: [id, memberCode, firstName, lastName, siteId, siteName, samePhone, sameName]
+      properties:
+        id: { $ref: "#/components/schemas/Uuid" }
+        memberCode: { $ref: "#/components/schemas/MemberCode" }
+        firstName: { $ref: "#/components/schemas/Name" }
+        lastName: { $ref: "#/components/schemas/Name" }
+        siteId: { $ref: "#/components/schemas/Uuid" }
+        siteName: { type: string }
+        samePhone: { type: boolean }
+        sameName: { type: boolean, description: Same full name in either order, after the usual spelling variants }
+        membershipEndDate:
+          description: >-
+            Last end date of the memberships that are not cancelled, null when
+            there is none. Absent when the person may not read memberships.
+          oneOf:
+            - $ref: "#/components/schemas/Date"
+            - { type: "null" }
     PatchMember:
       type: object
       additionalProperties: false
@@ -1467,6 +1547,7 @@ components:
         planId: { $ref: "#/components/schemas/Uuid" }
         startDate: { type: string, format: date, pattern: "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" }
         pin: { $ref: "./payment-periods-api.yaml#/components/schemas/CashCode" }
+        confirmedDuplicateIds: { $ref: "#/components/schemas/ConfirmedDuplicateIds" }
     RegisterAndCollectResult:
       type: object
       additionalProperties: false

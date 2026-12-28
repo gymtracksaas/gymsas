@@ -322,6 +322,15 @@ def validate_customer():
     for mutation in ("CreateMembership", "PatchMembership"):
         check("validity" not in schemas[mutation]["properties"], f"{mutation} cannot accept derived validity")
 
+    duplicate = schemas["PossibleDuplicate"]
+    check(set(duplicate["properties"]) - set(duplicate["required"]) == {"membershipEndDate"},
+          "a possible duplicate makes only the membership end date optional")
+    check(not {"phone", "email", "status", "plan", "paymentState", "amountMinor"} & set(duplicate["properties"]),
+          "a possible duplicate never carries contact, plan or payment data")
+    for path in ("/members", "/members/register-and-collect"):
+        check({"200", "201"} <= set(doc["paths"][path]["post"]["responses"]),
+              f"POST {path}: needs the duplicate warning and the created answer")
+
     # --- defaults and bounds ----------------------------------------------------
     p = doc["components"]["parameters"]
     check(p["Limit"]["schema"] == {"type": "integer", "minimum": 1, "maximum": 100, "default": 25},

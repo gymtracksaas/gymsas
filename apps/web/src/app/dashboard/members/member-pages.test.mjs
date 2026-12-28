@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 
 import { renderDashboardFile, signInForPageRender } from "../../../../test-support/page-render.mjs";
 
@@ -182,6 +184,20 @@ test("the page and the popup use one profile screen and links return to the righ
   const edit = source("./[memberId]/edit/screen.tsx");
   assert.equal(edit.match(/<FormCancelLink fullPage/g)?.length, 2);
   assert.match(edit, /label: "Retour au membre", fullPage: true/);
+});
+
+test("the duplicate panel shows an end date only when the role may read it", async () => {
+  const { DuplicateWarningPanel } = await import("./_components/duplicate-warning.tsx");
+  const match = { id: id(51), memberCode: "124", firstName: "Karim", lastName: "Alaoui", siteId: id(2), siteName: "Centre", samePhone: true, sameName: false };
+  const panel = (possible) => renderToStaticMarkup(createElement(DuplicateWarningPanel, {
+    duplicates: [possible], organizationId: organization.id, pending: false, onCreate() {}, onEdit() {}, onOpenProfile() {},
+  }));
+  const hidden = panel(match);
+  assert.match(hidden, /Karim Alaoui.*124.*Centre.*Même téléphone/);
+  assert.doesNotMatch(hidden, /Nom très proche|abonnement/i);
+  assert.ok(hidden.includes(`href="/dashboard/members/${id(51)}?organization=${organization.id}"`));
+  assert.match(panel({ ...match, membershipEndDate: "2026-12-31" }), /Fin de l’abonnement : 31\/12\/2026/);
+  assert.match(panel({ ...match, sameName: true, membershipEndDate: null }), /Nom très proche.*Aucun abonnement/);
 });
 
 test("another member starts with the same site and one submit runs at a time", () => {

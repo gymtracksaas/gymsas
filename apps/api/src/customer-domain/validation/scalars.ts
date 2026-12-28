@@ -15,6 +15,15 @@ export function organizationHeader(value: unknown): string {
   return uuid(value);
 }
 
+const MAX_CONFIRMED_DUPLICATES = 5;
+
+export function confirmedDuplicateIds(value: unknown): string[] {
+  if (!Array.isArray(value) || value.length > MAX_CONFIRMED_DUPLICATES) invalidRequest();
+  const ids = value.map((entry: unknown) => uuid(entry));
+  if (new Set(ids).size !== ids.length) invalidRequest();
+  return ids;
+}
+
 const MAX_SEARCH_LENGTH = 100;
 
 /**

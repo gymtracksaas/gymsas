@@ -97,6 +97,7 @@ test("complete form fields are trimmed with contacts and dates optional", () => 
     email: "amina@example.test",
     startDate: "2026-11-01",
     pin: "5614",
+    confirmedDuplicateIds: [],
   });
   const minimal = registerCollectFields(form({ phone: undefined, email: undefined, pin: undefined, startDate: undefined }));
   assert.deepEqual({ ...minimal, phone: null, email: null, startDate: null, pin: null }, {
@@ -116,6 +117,7 @@ test("an incomplete or tampered form is refused before any request", () => {
     form({ startDate: "2026-11-1" }),
     form({ pin: "56145" }),
     form({ pin: "561a" }),
+    form({ confirmedDuplicateIds: "124" }),
   ]) {
     assert.equal(registerCollectFields(bad), null, String(bad.get("idempotencyKey")));
   }
@@ -131,13 +133,14 @@ test("the request body carries only the provided fields", () => {
     phone: "0612345678",
     startDate: "2026-11-01",
     pin: "5614",
+    confirmedDuplicateIds: [],
   });
   const minimal = registerCollectBody(registerCollectFields(form({ phone: undefined, email: undefined, pin: undefined, startDate: undefined })));
-  assert.deepEqual(minimal, { siteId: SITE_ID, firstName: "Amina", lastName: "Idrissi", planId: id(12) });
+  assert.deepEqual(minimal, { siteId: SITE_ID, firstName: "Amina", lastName: "Idrissi", planId: id(12), confirmedDuplicateIds: [] });
 });
 
 test("the retry snapshot preserves every string field of the submitted body", () => {
-  const submitted = form({ phone: "06 12 34 56 78", pin: "5614" });
+  const submitted = form({ phone: "06 12 34 56 78", pin: "5614", confirmedDuplicateIds: `${id(51)},${id(52)}` });
   const snapshot = replayableRegistration(submitted);
   assert.deepEqual(registerCollectFields(snapshot), registerCollectFields(submitted),
     "a disabled form cannot contribute fields, so the snapshot alone must satisfy the contract");
@@ -149,6 +152,7 @@ test("the retry snapshot preserves every string field of the submitted body", ()
     phone: "06 12 34 56 78",
     startDate: "2026-11-01",
     pin: "5614",
+    confirmedDuplicateIds: [id(51), id(52)],
   });
 
   submitted.set("firstName", "Changed");
