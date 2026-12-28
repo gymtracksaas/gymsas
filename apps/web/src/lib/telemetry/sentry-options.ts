@@ -14,7 +14,7 @@ export const routeTemplates = [
   "/api/profile-photos/members/[memberId]", "/api/profile-photos/staff/[staffMembershipId]", "/api/session/activity", "/auth/callback", "/free-trial", "/free-trial/submit",
   "/dashboard", "/dashboard/announcements", "/dashboard/caisse", "/dashboard/deadlines", "/dashboard/deadlines/checkout-read", "/dashboard/deadlines/export", "/dashboard/deadlines/last-reminder", "/dashboard/deadlines/message-check", "/dashboard/deadlines/message-texts", "/dashboard/deadlines/reminder-queue", "/dashboard/deadlines/reminder-state", "/dashboard/history",
   "/dashboard/member-search", "/dashboard/members", "/dashboard/members/new", "/dashboard/members/payments-read", "/dashboard/members/register", "/dashboard/members/[memberId]",
-  "/dashboard/members/[memberId]/edit", "/dashboard/memberships", "/dashboard/memberships/new",
+  "/dashboard/members/[memberId]/edit", "/dashboard/members/import", "/dashboard/members/import/inspect", "/dashboard/members/import/template", "/dashboard/memberships", "/dashboard/memberships/new",
   "/dashboard/memberships/member-search", "/dashboard/memberships/[membershipId]", "/dashboard/memberships/[membershipId]/edit", "/dashboard/messages",
   "/dashboard/payments", "/dashboard/payments/collector-search", "/dashboard/plans", "/dashboard/plans/new",
   "/dashboard/plans/[planId]", "/dashboard/plans/[planId]/edit", "/dashboard/roles", "/dashboard/roles/new",

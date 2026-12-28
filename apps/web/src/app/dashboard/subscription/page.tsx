@@ -3,6 +3,7 @@ import { AlertTriangle, CalendarClock, CreditCard, Users } from "lucide-react";
 import { ActionLink } from "@/components/actions";
 import { AppScreen } from "@/components/app-screen";
 import { EmptyState } from "@/components/empty-state";
+import { GymtrackWhatsappContact } from "@/components/gymtrack-whatsapp-contact";
 import { PageHeader } from "@/components/page-header";
 import { StatusPill } from "@/components/status";
 import { Card } from "@/components/ui/card";
@@ -134,6 +135,7 @@ export default async function SubscriptionPage({
           <EmptyState
             title="Aucun abonnement configuré"
             description="Votre salle n’a pas encore de formule GymTrack associée. Contactez l’équipe GymTrack pour activer votre abonnement."
+            action={<GymtrackWhatsappContact context="subscription" gymName={organization.name} />}
           />
         ) : (
           <>
@@ -225,13 +227,24 @@ export default async function SubscriptionPage({
               </Card>
             </div>
 
-            <Card className="flex flex-col gap-2 rounded-2xl bg-muted/40 p-5">
+            <Card className="flex flex-col gap-3 rounded-2xl bg-muted/40 p-5">
               <h2 className="text-base font-semibold">Comment renouveler votre abonnement ?</h2>
               <p className="text-sm leading-relaxed text-muted-foreground">
                 Pour renouveler votre formule ou changer de plan, contactez directement l’équipe GymTrack.
                 Dès que le renouvellement est enregistré, votre nouvelle date de fin apparaît ici automatiquement.
                 Même après l’échéance, votre salle reste accessible pour enregistrer des membres et encaisser.
               </p>
+              <GymtrackWhatsappContact
+                context={
+                  subscription.reminderKind === "expired"
+                    ? "subscription_expired"
+                    : subscription.reminderKind === "ending_soon"
+                      ? "subscription_ending_soon"
+                      : "subscription"
+                }
+                gymName={organization.name}
+                planName={subscription.planName}
+              />
             </Card>
           </>
         )}
