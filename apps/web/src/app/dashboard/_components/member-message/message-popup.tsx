@@ -12,9 +12,10 @@ import { NativeSelect } from "@/components/ui/select";
 import { currentSessionRevision, observeSessionRevision } from "@/lib/auth/session-revision";
 import { formatMad, formatSiteDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { markDashboardDataChanged } from "@/lib/view-data/route-freshness";
 import { dateMeaningLabels } from "../../deadlines/contracts";
 import { receiptText, type ReceiptOperation, type ReceiptSummary } from "../../deadlines/receipt";
-import { updateMemberPhoneAction } from "../../members/actions";
+import { confirmReminderAction, updateMemberPhoneAction } from "../../members/actions";
 import { memberDetailHref } from "../../members/contracts";
 import { useDialogDismiss } from "../dashboard-form-dialog";
 import { parseMessageCheckOutcome, type MessageCheckOutcome, type MessageCheckRequest } from "./check";
@@ -26,11 +27,15 @@ import {
   LONG_MESSAGE_WARNING,
   messageCheckBody,
   NO_PHONE_MESSAGE,
+  reminderKind,
   stoppedMessage,
   type MessageState,
   type ReceiptFacts,
   type ReminderFacts,
 } from "./message-state";
+import { RecentReminder } from "./recent-reminder";
+import { createSentQuestion } from "./sent-question";
+import { SentQuestionPanel } from "./sent-question-panel";
 import { messageLanguages, owesMoney, receiptIntroduction, receiptWords, reminderMessage, type MessageLanguage } from "./texts";
 import { createWhatsappOpener, openEmptyWindow } from "./window-flow";
 
@@ -86,11 +91,15 @@ export default function MessagePopup({ subject, scope, onClose, onCloseAutoFocus
   const [phoneError, setPhoneError] = useState("");
   const [phoneUncertain, setPhoneUncertain] = useState(false);
   const [saving, startSaving] = useTransition();
+  const [asked, setAsked] = useState<{ opening: number; uncertain: boolean } | null>(null);
+  const [confirming, setConfirming] = useState(false);
+  const [sentQuestion] = useState(() => createSentQuestion(() => crypto.randomUUID()));
   const [opener] = useState(createWhatsappOpener);
   const [revision] = useState(currentSessionRevision);
   const guard = useUnsavedChanges();
   const { track, run: askBefore, saved: forgetEdit } = guard;
   const openButton = useRef<HTMLButtonElement>(null);
+  const questionPanel = useRef<HTMLDivElement>(null);
   const addPhoneButton = useRef<HTMLButtonElement>(null);
   const phoneSaved = useRef(false);
   const accessRefused = useRef(false);
@@ -164,9 +173,59 @@ export default function MessagePopup({ subject, scope, onClose, onCloseAutoFocus
     }
   }
 
+  function askWhetherSent() {
+    if (facts.purpose !== "reminder" || confirming) return;
+    sentQuestion.ask({ kind: reminderKind(facts), language, periodId: facts.periodId });
+    setAsked((current) => ({ opening: (current?.opening ?? 0) + 1, uncertain: current?.uncertain ?? false }));
+  }
+
+  function leaveQuestion() {
+    if (questionPanel.current?.contains(document.activeElement)) openButton.current?.focus();
+    setAsked(null);
+  }
+
+  function answerNotSent() {
+    if (checking || confirming) return;
+    sentQuestion.dismiss();
+    leaveQuestion();
+    setNotice("Rien n’a été enregistré.");
+  }
+
+  function showSavedReminder() {
+    if (window.location.pathname.endsWith(`/dashboard/members/${subject.memberId}`)) router.refresh();
+    else markDashboardDataChanged({ sessionRevision: revision, organizationId: scope.organizationId });
+  }
+
+  async function confirmSent() {
+    if (checking || confirming) return;
+    setConfirming(true);
+    setNotice("");
+    const answer = await sentQuestion.confirm((key, reminder) =>
+      confirmReminderAction(scope.organizationId, subject.membershipId, key, reminder));
+    if (answer.kind === "ignored" || !isCurrent()) return;
+    setConfirming(false);
+    if (answer.kind === "saved") {
+      leaveQuestion();
+      setNotice("Rappel enregistré.");
+      showSavedReminder();
+      return;
+    }
+    setNotice(answer.notice);
+    if (answer.open) {
+      setAsked((current) => current && { ...current, uncertain: answer.uncertain });
+      return;
+    }
+    leaveQuestion();
+    if (answer.reason === "inactive") return;
+    accessRefused.current = answer.reason === "access";
+    setState((current) => ({ ...current, phone: null, lock: "denied" }));
+    setDraft(null);
+    setPhoneForm(false);
+  }
+
   async function openWhatsapp(event: MouseEvent<HTMLButtonElement>) {
     const check = messageCheckBody(state);
-    if (!check || !canOpen || checking || event.detail > 1) return;
+    if (!check || !canOpen || checking || confirming || event.detail > 1) return;
     clearOutcome();
     setChecking(true);
     const result = await opener.open({
@@ -179,6 +238,7 @@ export default function MessagePopup({ subject, scope, onClose, onCloseAutoFocus
     setChecking(false);
     if (result.kind === "opened") {
       setNotice("WhatsApp est ouvert dans une autre fenêtre. Vérifiez le message avant de l’envoyer.");
+      askWhetherSent();
     } else if (result.kind === "closed") {
       setNotice("La fenêtre a été fermée. Sélectionnez de nouveau Ouvrir WhatsApp.");
     } else if (result.kind === "blocked") {
@@ -271,6 +331,10 @@ export default function MessagePopup({ subject, scope, onClose, onCloseAutoFocus
           </dl>
 
           {stopped ? <p className="rounded-lg border border-warning-border bg-warning/50 px-4 py-3 text-sm text-warning-foreground" role="alert">{stopped}</p> : null}
+
+          {facts.purpose === "reminder" ? (
+            <RecentReminder kind={reminderKind(facts)} memberId={subject.memberId} organizationId={scope.organizationId} siteId={subject.siteId} />
+          ) : null}
 
           {usablePhone || lock ? null : canEditPhone ? (
             phoneForm ? (
@@ -365,17 +429,28 @@ export default function MessagePopup({ subject, scope, onClose, onCloseAutoFocus
           ) : null}
 
           {isLongMessage(phone, message) ? <p className="text-sm text-warning-foreground" role="status">{LONG_MESSAGE_WARNING}</p> : null}
-          <p aria-live="polite" className="text-sm empty:sr-only" role="status">{checking ? "Vérification…" : notice}</p>
+          <p aria-live="polite" className="text-sm empty:sr-only" role="status">{checking ? "Vérification…" : confirming ? "Enregistrement…" : notice}</p>
           {blockedHref ? (
             <Button asChild className="w-full" size="operational" variant="outline">
-              <a href={blockedHref} rel="noopener noreferrer" target="_blank">Ouvrir WhatsApp dans un nouvel onglet</a>
+              <a href={blockedHref} onClick={askWhetherSent} rel="noopener noreferrer" target="_blank">Ouvrir WhatsApp dans un nouvel onglet</a>
             </Button>
+          ) : null}
+
+          {asked ? (
+            <SentQuestionPanel
+              busy={checking || confirming}
+              onNotSent={answerNotSent}
+              onSent={confirmSent}
+              opening={asked.opening}
+              ref={questionPanel}
+              uncertain={asked.uncertain}
+            />
           ) : null}
 
           <DialogActions>
             <Button disabled={message === "" || lock === "hidden"} onClick={copy} size="operational" type="button" variant="outline">Copier le message</Button>
             <Button
-              aria-disabled={checking || undefined}
+              aria-disabled={checking || confirming || undefined}
               className="aria-disabled:opacity-50"
               disabled={!canOpen}
               onClick={openWhatsapp}

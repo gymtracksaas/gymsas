@@ -1,7 +1,6 @@
+import type { ReminderKind } from "../_components/member-message/last-reminder.ts";
 import type { ReminderFacts } from "../_components/member-message/message-state.ts";
 import type { Deadline } from "./contracts";
-
-export type ReminderKind = "expiring" | "expired" | "overdue";
 
 export function reminderFacts(row: Pick<Deadline, "periodId" | "date" | "amountMinor">, kind: ReminderKind): ReminderFacts {
   const overdue = kind === "overdue";

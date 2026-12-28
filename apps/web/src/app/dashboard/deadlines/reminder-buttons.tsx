@@ -1,9 +1,10 @@
 "use client";
 
 import { MessageCircle } from "lucide-react";
+import type { ReminderKind } from "../_components/member-message/last-reminder";
 import { MessageButton } from "../_components/member-message/message-button";
 import type { Deadline } from "./contracts";
-import { reminderFacts, type ReminderKind } from "./reminder";
+import { reminderFacts } from "./reminder";
 
 type ReminderRow = Pick<Deadline, "membershipId" | "memberId" | "siteId" | "periodId" | "name" | "phone" | "date" | "amountMinor">;
 

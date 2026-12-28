@@ -18,6 +18,7 @@ import {
   validateMember,
   validateMemberPage,
 } from "./contracts.ts";
+import { memberProfileValidator } from "./profile-reminders.ts";
 import { confirmedDuplicates, createdOrDuplicateWarning, setConfirmedDuplicates } from "./possible-duplicates.ts";
 
 const ORG = "00000000-0000-4000-8000-000000000001";
@@ -113,6 +114,20 @@ test("member responses bind organization and identity and return only allowliste
   assert.deepEqual(memberResponseValidator(ORG, MEMBER.id)(response), MEMBER);
   assert.throws(() => memberResponseValidator("00000000-0000-4000-8000-000000000002")(MEMBER));
   assert.throws(() => memberResponseValidator(ORG, "00000000-0000-4000-8000-000000000056")(MEMBER));
+});
+
+test("only the profile keeps the confirmed reminders, at most five and in their exact shape", () => {
+  const reminder = { id: MEMBER.id, kind: "expired", language: "fr", subjectDate: "2026-12-01", sentAt: "2026-12-28T10:00:00.000Z", sentByName: "Hamza" };
+  const profile = memberProfileValidator(ORG, MEMBER.id);
+  assert.deepEqual(profile({ ...MEMBER, reminders: [reminder] }), { ...MEMBER, reminders: [reminder] });
+  assert.deepEqual(profile({ ...MEMBER, reminders: [] }).reminders, []);
+  assert.equal(profile({ ...MEMBER, reminders: null }).reminders, null);
+  assert.equal(profile(MEMBER).reminders, null);
+  for (const reminders of ["none", Array(6).fill(reminder), [{ ...reminder, phone: "+212612345678" }], [{ ...reminder, kind: "receipt" }]]) {
+    assert.throws(() => profile({ ...MEMBER, reminders }));
+  }
+  assert.throws(() => profile({ ...MEMBER, id: ORG, reminders: [] }));
+  assert.deepEqual(memberResponseValidator(ORG, MEMBER.id)({ ...MEMBER, reminders: [reminder] }), MEMBER);
 });
 
 test("member page response enforces requested page bounds and organization per item", () => {

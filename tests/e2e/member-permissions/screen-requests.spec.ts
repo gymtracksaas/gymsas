@@ -461,7 +461,7 @@ test("the member popup costs the page reads, one payment read on demand and noth
   expect(labels(closing), "closing an unchanged profile reads nothing").toEqual([]);
 });
 
-test("a WhatsApp message reads nothing when it opens and makes one check per click", async ({ page, acceptance, completions }) => {
+test("a WhatsApp reminder reads the last one when it opens, makes one check per click and one write per confirmation", async ({ page, acceptance, completions }) => {
   const { memberId, membershipId, stamp } = seed(acceptance);
   acceptance.harness.adminSql(`
     UPDATE app.customers SET phone = '+212600000792' WHERE id = '${memberId}';
@@ -475,8 +475,9 @@ test("a WhatsApp message reads nothing when it opens and makes one check per cli
   const opening = await record(completions, async () => {
     await row.getByRole("button", { name: "Rappel WhatsApp", exact: true }).click();
     await expect(dialog).toBeVisible();
+    await expect.poll(() => completions.some(({ path }) => pathOnly(path) === "/members/:id/last-reminder")).toBe(true);
   });
-  expect(opening).toEqual([]);
+  expect(opening.map(({ method, path }) => `${method} ${pathOnly(path)}`)).toEqual(["GET /members/:id/last-reminder"]);
   const checking = await record(completions, async () => {
     const opened = page.context().waitForEvent("page");
     await dialog.getByRole("button", { name: "Ouvrir WhatsApp", exact: true }).click();
@@ -485,6 +486,11 @@ test("a WhatsApp message reads nothing when it opens and makes one check per cli
     await whatsapp.close();
   });
   expect(checking.map(({ method, path }) => `${method} ${pathOnly(path)}`)).toEqual(["POST /membership-deadlines/:id/message-check"]);
+  const confirming = await record(completions, async () => {
+    await dialog.getByRole("button", { name: "Message envoyé", exact: true }).dblclick();
+    await expect(dialog.getByRole("status").filter({ hasText: "Rappel enregistré." })).toBeVisible();
+  });
+  expect(confirming.map(({ method, path }) => `${method} ${pathOnly(path)}`)).toEqual(["POST /membership-deadlines/:id/reminders"]);
 });
 
 test("each staff save is authorized by its own write without a context read", async ({ page, acceptance, completions }) => {

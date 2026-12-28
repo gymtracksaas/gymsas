@@ -142,6 +142,20 @@ memberships, periods, dates, prices, payments, receipts and photo.
 A move runs at most 7 statements in one transaction. Migration `20261228024000` must be
 applied before the API that uses it.
 
+## Confirmed reminders
+
+Staff can [confirm a WhatsApp reminder](memberships.md#confirmed-reminders). Two reads show
+it, and both need `members.read` and `memberships.read`.
+
+- `GET /members/:memberId/last-reminder?kind=` returns `{ lastReminder }`: the newest one of
+  this kind in the last 24 hours, or `null`. `overdue` also needs `periods.read`. The rule is
+  for the member, not for one period, and uses the database clock. It adds 1 business
+  statement (`member_last_reminder`).
+- `GET /members/:memberId?include=reminders` adds `reminders`: at most 5, of any age, newest
+  first. It is `null` without `memberships.read`, and leaves out `overdue` lines without
+  `periods.read`. It adds 1 statement (`member_recent_reminders`) to the same transaction.
+  Without `include` the answer and its cost do not change. Any other query field is a `400`.
+
 ## Paging
 
 `GET /members` supports a UUID `afterId` for forward paging by creation time and

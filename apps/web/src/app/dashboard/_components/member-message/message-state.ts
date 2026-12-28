@@ -1,4 +1,5 @@
 import type { MessageCheck, MessageCheckOutcome, ReceiptDetails, ReminderDetails } from "./check.ts";
+import type { ReminderKind } from "./last-reminder.ts";
 import { whatsappDigits } from "./link.ts";
 
 export type ReminderFacts = {
@@ -25,6 +26,11 @@ export type MessageState = {
   facts: ReminderFacts | ReceiptFacts;
   lock: "hidden" | "denied" | null;
 };
+
+export function reminderKind({ dateKind, ended }: ReminderFacts): ReminderKind {
+  if (dateKind === "payment-due") return "overdue";
+  return ended ? "expired" : "expiring";
+}
 
 export const HIDDEN_CHANGE_MESSAGE = "Ce reçu ou cet abonnement a changé. Demandez au propriétaire.";
 export const BLOCKED_WINDOW_MESSAGE = "Votre navigateur a bloqué la fenêtre. Ouvrez WhatsApp avec ce lien ou copiez le message.";

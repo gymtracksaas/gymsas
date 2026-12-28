@@ -1,5 +1,5 @@
+import type { ReminderKind } from "../_components/member-message/last-reminder";
 import type { Deadline, MemberPeriod } from "../deadlines/contracts";
-import type { ReminderKind } from "../deadlines/reminder";
 import type { EffectiveMembershipStatus } from "../memberships/validity";
 
 type ReminderMembership = { id: string; endDate: string; validity: { status: EffectiveMembershipStatus } };

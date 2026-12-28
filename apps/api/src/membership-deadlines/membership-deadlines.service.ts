@@ -9,6 +9,7 @@ import { translateCustomerDatabaseError } from '../customer-domain/errors/databa
 import { DatabaseService, type DatabaseTransaction, type IdentityReadBudget } from '../database/database.service.js';
 import { reserveReadStatement } from '../database/read-budget.js';
 import { customers, membershipPeriods, membershipPlans, memberships, periodSettlements, sites } from '../database/schema/index.js';
+import { confirmReminder, type Reminder } from '../member-reminders/member-reminders.js';
 import { periodState } from '../payments/financial-read.service.js';
 import { deadlinesCsvChunks, type CsvRow } from './deadlines-csv.js';
 import { decideMessageCheck, type MessageCheck, type MessageCheckAnswer } from './message-check.js';
@@ -437,7 +438,7 @@ const paymentsPermission = { resource: 'memberships', permission: 'payments.read
 @Injectable()
 export class MembershipDeadlinesService {
   constructor(
-    database: DatabaseService,
+    private readonly database: DatabaseService,
     private readonly rbacRollout: RbacRolloutState = RbacRolloutState.disabled(),
     private readonly credentialGate: CredentialGateService = new CredentialGateService(database),
   ) {}
@@ -489,6 +490,16 @@ export class MembershipDeadlinesService {
       if (error instanceof CredentialGateReadException) throw error;
       throw translateCustomerDatabaseError(error);
     }
+  }
+
+  confirmReminder(
+    user: AuthenticatedUser,
+    organizationHeader: unknown,
+    membershipId: unknown,
+    key: unknown,
+    body: unknown,
+  ): Promise<Reminder> {
+    return confirmReminder(this.database, this.rbacRollout, user, { organizationHeader, membershipId, key, body });
   }
 
   async readPreviewPage(

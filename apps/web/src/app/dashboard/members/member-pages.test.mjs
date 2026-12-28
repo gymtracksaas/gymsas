@@ -258,3 +258,18 @@ test("the profile offers the move only to people who may do it, without another 
   }
   assert.deepEqual((await profile({ workspaceOrganization: mover })).paths, [`/members/${id(51)}`]);
 });
+
+test("the profile shows the confirmed reminders in the page and the popup without another read", async () => {
+  const reminder = { id: id(90), kind: "overdue", language: "en", subjectDate: "2026-12-01", sentAt: "2020-01-05T09:00:00Z", sentByName: "Hamza" };
+  const read = (reminders, inDialog) => render("members/[memberId]/screen.tsx", {
+    [`/members/${id(51)}`]: { ...member(1), reminders }, "/memberships": page([]), "/membership-periods": { items: [], limit: 12, offset: 0, hasMore: false },
+  }, { name: "MemberProfileScreen", inDialog });
+  for (const inDialog of [false, true]) {
+    const { text, paths, queries } = await read([reminder], inDialog);
+    assert.match(text, /Derniers rappels Paiement à régler Paiement du 01\/12\/2026 · English Envoi confirmé par Hamza le 05\/01\/2020 à 10:00/);
+    assert.deepEqual(queries[`/members/${id(51)}`], { include: "reminders" });
+    assert.equal(paths.length, 3);
+    assert.match((await read([], inDialog)).text, /Derniers rappels Aucun rappel confirmé\./);
+    assert.doesNotMatch((await read(null, inDialog)).text, /Derniers rappels/);
+  }
+});

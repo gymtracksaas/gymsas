@@ -13,6 +13,7 @@ export * from './memberships.schema.js';
 export * from './customer-relations.js';
 export * from './member-site-moves.schema.js';
 export * from './membership-periods.schema.js';
+export * from './member-reminders.schema.js';
 export * from './payments.schema.js';
 export * from './period-settlements.schema.js';
 export * from './payment-reversals.schema.js';

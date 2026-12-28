@@ -887,6 +887,85 @@ defaultActionsTest("a cashier collects from the member popup and prepares only t
   }
 });
 
+test("a confirmed reminder is saved once and warns a colleague who can still continue", async ({ page, browser, acceptance }) => {
+  const { owner, manager } = JOURNEY_FIXTURES;
+  const { harness } = acceptance;
+  const org = randomUUID(), site = randomUUID(), staff = randomUUID(), member = randomUUID(), plan = randomUUID();
+  const membership = randomUUID(), first = randomUUID(), second = randomUUID();
+  harness.adminSql(`
+    INSERT INTO app.organizations(id,name,slug,status) VALUES ('${org}','Reminder test','reminder-${org}','active');
+    INSERT INTO app.sites(id,organization_id,name,timezone) VALUES ('${site}','${org}','Reminder site','Africa/Casablanca');
+    INSERT INTO app.staff_memberships(organization_id,auth_user_id,role) VALUES ('${org}','${owner.userId}','owner');
+    INSERT INTO app.staff_memberships(id,organization_id,auth_user_id,role,display_name) VALUES ('${staff}','${org}','${manager.userId}','manager','Hamza');
+    INSERT INTO app.site_assignments(organization_id,staff_membership_id,site_id) VALUES ('${org}','${staff}','${site}');
+    INSERT INTO app.customers(id,organization_id,site_id,first_name,last_name,phone) VALUES ('${member}','${org}','${site}','Youssef','Member','+212600000793');
+    INSERT INTO app.membership_plans(id,organization_id,name,duration_months,price) VALUES ('${plan}','${org}','Mensuel',1,300);
+    INSERT INTO app.memberships(id,organization_id,site_id,customer_id,membership_plan_id,start_date,end_date)
+      VALUES ('${membership}','${org}','${site}','${member}','${plan}','2020-01-01','2020-02-29');
+    INSERT INTO app.membership_periods(id,organization_id,site_id,customer_id,membership_id,starts_on,ends_on_exclusive,due_date,price_minor) VALUES
+      ('${first}','${org}','${site}','${member}','${membership}','2020-01-01','2020-02-01','2020-01-01',30000),
+      ('${second}','${org}','${site}','${member}','${membership}','2020-02-01','2020-03-01','2020-02-01',30000);`);
+  const saved = () => harness.queryRows(`SELECT kind, language, period_id::text AS period, sent_by_name AS sender FROM app.member_reminders WHERE organization_id = '${org}'`);
+  const profileUrl = `/dashboard/members/${member}?organization=${org}`;
+  const reminderOf = (on: Page, dueDate: string) => on.getByRole("region", { name: "Règlements", exact: true })
+    .getByRole("listitem").filter({ hasText: dueDate }).getByRole("button", { name: "Rappel WhatsApp", exact: true });
+  const openWhatsapp = async (on: Page) => {
+    const opened = on.context().waitForEvent("page");
+    await on.getByRole("dialog", { name: "Message WhatsApp" }).getByRole("button", { name: "Ouvrir WhatsApp", exact: true }).click();
+    const whatsapp = await opened;
+    await whatsapp.waitForURL(/^https:\/\/wa\.me\/212600000793\?/);
+    await whatsapp.close();
+  };
+  const stubWhatsapp = (on: Page) => on.context().route("https://wa.me/**", (route) => route.fulfill({ contentType: "text/html", body: "<title>WhatsApp</title>" }));
+
+  await stubWhatsapp(page);
+  await signIn(page, manager);
+  await page.goto(profileUrl);
+  await expect(page.getByText("Aucun rappel confirmé.", { exact: true })).toBeVisible();
+  await reminderOf(page, "01/01/2020").click();
+  const popup = page.getByRole("dialog", { name: "Message WhatsApp" });
+  const question = popup.getByRole("group", { name: "Avez-vous envoyé le message ?" });
+  await expect(popup).toBeVisible();
+  await expect(question, "nothing is asked before WhatsApp opens").toHaveCount(0);
+
+  await openWhatsapp(page);
+  await expect(question).toBeVisible();
+  await question.getByRole("button", { name: "Pas envoyé", exact: true }).click();
+  await expect(question).toHaveCount(0);
+  await expect(popup.getByRole("button", { name: "Ouvrir WhatsApp", exact: true })).toBeFocused();
+  expect(saved(), "the answer no saves nothing").toEqual([]);
+
+  await openWhatsapp(page);
+  await question.getByRole("button", { name: "Message envoyé", exact: true }).press("Enter");
+  await expect(popup.getByRole("status").filter({ hasText: "Rappel enregistré." })).toBeVisible();
+  await expect(question).toHaveCount(0);
+  expect(saved()).toEqual([{ kind: "overdue", language: "fr", period: first, sender: "Hamza" }]);
+  await page.keyboard.press("Escape");
+  await expect(popup).toHaveCount(0);
+  const reminders = page.getByRole("region", { name: "Derniers rappels", exact: true });
+  await expect(reminders.getByRole("listitem")).toHaveCount(1);
+  await expect(reminders).toContainText("Paiement du 01/01/2020 · Français");
+  await expect(reminders).toContainText("Envoi confirmé par Hamza");
+
+  const colleague = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  try {
+    await stubWhatsapp(colleague);
+    await signIn(colleague, owner);
+    await colleague.goto(new URL(profileUrl, page.url()).href);
+    await reminderOf(colleague, "01/02/2020").click();
+    const warned = colleague.getByRole("dialog", { name: "Message WhatsApp" });
+    await expect(warned.getByRole("status").filter({ hasText: /^Rappel envoyé par Hamza .* pour le paiement du 01\/01\/2020\. Vous pouvez continuer\.$/ })).toBeVisible();
+    await expect.poll(() => colleague.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
+    await openWhatsapp(colleague);
+    await expect(warned.getByRole("group", { name: "Avez-vous envoyé le message ?" })).toBeVisible();
+    await colleague.keyboard.press("Escape");
+    await expect(warned).toHaveCount(0);
+  } finally {
+    await colleague.close();
+  }
+  expect(saved(), "closing the question saves nothing").toHaveLength(1);
+});
+
 test("reversal offers code setup after a reset leaves the loaded page with a stale configured code", async ({ page, request, acceptance }) => {
   const owner = JOURNEY_FIXTURES.owner;
   const { harness, auth } = acceptance;

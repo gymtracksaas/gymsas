@@ -90,7 +90,7 @@ module.registerHooks({
   },
 });
 
-const { createMemberAction, moveMemberAction, updateMemberAction, updateMemberPhoneAction } = await import("./actions.ts");
+const { confirmReminderAction, createMemberAction, moveMemberAction, updateMemberAction, updateMemberPhoneAction } = await import("./actions.ts");
 
 const API_URL = "https://api.example.test";
 process.env.NEXT_PUBLIC_API_URL = API_URL;
@@ -540,5 +540,41 @@ test("an invalid move never reaches the API", async () => {
     ["../staff", ATTEMPT_KEY, move], [MEMBER_ID, "short", move], [MEMBER_ID, ATTEMPT_KEY, { ...move, toSiteId: SITE_ID }],
     [MEMBER_ID, ATTEMPT_KEY, { ...move, toSiteId: "x" }], [MEMBER_ID, ATTEMPT_KEY, { ...move, reason: "a".repeat(501) }],
   ]) assert.equal((await moveMemberAction(ORGANIZATION_ID, memberId, key, value)).ok, false);
+  assert.equal(calls.length, 0);
+});
+
+const sentReminder = { kind: "overdue", language: "darija", periodId: id(8) };
+const savedReminder = { id: id(9), kind: "overdue", language: "darija", subjectDate: "2026-12-01", sentAt: "2026-12-28T10:00:00.000Z", sentByName: null };
+const confirmReminder = (changes = {}) => confirmReminderAction(ORGANIZATION_ID, changes.membershipId ?? id(7), changes.key ?? ATTEMPT_KEY, changes.reminder ?? sentReminder);
+
+test("a confirmed reminder is one write with its key, without the text or the phone, and reloads no page", async () => {
+  respond = () => Response.json(savedReminder, { status: 201 });
+  assert.deepEqual(await confirmReminder(), { ok: true });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].method, "POST");
+  assert.ok(calls[0].url.endsWith(`/membership-deadlines/${id(7)}/reminders`));
+  assert.equal(calls[0].headers["idempotency-key"], ATTEMPT_KEY);
+  assert.deepEqual(JSON.parse(calls[0].body), sentReminder);
+  assert.deepEqual(probe.revalidated, []);
+});
+
+test("each refused or unconfirmed reminder keeps its reason", async () => {
+  for (const [status, code, reason] of [
+    [401, "UNAUTHENTICATED", "session"], [403, "FORBIDDEN", "access"], [404, "NOT_FOUND", "access"],
+    [409, "ORGANIZATION_NOT_ACTIVE", "inactive"], [409, "BUSINESS_CONFLICT", "failed"], [400, "VALIDATION_ERROR", "failed"],
+  ]) {
+    respond = () => clientError(status, code);
+    assert.deepEqual(await confirmReminder(), { ok: false, reason }, code);
+  }
+  for (const answer of [serverError, () => Response.json({ ...savedReminder, kind: "expired" }), () => { throw new TypeError("fetch failed"); }]) {
+    respond = answer;
+    assert.deepEqual(await confirmReminder(), { ok: false, reason: "uncertain" });
+  }
+});
+
+test("an invalid reminder never reaches the API", async () => {
+  for (const changes of [
+    { membershipId: "../members" }, { key: "short" }, { reminder: { ...sentReminder, periodId: null } }, { reminder: { ...sentReminder, message: "Salam" } },
+  ]) assert.deepEqual(await confirmReminder(changes), { ok: false, reason: "failed" });
   assert.equal(calls.length, 0);
 });

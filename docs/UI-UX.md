@@ -274,6 +274,9 @@ Forms ask before discarding typed values, through
   date and amount) and **Paiements**. Past payments load only after **Voir les paiements**, at most 25,
   newest first. Without the right, the section makes no request and a short text says that the role
   does not allow it.
+- Below them, **Derniers rappels** lists at most five confirmed reminders, newest first: type, date concerned, language,
+  person and time. It comes with the profile read. It says **Aucun rappel confirmé.** when empty, and is not shown to a role
+  that may not read memberships.
 - Staff edit, collect, renew, open a receipt or prepare a WhatsApp message from the profile. After a payment,
   **Préparer le reçu WhatsApp** makes one read and shows a receipt that names the paid period. Show one
   popup at a time: the profile is hidden while another popup is open and comes back when it closes.
@@ -334,7 +337,17 @@ Forms ask before discarding typed values, through
   the current values and keeps the typed words. If the browser blocks the window, the popup shows a link.
 - Without a usable phone, people who can edit the member see **Ajouter un numéro**; others are told
   whom to ask. Copying still works.
-- The staff member sends the message in WhatsApp. Never say that a message was sent or received.
+- The staff member sends the message in WhatsApp. GymTrack cannot see it, so never say that WhatsApp sent or delivered a
+  message, or that the member received it. One exception exists: a reminder that a person confirmed may be shown as sent by
+  that person, as in « Rappel envoyé par Hamza ».
+- After a reminder opened WhatsApp, also with the link of a blocked window, the popup asks **Avez-vous envoyé le message ?**
+  The question takes the focus and stays until it is answered or the popup is closed. **Pas envoyé** and closing save nothing
+  and make no request. **Message envoyé** saves one line with the type, language and period of that opening, never the text or
+  the phone. A lost answer keeps the question with **Réessayer l’enregistrement**, which sends the same request. The focus then returns to
+  **Ouvrir WhatsApp** and the result is announced. A receipt has no question.
+- When a reminder popup opens, it reads the last confirmed reminder of the same type for this member once, and again if the
+  type changes. Within 24 hours it shows who, when (in the time of the site) and for which date. Staff can always continue.
+  Nothing is shown while it reads or when there is none; a failed read shows one quiet line.
 - Échéances CSV export reports an empty export instead of downloading a
   header-only file.
 - The cash ledger identifies the original collector by an authorized display name or role, including Owners, with an unknown-author fallback. The collector filter uses the same labels and includes deactivated accounts.

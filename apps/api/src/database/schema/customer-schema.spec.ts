@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { getTableConfig } from 'drizzle-orm/pg-core';
-import { customers, membershipPlans, memberships, memberSiteMoves } from './index.js';
+import { customers, membershipPlans, memberships, memberReminders, memberSiteMoves } from './index.js';
 import {
   toMember,
   toMembershipPlan,
@@ -131,6 +131,20 @@ describe('canonical customer SQL mapping', () => {
       'member_site_moves_customer_fkey', 'member_site_moves_from_site_fkey', 'member_site_moves_to_site_fkey',
     ]);
     expect(config.indexes.map((item) => item.config.name)).toEqual(['member_site_moves_customer_idx']);
+  });
+  it('maps the confirmed member reminders', () => {
+    const config = getTableConfig(memberReminders);
+    expect([config.schema, config.name]).toEqual(['app', 'member_reminders']);
+    expect(config.columns.map((column) => column.name)).toEqual([
+      'id', 'organization_id', 'customer_id', 'membership_id', 'period_id', 'kind', 'language', 'subject_date',
+      'sent_at', 'sent_by_auth_user_id', 'sent_by_name',
+    ]);
+    expect(config.columns.filter((column) => !column.notNull).map((column) => column.name)).toEqual(['period_id', 'sent_by_name']);
+    expect(config.foreignKeys.map((fk) => [fk.getName(), fk.onDelete])).toEqual([
+      ['member_reminders_customer_fkey', 'restrict'], ['member_reminders_membership_fkey', 'restrict'],
+      ['member_reminders_period_fkey', 'restrict'],
+    ]);
+    expect(config.indexes.map((item) => item.config.name)).toEqual(['member_reminders_customer_idx']);
   });
   it('maps public names and exact values without SQL aliases leaking', () => {
     const base = {

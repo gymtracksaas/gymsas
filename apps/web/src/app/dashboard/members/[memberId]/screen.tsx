@@ -5,12 +5,13 @@ import { PageHeader } from "@/components/page-header";
 import type { PaginationNavigation } from "@/components/pagination";
 import { StatusPill } from "@/components/status";
 import { memberReference } from "@/lib/member-code";
+import { MOROCCO_TIME_ZONE } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { FormDialogBody } from "../../_components/dashboard-form-dialog";
 import { Detail, DetailCard, DetailList, ReadOnlyNotice } from "../../_components/record-ui";
 import { ProfilePhoto } from "../../_components/profile-photo";
 import { createCustomerApiRequester } from "@/lib/api/customer-api";
-import { canEditMemberSite, canMoveMember, memberDetailHref, memberResponseValidator, memberEditHref, memberListHref, memberSiteName, validUuid, type Member, type MemberListFilters } from "../contracts";
+import { canEditMemberSite, canMoveMember, memberDetailHref, memberEditHref, memberListHref, memberSiteName, validUuid, type MemberListFilters } from "../contracts";
 import { MemberFailure } from "../_components/member-state";
 import { WorkspaceRefusal, resolveRefusedWorkspace } from "../../_components/workspace-refusal";
 import { canReadMembers, pageRefusalMessage } from "../../_lib/page-access";
@@ -21,7 +22,9 @@ import { MoveMemberButton } from "../_components/move-member-button";
 import { MemberMemberships } from "../_components/member-memberships";
 import { MemberPayments } from "../_components/member-payments";
 import { MemberPeriods } from "../_components/member-periods";
+import { RecentReminders } from "../_components/recent-reminders";
 import { readMemberMemberships, readMemberPeriods, sectionOffset } from "../member-profile-reads";
+import { memberProfileValidator, type MemberProfile } from "../profile-reminders";
 import { periodReminder, type ReminderChoice } from "../member-reminders";
 import { NO_MEMBERSHIPS_RIGHT, NO_PAYMENTS_RIGHT, NO_PERIODS_RIGHT } from "../profile-texts";
 import { workspaceHref } from "../../memberships/navigation";
@@ -44,11 +47,11 @@ export async function MemberProfileScreen({ params, searchParams, inDialog = fal
   if (typeof selection.organizationId !== "string") return <MemberFailure failure="validation" inDialog={inDialog} />;
   if (!validUuid(memberId)) return <MemberFailure failure="not-found" inDialog={inDialog} />;
   const request = createCustomerApiRequester();
-  const result = await request<Member>({
-    path: `/members/${memberId.toLowerCase()}`,
+  const result = await request<MemberProfile>({
+    path: `/members/${memberId.toLowerCase()}?include=reminders`,
     organizationId: selection.organizationId,
     authorizeOrganization: canReadMembers,
-    validateResponse: memberResponseValidator(selection.organizationId, memberId),
+    validateResponse: memberProfileValidator(selection.organizationId, memberId),
   });
   if (!result.ok) {
     if (result.failure === "forbidden") {
@@ -169,6 +172,8 @@ export async function MemberProfileScreen({ params, searchParams, inDialog = fal
           <h2 className="text-lg font-semibold" id="member-payments-title">Paiements</h2>
           <p className="text-sm text-muted-foreground">{NO_PAYMENTS_RIGHT}</p>
         </section>}
+
+    {member.reminders ? <RecentReminders reminders={member.reminders} timeZone={site?.timezone ?? MOROCCO_TIME_ZONE} /> : null}
     </div>
     </div>
     </CheckoutWorkspace>

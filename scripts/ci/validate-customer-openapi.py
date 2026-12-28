@@ -215,7 +215,7 @@ def validate_customer():
     # --- exact path set, no /v1 -------------------------------------------------
     paths = sorted(doc["paths"])
     expected = sorted([
-        "/staff", "/members", "/members/{memberId}", "/members/{memberId}/site", "/members/register-and-collect",
+        "/staff", "/members", "/members/{memberId}", "/members/{memberId}/last-reminder", "/members/{memberId}/site", "/members/register-and-collect",
         "/announcements", "/announcements/count", "/announcements/history", "/announcements/recipients",
         "/announcements/{id}/withdraw", "/announcements/{id}/read", "/announcements/{id}/readers",
         "/membership-plans", "/membership-plans/{planId}",
@@ -255,7 +255,7 @@ def validate_customer():
                 check("409" in responses, f"{label}: missing 409")
                 check(op["requestBody"]["required"] is True,
                       f"{label}: requestBody not required")
-    check(ops == 27, f"expected 27 operations, found {ops}")
+    check(ops == 28, f"expected 28 operations, found {ops}")
 
     # --- query allowlists --------------------------------------------------------
     def params(path, method, location="query"):
@@ -275,6 +275,8 @@ def validate_customer():
           "history query keys")
     check(params("/members", "get") == ["afterId", "limit", "offset", "q", "siteId", "status"],
           f"member list query keys: {params('/members', 'get')}")
+    check(params("/members/{memberId}", "get") == ["include"], "member query keys")
+    check(params("/members/{memberId}/last-reminder", "get") == ["kind"], "last reminder query keys")
     check(params("/membership-plans", "get") == ["isActive", "limit", "offset", "q"],
           f"plan list query keys: {params('/membership-plans', 'get')}")
     check(params("/memberships", "get") == ["effectiveStatus", "include", "limit", "memberId", "offset", "siteId", "status"],
@@ -321,6 +323,14 @@ def validate_customer():
     check("validity" not in schemas["Membership"]["properties"], "mutation response must retain stored status only")
     for mutation in ("CreateMembership", "PatchMembership"):
         check("validity" not in schemas[mutation]["properties"], f"{mutation} cannot accept derived validity")
+
+    member, with_reminders = schemas["Member"], schemas["MemberWithReminders"]
+    check("reminders" not in member["properties"], "default member contract must remain unchanged")
+    check(with_reminders["required"] == [*member["required"], "reminders"]
+          and {**member["properties"], "reminders": with_reminders["properties"]["reminders"]} == with_reminders["properties"],
+          "a member with reminders is the member plus reminders")
+    check(set(schemas["Reminder"]["properties"]) == {"id", "kind", "language", "subjectDate", "sentAt", "sentByName"},
+          "a reminder never carries a phone, a text, a user ID, an email or a site")
 
     duplicate = schemas["PossibleDuplicate"]
     check(set(duplicate["properties"]) - set(duplicate["required"]) == {"membershipEndDate"},
