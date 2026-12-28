@@ -295,6 +295,15 @@ Forms ask before discarding typed values, through
   in the same dialog. **Inscrire un autre membre** starts a clean attempt.
   The direct URL supports refresh and recovery. There the receipt opens
   over a short confirmation with **Voir le reçu** for reopening it.
+- Before **Ajouter un membre** or **Nouveau membre et encaissement** saves, a member with the same phone or a very
+  close name opens **Ce membre existe peut-être déjà** inside the form. Each match shows its name, code and site, the
+  reason, and the membership end date only for a role that may read memberships. The title takes the focus.
+  **Ouvrir le profil** asks before typed values are lost, **Créer quand même** saves, and **Modifier les
+  informations** returns to the first name. Changing the name, phone or site removes the warning and its confirmation.
+  With a payment, the warning comes before the cash code is used, and staff type the code again.
+  Both forms share `members/_components/duplicate-warning.tsx`.
+- When the answer to **Ajouter le membre** is lost, the form stays locked with **Réessayer**, which sends the same
+  request again and shows the member already created.
 - Membership details lists up to twelve recent payment periods under
   Règlements for roles that can collect cash or read receipts, so a period due
   today is collectable before Échéances shows it as overdue. Each period opens

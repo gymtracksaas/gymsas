@@ -58,6 +58,7 @@ describe('gym history mapper', () => {
       erasedFields: [],
       permissions: null,
       sites: null,
+      duplicateCodes: [],
     });
   });
 
@@ -116,6 +117,15 @@ describe('gym history mapper', () => {
       sites: { addedIds: [siteId], removedIds: [] },
     });
     expect(historyEntry(row({ ...staff, metadata: { fromRoleName: 'Accueil', toRoleName: 'Accueil' } }))?.changes).toEqual([]);
+  });
+
+  it('shows at most five codes of the confirmed duplicates and nothing else', () => {
+    const line = (duplicateCodes: unknown) =>
+      historyEntry(row({ action: 'member.duplicate_confirmed', metadata: { duplicateCodes } }))?.duplicateCodes;
+    expect(line(['100', '124'])).toEqual(['100', '124']);
+    expect(line(['100', 'Karim', 124, '', null, '099'])).toEqual(['100']);
+    expect(line(['100', '101', '102', '103', '104', '105'])).toEqual(['100', '101', '102', '103', '104']);
+    expect(line('124')).toEqual([]);
   });
 
   it('drops a line whose target cannot be shown', () => {

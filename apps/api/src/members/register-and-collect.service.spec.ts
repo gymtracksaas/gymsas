@@ -306,6 +306,44 @@ describe('register-and-collect PIN gate', () => {
   });
 });
 
+describe('register-and-collect possible duplicates', () => {
+  const duplicate = {
+    id: otherSiteId, memberCode: '124', firstName: 'Karim', lastName: 'Tazi', siteId, siteName: 'Atlas One',
+    samePhone: true, sameName: false, membershipEndDate: '2026-12-31', shown: true,
+  };
+  const paidFixture = async () => baseFixture({
+    cashPinRequired: true,
+    staffCashPin: { verifier: await newVerifier('1234'), failures: 0, blockedUntil: null },
+    insertedMembership: createdMembership(25000n),
+    insertedPeriod: createdPeriod(25000n),
+    insertedCustomerId: newMemberId,
+    duplicates: [duplicate],
+  });
+
+  it('answers with the matches before it reads the PIN and writes nothing', async () => {
+    const { register, writes, statements } = setup(await paidFixture());
+    const { shown: _shown, ...expected } = duplicate;
+    expect(await register(body({ pin: '9999', confirmedDuplicateIds: [] }))).toEqual({ possibleDuplicates: [expected] });
+    expect(writes).toEqual([]);
+    expect(statements.some((statement) => statement.includes('staff_cash_pin'))).toBe(false);
+  });
+
+  it('checks the PIN again once the matches are confirmed and records the line', async () => {
+    const { register, writes } = setup(await paidFixture());
+    const confirmed = { confirmedDuplicateIds: [duplicate.id] };
+    await expect(register(body({ pin: '9999', ...confirmed }))).rejects.toMatchObject({ response: { code: 'CASH_CODE_INVALID' } });
+    expect(await register(body({ pin: '1234', ...confirmed }))).toMatchObject({ member: { id: newMemberId } });
+    expect(writes.filter(({ sql }) => sql?.includes('INSERT INTO private.audit_events'))).toHaveLength(1);
+  });
+
+  it.each([['text'], [[duplicate.id, duplicate.id]], [[1]], [null], [Array.from({ length: 6 }, () => duplicate.id)]])(
+    'rejects the confirmed ids %j', async (confirmedDuplicateIds) => {
+      const { register, selects } = setup(await paidFixture());
+      await expect(register(body({ confirmedDuplicateIds }))).rejects.toMatchObject({ response: { code: 'VALIDATION_ERROR' } });
+      expect(selects).toEqual([]);
+    });
+});
+
 describe('register-and-collect free plans', () => {
   it('exempts a free plan with no payment row and skips the PIN gate', async () => {
     const { register, writes, selects } = setup(baseFixture({

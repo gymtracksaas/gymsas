@@ -13,7 +13,7 @@ announcements and normal daily work (payments, registrations, renewals).
 
 | Category | Actions |
 | --- | --- |
-| `member` | `member.updated` |
+| `member` | `member.updated`, `member.duplicate_confirmed` |
 | `membership` | `membership.updated` |
 | `payment` | `payment.reverse` |
 | `staff` | `staff.created`, `staff_membership.deactivated`, `staff.assignment_changed`, `staff.cash_pin_reset` |
@@ -30,6 +30,9 @@ announcements and normal daily work (payments, registrations, renewals).
   the person's name.
 - Pages use `afterId` and `beforeId`, never an offset. Dates are days in
   `Africa/Casablanca`.
+- `member.duplicate_confirmed` says that a member was created despite similar profiles. Its
+  `duplicateCodes` hold only the codes of these profiles
+  ([rules](members.md#possible-duplicates)). A normal registration writes no line.
 - Lines written before migration `20261228005500` have no member code and may have no
   old values. They still open.
 

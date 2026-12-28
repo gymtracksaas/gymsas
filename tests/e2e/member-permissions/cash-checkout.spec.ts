@@ -1343,3 +1343,148 @@ test("Historique shows the owner an edited phone and a reversed payment, and ref
     await expect(page.getByRole("link", { name: "Historique", exact: true })).toHaveCount(0);
   });
 });
+
+test("a possible duplicate is compared before saving and one member is created after a double click or a lost answer", async ({ page, acceptance }, testInfo) => {
+  const { harness } = acceptance;
+  const { owner } = JOURNEY_FIXTURES;
+  const org = randomUUID(), site = randomUUID(), father = randomUUID(), plan = randomUUID();
+  harness.adminSql(`
+    INSERT INTO app.organizations(id,name,slug,status) VALUES ('${org}','Duplicate test','duplicate-${org}','active');
+    INSERT INTO app.staff_memberships(organization_id,auth_user_id,role,display_name) VALUES ('${org}','${owner.userId}','owner','Salma Bennis');
+    INSERT INTO app.sites(id,organization_id,name,timezone) VALUES ('${site}','${org}','Duplicate site','Africa/Casablanca');
+    INSERT INTO app.customers(id,organization_id,site_id,first_name,last_name,phone) VALUES ('${father}','${org}','${site}','Karim','Alaoui','+212600000789');
+    INSERT INTO app.membership_plans(id,organization_id,name,duration_months,price) VALUES ('${plan}','${org}','Mensuel',1,300);`);
+  const membersPath = `/dashboard/members?organization=${org}`;
+  const registerPath = `/dashboard/members/register?organization=${org}`;
+  const codeOf = (firstName: string) => String(harness.queryRows(
+    `SELECT member_code::text AS code FROM app.customers WHERE organization_id='${org}' AND first_name='${firstName}'`)[0]?.code);
+  const membersNamed = (firstName: string) => harness.queryRows(
+    `SELECT id FROM app.customers WHERE organization_id='${org}' AND first_name='${firstName}'`);
+  const fatherCode = codeOf("Karim");
+  const panel = page.getByRole("region", { name: "Ce membre existe peut-être déjà" });
+  const title = panel.getByRole("heading", { name: "Ce membre existe peut-être déjà" });
+  const createAnyway = panel.getByRole("button", { name: "Créer quand même" });
+  const dialog = page.getByRole("dialog", { name: "Ajouter un membre" });
+  const submit = dialog.getByRole("button", { name: "Ajouter le membre", exact: true });
+
+  await signIn(page, owner);
+
+  await test.step("the match appears on a phone before anything is saved", async () => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(membersPath);
+    await page.getByRole("button", { name: "Ajouter un membre", exact: true }).click();
+    await dialog.getByLabel("Site", { exact: true }).selectOption(site);
+    await dialog.getByLabel("Prénom", { exact: true }).fill("Yanis");
+    await dialog.getByLabel("Nom", { exact: true }).fill("Alaoui");
+    await dialog.getByLabel("Téléphone", { exact: true }).fill("06 00 00 07 89");
+    await submit.dblclick();
+    await expect(title).toBeFocused();
+    await expect(panel).toContainText("Karim Alaoui");
+    await expect(panel).toContainText(fatherCode);
+    await expect(panel).toContainText("Duplicate site");
+    await expect(panel).toContainText("Même téléphone");
+    await expect(panel).toContainText("Aucun abonnement");
+    await expect(panel).not.toContainText("Nom très proche");
+    expect(membersNamed("Yanis"), "nothing is created before the choice").toHaveLength(0);
+    await expect.poll(() => dialog.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+    for (const control of await panel.locator("a, button").all()) {
+      expect((await control.boundingBox())!.height).toBeGreaterThanOrEqual(43.5);
+    }
+    await captureProofScreenshot(page, testInfo, "possible-duplicate-phone", { fullPage: false });
+  });
+
+  await test.step("opening the profile asks first and an edit removes the warning", async () => {
+    await page.keyboard.press("Tab");
+    await expect(panel.getByRole("link", { name: `Ouvrir le profil : Karim Alaoui, ${fatherCode}` })).toBeFocused();
+    await page.keyboard.press("Enter");
+    const question = page.getByRole("alertdialog", { name: "Abandonner vos modifications ?" });
+    await question.getByRole("button", { name: "Continuer la saisie" }).click();
+    await expect(dialog.getByLabel("Prénom", { exact: true })).toHaveValue("Yanis");
+    await panel.getByRole("button", { name: "Modifier les informations" }).click();
+    await expect(panel).toHaveCount(0);
+    await expect(dialog.getByLabel("Prénom", { exact: true })).toBeFocused();
+    await submit.click();
+    await expect(title).toBeFocused();
+    await dialog.getByLabel("Téléphone", { exact: true }).fill("06 00 00 07 8");
+    await expect(panel).toHaveCount(0);
+    await dialog.getByLabel("Téléphone", { exact: true }).fill("06 00 00 07 89");
+    await submit.click();
+    await expect(title).toBeFocused();
+  });
+
+  await test.step("a double click on Créer quand même creates one member", async () => {
+    await createAnyway.dblclick();
+    await expect(page.getByRole("dialog", { name: "Membre ajouté" })).toBeVisible();
+    expect(membersNamed("Yanis")).toHaveLength(1);
+    expect(harness.queryRows(`SELECT first_name, phone FROM app.customers WHERE id='${father}'`)).toEqual([{ first_name: "Karim", phone: "+212600000789" }]);
+  });
+
+  await test.step("a retry after a lost answer finds the member already created", async () => {
+    await page.getByRole("button", { name: "Ajouter un autre membre" }).click();
+    await dialog.getByLabel("Prénom", { exact: true }).fill("Nadia");
+    await dialog.getByLabel("Nom", { exact: true }).fill("Tazi");
+    let lost = 0;
+    const routePattern = "**/dashboard/members?*";
+    await page.route(routePattern, async route => {
+      if (lost === 0 && route.request().method() === "POST" && route.request().headers()["next-action"]) {
+        lost += 1;
+        await route.fetch();
+        await route.abort("connectionreset");
+        return;
+      }
+      await route.continue();
+    });
+    try {
+      await submit.click();
+      await expect(dialog.getByText("Nous n’avons pas pu confirmer la création du membre.", { exact: false })).toBeFocused();
+      expect(membersNamed("Nadia"), "the lost answer had already saved the member").toHaveLength(1);
+      await dialog.getByRole("button", { name: "Réessayer", exact: true }).click();
+      await expect(page.getByRole("dialog", { name: "Membre ajouté" })).toBeVisible();
+      expect(membersNamed("Nadia")).toHaveLength(1);
+    } finally {
+      await page.unrouteAll({ behavior: "wait" });
+    }
+  });
+
+  await test.step("a registration with payment warns first, then saves and collects once", async () => {
+    await page.goto(registerPath);
+    await page.getByLabel("Formule", { exact: true }).selectOption(plan);
+    await page.getByLabel("Prénom", { exact: true }).fill("Lina");
+    await page.getByLabel("Nom", { exact: true }).fill("Alaoui");
+    await page.getByLabel("Téléphone", { exact: true }).fill("0600000789");
+    await page.getByRole("button", { name: "Confirmer l’encaissement" }).click();
+    await expect(title).toBeFocused();
+    await expect(page.getByText(/Une inscription précédente n’est pas encore confirmée/)).toHaveCount(0);
+    expect(membersNamed("Lina")).toHaveLength(0);
+    expect(harness.queryRows(`SELECT id FROM app.payments WHERE organization_id='${org}'`)).toHaveLength(0);
+    await createAnyway.dblclick();
+    await expect(page.getByRole("dialog", { name: "Membre inscrit" })).toBeVisible();
+    expect(membersNamed("Lina")).toHaveLength(1);
+    expect(harness.queryRows(`SELECT id FROM app.payments WHERE organization_id='${org}'`)).toHaveLength(1);
+  });
+
+  await test.step("Historique has one line for each confirmed duplicate", async () => {
+    await page.goto(`/dashboard/history?organization=${org}`);
+    await expect(page.locator("tbody").getByRole("row")).toHaveCount(2);
+    await expect(page.getByRole("row", { name: `Salma Bennis a créé le membre ${codeOf("Yanis")} malgré un profil semblable (${fatherCode})` })).toBeVisible();
+    await expect(page.getByRole("row", { name: `Salma Bennis a créé le membre ${codeOf("Lina")} malgré des profils semblables (${fatherCode}, ${codeOf("Yanis")})` })).toBeVisible();
+  });
+
+  await test.step("the warning comes before the cash code, which is never kept", async () => {
+    harness.adminSql(`INSERT INTO app.organization_cash_settings(organization_id, cash_pin_required, updated_by_auth_user_id)
+      VALUES ('${org}', true, '${owner.userId}');`);
+    await page.goto(registerPath);
+    await page.getByLabel("Formule", { exact: true }).selectOption(plan);
+    await page.getByLabel("Prénom", { exact: true }).fill("Karim");
+    await page.getByLabel("Nom", { exact: true }).fill("Alaoui");
+    const code = page.getByLabel("Code de caisse (4 chiffres)");
+    await code.fill("0000");
+    await page.getByRole("button", { name: "Confirmer l’encaissement" }).click();
+    await expect(title).toBeFocused();
+    await expect(panel).toContainText("Nom très proche");
+    await expect(code).toHaveValue("");
+    await createAnyway.click();
+    await expect(code, "the code is asked again before anything is sent").toBeFocused();
+    expect(membersNamed("Karim")).toHaveLength(1);
+  });
+});

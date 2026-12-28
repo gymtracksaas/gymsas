@@ -17,6 +17,7 @@ import {
   validateMember,
   validateMemberPage,
 } from "./contracts.ts";
+import { confirmedDuplicates, createdOrDuplicateWarning, setConfirmedDuplicates } from "./possible-duplicates.ts";
 
 const ORG = "00000000-0000-4000-8000-000000000001";
 const SITE_A = "00000000-0000-4000-8000-000000000021";
@@ -68,6 +69,35 @@ test("a member keeps its short code, and an API without codes stays valid", () =
     assert.deepEqual(validateMember(response), { ...MEMBER, memberCode: null });
   }
   for (const memberCode of ["099", "GT-1", 124, ""]) assert.throws(() => validateMember({ ...MEMBER, memberCode }), JSON.stringify(memberCode));
+});
+
+test("a possible duplicate keeps only its allowed fields and an end date only when the API sends one", () => {
+  const validate = createdOrDuplicateWarning(memberResponseValidator(ORG));
+  const match = { id: MEMBER.id, memberCode: "124", firstName: "Karim", lastName: "Alaoui", siteId: SITE_A, siteName: "Centre", samePhone: true, sameName: false };
+  const other = (n) => ({ ...match, id: `00000000-0000-4000-8000-00000000006${n}` });
+  assert.deepEqual(validate(MEMBER), MEMBER, "an answer without a warning is the created member");
+  assert.deepEqual(validate({ possibleDuplicates: [{ ...match, phone: "+212600000001" }] }), { possibleDuplicates: [match] });
+  for (const membershipEndDate of [null, "2026-12-31"]) {
+    assert.deepEqual(validate({ possibleDuplicates: [{ ...match, membershipEndDate }] }), { possibleDuplicates: [{ ...match, membershipEndDate }] });
+  }
+  for (const possibleDuplicates of [
+    null, [], [null], [match, match], [0, 1, 2, 3, 4, 5].map(other),
+    ...[{ id: "x" }, { memberCode: null }, { memberCode: 124 }, { siteId: "x" }, { siteName: null }, { firstName: 1 }, { samePhone: "yes" },
+      { sameName: undefined }, { membershipEndDate: "31/12/2026" }].map((bad) => [{ ...match, ...bad }]),
+  ]) assert.throws(() => validate({ possibleDuplicates }), undefined, JSON.stringify(possibleDuplicates));
+});
+
+test("confirmed duplicates survive the form and a forged list is refused", () => {
+  const data = new FormData();
+  assert.deepEqual(confirmedDuplicates(data), []);
+  for (const ids of [[], [MEMBER.id, SITE_A]]) {
+    setConfirmedDuplicates(data, ids);
+    assert.deepEqual(confirmedDuplicates(data), ids);
+  }
+  for (const ids of [["x"], [MEMBER.id, MEMBER.id], Array.from({ length: 6 }, (_, n) => `00000000-0000-4000-8000-00000000006${n}`)]) {
+    setConfirmedDuplicates(data, ids);
+    assert.equal(confirmedDuplicates(data), null);
+  }
 });
 
 test("a member site is named from the authorized sites of the page", () => {

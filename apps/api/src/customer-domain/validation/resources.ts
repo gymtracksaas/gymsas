@@ -30,7 +30,7 @@ const membershipFields = {
 };
 
 export function createMember(value: unknown) {
-  const body = bodyRecord(value, ['siteId', ...Object.keys(memberFields)]);
+  const body = bodyRecord(value, ['siteId', ...Object.keys(memberFields), 'confirmedDuplicateIds']);
   required(body, ['siteId', 'firstName', 'lastName']);
   return {
     siteId: scalar.uuid(body.siteId),
@@ -41,6 +41,9 @@ export function createMember(value: unknown) {
     status: Object.hasOwn(body, 'status')
       ? memberFields.status(body.status)
       : ('active' as const),
+    ...(Object.hasOwn(body, 'confirmedDuplicateIds')
+      ? { confirmedDuplicateIds: scalar.confirmedDuplicateIds(body.confirmedDuplicateIds) }
+      : {}),
   };
 }
 export function patchMember(value: unknown) {

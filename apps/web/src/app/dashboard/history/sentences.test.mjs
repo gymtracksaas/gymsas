@@ -10,7 +10,7 @@ const entry = (action, overrides = {}) => ({
   id: id(1), action, category: "member", createdAt: "2026-12-28T10:00:00.000Z", siteId: id(2),
   actor: { authUserId: id(10), name: "Karim Alaoui" }, member: null,
   target: { type: "member", id: id(3), name: null },
-  membershipId: null, amountMinor: null, reason: null, changes: [], erasedFields: [], permissions: null, sites: null, ...overrides,
+  membershipId: null, amountMinor: null, reason: null, changes: [], erasedFields: [], permissions: null, sites: null, duplicateCodes: [], ...overrides,
 });
 const member = { id: id(3), code: "124", name: "Amina B", available: true };
 const named = (type, name) => ({ target: { type, id: id(6), name } });
@@ -21,6 +21,9 @@ const texts = (value) => historyDetails(value, sites).map((detail) =>
 test("each action has its own French sentence", () => {
   for (const [action, overrides, expected] of [
     ["member.updated", { member }, "a modifié la fiche du membre 124"],
+    ["member.duplicate_confirmed", { member, duplicateCodes: ["101"] }, "a créé le membre 124 malgré un profil semblable (101)"],
+    ["member.duplicate_confirmed", { member, duplicateCodes: ["101", "118"] }, "a créé le membre 124 malgré des profils semblables (101, 118)"],
+    ["member.duplicate_confirmed", {}, "a créé un membre malgré un profil semblable"],
     ["membership.updated", { member }, "a modifié l’abonnement du membre 124"],
     ["payment.reverse", { member, amountMinor: "20000" }, "a inversé un paiement de 200,00\u00a0MAD du membre 124"],
     ["payment.reverse", { member }, "a inversé un paiement du membre 124"],

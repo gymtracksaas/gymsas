@@ -7,7 +7,14 @@ import { CustomerDomainHttp, memberQuery, organizationHeader, rawCustomerQuery, 
 import { boundedRead } from '../database/read-budget.js';
 import { MembersReadService } from './members-read.service.js';
 import { MembersWriteService } from './members-write.service.js';
+import { isDuplicateWarning } from './possible-duplicates.js';
 import { RegisterAndCollectService } from './register-and-collect.service.js';
+
+async function withWarningStatus<T extends object>(response: Response, saved: Promise<T>): Promise<T> {
+  const answer = await saved;
+  if (isDuplicateWarning(answer)) response.status(HttpStatus.OK);
+  return answer;
+}
 
 @CustomerDomainHttp()
 @Controller('members')
@@ -49,16 +56,17 @@ export class MembersController {
   @CredentialGateInTransaction()
   @Post()
   @HttpCode(HttpStatus.CREATED)
-  create(@CurrentUser() user: AuthenticatedUser, @Headers('x-organization-id') rawOrganizationId: unknown, @Body() body: unknown) {
-    return this.writes.create(user, rawOrganizationId, body);
+  create(@CurrentUser() user: AuthenticatedUser, @Headers('x-organization-id') rawOrganizationId: unknown,
+    @Headers('idempotency-key') key: unknown, @Body() body: unknown, @Res({ passthrough: true }) response: Response) {
+    return withWarningStatus(response, this.writes.create(user, rawOrganizationId, body, key));
   }
 
   @CredentialGateInTransaction()
   @Post('register-and-collect')
   @HttpCode(HttpStatus.CREATED)
   register(@CurrentUser() user: AuthenticatedUser, @Headers('x-organization-id') rawOrganizationId: unknown,
-    @Headers('idempotency-key') key: unknown, @Body() body: unknown) {
-    return this.registerAndCollect.registerAndCollect(user, rawOrganizationId, key, body);
+    @Headers('idempotency-key') key: unknown, @Body() body: unknown, @Res({ passthrough: true }) response: Response) {
+    return withWarningStatus(response, this.registerAndCollect.registerAndCollect(user, rawOrganizationId, key, body));
   }
 
   @CredentialGateInTransaction()

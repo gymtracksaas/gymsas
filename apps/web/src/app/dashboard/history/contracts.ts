@@ -5,6 +5,7 @@ import type { ResponseValidator } from "@/lib/api/customer-api";
 
 export const HISTORY_PATH = "/dashboard/history";
 const HISTORY_PAGE_SIZE = 25;
+const MAX_DUPLICATE_CODES = 5;
 
 export const HISTORY_CATEGORY_LABELS = {
   member: "Membres",
@@ -46,6 +47,7 @@ export interface HistoryEntry {
   erasedFields: string[];
   permissions: { added: string[]; removed: string[] } | null;
   sites: { addedIds: string[]; removedIds: string[] } | null;
+  duplicateCodes: string[];
 }
 
 export interface HistoryPage {
@@ -115,6 +117,12 @@ function amount(value: unknown): string {
   return typeof value === "string" && MINOR.test(value) ? value : invalid();
 }
 
+function duplicateCodes(value: unknown): string[] {
+  if (value === undefined || value === null) return [];
+  const codes = list(value, (code) => parseMemberCode(code) ?? invalid());
+  return codes.length <= MAX_DUPLICATE_CODES ? codes : invalid();
+}
+
 function entry(value: unknown): HistoryEntry {
   const row = record(value);
   return {
@@ -139,6 +147,7 @@ function entry(value: unknown): HistoryEntry {
       const { addedIds, removedIds } = record(sites);
       return { addedIds: list(addedIds, uuid), removedIds: list(removedIds, uuid) };
     }),
+    duplicateCodes: duplicateCodes(row.duplicateCodes),
   };
 }
 

@@ -115,15 +115,15 @@ export async function recordCashPayment(tx: DatabaseTransaction, organizationId:
 type CashGateResult<G> = { applies: boolean; value?: G };
 type CashGate<G> =
   | ((tx: DatabaseTransaction) => Promise<CashGateResult<G>>)
-  | { withPolicy: (tx: DatabaseTransaction) => Promise<CashGateResult<G> & { pinRequired: boolean }> };
+  | { withPolicy: (tx: DatabaseTransaction, scope: CustomerScope) => Promise<CashGateResult<G> & { pinRequired: boolean }> };
 
-async function evaluateCashGate<G>(tx: DatabaseTransaction, organizationId: string, gate: CashGate<G>):
+async function evaluateCashGate<G>(tx: DatabaseTransaction, scope: CustomerScope, gate: CashGate<G>):
   Promise<CashGateResult<G> | undefined> {
   if (typeof gate !== 'function') {
-    const evaluated = await runObservedDatabaseTransaction('cash_gate_selection', () => gate.withPolicy(tx));
+    const evaluated = await runObservedDatabaseTransaction('cash_gate_selection', () => gate.withPolicy(tx, scope));
     return { applies: evaluated.pinRequired && evaluated.applies, value: evaluated.value };
   }
-  if (!(await cashPinRequired(tx, organizationId))) return undefined;
+  if (!(await cashPinRequired(tx, scope.organizationId))) return undefined;
   return runObservedDatabaseTransaction('cash_gate_selection', () => gate(tx));
 }
 
@@ -137,7 +137,7 @@ export async function withCashGate<T, G>(database: DatabaseService, user: Authen
     const code = pin();
     let gateValue: G | undefined;
     if (code !== undefined) {
-      const evaluated = await evaluateCashGate(tx, scope.organizationId, gate);
+      const evaluated = await evaluateCashGate(tx, scope, gate);
       gateValue = evaluated?.value;
       if (evaluated?.applies) {
         const error = await checkCashCode(tx, scope.organizationId, user.id, code);

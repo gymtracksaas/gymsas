@@ -285,6 +285,7 @@ describe('gym history on real PostgreSQL', () => {
     const gym = await createGym(admin);
     const user = { id: gym.owner };
     const created = await members().create(user, gym.org, { siteId: gym.site, firstName: 'Nora', lastName: 'Test' });
+    if ('possibleDuplicates' in created) throw new Error('Expected a created member');
     await members().patch(user, gym.org, created.id, { lastName: 'Essai' });
     await members().patch(user, gym.org, gym.member, { lastName: 'Autre' });
     await admin`DELETE FROM app.customers WHERE id = ${created.id}`;

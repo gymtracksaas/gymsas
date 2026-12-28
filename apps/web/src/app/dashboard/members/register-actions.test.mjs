@@ -205,6 +205,7 @@ test("a paid registration dispatches one idempotent POST and shows the receipt s
     phone: "0612345678",
     startDate: "2026-11-01",
     pin: "5614",
+    confirmedDuplicateIds: [],
   });
   assert.equal(state.outcomeUnknown, undefined);
   assert.equal(state.memberId, MEMBER_ID);
@@ -255,6 +256,20 @@ test("a retry after an unknown outcome reuses the same idempotency key and verif
   assert.equal(verified.outcomeUnknown, undefined, "the replay resolves the outcome");
   assert.equal(verified.memberId, MEMBER_ID);
   assert.deepEqual(probe.revalidated, []);
+});
+
+test("a possible duplicate stops the registration as a certain answer and the confirmed one keeps the key", async () => {
+  const possibleDuplicates = [{ id: id(51), memberCode: "124", firstName: "Karim", lastName: "Idrissi", siteId: SITE_ID, siteName: "Centre", samePhone: true, sameName: false }];
+  respond = () => Response.json({ possibleDuplicates });
+  const warned = await registerAndCollectAction({ message: null }, registrationForm());
+  assert.deepEqual(warned, { message: null, possibleDuplicates });
+
+  respond = () => Response.json({ member, membership, periodId: id(31), receipt }, { status: 201 });
+  const created = await registerAndCollectAction(warned, registrationForm({ confirmedDuplicateIds: id(51) }));
+  assert.equal(created.memberId, MEMBER_ID);
+  assert.equal(created.possibleDuplicates, undefined);
+  assert.deepEqual(registerCalls().map((call) => JSON.parse(call.body).confirmedDuplicateIds), [[], [id(51)]]);
+  assert.deepEqual(registerCalls().map((call) => call.headers["idempotency-key"]), [ATTEMPT_KEY, ATTEMPT_KEY]);
 });
 
 test("a definite refusal keeps its guidance and never revalidates", async () => {

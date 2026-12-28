@@ -36,6 +36,8 @@ matches them.
   Responses send both ([rules](api/members.md#member-code-and-member-number)).
 - Member search finds a full name in both orders and usual spelling variants, exact
   matches first ([rules](api/members.md#names)).
+- Both registrations can warn about possible duplicates before they create a member
+  ([rules](api/members.md#possible-duplicates)).
 
 ## Bounded reads
 

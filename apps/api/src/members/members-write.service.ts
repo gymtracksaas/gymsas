@@ -13,7 +13,16 @@ import { translateCustomerDatabaseError } from '../customer-domain/errors/databa
 import { uuid } from '../customer-domain/validation/scalars.js';
 import { createMember, patchMember } from '../customer-domain/validation/resources.js';
 import { customerPredicate, deferredInput, withCustomerWrite } from '../customer-domain/scope/customer-scope.js';
+import { previousRequestColumn, recordCommand, replayDecision, type PreviousRequest } from '../payments/idempotency.js';
+import { idempotencyKey } from '../payments/validation.js';
 import { requireMemberSite } from './member-site-access.js';
+import {
+  duplicateWarning,
+  possibleDuplicatesColumn,
+  recordConfirmedDuplicates,
+  type FoundDuplicate,
+  type PossibleDuplicates,
+} from './possible-duplicates.js';
 
 /**
  * Member writes for legacy Owner/Manager staff and, since GYM-90, for custom
@@ -39,19 +48,47 @@ export class MembersWriteService {
     private readonly rbacRollout: RbacRolloutState = RbacRolloutState.disabled(),
   ) {}
 
-  async create(user: AuthenticatedUser, organizationHeader: unknown, body: unknown): Promise<Member> {
-    const deferred = deferredInput(() => createMember(body));
+  async create(user: AuthenticatedUser, organizationHeader: unknown, body: unknown, rawKey?: unknown):
+    Promise<Member | PossibleDuplicates> {
+    const deferred = deferredInput(() => ({
+      input: createMember(body),
+      key: rawKey === undefined ? undefined : idempotencyKey(rawKey),
+    }));
     try {
       return await withCustomerWrite(this.database, user, {
         organizationHeader, resource: 'members',
         permission: 'members.create',
         alsoRequire: 'members.read',
         rbacRollout: this.rbacRollout,
-        resolveSiteId: () => deferred.value().siteId,
+        resolveSiteId: () => deferred.value().input.siteId,
       }, async (tx, scope) => {
-        const input = deferred.value();
+        const { input, key } = deferred.value();
         await requireMemberSite(tx, scope.organizationId, input.siteId);
         const values = memberInsert(scope.organizationId, input);
+        const command = key === undefined
+          ? undefined
+          : { organizationId: scope.organizationId, actorAuthUserId: user.id, operation: 'member.create', key };
+        const saved = command === undefined && input.confirmedDuplicateIds === undefined
+          ? undefined
+          : (await tx.execute<{ previous: PreviousRequest; duplicates: FoundDuplicate[] | null }>(sql`
+            SELECT ${command === undefined ? sql`NULL::jsonb` : previousRequestColumn(command)} AS previous,
+              ${possibleDuplicatesColumn(scope, input, this.rbacRollout)} AS duplicates`))[0];
+        const { resourceId, hash } = replayDecision(saved?.previous, {
+          siteId: values.siteId,
+          firstName: values.firstName,
+          lastName: values.lastName,
+          phone: values.phone,
+          email: values.email,
+          status: values.status,
+        });
+        if (resourceId !== undefined) {
+          const [member] = await tx.select().from(customers)
+            .where(and(eq(customers.id, resourceId), customerPredicate(scope, customers)));
+          if (!member) throw new CustomerDomainError('NOT_FOUND');
+          return toMember(member);
+        }
+        const warning = duplicateWarning(saved?.duplicates, input.confirmedDuplicateIds);
+        if (warning) return warning;
         const [inserted] = await tx.execute<{
           id: string;
           organizationId: string;
@@ -80,6 +117,10 @@ export class MembersWriteService {
         if (!inserted || inserted.organizationId !== scope.organizationId || inserted.siteId !== input.siteId) {
           throw new CustomerDomainError('INTERNAL_ERROR');
         }
+        if (command) await recordCommand(tx, command, hash, 'member', inserted.id);
+        await recordConfirmedDuplicates(tx, {
+          organizationId: scope.organizationId, siteId: inserted.siteId, memberId: inserted.id, actorAuthUserId: user.id,
+        }, saved?.duplicates, input.confirmedDuplicateIds);
         return toMember({
           ...inserted,
           memberNumber: BigInt(inserted.memberNumber),

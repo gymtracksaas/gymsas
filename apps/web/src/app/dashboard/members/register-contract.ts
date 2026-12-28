@@ -1,6 +1,7 @@
 import type { CustomerFailure, ResponseValidator } from "@/lib/api/customer-api";
 
 import { INVALID_MEMBER_PHONE_MESSAGE, validateMember, type Member } from "./contracts.ts";
+import { confirmedDuplicates } from "./possible-duplicates.ts";
 import { validateMembership, type Membership } from "../memberships/contracts.ts";
 import { cashCodeCopy } from "../deadlines/cash-code-copy.ts";
 import { cashRecovery } from "../deadlines/checkout-recovery.ts";
@@ -39,6 +40,7 @@ export interface RegisterCollectFields {
   startDate: string | null;
   pin: string | null;
   idempotencyKey: string;
+  confirmedDuplicateIds: string[];
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -89,6 +91,8 @@ export function registerCollectFields(data: FormData): RegisterCollectFields | n
   const pin = value("pin");
   if (startDate && !DATE.test(startDate)) return null;
   if (pin && !PIN.test(pin)) return null;
+  const confirmedDuplicateIds = confirmedDuplicates(data);
+  if (!confirmedDuplicateIds) return null;
   return {
     organizationId,
     siteId,
@@ -100,6 +104,7 @@ export function registerCollectFields(data: FormData): RegisterCollectFields | n
     startDate: startDate || null,
     pin: pin || null,
     idempotencyKey,
+    confirmedDuplicateIds,
   };
 }
 
@@ -113,6 +118,7 @@ export function registerCollectBody(fields: RegisterCollectFields): Record<strin
     ...(fields.email ? { email: fields.email } : {}),
     ...(fields.startDate ? { startDate: fields.startDate } : {}),
     ...(fields.pin ? { pin: fields.pin } : {}),
+    confirmedDuplicateIds: fields.confirmedDuplicateIds,
   };
 }
 

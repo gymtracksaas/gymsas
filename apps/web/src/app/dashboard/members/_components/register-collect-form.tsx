@@ -15,6 +15,7 @@ import { markDashboardDataChanged } from "@/lib/view-data/route-freshness";
 import { acknowledgeRegistrationAttempt, clearRejectedRegistrationAttempt, readRegistrationAttempt, saveRegistrationAttempt } from "../register-attempt";
 import { memberDetailHref, memberListHref } from "../contracts";
 import { authorizedChoice, cashCodeSetupResolved, registerPinRequired, replayableRegistration, retryBlocked } from "../register-contract";
+import { setConfirmedDuplicates } from "../possible-duplicates";
 import { cashCodeCopy } from "../../deadlines/cash-code-copy";
 import { CodeButton } from "../../deadlines/checkout-triggers";
 import { useCheckoutWorkspace } from "../../deadlines/checkout-workspace";
@@ -22,6 +23,7 @@ import { formatPrice, formatSiteDate, MOROCCO_TIME_ZONE } from "@/lib/format";
 import { membershipWindow, receiptLabels, siteToday } from "../../deadlines/receipt";
 import type { ReceiptSummary } from "../../deadlines/receipt";
 import { useDialogDismiss } from "../../_components/dashboard-form-dialog";
+import { DuplicateWarningPanel, useDuplicateWarning } from "./duplicate-warning";
 import { RegistrationReceipt, formatRegisteredMemberLabel, RegistrationReceiptDialog } from "./registration-receipt-dialog";
 
 const LABEL = "block text-sm font-medium text-foreground";
@@ -92,6 +94,7 @@ export function RegisterCollectForm({
     }
     setAcknowledgementFailed(true);
   }
+  const [attempt, setAttempt] = useState<FormData | null>(null);
   const [state, formAction, pending] = useActionState<RegisterCollectFormState, FormData>(async (previous, data) => {
     const next = await registerAndCollectAction(previous, data);
     const dataKey = data.get("idempotencyKey");
@@ -100,16 +103,19 @@ export function RegisterCollectForm({
       clearConfirmedAttempt(key);
       markDashboardDataChanged({ sessionRevision: currentSessionRevision(), organizationId });
     }
+    if (next.possibleDuplicates) setAttempt(null);
     return next;
   }, { message: null });
-  const [uncertainKey, setUncertainKey] = useState<string>();
-  if (state.outcomeUnknown && uncertainKey !== attemptKey) setUncertainKey(attemptKey);
-  const recovering = typeof recovery.key === "string" || uncertainKey === attemptKey || state.outcomeUnknown === true;
+  const warning = useDuplicateWarning(state);
+  const [lastOutcome, setLastOutcome] = useState<"unknown" | "not-saved">();
+  const outcome = state.outcomeUnknown ? "unknown" : state.possibleDuplicates ? "not-saved" : lastOutcome;
+  if (outcome !== lastOutcome) setLastOutcome(outcome);
+  const recovering = outcome === "unknown" || (outcome === undefined && typeof recovery.key === "string");
   const storageReady = recovery.ready && recovery.key !== undefined && !storageFault;
 
   useEffect(() => {
     inFlight.current = false;
-    if (!state.message || state.receipt || state.outcomeUnknown) return;
+    if ((!state.message && !state.possibleDuplicates) || state.receipt || state.outcomeUnknown) return;
     try {
       clearRejectedRegistrationAttempt(window.sessionStorage, attemptScope, submittedKey.current ?? attemptKey, {
         priorOutcomeUnknown: recovering,
@@ -117,7 +123,6 @@ export function RegisterCollectForm({
     } catch {
     }
   }, [state, attemptScope, attemptKey, recovering]);
-  const [attempt, setAttempt] = useState<FormData | null>(null);
   const [retryPending, startRetry] = useTransition();
   const [lookupPending, startLookup] = useTransition();
   const [lookup, setLookup] = useState<{ key: string; result: Awaited<ReturnType<typeof lookupRegistrationReceiptAction>> }>();
@@ -133,9 +138,12 @@ export function RegisterCollectForm({
     planId: "",
     startDate: initialSite ? siteToday(initialSite.timezone) : "",
   }));
-  const update = (key: keyof typeof draft) => (event: { target: { value: string } }) =>
+  const update = (key: keyof typeof draft) => (event: { target: { value: string } }) => {
+    if (key === "firstName" || key === "lastName" || key === "phone") warning.forget();
     setDraft((current) => ({ ...current, [key]: event.target.value }));
+  };
   const updateSite = (event: { target: { value: string } }) => {
+    warning.forget();
     const site = sites.find((item) => item.id === event.target.value);
     setDraft((current) => ({ ...current, siteId: event.target.value, startDate: siteToday(site?.timezone ?? "") }));
   };
@@ -263,16 +271,22 @@ export function RegisterCollectForm({
     return false;
   }
 
-  const submit = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
+  function send(form: HTMLFormElement, confirmedIds: readonly string[]) {
     if (pending || retryPending || lookupPending || unresolved || done || !claimAttempt(attemptKey)) return;
-    const data = new FormData(event.currentTarget);
+    const data = new FormData(form);
     data.set("idempotencyKey", attemptKey);
+    setConfirmedDuplicates(data, confirmedIds);
     submittedKey.current = attemptKey;
     if (pinRef.current) pinRef.current.value = "";
     submittedAt.current = performance.now();
     setAttempt(replayableRegistration(data));
     startTransition(() => formAction(data));
+  }
+
+  const submit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (warning.duplicates) return;
+    send(event.currentTarget, warning.confirmedIds);
   };
 
   if (done && receipt) {
@@ -360,6 +374,19 @@ export function RegisterCollectForm({
       </>
     );
   }
+
+  const pinField = pinRequired ? (
+    <div>
+      <label className={LABEL} htmlFor="register-pin">Code de caisse (4 chiffres)</label>
+      <p className={HINT} id="register-pin-hint">
+        {effectiveHasCashPin && activeRecovery !== "required"
+          ? "Votre code de caisse personnel confirme cet encaissement."
+          : `L’encaissement d’une formule payante demande votre code de caisse personnel. Choisissez « ${cashCodeCopy.title} » avant de confirmer.`}
+      </p>
+      {setupNeeded ? <CodeButton /> : null}
+      <input aria-describedby="register-pin-hint" autoComplete="off" className={`mt-1.5 ${operationalFieldClass}`} id="register-pin" inputMode="numeric" maxLength={4} minLength={4} name="pin" pattern="[0-9]{4}" ref={pinRef} required type="password" />
+    </div>
+  ) : null;
 
   return (
     <>
@@ -455,18 +482,18 @@ export function RegisterCollectForm({
             <p>Montant : <strong>{plan ? formatPrice(plan.price) : ""}{free ? " (Formule gratuite)" : ""}</strong></p>
           </div>
         ) : null}
-        {pinRequired ? (
-          <div>
-            <label className={LABEL} htmlFor="register-pin">Code de caisse (4 chiffres)</label>
-            <p className={HINT} id="register-pin-hint">
-              {effectiveHasCashPin && activeRecovery !== "required"
-                ? "Votre code de caisse personnel confirme cet encaissement."
-                : `L’encaissement d’une formule payante demande votre code de caisse personnel. Choisissez « ${cashCodeCopy.title} » avant de confirmer.`}
-            </p>
-            {setupNeeded ? <CodeButton /> : null}
-            <input aria-describedby="register-pin-hint" autoComplete="off" className={`mt-1.5 ${operationalFieldClass}`} id="register-pin" inputMode="numeric" maxLength={4} minLength={4} name="pin" pattern="[0-9]{4}" ref={pinRef} required type="password" />
-          </div>
-        ) : null}
+        {warning.duplicates ? (
+          <DuplicateWarningPanel
+            duplicates={warning.duplicates}
+            onCreate={(form) => send(form, warning.confirm())}
+            onEdit={warning.forget}
+            onOpenProfile={(href) => guard.run(() => window.location.assign(href))}
+            organizationId={organizationId}
+            pending={pending}
+          >
+            {pinField}
+          </DuplicateWarningPanel>
+        ) : pinField}
         {state.message && !unresolved && !setupResolved ? (
           <p aria-live="polite" className="rounded-lg border border-danger-border bg-danger/50 px-4 py-3 text-sm text-danger-foreground" role="alert">{state.message}</p>
         ) : null}
@@ -489,10 +516,10 @@ export function RegisterCollectForm({
           Annuler
         </Link>
 
-        <Button variant="unstyled" className={FORM_SUBMIT_CLASS + " sm:w-auto"} disabled={!hydrated || !storageReady || pending || retryPending || lookupPending || unresolved} type="submit">
+        {warning.duplicates ? null : <Button variant="unstyled" className={FORM_SUBMIT_CLASS + " sm:w-auto"} disabled={!hydrated || !storageReady || pending || retryPending || lookupPending || unresolved} type="submit">
           {pending ? "Enregistrement…" : recovering ? "Reprendre l’inscription précédente" : free ? "Confirmer la formule gratuite" : "Confirmer l’encaissement"}
           {plan && !pending && !recovering && !free ? <span aria-hidden="true" className="ml-1 tabular-nums"> · {formatPrice(plan.price)}</span> : null}
-        </Button>
+        </Button>}
       </div>
       {unresolved && attempt ? (
         <div className="flex flex-wrap gap-3">
