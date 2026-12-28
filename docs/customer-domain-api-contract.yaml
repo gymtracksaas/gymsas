@@ -1109,8 +1109,9 @@ paths:
       operationId: listReminderQueue
       description: |
         The people to remind for one deadlines view, in the order of that list,
-        with one line per member: the first one. Reads at most the first 500
-        rows of the list. Same rights and refusals as the deadlines list.
+        with one line per member: the first one, or a membership that ends later
+        in the list when nothing is owed on the first. Reads at most the first
+        500 rows of the list. Same rights and refusals as the deadlines list.
       parameters:
         - $ref: "#/components/parameters/WorkspaceProjection"
         - *deadlineView

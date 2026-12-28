@@ -19,10 +19,18 @@ test("a selection made on two pages follows the order of the list", () => {
 });
 
 test("two late periods of one member give one person with the first selected period", () => {
-  const rows = [row(1, { periodId: "period-1" }), row(1, { periodId: "period-2" }), row(2)];
+  const rows = [
+    row(1, { periodId: "period-1", date: "2026-11-01", amountMinor: "20000" }), row(1, { periodId: "period-2", date: "2026-12-01", amountMinor: "20000" }), row(2),
+  ];
   const people = selectedPeople(selectRows(new Map(), rows, 0, rows.map(deadlineRowKey), true), rows, 0);
   assert.deepEqual(people.map(({ memberId, periodId }) => [memberId, periodId]), [["member-1", "period-1"], ["member-2", null]]);
   assert.deepEqual(Object.keys(people[0]), ["membershipId", "memberId", "siteId", "periodId", "name", "phone", "amountMinor"]);
+});
+
+test("a member who owes nothing on the first membership is prepared for the later one, at the same place", () => {
+  const rows = [row(1, { date: "2026-12-29" }), row(2), row(1, { membershipId: "membership-3", date: "2027-01-02" })];
+  const people = selectedPeople(selectRows(new Map(), rows, 0, rows.map(deadlineRowKey), true), rows, 0);
+  assert.deepEqual(people.map(({ membershipId }) => membershipId), ["membership-3", "membership-2"]);
 });
 
 test("a refreshed page gives its new values and never drops a selected member who left it", () => {

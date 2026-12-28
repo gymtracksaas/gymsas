@@ -84,13 +84,18 @@ describe('reminders prepared one after another on real PostgreSQL', () => {
 
   type Member = Record<'memberId' | 'membershipId' | 'periodId', string>;
 
-  const createMember = async (gym: Gym, endsInDays: number, site: SiteName = 'casa'): Promise<Member> => {
-    const memberId = await createCustomer(gym, site);
-    const [membershipId, periodId] = [randomUUID(), randomUUID()];
+  const addMembership = async (gym: Gym, memberId: string, endsInDays: number, site: SiteName = 'casa') => {
+    const membershipId = randomUUID();
     await admin`INSERT INTO app.memberships(id,organization_id,site_id,customer_id,membership_plan_id,start_date,end_date)
       SELECT ${membershipId}::uuid, ${gym.org}::uuid, ${gym.sites[site]}::uuid, ${memberId}::uuid, ${gym.plan}::uuid,
         (day.ends + 1 - make_interval(months => ${PLAN_MONTHS}::int))::date, day.ends
       FROM (SELECT (now() AT TIME ZONE 'Africa/Casablanca')::date + ${endsInDays}::int AS ends) AS day`;
+    return membershipId;
+  };
+
+  const createMember = async (gym: Gym, endsInDays: number, site: SiteName = 'casa'): Promise<Member> => {
+    const memberId = await createCustomer(gym, site);
+    const [membershipId, periodId] = [await addMembership(gym, memberId, endsInDays, site), randomUUID()];
     await admin`INSERT INTO app.membership_periods(id,organization_id,site_id,customer_id,membership_id,starts_on,ends_on_exclusive,due_date,price_minor)
       SELECT ${periodId}::uuid, organization_id, site_id, customer_id, id, start_date, end_date + 1, start_date, ${PRICE}::bigint
       FROM app.memberships WHERE id = ${membershipId}`;
@@ -206,6 +211,20 @@ describe('reminders prepared one after another on real PostgreSQL', () => {
     expect(await people(gym, 'upcoming', gym.staff.rabatDesk)).toEqual(rabat);
   });
 
+  it('keeps the membership that still needs a reminder when a later one of the same member is in the list', async () => {
+    const gym = await createGym();
+    const first = await createMember(gym, 2);
+    const between = await createMember(gym, 3);
+    const later = await addMembership(gym, first.memberId, 5);
+    const started = async () => (await people(gym, 'upcoming')).map(({ membershipId }) => membershipId);
+    expect(await started()).toEqual([first.membershipId, between.membershipId]);
+    await pay(gym, first.periodId);
+    expect(await started()).toEqual([later, between.membershipId]);
+    expect(await answer(gym, 'upcoming', first, { owed: false })).toEqual(skipped('renewed'));
+    expect(await answer(gym, 'upcoming', { ...first, membershipId: later }, { owed: false }))
+      .toMatchObject({ result: 'current', item: { membershipId: later } });
+  });
+
   it('reads at most 500 rows and says when the list is longer', async () => {
     const gym = await createGym();
     await admin`WITH added AS (
@@ -305,11 +324,12 @@ describe('reminders prepared one after another on real PostgreSQL', () => {
   it('rejects unknown fields, repeated fields and an invalid membership', async () => {
     const gym = await createGym();
     const member = await createMember(gym, ENDS.upcoming);
+    const refused = { statusCode: 400, error: 'Bad Request', code: 'VALIDATION_ERROR', message: 'Invalid request' };
     for (const query of ['view=all', 'view=today&view=today', 'view=today&limit=5', 'siteId=bad']) {
-      await queue(gym, gym.owner, query).expect(400);
+      expect((await queue(gym, gym.owner, query).expect(400)).body).toEqual(refused);
     }
-    await state(gym, 'upcoming', member).query({ phone: '1' }).expect(400);
-    await state(gym, 'upcoming', { ...member, membershipId: 'bad' }).expect(400);
+    expect((await state(gym, 'upcoming', member).query({ phone: '1' }).expect(400)).body).toEqual(refused);
+    expect((await state(gym, 'upcoming', { ...member, membershipId: 'bad' }).expect(400)).body).toEqual(refused);
   });
 
   it('stays within the agreed statements and is never cached', async () => {

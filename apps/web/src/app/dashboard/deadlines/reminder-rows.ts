@@ -1,7 +1,8 @@
 import type { ReminderPerson } from "../_components/member-message/reminder-reads.ts";
 import type { Deadline } from "./contracts";
 
-export type SelectedRows = ReadonlyMap<string, { position: number; person: ReminderPerson }>;
+type SelectedRow = { position: number; date: string; person: ReminderPerson };
+export type SelectedRows = ReadonlyMap<string, SelectedRow>;
 
 export function deadlineRowKey({ membershipId, periodId }: Pick<Deadline, "membershipId" | "periodId">): string {
   return periodId ?? membershipId;
@@ -9,8 +10,8 @@ export function deadlineRowKey({ membershipId, periodId }: Pick<Deadline, "membe
 
 function pageRows(rows: Deadline[], offset: number): SelectedRows {
   return new Map(rows.map((row, index) => {
-    const { membershipId, memberId, siteId, periodId, name, phone, amountMinor } = row;
-    return [deadlineRowKey(row), { position: offset + index, person: { membershipId, memberId, siteId, periodId, name, phone, amountMinor } }];
+    const { membershipId, memberId, siteId, periodId, name, phone, date, amountMinor } = row;
+    return [deadlineRowKey(row), { position: offset + index, date, person: { membershipId, memberId, siteId, periodId, name, phone, amountMinor } }];
   }));
 }
 
@@ -28,10 +29,10 @@ export function selectRows(selected: SelectedRows, rows: Deadline[], offset: num
 export function selectedPeople(selected: SelectedRows, rows: Deadline[], offset: number): ReminderPerson[] {
   const shown = pageRows(rows, offset);
   const ordered = [...selected].map(([key, entry]) => shown.get(key) ?? entry).sort((a, b) => a.position - b.position);
-  const members = new Set<string>();
-  return ordered.flatMap(({ person }) => {
-    if (members.has(person.memberId)) return [];
-    members.add(person.memberId);
-    return [person];
-  });
+  const members = new Map<string, SelectedRow>();
+  for (const entry of ordered) {
+    const kept = members.get(entry.person.memberId);
+    if (!kept || (kept.person.amountMinor === null && entry.date > kept.date)) members.set(entry.person.memberId, entry);
+  }
+  return Array.from(members.values(), ({ person }) => person);
 }

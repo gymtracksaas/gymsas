@@ -140,8 +140,9 @@ serve it, and nothing is stored. Shapes are in
 [customer-domain-api-contract.yaml](../customer-domain-api-contract.yaml).
 
 - **`GET /membership-deadlines/reminder-queue?view=&siteId=`** returns `{ items, hasMore }`:
-  the people in the order of the list, one line per member (the first). It reads at most 500
-  rows, and `hasMore` says that the list is longer. Rights and refusals are those of the
+  the people in the order of the list, one line per member: the first, or a membership that
+  ends later in the list when nothing is owed on the first. It reads at most 500 rows, and
+  `hasMore` says that the list is longer. Rights and refusals are those of the
   [list](#deadlines-list).
 - **`GET /membership-deadlines/{membershipId}/reminder-state?view=&siteId=&periodId=&owed=`**
   reads one member again by membership, never by page position. `siteId`, `periodId` and

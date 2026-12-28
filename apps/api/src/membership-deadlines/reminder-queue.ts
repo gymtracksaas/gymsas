@@ -37,13 +37,13 @@ export function reminderStateInput(query: Record<string, string>): ReminderSubje
 }
 
 export function reminderPeople(rows: readonly DeadlineRow[]): ReminderPerson[] {
-  const people = new Map<string, ReminderPerson>();
-  for (const { membershipId, memberId, siteId, periodId, name, phone, amountMinor } of rows) {
-    if (!people.has(memberId)) {
-      people.set(memberId, { membershipId, memberId, siteId, periodId, name, phone, amountMinor });
-    }
+  const people = new Map<string, DeadlineRow>();
+  for (const row of rows) {
+    const kept = people.get(row.memberId);
+    if (!kept || (kept.amountMinor === null && row.date > kept.date)) people.set(row.memberId, row);
   }
-  return [...people.values()];
+  return Array.from(people.values(), ({ membershipId, memberId, siteId, periodId, name, phone, amountMinor }) =>
+    ({ membershipId, memberId, siteId, periodId, name, phone, amountMinor }));
 }
 
 export function skipReason(row: ReminderStateRow, subject: ReminderSubject, readsPeriods: boolean): SkipReason | null {
