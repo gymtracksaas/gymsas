@@ -4,6 +4,7 @@ import { useSyncExternalStore } from "react";
 import Link from "next/link";
 import { AlertTriangle, X } from "lucide-react";
 
+import { GymtrackWhatsappContact } from "@/components/gymtrack-whatsapp-contact";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import {
@@ -39,9 +40,11 @@ function browserStorage() {
 
 export function SubscriptionReminderBanner({
   organizationId,
+  organizationName,
   subscription,
 }: {
   organizationId: string;
+  organizationName?: string;
   subscription: OwnerSubscription | null;
 }) {
   const copy = subscriptionReminderCopy(subscription);
@@ -89,6 +92,13 @@ export function SubscriptionReminderBanner({
           <p className="text-sm leading-relaxed text-muted-foreground">
             {copy.body}
           </p>
+          <GymtrackWhatsappContact
+            className="pt-1"
+            compact
+            context={isExpired ? "subscription_expired" : "subscription_ending_soon"}
+            gymName={organizationName}
+            planName={subscription.planName}
+          />
         </div>
       </div>
 

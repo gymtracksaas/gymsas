@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { createHash, randomUUID } from 'node:crypto';
 import { getActiveTelemetryRuntime } from '../telemetry/telemetry.runtime.js';
+import { resolveGymtrackSupportWhatsapp } from './gymtrack-contact.js';
 
 /**
  * The application-owned credential mail adapter (GYM-79).
@@ -96,6 +97,7 @@ export function buildCredentialMailContent(input: {
   gymName: string;
   temporaryPassword: string;
   loginUrl: string;
+  supportWhatsapp?: string | null;
 }): MailContent {
   const words = CREDENTIAL_MAIL_WORDS[input.recipient];
   const gym = input.gymName.replace(/\s+/g, ' ').trim();
@@ -105,7 +107,9 @@ export function buildCredentialMailContent(input: {
     ...words.lastSteps,
   ];
   const expiry = 'Il expire 72 heures après sa création.';
-  const text = [
+  const contact =
+    input.recipient === 'owner' ? resolveGymtrackSupportWhatsapp(input.supportWhatsapp) : null;
+  const textLines = [
     words.intro(gym),
     '',
     `Adresse de connexion : ${input.loginUrl}`,
@@ -114,11 +118,15 @@ export function buildCredentialMailContent(input: {
     '',
     'Pour commencer :',
     ...steps.map((step, index) => `${index + 1}. ${step}`),
+    ...(contact
+      ? ['', `Besoin d’aide ? Contactez GymTrack sur WhatsApp : ${contact.displayPhone}`]
+      : []),
     '',
     words.unexpected,
-  ].join('\n');
+  ];
+  const text = textLines.join('\n');
   const loginUrl = escapeHtml(input.loginUrl);
-  const html = [
+  const htmlLines = [
     '<div lang="fr">',
     `<p>${words.intro(gym ? `<strong>${escapeHtml(gym)}</strong>` : '')}</p>`,
     `<p>Adresse de connexion : <a href="${loginUrl}">${loginUrl}</a></p>`,
@@ -126,9 +134,15 @@ export function buildCredentialMailContent(input: {
     '<p><strong>Pour commencer :</strong></p>',
     `<ol>${steps.map((step) => `<li>${step}</li>`).join('')}</ol>`,
     `<p><a href="${loginUrl}" style="display:inline-block;padding:12px 20px;border-radius:8px;background:#047857;color:#ffffff;text-decoration:none">Se connecter à Gymtrack</a></p>`,
+    ...(contact
+      ? [
+          `<p>Besoin d’aide ? Contactez GymTrack sur WhatsApp : <a href="${contact.href}">${escapeHtml(contact.displayPhone)}</a></p>`,
+        ]
+      : []),
     `<p>${words.unexpected}</p>`,
     '</div>',
-  ].join('\n');
+  ];
+  const html = htmlLines.join('\n');
   return { subject: words.subject(subjectGymName(gym)), text, html };
 }
 
@@ -186,6 +200,7 @@ export class ResendCredentialMailService {
           gymName: mail.gymName,
           temporaryPassword: mail.temporaryPassword,
           loginUrl,
+          supportWhatsapp: this.supportWhatsapp(),
         }),
       `gymtrack-initial-credential/${mail.authUserId}/${mail.generation}`,
     );
@@ -279,6 +294,11 @@ export class ResendCredentialMailService {
   private loginUrl(): string | undefined {
     const value = this.config.get<string>('MAIL_LOGIN_URL');
     return value && value.trim().length > 0 ? value : undefined;
+  }
+
+  private supportWhatsapp(): string | undefined {
+    const value = this.config.get<string>('GYMTRACK_WHATSAPP_PHONE');
+    return value && value.trim().length > 0 ? value.trim() : undefined;
   }
 
   private apiBase(): string {

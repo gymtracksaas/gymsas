@@ -1,4 +1,4 @@
-import { PRIMARY_ACTION_CLASS } from "@/components/actions";
+import { PRIMARY_ACTION_CLASS, SECONDARY_ACTION_CLASS } from "@/components/actions";
 import { Pagination } from "@/components/pagination";
 import { workspaceLinkClass } from "@/components/ui/link-styles";
 import { NativeSelect } from "@/components/ui/select";
@@ -99,6 +99,9 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
   const registerHref = canRegisterWithoutCollect(organization)
     ? `/dashboard/members/register?organization=${encodeURIComponent(organizationId)}`
     : null;
+  const importHref = organization.role === "owner" && !readOnly
+    ? `/dashboard/members/import?organization=${encodeURIComponent(organizationId)}`
+    : null;
   const filters = { q: q || undefined, siteId: siteId || undefined, status: status || undefined };
   return (
     <MembersWorkspace organization={organization} workspace={result.workspace}>
@@ -107,6 +110,11 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
         actions={
           <>
             <CodeButton />
+            {importHref ? (
+              <Link className={SECONDARY_ACTION_CLASS} href={importHref} prefetch={false}>
+                Importer
+              </Link>
+            ) : null}
             {registerHref ? (
               <Link aria-haspopup="dialog" scroll={false} className={PRIMARY_ACTION_CLASS} href={registerHref} prefetch={false}>
                 {REGISTER_COLLECT_LABEL}
@@ -117,6 +125,7 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
                 <MemberForm
                   action={createMemberAction}
                   organizationId={organizationId}
+                  isOwner={organization.role === "owner"}
                   sites={sites.map(({ id, name }) => ({ id, name }))}
                 />
               </AddMemberDialog>

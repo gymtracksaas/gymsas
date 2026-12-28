@@ -8,6 +8,7 @@ import {
   FORM_SUBMIT_CLASS,
   SECONDARY_ACTION_CLASS,
 } from "@/components/actions";
+import { GymtrackWhatsappContact } from "@/components/gymtrack-whatsapp-contact";
 import { StatusPill } from "@/components/status";
 import {
   createIdempotencyKey,
@@ -233,6 +234,12 @@ export default function TrialRequestForm() {
         <p className="mt-3 leading-relaxed text-muted-foreground">
           {DEMO_REQUEST_SUCCESS_COPY.description}
         </p>
+        <GymtrackWhatsappContact
+          className="mt-5 border-t border-success-border/60 pt-5"
+          context="trial_confirmation"
+          gymName={values.gymName}
+          lead="Une question, ou une erreur dans votre demande ?"
+        />
         <div className="mt-6">
           <Button variant="unstyled" className={SECONDARY_ACTION_CLASS} onClick={restart} type="button">
             Envoyer une autre demande
@@ -264,12 +271,15 @@ export default function TrialRequestForm() {
         </p>
       ) : null}
       {problem ? (
-        <p
-          className="rounded-lg border border-danger-border bg-danger/50 px-4 py-3 text-sm leading-relaxed text-danger-foreground"
-          role="alert"
-        >
-          {problem}
-        </p>
+        <div className="space-y-3 rounded-lg border border-danger-border bg-danger/50 px-4 py-3 text-sm leading-relaxed text-danger-foreground">
+          <p role="alert">{problem}</p>
+          <GymtrackWhatsappContact
+            compact
+            context="trial_error"
+            gymName={values.gymName}
+            lead="Vous pouvez aussi joindre l’équipe directement :"
+          />
+        </div>
       ) : null}
 
       {DEMO_REQUEST_FIELD_SPECS.map((spec) => {
@@ -336,6 +346,12 @@ export default function TrialRequestForm() {
         Ces informations servent uniquement à examiner votre demande. L’envoi ne
         crée pas encore de compte.
       </p>
+      <GymtrackWhatsappContact
+        className="border-t border-border pt-5"
+        context="trial_form"
+        gymName={values.gymName}
+        lead="Vous préférez écrire directement à l’équipe ?"
+      />
     </form>
   );
 }

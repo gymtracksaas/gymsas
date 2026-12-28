@@ -31,7 +31,7 @@ const presentationModules = new Map([
   ["@/components/ui/badge", "export const Badge = ({ children }) => children"],
   ["@/components/ui/select", "export const NativeSelect = ({ children }) => children"],
   ["@/components/ui/table", "export const Table = ({ children }) => children"],
-  ["@/components/actions", "export const ActionLink = ({ children }) => children; export const PRIMARY_ACTION_CLASS = ''"],
+  ["@/components/actions", "export const ActionLink = ({ children }) => children; export const PRIMARY_ACTION_CLASS = ''; export const SECONDARY_ACTION_CLASS = ''"],
   ["@/components/app-screen", "export const AppScreen = ({ title, lead }) => [title, lead].join(' ')"],
   ["@/components/empty-state", "export const EmptyState = ({ title }) => title"],
   ["@/components/page-header", "export const PageHeader = ({ title, description }) => [title, description].join(' ')"],

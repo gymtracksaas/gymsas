@@ -3,6 +3,7 @@ import { AlertTriangle, CalendarClock, CreditCard, Users } from "lucide-react";
 import { ActionLink } from "@/components/actions";
 import { AppScreen } from "@/components/app-screen";
 import { EmptyState } from "@/components/empty-state";
+import { GymtrackWhatsappContact } from "@/components/gymtrack-whatsapp-contact";
 import { PageHeader } from "@/components/page-header";
 import { StatusPill } from "@/components/status";
 import { Card } from "@/components/ui/card";
@@ -15,6 +16,8 @@ import { WorkspaceRefusal, resolveRefusedWorkspace } from "../_components/worksp
 import { WorkspaceShell } from "../_components/workspace-shell";
 import { selectedOrganization, selectedOwnerRead } from "../_lib/selected-organization";
 import { RetryLedger } from "../payments/ledger-retry";
+import { classifyMemberUsage, memberUsageHint } from "../members/member-limit";
+import { memberListHref } from "../members/contracts";
 import {
   SUBSCRIPTION_PATH,
   formatSubscriptionPrice,
@@ -76,9 +79,11 @@ export default async function SubscriptionPage({
   const subscription = selection.result.data.subscription;
   const reminder = subscriptionReminderCopy(subscription);
   const badge = subscription ? subscriptionStatePresentation(subscription.state) : null;
-  const usagePercent = subscription && subscription.memberLimit && subscription.memberLimit > 0
-    ? Math.min(100, Math.round((subscription.membersUsed / subscription.memberLimit) * 100))
+  const usage = subscription
+    ? classifyMemberUsage(subscription.membersUsed, subscription.memberLimit)
     : null;
+  const usagePercent = usage?.percent ?? null;
+  const usageHint = subscription ? memberUsageHint(subscription.membersUsed, subscription.memberLimit) : null;
 
   return (
     <WorkspaceShell organization={organization} workspace={workspace}>
@@ -130,6 +135,7 @@ export default async function SubscriptionPage({
           <EmptyState
             title="Aucun abonnement configuré"
             description="Votre salle n’a pas encore de formule GymTrack associée. Contactez l’équipe GymTrack pour activer votre abonnement."
+            action={<GymtrackWhatsappContact context="subscription" gymName={organization.name} />}
           />
         ) : (
           <>
@@ -174,14 +180,23 @@ export default async function SubscriptionPage({
                       <div
                         className={cn(
                           "h-full rounded-full transition-all",
-                          usagePercent >= 90 ? "bg-amber-500" : "bg-primary",
+                          usage?.severity === "exceeded" || usage?.severity === "reached"
+                            ? "bg-destructive"
+                            : usage?.severity === "high" || usage?.severity === "warning"
+                              ? "bg-amber-500"
+                              : "bg-primary",
                         )}
                         style={{ width: `${usagePercent}%` }}
                       />
                     </div>
-                    <p className="text-xs text-muted-foreground tabular-nums">
-                      {usagePercent} % de la limite de votre formule
+                    <p className="text-xs text-muted-foreground">
+                      {usageHint}
                     </p>
+                    {usage && (usage.severity === "high" || usage.severity === "reached" || usage.severity === "exceeded") ? (
+                      <ActionLink href={memberListHref(organization.id)} emphasis="secondary" className="mt-1 self-start text-xs">
+                        Gérer mes membres
+                      </ActionLink>
+                    ) : null}
                   </div>
                 ) : (
                   <p className="text-sm text-muted-foreground">Sans limite de membres</p>
@@ -212,13 +227,24 @@ export default async function SubscriptionPage({
               </Card>
             </div>
 
-            <Card className="flex flex-col gap-2 rounded-2xl bg-muted/40 p-5">
+            <Card className="flex flex-col gap-3 rounded-2xl bg-muted/40 p-5">
               <h2 className="text-base font-semibold">Comment renouveler votre abonnement ?</h2>
               <p className="text-sm leading-relaxed text-muted-foreground">
                 Pour renouveler votre formule ou changer de plan, contactez directement l’équipe GymTrack.
                 Dès que le renouvellement est enregistré, votre nouvelle date de fin apparaît ici automatiquement.
                 Même après l’échéance, votre salle reste accessible pour enregistrer des membres et encaisser.
               </p>
+              <GymtrackWhatsappContact
+                context={
+                  subscription.reminderKind === "expired"
+                    ? "subscription_expired"
+                    : subscription.reminderKind === "ending_soon"
+                      ? "subscription_ending_soon"
+                      : "subscription"
+                }
+                gymName={organization.name}
+                planName={subscription.planName}
+              />
             </Card>
           </>
         )}

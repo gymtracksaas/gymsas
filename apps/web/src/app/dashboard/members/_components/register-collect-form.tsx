@@ -28,6 +28,7 @@ import type { ReceiptSummary } from "../../deadlines/receipt";
 import { useDialogDismiss } from "../../_components/dashboard-form-dialog";
 import { DuplicateWarningPanel, useDuplicateWarning } from "./duplicate-warning";
 import { RegistrationReceipt, formatRegisteredMemberLabel, RegistrationReceiptDialog, UnpaidRegistration } from "./registration-receipt-dialog";
+import { MemberLimitDialog } from "./member-limit-dialog";
 
 const LABEL = "block text-sm font-medium text-foreground";
 const HINT = "mt-1 text-sm text-muted-foreground";
@@ -47,6 +48,7 @@ export function RegisterCollectForm({
   cashPinRequired,
   hasCashPin,
   canCollect,
+  isOwner = false,
   anotherStatus,
   restarted,
   keptSiteId,
@@ -62,6 +64,7 @@ export function RegisterCollectForm({
   cashPinRequired: boolean;
   hasCashPin: boolean;
   canCollect: boolean;
+  isOwner?: boolean;
   anotherStatus: RegisterAnotherStatus;
   restarted: boolean;
   keptSiteId: string;
@@ -74,7 +77,8 @@ export function RegisterCollectForm({
   const own = useUnsavedChanges();
   const guard = surrounding ?? own;
   const { track, saved } = guard;
-  const [freshKey] = useState(() => crypto.randomUUID());
+  const [freshKey, setFreshKey] = useState(() => crypto.randomUUID());
+  const [limitDialogOpen, setLimitDialogOpen] = useState(false);
   const [storageFault, setStorageFault] = useState(false);
   const [acknowledgementFailed, setAcknowledgementFailed] = useState(false);
   const inFlight = useRef(false);
@@ -110,7 +114,11 @@ export function RegisterCollectForm({
       clearConfirmedAttempt(key);
       markDashboardDataChanged({ sessionRevision: currentSessionRevision(), organizationId });
     }
-    if (next.possibleDuplicates || next.membershipChanged) setAttempt(null);
+    if (next.possibleDuplicates || next.membershipChanged || next.limitReached) setAttempt(null);
+    if (next.limitReached) {
+      setLimitDialogOpen(true);
+      setFreshKey(crypto.randomUUID());
+    }
     return next;
   }, { message: null });
   const warning = useDuplicateWarning(state);
@@ -122,7 +130,7 @@ export function RegisterCollectForm({
 
   useEffect(() => {
     inFlight.current = false;
-    if ((!state.message && !state.possibleDuplicates && !state.membershipChanged) || state.receipt || state.outcomeUnknown) return;
+    if ((!state.message && !state.possibleDuplicates && !state.membershipChanged && !state.limitReached) || state.receipt || state.outcomeUnknown) return;
     try {
       clearRejectedRegistrationAttempt(window.sessionStorage, attemptScope, submittedKey.current ?? attemptKey, {
         priorOutcomeUnknown: recovering,
@@ -589,6 +597,13 @@ export function RegisterCollectForm({
         </div>
       ) : null}
     </form>
+    <MemberLimitDialog
+      open={limitDialogOpen}
+      organizationId={organizationId}
+      siteId={draft.siteId || undefined}
+      isOwner={isOwner}
+      onClose={() => setLimitDialogOpen(false)}
+    />
     {surrounding ? null : <DiscardChangesDialog guard={own} />}
     </>
   );

@@ -109,7 +109,7 @@ export async function MemberProfileScreen({ params, searchParams, inDialog = fal
           {canArchiveMember(organization, member.siteId) ? <ArchiveMemberButton
             renewal={member.membershipSummary?.membershipId && member.status === "active" ? { ...checkoutMember, membershipId: member.membershipSummary.membershipId } : null}
             target={{
-              organizationId, memberId: member.id, name: memberName, archived: isArchived,
+              organizationId, memberId: member.id, siteId: member.siteId, isOwner: organization.role === "owner", name: memberName, archived: isArchived,
               runningUntil: runningUntil(member.membershipSummary), dueAmountMinor: member.membershipSummary?.dueAmountMinor ?? null,
             }}
           /> : null}

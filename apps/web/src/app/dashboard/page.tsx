@@ -264,7 +264,7 @@ async function renderReadyWorkspace({
     .filter((shortcut) => canOpenWorkspacePage(organization, shortcut));
   const hasOverview = showCash || showDeadlines || showOverdue;
   const organizationId = organization.id;
-  const widgetOptions = { organizationId, identityId, showCash, showDeadlines, showOverdue, showSubscription, ledgerHref };
+  const widgetOptions = { organizationId, organizationName: organization.name, identityId, showCash, showDeadlines, showOverdue, showSubscription, ledgerHref };
   async function openOverview() {
     "use server";
     return dashboardWidgets(widgetOptions);

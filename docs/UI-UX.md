@@ -435,7 +435,10 @@ Forms ask before discarding typed values, through
 ## Subscription
 
 - **Mon abonnement** (`/dashboard/subscription`) sits in **Administration** right before **Historique** and is visible to the Owner only. It shows the current GymTrack plan, price in MAD, members used against the plan limit, end date in the gym's time zone, and how to renew.
+- When `NEXT_PUBLIC_GYMTRACK_WHATSAPP_PHONE` is configured, the public free-trial form, confirmation, error state, **Mon abonnement**, and the Dashboard expiry reminder banner all show the same **Contacter GymTrack sur WhatsApp** action with the readable number next to it. Selecting it opens a shared popup with an editable message pre-filled with the gym name (no API request, no visitor phone or email in the link) and lets the visitor copy the number or message or open WhatsApp.
 - Five days before a paid subscription ends, and after it ends, the Owner sees a short dismissible reminder banner at the top of the Dashboard (in addition to one notification in the bell). Dismissing the banner hides it for the current local day in the gym's time zone; it returns the next day until renewed. Non-owners never see the page, price, or reminder, and gym operations are never blocked.
+
+- When adding or returning a member hits the plan limit (`MEMBER_LIMIT_REACHED`), the form keeps all typed fields intact and opens **Limite atteinte**. Owners see unpaid members with their last payment date, can archive a selection in one batch to free places, or follow the link to **Mon abonnement** to contact GymTrack. Non-owners never see other members or counts; they see a short French notice and **Prévenir le propriétaire**, which sends one notification per day.
 
 ## History
 

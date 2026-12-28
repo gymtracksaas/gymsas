@@ -5,7 +5,7 @@ import { MEMBER_GONE_MESSAGE, memberFailureMessage } from "./contracts.ts";
 
 export type MemberArchiveResult =
   | { ok: true; archived: boolean }
-  | { ok: false; message: string; outcomeUnknown?: true; stillRunning?: true };
+  | { ok: false; message: string; outcomeUnknown?: true; stillRunning?: true; limitReached?: true };
 
 export const ARCHIVE_UNCERTAIN_MESSAGE =
   "Nous n’avons pas pu confirmer la demande. Choisissez « Réessayer » : la même demande n’est enregistrée qu’une seule fois.";
