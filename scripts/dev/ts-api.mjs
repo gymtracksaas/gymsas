@@ -67,8 +67,11 @@ function preProcessFile(sourceText) {
   const importedFiles = [];
   const referencedFiles = [];
 
-  for (const match of text.matchAll(/^\s*\/\/\/\s*<reference\s+path=["']([^"']+)["']\s*\/>/gm)) {
-    referencedFiles.push({ fileName: match[1] });
+  for (const line of text.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed.startsWith('///')) continue;
+    const match = /^\/\/\/[ \t]*<reference[ \t]+path=["']([^"']+)["'][ \t]*\/>$/.exec(trimmed);
+    if (match) referencedFiles.push({ fileName: match[1] });
   }
 
   function addImport(specifier) {
