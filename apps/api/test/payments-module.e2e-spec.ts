@@ -893,20 +893,27 @@ describe('cash summary and receipt filters over HTTP (issue 62)', () => {
 });
 
 describe('cash route contract over HTTP (issue 60)', () => {
-  it('toggles the payment PIN for an Owner and reports the stored state', async () => {
+  it('toggles the payment PIN for an Owner and records only a real change', async () => {
     const { app, harness } = await financialApp({ fixture: legacyFixture('owner') });
-    try {
-      await request(app.getHttpServer())
+    const requirePin = () =>
+      request(app.getHttpServer())
         .patch('/payments/cash-pin-policy')
         .set('Authorization', 'Bearer synthetic')
         .set('X-Organization-Id', organizationId)
         .send({ cashPinRequired: true })
         .expect(200)
         .expect({ cashPinRequired: true });
-      expect(harness.writes).toHaveLength(1);
-      expect(harness.writes[0]?.sql).toMatch(
-        /INSERT INTO app\.organization_cash_settings/,
-      );
+    const writtenTables = () =>
+      harness.writes.map(({ sql }) => /INSERT INTO ([a-z_.]+)/.exec(sql ?? '')?.[1]);
+    try {
+      await requirePin();
+      expect(writtenTables()).toEqual(['app.organization_cash_settings', 'private.audit_events']);
+      await requirePin();
+      expect(writtenTables()).toEqual([
+        'app.organization_cash_settings',
+        'private.audit_events',
+        'app.organization_cash_settings',
+      ]);
     } finally {
       await app.close();
     }
