@@ -117,7 +117,11 @@ export function DashboardFormDialog({ title, wide, record = false, children }: {
   });
   const saved = useCallback(async () => {
     forgetChanges();
-    await history.settle();
+    await new Promise<void>((resolve) => {
+      window.setTimeout(() => {
+        void Promise.resolve(history.settle()).then(resolve, resolve);
+      }, 0);
+    });
   }, [forgetChanges, history]);
   const guard = useMemo(() => ({ ...changes, saved }), [changes, saved]);
 

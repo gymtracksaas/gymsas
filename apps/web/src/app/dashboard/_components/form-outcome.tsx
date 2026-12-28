@@ -63,14 +63,15 @@ export function FormOutcome({ children, dismiss, onView }: { children: (confirma
   const heading = useRef<HTMLDivElement>(null);
 
   async function complete(result: Creation | string, siteId: string) {
-    await guard?.saved();
     if (typeof result === "string") {
+      void guard?.saved();
       notify(result);
       dismiss();
-    } else {
-      setKeptSite(siteId);
-      setCreated(result);
+      return;
     }
+    await guard?.saved();
+    setKeptSite(siteId);
+    setCreated(result);
   }
 
   useEffect(() => {
