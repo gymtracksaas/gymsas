@@ -660,6 +660,31 @@ describe('Member HTTP API through real restricted-role PostgreSQL', () => {
     expect(foreign.body).toEqual(absent.body);
   });
 
+  it('saves, edits, and searches single-word, multi-word, and Arabic fullName members while keeping legacy compatibility', async () => {
+    const single = await api().post('/members').send({ siteId: id(20), fullName: 'Hamza' }).expect(201);
+    expect(single.body).toMatchObject({ fullName: 'Hamza', firstName: 'Hamza', lastName: '' });
+
+    const multi = await api().post('/members').send({ siteId: id(20), fullName: 'Fatima Zahra El Alami' }).expect(201);
+    expect(multi.body).toMatchObject({ fullName: 'Fatima Zahra El Alami', firstName: 'Fatima Zahra El Alami', lastName: '' });
+
+    const arabic = await api().post('/members').send({ siteId: id(20), fullName: 'فاطمة الزهراء العلوي' }).expect(201);
+    expect(arabic.body).toMatchObject({ fullName: 'فاطمة الزهراء العلوي', firstName: 'فاطمة الزهراء العلوي', lastName: '' });
+
+    await api().post('/members').send({ siteId: id(20), fullName: '   ' }).expect(400);
+
+    const searchByWord = await api().get('/members?q=El+Alami').expect(200);
+    expect(searchByWord.body.items.map((item: { id: string }) => item.id)).toContain(multi.body.id);
+
+    const searchArabic = await api().get('/members?q=' + encodeURIComponent('العلوي')).expect(200);
+    expect(searchArabic.body.items.map((item: { id: string }) => item.id)).toContain(arabic.body.id);
+
+    const edited = await api().patch(`/members/${single.body.id}`).send({ fullName: 'Hamza Benjelloun' }).expect(200);
+    expect(edited.body).toMatchObject({ fullName: 'Hamza Benjelloun', firstName: 'Hamza Benjelloun', lastName: '' });
+
+    const searchEdited = await api().get('/members?q=Benjelloun').expect(200);
+    expect(searchEdited.body.items.map((item: { id: string }) => item.id)).toContain(single.body.id);
+  });
+
   it('rolls back an insert failure and returns no internal diagnostic', async () => {
     await admin.unsafe("CREATE FUNCTION public.fail_member_insert() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.first_name = 'Rollback' THEN RAISE EXCEPTION 'private trigger detail'; END IF; RETURN NEW; END $$");
     await admin.unsafe('CREATE TRIGGER fail_member_insert AFTER INSERT ON app.customers FOR EACH ROW EXECUTE FUNCTION public.fail_member_insert()');
@@ -726,28 +751,4 @@ describe('Member HTTP API through real restricted-role PostgreSQL', () => {
     expect(rows[0]?.count).toBe(0);
   });
 
-  it('saves, edits, and searches single-word, multi-word, and Arabic fullName members while keeping legacy compatibility', async () => {
-    const single = await api().post('/members').send({ siteId: id(20), fullName: 'Hamza' }).expect(201);
-    expect(single.body).toMatchObject({ fullName: 'Hamza', firstName: 'Hamza', lastName: '' });
-
-    const multi = await api().post('/members').send({ siteId: id(20), fullName: 'Fatima Zahra El Alami' }).expect(201);
-    expect(multi.body).toMatchObject({ fullName: 'Fatima Zahra El Alami', firstName: 'Fatima Zahra El Alami', lastName: '' });
-
-    const arabic = await api().post('/members').send({ siteId: id(20), fullName: 'فاطمة الزهراء العلوي' }).expect(201);
-    expect(arabic.body).toMatchObject({ fullName: 'فاطمة الزهراء العلوي', firstName: 'فاطمة الزهراء العلوي', lastName: '' });
-
-    await api().post('/members').send({ siteId: id(20), fullName: '   ' }).expect(400);
-
-    const searchByWord = await api().get('/members?q=El+Alami').expect(200);
-    expect(searchByWord.body.items.map((item: { id: string }) => item.id)).toContain(multi.body.id);
-
-    const searchArabic = await api().get('/members?q=' + encodeURIComponent('العلوي')).expect(200);
-    expect(searchArabic.body.items.map((item: { id: string }) => item.id)).toContain(arabic.body.id);
-
-    const edited = await api().patch(`/members/${single.body.id}`).send({ fullName: 'Hamza Benjelloun' }).expect(200);
-    expect(edited.body).toMatchObject({ fullName: 'Hamza Benjelloun', firstName: 'Hamza Benjelloun', lastName: '' });
-
-    const searchEdited = await api().get('/members?q=Benjelloun').expect(200);
-    expect(searchEdited.body.items.map((item: { id: string }) => item.id)).toContain(single.body.id);
-  });
 });
