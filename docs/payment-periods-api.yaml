@@ -254,6 +254,34 @@ paths:
           headers: *cacheHeaders
           content: {application/json: {schema: {$ref: '#/components/schemas/MessageCheckResult'}}}
         default: {$ref: '#/components/responses/Error'}
+  /membership-deadlines/{id}/reminders:
+    parameters:
+      - {$ref: '#/components/parameters/Organization'}
+      - {$ref: '#/components/parameters/ResourceId'}
+    post:
+      operationId: confirmMemberReminder
+      description: |
+        Records that the caller says they sent a reminder. id is the
+        membership. The server derives the member, the date, the time and the
+        name of the sender, and does not check again whether the reminder is
+        still needed. Requires memberships.read and members.read, plus
+        periods.read for overdue, and an active organization.
+
+        The same key and body return the recorded reminder and never add a
+        second one. The same key with another body is a 409. An unknown or
+        inaccessible membership, or a period of another membership, is a 404.
+        Never send the phone or the text: unknown fields are a 400.
+      parameters:
+        - {$ref: '#/components/parameters/RetryKey'}
+      requestBody:
+        required: true
+        content: {application/json: {schema: {$ref: '#/components/schemas/ConfirmReminder'}}}
+      responses:
+        '201':
+          description: The recorded reminder, or the one already recorded by the same key and body.
+          headers: *cacheHeaders
+          content: {application/json: {schema: {$ref: './customer-domain-api-contract.yaml#/components/schemas/Reminder'}}}
+        default: {$ref: '#/components/responses/Error'}
   /payments:
     parameters: [{$ref: '#/components/parameters/Organization'}]
     get:
@@ -812,6 +840,17 @@ components:
           anyOf:
             - {$ref: '#/components/schemas/MinorUnits'}
             - {type: 'null'}
+    ConfirmReminder:
+      type: object
+      additionalProperties: false
+      required: [kind, language, periodId]
+      description: |
+        periodId is required (not null) for overdue. For the other kinds it is
+        recorded as null when the caller has no periods.read.
+      properties:
+        kind: {$ref: './customer-domain-api-contract.yaml#/components/schemas/ReminderKind'}
+        language: {$ref: './customer-domain-api-contract.yaml#/components/schemas/ReminderLanguage'}
+        periodId: {type: [string, 'null'], format: uuid}
     ReceiptCheck:
       type: object
       additionalProperties: false

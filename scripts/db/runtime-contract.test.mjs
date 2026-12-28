@@ -219,6 +219,12 @@ selectedColumns['20261228005500'] = {
 };
 selectedColumns['20261228014000'] = selectedColumns['20261228005500'];
 selectedColumns['20261228024000'] = selectedColumns['20261228014000'];
+selectedColumns['20261228064000'] = {
+  ...selectedColumns['20261228024000'],
+  'app.member_reminders': [
+    'id', 'organization_id', 'customer_id', 'kind', 'language', 'subject_date', 'sent_at', 'sent_by_name',
+  ],
+};
 
 test('financial indexes and policy changes retain all reviewed column grants', () => {
   const before = reviewedSelectColumnsFor('20261212095226');

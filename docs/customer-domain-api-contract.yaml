@@ -29,6 +29,7 @@ info:
     membership-deadlines list in docs/api/memberships.md returns {items, hasMore}).
     There is no total: hasMore is computed by fetching one extra authorized row.
     GET /members allows only limit, offset, q, siteId, status.
+    GET /members/{memberId} allows only include.
     GET /membership-plans allows only limit, offset, q, isActive.
     GET /memberships allows only limit, offset, siteId, memberId, status,
     effectiveStatus, include;
@@ -148,8 +149,14 @@ paths:
         schema: { $ref: "#/components/schemas/Uuid" }
     get:
       operationId: getMember
+      description: >-
+        include=reminders adds the last confirmed reminders of the member.
+        Without include the answer is the plain member.
       parameters:
         - $ref: "#/components/parameters/WorkspaceProjection"
+        - name: include
+          in: query
+          schema: { type: string, enum: [reminders] }
       responses:
         "200":
           description: Scoped member
@@ -159,6 +166,7 @@ paths:
               schema:
                 oneOf:
                   - $ref: "#/components/schemas/Member"
+                  - $ref: "#/components/schemas/MemberWithReminders"
                   - $ref: "#/components/schemas/WorkspaceEnvelope"
         "400": *bad
         "401": *unauth
@@ -186,6 +194,41 @@ paths:
         "403": *forbidden
         "404": *missing
         "409": *conflict
+        "500": *internal
+        "503": *unavailable
+  /members/{memberId}/last-reminder:
+    parameters:
+      - $ref: "#/components/parameters/Organization"
+      - name: memberId
+        in: path
+        required: true
+        schema: { $ref: "#/components/schemas/Uuid" }
+    get:
+      operationId: getLastMemberReminder
+      description: |
+        The newest confirmed reminder of this kind for this member in the last
+        24 hours by the database clock, or null. Requires members.read and
+        memberships.read, plus periods.read for overdue.
+      parameters:
+        - $ref: "#/components/parameters/WorkspaceProjection"
+        - name: kind
+          in: query
+          required: true
+          schema: { $ref: "#/components/schemas/ReminderKind" }
+      responses:
+        "200":
+          description: The last reminder, or null
+          headers: *cache
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/LastReminder"
+                  - $ref: "#/components/schemas/WorkspaceEnvelope"
+        "400": *bad
+        "401": *unauth
+        "403": *forbidden
+        "404": *missing
         "500": *internal
         "503": *unavailable
   /members/{memberId}/site:
@@ -1697,6 +1740,88 @@ components:
         organizationId: { $ref: "#/components/schemas/Uuid" }
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
+    MemberWithReminders:
+      type: object
+      additionalProperties: false
+      required:
+        [
+          id,
+          organizationId,
+          siteId,
+          memberNumber,
+          memberCode,
+          firstName,
+          lastName,
+          phone,
+          email,
+          status,
+          photoVersion,
+          createdAt,
+          updatedAt,
+          reminders,
+        ]
+      properties:
+        siteId: { $ref: "#/components/schemas/Uuid" }
+        memberNumber: { type: string, pattern: '^GT-[0-9]{6,}$' }
+        memberCode: { $ref: "#/components/schemas/MemberCode" }
+        firstName: { $ref: "#/components/schemas/Name" }
+        lastName: { $ref: "#/components/schemas/Name" }
+        phone: { $ref: "#/components/schemas/Phone" }
+        email: { $ref: "#/components/schemas/Email" }
+        status: { $ref: "#/components/schemas/MemberStatus" }
+        photoVersion:
+          description: Version of the private profile photo, or null when the member has none.
+          anyOf:
+            - { $ref: "#/components/schemas/Uuid" }
+            - { type: "null" }
+        id: { $ref: "#/components/schemas/Uuid" }
+        organizationId: { $ref: "#/components/schemas/Uuid" }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+        reminders:
+          description: >-
+            At most 5 confirmed reminders of any age, newest first. Null without
+            memberships.read. Overdue reminders are left out without periods.read.
+          anyOf:
+            - type: array
+              maxItems: 5
+              items: { $ref: "#/components/schemas/Reminder" }
+            - { type: "null" }
+    ReminderKind:
+      type: string
+      enum: [expiring, expired, overdue]
+    ReminderLanguage:
+      type: string
+      enum: [fr, darija, en]
+    Reminder:
+      type: object
+      additionalProperties: false
+      required: [id, kind, language, subjectDate, sentAt, sentByName]
+      description: >-
+        A reminder that a staff member said they sent. It does not prove that
+        WhatsApp delivered it. It has no phone, text, user ID, email or site.
+      properties:
+        id: { $ref: "#/components/schemas/Uuid" }
+        kind: { $ref: "#/components/schemas/ReminderKind" }
+        language: { $ref: "#/components/schemas/ReminderLanguage" }
+        subjectDate:
+          type: string
+          format: date
+          description: Due date of the period for overdue, otherwise the end date of the membership, as they were then.
+        sentAt: { type: string, format: date-time }
+        sentByName:
+          type: [string, "null"]
+          maxLength: 120
+          description: Name of the sender at that moment, or null when the account had no name.
+    LastReminder:
+      type: object
+      additionalProperties: false
+      required: [lastReminder]
+      properties:
+        lastReminder:
+          anyOf:
+            - { $ref: "#/components/schemas/Reminder" }
+            - { type: "null" }
     MembershipPlan:
       type: object
       additionalProperties: false

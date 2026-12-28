@@ -43,6 +43,13 @@ export class MembershipDeadlinesController {
     return this.renewals.renew(user, org, id, body, key);
   }
 
+  @CredentialGateInTransaction()
+  @Post(':id/reminders')
+  confirmReminder(@CurrentUser() user: AuthenticatedUser, @Headers('x-organization-id') org: unknown, @Param('id') id: unknown,
+    @Headers('idempotency-key') key: unknown, @Body() body: unknown) {
+    return this.deadlines.confirmReminder(user, org, id, key, body);
+  }
+
   @Post(':id/message-check')
   @HttpCode(200)
   @CredentialGateInService()

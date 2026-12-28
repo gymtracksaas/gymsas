@@ -48,6 +48,7 @@ export const PUBLIC_AUTH_ROUTES = [
 
 export const PROXY_PASSTHROUGH_ROUTES = [
   "/dashboard/deadlines/checkout-read",
+  "/dashboard/deadlines/last-reminder",
   "/dashboard/deadlines/message-check",
   "/dashboard/members/payments-read",
   "/dashboard/memberships/member-search",

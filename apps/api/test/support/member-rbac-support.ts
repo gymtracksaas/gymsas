@@ -21,6 +21,9 @@ import { MembersController } from '../../src/members/members.controller.js';
 import { MembersReadService } from '../../src/members/members-read.service.js';
 import { MembersWriteService } from '../../src/members/members-write.service.js';
 import { RegisterAndCollectService } from '../../src/members/register-and-collect.service.js';
+import { MembershipDeadlinesController } from '../../src/membership-deadlines/membership-deadlines.controller.js';
+import { MembershipDeadlinesService } from '../../src/membership-deadlines/membership-deadlines.service.js';
+import { RenewalService } from '../../src/membership-deadlines/renewal.service.js';
 import { MembershipPlansController } from '../../src/membership-plans/membership-plans.controller.js';
 import { MembershipPlansReadService } from '../../src/membership-plans/membership-plans-read.service.js';
 import { MembershipPlansWriteService } from '../../src/membership-plans/membership-plans-write.service.js';
@@ -112,6 +115,7 @@ export async function buildRbacTestApp(options: {
   const module = await Test.createTestingModule({
     controllers: [
       MembersController,
+      MembershipDeadlinesController,
       MembershipPlansController,
       MembershipsController,
       MembershipPeriodsController,
@@ -130,6 +134,8 @@ export async function buildRbacTestApp(options: {
       { provide: MembersReadService, useValue: new MembersReadService(database, rollout) },
       { provide: MembersWriteService, useValue: new MembersWriteService(database, rollout) },
       { provide: RegisterAndCollectService, useValue: new RegisterAndCollectService(database, rollout) },
+      { provide: MembershipDeadlinesService, useValue: new MembershipDeadlinesService(database, rollout) },
+      { provide: RenewalService, useValue: new RenewalService(database, rollout) },
       { provide: MembershipPlansReadService, useValue: new MembershipPlansReadService(database) },
       { provide: MembershipPlansWriteService, useValue: new MembershipPlansWriteService(database) },
       { provide: MembershipsReadService, useValue: new MembershipsReadService(database, rollout) },

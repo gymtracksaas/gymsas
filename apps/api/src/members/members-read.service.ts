@@ -12,6 +12,14 @@ import { CustomerDomainError } from '../customer-domain/errors/customer-domain.e
 import { translateCustomerDatabaseError } from '../customer-domain/errors/database-errors.js';
 import { assertCustomerPermission, customerPredicate, readCustomerScope, resolveScope } from '../customer-domain/scope/customer-scope.js';
 import { organizationHeader, uuid } from '../customer-domain/validation/scalars.js';
+import {
+  canReadReminders,
+  lastReminder,
+  lastReminderCoGrants,
+  recentReminders,
+  type Reminder,
+  type ReminderKind,
+} from '../member-reminders/member-reminders.js';
 import { requireMemberSite } from './member-site-access.js';
 import { memberPageQuery, showsFirstPageOnly } from './member-search.js';
 
@@ -77,12 +85,12 @@ export class MembersReadService {
 
   async getForRequest(
     user: AuthenticatedUser,
-    input: () => { organizationId: string; memberId: string },
+    input: () => { organizationId: string; memberId: string; include?: 'reminders' },
     budget?: IdentityReadBudget,
-  ): Promise<Member> {
+  ): Promise<Member & { reminders?: Reminder[] | null }> {
     try {
       return await this.credentialGate.withAllowedIdentityRead(user, async (tx) => {
-        const { organizationId, memberId } = input();
+        const { organizationId, memberId, include } = input();
         return readCustomerScope(tx, user, {
           organizationHeader: organizationId, resource: 'members',
           permission: 'members.read',
@@ -93,7 +101,35 @@ export class MembersReadService {
             customerPredicate(scope, customers), eq(customers.id, memberId),
           ));
           if (!row) throw new CustomerDomainError('NOT_FOUND');
-          return toMember(row);
+          const member = toMember(row);
+          if (include === undefined) return member;
+          if (!canReadReminders(scope, this.rbacRollout)) return { ...member, reminders: null };
+          await reserveReadStatement(tx, budget);
+          return { ...member, reminders: await recentReminders(tx, scope, row.id, this.rbacRollout) };
+        });
+      }, budget);
+    } catch (error) {
+      if (error instanceof CredentialGateReadException) throw error;
+      throw translateCustomerDatabaseError(error);
+    }
+  }
+
+  async lastReminderForRequest(
+    user: AuthenticatedUser,
+    input: () => { organizationId: string; memberId: string; kind: ReminderKind },
+    budget?: IdentityReadBudget,
+  ): Promise<{ lastReminder: Reminder | null }> {
+    try {
+      return await this.credentialGate.withAllowedIdentityRead(user, async (tx) => {
+        const { organizationId, memberId, kind } = input();
+        return readCustomerScope(tx, user, {
+          organizationHeader: organizationId, resource: 'members',
+          permission: 'members.read',
+          alsoRequireAcross: lastReminderCoGrants(kind),
+          rbacRollout: this.rbacRollout,
+        }, async (tx, scope) => {
+          await reserveReadStatement(tx, budget);
+          return { lastReminder: await lastReminder(tx, scope, memberId, kind) };
         });
       }, budget);
     } catch (error) {

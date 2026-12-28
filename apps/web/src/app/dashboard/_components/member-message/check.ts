@@ -57,13 +57,13 @@ const { record, string, date } = createResponseReaders({
   date: () => new Error("Invalid message check date"),
 });
 
-function exactly(row: Record<string, unknown>, keys: string[]) {
+export function exactly(row: Record<string, unknown>, keys: string[]) {
   if (Object.keys(row).length !== keys.length || !keys.every((key) => Object.hasOwn(row, key))) {
     throw new Error("Unexpected message check fields");
   }
 }
 
-function oneOf<const T extends string>(value: unknown, choices: readonly T[]): T {
+export function oneOf<const T extends string>(value: unknown, choices: readonly T[]): T {
   const found = choices.find((choice) => choice === value);
   if (found === undefined) throw new Error("Unexpected message check value");
   return found;
@@ -88,7 +88,7 @@ function flag(value: unknown): boolean {
   return value;
 }
 
-const identifier = (value: unknown) => matching(value, UUID);
+export const identifier = (value: unknown) => matching(value, UUID);
 const minorUnits = (value: unknown) => matching(value, MINOR);
 
 function messageCheck(value: unknown): MessageCheck {

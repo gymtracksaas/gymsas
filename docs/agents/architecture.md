@@ -91,6 +91,8 @@ transports. Avoid sibling-controller calls and `forwardRef` cycles.
     `ON UPDATE CASCADE`, which bypasses row security, and only
     `private.move_member_site` may start it. `payments.collected_site_id` never
     changes, so do not assume it equals the site of the period.
+  - A record that must follow the member, such as `member_reminders`, stores no site. Its
+    `SELECT` policy asks whether the caller sees the row in `app.customers`.
   - `actor_custom_role_ids` and `actor_staff_membership_ids` decide who reads
     `announcement_roles` and `announcement_people`. Those tables have a
     composite key to `app.staff_roles` and `app.staff_memberships` by
@@ -255,7 +257,7 @@ This is an ESM/NodeNext app: runtime relative imports use `.js`; decorator injec
 
 - Controllers validate/map HTTP; injectable services implement operations. Export dependencies explicitly through domain modules. Reuse existing helpers before introducing a repository layer/shared package; do not import the web app.
 - Customer operations start in `src/customer-domain`, `src/members`, `src/membership-plans`, `src/memberships` and [their contract](../customer-domain-api-contract.yaml). Calendar/financial work uses `src/payments`, [its scope](../api/payments.md) and [contract](../payment-periods-api.yaml). `cash-command.controller.ts` owns cash recording, reversals, cash-code issuance and cash PIN policy commands.
-- Module map: `src/auth` verifies identity, `src/me` resolves live access context, `src/platform-admin` guards platform capability, `src/admin-*` implement Admin Lite operations, `src/owner-invitations` handles invitations and `src/database` owns the restricted connection, schema mappings and transaction helpers.
+- Module map: `src/member-reminders` owns the confirmed reminders that the member and deadline routes share, `src/auth` verifies identity, `src/me` resolves live access context, `src/platform-admin` guards platform capability, `src/admin-*` implement Admin Lite operations, `src/owner-invitations` handles invitations and `src/database` owns the restricted connection, schema mappings and transaction helpers.
 - Reuse platform-admin guard/provisioning/lifecycle contracts for admin work. The canonical Admin Lite SQL foundation is existing history, not a migration to recreate. New application routes omit `/v1`; moving existing `/v1/me/context` requires coordinated caller/tests. Supabase `/auth/v1` is unrelated.
 
 ### API identity, credential gate and transactions

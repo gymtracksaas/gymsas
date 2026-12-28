@@ -40,6 +40,8 @@ matches them.
   ([rules](api/members.md#possible-duplicates)).
 - A member can move to another site of the gym. Received cash stays at the old site
   ([rules](api/members.md#move-to-another-site)).
+- Staff can record that they sent a WhatsApp reminder. Colleagues see it for 24 hours before
+  they send another ([rules](api/memberships.md#confirmed-reminders)).
 
 ## Bounded reads
 
@@ -47,7 +49,8 @@ These reads use `boundedRead` in `apps/api/src/database/read-budget.ts`:
 
 - `/payments`, `/payments/{id}`, `/payments/summary`, `/payments/ledger-stream` and the
   `/membership-periods` routes
-- `/members`, `/members/{id}`, `/members/register-and-collect/receipt`, `/memberships`,
+- `/members`, `/members/{id}`, `/members/{id}/last-reminder`,
+  `/members/register-and-collect/receipt`, `/memberships`,
   `/memberships/{id}`, `/membership-plans`, `/membership-plans/{id}`
 - `/membership-deadlines`, its `/export`, `/{id}/renewal` and `/{id}/message-check`
 - `/history`

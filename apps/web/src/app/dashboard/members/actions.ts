@@ -10,6 +10,8 @@ import { canCreateMemberAtSite, INVALID_MEMBER_PHONE_MESSAGE, MEMBER_GONE_UNSAVE
 import { MOVE_REASON_LIMIT, MOVE_UNCERTAIN_MESSAGE, moveFailureMessage, type MemberMove, type MemberMoveResult } from "./member-move.ts";
 import { registrationReceiptLookup, type RegistrationReceiptLookup, registerCollectBody, registerCollectFields, registerCollectFailureMessage, registerCollectValidator, type RegisterCollectResult } from "./register-contract";
 import { confirmedDuplicates, createdOrDuplicateWarning, isDuplicateWarning, type DuplicateWarning, type PossibleDuplicate } from "./possible-duplicates.ts";
+import { parseReminder, parseSentReminder, type Reminder, type SentReminder } from "../_components/member-message/last-reminder.ts";
+import type { ConfirmRefusal, ConfirmReminderResult } from "../_components/member-message/sent-question.ts";
 import { cashRecovery, type CashRecovery } from "../deadlines/checkout-recovery.ts";
 import { withRecordedAtText } from "../deadlines/receipt.ts";
 
@@ -246,4 +248,33 @@ export async function moveMemberAction(organizationId: string, memberId: string,
   revalidatePath("/dashboard/memberships");
   revalidatePath(`/dashboard/members/${memberId}`);
   return { ok: true, siteId: moved.data.siteId };
+}
+
+const confirmRefusals: Partial<Record<CustomerFailure, ConfirmRefusal>> = {
+  unauthenticated: "session",
+  forbidden: "access",
+  "not-found": "access",
+  "organization-inactive": "inactive",
+  "uncertain-mutation": "uncertain",
+};
+
+export async function confirmReminderAction(
+  organizationId: string, membershipId: string, key: string, reminder: SentReminder,
+): Promise<ConfirmReminderResult> {
+  const body = parseSentReminder(reminder);
+  if (!body || ![membershipId, key].every((id) => typeof id === "string" && validUuid(id))) return { ok: false, reason: "failed" };
+
+  const saved = await createCustomerApiRequester().mutate<Reminder>({
+    path: `/membership-deadlines/${membershipId}/reminders`,
+    organizationId,
+    method: "POST",
+    idempotencyKey: key,
+    body,
+    validateResponse: (value) => {
+      const line = parseReminder(value);
+      if (line.kind !== body.kind || line.language !== body.language) throw new Error("Wrong reminder");
+      return line;
+    },
+  });
+  return saved.ok ? { ok: true } : { ok: false, reason: confirmRefusals[saved.failure] ?? "failed" };
 }

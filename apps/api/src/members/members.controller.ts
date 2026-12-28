@@ -3,12 +3,18 @@ import type { Request, Response } from 'express';
 import { CurrentUser } from '../auth/current-user.decorator.js';
 import { CredentialGateInService, CredentialGateInTransaction } from '../auth/auth.module.js';
 import type { AuthenticatedUser } from '../auth/auth-user.js';
-import { CustomerDomainHttp, memberQuery, organizationHeader, rawCustomerQuery, uuid } from '../customer-domain/index.js';
+import { CustomerDomainHttp, enumValue, memberQuery, organizationHeader, queryRecord, rawCustomerQuery, uuid } from '../customer-domain/index.js';
 import { boundedRead } from '../database/read-budget.js';
+import { reminderKind } from '../member-reminders/member-reminders.js';
 import { MembersReadService } from './members-read.service.js';
 import { MembersWriteService } from './members-write.service.js';
 import { isDuplicateWarning } from './possible-duplicates.js';
 import { RegisterAndCollectService } from './register-and-collect.service.js';
+
+function memberInclude(request: Request): 'reminders' | undefined {
+  const { include } = queryRecord(rawCustomerQuery(request.originalUrl), ['include']);
+  return include === undefined ? undefined : enumValue(['reminders'])(include);
+}
 
 async function withWarningStatus<T extends object>(response: Response, saved: Promise<T>): Promise<T> {
   const answer = await saved;
@@ -46,10 +52,22 @@ export class MembersController {
   @Get(':memberId')
   @CredentialGateInService()
   get(@CurrentUser() user: AuthenticatedUser, @Headers('x-organization-id') rawOrganizationId: unknown, @Param('memberId') rawMemberId: unknown,
-    @Res({ passthrough: true }) response: Response) {
+    @Req() request: Request, @Res({ passthrough: true }) response: Response) {
     return boundedRead(response, (budget) => this.reads.getForRequest(user, () => ({
       organizationId: organizationHeader(rawOrganizationId),
       memberId: uuid(rawMemberId),
+      include: memberInclude(request),
+    }), budget));
+  }
+
+  @Get(':memberId/last-reminder')
+  @CredentialGateInService()
+  lastReminder(@CurrentUser() user: AuthenticatedUser, @Headers('x-organization-id') rawOrganizationId: unknown,
+    @Param('memberId') rawMemberId: unknown, @Req() request: Request, @Res({ passthrough: true }) response: Response) {
+    return boundedRead(response, (budget) => this.reads.lastReminderForRequest(user, () => ({
+      organizationId: organizationHeader(rawOrganizationId),
+      memberId: uuid(rawMemberId),
+      kind: reminderKind(queryRecord(rawCustomerQuery(request.originalUrl), ['kind']).kind),
     }), budget));
   }
 

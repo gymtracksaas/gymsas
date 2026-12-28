@@ -207,6 +207,12 @@ reviewedSelectColumns['20261228005500'] = {
 };
 reviewedSelectColumns['20261228014000'] = reviewedSelectColumns['20261228005500'];
 reviewedSelectColumns['20261228024000'] = reviewedSelectColumns['20261228014000'];
+reviewedSelectColumns['20261228064000'] = {
+  ...reviewedSelectColumns['20261228024000'],
+  'app.member_reminders': [
+    'id', 'organization_id', 'customer_id', 'kind', 'language', 'subject_date', 'sent_at', 'sent_by_name',
+  ],
+};
 
 /**
  * The reviewed column-scoped SELECT pins of one catalog version.

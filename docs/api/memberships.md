@@ -106,7 +106,7 @@ runtime role shows a measured gain.
 ## WhatsApp reminders
 
 The web prepares the message and the staff member sends it from WhatsApp. The API sends
-nothing and records nothing. Just before WhatsApp opens, the web calls
+nothing. It records only a [confirmed reminder](#confirmed-reminders). Just before WhatsApp opens, the web calls
 `POST /membership-deadlines/{membershipId}/message-check` with what the page showed. The
 same route checks [receipts](payments.md#receipts). Shapes are in
 [payment-periods-api.yaml](../payment-periods-api.yaml).
@@ -132,3 +132,29 @@ same route checks [receipts](payments.md#receipts). Shapes are in
 - **Cost:** 1 request, 1 read transaction and 1 business statement
   (`membership_message_check`), only on the click. The phone and the message are never
   logged, and the answer is `private, no-store`.
+
+### Confirmed reminders
+
+`POST /membership-deadlines/{membershipId}/reminders` records that a staff member says they
+sent a reminder of kind `expiring`, `expired` or `overdue`. It never proves that WhatsApp
+delivered it. Receipts are not recorded.
+
+- **Saved:** member, membership, period, kind, language, date concerned, time and sender, in
+  `app.member_reminders`. Rows cannot be changed or deleted. The phone and the text are never
+  sent to this route.
+- **Derived by the server:** the member, the time, and the date: the due date of the period for
+  `overdue`, otherwise the end date of the membership. The sender's `display_name` is copied,
+  because colleagues cannot read the team list. It is never the email, and `null` without a name.
+- **Access:** `memberships.read` and `members.read` at the site of the member, plus
+  `periods.read` for `overdue`. There is no separate permission. The gym must be active.
+  Another gym or site, or a period of another membership, is a `404` and writes nothing.
+- **Without `periods.read`**, a period sent for `expiring` or `expired` is recorded as `null`.
+- **Retry:** the same `Idempotency-Key` and body return the first line. Another body is a `409`.
+- **Follows the member:** a line has no site. After a
+  [move](members.md#move-to-another-site) the new site sees it and the old site does not. It
+  also stays when the member becomes inactive.
+- **Read:** see [reminders of a member](members.md#confirmed-reminders).
+- **Cost:** 1 request and 1 transaction with 6 statements, or 5 for a retry: gate, gym lock,
+  scope, key, line (`member_reminder_insert`), then the key and audit records.
+
+Migration `20261228064000` must be applied before the API that uses it.
