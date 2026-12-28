@@ -47,7 +47,7 @@ async function prepareAssignment(
     : sql`${input.endsOn}::date::timestamp AT TIME ZONE ${timezone}`;
   const [row] = await tx.execute<Prepared>(sql`
     WITH start AS (
-      SELECT CASE WHEN ${input.startsOn}::date = (now() AT TIME ZONE ${timezone})::date THEN now()
+      SELECT CASE WHEN ${input.startsOn}::date = (statement_timestamp() AT TIME ZONE ${timezone})::date THEN statement_timestamp()
         ELSE ${input.startsOn}::date::timestamp AT TIME ZONE ${timezone} END AS at
     )
     SELECT stored.plan_id AS "storedPlanId", stored.organization_id AS "storedOrganizationId",
@@ -149,7 +149,7 @@ export class GymSubscriptionsController {
     return this.change(user, rawOrganization, async (tx, organization) => {
       const id = subscriptionInput(() => uuid(rawId));
       const [stored] = await tx.execute<{ started: boolean; cancelled: boolean }>(sql`
-        SELECT starts_at <= now() AS started, cancelled_at IS NOT NULL AS cancelled
+        SELECT starts_at <= statement_timestamp() AS started, cancelled_at IS NOT NULL AS cancelled
         FROM app.gym_subscriptions WHERE id = ${id} AND organization_id = ${organization.id}
       `);
       if (!stored) throw new NotFoundException('Subscription not found');

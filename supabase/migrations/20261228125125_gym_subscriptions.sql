@@ -148,8 +148,8 @@ SET search_path = pg_catalog
 AS $$
   WITH known AS (
     SELECT s.*, o.timezone,
-      s.starts_at <= now() AS started,
-      s.ends_at IS NOT NULL AND s.ends_at <= now() AS ended
+      s.starts_at <= statement_timestamp() AS started,
+      s.ends_at IS NOT NULL AND s.ends_at <= statement_timestamp() AS ended
     FROM app.gym_subscriptions s
     JOIN app.organizations o ON o.id = s.organization_id
     WHERE s.organization_id = p_organization_id
@@ -175,7 +175,7 @@ AS $$
       WHEN c.ended THEN 'expired'
       WHEN NOT c.started THEN 'scheduled'
       WHEN c.is_trial THEN 'trial'
-      WHEN (c.ends_at AT TIME ZONE c.timezone)::date - (now() AT TIME ZONE c.timezone)::date <= 5
+      WHEN (c.ends_at AT TIME ZONE c.timezone)::date - (statement_timestamp() AT TIME ZONE c.timezone)::date <= 5
         AND NOT EXISTS (SELECT 1 FROM known k WHERE k.starts_at = c.ends_at)
         THEN 'ending_soon'
       ELSE 'active'

@@ -107,6 +107,7 @@ it('saves a repeated request once and refuses the same id for another gym', asyn
   const body = { id: randomUUID(), startsOn: await day(0), replacesCurrent: true };
   const [first, second] = await Promise.all([assign(plan.id, body), assign(plan.id, body)]);
   expect(second).toEqual(first);
+  expect(first?.current?.planName).toBe('Basic');
   expect(first?.items).toHaveLength(2);
   expect(await admin`SELECT 1 FROM private.audit_events WHERE event_type = 'gym_subscription.assigned'`).toHaveLength(1);
   await expect(assign(plan.id, body, rif)).rejects.toMatchObject(code('SUBSCRIPTION_ID_REUSED'));
