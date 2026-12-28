@@ -35,6 +35,7 @@ import type { PermissionKey } from './permission-catalog.js';
  */
 export const implementedActions: readonly PermissionKey[] = Object.freeze([
   'members.create',
+  'members.move',
   'members.read',
   'members.update',
   'memberships.create',

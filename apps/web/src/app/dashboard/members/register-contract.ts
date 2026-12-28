@@ -29,6 +29,9 @@ export function registrationReceiptLookup(value: unknown): RegistrationReceiptLo
   throw new Error("Invalid registration receipt lookup");
 }
 
+export const REGISTRATION_INACCESSIBLE_MESSAGE =
+  "Une demande d’inscription existe déjà, mais ce membre n’est plus accessible depuis vos sites. N’encaissez pas de nouveau. Demandez au propriétaire de la salle de vérifier.";
+
 export interface RegisterCollectFields {
   organizationId: string;
   siteId: string;
@@ -47,9 +50,8 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const PIN = /^[0-9]{4}$/;
 
-export function registerCollectValidator(organizationId: string, siteId: string): ResponseValidator<RegisterCollectResult> {
+export function registerCollectValidator(organizationId: string): ResponseValidator<RegisterCollectResult> {
   const expectedOrganizationId = organizationId.toLowerCase();
-  const expectedSiteId = siteId.toLowerCase();
   return (value) => {
     if (typeof value !== "object" || value === null || Array.isArray(value)) throw new Error("Invalid registration");
     const row = value as Record<string, unknown>;
@@ -57,8 +59,7 @@ export function registerCollectValidator(organizationId: string, siteId: string)
     const membership = validateMembership(row.membership);
     if (typeof row.periodId !== "string" || !UUID.test(row.periodId) ||
         member.organizationId.toLowerCase() !== expectedOrganizationId ||
-        membership.organizationId.toLowerCase() !== expectedOrganizationId ||
-        member.siteId.toLowerCase() !== expectedSiteId) {
+        membership.organizationId.toLowerCase() !== expectedOrganizationId) {
       throw new Error("Invalid registration scope");
     }
     return {
@@ -163,7 +164,7 @@ export function registerCollectFailureMessage(failure: CustomerFailure, code?: s
     case "unauthenticated": return "Votre session est terminée. Reconnectez-vous.";
     case "forbidden": return "Vous n’avez pas accès à cette salle ou à ce site.";
     case "validation": return "Vérifiez les informations du membre, puis réessayez.";
-    case "not-found": return "Cette formule ou ce site n’est pas disponible dans la salle sélectionnée.";
+    case "not-found": return REGISTRATION_INACCESSIBLE_MESSAGE;
     case "organization-inactive": return "Cette salle est en lecture seule tant qu’elle n’est pas active.";
     case "conflict": return "Cette inscription est en conflit avec les fiches actuelles du membre ou de la formule.";
     case "contract-error": return "Le service a renvoyé une réponse inattendue pour cette inscription.";

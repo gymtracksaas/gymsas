@@ -40,6 +40,7 @@ export type DatabaseOperationName =
   | 'payments_ledger'
   | 'payments_ledger_page'
   | 'payments_ledger_collector_fallback'
+  | 'payment_receipt_details'
   | 'payments_summary_rows'
   | 'gym_history_page'
   | 'gym_history_actor_fallback'

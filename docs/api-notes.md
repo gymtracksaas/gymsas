@@ -38,6 +38,8 @@ matches them.
   matches first ([rules](api/members.md#names)).
 - Both registrations can warn about possible duplicates before they create a member
   ([rules](api/members.md#possible-duplicates)).
+- A member can move to another site of the gym. Received cash stays at the old site
+  ([rules](api/members.md#move-to-another-site)).
 
 ## Bounded reads
 

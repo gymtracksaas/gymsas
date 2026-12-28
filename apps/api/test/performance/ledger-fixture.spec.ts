@@ -73,7 +73,10 @@ describe('ledger fixture oracle', () => {
     const november = expectedLedgerPage(incidentPayments, { receivedTo: '2026-11-30' }, 25, 0);
     expect(november.items.map((item) => item.id)).not.toContain(crossSite.id);
     const staff = expectedLedgerPage(incidentPayments, {}, 25, 0, [incidentSiteCasablancaId]);
-    expect(staff.items).toHaveLength(8);
+    expect(staff.items).toHaveLength(9);
+    expect(staff.items.find((item) => item.amountMinor === '10909')).toMatchObject({
+      siteId: incidentSiteCasablancaId, membershipId: null,
+    });
     expect(staff.items.map((item) => item.id)).not.toContain(crossSite.id);
     const staffCollector = expectedLedgerPage(incidentPayments, { recordedByAuthUserId: incidentStaffId }, 25, 0, [incidentSiteCasablancaId]);
     expect(staffCollector.items.map((item) => item.id)).not.toContain(crossSite.id);

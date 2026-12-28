@@ -1,5 +1,6 @@
 import type { CustomerApiResult, CustomerFailure } from "@/lib/api/customer-api";
 import type { MeContextOrganization } from "@/lib/api/me-context";
+import { MEMBER_GONE_MESSAGE, MEMBER_GONE_UNSAVED_MESSAGE } from "../members/contracts.ts";
 import { formatSiteDateTime } from "../../../lib/format.ts";
 import { cashCodeCopy } from "./cash-code-copy.ts";
 import { cashRecovery } from "./checkout-recovery.ts";
@@ -32,7 +33,9 @@ export function message<T>(result: CustomerApiResult<T>): CheckoutOutcome<T> {
     ? cashCodeCopy.recovery[recovery]
     : result.failure === "uncertain-mutation"
       ? "Confirmation indisponible. Réessayez la même opération pour vérifier son résultat."
-      : "Opération indisponible. Vérifiez votre accès et réessayez.";
+      : result.failure === "not-found"
+        ? result.mutationOutcome ? MEMBER_GONE_UNSAVED_MESSAGE : MEMBER_GONE_MESSAGE
+        : "Opération indisponible. Vérifiez votre accès et réessayez.";
   return { ok: false as const, message: messages[result.code ?? ""] ?? fallback,
     failure: result.failure,
     ...(result.failure === "uncertain-mutation" ? { uncertain: true as const } : {}),
@@ -48,28 +51,47 @@ function receiptFields(row: Record<string, unknown>, reversed: boolean) {
   return { id: string(row.id), amount: string(row.amountMinor), receivedAt: string(row.receivedAt), reversed };
 }
 
-export type PaymentReceipt = ReturnType<typeof receiptFields> & { receivedAtText?: string };
+interface ReceiptSite {
+  id: string;
+  name: string;
+  timezone: string;
+}
+
+export type PaymentReceipt = ReturnType<typeof receiptFields> & { receivedAtText?: string; site?: Pick<ReceiptSite, "id" | "name"> };
 
 export function sitedReceipt(value: unknown) {
   const row = record(value);
-  return { data: receipt(value), siteId: row.collectedSiteId ?? row.siteId };
+  const siteId = row.collectedSiteId ?? row.siteId;
+  const details = row.receiptDetails ? record(row.receiptDetails) : null;
+  const hiddenSite = details ? receiptSite({ id: siteId, name: details.siteName, timezone: details.timezone }) : undefined;
+  return { data: receipt(value), siteId, hiddenSite };
 }
 
-export function siteTimeZone(organization: MeContextOrganization, siteId: unknown) {
+function receiptSite(value: unknown): ReceiptSite {
+  const row = record(value);
+  return { id: string(row.id), name: string(row.name), timezone: string(row.timezone) };
+}
+
+export function siteReceipt(data: ReturnType<typeof receiptFields>, site: ReceiptSite): PaymentReceipt {
+  return { ...withReceivedAtText(data, site.timezone), site: { id: site.id, name: site.name } };
+}
+
+export function organizationSite(organization: MeContextOrganization, siteId: unknown) {
   return typeof siteId === "string"
-    ? organization.sites.find(site => site.id.toLowerCase() === siteId.toLowerCase())?.timezone
+    ? organization.sites.find(site => site.id.toLowerCase() === siteId.toLowerCase())
     : undefined;
 }
 
-export function withReceivedAtText(data: ReturnType<typeof receiptFields>, timeZone: string | undefined): PaymentReceipt {
+function withReceivedAtText(data: ReturnType<typeof receiptFields>, timeZone: string | undefined): PaymentReceipt {
   const receivedAtText = timeZone ? formatSiteDateTime(data.receivedAt, timeZone) : "";
   return receivedAtText ? { ...data, receivedAtText } : data;
 }
 
-export function linkedReceipt(value: unknown, paymentId: string) {
+export function linkedReceipt(value: unknown, paymentId: string, timeZone: string): PaymentReceipt {
   const row = record(value);
   if (row.id !== paymentId || typeof row.reversed !== "boolean") throw Error("Wrong receipt");
-  return receiptFields(row, row.reversed);
+  const data = receiptFields(row, row.reversed);
+  return row.site ? siteReceipt(data, receiptSite(row.site)) : withReceivedAtText(data, timeZone);
 }
 
 
@@ -82,7 +104,8 @@ export function checkoutPeriod(value: unknown) {
 }
 
 function failure(row: Record<string, unknown>) {
-  return { ok: false as const, message: string(row.message), ...(row.failure === "forbidden" ? { failure: "forbidden" as const } : {}) };
+  return { ok: false as const, message: string(row.message),
+    ...(row.failure === "forbidden" || row.failure === "not-found" ? { failure: row.failure } : {}) };
 }
 
 function checkoutReceipt(value: unknown) {
@@ -91,9 +114,11 @@ function checkoutReceipt(value: unknown) {
   if (row.ok !== true) throw Error("Invalid receipt status");
   const data = record(row.data);
   if (typeof data.reversed !== "boolean") throw Error("Invalid receipt reversal status");
+  const site = data.site ? record(data.site) : null;
   const saved: PaymentReceipt = {
     id: string(data.id), amount: string(data.amount), receivedAt: string(data.receivedAt), reversed: data.reversed,
     ...(typeof data.receivedAtText === "string" ? { receivedAtText: data.receivedAtText } : {}),
+    ...(site ? { site: { id: string(site.id), name: string(site.name) } } : {}),
   };
   return { ok: true as const, data: saved };
 }

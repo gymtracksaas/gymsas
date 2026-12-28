@@ -278,6 +278,13 @@ Forms ask before discarding typed values, through
   **Préparer le reçu WhatsApp** makes one read and shows a receipt that names the paid period. Show one
   popup at a time: the profile is hidden while another popup is open and comes back when it closes.
   Escape, the close button and the browser back button ask before an unfinished edit is lost.
+- **Changer de site**, in the profile actions, is shown to the Owner and to a custom role with that permission and access to the
+  member's site, when at least two sites are available. The assistant role never sees it. The popup names the current and the new
+  site, what follows the member, what stays, and that the former team loses the profile. It opens without a request. A lost answer
+  locks the fields and **Réessayer** sends the same request. After the move the focus returns to the button and the result is
+  announced in the profile. A receipt keeps the name and time of the site that collected it.
+- When a member has left the reader's sites, an old page says « Ce membre n’est plus accessible depuis vos sites. » and never asks to
+  retry. It adds « Rien n’a été enregistré. » only when no earlier attempt is uncertain.
 - Every screen, receipt and export shows the short member code, such as `124`, without
   `GT-` or leading zeros. Dashboard and Members search accept this code and the old
   `GT-000123` number as well as names and phone numbers.

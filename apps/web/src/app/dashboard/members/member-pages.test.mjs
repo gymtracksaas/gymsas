@@ -207,3 +207,54 @@ test("another member starts with the same site and one submit runs at a time", (
   assert.match(form, /if \(pending \|\| unresolved \|\| inFlight\.current\) return;\s+inFlight\.current = true;/);
   assert.match(source("./_components/register-collect-form.tsx"), /sites\.find\(\(site\) => site\.id === keptSiteId\)/);
 });
+
+const moveFields = async (sites, toSiteId) => {
+  const { MoveMemberFields } = await import("./_components/move-member-fields.tsx");
+  return renderToStaticMarkup(createElement(MoveMemberFields, {
+    fromSiteName: "Casa", sites, toSiteId, reason: "", disabled: false, onSite() {}, onReason() {},
+  }));
+};
+
+test("the move popup names both sites, what follows the member and who loses the profile", async () => {
+  const rabat = { id: id(3), name: "Rabat" };
+  const single = await moveFields([rabat], rabat.id);
+  assert.match(single, /Site actuel.*Casa.*Nouveau site.*Rabat/);
+  assert.doesNotMatch(single, /<select/);
+  assert.match(single, /Les paiements déjà reçus restent dans la caisse de Casa\./);
+  assert.match(single, /Les prochains paiements et les montants impayés passent à Rabat\./);
+  assert.match(single, /L’équipe de Casa ne verra plus ce profil, même si le membre s’y entraîne encore\./);
+  assert.match(single, /Motif \(facultatif\).*maxLength="500"/);
+  const several = await moveFields([rabat, { id: id(4), name: "Agdal" }], "");
+  assert.match(several, /<select.*Choisir un site.*Rabat.*Agdal/);
+  assert.match(several, /passent au nouveau site\./);
+});
+
+test("an uncertain move is sent again unchanged and a refused retry keeps the warning", async () => {
+  const { moveNotice, nextMoveAttempt } = await import("./member-move.ts");
+  let keys = 0;
+  const createKey = () => `key-${++keys}`;
+  const move = { fromSiteId: id(2), toSiteId: id(3), reason: "" };
+  const first = nextMoveAttempt(null, move, createKey);
+  assert.deepEqual(first, { key: "key-1", move, uncertain: false });
+  const uncertain = { ...first, uncertain: true };
+  assert.equal(nextMoveAttempt(uncertain, { ...move, toSiteId: id(4) }, createKey), uncertain);
+  assert.equal(keys, 1);
+  assert.equal(moveNotice({ ok: false, message: "Refus." }, first), "Refus.");
+  assert.match(moveNotice({ ok: false, message: "Refus." }, uncertain), /^Refus\. Une tentative précédente a peut-être été enregistrée/);
+  const dialog = readFileSync(new URL("./_components/move-member-dialog.tsx", import.meta.url), "utf8");
+  assert.match(dialog, /if \(inFlight\.current \|\| !toSiteId\) return;\s+inFlight\.current = true;/);
+});
+
+test("the profile offers the move only to people who may do it, without another read", async () => {
+  const mover = customOrganization(["members.read", "members.move"]);
+  for (const [workspaceOrganization, offered] of [
+    [organization, true], [mover, true], [{ ...mover, sites: organization.sites.slice(0, 1) }, false],
+    [customOrganization(["members.read"]), false], [{ ...organization, role: "manager" }, false], [{ ...organization, status: "suspended" }, false],
+  ]) {
+    for (const inDialog of [false, true]) {
+      const { text } = await profile({ inDialog, workspaceOrganization });
+      assert.equal(/Changer de site/.test(text), offered, `${workspaceOrganization.role} ${inDialog}`);
+    }
+  }
+  assert.deepEqual((await profile({ workspaceOrganization: mover })).paths, [`/members/${id(51)}`]);
+});

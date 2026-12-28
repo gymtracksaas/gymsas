@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { getTableConfig } from 'drizzle-orm/pg-core';
-import { customers, membershipPlans, memberships } from './index.js';
+import { customers, membershipPlans, memberships, memberSiteMoves } from './index.js';
 import {
   toMember,
   toMembershipPlan,
@@ -117,6 +117,20 @@ describe('canonical customer SQL mapping', () => {
       ['organization_id', 'site_id', 'customer_id'],
       ['organization_id', 'membership_plan_id'],
     ]);
+    expect(getTableConfig(memberships).foreignKeys
+      .filter((fk) => fk.onUpdate === 'cascade').map((fk) => fk.getName())).toEqual(['memberships_customer_fkey']);
+  });
+  it('maps the member site moves', () => {
+    const config = getTableConfig(memberSiteMoves);
+    expect([config.schema, config.name]).toEqual(['app', 'member_site_moves']);
+    expect(config.columns.map((column) => column.name)).toEqual([
+      'id', 'organization_id', 'customer_id', 'from_site_id', 'to_site_id', 'moved_at', 'moved_by_auth_user_id',
+    ]);
+    expect(memberSiteMoves.id.generatedIdentity?.type).toBe('always');
+    expect(config.foreignKeys.map((fk) => fk.getName())).toEqual([
+      'member_site_moves_customer_fkey', 'member_site_moves_from_site_fkey', 'member_site_moves_to_site_fkey',
+    ]);
+    expect(config.indexes.map((item) => item.config.name)).toEqual(['member_site_moves_customer_idx']);
   });
   it('maps public names and exact values without SQL aliases leaking', () => {
     const base = {

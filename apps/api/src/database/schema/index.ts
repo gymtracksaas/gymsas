@@ -11,6 +11,7 @@ export * from './customers.schema.js';
 export * from './membership-plans.schema.js';
 export * from './memberships.schema.js';
 export * from './customer-relations.js';
+export * from './member-site-moves.schema.js';
 export * from './membership-periods.schema.js';
 export * from './payments.schema.js';
 export * from './period-settlements.schema.js';

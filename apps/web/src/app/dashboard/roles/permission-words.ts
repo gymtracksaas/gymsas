@@ -17,6 +17,11 @@ const PERMISSIONS: Readonly<Record<string, PermissionWords>> = {
     label: "Modifier les membres",
     explanation: "Corriger la fiche d’un membre d’un site attribué.",
   },
+  "members.move": {
+    label: "Changer un membre de site",
+    explanation: "Déplacer un membre vers un autre site de la salle.",
+    limitation: "Le rôle doit avoir accès à l’ancien et au nouveau site.",
+  },
   "plans.read": {
     label: "Voir les formules",
     explanation: "Voir les formules de toute la salle et leurs prix.",

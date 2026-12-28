@@ -111,10 +111,11 @@ export type FakePayment = {
 export type FakePaymentRow = {
   payment: FakePayment;
   siteId: string;
-  memberId: string;
-  membershipId: string;
+  collectionSiteId?: string | null;
+  memberId: string | null;
+  membershipId: string | null;
   memberCode?: number | null;
-  state: PaymentState;
+  state: PaymentState | null;
   reversal: FakeReversal | null;
   recordedByEmail?: string | null;
   recordedByName?: string | null;
@@ -183,6 +184,7 @@ export type FinancialFixture = {
   periods: FakePeriodRow[];
   /** Rows the payment query returns. */
   payments: FakePaymentRow[];
+  receiptDetails?: Record<string, unknown>[];
   /** The agreement a period is generated for. */
   agreement: FakeAgreement | null;
   /** Status of the Member behind the agreement. */
@@ -541,6 +543,7 @@ export function financialHarness(fixture: FinancialFixture): FinancialHarness {
         return [{ authUserId: null, allowed: true, organizationStatus: null }];
       statements.push(query.sql);
       if (/pg_advisory_xact_lock/.test(query.sql)) return [];
+      if (/private\.payment_receipt_details\(/.test(query.sql)) return fixture.receiptDetails ?? [];
       if (/^\s*INSERT INTO app\.organization_cash_settings/.test(query.sql)) {
         const previouslyRequired = fixture.cashPinRequired === true;
         fixture.cashPinRequired = query.params[1] === true;

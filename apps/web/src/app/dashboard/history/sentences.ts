@@ -91,10 +91,19 @@ function ofMember(entry: HistoryEntry): string {
   return reference ? `du membre ${reference}` : "d’un membre";
 }
 
+function fromName(name: string): string {
+  return /^[aeiou]/i.test(name.normalize("NFD")) ? `d’${name}` : `de ${name}`;
+}
+
+function movedSites({ sites: moved }: HistoryEntry, sites: readonly { id: string; name: string }[]): string {
+  const name = (id: string | undefined) => sites.find((site) => site.id.toLowerCase() === id?.toLowerCase())?.name ?? "un autre site";
+  return `${fromName(name(moved?.removedIds[0]))} à ${name(moved?.addedIds[0])}`;
+}
+
 function ofPerson(entry: HistoryEntry): string {
   const name = targetName(entry);
   if (!name) return "d’une personne de l’équipe";
-  return /^[aeiou]/i.test(name.normalize("NFD")) ? `d’${name}` : `de ${name}`;
+  return fromName(name);
 }
 
 function quoted(entry: HistoryEntry, noun: string, unnamed: string): string {
@@ -102,13 +111,17 @@ function quoted(entry: HistoryEntry, noun: string, unnamed: string): string {
   return name ? `${noun} « ${name} »` : unnamed;
 }
 
-function actionWords(entry: HistoryEntry): string {
+function actionWords(entry: HistoryEntry, sites: readonly { id: string; name: string }[]): string {
   switch (entry.action) {
     case "member.updated":
       return `a modifié la fiche ${ofMember(entry)}`;
     case "member.duplicate_confirmed": {
       const reference = memberName(entry);
       return `a créé ${reference ? `le membre ${reference}` : "un membre"} ${despiteDuplicates(entry)}`;
+    }
+    case "member.site_moved": {
+      const reference = memberName(entry);
+      return `a déplacé ${reference ? `le membre ${reference}` : "un membre"} ${movedSites(entry, sites)}`;
     }
     case "membership.updated":
       return `a modifié l’abonnement ${ofMember(entry)}`;
@@ -145,8 +158,8 @@ function actionWords(entry: HistoryEntry): string {
   }
 }
 
-export function historySentence(entry: HistoryEntry): string {
-  return `${cleaned(entry.actor?.name) ?? UNKNOWN_ACTOR_LABEL} ${actionWords(entry)}`;
+export function historySentence(entry: HistoryEntry, sites: readonly { id: string; name: string }[]): string {
+  return `${cleaned(entry.actor?.name) ?? UNKNOWN_ACTOR_LABEL} ${actionWords(entry, sites)}`;
 }
 
 export type HistoryDetail =
@@ -177,8 +190,10 @@ export function historyDetails(entry: HistoryEntry, sites: readonly { id: string
   add("Motif", cleaned(entry.reason) ?? "");
   add(created ? "Autorisations" : "Autorisations ajoutées", permissionNames(entry.permissions?.added ?? []));
   add("Autorisations retirées", permissionNames(entry.permissions?.removed ?? []));
-  add(created ? "Sites" : "Sites ajoutés", siteNames(entry.sites?.addedIds ?? []));
-  add("Sites retirés", siteNames(entry.sites?.removedIds ?? []));
+  if (entry.action !== "member.site_moved") {
+    add(created ? "Sites" : "Sites ajoutés", siteNames(entry.sites?.addedIds ?? []));
+    add("Sites retirés", siteNames(entry.sites?.removedIds ?? []));
+  }
   add([...new Set(entry.erasedFields.map(fieldLabel))].join(", "), entry.erasedFields.length ? ERASED_VALUE_LABEL : "");
   return details;
 }

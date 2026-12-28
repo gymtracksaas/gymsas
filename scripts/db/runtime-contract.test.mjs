@@ -218,6 +218,7 @@ selectedColumns['20261228005500'] = {
   'private.audit_event_personal_values': ['event_id', 'organization_id', 'member_id', 'personal_values'],
 };
 selectedColumns['20261228014000'] = selectedColumns['20261228005500'];
+selectedColumns['20261228024000'] = selectedColumns['20261228014000'];
 
 test('financial indexes and policy changes retain all reviewed column grants', () => {
   const before = reviewedSelectColumnsFor('20261212095226');

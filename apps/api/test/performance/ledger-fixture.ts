@@ -172,7 +172,7 @@ export type LedgerFilter = {
 
 export type ExpectedLedgerItem = {
   id: string;
-  membershipId: string;
+  membershipId: string | null;
   siteId: string;
   amountMinor: string;
   receivedAt: string | null;
@@ -194,15 +194,14 @@ export function expectedLedgerPage(
   filter: LedgerFilter,
   limit: number,
   offset: number,
-  visiblePeriodSiteIds: readonly string[] | null = null,
+  visibleSiteIds: readonly string[] | null = null,
 ): ExpectedLedgerPage {
   const matching = payments
     .filter((payment) => {
       const collectionSite = siteTimeZone.get(payment.collectedSiteId);
-      const resolvedPeriodSite = periodSite.get(payment.periodId) ?? payment.periodSiteId;
       if (!collectionSite) throw new Error(`Unknown collection site ${payment.collectedSiteId}`);
-      if (filter.siteId !== undefined && resolvedPeriodSite !== filter.siteId) return false;
-      if (visiblePeriodSiteIds !== null && (!visiblePeriodSiteIds.includes(resolvedPeriodSite) || !visiblePeriodSiteIds.includes(payment.collectedSiteId))) return false;
+      if (filter.siteId !== undefined && payment.collectedSiteId !== filter.siteId) return false;
+      if (visibleSiteIds !== null && !visibleSiteIds.includes(payment.collectedSiteId)) return false;
       if (filter.recordedByAuthUserId !== undefined && payment.recordedByAuthUserId !== filter.recordedByAuthUserId) return false;
       const day = payment.collectionLocalDate ?? siteLocalDate(payment.receivedAt!, collectionSite);
       if (filter.receivedFrom !== undefined && day < filter.receivedFrom) return false;
@@ -218,8 +217,10 @@ export function expectedLedgerPage(
   return {
     items: page.map((payment) => ({
       id: payment.id,
-      membershipId: payment.membershipId,
-      siteId: periodSite.get(payment.periodId) ?? payment.periodSiteId,
+      membershipId: visibleSiteIds === null || visibleSiteIds.includes(periodSite.get(payment.periodId) ?? payment.periodSiteId)
+        ? payment.membershipId
+        : null,
+      siteId: payment.collectedSiteId,
       amountMinor: payment.amountMinor,
       receivedAt: payment.receivedAtExpected ?? payment.receivedAt,
       recordedAt: payment.recordedAt,

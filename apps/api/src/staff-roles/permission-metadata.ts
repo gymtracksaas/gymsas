@@ -41,6 +41,7 @@ const metadata: Readonly<Record<PermissionKey, PermissionMetadata>> =
     'members.read': { label: 'View members', group: 'members' },
     'members.create': { label: 'Add members', group: 'members' },
     'members.update': { label: 'Edit members', group: 'members' },
+    'members.move': { label: 'Move members to another site', group: 'members' },
     'plans.read': { label: 'View membership plans', group: 'plans' },
     // Owner-locked actions are never storable on a custom role. They are
     // listed so the catalogue is complete, not so they can be granted.
@@ -107,6 +108,11 @@ const requirements: Readonly<Record<PermissionKey, PermissionRequirement>> =
     'members.read': { requires: [], limitation: null },
     'members.create': { requires: ['members.read'], limitation: null },
     'members.update': { requires: ['members.read'], limitation: null },
+    'members.move': {
+      requires: ['members.read'],
+      limitation:
+        'Access to both the current site and the new site of the member is needed.',
+    },
     'plans.read': { requires: [], limitation: null },
     'plans.create': { requires: [], limitation: null },
     'plans.update': { requires: [], limitation: null },

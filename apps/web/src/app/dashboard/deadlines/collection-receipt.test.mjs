@@ -64,3 +64,14 @@ test("a collected receipt shows the old number when the member has no code", () 
   });
   assert.match(receiptText(receipt), /Membre : Hamza Alami \(GT-000042\)/);
 });
+
+test("a receipt keeps the collecting site after the member moved", () => {
+  const receipt = collectionReceipt({
+    membership: expected,
+    target: { phone: null, memberCode: "142", memberNumber: "GT-000042", site: "Rabat" },
+    payment: { id: id(20), amount: "25000", receivedAt: "2026-02-15T10:00:00.000Z", site: { id: id(6), name: "Casa" } },
+    period: { from: "2026-02-15", until: "2026-03-15" },
+  });
+  assert.deepEqual(receipt.site, { id: id(6), name: "Casa" });
+  assert.match(receiptText(receipt), /^Reçu d’encaissement — Casa/);
+});

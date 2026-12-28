@@ -116,6 +116,32 @@ member already created, without a new check or line. Other data is a conflict.
 | Record the key | 1, only with a key | 0 |
 | History, after a confirmation | 1 | 1 |
 
+## Move to another site
+
+`POST /members/:memberId/site` moves a member inside one gym. The member keeps the code,
+memberships, periods, dates, prices, payments, receipts and photo.
+
+- **Who:** the Owner, or a custom role with `members.move` and `members.read` at both
+  sites. No role has `members.move` by default. A legacy Manager is always refused.
+- **How:** `private.move_member_site` checks every right again under the organization lock,
+  changes `app.customers.site_id` and adds one row to `app.member_site_moves`. The foreign
+  keys of memberships and periods follow with `ON UPDATE CASCADE`. The runtime role cannot
+  change a site in any other way.
+- **Order:** moves of one member are ordered by `id`, never by time.
+- **Site on a past day:** `from_site_id` of the first move after the end of that day in the
+  gym's timezone, or the current site when no move came later.
+- **Cash:** received cash stays at the site that collected it. An unpaid period moves, so the
+  new site collects it. See [receipts after a move](payments.md#receipts-after-a-move).
+- **Old site:** its team no longer sees the member. Collect, renew, edit and message check
+  answer `404`, write nothing and give no phone.
+- **Old page:** the body carries `fromSiteId`. If the member is already elsewhere, the answer
+  is `409`, or `404` when the caller cannot see the current site.
+- **Retry:** the same key returns the member as it is now and never moves twice.
+- **History:** one `member.site_moved` line with both sites and the optional reason.
+
+A move runs at most 7 statements in one transaction. Migration `20261228024000` must be
+applied before the API that uses it.
+
 ## Paging
 
 `GET /members` supports a UUID `afterId` for forward paging by creation time and
@@ -151,6 +177,11 @@ and the current registration and site permissions.
 
 - `unconfirmed` does not prove that no write occurred. An existing paid
   registration without a payment also returns `unconfirmed`.
+- A recorded registration at a site the actor cannot see is a `404`, never `unconfirmed`:
+  the member moved, or the actor lost the site. It says only that the actor's own key was
+  recorded. The key of another person stays `unconfirmed`.
+- `POST /members/register-and-collect` with that key answers the same `404` when the member
+  moved, and never registers or collects again.
 - The `registration_receipt_lookup` operation runs after the credential and
   organization checks: one statement when the registration record is missing, two
   when it matches and current site permissions pass. Its span records no

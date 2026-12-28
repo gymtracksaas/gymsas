@@ -72,10 +72,10 @@ in [members](members.md#register-and-collect) and renewal in
 - The web server formats receipt times, so the receipt, its copied text and the Caisse
   agree even on a device with old time zone data. Collect, reverse, renew and register
   confirmations use the zone of the site their response names. A checkout reload uses
-  the period's site zone, because its linked receipt names no collection site. The
-  browser formats the time only when the server has no usable zone.
-- Every current payment writer records the period's site as the collection site. A
-  writer that differs must add it to that response.
+  the zone of `receipt.site`, the site that collected the payment. The browser formats
+  the time only when the server has no usable zone.
+- Every current payment writer records the period's site of that moment as the collection
+  site. The two can differ after a move.
 - A receipt carries its `membershipId`. The receipt screen can copy its text or open it in
   WhatsApp for the staff member to send. The API sends no message.
 - Before WhatsApp opens, the web calls the
@@ -86,6 +86,26 @@ in [members](members.md#register-and-collect) and renewal in
 - Different dates are shown to every caller who can check a receipt. A cancelled receipt is
   shown only with `payments.read`. Others, such as the preset cashier, get
   `details-hidden` alone. The check never reads `app.payments`.
+
+### Receipts after a move
+
+A member can [move to another site](members.md#move-to-another-site). The payment does not
+change.
+
+- In every payment answer `siteId` is the collecting site, and the `siteId` filter uses it.
+  Period lists use the current site of the period.
+- Staff see a payment when its period or its collecting site is at one of their sites. The
+  plain list shows what their sites collected. A filter on member, membership, period, state
+  or coverage dates shows the periods now at their sites. Never join both rules with one OR in
+  the list: it would lose the index.
+- When the period is hidden, `memberId`, `membershipId` and `periodState` are `null`.
+  `receiptDetails` then has the site name, timezone, member code, name and paid dates, from
+  `private.payment_receipt_details`. The code and name are `null` for a role without
+  `members.read`. It never has a phone, an email, a member ID or the current site.
+- That function runs at most once per page and only for such a row. Owner answers never use
+  it.
+- A receipt read again names the site that collected it. A free registration or renewal names
+  the site of that day, from `app.member_site_moves`.
 
 ## Caisse ledger
 
@@ -109,7 +129,7 @@ page shape.
   same statement. RLS on `app.customers` decides: a caller who cannot read the member
   gets `null`, never an error.
 - **Site:** each item carries `collectedSiteId`. The Caisse shows received and reversal
-  times in that site's timezone and keeps the membership site label.
+  times in that site's timezone. `siteId` is the same site.
 
 The stream sends `application/x-ndjson` with `private, no-store, no-transform`: one
 authorized `workspace` frame, then one `ledger` frame.
@@ -165,7 +185,9 @@ Rules for changing the legacy query:
 - Only the skip scan over `payments_summary_collector_groups_idx` repeats that index's
   `amount_minor > 0` predicate.
 - Do not remove the `membership_periods` EXISTS condition from the payments policy: it
-  enforces `periods.read` visibility.
+  shows payments collected at another site for the periods a person can read. The branches on
+  `collected_site_id` show what the person's own sites collected and check `periods.read`
+  themselves.
 - `membership_periods_staff_select` uses uncorrelated `IN` subplans inside a single-row
   `EXISTS` gate. Keep that shape, so selective ledger pages keep primary-key probes.
 - The `invoker` candidate in

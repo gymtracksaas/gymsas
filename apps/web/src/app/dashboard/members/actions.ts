@@ -3,10 +3,11 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 
-import { createCustomerApiRequester, type CustomerApiRequester } from "@/lib/api/customer-api";
+import { createCustomerApiRequester, type CustomerApiRequester, type CustomerFailure } from "@/lib/api/customer-api";
 import type { MeContextOrganization } from "@/lib/api/me-context";
 import { normalizePhone } from "../../../lib/phone.ts";
-import { canCreateMemberAtSite, INVALID_MEMBER_PHONE_MESSAGE, MEMBER_CREATE_UNCERTAIN_MESSAGE, memberDetailHref, memberFailureMessage, memberResponseValidator, validUuid, type Member } from "./contracts";
+import { canCreateMemberAtSite, INVALID_MEMBER_PHONE_MESSAGE, MEMBER_GONE_UNSAVED_MESSAGE, MEMBER_CREATE_UNCERTAIN_MESSAGE, memberDetailHref, memberFailureMessage, memberResponseValidator, validUuid, type Member } from "./contracts";
+import { MOVE_REASON_LIMIT, MOVE_UNCERTAIN_MESSAGE, moveFailureMessage, type MemberMove, type MemberMoveResult } from "./member-move.ts";
 import { registrationReceiptLookup, type RegistrationReceiptLookup, registerCollectBody, registerCollectFields, registerCollectFailureMessage, registerCollectValidator, type RegisterCollectResult } from "./register-contract";
 import { confirmedDuplicates, createdOrDuplicateWarning, isDuplicateWarning, type DuplicateWarning, type PossibleDuplicate } from "./possible-duplicates.ts";
 import { cashRecovery, type CashRecovery } from "../deadlines/checkout-recovery.ts";
@@ -72,7 +73,7 @@ export async function createMemberAction(state: MemberFormState, data: FormData)
     method: "POST",
     ...(idempotencyKey ? { idempotencyKey } : {}),
     body: { siteId, ...payload, confirmedDuplicateIds },
-    validateResponse: createdOrDuplicateWarning(memberResponseValidator(organizationId, undefined, siteId)),
+    validateResponse: createdOrDuplicateWarning(memberResponseValidator(organizationId)),
   });
   if (!result.ok) {
     if (result.failure === "uncertain-mutation") {
@@ -96,7 +97,7 @@ export async function lookupRegistrationReceiptAction(
   organizationId: string,
   key: string,
   siteTimeZones?: Record<string, string>,
-): Promise<RegistrationReceiptLookup | { status: "unavailable" }> {
+): Promise<RegistrationReceiptLookup | { status: "unavailable" | "inaccessible" }> {
   const validKey = typeof key === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(key);
   if (!validKey) return { status: "unavailable" };
   const result = await createCustomerApiRequester().lookup({
@@ -105,7 +106,7 @@ export async function lookupRegistrationReceiptAction(
     idempotencyKey: key,
     validateResponse: registrationReceiptLookup,
   });
-  if (!result.ok) return { status: "unavailable" };
+  if (!result.ok) return { status: result.failure === "not-found" ? "inaccessible" : "unavailable" };
   if (result.data.status !== "found") return result.data;
   const { receipt } = result.data;
   return { status: "found", receipt: withRecordedAtText(receipt, siteTimeZones?.[receipt.site.id]) };
@@ -122,7 +123,7 @@ export async function registerAndCollectAction(state: RegisterCollectFormState, 
     method: "POST",
     idempotencyKey: fields.idempotencyKey,
     body: registerCollectBody(fields),
-    validateResponse: createdOrDuplicateWarning(registerCollectValidator(fields.organizationId, fields.siteId)),
+    validateResponse: createdOrDuplicateWarning(registerCollectValidator(fields.organizationId)),
   });
   if (!result.ok) {
     if (result.failure === "uncertain-mutation") {
@@ -159,6 +160,10 @@ function registerRoleAllows(organization: MeContextOrganization): boolean {
   ].every((permission) => granted.includes(permission));
 }
 
+function updateFailureMessage(failure: CustomerFailure, code?: string): string {
+  return failure === "not-found" ? MEMBER_GONE_UNSAVED_MESSAGE : memberFailureMessage(failure, code);
+}
+
 export async function updateMemberAction(state: MemberFormState, data: FormData): Promise<MemberFormState> {
   if (state?.outcomeUnknown) return state;
   const organizationId = value(data, "organizationId");
@@ -178,7 +183,7 @@ export async function updateMemberAction(state: MemberFormState, data: FormData)
     if (updated.failure === "uncertain-mutation") {
       return { message: UPDATE_UNCERTAIN_MESSAGE, outcomeUnknown: true };
     }
-    return { ...EMPTY_STATE, message: memberFailureMessage(updated.failure, updated.code) };
+    return { ...EMPTY_STATE, message: updateFailureMessage(updated.failure, updated.code) };
   }
 
   revalidatePath("/dashboard");
@@ -203,7 +208,7 @@ export async function updateMemberPhoneAction(organizationId: string, memberId: 
   if (!updated.ok) {
     return updated.failure === "uncertain-mutation"
       ? { ok: false, message: UPDATE_UNCERTAIN_MESSAGE, outcomeUnknown: true }
-      : { ok: false, message: memberFailureMessage(updated.failure, updated.code) };
+      : { ok: false, message: updateFailureMessage(updated.failure, updated.code) };
   }
 
   revalidatePath("/dashboard");
@@ -211,4 +216,34 @@ export async function updateMemberPhoneAction(organizationId: string, memberId: 
   revalidatePath("/dashboard/members");
   revalidatePath(`/dashboard/members/${memberId}`);
   return { ok: true, phone: updated.data.phone };
+}
+
+export async function moveMemberAction(organizationId: string, memberId: string, key: string, move: MemberMove): Promise<MemberMoveResult> {
+  const { fromSiteId, toSiteId, reason } = move;
+  const ids = [memberId, key, fromSiteId, toSiteId];
+  if (!ids.every((id) => typeof id === "string" && validUuid(id)) || fromSiteId.toLowerCase() === toSiteId.toLowerCase() ||
+      typeof reason !== "string" || reason.trim().length > MOVE_REASON_LIMIT) {
+    return { ok: false, message: moveFailureMessage("validation") };
+  }
+
+  const moved = await createCustomerApiRequester().mutate<Member>({
+    path: `/members/${memberId}/site`,
+    organizationId,
+    method: "POST",
+    idempotencyKey: key,
+    body: { fromSiteId, toSiteId, reason: reason.trim() || null },
+    validateResponse: memberResponseValidator(organizationId, memberId),
+  });
+  if (!moved.ok) {
+    return moved.failure === "uncertain-mutation"
+      ? { ok: false, message: MOVE_UNCERTAIN_MESSAGE, outcomeUnknown: true }
+      : { ok: false, message: moveFailureMessage(moved.failure, moved.code) };
+  }
+
+  revalidatePath("/dashboard");
+  revalidatePath("/dashboard/deadlines");
+  revalidatePath("/dashboard/members");
+  revalidatePath("/dashboard/memberships");
+  revalidatePath(`/dashboard/members/${memberId}`);
+  return { ok: true, siteId: moved.data.siteId };
 }

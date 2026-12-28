@@ -75,14 +75,12 @@ export const validateMemberPage: ResponseValidator<MemberPage> = (value) => {
 export function memberResponseValidator(
   organizationId: string,
   expectedMemberId?: string,
-  expectedSiteId?: string,
 ): ResponseValidator<Member> {
   const expectedOrganizationId = organizationId.toLowerCase();
   return (value) => {
     const member = validateMember(value);
     if (member.organizationId.toLowerCase() !== expectedOrganizationId ||
-        (expectedMemberId && member.id.toLowerCase() !== expectedMemberId.toLowerCase()) ||
-        (expectedSiteId && member.siteId.toLowerCase() !== expectedSiteId.toLowerCase())) {
+        (expectedMemberId && member.id.toLowerCase() !== expectedMemberId.toLowerCase())) {
       throw new Error("Wrong member identity or organization");
     }
     return member;
@@ -109,6 +107,9 @@ export const INVALID_MEMBER_PHONE_MESSAGE = "Saisissez un numéro marocain, comm
 
 export const MEMBER_CREATE_UNCERTAIN_MESSAGE =
   "Nous n’avons pas pu confirmer la création du membre. Choisissez « Réessayer » : si le membre est déjà créé, vous retrouverez sa fiche, sans deuxième création. Vous pouvez aussi vérifier la liste des membres.";
+
+export const MEMBER_GONE_MESSAGE = "Ce membre n’est plus accessible depuis vos sites.";
+export const MEMBER_GONE_UNSAVED_MESSAGE = `${MEMBER_GONE_MESSAGE} Rien n’a été enregistré.`;
 
 export function memberFailureMessage(failure: CustomerFailure, code?: string): string {
   switch (failure) {
@@ -186,7 +187,7 @@ export function customGrantedPermissions(
  */
 export function customRoleAllows(
   organization: MeContextOrganization,
-  permission: "members.create" | "members.update",
+  permission: "members.create" | "members.update" | "members.move",
 ): boolean {
   // Mirror of the API co-grant rule: a write needs its action grant plus the
   // read co-grant the contracted echo requires. Runtime context permissions
@@ -251,6 +252,12 @@ export function canEditMemberSite(
   return (
     organization.role !== "custom" || customRoleAllows(organization, "members.update")
   );
+}
+
+export function canMoveMember(organization: MeContextOrganization, siteId: string): boolean {
+  if (organization.status !== "active" || organization.sites.length < 2) return false;
+  if (organization.role === "owner") return true;
+  return organization.role === "custom" && siteAssigned(organization, siteId) && customRoleAllows(organization, "members.move");
 }
 
 /**
