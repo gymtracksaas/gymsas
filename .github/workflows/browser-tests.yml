@@ -130,13 +130,6 @@ jobs:
           fi
           CI=true E2E_ARTIFACT_ROOT=/tmp/member-browser-artifacts \
             timeout --signal=TERM --kill-after=30s 45m node scripts/qa/run-journeys.mjs --reuse-build "${shard_args[@]}"
-      - name: Print failed browser test context (temporary #768 diagnostic)
-        if: failure()
-        run: |
-          while IFS= read -r -d '' file; do
-            printf '\n===== %s =====\n' "$file"
-            cat "$file"
-          done < <(find /tmp/member-browser-artifacts/test-results -type f -name error-context.md -print0)
       - name: Run required Auth and API smoke
         if: matrix.shard == 3
         env:
