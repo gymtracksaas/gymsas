@@ -7,6 +7,7 @@ import { formatSiteDate } from "@/lib/format";
 import { memberReference } from "@/lib/member-code";
 import { loadDashboardOverview } from "../../payments/data";
 import { CashDetails, CashDetailsSkeleton, CashTotals, CashTotalsSkeleton } from "./cash-overview";
+import { SubscriptionReminderBanner } from "./subscription-reminder-banner";
 import { DASHBOARD_LINK_CLASS, SECTION_TITLE_CLASS } from "./overview-styles";
 import { RenewButton } from "../../deadlines/checkout-triggers";
 import { dateMeaningLabels, paymentLabels, PLAN_UNKNOWN_LABEL } from "../../deadlines/contracts";
@@ -15,7 +16,8 @@ type OverviewRequest = ReturnType<typeof loadDashboardOverview>;
 
 const DASHBOARD_LIST_NOTICE = "Cette liste est temporairement indisponible. Réessayez depuis le tableau de bord.";
 
-export function dashboardWidgetLayout({ cashTotals, overdue, upcoming, expired, cashDetails }: {
+export function dashboardWidgetLayout({ subscriptionBanner, cashTotals, overdue, upcoming, expired, cashDetails }: {
+  subscriptionBanner?: ReactNode;
   cashTotals: ReactNode;
   overdue: ReactNode;
   upcoming: ReactNode;
@@ -25,6 +27,7 @@ export function dashboardWidgetLayout({ cashTotals, overdue, upcoming, expired, 
   const lists = Boolean(upcoming || expired);
   return (
     <>
+      {subscriptionBanner}
       {cashTotals}
       {overdue || lists ? (
         <div className={cn("grid gap-x-3 gap-y-3 lg:items-start", lists && "lg:grid-cols-2", lists && overdue && "wide:grid-cols-3")}>
@@ -38,18 +41,24 @@ export function dashboardWidgetLayout({ cashTotals, overdue, upcoming, expired, 
   );
 }
 
-export function dashboardWidgets({ organizationId, identityId, showCash, showDeadlines, showOverdue, ledgerHref, overview: started }: {
+export function dashboardWidgets({ organizationId, identityId, showCash, showDeadlines, showOverdue, showSubscription = false, ledgerHref, overview: started }: {
   organizationId: string;
   identityId: string;
   showCash: boolean;
   showDeadlines: boolean;
   showOverdue: boolean;
+  showSubscription?: boolean;
   ledgerHref: string | null;
   overview?: OverviewRequest;
 }) {
-  if (!showCash && !showDeadlines && !showOverdue) return null;
-  const overview = started ?? loadDashboardOverview(organizationId, identityId, { showCash, showDeadlines, showOverdue });
+  if (!showCash && !showDeadlines && !showOverdue && !showSubscription) return null;
+  const overview = started ?? loadDashboardOverview(organizationId, identityId, { showCash, showDeadlines, showOverdue, showSubscription });
   return dashboardWidgetLayout({
+    subscriptionBanner: showSubscription ? (
+      <Suspense fallback={null}>
+        <SubscriptionBannerWidget organizationId={organizationId} overview={overview} />
+      </Suspense>
+    ) : null,
     cashTotals: showCash ? (
       <Suspense fallback={<CashTotalsSkeleton />}>
         <CashTotalsWidget ledgerHref={ledgerHref} overview={overview} />
@@ -243,4 +252,10 @@ export function Row({ label, children }: { label: string; children: ReactNode })
       <dd className="text-sm font-medium break-words sm:text-right">{children}</dd>
     </div>
   );
+}
+
+async function SubscriptionBannerWidget({ organizationId, overview }: { organizationId: string; overview: OverviewRequest }) {
+  const subscription = await overview.subscription;
+  if (!subscription || subscription.reminderKind === null) return null;
+  return <SubscriptionReminderBanner organizationId={organizationId} subscription={subscription} />;
 }

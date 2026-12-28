@@ -253,6 +253,7 @@ reviewedSelectColumns['20261228140000'] = {
     'created_by_auth_user_id', 'created_by_label', 'created_at',
   ],
 };
+reviewedSelectColumns['20261228150000'] = reviewedSelectColumns['20261228140000'];
 
 /**
  * The reviewed column-scoped SELECT pins of one catalog version.

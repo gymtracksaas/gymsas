@@ -850,6 +850,37 @@ paths:
         "409": *conflict
         "500": *internal
         "503": *unavailable
+  /subscription:
+    parameters:
+      - $ref: "#/components/parameters/Organization"
+    get:
+      operationId: ownerSubscription
+      description: >-
+        Owner-only read of the selected gym's current GymTrack subscription,
+        member usage count, and expiry reminder classification in the gym's time zone.
+        Non-owner roles and other gyms are refused with 403.
+      parameters:
+        - $ref: "#/components/parameters/WorkspaceProjection"
+      responses:
+        "200":
+          description: Current GymTrack subscription for the selected gym, or null when none is configured.
+          headers: *cache
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [subscription]
+                properties:
+                  subscription:
+                    oneOf:
+                      - $ref: "#/components/schemas/OwnerSubscription"
+                      - type: "null"
+        "400": *bad
+        "401": *unauth
+        "403": *forbidden
+        "500": *internal
+        "503": *unavailable
   /history:
     parameters:
       - $ref: "#/components/parameters/Organization"
@@ -2857,6 +2888,43 @@ components:
         limit: { type: integer, minimum: 1, maximum: 100 }
         offset: { type: integer, minimum: 0, maximum: 100000 }
         hasMore: { $ref: "#/components/schemas/HasMore" }
+    OwnerSubscription:
+      type: object
+      additionalProperties: false
+      required:
+        [
+          id,
+          planName,
+          priceMinor,
+          durationMonths,
+          memberLimit,
+          membersUsed,
+          state,
+          trial,
+          startsAt,
+          endsAt,
+          timezone,
+          localToday,
+          endsOn,
+          daysRemaining,
+          reminderKind,
+        ]
+      properties:
+        id: { type: string, format: uuid }
+        planName: { type: string, minLength: 1, maxLength: 80 }
+        priceMinor: { type: [integer, "null"], minimum: 0 }
+        durationMonths: { type: [integer, "null"], minimum: 1 }
+        memberLimit: { type: [integer, "null"], minimum: 1 }
+        membersUsed: { type: integer, minimum: 0 }
+        state: { type: string, enum: [trial, active, ending_soon, expired, scheduled] }
+        trial: { type: boolean }
+        startsAt: { type: string, format: date-time }
+        endsAt: { type: [string, "null"], format: date-time }
+        timezone: { type: string }
+        localToday: { type: string, format: date }
+        endsOn: { type: [string, "null"], format: date }
+        daysRemaining: { type: [integer, "null"] }
+        reminderKind: { type: [string, "null"], enum: [ending_soon, expired, null] }
     Error:
       type: object
       additionalProperties: false

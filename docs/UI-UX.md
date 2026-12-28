@@ -432,6 +432,11 @@ Forms ask before discarding typed values, through
 - A refused text stays in the field with the reason next to it. An uncertain save says so and can be repeated.
 - **Rétablir le texte par défaut** appears only for a changed text, asks first, and changes only this message in this language.
 
+## Subscription
+
+- **Mon abonnement** (`/dashboard/subscription`) sits in **Administration** right before **Historique** and is visible to the Owner only. It shows the current GymTrack plan, price in MAD, members used against the plan limit, end date in the gym's time zone, and how to renew.
+- Five days before a paid subscription ends, and after it ends, the Owner sees a short dismissible reminder banner at the top of the Dashboard (in addition to one notification in the bell). Dismissing the banner hides it for the current local day in the gym's time zone; it returns the next day until renewed. Non-owners never see the page, price, or reminder, and gym operations are never blocked.
+
 ## History
 
 - **Historique**, the last entry of **Administration**, is for the Owner only. It lists the sensitive actions of the gym, newest first, 25 per page. Each line is one sentence, such as « Karim Alaoui a modifié la fiche du membre 124 », with the date in the time zone of the site, the old and new values, and links to the records that still exist. `history/sentences.ts` owns the words.

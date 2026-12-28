@@ -265,6 +265,7 @@ selectedColumns['20261228140000'] = {
     'created_by_auth_user_id', 'created_by_label', 'created_at',
   ],
 };
+selectedColumns['20261228150000'] = selectedColumns['20261228140000'];
 
 test('financial indexes and policy changes retain all reviewed column grants', () => {
   const before = reviewedSelectColumnsFor('20261212095226');
