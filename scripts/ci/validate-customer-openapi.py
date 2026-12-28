@@ -215,7 +215,7 @@ def validate_customer():
     # --- exact path set, no /v1 -------------------------------------------------
     paths = sorted(doc["paths"])
     expected = sorted([
-        "/staff", "/members", "/members/{memberId}", "/members/{memberId}/last-reminder", "/members/{memberId}/site", "/members/{memberId}/archive", "/members/{memberId}/return", "/members/archive-batch", "/members/limit-alert", "/members/register-and-collect",
+        "/staff", "/members", "/members/{memberId}", "/members/{memberId}/last-reminder", "/members/{memberId}/site", "/members/{memberId}/archive", "/members/{memberId}/return", "/members/register-and-collect",
         "/announcements", "/announcements/count", "/announcements/history", "/announcements/recipients",
         "/announcements/{id}/withdraw", "/announcements/{id}/read", "/announcements/{id}/readers",
         "/membership-plans", "/membership-plans/{planId}",
@@ -256,7 +256,7 @@ def validate_customer():
             for required in ("400", "401", "403", "500", "503"):
                 check(required in responses, f"{label}: missing {required}")
             if method == "post":
-                success_code = "200" if path in ("/staff", "/members/{memberId}/site", "/members/{memberId}/archive", "/members/{memberId}/return", "/memberships/{membershipId}/cancel-unpaid", "/announcements/{id}/withdraw", "/announcements/{id}/read", "/notifications/{id}/read", "/notifications/read-all") else "201"
+                success_code = "200" if path in ("/staff", "/members/{memberId}/site", "/members/{memberId}/archive", "/members/{memberId}/return", "/members/archive-batch", "/members/limit-alert", "/memberships/{membershipId}/cancel-unpaid", "/announcements/{id}/withdraw", "/announcements/{id}/read", "/notifications/{id}/read", "/notifications/read-all") else "201"
                 check(success_code in responses, f"{label}: missing {success_code}")
             if method == "patch" or (method == "get" and "{" in path):
                 check("404" in responses, f"{label}: missing 404")

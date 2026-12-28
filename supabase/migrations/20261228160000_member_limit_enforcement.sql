@@ -217,7 +217,7 @@ REFERENCING NEW TABLE AS new_rows
 FOR EACH STATEMENT EXECUTE FUNCTION private.sync_member_limit_after_change();
 
 CREATE TRIGGER customers_member_limit_notify_update_trigger
-AFTER UPDATE OF archived_at ON app.customers
+AFTER UPDATE ON app.customers
 REFERENCING NEW TABLE AS new_rows
 FOR EACH STATEMENT EXECUTE FUNCTION private.sync_member_limit_after_change();
 
