@@ -491,7 +491,11 @@ describe('registration receipt lookup', () => {
     await readReceipt('collector', key, f.rif).expect(403);
     await harness.admin`UPDATE app.site_assignments SET site_id = ${siteTwo} WHERE id = ${id(340)}`;
     try {
-      expect((await readReceipt('collector', key).expect(200)).body).toEqual({ status: 'unconfirmed' });
+      expect((await readReceipt('collector', key).expect(404)).body).toEqual({
+        statusCode: 404, error: 'Not Found', code: 'NOT_FOUND', message: 'Resource not found',
+      });
+      expect((await readReceipt('collector', 'receipt-get-unknown-00000002').expect(200)).body)
+        .toEqual({ status: 'unconfirmed' });
     } finally {
       await harness.admin`UPDATE app.site_assignments SET site_id = ${siteOne} WHERE id = ${id(340)}`;
     }

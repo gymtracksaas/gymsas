@@ -28,7 +28,7 @@
     "reason": "Marks existing payment reversals and staff, role and Owner site actions as visible to the gym Owner. Fills only the new columns of private.audit_events and adds the amount, membership and field name to reversal metadata. No row is removed, no existing value is replaced, and unclear lines stay private."
   },
   "20261228024000_member_site_moves.sql": {
-    "checksum": "93bad825f0f1035af49400c815ab13d36eb62f7382440bb84be98f673384b598",
+    "checksum": "dfdc1a4865cbcfb7eb7bf257ac46d0392e3270f9fe83397cd1fd941927636e6e",
     "risks": [
       "DROP",
       "ALTER TABLE DROP"

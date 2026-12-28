@@ -164,7 +164,7 @@ export function registerCollectFailureMessage(failure: CustomerFailure, code?: s
     case "unauthenticated": return "Votre session est terminée. Reconnectez-vous.";
     case "forbidden": return "Vous n’avez pas accès à cette salle ou à ce site.";
     case "validation": return "Vérifiez les informations du membre, puis réessayez.";
-    case "not-found": return "Cette formule ou ce site n’est pas disponible dans la salle sélectionnée.";
+    case "not-found": return REGISTRATION_INACCESSIBLE_MESSAGE;
     case "organization-inactive": return "Cette salle est en lecture seule tant qu’elle n’est pas active.";
     case "conflict": return "Cette inscription est en conflit avec les fiches actuelles du membre ou de la formule.";
     case "contract-error": return "Le service a renvoyé une réponse inattendue pour cette inscription.";

@@ -408,6 +408,13 @@ test("a registration whose member left the sites is never shown as not registere
   assert.deepEqual(await lookupRegistrationReceiptAction(ORGANIZATION_ID, ATTEMPT_KEY), { status: "inaccessible" });
 });
 
+test("a repeated registration whose member left the sites says that it exists and must not be collected again", async () => {
+  respond = ({ url }) => url.endsWith("/v1/me/context") ? contextResponse() : clientError(404, "NOT_FOUND");
+  const state = await registerAndCollectAction({ message: null, outcomeUnknown: true }, registrationForm());
+  assert.match(state.message, /inscription existe déjà.*plus accessible depuis vos sites\. N’encaissez pas de nouveau/);
+  assert.equal(registerCalls()[0].headers["idempotency-key"], ATTEMPT_KEY);
+});
+
 test("a replayed registration stays confirmed after the member moved", async () => {
   respond = () => Response.json({ member: { ...member, siteId: id(8) }, membership: { ...membership, siteId: id(8) }, periodId: id(31), receipt });
   const state = await registerAndCollectAction({ message: null, outcomeUnknown: true }, registrationForm());

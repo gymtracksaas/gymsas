@@ -38,7 +38,8 @@ BEGIN
   RETURN NEW;
 END $$;
 
-LOCK TABLE app.customers, app.memberships, app.membership_periods, app.payments
+LOCK TABLE app.staff_role_permissions, app.customers, app.memberships,
+  app.membership_periods, app.payments
   IN ACCESS EXCLUSIVE MODE;
 
 ALTER TABLE app.memberships

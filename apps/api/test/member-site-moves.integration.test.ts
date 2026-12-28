@@ -302,6 +302,49 @@ describe('member site moves on real PostgreSQL', () => {
     expect(collected.body).toMatchObject({ siteId: gym.sites.rabat, collectedSiteId: gym.sites.rabat, receiptDetails: null });
   });
 
+  it('keeps each payment at its site and the unpaid period once after a move there and back', async () => {
+    const gym = await gymWithStaff();
+    const paid = await register(gym, app);
+    const unpaid = await unpaidPeriod(gym, paid.memberId);
+    await move(gym, paid.memberId).expect(200);
+    await (await renewal(gym, paid.membershipId))(randomUUID());
+    const between = await cash(gym);
+    await move(gym, paid.memberId, { from: gym.sites.rabat, to: gym.sites.casa }).expect(200);
+
+    expect(await cash(gym)).toEqual(between);
+    const collectedAt = async (site: SiteName) => (await payments(gym, gym.owner, `?siteId=${gym.sites[site]}`)).map(({ id }) => id);
+    expect(await collectedAt('casa')).toEqual([paid.paymentId]);
+    expect(await collectedAt('rabat')).toHaveLength(1);
+    const overdue = await as(gym, gym.owner).get('/membership-periods?state=overdue').expect(200);
+    expect(overdue.body.items).toMatchObject([{ id: unpaid.periodId, siteId: gym.sites.casa }]);
+    expect((await everything(admin, gym)).moves).toBe(2);
+  });
+
+  it('gives the site of a member on any past day, also with two moves in one day', async () => {
+    const gym = await gymWithStaff();
+    const { memberId } = await register(gym, app);
+    await move(gym, memberId).expect(200);
+    await move(gym, memberId, { from: gym.sites.rabat, to: gym.sites.casa }).expect(200);
+    await move(gym, memberId, { to: gym.sites.fes }).expect(200);
+    const moves = await admin<{ id: string }[]>`SELECT id::text FROM app.member_site_moves WHERE customer_id = ${memberId} ORDER BY id`;
+    await admin.begin(async (tx) => {
+      await tx`SET LOCAL session_replication_role = replica`;
+      for (const [index, local] of ['2026-09-03 23:59:59', '2026-09-10 09:00', '2026-09-10 18:00'].entries()) {
+        await tx`UPDATE app.member_site_moves SET moved_at = ${local}::text::timestamp AT TIME ZONE 'Africa/Casablanca'
+          WHERE id = ${moves[index].id}::bigint`;
+      }
+    });
+    const siteOn = async (day: string) => (await admin<{ site: string }[]>`SELECT COALESCE((
+        SELECT past.from_site_id FROM app.member_site_moves past
+        WHERE past.organization_id = member.organization_id AND past.customer_id = member.id
+          AND past.moved_at >= (${day}::text::date + 1)::timestamp AT TIME ZONE gym.timezone
+        ORDER BY past.id LIMIT 1), member.site_id) AS site
+      FROM app.customers member JOIN app.organizations gym ON gym.id = member.organization_id
+      WHERE member.id = ${memberId}`)[0].site;
+    expect(await Promise.all(['2026-08-31', '2026-09-02', '2026-09-03', '2026-09-04', '2026-09-09', '2026-09-10'].map(siteOn)))
+      .toEqual([gym.sites.casa, gym.sites.casa, gym.sites.rabat, gym.sites.rabat, gym.sites.rabat, gym.sites.fes]);
+  });
+
   it('refuses everybody without the right or without both sites, and changes nothing', async () => {
     const [gym, neighbour] = [await gymWithStaff(), await gymWithStaff()];
     const { memberId } = await register(gym, app);
@@ -503,9 +546,9 @@ describe('member site moves on real PostgreSQL', () => {
           purpose: 'receipt', phone: PHONE, paymentId: paid.paymentId, startDate: paid.startDate, endDate: paid.endDate,
         },
       }));
-      await expect(check).rejects.toMatchObject({ code: 'NOT_FOUND' });
+      await expect(check).rejects.toMatchObject({ response: notFoundBody });
     }
-    await expect(renew(randomUUID())).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    await expect(renew(randomUUID())).rejects.toMatchObject({ response: notFoundBody });
     expect(await everything(admin, gym)).toEqual(before);
   });
 
@@ -638,6 +681,11 @@ describe('member site moves on real PostgreSQL', () => {
     await lookup(paid.key).expect(404).expect(notFoundBody);
     await lookup(free.key).expect(404).expect(notFoundBody);
     expect((await lookup(randomUUID()).expect(200)).body).toEqual({ status: 'unconfirmed' });
+    const before = await everything(admin, gym);
+    await as(gym, user).post('/members/register-and-collect').set('Idempotency-Key', paid.key).send({
+      siteId: gym.sites.casa, firstName: 'Anas', lastName: 'Berrada', phone: PHONE, planId: gym.plans.paid,
+    }).expect(404).expect(notFoundBody);
+    expect(await everything(admin, gym)).toEqual(before);
 
     const [membership] = await admin<{ id: string }[]>`SELECT id FROM app.staff_memberships WHERE auth_user_id = ${user}`;
     const assignRabat = () => admin`INSERT INTO app.site_assignments(organization_id,staff_membership_id,site_id)
@@ -673,8 +721,19 @@ describe('member site moves on real PostgreSQL', () => {
 describe('the migration on a gym that already works', () => {
   let harness: CustomerPostgresHarness;
 
+  const waitForMigrationLock = async (observer: CustomerPostgresHarness['observer']) => {
+    if (!observer) throw new Error('The migration test needs an observer');
+    for (let attempt = 0; attempt < 200; attempt += 1) {
+      const [row] = await observer<{ waiting: number }[]>`SELECT count(*)::int AS waiting FROM pg_locks
+        WHERE relation = 'app.staff_role_permissions'::regclass AND NOT granted`;
+      if (row.waiting > 0) return;
+      await delay(10);
+    }
+    throw new Error('The migration never waited for the open request');
+  };
+
   beforeAll(async () => {
-    harness = await startCustomerPostgres({ isolation: 'cluster', throughVersion: PREVIOUS_VERSION });
+    harness = await startCustomerPostgres({ isolation: 'cluster', observer: true, throughVersion: PREVIOUS_VERSION });
   }, 180_000);
 
   afterAll(async () => harness?.close());
@@ -710,7 +769,16 @@ describe('the migration on a gym that already works', () => {
       owner: 3, managerCasa: 2, managerBoth: 3, casaDesk: 2, rabatDesk: 1, casaCollector: 2, casaSummary: 2, casaPaymentsOnly: 0,
     });
 
-    await applyCustomerMigrations(admin, { afterVersion: PREVIOUS_VERSION, throughVersion: MOVE_VERSION });
+    let migration: Promise<void> | undefined;
+    const membersReadMeanwhile = await database.withIdentity(gym.owner, async (tx) => {
+      await tx.execute(sql`SELECT count(*) FROM app.staff_role_permissions`);
+      migration = applyCustomerMigrations(admin, { afterVersion: PREVIOUS_VERSION, throughVersion: MOVE_VERSION });
+      migration.catch(() => undefined);
+      await waitForMigrationLock(harness.observer);
+      return tx.execute(sql`SELECT id FROM app.customers`);
+    });
+    expect(membersReadMeanwhile).toHaveLength(3);
+    await migration;
 
     expect(await recordedRows(admin, gym)).toEqual(rowsBefore);
     expect(await visible()).toEqual(visibleBefore);

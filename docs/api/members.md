@@ -128,6 +128,8 @@ memberships, periods, dates, prices, payments, receipts and photo.
   keys of memberships and periods follow with `ON UPDATE CASCADE`. The runtime role cannot
   change a site in any other way.
 - **Order:** moves of one member are ordered by `id`, never by time.
+- **Site on a past day:** `from_site_id` of the first move after the end of that day in the
+  gym's timezone, or the current site when no move came later.
 - **Cash:** received cash stays at the site that collected it. An unpaid period moves, so the
   new site collects it. See [receipts after a move](payments.md#receipts-after-a-move).
 - **Old site:** its team no longer sees the member. Collect, renew, edit and message check
@@ -175,8 +177,11 @@ and the current registration and site permissions.
 
 - `unconfirmed` does not prove that no write occurred. An existing paid
   registration without a payment also returns `unconfirmed`.
-- A recorded registration whose member moved to a site the actor cannot see is a `404`,
-  never `unconfirmed`.
+- A recorded registration at a site the actor cannot see is a `404`, never `unconfirmed`:
+  the member moved, or the actor lost the site. It says only that the actor's own key was
+  recorded. The key of another person stays `unconfirmed`.
+- `POST /members/register-and-collect` with that key answers the same `404` when the member
+  moved, and never registers or collects again.
 - The `registration_receipt_lookup` operation runs after the credential and
   organization checks: one statement when the registration record is missing, two
   when it matches and current site permissions pass. Its span records no
