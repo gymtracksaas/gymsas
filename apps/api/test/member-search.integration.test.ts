@@ -298,7 +298,7 @@ describe('member search on real PostgreSQL', () => {
     const patched = await writes.patch(user, gym.org, created.id, { lastName: 'El Idrissi' });
     const [listed] = (await list(gym, { q: 'zaineb elidrissi' })).items;
     const keys = [
-      'createdAt', 'email', 'firstName', 'id', 'lastName', 'memberCode', 'memberNumber', 'organizationId',
+      'archivedAt', 'createdAt', 'email', 'firstName', 'id', 'lastName', 'memberCode', 'memberNumber', 'organizationId',
       'phone', 'photoVersion', 'siteId', 'status', 'updatedAt',
     ];
     for (const answer of [created, patched, listed, await reads.get(user, gym.org, created.id)]) {

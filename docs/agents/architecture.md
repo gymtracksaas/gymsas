@@ -93,6 +93,9 @@ transports. Avoid sibling-controller calls and `forwardRef` cycles.
     changes, so do not assume it equals the site of the period.
   - A record that must follow the member, such as `member_reminders`, stores no site. Its
     `SELECT` policy asks whether the caller sees the row in `app.customers`.
+  - `customers.archived_at` hides a member from daily lists. Row security does not: a new
+    list of members, memberships or amounts must use `memberArchived` or `outsideArchives`
+    from `apps/api/src/members/member-archive.ts`.
   - `actor_custom_role_ids` and `actor_staff_membership_ids` decide who reads
     `announcement_roles` and `announcement_people`. Those tables have a
     composite key to `app.staff_roles` and `app.staff_memberships` by

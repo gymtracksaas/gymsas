@@ -309,7 +309,7 @@ describe('register-and-collect PIN gate', () => {
 describe('register-and-collect possible duplicates', () => {
   const duplicate = {
     id: otherSiteId, memberCode: '124', firstName: 'Karim', lastName: 'Tazi', siteId, siteName: 'Atlas One',
-    samePhone: true, sameName: false, membershipEndDate: '2026-12-31', shown: true,
+    samePhone: true, sameName: false, archived: false, membershipEndDate: '2026-12-31', shown: true,
   };
   const paidFixture = async () => baseFixture({
     cashPinRequired: true,

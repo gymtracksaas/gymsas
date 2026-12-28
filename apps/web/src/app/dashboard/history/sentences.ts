@@ -137,6 +137,11 @@ function actionWords(entry: HistoryEntry, sites: readonly { id: string; name: st
       const reference = memberName(entry);
       return `a déplacé ${reference ? `le membre ${reference}` : "un membre"} ${movedSites(entry, sites)}`;
     }
+    case "member.archived":
+    case "member.returned": {
+      const reference = memberName(entry);
+      return `a ${entry.action === "member.archived" ? "archivé" : "réactivé"} ${reference ? `le membre ${reference}` : "un membre"}`;
+    }
     case "membership.updated":
       return `a modifié l’abonnement ${ofMember(entry)}`;
     case "membership.recorded_unpaid":

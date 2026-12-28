@@ -215,7 +215,7 @@ def validate_customer():
     # --- exact path set, no /v1 -------------------------------------------------
     paths = sorted(doc["paths"])
     expected = sorted([
-        "/staff", "/members", "/members/{memberId}", "/members/{memberId}/last-reminder", "/members/{memberId}/site", "/members/register-and-collect",
+        "/staff", "/members", "/members/{memberId}", "/members/{memberId}/last-reminder", "/members/{memberId}/site", "/members/{memberId}/archive", "/members/{memberId}/return", "/members/register-and-collect",
         "/announcements", "/announcements/count", "/announcements/history", "/announcements/recipients",
         "/announcements/{id}/withdraw", "/announcements/{id}/read", "/announcements/{id}/readers",
         "/membership-plans", "/membership-plans/{planId}",
@@ -254,7 +254,7 @@ def validate_customer():
             for required in ("400", "401", "403", "500", "503"):
                 check(required in responses, f"{label}: missing {required}")
             if method == "post":
-                success_code = "200" if path in ("/staff", "/members/{memberId}/site", "/memberships/{membershipId}/cancel-unpaid", "/announcements/{id}/withdraw", "/announcements/{id}/read", "/notifications/{id}/read", "/notifications/read-all") else "201"
+                success_code = "200" if path in ("/staff", "/members/{memberId}/site", "/members/{memberId}/archive", "/members/{memberId}/return", "/memberships/{membershipId}/cancel-unpaid", "/announcements/{id}/withdraw", "/announcements/{id}/read", "/notifications/{id}/read", "/notifications/read-all") else "201"
                 check(success_code in responses, f"{label}: missing {success_code}")
             if method == "patch" or (method == "get" and "{" in path):
                 check("404" in responses, f"{label}: missing 404")
@@ -263,7 +263,7 @@ def validate_customer():
             if method in ("post", "patch", "put"):
                 check(op["requestBody"]["required"] is True,
                       f"{label}: requestBody not required")
-    check(ops == 38, f"expected 38 operations, found {ops}")
+    check(ops == 40, f"expected 40 operations, found {ops}")
 
     # --- query allowlists --------------------------------------------------------
     def params(path, method, location="query"):
@@ -281,7 +281,7 @@ def validate_customer():
     check(params("/announcements/{id}/readers", "get") == ["limit", "offset"], "announcement reader query keys")
     check(params("/history", "get") == ["actorAuthUserId", "afterId", "beforeId", "category", "from", "limit", "member", "siteId", "to"],
           "history query keys")
-    check(params("/members", "get") == ["afterId", "include", "limit", "offset", "q", "siteId", "status"],
+    check(params("/members", "get") == ["afterId", "archived", "include", "limit", "offset", "q", "siteId", "status"],
           f"member list query keys: {params('/members', 'get')}")
     check(params("/members/{memberId}", "get") == ["include"], "member query keys")
     check(params("/members/{memberId}/last-reminder", "get") == ["kind"], "last reminder query keys")

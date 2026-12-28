@@ -15,6 +15,7 @@ import { createMember, patchMember } from '../customer-domain/validation/resourc
 import { customerPredicate, deferredInput, withCustomerWrite } from '../customer-domain/scope/customer-scope.js';
 import { previousRequestColumn, recordCommand, replayDecision, type PreviousRequest } from '../payments/idempotency.js';
 import { idempotencyKey } from '../payments/validation.js';
+import { setMemberArchived } from './member-archive.js';
 import { moveMemberSite } from './member-site-move.js';
 import { requireMemberSite } from './member-site-access.js';
 import {
@@ -126,6 +127,7 @@ export class MembersWriteService {
           ...inserted,
           memberNumber: BigInt(inserted.memberNumber),
           photoVersion: null,
+          archivedAt: null,
           createdAt: inserted.createdAt instanceof Date ? inserted.createdAt : new Date(inserted.createdAt),
           updatedAt: inserted.updatedAt instanceof Date ? inserted.updatedAt : new Date(inserted.updatedAt),
         });
@@ -143,6 +145,17 @@ export class MembersWriteService {
     body: unknown,
   ): Promise<Member> {
     return moveMemberSite(this.database, this.rbacRollout, user, { organizationHeader, memberId, key, body });
+  }
+
+  setArchived(
+    user: AuthenticatedUser,
+    organizationHeader: unknown,
+    memberId: unknown,
+    key: unknown,
+    body: unknown,
+    archived: boolean,
+  ): Promise<Member> {
+    return setMemberArchived(this.database, this.rbacRollout, user, { organizationHeader, memberId, key, body, archived });
   }
 
   async patch(

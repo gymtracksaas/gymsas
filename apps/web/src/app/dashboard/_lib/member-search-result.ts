@@ -12,7 +12,7 @@ export type MemberMatchReason = keyof typeof matchReasonLabels;
 
 export type FoundMember = Pick<
   Member,
-  "id" | "siteId" | "firstName" | "lastName" | "memberCode" | "memberNumber" | "phone" | "status"
+  "id" | "siteId" | "firstName" | "lastName" | "memberCode" | "memberNumber" | "phone" | "status" | "archivedAt"
 >;
 
 export interface MemberSearchItem {
@@ -67,7 +67,7 @@ function parseItem(value: unknown): MemberSearchItem {
   const item = record(value);
   const member = record(item.member);
   const texts = [member.id, member.siteId, member.firstName, member.lastName, item.siteName];
-  const optionalTexts = [member.memberCode, member.memberNumber, member.phone];
+  const optionalTexts = [member.memberCode, member.memberNumber, member.phone, member.archivedAt ?? null];
   const rights = [item.canMessage, item.canEditPhone, item.canAddMembership];
   if (!texts.every((text) => typeof text === "string") ||
       !optionalTexts.every((text) => text === null || typeof text === "string") ||

@@ -65,6 +65,7 @@ export async function activeMembershipMember(tx: DatabaseTransaction, scope: Cus
       id: customers.id,
       siteId: customers.siteId,
       status: customers.status,
+      archivedAt: customers.archivedAt,
       firstName: customers.firstName,
       lastName: customers.lastName,
       phone: customers.phone,
@@ -88,6 +89,8 @@ export async function activeMembershipMember(tx: DatabaseTransaction, scope: Cus
   if (member.siteId !== input.siteId) {
     throw new CustomerDomainError('BUSINESS_CONFLICT');
   }
+
+  if (member.archivedAt) throw new CustomerDomainError('MEMBER_ARCHIVED');
 
   if (member.status !== 'active') {
     throw new CustomerDomainError('BUSINESS_CONFLICT');

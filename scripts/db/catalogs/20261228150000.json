@@ -394,6 +394,14 @@
         "default": "private.member_search_key((first_name)::text, (last_name)::text)"
       },
       {
+        "name": "customers",
+        "position": 16,
+        "column": "archived_at",
+        "type": "timestamp with time zone",
+        "required": false,
+        "default": null
+      },
+      {
         "name": "dashboard_cash_collectors",
         "position": 1,
         "column": "organization_id",
@@ -616,6 +624,62 @@
         "type": "timestamp with time zone",
         "required": true,
         "default": "now()"
+      },
+      {
+        "name": "member_archive_events",
+        "position": 1,
+        "column": "id",
+        "type": "bigint",
+        "required": true,
+        "default": null
+      },
+      {
+        "name": "member_archive_events",
+        "position": 2,
+        "column": "organization_id",
+        "type": "uuid",
+        "required": true,
+        "default": null
+      },
+      {
+        "name": "member_archive_events",
+        "position": 3,
+        "column": "customer_id",
+        "type": "uuid",
+        "required": true,
+        "default": null
+      },
+      {
+        "name": "member_archive_events",
+        "position": 4,
+        "column": "action",
+        "type": "text",
+        "required": true,
+        "default": null
+      },
+      {
+        "name": "member_archive_events",
+        "position": 5,
+        "column": "origin",
+        "type": "text",
+        "required": true,
+        "default": null
+      },
+      {
+        "name": "member_archive_events",
+        "position": 6,
+        "column": "occurred_at",
+        "type": "timestamp with time zone",
+        "required": true,
+        "default": null
+      },
+      {
+        "name": "member_archive_events",
+        "position": 7,
+        "column": "actor_auth_user_id",
+        "type": "uuid",
+        "required": false,
+        "default": null
       },
       {
         "name": "member_reminders",
@@ -2038,6 +2102,36 @@
         "definition": "CHECK (((NOT is_trial) OR (ends_at IS NOT NULL)))"
       },
       {
+        "name": "member_archive_events",
+        "constraint_name": "member_archive_events_action_check",
+        "definition": "CHECK ((action = ANY (ARRAY['archived'::text, 'returned'::text])))"
+      },
+      {
+        "name": "member_archive_events",
+        "constraint_name": "member_archive_events_actor_check",
+        "definition": "CHECK (((origin = 'manual'::text) = (actor_auth_user_id IS NOT NULL)))"
+      },
+      {
+        "name": "member_archive_events",
+        "constraint_name": "member_archive_events_actor_fkey",
+        "definition": "FOREIGN KEY (actor_auth_user_id) REFERENCES auth.users(id) ON DELETE RESTRICT"
+      },
+      {
+        "name": "member_archive_events",
+        "constraint_name": "member_archive_events_customer_fkey",
+        "definition": "FOREIGN KEY (organization_id, customer_id) REFERENCES app.customers(organization_id, id) ON DELETE RESTRICT"
+      },
+      {
+        "name": "member_archive_events",
+        "constraint_name": "member_archive_events_origin_check",
+        "definition": "CHECK ((origin = ANY (ARRAY['manual'::text, 'automatic'::text])))"
+      },
+      {
+        "name": "member_archive_events",
+        "constraint_name": "member_archive_events_pkey",
+        "definition": "PRIMARY KEY (id)"
+      },
+      {
         "name": "member_reminders",
         "constraint_name": "member_reminders_customer_fkey",
         "definition": "FOREIGN KEY (organization_id, customer_id) REFERENCES app.customers(organization_id, id) ON DELETE RESTRICT"
@@ -2530,7 +2624,7 @@
       {
         "name": "staff_role_permissions",
         "constraint_name": "staff_role_permissions_key_check",
-        "definition": "CHECK ((permission_key = ANY (ARRAY['members.read'::text, 'members.create'::text, 'members.update'::text, 'members.move'::text, 'plans.read'::text, 'memberships.read'::text, 'memberships.create'::text, 'memberships.update'::text, 'periods.read'::text, 'periods.generate'::text, 'payments.read'::text, 'payments.collect'::text, 'payments.summary.read'::text])))"
+        "definition": "CHECK ((permission_key = ANY (ARRAY['members.read'::text, 'members.create'::text, 'members.update'::text, 'members.move'::text, 'members.archive'::text, 'plans.read'::text, 'memberships.read'::text, 'memberships.create'::text, 'memberships.update'::text, 'periods.read'::text, 'periods.generate'::text, 'payments.read'::text, 'payments.collect'::text, 'payments.summary.read'::text])))"
       },
       {
         "name": "staff_role_permissions",
@@ -2656,6 +2750,11 @@
       },
       {
         "name": "customers",
+        "index_name": "customers_archived_idx",
+        "definition": "CREATE INDEX customers_archived_idx ON app.customers USING btree (organization_id, id) WHERE (archived_at IS NOT NULL)"
+      },
+      {
+        "name": "customers",
         "index_name": "customers_member_number_key",
         "definition": "CREATE UNIQUE INDEX customers_member_number_key ON app.customers USING btree (member_number)"
       },
@@ -2728,6 +2827,16 @@
         "name": "gym_subscriptions",
         "index_name": "gym_subscriptions_plan_idx",
         "definition": "CREATE INDEX gym_subscriptions_plan_idx ON app.gym_subscriptions USING btree (plan_id)"
+      },
+      {
+        "name": "member_archive_events",
+        "index_name": "member_archive_events_customer_idx",
+        "definition": "CREATE INDEX member_archive_events_customer_idx ON app.member_archive_events USING btree (organization_id, customer_id, id)"
+      },
+      {
+        "name": "member_archive_events",
+        "index_name": "member_archive_events_pkey",
+        "definition": "CREATE UNIQUE INDEX member_archive_events_pkey ON app.member_archive_events USING btree (id)"
       },
       {
         "name": "member_reminders",
@@ -6231,7 +6340,7 @@
         "name": "owner_gym_subscription",
         "arguments": "p_organization_id uuid",
         "returns": "TABLE(subscription_id uuid, plan_name text, price_minor bigint, duration_months integer, member_limit integer, members_used integer, state text, is_trial boolean, starts_at timestamp with time zone, ends_at timestamp with time zone, timezone text, local_today date, ends_on date, days_remaining integer, reminder_kind text, needs_reminder_sync boolean)",
-        "source": "\n  WITH known AS (\n    SELECT s.*, o.timezone, o.status AS organization_status,\n      s.starts_at <= statement_timestamp() AS started,\n      s.ends_at IS NOT NULL AND s.ends_at <= statement_timestamp() AS ended\n    FROM app.gym_subscriptions s\n    JOIN app.organizations o ON o.id = s.organization_id\n    WHERE s.organization_id = p_organization_id\n      AND s.cancelled_at IS NULL\n      AND (SELECT private.credential_gate_allows_business_access())\n      AND EXISTS (\n        SELECT 1 FROM app.staff_memberships m\n        WHERE m.organization_id = p_organization_id\n          AND m.auth_user_id = NULLIF(current_setting('gymtrack.auth_user_id', true), '')::uuid\n          AND m.role = 'owner'\n          AND m.revoked_at IS NULL\n      )\n  ), current AS (\n    SELECT k.* FROM known k\n    ORDER BY (k.started AND NOT k.ended) DESC, k.ended DESC,\n      CASE WHEN k.ended THEN k.ends_at END DESC, k.starts_at\n    LIMIT 1\n  ), evaluated AS (\n    SELECT c.*,\n      (statement_timestamp() AT TIME ZONE c.timezone)::date AS local_today,\n      CASE WHEN c.ends_at IS NULL THEN NULL ELSE (c.ends_at AT TIME ZONE c.timezone)::date END AS ends_on,\n      CASE WHEN c.ends_at IS NULL THEN NULL\n        ELSE (c.ends_at AT TIME ZONE c.timezone)::date - (statement_timestamp() AT TIME ZONE c.timezone)::date\n      END AS days_remaining,\n      c.ends_at IS NOT NULL AND EXISTS (SELECT 1 FROM known k WHERE k.starts_at = c.ends_at) AS has_next\n    FROM current c\n  ), classified AS (\n    SELECT e.*,\n      CASE\n        WHEN e.ended THEN 'expired'\n        WHEN NOT e.started THEN 'scheduled'\n        WHEN e.is_trial THEN 'trial'\n        WHEN e.days_remaining IS NOT NULL AND e.days_remaining <= 5 AND NOT e.has_next THEN 'ending_soon'\n        ELSE 'active'\n      END AS computed_state,\n      CASE\n        WHEN e.ends_at IS NULL OR e.is_trial OR NOT e.started THEN NULL\n        WHEN e.ended THEN 'expired'\n        WHEN e.days_remaining <= 5 AND NOT e.has_next THEN 'ending_soon'\n        ELSE NULL\n      END AS computed_reminder_kind\n    FROM evaluated e\n  ), keyed AS (\n    SELECT cl.*,\n      CASE WHEN cl.computed_reminder_kind IS NULL THEN NULL\n        ELSE 'gym_subscription.reminder:' || cl.id::text || ':' || to_char(cl.ends_on, 'YYYY-MM-DD') || ':' || cl.computed_reminder_kind\n      END AS expected_event_key\n    FROM classified cl\n  )\n  SELECT k.id, k.plan_name, k.price_minor, k.duration_months,\n    CASE WHEN k.member_limit IS NOT NULL THEN (\n      SELECT CASE WHEN bool_or(kn.member_limit IS NULL) THEN NULL ELSE max(kn.member_limit) END\n      FROM known kn WHERE kn.id = k.id OR NOT kn.started\n    ) END,\n    (SELECT count(*)::int FROM app.customers cu WHERE cu.organization_id = p_organization_id),\n    k.computed_state,\n    k.is_trial,\n    k.starts_at,\n    k.ends_at,\n    k.timezone,\n    k.local_today,\n    k.ends_on,\n    k.days_remaining,\n    k.computed_reminder_kind,\n    (\n      k.organization_status = 'active' AND (\n        (k.expected_event_key IS NOT NULL AND EXISTS (\n          SELECT 1 FROM app.staff_memberships om\n          WHERE om.organization_id = p_organization_id\n            AND om.role = 'owner'\n            AND om.revoked_at IS NULL\n            AND NOT EXISTS (\n              SELECT 1 FROM app.staff_notifications sn\n              WHERE sn.organization_id = p_organization_id\n                AND sn.staff_membership_id = om.id\n                AND sn.event_key = k.expected_event_key\n            )\n        ))\n        OR EXISTS (\n          SELECT 1 FROM app.staff_notifications sn\n          WHERE sn.organization_id = p_organization_id\n            AND sn.event_key LIKE 'gym_subscription.reminder:%'\n            AND (k.expected_event_key IS NULL OR sn.event_key <> k.expected_event_key)\n        )\n      )\n    )\n  FROM keyed k\n",
+        "source": "\n  WITH known AS (\n    SELECT s.*, o.timezone, o.status AS organization_status,\n      s.starts_at <= statement_timestamp() AS started,\n      s.ends_at IS NOT NULL AND s.ends_at <= statement_timestamp() AS ended\n    FROM app.gym_subscriptions s\n    JOIN app.organizations o ON o.id = s.organization_id\n    WHERE s.organization_id = p_organization_id\n      AND s.cancelled_at IS NULL\n      AND (SELECT private.credential_gate_allows_business_access())\n      AND EXISTS (\n        SELECT 1 FROM app.staff_memberships m\n        WHERE m.organization_id = p_organization_id\n          AND m.auth_user_id = NULLIF(current_setting('gymtrack.auth_user_id', true), '')::uuid\n          AND m.role = 'owner'\n          AND m.revoked_at IS NULL\n      )\n  ), current AS (\n    SELECT k.* FROM known k\n    ORDER BY (k.started AND NOT k.ended) DESC, k.ended DESC,\n      CASE WHEN k.ended THEN k.ends_at END DESC, k.starts_at\n    LIMIT 1\n  ), evaluated AS (\n    SELECT c.*,\n      (statement_timestamp() AT TIME ZONE c.timezone)::date AS local_today,\n      CASE WHEN c.ends_at IS NULL THEN NULL ELSE (c.ends_at AT TIME ZONE c.timezone)::date END AS ends_on,\n      CASE WHEN c.ends_at IS NULL THEN NULL\n        ELSE (c.ends_at AT TIME ZONE c.timezone)::date - (statement_timestamp() AT TIME ZONE c.timezone)::date\n      END AS days_remaining,\n      c.ends_at IS NOT NULL AND EXISTS (SELECT 1 FROM known k WHERE k.starts_at = c.ends_at) AS has_next\n    FROM current c\n  ), classified AS (\n    SELECT e.*,\n      CASE\n        WHEN e.ended THEN 'expired'\n        WHEN NOT e.started THEN 'scheduled'\n        WHEN e.is_trial THEN 'trial'\n        WHEN e.days_remaining IS NOT NULL AND e.days_remaining <= 5 AND NOT e.has_next THEN 'ending_soon'\n        ELSE 'active'\n      END AS computed_state,\n      CASE\n        WHEN e.ends_at IS NULL OR e.is_trial OR NOT e.started THEN NULL\n        WHEN e.ended THEN 'expired'\n        WHEN e.days_remaining <= 5 AND NOT e.has_next THEN 'ending_soon'\n        ELSE NULL\n      END AS computed_reminder_kind\n    FROM evaluated e\n  ), keyed AS (\n    SELECT cl.*,\n      CASE WHEN cl.computed_reminder_kind IS NULL THEN NULL\n        ELSE 'gym_subscription.reminder:' || cl.id::text || ':' || to_char(cl.ends_on, 'YYYY-MM-DD') || ':' || cl.computed_reminder_kind\n      END AS expected_event_key\n    FROM classified cl\n  )\n  SELECT k.id, k.plan_name, k.price_minor, k.duration_months,\n    CASE WHEN k.member_limit IS NOT NULL THEN (\n      SELECT CASE WHEN bool_or(kn.member_limit IS NULL) THEN NULL ELSE max(kn.member_limit) END\n      FROM known kn WHERE kn.id = k.id OR NOT kn.started\n    ) END,\n    (SELECT count(*)::int FROM app.customers cu WHERE cu.organization_id = p_organization_id AND cu.archived_at IS NULL),\n    k.computed_state,\n    k.is_trial,\n    k.starts_at,\n    k.ends_at,\n    k.timezone,\n    k.local_today,\n    k.ends_on,\n    k.days_remaining,\n    k.computed_reminder_kind,\n    (\n      k.organization_status = 'active' AND (\n        (k.expected_event_key IS NOT NULL AND EXISTS (\n          SELECT 1 FROM app.staff_memberships om\n          WHERE om.organization_id = p_organization_id\n            AND om.role = 'owner'\n            AND om.revoked_at IS NULL\n            AND NOT EXISTS (\n              SELECT 1 FROM app.staff_notifications sn\n              WHERE sn.organization_id = p_organization_id\n                AND sn.staff_membership_id = om.id\n                AND sn.event_key = k.expected_event_key\n            )\n        ))\n        OR EXISTS (\n          SELECT 1 FROM app.staff_notifications sn\n          WHERE sn.organization_id = p_organization_id\n            AND sn.event_key LIKE 'gym_subscription.reminder:%'\n            AND (k.expected_event_key IS NULL OR sn.event_key <> k.expected_event_key)\n        )\n      )\n    )\n  FROM keyed k\n",
         "language": "sql",
         "security_definer": true,
         "configuration": [
@@ -6476,6 +6585,19 @@
         "runtime_execute": true
       },
       {
+        "name": "set_member_archived",
+        "arguments": "p_organization_id uuid, p_member_id uuid, p_archived boolean, p_confirms_running_membership boolean",
+        "returns": "text",
+        "source": "\nDECLARE\n  actor uuid := NULLIF(current_setting('gymtrack.auth_user_id', true), '')::uuid;\n  staff app.staff_memberships%ROWTYPE;\n  organization_status text;\n  member app.customers%ROWTYPE;\n  changed timestamptz;\nBEGIN\n  IF actor IS NULL OR NOT private.credential_gate_allows_business_access() THEN\n    RETURN 'denied';\n  END IF;\n\n  PERFORM pg_advisory_xact_lock(hashtextextended(p_organization_id::text, 230026));\n\n  SELECT * INTO staff FROM app.staff_memberships m\n    WHERE m.organization_id = p_organization_id AND m.auth_user_id = actor\n      AND m.revoked_at IS NULL\n    FOR SHARE;\n  IF NOT FOUND THEN RETURN 'denied'; END IF;\n\n  IF staff.role IS DISTINCT FROM 'owner' AND (\n    staff.custom_role_id IS NULL\n    OR (SELECT count(*) FROM app.staff_role_permissions p\n      WHERE p.staff_role_id = staff.custom_role_id\n        AND p.permission_key IN ('members.archive', 'members.read')) <> 2\n  ) THEN RETURN 'denied'; END IF;\n\n  SELECT o.status INTO organization_status FROM app.organizations o\n    WHERE o.id = p_organization_id FOR SHARE;\n  IF organization_status IS DISTINCT FROM 'active' THEN RETURN 'inactive'; END IF;\n\n  IF p_member_id IS NULL OR p_archived IS NULL OR p_confirms_running_membership IS NULL THEN\n    RETURN 'invalid';\n  END IF;\n\n  SELECT * INTO member FROM app.customers c\n    WHERE c.organization_id = p_organization_id AND c.id = p_member_id\n    FOR UPDATE;\n  IF NOT FOUND OR (\n    staff.role IS DISTINCT FROM 'owner' AND NOT EXISTS (\n      SELECT 1 FROM app.site_assignments a\n      WHERE a.organization_id = p_organization_id AND a.staff_membership_id = staff.id\n        AND a.revoked_at IS NULL AND a.site_id = member.site_id\n    )\n  ) THEN RETURN 'not_found'; END IF;\n\n  IF (member.archived_at IS NOT NULL) = p_archived THEN RETURN 'unchanged'; END IF;\n\n  IF p_archived AND NOT p_confirms_running_membership AND EXISTS (\n    SELECT 1 FROM app.memberships m\n    JOIN app.sites s ON s.organization_id = m.organization_id AND s.id = m.site_id\n    WHERE m.organization_id = p_organization_id AND m.customer_id = p_member_id\n      AND m.status = 'active' AND m.end_date >= (statement_timestamp() AT TIME ZONE s.timezone)::date\n  ) THEN RETURN 'running_membership'; END IF;\n\n  changed := clock_timestamp();\n\n  UPDATE app.customers\n    SET archived_at = CASE WHEN p_archived THEN changed END, updated_at = changed\n    WHERE organization_id = p_organization_id AND id = p_member_id;\n\n  INSERT INTO app.member_archive_events(\n      organization_id, customer_id, action, origin, occurred_at, actor_auth_user_id)\n    VALUES (p_organization_id, p_member_id,\n      CASE WHEN p_archived THEN 'archived' ELSE 'returned' END, 'manual', changed, actor);\n\n  RETURN 'changed';\nEND;\n",
+        "language": "plpgsql",
+        "security_definer": true,
+        "configuration": [
+          "search_path=pg_catalog"
+        ],
+        "runtime_owned": false,
+        "runtime_execute": true
+      },
+      {
         "name": "staff_email_has_membership",
         "arguments": "p_email text",
         "returns": "boolean",
@@ -6677,6 +6799,17 @@
         "on_insert": false,
         "enabled": "O",
         "definition": "CREATE TRIGGER idempotency_requests_append_only_trigger BEFORE DELETE OR UPDATE ON private.idempotency_requests FOR EACH ROW EXECUTE FUNCTION private.reject_financial_history_mutation()"
+      },
+      {
+        "schema": "app",
+        "table": "member_archive_events",
+        "name": "member_archive_events_append_only_trigger",
+        "function": "reject_financial_history_mutation",
+        "before": true,
+        "row_level": true,
+        "on_insert": false,
+        "enabled": "O",
+        "definition": "CREATE TRIGGER member_archive_events_append_only_trigger BEFORE DELETE OR UPDATE ON app.member_archive_events FOR EACH ROW EXECUTE FUNCTION private.reject_financial_history_mutation()"
       },
       {
         "schema": "app",
@@ -7938,6 +8071,28 @@
       "with_check": "( SELECT private.actor_is_platform_admin() AS actor_is_platform_admin)"
     },
     {
+      "tablename": "member_archive_events",
+      "policyname": "credential_gate_business_access",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "gymtrack_runtime"
+      ],
+      "cmd": "ALL",
+      "qual": "( SELECT private.credential_gate_allows_business_access() AS credential_gate_allows_business_access)",
+      "with_check": "( SELECT private.credential_gate_allows_business_access() AS credential_gate_allows_business_access)"
+    },
+    {
+      "tablename": "member_archive_events",
+      "policyname": "member_archive_events_staff_select",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "gymtrack_runtime"
+      ],
+      "cmd": "SELECT",
+      "qual": "(EXISTS ( SELECT 1\n   FROM app.customers customer\n  WHERE ((customer.organization_id = member_archive_events.organization_id) AND (customer.id = member_archive_events.customer_id))))",
+      "with_check": null
+    },
+    {
       "tablename": "member_reminders",
       "policyname": "credential_gate_business_access",
       "permissive": "RESTRICTIVE",
@@ -8924,6 +9079,15 @@
           "ends_at",
           "cancelled_at"
         ]
+      },
+      {
+        "name": "member_archive_events",
+        "select": true,
+        "insert": false,
+        "update": false,
+        "delete": false,
+        "insertColumns": [],
+        "updateColumns": []
       },
       {
         "name": "member_reminders",

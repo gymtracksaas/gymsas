@@ -83,6 +83,10 @@ paths:
         - name: status
           in: query
           schema: { $ref: "#/components/schemas/MemberStatus" }
+        - name: archived
+          in: query
+          description: true lists only archived members. Without it, or with false, archived members are left out.
+          schema: { type: boolean, default: false }
       responses:
         "200":
           description: Members in the authorized organization/site scope
@@ -283,6 +287,81 @@ paths:
       responses:
         "200":
           description: The member after the move, or the current member for a replay
+          headers: *cache
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Member" }
+        "400": *bad
+        "401": *unauth
+        "403": *forbidden
+        "404": *missing
+        "409": *conflict
+        "500": *internal
+        "503": *unavailable
+  /members/{memberId}/archive:
+    parameters:
+      - $ref: "#/components/parameters/Organization"
+      - $ref: "#/components/parameters/IdempotencyKey"
+      - name: memberId
+        in: path
+        required: true
+        schema: { $ref: "#/components/schemas/Uuid" }
+    post:
+      operationId: archiveMember
+      description: |
+        Archives one member: the member leaves every daily list and search. The
+        status, memberships, periods and payments do not change.
+
+        Requires the Owner, or a custom role with members.archive and
+        members.read at the member's site. A legacy Manager is always denied.
+
+        A membership that is still running answers 409 MEMBERSHIP_STILL_RUNNING
+        and changes nothing, until confirmsRunningMembership is true. An already
+        archived member is returned unchanged. The same key never archives
+        twice: it returns the member as it is now.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ArchiveMember" }
+            example: {}
+      responses:
+        "200":
+          description: The member after the archive, or the current member for a replay
+          headers: *cache
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Member" }
+        "400": *bad
+        "401": *unauth
+        "403": *forbidden
+        "404": *missing
+        "409": *conflict
+        "500": *internal
+        "503": *unavailable
+  /members/{memberId}/return:
+    parameters:
+      - $ref: "#/components/parameters/Organization"
+      - $ref: "#/components/parameters/IdempotencyKey"
+      - name: memberId
+        in: path
+        required: true
+        schema: { $ref: "#/components/schemas/Uuid" }
+    post:
+      operationId: returnMember
+      description: |
+        Brings an archived member back with the same code, memberships, periods
+        and payments. It creates no membership, payment or amount to pay. The
+        rights and the replay rule are those of the archive.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ReturnMember" }
+            example: {}
+      responses:
+        "200":
+          description: The member after the return, or the current member for a replay
           headers: *cache
           content:
             application/json:
@@ -1635,7 +1714,8 @@ components:
       content: *errorContent
     Conflict:
       description: >-
-        409 ORGANIZATION_NOT_ACTIVE or BUSINESS_CONFLICT. BUSINESS_CONFLICT is
+        409 ORGANIZATION_NOT_ACTIVE, MEMBERSHIP_STILL_RUNNING, MEMBER_ARCHIVED or
+        BUSINESS_CONFLICT. BUSINESS_CONFLICT is
         raised only for expected foreign key (SQLSTATE 23503) and unique
         (23505) integrity failures reached after the request has already passed
         scoped lookups. Transient concurrency failures such as serialization
@@ -2091,7 +2171,7 @@ components:
     PossibleDuplicate:
       type: object
       additionalProperties: false
-      required: [id, memberCode, firstName, lastName, siteId, siteName, samePhone, sameName]
+      required: [id, memberCode, firstName, lastName, siteId, siteName, samePhone, sameName, archived]
       properties:
         id: { $ref: "#/components/schemas/Uuid" }
         memberCode: { $ref: "#/components/schemas/MemberCode" }
@@ -2101,6 +2181,7 @@ components:
         siteName: { type: string }
         samePhone: { type: boolean }
         sameName: { type: boolean, description: Same full name in either order, after the usual spelling variants }
+        archived: { type: boolean, description: The matching member is in the archives }
         membershipEndDate:
           description: >-
             Last end date of the memberships that are not cancelled, null when
@@ -2119,6 +2200,17 @@ components:
         phone: { $ref: "#/components/schemas/Phone" }
         email: { $ref: "#/components/schemas/Email" }
         status: { $ref: "#/components/schemas/MemberStatus" }
+    ArchiveMember:
+      type: object
+      additionalProperties: false
+      properties:
+        confirmsRunningMembership:
+          type: boolean
+          default: false
+          description: The person saw that a membership is still running and archives anyway.
+    ReturnMember:
+      type: object
+      additionalProperties: false
     MoveMember:
       type: object
       additionalProperties: false
@@ -2310,6 +2402,7 @@ components:
           email,
           status,
           photoVersion,
+          archivedAt,
           createdAt,
           updatedAt,
         ]
@@ -2327,6 +2420,10 @@ components:
           anyOf:
             - { $ref: "#/components/schemas/Uuid" }
             - { type: "null" }
+        archivedAt:
+          description: When the member was archived, or null when the member is not in the archives.
+          type: [string, "null"]
+          format: date-time
         id: { $ref: "#/components/schemas/Uuid" }
         organizationId: { $ref: "#/components/schemas/Uuid" }
         createdAt: { type: string, format: date-time }
@@ -2334,7 +2431,7 @@ components:
     MemberWithReminders:
       type: object
       additionalProperties: false
-      required: [id, organizationId, siteId, memberNumber, memberCode, firstName, lastName, phone, email, status, photoVersion, createdAt, updatedAt, reminders]
+      required: [id, organizationId, siteId, memberNumber, memberCode, firstName, lastName, phone, email, status, photoVersion, archivedAt, createdAt, updatedAt, reminders]
       properties:
         <<: *memberProperties
         reminders: &memberReminders
@@ -2349,7 +2446,7 @@ components:
     MemberWithMembershipSummary:
       type: object
       additionalProperties: false
-      required: [id, organizationId, siteId, memberNumber, memberCode, firstName, lastName, phone, email, status, photoVersion, createdAt, updatedAt, membershipSummary]
+      required: [id, organizationId, siteId, memberNumber, memberCode, firstName, lastName, phone, email, status, photoVersion, archivedAt, createdAt, updatedAt, membershipSummary]
       properties:
         <<: *memberProperties
         membershipSummary: &memberSummary
@@ -2360,7 +2457,7 @@ components:
     MemberSearchItem:
       type: object
       additionalProperties: false
-      required: [id, organizationId, siteId, memberNumber, memberCode, firstName, lastName, phone, email, status, photoVersion, createdAt, updatedAt, matchReason]
+      required: [id, organizationId, siteId, memberNumber, memberCode, firstName, lastName, phone, email, status, photoVersion, archivedAt, createdAt, updatedAt, matchReason]
       properties:
         <<: *memberProperties
         matchReason:
@@ -2371,7 +2468,7 @@ components:
     MemberProfile:
       type: object
       additionalProperties: false
-      required: [id, organizationId, siteId, memberNumber, memberCode, firstName, lastName, phone, email, status, photoVersion, createdAt, updatedAt, reminders]
+      required: [id, organizationId, siteId, memberNumber, memberCode, firstName, lastName, phone, email, status, photoVersion, archivedAt, createdAt, updatedAt, reminders]
       properties:
         <<: *memberProperties
         reminders: *memberReminders
@@ -2847,6 +2944,8 @@ components:
                 NOT_FOUND,
                 ORGANIZATION_NOT_ACTIVE,
                 BUSINESS_CONFLICT,
+                MEMBERSHIP_STILL_RUNNING,
+                MEMBER_ARCHIVED,
                 SERVICE_UNAVAILABLE,
                 INTERNAL_ERROR,
               ],

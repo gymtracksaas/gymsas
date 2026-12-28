@@ -90,7 +90,7 @@ module.registerHooks({
   },
 });
 
-const { confirmReminderAction, createMemberAction, moveMemberAction, updateMemberAction, updateMemberPhoneAction } = await import("./actions.ts");
+const { confirmReminderAction, createMemberAction, moveMemberAction, setMemberArchivedAction, updateMemberAction, updateMemberPhoneAction } = await import("./actions.ts");
 
 const API_URL = "https://api.example.test";
 process.env.NEXT_PUBLIC_API_URL = API_URL;
@@ -533,6 +533,61 @@ test("a move without a readable answer stays uncertain", async () => {
     assert.deepEqual([result.ok, result.outcomeUnknown], [false, true]);
   }
   assert.deepEqual(probe.revalidated, []);
+});
+
+test("archiving and bringing back are one write each and refresh the profile and the list", async () => {
+  const archivedAt = "2026-12-28T13:00:00.000Z";
+  respond = ({ url }) => Response.json({ ...member, archivedAt: url.endsWith("/archive") ? archivedAt : null });
+  for (const [change, path, body] of [
+    [{ archived: true, confirmsRunningMembership: false }, "archive", { confirmsRunningMembership: false }],
+    [{ archived: true, confirmsRunningMembership: true }, "archive", { confirmsRunningMembership: true }],
+    [{ archived: false }, "return", {}],
+  ]) {
+    calls.length = 0;
+    probe.revalidated.length = 0;
+    assert.deepEqual(await setMemberArchivedAction(ORGANIZATION_ID, MEMBER_ID, ATTEMPT_KEY, change), { ok: true, archived: change.archived });
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].method, "POST");
+    assert.ok(calls[0].url.endsWith(`/members/${MEMBER_ID}/${path}`));
+    assert.equal(calls[0].headers["idempotency-key"], ATTEMPT_KEY);
+    assert.deepEqual(JSON.parse(calls[0].body), body);
+    for (const expected of [`/dashboard/members/${MEMBER_ID}`, "/dashboard/members"]) {
+      assert.ok(probe.revalidated.some(({ path: revalidated }) => revalidated === expected), expected);
+    }
+  }
+});
+
+const archive = { archived: true, confirmsRunningMembership: false };
+
+test("each refused archive has its own text, and only a running membership asks for a second confirmation", async () => {
+  for (const [status, code, message, more = {}] of [
+    [403, "FORBIDDEN", "Vous n’avez pas le droit d’archiver ou de réactiver ce membre."],
+    [404, "NOT_FOUND", "Ce membre n’est plus accessible depuis vos sites."],
+    [409, "MEMBERSHIP_STILL_RUNNING", "Ce membre a encore un abonnement en cours. Rien n’est enregistré pour le moment.", { stillRunning: true }],
+    [409, "ORGANIZATION_NOT_ACTIVE", "Cette salle est en lecture seule tant qu’elle n’est pas active."],
+    [401, "UNAUTHENTICATED", "Votre session est terminée. Reconnectez-vous."],
+  ]) {
+    respond = () => clientError(status, code);
+    assert.deepEqual(await setMemberArchivedAction(ORGANIZATION_ID, MEMBER_ID, ATTEMPT_KEY, archive), { ok: false, message, ...more }, code);
+  }
+  assert.deepEqual(probe.revalidated, []);
+});
+
+test("an archive without a readable answer stays uncertain", async () => {
+  for (const answer of [serverError, () => Response.json({ ...member, id: id(77) }), () => { throw new TypeError("fetch failed"); }]) {
+    respond = answer;
+    const result = await setMemberArchivedAction(ORGANIZATION_ID, MEMBER_ID, ATTEMPT_KEY, archive);
+    assert.deepEqual([result.ok, result.outcomeUnknown], [false, true]);
+  }
+  assert.deepEqual(probe.revalidated, []);
+});
+
+test("an invalid archive never reaches the API", async () => {
+  for (const [memberId, key, change] of [
+    ["../staff", ATTEMPT_KEY, archive], [MEMBER_ID, "short", archive], [MEMBER_ID, ATTEMPT_KEY, { archived: true }],
+    [MEMBER_ID, ATTEMPT_KEY, { archived: "yes" }], [MEMBER_ID, ATTEMPT_KEY, null],
+  ]) assert.equal((await setMemberArchivedAction(ORGANIZATION_ID, memberId, key, change)).ok, false);
+  assert.equal(calls.length, 0);
 });
 
 test("an invalid move never reaches the API", async () => {

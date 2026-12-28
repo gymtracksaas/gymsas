@@ -85,7 +85,7 @@ AS $$
       SELECT CASE WHEN bool_or(kn.member_limit IS NULL) THEN NULL ELSE max(kn.member_limit) END
       FROM known kn WHERE kn.id = k.id OR NOT kn.started
     ) END,
-    (SELECT count(*)::int FROM app.customers cu WHERE cu.organization_id = p_organization_id),
+    (SELECT count(*)::int FROM app.customers cu WHERE cu.organization_id = p_organization_id AND cu.archived_at IS NULL),
     k.computed_state,
     k.is_trial,
     k.starts_at,

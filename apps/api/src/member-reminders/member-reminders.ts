@@ -24,6 +24,7 @@ import { membershipPeriods } from '../database/schema/membership-periods.schema.
 import { memberships } from '../database/schema/memberships.schema.js';
 import { staffMemberships } from '../database/schema/staff-memberships.schema.js';
 import { recordCommand, replay } from '../payments/idempotency.js';
+import { memberArchived } from '../members/member-archive.js';
 import { idempotencyKey } from '../payments/validation.js';
 import { runObservedDatabaseTransaction } from '../telemetry/telemetry.database.js';
 
@@ -112,6 +113,7 @@ async function insertReminder(
       AND ${membershipPeriods.membershipId} = ${memberships.id}
       AND ${membershipPeriods.id} = ${periodId}::uuid
     WHERE ${customerPredicate(scope, memberships)}
+      AND ${memberArchived(false)}
       AND ${memberships.id} = ${membershipId}::uuid
       AND (${periodId}::uuid IS NULL OR ${membershipPeriods.id} IS NOT NULL)
     RETURNING id, kind, language, subject_date::text AS "subjectDate", sent_at AS "sentAt",

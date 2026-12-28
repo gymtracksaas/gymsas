@@ -74,6 +74,7 @@ export function MemberSearchRow({ item, onLeave, onPhoneSaved, organizationId }:
         <p className="text-sm break-words text-muted-foreground">
           {siteName} · Trouvé par : {matchReasonLabel(item.matchReason)}
           {member.status === "inactive" ? " · Inactif" : null}
+          {member.archivedAt ? " · Archivé" : null}
         </p>
       </div>
       {membershipSummary === undefined ? null : (

@@ -38,6 +38,7 @@ import type {
   MembershipRead,
   MembershipRelationsRead,
 } from '../customer-domain/contracts/membership-validity.js';
+import { outsideArchives } from '../members/member-archive.js';
 import { membershipValiditySelection, toMembershipRead } from './membership-validity.js';
 
 /**
@@ -119,6 +120,8 @@ export class MembershipsReadService {
 
         if (query.memberId !== undefined) {
           predicates.push(eq(memberships.customerId, query.memberId));
+        } else {
+          predicates.push(outsideArchives(scope, memberships.customerId));
         }
 
         if (query.status !== undefined) {
