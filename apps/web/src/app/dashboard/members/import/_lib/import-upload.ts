@@ -1,4 +1,4 @@
-export const MAX_IMPORT_UPLOAD_BYTES = 5_242_880;
+const MAX_IMPORT_UPLOAD_BYTES = 5_242_880;
 
 export async function readBoundedUpload(request: Request): Promise<Uint8Array | "too_large" | "empty"> {
   const declared = request.headers.get("content-length");

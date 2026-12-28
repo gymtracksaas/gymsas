@@ -269,7 +269,7 @@ export interface ImportDraftRowError {
   code: ImportDraftRowErrorCode;
 }
 
-export const IMPORT_DRAFT_ROW_ERROR_LABELS: Record<ImportDraftRowErrorCode, string> = {
+const IMPORT_DRAFT_ROW_ERROR_LABELS: Record<ImportDraftRowErrorCode, string> = {
   NAME_TOO_LONG: "Nom trop long (200 caractères max)",
   INVALID_PHONE: "Téléphone invalide",
   INVALID_EMAIL: "E-mail invalide",

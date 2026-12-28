@@ -4,10 +4,10 @@ import { email as validateEmail } from '../customer-domain/validation/scalars.js
 import type { ImportTargetField } from './column-matcher.js';
 import { normalizeImportDate, type ImportCellError, type ImportCellErrorCode } from './row-normalizer.js';
 
-export const memberImportDraftStatuses = ['draft', 'importing', 'imported', 'cancelled', 'expired'] as const;
+const memberImportDraftStatuses = ['draft', 'importing', 'imported', 'cancelled', 'expired'] as const;
 export type MemberImportDraftStatus = (typeof memberImportDraftStatuses)[number];
 
-export const memberImportRowStates = ['ready', 'duplicate', 'error', 'skipped'] as const;
+const memberImportRowStates = ['ready', 'duplicate', 'error', 'skipped'] as const;
 export type MemberImportRowState = (typeof memberImportRowStates)[number];
 
 export type ImportDraftRowErrorCode = ImportCellErrorCode | 'NAME_REQUIRED' | 'PLAN_NAME_TOO_LONG';
@@ -149,7 +149,7 @@ const TARGET_FIELDS = new Set<string>([
   'endDate',
 ]);
 
-export function isTargetField(value: unknown): value is ImportTargetField {
+function isTargetField(value: unknown): value is ImportTargetField {
   return typeof value === 'string' && TARGET_FIELDS.has(value);
 }
 
