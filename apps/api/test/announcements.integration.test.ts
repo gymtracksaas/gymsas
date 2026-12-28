@@ -31,7 +31,7 @@ it('isolates active announcements through the restricted login and live customer
     const feed = await controller.list({ id: identity }, atlas);
     expect(feed.total).toBe(2);
     expect(feed.items.map(item => item.title)).toEqual(['Second', 'First']);
-    expect(await controller.count({ id: identity }, atlas)).toEqual({ total: 2, unread: 2, importantAnnouncement: null });
+    expect(await controller.count({ id: identity }, atlas)).toEqual({ total: 2, unread: 2, unreadNotifications: 0, importantAnnouncement: null });
   }
   await expect(controller.list({ id: manager }, rif)).rejects.toThrow();
   await expect(controller.count({ id: manager }, rif)).rejects.toThrow();
@@ -108,7 +108,7 @@ it('publishes and withdraws once under the owner identity with atomic audit', as
   await management.withdraw(owner, atlas, result.id, { confirm: true });
   await management.withdraw(owner, atlas, result.id, { confirm: true });
   expect((await feed.list(manager, atlas)).total).toBe(0);
-  expect(await feed.count(manager, atlas)).toEqual({ total: 0, unread: 0, importantAnnouncement: null });
+  expect(await feed.count(manager, atlas)).toEqual({ total: 0, unread: 0, unreadNotifications: 0, importantAnnouncement: null });
   expect(await database.withIdentity(desk.id, tx => tx.execute(sql`SELECT id FROM app.announcements`))).toHaveLength(0);
   expect(await publish()).toEqual(result);
   expect(await database.withIdentity(atlasManager, tx =>
@@ -164,10 +164,10 @@ it('limits targeted publications to current assignments and excludes expired row
   expect((await feed.count(manager, atlas)).importantAnnouncement).toMatchObject({ id: result.id });
   await admin`UPDATE app.site_assignments SET revoked_at = now() WHERE site_id = ${atlasTwo}`;
   expect(await direct(atlasManager)).toHaveLength(0);
-  expect(await feed.count(manager, atlas)).toEqual({ total: 0, unread: 0, importantAnnouncement: null });
+  expect(await feed.count(manager, atlas)).toEqual({ total: 0, unread: 0, unreadNotifications: 0, importantAnnouncement: null });
   await admin`UPDATE app.announcements SET expires_at = now()
     WHERE id = ${result.id}`;
-  expect(await feed.count(owner, atlas)).toEqual({ total: 0, unread: 0, importantAnnouncement: null });
+  expect(await feed.count(owner, atlas)).toEqual({ total: 0, unread: 0, unreadNotifications: 0, importantAnnouncement: null });
   expect((await feed.list(owner, atlas)).items).toEqual([]);
   expect(await direct(atlasOwner)).toHaveLength(1);
   const older = await management.publish(owner, atlas, { title: 'Notice', body: 'Old', priority: 'important' }, id(98));
@@ -204,7 +204,7 @@ it('projects the same bell summary in the selected workspace as the count route'
   expect(ownerSummary).toMatchObject({ total: 2, importantAnnouncement: { id: targeted.id }, refreshAfterMs: expect.any(Number) });
   const managerSummary = await workspace(atlasManager, atlas);
   expect(managerSummary).toEqual(await feed.count(manager, atlas));
-  expect(managerSummary).toEqual({ total: 1, unread: 1, importantAnnouncement: null });
+  expect(managerSummary).toEqual({ total: 1, unread: 1, unreadNotifications: 0, importantAnnouncement: null });
   await admin`INSERT INTO app.site_assignments(organization_id, staff_membership_id, site_id)
     VALUES (${atlas}, ${id(33)}, ${atlasTwo})`;
   const updatedManagerSummary = await workspace(atlasManager, atlas);
@@ -222,7 +222,7 @@ it('projects the same bell summary in the selected workspace as the count route'
   await expect(feed.count({ id: customUser }, atlas)).rejects.toMatchObject({ status: 403 });
   await expect(feed.list({ id: customUser }, atlas)).rejects.toMatchObject({ status: 403 });
   const customCount = await staffFeed.count({ id: customUser }, atlas);
-  expect(customCount).toEqual({ total: 1, unread: 1, importantAnnouncement: null });
+  expect(customCount).toEqual({ total: 1, unread: 1, unreadNotifications: 0, importantAnnouncement: null });
   expect((await staffFeed.list({ id: customUser }, atlas)).items.map(item => item.title)).toEqual(['All']);
   expect(await workspace(customUser, atlas, new RbacRolloutState(['members.read']))).toEqual(customCount);
   const customRows = await database.withIdentity(customUser, (tx) => tx.execute(sql`
@@ -239,7 +239,7 @@ it('projects the same bell summary in the selected workspace as the count route'
   expect(await readable(customUser)).toEqual(['All', 'One']);
   await admin`UPDATE app.site_assignments SET revoked_at = now() WHERE staff_membership_id = ${id(124)}`;
   expect(await readable(customUser)).toEqual(['All']);
-  expect(await staffFeed.count({ id: customUser }, atlas)).toEqual({ total: 1, unread: 1, importantAnnouncement: null });
+  expect(await staffFeed.count({ id: customUser }, atlas)).toEqual({ total: 1, unread: 1, unreadNotifications: 0, importantAnnouncement: null });
   expect((await staffFeed.list({ id: customUser }, atlas)).items.map(item => item.title)).toEqual(['All']);
   await expect(staffFeed.count({ id: customUser }, rif)).rejects.toMatchObject({ status: 403 });
   const otherGymUser = id(126);

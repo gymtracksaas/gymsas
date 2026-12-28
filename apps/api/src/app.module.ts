@@ -15,6 +15,7 @@ import { AdminLifecycleModule } from './admin-lifecycle/admin-lifecycle.module.j
 import { OwnerInvitationsModule } from './owner-invitations/owner-invitations.module.js';
 import { MembersModule } from './members/members.module.js';
 import { AnnouncementsModule } from './announcements/announcements.module.js';
+import { NotificationsModule } from './notifications/notifications.module.js';
 import { MembershipPlansModule } from './membership-plans/membership-plans.module.js';
 import { MembershipDeadlinesModule } from './membership-deadlines/membership-deadlines.module.js';
 import { MembershipsModule } from './memberships/memberships.module.js';
@@ -43,6 +44,7 @@ import { DemoRequestScopedExceptionFilter } from './demo-requests/demo-requests.
     OwnerInvitationsModule,
     MembersModule,
     AnnouncementsModule,
+    NotificationsModule,
     MembershipPlansModule,
     MembershipsModule,
     MembershipDeadlinesModule,

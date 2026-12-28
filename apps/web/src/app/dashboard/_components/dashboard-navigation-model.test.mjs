@@ -107,6 +107,7 @@ test("same-organization re-registration can preserve the sidebar without ignorin
   const seeded = { ...projection, announcementSummary: { total: 1, unread: 1, important: null, refreshAfterMs: null } };
   assert.equal(sameWorkspaceProjection(seeded, { ...seeded, announcementSummary: { total: 1, unread: 1, important: null, refreshAfterMs: 500 } }), false);
   assert.equal(sameWorkspaceProjection(seeded, { ...seeded, announcementSummary: { total: 1, unread: 0, important: null, refreshAfterMs: null } }), false);
+  assert.equal(sameWorkspaceProjection(seeded, { ...seeded, announcementSummary: { ...seeded.announcementSummary, unreadNotifications: 1 } }), false);
   assert.equal(sameWorkspaceProjection(seeded, {
     ...seeded,
     announcementSummary: { total: 1, unread: 1, important: { id: "a", priority: "important", title: "T", body: "B", publishedAt: "2026-12-17T08:00:00Z", read: false }, refreshAfterMs: null },

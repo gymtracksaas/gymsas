@@ -101,6 +101,7 @@ export interface MeContext {
    * as `false`.
    */
   platformAdmin: boolean;
+  unreadPlatformNotifications?: number;
 }
 
 export type MeContextFailureReason = "unauthenticated" | "unavailable" | "forbidden";
@@ -323,7 +324,14 @@ export function normalizeContext(
     user,
     organizations,
     platformAdmin,
+    ...(platformAdmin && isUnreadCount(record.unreadPlatformNotifications)
+      ? { unreadPlatformNotifications: record.unreadPlatformNotifications }
+      : {}),
   };
+}
+
+function isUnreadCount(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
 }
 
 export interface WorkspaceAnnouncement {
@@ -338,6 +346,7 @@ export interface WorkspaceAnnouncement {
 export interface WorkspaceAnnouncementSummary {
   total: number;
   unread: number;
+  unreadNotifications?: number;
   important: WorkspaceAnnouncement | null;
   refreshAfterMs: number | null;
 }
@@ -380,7 +389,12 @@ export function normalizeWorkspaceAnnouncementSummary(value: unknown): Workspace
     if (typeof record.refreshAfterMs !== "number" || !Number.isSafeInteger(record.refreshAfterMs) || record.refreshAfterMs <= 0) return undefined;
     refreshAfterMs = record.refreshAfterMs;
   }
-  return { total: record.total, unread: record.unread, important, refreshAfterMs };
+  const { unreadNotifications } = record;
+  if (unreadNotifications !== undefined && !isUnreadCount(unreadNotifications)) return undefined;
+  return {
+    total: record.total, unread: record.unread, important, refreshAfterMs,
+    ...(unreadNotifications === undefined ? {} : { unreadNotifications }),
+  };
 }
 
 export function normalizeSelectedWorkspace(

@@ -54,4 +54,5 @@ export type MeContextResponse = {
   };
   organizations: ContextOrganization[];
   platformAdmin: boolean;
+  unreadPlatformNotifications?: number;
 };

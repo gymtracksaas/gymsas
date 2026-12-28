@@ -7,6 +7,118 @@ servers:
 security:
   - bearerAuth: []
 paths:
+  /admin/notifications:
+    get:
+      operationId: listAdminNotifications
+      description: >
+        Platform Admin only. The caller's own 20 newest items, in English,
+        newest first.
+      responses:
+        '200':
+          description: Own items
+          headers:
+            Cache-Control:
+              schema: {type: string, const: 'private, no-store'}
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [unread, hasMore, asOf, items]
+                properties:
+                  unread: {type: integer, minimum: 0}
+                  hasMore: {type: boolean}
+                  asOf: {type: string, format: date-time}
+                  items:
+                    type: array
+                    maxItems: 20
+                    items:
+                      type: object
+                      additionalProperties: false
+                      required: [id, message, link, createdAt, read]
+                      properties:
+                        id: {type: string, format: uuid}
+                        message: {type: string, minLength: 1, maxLength: 200}
+                        link: {type: string, maxLength: 300, pattern: '^/admin'}
+                        createdAt: {type: string, format: date-time}
+                        read: {type: boolean}
+        '401':
+          description: Missing or invalid bearer identity or session invalidated by the credential gate
+        '403':
+          description: Credential gate or live Platform Admin eligibility denied access
+        '503':
+          description: Token verification or credential status unavailable
+  /admin/notifications/read-all:
+    post:
+      operationId: markAllAdminNotificationsRead
+      description: >
+        Platform Admin only. Marks the caller's own items up to the asOf time
+        of the list they saw.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [until]
+              properties:
+                until: {type: string, format: date-time}
+      responses:
+        '200':
+          description: Accepted time
+          headers:
+            Cache-Control:
+              schema: {type: string, const: 'private, no-store'}
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [until]
+                properties:
+                  until: {type: string, format: date-time}
+        '400':
+          description: Invalid request
+        '401':
+          description: Missing or invalid bearer identity or session invalidated by the credential gate
+        '403':
+          description: Credential gate or live Platform Admin eligibility denied access
+        '503':
+          description: Token verification or credential status unavailable
+  /admin/notifications/{id}/read:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+    post:
+      operationId: markAdminNotificationRead
+      description: Platform Admin only. Repeating it keeps the first time.
+      responses:
+        '200':
+          description: Notification identifier
+          headers:
+            Cache-Control:
+              schema: {type: string, const: 'private, no-store'}
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [id]
+                properties:
+                  id: {type: string, format: uuid}
+        '400':
+          description: Invalid request
+        '401':
+          description: Missing or invalid bearer identity or session invalidated by the credential gate
+        '403':
+          description: Credential gate or live Platform Admin eligibility denied access
+        '404':
+          description: Unknown item, or an item of another admin
+        '503':
+          description: Token verification or credential status unavailable
   /admin/organizations:
     get:
       operationId: listAdminOrganizations

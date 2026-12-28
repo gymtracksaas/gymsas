@@ -36,7 +36,8 @@ transaction, so no extra workspace statement runs.
 - The 200 body becomes `{ data, workspace }`, with response headers
   `X-Gymtrack-Workspace: selected` and `Vary: X-Gymtrack-Workspace`.
 - `workspace` holds `user`, `organization`, `organizationCount`, `platformAdmin`,
-  `accessFingerprint` and `announcementSummary`. `organization` matches the
+  `accessFingerprint` and `announcementSummary`, which includes the unread number of
+  [notification items](notifications.md). `organization` matches the
   `/v1/me/context` entry, including the required cash flags.
 - It is returned only when the whole read succeeds. A later permission, site or
   co-grant refusal keeps its plain error.

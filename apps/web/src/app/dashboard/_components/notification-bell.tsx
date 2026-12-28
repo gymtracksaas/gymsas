@@ -1,6 +1,7 @@
 "use client";
 
 import { Bell, Megaphone, X } from "lucide-react";
+import Link from "next/link";
 import { Popover } from "radix-ui";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { subscribeAnnouncementChanges } from "@/lib/announcements/refresh";
@@ -11,11 +12,15 @@ import { WORKSPACE_RESUMED_EVENT } from "@/lib/auth/workspace-resume";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { announcementSchedule, receivedBefore, type WorkspaceProjection } from "./dashboard-navigation-model";
-import { loadNotificationCount, loadNotifications, markAnnouncementRead } from "./load-notifications";
-import { withReading } from "./notification-readings";
+import {
+  loadNotificationCount, loadNotifications, markAllNotificationsRead, markAnnouncementRead, markNotificationRead,
+} from "./load-notifications";
+import { newestFirst, notificationHref, type NotificationItem } from "./notification-items";
+import { withNotificationReading, withReading } from "./notification-readings";
 
 type Feed = Awaited<ReturnType<typeof loadNotifications>>;
-type Count = Awaited<ReturnType<typeof loadNotificationCount>>;
+type LoadedCount = NonNullable<Awaited<ReturnType<typeof loadNotificationCount>>>;
+type Count = Omit<LoadedCount, "unreadNotifications"> & Partial<Pick<LoadedCount, "unreadNotifications">> | null | undefined;
 
 const MAX_TIMER_MS = 2_147_483_647;
 
@@ -155,7 +160,7 @@ export function useNotifications(workspace: WorkspaceProjection | null) {
         if (feed !== null) {
           countRequest.current = null;
           const summary = {
-            total: feed.total, unread: feed.unread, important: feed.important, refreshAfterMs: feed.refreshAfterMs,
+            total: feed.total, unread: feed.unread, unreadNotifications: feed.unreadNotifications, important: feed.important, refreshAfterMs: feed.refreshAfterMs,
           };
           publish({ context, summary, feed });
           arm();
@@ -173,7 +178,7 @@ export function useNotifications(workspace: WorkspaceProjection | null) {
           return;
         }
         const summary = fallback && {
-          total: fallback.total, unread: fallback.unread, important: fallback.important, refreshAfterMs: fallback.refreshAfterMs,
+          total: fallback.total, unread: fallback.unread, unreadNotifications: fallback.unreadNotifications, important: fallback.important, refreshAfterMs: fallback.refreshAfterMs,
         };
         publish({ context, summary, feed: null });
         arm();
@@ -186,7 +191,7 @@ export function useNotifications(workspace: WorkspaceProjection | null) {
         return;
       }
       const summary = response && {
-        total: response.total, unread: response.unread, important: response.important, refreshAfterMs: response.refreshAfterMs,
+        total: response.total, unread: response.unread, unreadNotifications: response.unreadNotifications, important: response.important, refreshAfterMs: response.refreshAfterMs,
       };
       publish({ context, summary, feed: undefined });
       arm();
@@ -267,21 +272,24 @@ export function useNotifications(workspace: WorkspaceProjection | null) {
   const current = active && result?.context === context ? result : undefined;
   const summary = current ? current.summary : active ? seed : undefined;
 
-  async function markRead(item: { id: string; read: boolean | null }) {
-    const key = `${context}:${item.id}`;
-    if (!organizationId || item.read !== false || saving.current.has(key)) return;
+  async function saveReading(
+    key: string,
+    applied: (known: { context: string; summary: Count; feed?: Feed }, read: boolean) => { context: string; summary: Count; feed?: Feed },
+    save: () => Promise<boolean>,
+  ) {
+    if (saving.current.has(key)) return;
     saving.current.add(key);
     const { arrivals, refreshing } = traffic.current;
     setResult(previous => {
       const known = previous ?? { context, summary: seed };
-      return known.context === context ? withReading(known, item.id, true) : previous;
+      return known.context === context ? applied(known, true) : previous;
     });
-    const recorded = await markAnnouncementRead(organizationId, revision, item.id).catch(() => false);
+    const recorded = await save().catch(() => false);
     saving.current.delete(key);
     const now = traffic.current;
     const unchanged = now.context === context && now.arrivals === arrivals;
     if (!recorded) {
-      if (unchanged) setResult(previous => previous?.context === context ? withReading(previous, item.id, false) : previous);
+      if (unchanged) setResult(previous => previous?.context === context ? applied(previous, false) : previous);
       return;
     }
     setLastReading(previous => ({ ...previous, [context]: Date.now() }));
@@ -290,14 +298,40 @@ export function useNotifications(workspace: WorkspaceProjection | null) {
     triggerRefreshRef.current?.(true);
   }
 
+  async function markRead(item: { id: string; read: boolean | null }) {
+    if (!organizationId || item.read !== false) return;
+    await saveReading(`${context}:${item.id}`, (known, read) => withReading(known, item.id, read),
+      () => markAnnouncementRead(organizationId, revision, item.id));
+  }
+
+  async function markItemRead(item: { id: string; read: boolean }) {
+    if (!organizationId || item.read) return;
+    await saveReading(`${context}:item:${item.id}`, (known, read) => withNotificationReading(known, item.id, read),
+      () => markNotificationRead(organizationId, revision, item.id));
+  }
+
+  async function markAllRead(until: string) {
+    if (!organizationId) return false;
+    const recorded = await markAllNotificationsRead(organizationId, revision, until).catch(() => false);
+    if (!recorded) return false;
+    setLastReading(previous => ({ ...previous, [context]: Date.now() }));
+    if (traffic.current.context !== context) return true;
+    countRequest.current = null;
+    triggerRefreshRef.current?.(true);
+    return true;
+  }
+
   return {
     active,
     context,
     feed: requested ? current?.feed : undefined,
-    unread: lapsed === context ? null : summary?.unread ?? null,
+    organizationId,
+    unread: lapsed === context || !summary ? null : summary.unread + (summary.unreadNotifications ?? 0),
     important: lapsed === context ? undefined : summary?.important,
     ownerSeesReadings: workspace?.role !== "owner",
     markRead,
+    markItemRead,
+    markAllRead,
     onOpenChange: (next: boolean) => {
       setResult(previous => previous && { context: previous.context, summary: previous.summary });
       setOpened(next ? context : undefined);
@@ -338,7 +372,99 @@ const dateFormat = new Intl.DateTimeFormat("fr-MA", {
   dateStyle: "medium", timeStyle: "short", timeZone: "Africa/Casablanca",
 });
 
-export function NotificationBell({ feed, unread, ownerSeesReadings, markRead, onOpenChange, retry }: ReturnType<typeof useNotifications>) {
+function ReadState({ read }: { read: boolean | null }) {
+  if (read === null) return null;
+  return read ? <span>Lue</span> : (
+    <span className="inline-flex items-center gap-1.5 font-semibold text-foreground">
+      <span aria-hidden="true" className="size-2 rounded-full bg-primary" />Non lue
+    </span>
+  );
+}
+
+function ItemFacts({ at, read }: { at: string; read: boolean | null }) {
+  return (
+    <span className="mt-1 flex flex-wrap items-center justify-between gap-x-3 text-xs font-normal text-muted-foreground">
+      <time dateTime={at}>{dateFormat.format(new Date(at))}</time>
+      <ReadState read={read} />
+    </span>
+  );
+}
+
+const rowClass = (read: boolean | null) => cn(
+  "block break-words p-4 hover:bg-muted focus-visible:outline-ring", read === false ? "bg-success/40 font-semibold" : "font-medium",
+);
+
+type BellState = ReturnType<typeof useNotifications>;
+
+function AnnouncementRow({ item, markRead }: {
+  item: NonNullable<BellState["feed"]>["items"][number];
+} & Pick<BellState, "markRead">) {
+  return (
+    <details className="border-b border-border text-sm last:border-0"
+      onToggle={event => { if (event.currentTarget.open) void markRead(item); }}>
+      <summary className={cn(rowClass(item.read), "cursor-pointer")}>
+        {item.priority === "important" && <strong className="block text-xs">Importante</strong>}
+        {item.title}
+        <ItemFacts at={item.publishedAt} read={item.read} />
+      </summary>
+      <p className="px-4 pb-4 whitespace-pre-wrap break-words">{item.body}</p>
+    </details>
+  );
+}
+
+function NotificationRow({ item, organizationId, markItemRead }: {
+  item: NotificationItem; organizationId: string;
+} & Pick<BellState, "markItemRead">) {
+  return (
+    <Popover.Close asChild>
+      <Link href={notificationHref(item.link, organizationId)} prefetch={false}
+        className={cn(rowClass(item.read), "border-b border-border text-sm last:border-0")}
+        onClick={() => void markItemRead(item)}>
+        {item.message}
+        <ItemFacts at={item.createdAt} read={item.read} />
+      </Link>
+    </Popover.Close>
+  );
+}
+
+function MarkAllRead({ until, markAllRead }: { until: string } & Pick<BellState, "markAllRead">) {
+  const [state, setState] = useState<"ready" | "saving" | "failed">("ready");
+  return (
+    <div className="border-b border-border px-4 py-2">
+      <Button variant="outline" disabled={state === "saving"} onClick={async () => {
+        setState("saving");
+        setState(await markAllRead(until) ? "ready" : "failed");
+      }}>{state === "saving" ? "Enregistrement…" : "Tout marquer comme lu"}</Button>
+      {state === "failed" ? <p role="alert" className="mt-2 text-sm">Les notifications n’ont pas été marquées comme lues. Réessayez.</p> : null}
+    </div>
+  );
+}
+
+function truncatedLabel(announcements: boolean, notifications: boolean) {
+  if (announcements && notifications) return "Les 20 dernières annonces et les 20 dernières notifications";
+  if (announcements) return "Les 20 dernières annonces";
+  return notifications ? "Les 20 dernières notifications" : null;
+}
+
+function NotificationList({ feed, unread, organizationId, ownerSeesReadings, markRead, markItemRead, markAllRead }: {
+  feed: NonNullable<BellState["feed"]>;
+} & Pick<BellState, "unread" | "organizationId" | "ownerSeesReadings" | "markRead" | "markItemRead" | "markAllRead">) {
+  const rows = newestFirst(feed.items, feed.notifications.items);
+  const truncated = truncatedLabel(feed.total > feed.items.length, feed.notifications.hasMore);
+  if (!rows.length) return <p className="p-4 text-sm text-muted-foreground">Aucune notification.</p>;
+  return (
+    <>
+      {unread && feed.notifications.asOf ? <MarkAllRead until={feed.notifications.asOf} markAllRead={markAllRead} /> : null}
+      {truncated ? <p className="p-4 text-sm">{truncated}</p> : null}
+      {ownerSeesReadings && feed.items.some(item => item.read !== null) ? <ReadingNotice className="border-b border-border px-4 py-2" /> : null}
+      {rows.map(row => row.kind === "announcement"
+        ? <AnnouncementRow key={row.item.id} item={row.item} markRead={markRead} />
+        : <NotificationRow key={row.item.id} item={row.item} organizationId={organizationId ?? ""} markItemRead={markItemRead} />)}
+    </>
+  );
+}
+
+export function NotificationBell({ feed, unread, onOpenChange, retry, ...list }: BellState) {
   return (
     <Popover.Root onOpenChange={onOpenChange}>
       <Popover.Trigger asChild>
@@ -376,28 +502,7 @@ export function NotificationBell({ feed, unread, ownerSeesReadings, markRead, on
               <Button variant="outline" onClick={retry}>Réessayer</Button>
             </div>
           ) : null}
-          {feed?.total === 0 ? <p className="p-4 text-sm text-muted-foreground">Aucune annonce active.</p> : null}
-          {feed && feed.total > feed.items.length ? <p className="p-4 text-sm">Les 20 dernières annonces</p> : null}
-          {ownerSeesReadings && feed?.items.some(item => item.read !== null) ? <ReadingNotice className="border-b border-border px-4 py-2" /> : null}
-          {feed?.items.map(item => (
-            <details key={item.id} className="border-b border-border text-sm last:border-0"
-              onToggle={event => { if (event.currentTarget.open) void markRead(item); }}>
-              <summary className={cn("cursor-pointer break-words p-4 hover:bg-muted focus-visible:outline-ring",
-                item.read === false ? "bg-success/40 font-semibold" : "font-medium")}>
-                {item.priority === "important" && <strong className="block text-xs">Importante</strong>}
-                {item.title}
-                <span className="mt-1 flex flex-wrap items-center justify-between gap-x-3 text-xs font-normal text-muted-foreground">
-                  <time dateTime={item.publishedAt}>{dateFormat.format(new Date(item.publishedAt))}</time>
-                  {item.read === null ? null : item.read ? <span>Lue</span> : (
-                    <span className="inline-flex items-center gap-1.5 font-semibold text-foreground">
-                      <span aria-hidden="true" className="size-2 rounded-full bg-primary" />Non lue
-                    </span>
-                  )}
-                </span>
-              </summary>
-              <p className="px-4 pb-4 whitespace-pre-wrap break-words">{item.body}</p>
-            </details>
-          ))}
+          {feed ? <NotificationList feed={feed} unread={unread} {...list} /> : null}
         </Popover.Content>
       </Popover.Portal>
     </Popover.Root>

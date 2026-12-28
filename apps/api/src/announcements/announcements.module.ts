@@ -1,7 +1,7 @@
 import { AdminProvisioningModule } from '../admin-provisioning/admin-provisioning.module.js';
 import { AnnouncementManagementController } from './announcement-management.controller.js';
 import { Body, Controller, Get, Headers, HttpCode, Module, Param, Post } from '@nestjs/common';
-import { and, desc, eq, isNull, lte, sql } from 'drizzle-orm';
+import { desc, sql } from 'drizzle-orm';
 import { AuthorizationModule } from '../authorization/authorization.module.js';
 import { RbacRolloutState } from '../authorization/rbac-rollout.js';
 import { AuthModule, CredentialGateInService, CredentialGateInTransaction } from '../auth/auth.module.js';
@@ -10,13 +10,15 @@ import { CredentialGateService } from '../auth/credential-gate.service.js';
 import { CurrentUser } from '../auth/current-user.decorator.js';
 import { CustomerDomainHttp } from '../customer-domain/index.js';
 import { CustomerDomainError, invalidRequest } from '../customer-domain/errors/customer-domain.error.js';
-import { readCustomerScope, type CustomerScope } from '../customer-domain/scope/customer-scope.js';
+import { readCustomerScope } from '../customer-domain/scope/customer-scope.js';
 import { bodyRecord } from '../customer-domain/validation/body.js';
 import { uuid } from '../customer-domain/validation/scalars.js';
 import { announcementReads, announcements } from '../database/schema/announcements.schema.js';
-import { receivesAnnouncement, storedAudience } from './announcement-audience.js';
-import { ownReading, readState, recordReading, unreadAnnouncement } from './announcement-readings.js';
-import { announcementSummary, type ImportantAnnouncement } from './announcement-summary.js';
+import { staffNotificationPage } from '../notifications/notification-items.js';
+import { ownReading, readState, receivableIn, recordReading, unreadAnnouncement } from './announcement-readings.js';
+import {
+  announcementSummary, announcementSummaryProjection, workspaceAnnouncementSummary, type ImportantAnnouncement,
+} from './announcement-summary.js';
 
 const summaryFields = {
   total: sql<number>`count(*) over()`.mapWith(Number),
@@ -29,17 +31,6 @@ const summaryFields = {
       'read', ${readState}
     ) END) OVER (ORDER BY (${announcements.priority} = 'important') DESC, ${announcements.publishedAt} DESC, ${announcements.id} DESC)`,
 };
-
-function activeIn(scope: CustomerScope, authUserId: string) {
-  return and(eq(announcements.organizationId, scope.organizationId), isNull(announcements.withdrawnAt),
-    lte(announcements.publishedAt, sql`now()`),
-    sql`(${announcements.expiresAt} IS NULL OR ${announcements.expiresAt} > now())`,
-    scope.role === 'owner' ? undefined : sql`EXISTS (
-      SELECT 1 FROM app.staff_memberships AS m
-      WHERE m.organization_id = ${scope.organizationId} AND m.auth_user_id = ${authUserId} AND m.revoked_at IS NULL
-        AND ${receivesAnnouncement(storedAudience('announcements'))}
-    )`);
-}
 
 @CustomerDomainHttp()
 @Controller('announcements')
@@ -55,10 +46,10 @@ export class AnnouncementsController {
     return this.gate.withAllowedIdentityRead(user, (tx) =>
       readCustomerScope(tx, user, { organizationHeader, resource: 'announcements', rbacRollout: this.rbacRollout }, async (db, scope) => {
         if (scope.organizationStatus !== 'active') throw new CustomerDomainError('ORGANIZATION_NOT_ACTIVE');
-        const [row] = await db.select(summaryFields).from(announcements)
-          .leftJoin(announcementReads, ownReading(scope))
-          .where(activeIn(scope, user.id)).limit(1);
-        return announcementSummary(row);
+        const [row] = await db.execute<{ summary: unknown }>(sql`
+          SELECT ${announcementSummaryProjection(user.id, scope.organizationId)} AS summary
+        `);
+        return workspaceAnnouncementSummary(row?.summary) ?? announcementSummary();
       }));
   }
 
@@ -72,10 +63,12 @@ export class AnnouncementsController {
         const rows = await db.select({ id, title, body, publishedAt, priority, read: readState, ...summaryFields })
           .from(announcements)
           .leftJoin(announcementReads, ownReading(scope))
-          .where(activeIn(scope, user.id))
+          .where(receivableIn(scope, user.id))
           .orderBy(desc(publishedAt), desc(id)).limit(20);
+        const { unread: unreadNotifications, ...notifications } = await staffNotificationPage(db, scope);
         return {
-          ...announcementSummary(rows[0]),
+          ...announcementSummary(rows[0], unreadNotifications),
+          notifications,
           items: rows.map((row) => ({
             id: row.id, priority: row.priority, title: row.title, body: row.body, publishedAt: row.publishedAt.toISOString(), read: row.read,
           })),
@@ -93,7 +86,7 @@ export class AnnouncementsController {
       const id = uuid(rawId);
       return readCustomerScope(tx, user, { organizationHeader, resource: 'announcements', rbacRollout: this.rbacRollout }, (db, scope) => {
         if (scope.organizationStatus !== 'active') throw new CustomerDomainError('ORGANIZATION_NOT_ACTIVE');
-        return recordReading(db, scope, id, activeIn(scope, user.id));
+        return recordReading(db, scope, id, receivableIn(scope, user.id));
       });
     });
   }

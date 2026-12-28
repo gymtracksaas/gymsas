@@ -230,6 +230,13 @@ selectedColumns['20261228073000'] = {
   'app.organization_message_texts': ['organization_id', 'message', 'language', 'body', 'closing'],
 };
 selectedColumns['20261228113000'] = selectedColumns['20261228073000'];
+selectedColumns['20261228123118'] = {
+  ...selectedColumns['20261228113000'],
+  'app.staff_notifications': [
+    'id', 'organization_id', 'staff_membership_id', 'site_id', 'message', 'link', 'created_at', 'read_at',
+  ],
+  'private.platform_notifications': ['id', 'auth_user_id', 'message', 'link', 'created_at', 'read_at'],
+};
 
 test('financial indexes and policy changes retain all reviewed column grants', () => {
   const before = reviewedSelectColumnsFor('20261212095226');

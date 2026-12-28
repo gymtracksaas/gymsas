@@ -141,7 +141,7 @@ const stubs = new Map([
   ],
   [
     "./load-notifications",
-    `export const loadNotifications = async () => null; export const loadNotificationCount = async () => null; export const markAnnouncementRead = async () => false;`,
+    `export const loadNotifications = async () => null; export const loadNotificationCount = async () => null; export const markAnnouncementRead = async () => false; export const markNotificationRead = async () => false; export const markAllNotificationsRead = async () => false;`,
   ],
 ]);
 
@@ -157,6 +157,7 @@ module.registerHooks({
       if (specifier === "./dashboard-brand") return { url: DASHBOARD_BRAND_URL, shortCircuit: true };
       if (specifier === "./dashboard-navigation") return { url: DASHBOARD_NAV_URL, shortCircuit: true };
       if (specifier === "./dashboard-navigation-model") return { url: DASHBOARD_NAV_MODEL_URL, shortCircuit: true };
+      if (specifier === "./notification-items") return nextResolve(new URL("./notification-items.ts", import.meta.url).href, context);
       if (specifier === "./notification-readings") return nextResolve(new URL("./notification-readings.ts", import.meta.url).href, context);
       if (specifier === "@/lib/ui/presentation") return nextResolve(new URL("lib/ui/presentation.ts", WEB_SRC).href, context);
       if (specifier.startsWith("@/")) return nextResolve(new URL(`${specifier.slice(2)}.ts`, WEB_SRC).href, context);

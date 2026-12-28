@@ -1,4 +1,5 @@
 import { sql } from 'drizzle-orm';
+import { unreadStaffNotifications } from '../notifications/notification-items.js';
 import { receivesAnnouncement, storedAudience } from './announcement-audience.js';
 
 export type ImportantAnnouncement = {
@@ -13,14 +14,18 @@ export type ImportantAnnouncement = {
 export type AnnouncementSummary = {
   total: number;
   unread: number;
+  unreadNotifications: number;
   importantAnnouncement: ImportantAnnouncement | null;
   refreshAfterMs?: number;
 };
 
-export function announcementSummary(row?: { total: number; unread: number; delay: number | null; importantAnnouncement: ImportantAnnouncement | null }): AnnouncementSummary {
+type SummaryRow = { total: number; unread: number; delay: number | null; importantAnnouncement: ImportantAnnouncement | null };
+
+export function announcementSummary(row?: SummaryRow, unreadNotifications = 0): AnnouncementSummary {
   return {
     total: row?.total ?? 0,
     unread: row?.unread ?? 0,
+    unreadNotifications,
     importantAnnouncement: row?.importantAnnouncement ?? null,
     ...(row?.delay == null ? {} : { refreshAfterMs: Math.max(1, Math.ceil(row.delay)) }),
   };
@@ -31,6 +36,7 @@ export function membershipAnnouncementSummary() {
       SELECT jsonb_build_object(
         'total', count(*),
         'unread', count(*) FILTER (WHERE a.reads_tracked AND own.announcement_id IS NULL),
+        'unreadNotifications', ${unreadStaffNotifications},
         'delay', extract(epoch from (min(a.expires_at) - now())) * 1000,
         'importantAnnouncement', (array_agg(jsonb_build_object(
           'id', a.id, 'title', a.title, 'body', a.body,
@@ -85,5 +91,5 @@ export function workspaceAnnouncementSummary(value: unknown): AnnouncementSummar
     unread: countOf(row['unread']),
     delay: delay !== null && Number.isFinite(delay) ? delay : null,
     importantAnnouncement: importantAnnouncement(row['importantAnnouncement']),
-  });
+  }, countOf(row['unreadNotifications']));
 }

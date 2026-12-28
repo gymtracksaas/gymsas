@@ -141,7 +141,7 @@ describe('loadSelectedWorkspace announcement summary', () => {
       { id: USER }, ORG_A, RbacRolloutState.disabled(),
     );
     expect(statements).toHaveLength(1);
-    expect(workspace?.announcementSummary).toEqual({ total: 3, unread: 2, importantAnnouncement: important, refreshAfterMs: 1501 });
+    expect(workspace?.announcementSummary).toEqual({ total: 3, unread: 2, unreadNotifications: 0, importantAnnouncement: important, refreshAfterMs: 1501 });
   });
 
   it('omits the refresh hint when nothing expires and drops a malformed important announcement', async () => {
@@ -149,7 +149,7 @@ describe('loadSelectedWorkspace announcement summary', () => {
       txReturning(ORG_A, [], { total: 1, unread: 0, delay: null, importantAnnouncement: { ...important, priority: 'normal' } }),
       { id: USER }, ORG_A, RbacRolloutState.disabled(),
     );
-    expect(workspace?.announcementSummary).toEqual({ total: 1, unread: 0, importantAnnouncement: null });
+    expect(workspace?.announcementSummary).toEqual({ total: 1, unread: 0, unreadNotifications: 0, importantAnnouncement: null });
   });
 
   it('keeps an announcement without reading records apart from a read or an unread one', async () => {

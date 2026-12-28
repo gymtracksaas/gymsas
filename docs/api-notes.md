@@ -12,6 +12,7 @@ own request and response shapes.
 | Periods, cash, receipts, Caisse | [payments](api/payments.md) | [payment-periods-api.yaml](payment-periods-api.yaml) |
 | Staff, custom roles | [staff](api/staff.md) | [customer-domain-api-contract.yaml](customer-domain-api-contract.yaml) (creation only) |
 | Announcements | [announcements](api/announcements.md) | [customer-domain-api-contract.yaml](customer-domain-api-contract.yaml) |
+| Notification items | [notifications](api/notifications.md) | [customer-domain-api-contract.yaml](customer-domain-api-contract.yaml), [admin-organizations-api.yaml](admin-organizations-api.yaml) |
 | Historique | [history](api/history.md) | [customer-domain-api-contract.yaml](customer-domain-api-contract.yaml) |
 | Photos | [profile photos](api/profile-photos.md) | [profile-photos-api.yaml](profile-photos-api.yaml) |
 

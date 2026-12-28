@@ -218,6 +218,13 @@ reviewedSelectColumns['20261228073000'] = {
   'app.organization_message_texts': ['organization_id', 'message', 'language', 'body', 'closing'],
 };
 reviewedSelectColumns['20261228113000'] = reviewedSelectColumns['20261228073000'];
+reviewedSelectColumns['20261228123118'] = {
+  ...reviewedSelectColumns['20261228113000'],
+  'app.staff_notifications': [
+    'id', 'organization_id', 'staff_membership_id', 'site_id', 'message', 'link', 'created_at', 'read_at',
+  ],
+  'private.platform_notifications': ['id', 'auth_user_id', 'message', 'link', 'created_at', 'read_at'],
+};
 
 /**
  * The reviewed column-scoped SELECT pins of one catalog version.

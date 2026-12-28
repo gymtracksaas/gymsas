@@ -162,7 +162,7 @@ const stubs = new Map([
   ],
   [
     "./load-notifications",
-    `export const loadNotifications = async () => null; export const loadNotificationCount = async () => null; export const markAnnouncementRead = async () => false;`,
+    `export const loadNotifications = async () => null; export const loadNotificationCount = async () => null; export const markAnnouncementRead = async () => false; export const markNotificationRead = async () => false; export const markAllNotificationsRead = async () => false;`,
   ],
 ]);
 
@@ -180,6 +180,7 @@ module.registerHooks({
       if (specifier === "./dashboard-brand") return { url: DASHBOARD_BRAND_URL, shortCircuit: true };
       if (specifier === "./dashboard-navigation") return { url: DASHBOARD_NAV_URL, shortCircuit: true };
       if (specifier === "./dashboard-navigation-model") return { url: DASHBOARD_NAV_MODEL_URL, shortCircuit: true };
+      if (specifier === "./notification-items") return nextResolve(new URL("./notification-items.ts", import.meta.url).href, context);
       if (specifier === "./notification-readings") return nextResolve(new URL("./notification-readings.ts", import.meta.url).href, context);
       if (specifier === "@/lib/ui/presentation") return nextResolve(new URL("lib/ui/presentation.ts", WEB_SRC).href, context);
       if (specifier.startsWith("@/")) return nextResolve(new URL(`${specifier.slice(2)}.ts`, WEB_SRC).href, context);
@@ -441,16 +442,19 @@ test("AC-05: sidebar contains navigation only — no bell, theme, account card, 
   }
 });
 
+const NO_ITEMS = { items: [], hasMore: false, asOf: null };
+const BELL_ACTIONS = { organizationId: ORG_ID, markRead: () => {}, markItemRead: () => {}, markAllRead: async () => true };
+
 test("AC-08 & AC-10: NotificationBell hides badge text from screen readers and preserves 44px operational target", () => {
   const html = renderToStaticMarkup(
     createElement(NotificationBell, {
       active: true,
       context: "ctx",
-      feed: { total: 5, unread: 3, items: [] },
+      feed: { total: 5, unread: 3, items: [], notifications: NO_ITEMS },
       important: null,
       unread: 3,
       ownerSeesReadings: true,
-      markRead: () => {},
+      ...BELL_ACTIONS,
       onOpenChange: () => {},
       retry: () => {},
     }),
@@ -465,26 +469,44 @@ test("AC-08 & AC-10: NotificationBell hides badge text from screen readers and p
 test("the bell names each unread announcement and tells staff that the owner sees readings", () => {
   const item = (id, read, title) => ({ id, read, title, priority: "normal", body: "Message", publishedAt: "2026-12-20T10:00:00.000Z" });
   const bell = (props) => renderToStaticMarkup(createElement(NotificationBell, {
-    active: true, context: "ctx", important: null, ownerSeesReadings: true, markRead: () => {}, onOpenChange: () => {}, retry: () => {}, ...props,
+    active: true, context: "ctx", important: null, ownerSeesReadings: true, ...BELL_ACTIONS, onOpenChange: () => {}, retry: () => {}, ...props,
   })).split("<").map((piece) => piece.slice(piece.indexOf(">") + 1).trim()).filter(Boolean).join(" | ");
   const items = [item("a", false, "Horaires"), item("b", true, "Ramadan"), item("c", null, "Ancienne")];
   const notice = "Le propriétaire de la salle voit quelles annonces vous avez lues.";
 
-  const staff = bell({ unread: 1, feed: { total: 3, unread: 1, items } });
+  const staff = bell({ unread: 1, feed: { total: 3, unread: 1, items, notifications: NO_ITEMS } });
   assert.ok(staff.includes(notice));
   assert.match(staff, /\| 1 non lue \|/);
   assert.match(staff.slice(staff.indexOf("Horaires"), staff.indexOf("Ramadan")), /\| Non lue \|/);
   assert.match(staff.slice(staff.indexOf("Ramadan"), staff.indexOf("Ancienne")), /\| Lue \|/);
   assert.doesNotMatch(staff.slice(staff.indexOf("Ancienne")), /lue/i);
 
-  assert.ok(!bell({ unread: 1, ownerSeesReadings: false, feed: { total: 3, unread: 1, items } }).includes(notice));
-  assert.ok(!bell({ unread: 0, feed: { total: 1, unread: 0, items: [items[2]] } }).includes(notice));
+  assert.ok(!bell({ unread: 1, ownerSeesReadings: false, feed: { total: 3, unread: 1, items, notifications: NO_ITEMS } }).includes(notice));
+  assert.ok(!bell({ unread: 0, feed: { total: 1, unread: 0, items: [items[2]], notifications: NO_ITEMS } }).includes(notice));
   const read = renderToStaticMarkup(createElement(NotificationBell, {
-    active: true, context: "ctx", important: null, unread: 0, ownerSeesReadings: true, markRead: () => {},
-    feed: { total: 1, unread: 0, items: [items[1]] }, onOpenChange: () => {}, retry: () => {},
+    active: true, context: "ctx", important: null, unread: 0, ownerSeesReadings: true, ...BELL_ACTIONS,
+    feed: { total: 1, unread: 0, items: [items[1]], notifications: NO_ITEMS }, onOpenChange: () => {}, retry: () => {},
   }));
   assert.match(read, /aria-label="Notifications"/);
-  assert.doesNotMatch(read, /non lue|Aucune annonce active/);
+  assert.doesNotMatch(read, /non lue|Aucune notification/);
+});
+
+test("the bell mixes announcements and items by date and links each item to its page in this gym", () => {
+  const item = { id: "n1", message: "Nouvelle demande", link: "/dashboard/members?tab=archives", createdAt: "2026-12-21T10:00:00.000Z", read: false };
+  const announcement = { id: "a1", read: null, title: "Horaires", priority: "normal", body: "Message", publishedAt: "2026-12-20T10:00:00.000Z" };
+  const bell = (props) => renderToStaticMarkup(createElement(NotificationBell, {
+    active: true, context: "ctx", important: null, ownerSeesReadings: false, ...BELL_ACTIONS, onOpenChange: () => {}, retry: () => {}, ...props,
+  }));
+  const notifications = { items: [item], hasMore: true, asOf: "2026-12-21T11:00:00.000Z" };
+  const html = bell({ unread: 1, feed: { total: 1, unread: 0, items: [announcement], notifications } });
+  assert.ok(html.indexOf("Nouvelle demande") < html.indexOf("Horaires"));
+  assert.match(html, new RegExp(`href="/dashboard/members\\?tab=archives&amp;organization=${ORG_ID}"`));
+  assert.match(html, /Tout marquer comme lu/);
+  assert.match(html, /Les 20 dernières notifications/);
+
+  assert.doesNotMatch(bell({ unread: 0, feed: { total: 1, unread: 0, items: [announcement], notifications } }), /Tout marquer comme lu/);
+  assert.doesNotMatch(bell({ unread: 1, feed: { total: 1, unread: 1, items: [announcement], notifications: NO_ITEMS } }), /Tout marquer comme lu/);
+  assert.match(bell({ unread: 0, feed: { total: 0, unread: 0, items: [], notifications: NO_ITEMS } }), /Aucune notification\./);
 });
 
 test("AC-06: Dashboard page uses shared WorkspaceShell and has no page path", () => {
