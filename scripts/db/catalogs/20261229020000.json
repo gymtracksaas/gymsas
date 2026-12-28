@@ -853,7 +853,7 @@
         "name": "member_import_rows",
         "position": 10,
         "column": "plan_name",
-        "type": "character varying(150)",
+        "type": "character varying(151)",
         "required": false,
         "default": null
       },

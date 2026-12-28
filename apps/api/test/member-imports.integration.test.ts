@@ -360,6 +360,7 @@ describe('member import drafts on real PostgreSQL', () => {
     const rollbackExplain = new Error('rollback explain');
     try {
       await admin.begin(async (tx) => {
+        await tx`SELECT set_config('enable_nestloop', 'off', true), set_config('jit', 'off', true)`;
         await tx.unsafe(`PREPARE import_measure_plan AS ${explainStatement.text}`);
         const placeholders = explainStatement.values.map((_, index) => `$${index + 1}`).join(', ');
         const result = await tx.unsafe<Record<string, string>[]>(

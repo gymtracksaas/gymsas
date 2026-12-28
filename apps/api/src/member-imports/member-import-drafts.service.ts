@@ -97,7 +97,7 @@ type RowRecord = {
 };
 
 const ISO_UTC = `'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'`;
-const ROW_CHECK_CHUNK = 500;
+const SMALL_REFRESH_ROWS = 50;
 const SELECTION_LIMIT_CODE = 'IMPORT_SELECTION_LIMIT_REACHED' as const;
 const LIST_MAX_PAGE_SIZE = 50;
 
@@ -425,220 +425,225 @@ export class MemberImportDraftsService {
     ids?: readonly string[],
   ): Promise<void> {
     if (ids && ids.length === 0) return;
-    const chunks = ids ? chunked(ids, ROW_CHECK_CHUNK) : [undefined];
-    for (const idsChunk of chunks) {
-      const targetFilter = idsChunk ? sql`AND id = ANY (${uuidArray(idsChunk)})` : sql``;
+    if (!ids || ids.length > SMALL_REFRESH_ROWS) {
       await tx.execute(sql`
-        WITH targets AS (
-          SELECT id, phone, name_key, state, error_codes
-          FROM app.member_import_rows
-          WHERE organization_id = ${organizationId}::uuid
-            AND draft_id = ${draftId}::uuid
-            ${targetFilter}
-        ), eligible AS (
-          SELECT * FROM targets
-          WHERE state <> 'skipped' AND error_codes = '[]'::jsonb
-        ), draft_eligible AS (
-          SELECT id, row_number, full_name, phone, name_key
-          FROM app.member_import_rows
-          WHERE organization_id = ${organizationId}::uuid
-            AND draft_id = ${draftId}::uuid
-            AND state <> 'skipped'
-            AND error_codes = '[]'::jsonb
-        ), draft_phone_candidates AS (
-          SELECT ranked.id, ranked.row_number, ranked.full_name, ranked.phone
-          FROM (
-            SELECT candidate.id, candidate.row_number, candidate.full_name, candidate.phone,
-              row_number() OVER (
-                PARTITION BY candidate.phone
-                ORDER BY candidate.row_number ASC
-              ) AS place
-            FROM draft_eligible candidate
-            WHERE candidate.phone IS NOT NULL
-          ) ranked
-          WHERE ranked.place <= 6
-        ), draft_name_candidates AS (
-          SELECT ranked.id, ranked.row_number, ranked.full_name, ranked.phone, ranked.name_key
-          FROM (
-            SELECT candidate.id, candidate.row_number, candidate.full_name, candidate.phone,
-              candidate.name_key,
-              row_number() OVER (
-                PARTITION BY candidate.name_key
-                ORDER BY candidate.row_number ASC
-              ) AS place
-            FROM draft_eligible candidate
-            WHERE candidate.name_key IS NOT NULL
-          ) ranked
-          WHERE ranked.place <= 6
-        ), gym_customers AS MATERIALIZED (
-          SELECT customer.id, customer.member_code, customer.full_name, customer.first_name,
-            customer.last_name, customer.site_id, site.name AS site_name, customer.archived_at,
-            customer.phone, customer.created_at, customer.search_key
-          FROM app.customers customer
-          JOIN app.sites site
-            ON site.organization_id = customer.organization_id AND site.id = customer.site_id
-          WHERE customer.organization_id = ${organizationId}::uuid
-        ), target_phones AS MATERIALIZED (
-          SELECT DISTINCT phone
-          FROM eligible
-          WHERE phone IS NOT NULL
-        ), target_name_keys AS MATERIALIZED (
-          SELECT DISTINCT name_key FROM eligible WHERE name_key IS NOT NULL
-        ), customer_phone_candidates AS (
-          SELECT ranked.id, ranked.phone
-          FROM (
-            SELECT customer.id, customer.phone,
-              row_number() OVER (
-                PARTITION BY customer.phone
-                ORDER BY customer.created_at DESC, customer.id DESC
-              ) AS place
-            FROM gym_customers customer
-            WHERE customer.phone IS NOT NULL
-              AND EXISTS (
-                SELECT 1
-                FROM target_phones
-                WHERE target_phones.phone = customer.phone
-              )
-          ) ranked
-          WHERE ranked.place <= 6
-        ), customer_forms AS MATERIALIZED (
-          SELECT DISTINCT customer.id AS customer_id, E'\n' || form || E'\n' AS form_key
-          FROM gym_customers customer
-          CROSS JOIN LATERAL pg_catalog.unnest(pg_catalog.string_to_array(customer.search_key, E'\n')) AS form
-          WHERE form <> ''
-        ), matched_customer_forms AS (
-          SELECT ranked.name_key, ranked.customer_id
-          FROM (
-            SELECT keys.name_key, forms.customer_id,
-              row_number() OVER (
-                PARTITION BY keys.name_key
-                ORDER BY customer.created_at DESC, customer.id DESC
-              ) AS place
-            FROM target_name_keys keys
-            JOIN customer_forms forms ON forms.form_key = keys.name_key
-            JOIN gym_customers customer ON customer.id = forms.customer_id
-          ) ranked
-          WHERE ranked.place <= 6
-        ), phone_pairs AS (
-          SELECT target.id AS target_id, customer.id AS customer_id
-          FROM eligible target
-          JOIN customer_phone_candidates customer
-            ON target.phone IS NOT NULL AND customer.phone = target.phone
-        ), name_pairs AS (
-          SELECT target.id AS target_id, matched.customer_id
-          FROM eligible target
-          JOIN matched_customer_forms matched ON matched.name_key = target.name_key
-        ), member_pair_flags AS (
-          SELECT target_id, customer_id,
-            bool_or(by_phone) AS same_phone, bool_or(by_name) AS same_name
-          FROM (
-            SELECT target_id, customer_id, true AS by_phone, false AS by_name FROM phone_pairs
-            UNION ALL
-            SELECT target_id, customer_id, false, true FROM name_pairs
-          ) AS pairs
-          GROUP BY target_id, customer_id
-        ), ranked_members AS (
-          SELECT flags.target_id, customer.*, flags.same_phone, flags.same_name,
-            row_number() OVER (
-              PARTITION BY flags.target_id
-              ORDER BY flags.same_phone DESC, customer.created_at DESC, customer.id DESC
-            ) AS place
-          FROM member_pair_flags flags
-          JOIN gym_customers customer ON customer.id = flags.customer_id
-        ), limited_members AS (
-          SELECT * FROM ranked_members WHERE place <= 5
-        ), member_matches AS (
-          SELECT target.id AS row_id,
-            COALESCE(jsonb_agg(jsonb_build_object(
-              'kind', 'member', 'id', found.id, 'memberCode', found.member_code::text,
-              'fullName', found.full_name, 'firstName', COALESCE(found.first_name, found.full_name),
-              'lastName', COALESCE(found.last_name, ''), 'siteId', found.site_id,
-              'siteName', found.site_name, 'samePhone', found.same_phone, 'sameName', found.same_name,
-              'archived', found.archived_at IS NOT NULL, 'membershipEndDate', (
-                SELECT max(membership.end_date)::text FROM app.memberships membership
-                WHERE membership.organization_id = ${organizationId}::uuid
-                  AND membership.site_id = found.site_id
-                  AND membership.customer_id = found.id
-                  AND membership.status <> 'cancelled'
-              )
-            ) ORDER BY found.place) FILTER (WHERE found.id IS NOT NULL), '[]'::jsonb) AS matches
-          FROM eligible target
-          LEFT JOIN limited_members found ON found.target_id = target.id
-          GROUP BY target.id
-        ), phone_row_pairs AS (
-          SELECT target.id AS target_id, other.id AS other_id
-          FROM eligible target
-          JOIN draft_phone_candidates other
-            ON other.id <> target.id
-              AND target.phone IS NOT NULL
-              AND other.phone = target.phone
-        ), name_row_pairs AS (
-          SELECT target.id AS target_id, other.id AS other_id
-          FROM eligible target
-          JOIN draft_name_candidates other
-            ON other.id <> target.id
-              AND target.name_key IS NOT NULL
-              AND other.name_key = target.name_key
-        ), row_pair_flags AS (
-          SELECT target_id, other_id,
-            bool_or(by_phone) AS same_phone, bool_or(by_name) AS same_name
-          FROM (
-            SELECT target_id, other_id, true AS by_phone, false AS by_name FROM phone_row_pairs
-            UNION ALL
-            SELECT target_id, other_id, false, true FROM name_row_pairs
-          ) AS pairs
-          GROUP BY target_id, other_id
-        ), ranked_rows AS (
-          SELECT flags.target_id, other.id, other.row_number, other.full_name, other.phone,
-            flags.same_phone, flags.same_name,
-            row_number() OVER (
-              PARTITION BY flags.target_id
-              ORDER BY flags.same_phone DESC, other.row_number
-            ) AS place
-          FROM row_pair_flags flags
-          JOIN draft_eligible other ON other.id = flags.other_id
-        ), limited_rows AS (
-          SELECT * FROM ranked_rows WHERE place <= 5
-        ), row_matches AS (
-          SELECT target.id AS row_id,
-            COALESCE(jsonb_agg(jsonb_build_object(
-              'kind', 'row', 'rowNumber', found.row_number, 'fullName', found.full_name,
-              'phone', found.phone, 'samePhone', found.same_phone, 'sameName', found.same_name
-            ) ORDER BY found.same_phone DESC, found.row_number)
-            FILTER (WHERE found.id IS NOT NULL), '[]'::jsonb) AS matches
-          FROM eligible target
-          LEFT JOIN limited_rows found ON found.target_id = target.id
-          GROUP BY target.id
-        ), combined AS (
-          SELECT target.id AS row_id,
-            COALESCE(member.matches, '[]'::jsonb) || COALESCE(row_match.matches, '[]'::jsonb) AS matches
-          FROM targets target
-          LEFT JOIN member_matches member ON member.row_id = target.id
-          LEFT JOIN row_matches row_match ON row_match.row_id = target.id
-        )
-        UPDATE app.member_import_rows target_row
-        SET duplicate_matches = CASE
-              WHEN target_row.state = 'skipped' OR target_row.error_codes <> '[]'::jsonb THEN '[]'::jsonb
-              ELSE combined.matches
-            END,
-            state = CASE
-              WHEN target_row.state = 'skipped' THEN 'skipped'
-              WHEN target_row.error_codes <> '[]'::jsonb THEN 'error'
-              WHEN jsonb_array_length(combined.matches) > 0 THEN 'duplicate'
-              ELSE 'ready'
-            END,
-            selected = CASE
-              WHEN target_row.state = 'skipped' OR target_row.error_codes <> '[]'::jsonb
-                OR jsonb_array_length(combined.matches) > 0 THEN false
-              ELSE target_row.selected
-            END,
-            updated_at = now()
-        FROM combined
-        WHERE target_row.id = combined.row_id
-          AND target_row.organization_id = ${organizationId}::uuid
-          AND target_row.draft_id = ${draftId}::uuid
+        SELECT set_config('enable_nestloop', 'off', true), set_config('jit', 'off', true)
       `);
     }
+    const targetFilter = ids ? sql`AND id = ANY (${uuidArray(ids)})` : sql``;
+    await tx.execute(sql`
+      WITH targets AS (
+        SELECT id, phone, name_key, state, error_codes
+        FROM app.member_import_rows
+        WHERE organization_id = ${organizationId}::uuid
+          AND draft_id = ${draftId}::uuid
+          ${targetFilter}
+      ), eligible AS (
+        SELECT * FROM targets
+        WHERE state <> 'skipped' AND error_codes = '[]'::jsonb
+      ), draft_eligible AS (
+        SELECT id, row_number, full_name, phone, name_key
+        FROM app.member_import_rows
+        WHERE organization_id = ${organizationId}::uuid
+          AND draft_id = ${draftId}::uuid
+          AND state <> 'skipped'
+          AND error_codes = '[]'::jsonb
+      ), draft_phone_candidates AS MATERIALIZED (
+        SELECT ranked.id, ranked.row_number, ranked.full_name, ranked.phone
+        FROM (
+          SELECT candidate.id, candidate.row_number, candidate.full_name, candidate.phone,
+            row_number() OVER (
+              PARTITION BY candidate.phone
+              ORDER BY candidate.row_number ASC
+            ) AS place
+          FROM draft_eligible candidate
+          WHERE candidate.phone IS NOT NULL
+        ) ranked
+        WHERE ranked.place <= 6
+      ), draft_name_candidates AS MATERIALIZED (
+        SELECT ranked.id, ranked.row_number, ranked.full_name, ranked.phone, ranked.name_key
+        FROM (
+          SELECT candidate.id, candidate.row_number, candidate.full_name, candidate.phone,
+            candidate.name_key,
+            row_number() OVER (
+              PARTITION BY candidate.name_key
+              ORDER BY candidate.row_number ASC
+            ) AS place
+          FROM draft_eligible candidate
+          WHERE candidate.name_key IS NOT NULL
+        ) ranked
+        WHERE ranked.place <= 6
+      ), gym_customers AS MATERIALIZED (
+        SELECT customer.id, customer.member_code, customer.full_name, customer.first_name,
+          customer.last_name, customer.site_id, site.name AS site_name, customer.archived_at,
+          customer.phone, customer.created_at, customer.search_key
+        FROM app.customers customer
+        JOIN app.sites site
+          ON site.organization_id = customer.organization_id AND site.id = customer.site_id
+        WHERE customer.organization_id = ${organizationId}::uuid
+      ), target_phones AS MATERIALIZED (
+        SELECT DISTINCT phone
+        FROM eligible
+        WHERE phone IS NOT NULL
+      ), target_name_keys AS MATERIALIZED (
+        SELECT DISTINCT name_key FROM eligible WHERE name_key IS NOT NULL
+      ), customer_phone_candidates AS MATERIALIZED (
+        SELECT ranked.id, ranked.phone
+        FROM (
+          SELECT customer.id, customer.phone,
+            row_number() OVER (
+              PARTITION BY customer.phone
+              ORDER BY customer.created_at DESC, customer.id DESC
+            ) AS place
+          FROM gym_customers customer
+          WHERE customer.phone IS NOT NULL
+            AND EXISTS (
+              SELECT 1
+              FROM target_phones
+              WHERE target_phones.phone = customer.phone
+            )
+        ) ranked
+        WHERE ranked.place <= 6
+      ), customer_forms AS MATERIALIZED (
+        SELECT DISTINCT split.customer_id, E'\n' || split.form || E'\n' AS form_key
+        FROM (
+          SELECT customer.id AS customer_id,
+            pg_catalog.unnest(pg_catalog.string_to_array(customer.search_key, E'\n')) AS form
+          FROM gym_customers customer
+        ) split
+        WHERE split.form <> ''
+      ), matched_customer_forms AS MATERIALIZED (
+        SELECT ranked.name_key, ranked.customer_id
+        FROM (
+          SELECT keys.name_key, forms.customer_id,
+            row_number() OVER (
+              PARTITION BY keys.name_key
+              ORDER BY customer.created_at DESC, customer.id DESC
+            ) AS place
+          FROM target_name_keys keys
+          JOIN customer_forms forms ON forms.form_key = keys.name_key
+          JOIN gym_customers customer ON customer.id = forms.customer_id
+        ) ranked
+        WHERE ranked.place <= 6
+      ), phone_pairs AS (
+        SELECT target.id AS target_id, customer.id AS customer_id
+        FROM eligible target
+        JOIN customer_phone_candidates customer
+          ON target.phone IS NOT NULL AND customer.phone = target.phone
+      ), name_pairs AS (
+        SELECT target.id AS target_id, matched.customer_id
+        FROM eligible target
+        JOIN matched_customer_forms matched ON matched.name_key = target.name_key
+      ), member_pair_flags AS (
+        SELECT target_id, customer_id,
+          bool_or(by_phone) AS same_phone, bool_or(by_name) AS same_name
+        FROM (
+          SELECT target_id, customer_id, true AS by_phone, false AS by_name FROM phone_pairs
+          UNION ALL
+          SELECT target_id, customer_id, false, true FROM name_pairs
+        ) AS pairs
+        GROUP BY target_id, customer_id
+      ), ranked_members AS (
+        SELECT flags.target_id, customer.*, flags.same_phone, flags.same_name,
+          row_number() OVER (
+            PARTITION BY flags.target_id
+            ORDER BY flags.same_phone DESC, customer.created_at DESC, customer.id DESC
+          ) AS place
+        FROM member_pair_flags flags
+        JOIN gym_customers customer ON customer.id = flags.customer_id
+      ), limited_members AS MATERIALIZED (
+        SELECT * FROM ranked_members WHERE place <= 5
+      ), member_matches AS MATERIALIZED (
+        SELECT target.id AS row_id,
+          COALESCE(jsonb_agg(jsonb_build_object(
+            'kind', 'member', 'id', found.id, 'memberCode', found.member_code::text,
+            'fullName', found.full_name, 'firstName', COALESCE(found.first_name, found.full_name),
+            'lastName', COALESCE(found.last_name, ''), 'siteId', found.site_id,
+            'siteName', found.site_name, 'samePhone', found.same_phone, 'sameName', found.same_name,
+            'archived', found.archived_at IS NOT NULL, 'membershipEndDate', (
+              SELECT max(membership.end_date)::text FROM app.memberships membership
+              WHERE membership.organization_id = ${organizationId}::uuid
+                AND membership.site_id = found.site_id
+                AND membership.customer_id = found.id
+                AND membership.status <> 'cancelled'
+            )
+          ) ORDER BY found.place) FILTER (WHERE found.id IS NOT NULL), '[]'::jsonb) AS matches
+        FROM eligible target
+        LEFT JOIN limited_members found ON found.target_id = target.id
+        GROUP BY target.id
+      ), phone_row_pairs AS (
+        SELECT target.id AS target_id, other.id AS other_id
+        FROM eligible target
+        JOIN draft_phone_candidates other
+          ON other.id <> target.id
+            AND target.phone IS NOT NULL
+            AND other.phone = target.phone
+      ), name_row_pairs AS (
+        SELECT target.id AS target_id, other.id AS other_id
+        FROM eligible target
+        JOIN draft_name_candidates other
+          ON other.id <> target.id
+            AND target.name_key IS NOT NULL
+            AND other.name_key = target.name_key
+      ), row_pair_flags AS (
+        SELECT target_id, other_id,
+          bool_or(by_phone) AS same_phone, bool_or(by_name) AS same_name
+        FROM (
+          SELECT target_id, other_id, true AS by_phone, false AS by_name FROM phone_row_pairs
+          UNION ALL
+          SELECT target_id, other_id, false, true FROM name_row_pairs
+        ) AS pairs
+        GROUP BY target_id, other_id
+      ), ranked_rows AS (
+        SELECT flags.target_id, other.id, other.row_number, other.full_name, other.phone,
+          flags.same_phone, flags.same_name,
+          row_number() OVER (
+            PARTITION BY flags.target_id
+            ORDER BY flags.same_phone DESC, other.row_number
+          ) AS place
+        FROM row_pair_flags flags
+        JOIN draft_eligible other ON other.id = flags.other_id
+      ), limited_rows AS MATERIALIZED (
+        SELECT * FROM ranked_rows WHERE place <= 5
+      ), row_matches AS MATERIALIZED (
+        SELECT target.id AS row_id,
+          COALESCE(jsonb_agg(jsonb_build_object(
+            'kind', 'row', 'rowNumber', found.row_number, 'fullName', found.full_name,
+            'phone', found.phone, 'samePhone', found.same_phone, 'sameName', found.same_name
+          ) ORDER BY found.same_phone DESC, found.row_number)
+          FILTER (WHERE found.id IS NOT NULL), '[]'::jsonb) AS matches
+        FROM eligible target
+        LEFT JOIN limited_rows found ON found.target_id = target.id
+        GROUP BY target.id
+      ), combined AS (
+        SELECT target.id AS row_id,
+          COALESCE(member.matches, '[]'::jsonb) || COALESCE(row_match.matches, '[]'::jsonb) AS matches
+        FROM targets target
+        LEFT JOIN member_matches member ON member.row_id = target.id
+        LEFT JOIN row_matches row_match ON row_match.row_id = target.id
+      )
+      UPDATE app.member_import_rows target_row
+      SET duplicate_matches = CASE
+            WHEN target_row.state = 'skipped' OR target_row.error_codes <> '[]'::jsonb THEN '[]'::jsonb
+            ELSE combined.matches
+          END,
+          state = CASE
+            WHEN target_row.state = 'skipped' THEN 'skipped'
+            WHEN target_row.error_codes <> '[]'::jsonb THEN 'error'
+            WHEN jsonb_array_length(combined.matches) > 0 THEN 'duplicate'
+            ELSE 'ready'
+          END,
+          selected = CASE
+            WHEN target_row.state = 'skipped' OR target_row.error_codes <> '[]'::jsonb
+              OR jsonb_array_length(combined.matches) > 0 THEN false
+            ELSE target_row.selected
+          END,
+          updated_at = now()
+      FROM combined
+      WHERE target_row.id = combined.row_id
+        AND target_row.organization_id = ${organizationId}::uuid
+        AND target_row.draft_id = ${draftId}::uuid
+    `);
   }
 
   private async insertRows(
