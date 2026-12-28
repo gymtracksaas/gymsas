@@ -2,6 +2,7 @@
 
 import { operationalFieldClass } from "@/components/ui/field";
 import { Button } from "@/components/ui/button";
+import { focusWhenEnabled } from "@/components/ui/dialog";
 import { NativeSelect } from "@/components/ui/select";
 import { startTransition, useActionState, useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore, useTransition, type FormEvent } from "react";
 import Link from "next/link";
@@ -217,7 +218,8 @@ export function RegisterCollectForm({
   }, [state.receipt]);
   const pinRef = useRef<HTMLInputElement>(null);
   useEffect(() => {
-    if (activeRecovery === "invalid" || setupResolved) pinRef.current?.focus();
+    if (activeRecovery !== "invalid" && !setupResolved) return;
+    return focusWhenEnabled(pinRef.current);
   }, [activeRecovery, setupResolved]);
   const retryDisabled = retryBlocked({ pending, retryPending, attemptCaptured: attempt !== null });
   const lookupResult = lookup?.key === attemptKey ? lookup.result : undefined;

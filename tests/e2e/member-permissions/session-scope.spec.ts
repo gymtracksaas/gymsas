@@ -55,8 +55,7 @@ async function createMemberAtSite(
   await addMemberControl(page).click();
   const dialog = page.getByRole("dialog", { name: "Ajouter un membre" });
   await dialog.getByLabel("Site", { exact: true }).selectOption(siteId);
-  await dialog.getByLabel("Prénom", { exact: true }).fill(firstName);
-  await dialog.getByLabel("Nom", { exact: true }).fill("Scope");
+  await dialog.getByLabel("Nom complet", { exact: true }).fill(`${firstName} Scope`);
   await dialog.getByRole("button", { name: "Ajouter le membre" }).click();
   await page.getByRole("dialog", { name: "Membre ajouté" }).getByRole("link", { name: "Voir le membre" }).click();
   await expect(
@@ -204,10 +203,10 @@ test.describe("session scope isolation", () => {
       });
     } finally {
       acceptance.harness.adminSql(
-        `DELETE FROM app.customers WHERE organization_id = '${primary.id}' AND first_name = '${primaryFirst}';`,
+        `DELETE FROM app.customers WHERE organization_id = '${primary.id}' AND full_name = '${primaryFirst} Scope';`,
       );
       acceptance.harness.adminSql(
-        `DELETE FROM app.customers WHERE organization_id = '${secondary.id}' AND first_name = '${secondaryFirst}';`,
+        `DELETE FROM app.customers WHERE organization_id = '${secondary.id}' AND full_name = '${secondaryFirst} Scope';`,
       );
     }
   });
@@ -277,7 +276,7 @@ test.describe("session scope isolation", () => {
       });
     } finally {
       acceptance.harness.adminSql(
-        `DELETE FROM app.customers WHERE organization_id = '${primary.id}' AND first_name IN ('${primaryFirst}', '${secondaryFirst}');`,
+        `DELETE FROM app.customers WHERE organization_id = '${primary.id}' AND full_name IN ('${primaryFirst} Scope', '${secondaryFirst} Scope');`,
       );
     }
   });
@@ -525,7 +524,7 @@ test.describe("session scope isolation", () => {
           page.getByRole("button", { name: "Enregistrer le membre" }),
           "the edit form is writable before revocation",
         ).toBeVisible();
-        await page.getByLabel("Prénom", { exact: true }).fill(changedName);
+        await page.getByLabel("Nom complet", { exact: true }).fill(changedName);
       });
       acceptance.harness.adminSql(
         `DELETE FROM app.site_assignments WHERE staff_membership_id = '${manager.staffMembershipId}' AND revoked_at IS NULL;`,
@@ -535,7 +534,7 @@ test.describe("session scope isolation", () => {
         await expect(
           page.getByRole("main").getByRole("alert"),
           "the live site check denies the dispatched write",
-        ).toHaveText("Ce membre n’est pas disponible dans la salle sélectionnée.", { timeout: 30_000 });
+        ).toHaveText("Ce membre n’est plus accessible depuis vos sites. Rien n’a été enregistré.", { timeout: 30_000 });
         await expect(
           page.getByRole("button", { name: "Enregistrer le membre" }),
           "the denied form stays open for recovery",
@@ -557,7 +556,7 @@ test.describe("session scope isolation", () => {
         `INSERT INTO app.site_assignments(id, organization_id, staff_membership_id, site_id) VALUES ${restoreValues} ON CONFLICT (id) DO NOTHING;`,
       );
       acceptance.harness.adminSql(
-        `DELETE FROM app.customers WHERE organization_id = '${organizationId}' AND first_name IN ('${firstName}', '${changedName}');`,
+        `DELETE FROM app.customers WHERE organization_id = '${organizationId}' AND full_name IN ('${firstName} Scope', '${changedName}');`,
       );
     }
   });

@@ -1,6 +1,6 @@
 "use client";
 
-import { Dialog, DialogActions, DialogContent, DialogHeader } from "@/components/ui/dialog";
+import { Dialog, DialogActions, DialogContent, DialogHeader, focusWhenEnabled } from "@/components/ui/dialog";
 import { useEffect, useRef, useState, useTransition, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
@@ -35,7 +35,8 @@ export default function ReversePaymentDialog({ organizationId, paymentId, amount
   const displayNotice = reversalDisplayNotice(state, codeSavedVersion);
   const pinRef = useRef<HTMLInputElement>(null);
   useEffect(() => {
-    if (demandResolved) pinRef.current?.focus();
+    if (!demandResolved) return;
+    return focusWhenEnabled(pinRef.current);
   }, [demandResolved]);
 
   function setOpen(next: boolean) {

@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { Check } from "lucide-react";
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
@@ -8,7 +9,7 @@ import { DialogActions, DialogClose, DialogHeader, firstField } from "@/componen
 import { useSurroundingUnsavedChanges } from "@/components/unsaved-changes";
 
 type Creation = { title: string; another: string; view: string; href: string };
-const Complete = createContext<((result: Creation | string, siteId: string) => void) | null>(null);
+const Complete = createContext<((result: Creation | string, siteId: string, refreshOnClose: boolean) => void | Promise<void>) | null>(null);
 const KeptSite = createContext("");
 const CloseForRecord = createContext<(() => void) | undefined>(undefined);
 const Notify = createContext<(message: string) => void>(() => undefined);
@@ -40,7 +41,7 @@ export function useCloseForRecord() {
   return useContext(CloseForRecord);
 }
 
-export function useDialogAction<State extends { savedHref?: string; message: string | null }>(
+export function useDialogAction<State extends { savedHref?: string; refreshOnClose?: boolean; message: string | null }>(
   action: (state: State, data: FormData) => Promise<State>,
   outcome: Omit<Creation, "href"> | string,
 ) {
@@ -50,7 +51,7 @@ export function useDialogAction<State extends { savedHref?: string; message: str
     data.set("inDialog", "true");
     const result = await action(state, data);
     const siteId = data.get("siteId");
-    if (result.savedHref) complete(typeof outcome === "string" ? outcome : { ...outcome, href: result.savedHref }, typeof siteId === "string" ? siteId : "");
+    if (result.savedHref) await complete(typeof outcome === "string" ? outcome : { ...outcome, href: result.savedHref }, typeof siteId === "string" ? siteId : "", result.refreshOnClose === true);
     return result;
   };
 }
@@ -61,16 +62,26 @@ export function FormOutcome({ children, dismiss, onView }: { children: (confirma
   const guard = useSurroundingUnsavedChanges();
   const notify = useSaveFeedback();
   const heading = useRef<HTMLDivElement>(null);
+  const router = useRouter();
+  const refreshPending = useRef(false);
 
-  function complete(result: Creation | string, siteId: string) {
-    guard?.saved();
+  useEffect(() => () => {
+    if (!refreshPending.current) return;
+    refreshPending.current = false;
+    router.refresh();
+  }, [router]);
+
+  async function complete(result: Creation | string, siteId: string, refreshOnClose: boolean) {
+    if (refreshOnClose) refreshPending.current = true;
     if (typeof result === "string") {
+      void guard?.saved();
       notify(result);
       dismiss();
-    } else {
-      setKeptSite(siteId);
-      setCreated(result);
+      return;
     }
+    await guard?.saved();
+    setKeptSite(siteId);
+    setCreated(result);
   }
 
   useEffect(() => {
