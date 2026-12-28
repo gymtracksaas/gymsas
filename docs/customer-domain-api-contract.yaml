@@ -864,6 +864,7 @@ paths:
       responses:
         "200":
           description: Current GymTrack subscription for the selected gym, or null when none is configured.
+          headers: *cache
           content:
             application/json:
               schema:

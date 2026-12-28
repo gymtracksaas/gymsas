@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { sql } from 'drizzle-orm';
 
 import type { AuthenticatedUser } from '../auth/auth-user.js';
@@ -63,7 +63,7 @@ export class DashboardOverviewService {
     private readonly rbacRollout: RbacRolloutState,
     private readonly deadlines: MembershipDeadlinesService,
     private readonly financial: FinancialReadService,
-    private readonly ownerSubscription?: OwnerSubscriptionService,
+    @Optional() private readonly ownerSubscription?: OwnerSubscriptionService,
   ) {}
 
   async read(

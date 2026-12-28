@@ -225,6 +225,7 @@ def validate_customer():
         "/membership-deadlines/{membershipId}/reminder-state", "/history",
         "/message-texts", "/message-texts/{message}/{language}",
         "/notifications/{id}/read", "/notifications/read-all",
+        "/subscription",
     ])
     check(paths == expected, f"path set mismatch: {paths}")
     check(not any(p.startswith("/v1") for p in paths), "/v1 prefix found")
@@ -263,7 +264,7 @@ def validate_customer():
             if method in ("post", "patch", "put"):
                 check(op["requestBody"]["required"] is True,
                       f"{label}: requestBody not required")
-    check(ops == 40, f"expected 40 operations, found {ops}")
+    check(ops == 41, f"expected 41 operations, found {ops}")
 
     # --- query allowlists --------------------------------------------------------
     def params(path, method, location="query"):
@@ -273,7 +274,7 @@ def validate_customer():
             if resolve(p)["in"] == location
         )
 
-    for projected in ("/announcements", "/announcements/count", "/announcements/history", "/members", "/membership-plans", "/memberships", "/membership-deadlines", "/history", "/message-texts"):
+    for projected in ("/announcements", "/announcements/count", "/announcements/history", "/members", "/membership-plans", "/memberships", "/membership-deadlines", "/history", "/message-texts", "/subscription"):
         check("X-Gymtrack-Workspace" in params(projected, "get", "header"),
               f"{projected} list must accept the workspace projection header")
 
