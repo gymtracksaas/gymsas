@@ -39,23 +39,17 @@ export function queryRecord(
   value: unknown,
   allowed: readonly string[],
 ): Record<string, string> {
-  if (value instanceof URLSearchParams) {
-    const result: Record<string, string> = {};
-    for (const [key, entry] of value) {
-      if (!allowed.includes(key) || Object.hasOwn(result, key))
-        invalidRequest();
-      result[key] = entry;
-    }
-    return result;
-  }
   if (!value || typeof value !== 'object' || Array.isArray(value))
     invalidRequest();
-  const result: Record<string, string> = {};
-  for (const [key, entry] of Object.entries(value)) {
-    if (!allowed.includes(key) || typeof entry !== 'string') invalidRequest();
-    result[key] = entry;
+  const result = new Map<string, string>();
+  const entries: Iterable<[string, unknown]> =
+    value instanceof URLSearchParams ? value : Object.entries(value);
+  for (const [key, entry] of entries) {
+    if (!allowed.includes(key) || typeof entry !== 'string' || result.has(key))
+      invalidRequest();
+    result.set(key, entry);
   }
-  return result;
+  return Object.fromEntries(result);
 }
 function integerQuery(
   value: string | undefined,

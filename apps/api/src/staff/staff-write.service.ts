@@ -1092,7 +1092,7 @@ export class StaffWriteService {
           .update(staffAssignmentEditIntents)
           .set({ consumedAt: now })
           .where(eq(staffAssignmentEditIntents.id, reviewed.id));
-        await this.audit?.record(tx, {
+        await recordAuditEvent(tx, {
           actorAuthUserId: user.id,
           eventType: 'staff.assignment_changed',
           organizationId: scope.organizationId,

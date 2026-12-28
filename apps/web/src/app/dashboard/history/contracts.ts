@@ -4,7 +4,7 @@ import { asRecord } from "../../../lib/record.ts";
 import type { ResponseValidator } from "@/lib/api/customer-api";
 
 export const HISTORY_PATH = "/dashboard/history";
-export const HISTORY_PAGE_SIZE = 25;
+const HISTORY_PAGE_SIZE = 25;
 
 export const HISTORY_CATEGORY_LABELS = {
   member: "Membres",

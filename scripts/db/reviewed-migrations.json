@@ -21,7 +21,7 @@
     "reason": "Fills only the new member_code column of app.customers, once, from 100 in creation order inside each organization. No existing value changes, and the previous API keeps registering members because a trigger assigns the code."
   },
   "20261228005500_gym_history.sql": {
-    "checksum": "8ccf69b04f67310c7feaf2f8aa068fa72513345ccfbe4a67bd0fa01af2f09dbc",
+    "checksum": "590ee501aa3ba1b615302fdb327a197da02e72f0a4f7ba961d4fb8a2441147f8",
     "risks": [
       "data rewrite"
     ],

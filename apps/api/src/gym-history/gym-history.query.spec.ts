@@ -1,6 +1,8 @@
+import { PgDialect } from 'drizzle-orm/pg-core';
 import { describe, expect, it } from 'vitest';
 
 import { historyQuery } from './gym-history.query.js';
+import { historyPageSql } from './gym-history.service.js';
 
 const uuid = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
 
@@ -27,4 +29,13 @@ describe('gym history query', () => {
   ])('refuses %s', (query) => {
     expect(() => historyQuery(`/history?${query}`)).toThrow('Invalid request');
   });
+
+  it.each(['member=124', 'member=GT-000255', 'member=124&siteId=' + uuid + '&afterId=' + uuid])(
+    'compares the member of %s with one scalar subquery so the member index stays usable',
+    (query) => {
+      const { sql } = new PgDialect().sqlToQuery(historyPageSql(uuid, historyQuery(`/history?${query}`)));
+      expect(sql).toMatch(/event\.member_id = \(\s*SELECT /);
+      expect(sql).not.toMatch(/event\.member_id = COALESCE/);
+    },
+  );
 });

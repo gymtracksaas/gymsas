@@ -3,6 +3,9 @@ BEGIN;
 SET LOCAL lock_timeout = '5s';
 SET LOCAL statement_timeout = '30s';
 
+ALTER TABLE app.customers
+  ADD CONSTRAINT customers_organization_id_id_key UNIQUE (organization_id, id);
+
 ALTER TABLE private.audit_events
   ADD COLUMN history_category text,
   ADD COLUMN site_id uuid,
@@ -22,9 +25,6 @@ ALTER TABLE private.audit_events
     FOREIGN KEY (organization_id, site_id)
     REFERENCES app.sites (organization_id, id)
     ON DELETE RESTRICT;
-
-ALTER TABLE app.customers
-  ADD CONSTRAINT customers_organization_id_id_key UNIQUE (organization_id, id);
 
 CREATE TABLE private.audit_event_personal_values (
   event_id uuid NOT NULL,

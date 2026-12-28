@@ -25,7 +25,7 @@ function memberFilter(organizationId: string, member: HistoryMember): SQL {
         AND customer.member_number = ${member.number.toString()}::bigint
     )`;
   }
-  return sql`event.member_id = COALESCE((
+  return sql`event.member_id = (SELECT COALESCE((
       SELECT customer.id FROM app.customers AS customer
       WHERE customer.organization_id = ${organizationId}::uuid AND customer.member_code = ${member.code}::integer
     ), (
@@ -33,7 +33,7 @@ function memberFilter(organizationId: string, member: HistoryMember): SQL {
       WHERE recorded.organization_id = ${organizationId}::uuid AND recorded.member_code = ${member.code}::integer
         AND recorded.history_category IS NOT NULL
       LIMIT 1
-    ))`;
+    )))`;
 }
 
 function historyFilters(organizationId: string, query: HistoryQuery): SQL {
