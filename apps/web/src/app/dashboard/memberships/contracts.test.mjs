@@ -3,7 +3,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { canChangeMembershipPlan, canCreateMembership, canCreateMembershipAtSite, canDisplayMembershipSite, canFilterMembershipsByMember, canReadMemberships, canUpdateMembership, canUpdateMembershipAtSite, MEMBERSHIP_MEMBER_FILTER_UNAVAILABLE, membershipCreationFields, membershipFailureMessage, membershipForbiddenMessage, membershipMutationMatches, membershipPlanOptions, membershipRelationsVerdict, membershipUpdateBody, membershipWriteRefusalMessage, validateMembership, validateMembershipPage, validatePlan } from "./contracts.ts";
-import { membershipFilters, workspaceHref } from "./navigation.ts";
+import { membershipFilters } from "./navigation.ts";
+import { workspaceHref } from "../_lib/workspace-href.ts";
 import { canFilterBySite } from "../members/contracts.ts";
 
 const form = readFileSync(new URL("./_components/membership-form.tsx", import.meta.url), "utf8");

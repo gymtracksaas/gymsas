@@ -11,7 +11,7 @@ import { canReadMemberships, canUpdateMembershipAtSite, membershipFailureMessage
 import { validateMembershipDetailRead } from "../validity";
 import { MembershipValidityView } from "../_components/membership-validity";
 import { selectedOrganization } from "@/app/dashboard/_lib/selected-organization";
-import { workspaceHref } from "../navigation";
+import { workspaceHref } from "../../_lib/workspace-href";
 import { MEMBERSHIP_LINK } from "../_components/membership-list";
 import { formatPrice, formatSiteDate } from "@/lib/format";
 import { CheckoutWorkspace } from "../../deadlines/checkout-workspace";

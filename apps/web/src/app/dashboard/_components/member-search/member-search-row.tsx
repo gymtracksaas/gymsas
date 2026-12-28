@@ -9,7 +9,7 @@ import { membershipDateText, membershipPaymentText } from "../../_lib/membership
 import { matchReasonLabel, searchReminderFacts, type FoundMember, type MemberSearchItem } from "../../_lib/member-search-result";
 import { MemberPaymentActions } from "../../members/_components/member-membership-summary";
 import { memberDetailHref } from "../../members/contracts";
-import { workspaceHref } from "../../memberships/navigation";
+import { workspaceHref } from "../../_lib/workspace-href";
 import { MessageButton } from "../member-message/message-button";
 import { PhoneForm, usePhoneForm } from "../member-message/phone-form";
 

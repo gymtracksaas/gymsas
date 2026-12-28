@@ -1,5 +1,5 @@
 import { normalizePhone } from "../../../lib/phone.ts";
-import { workspaceHref } from "../memberships/navigation.ts";
+import { workspaceHref } from "./workspace-href.ts";
 
 const NAME_LENGTH = 100;
 const PHONE_LENGTH = 30;

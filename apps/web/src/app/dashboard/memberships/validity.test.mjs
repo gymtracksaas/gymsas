@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { expectedValidityStatus, validateMembershipDetailRead, validateMembershipRead } from "./validity.ts";
-import { membershipFilters, workspaceHref } from "./navigation.ts";
+import { membershipFilters } from "./navigation.ts";
+import { workspaceHref } from "../_lib/workspace-href.ts";
 import { membershipStatusLabel } from "./status-label.ts";
 
 const id = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
