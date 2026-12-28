@@ -781,7 +781,7 @@ components:
     HiddenReceiptDetails:
       type: object
       additionalProperties: false
-      required: [siteName, timezone, memberCode, firstName, lastName, periodStart, periodEnd]
+      required: [siteName, timezone, memberCode, fullName, firstName, lastName, periodStart, periodEnd]
       description: |
         What a receipt needs after the member moved to another site: the
         collecting site, the member name and code, and the paid dates. The name
@@ -791,6 +791,7 @@ components:
         siteName: {type: string}
         timezone: {type: string}
         memberCode: {type: [string, 'null'], pattern: '^[1-9][0-9]{2,}$'}
+        fullName: {type: [string, 'null']}
         firstName: {type: [string, 'null']}
         lastName: {type: [string, 'null']}
         periodStart: {type: string, format: date}
@@ -962,9 +963,10 @@ components:
         member:
           type: object
           additionalProperties: false
-          required: [id, firstName, lastName, phone, memberNumber, memberCode]
+          required: [id, fullName, firstName, lastName, phone, memberNumber, memberCode]
           properties:
             id: {type: string, format: uuid}
+            fullName: {type: string}
             firstName: {type: string}
             lastName: {type: string}
             phone: {type: [string, 'null']}

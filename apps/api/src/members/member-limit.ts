@@ -96,8 +96,8 @@ export async function readMemberLimitCandidates(
             c.site_id AS "siteId",
             s.name AS "siteName",
             c.member_code AS "memberCode",
-            c.first_name AS "firstName",
-            c.last_name AS "lastName",
+            COALESCE(c.first_name, c.full_name) AS "firstName",
+            COALESCE(c.last_name, '') AS "lastName",
             lp.last_payment_at,
             CASE WHEN lp.last_payment_at IS NULL THEN NULL
               ELSE (lp.last_payment_at AT TIME ZONE s.timezone)::date::text

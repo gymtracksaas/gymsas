@@ -38,8 +38,9 @@ export type MembershipStatus = (typeof membershipStatuses)[number];
 export type MemberInsert = {
   organizationId: string;
   siteId: string;
-  firstName: string;
-  lastName: string;
+  fullName: string;
+  firstName: string | null;
+  lastName: string | null;
   phone: string | null;
   email: string | null;
   status: MemberStatus;
@@ -51,8 +52,9 @@ export type MemberInsert = {
  * successful PATCH; it is never accepted from a request body.
  */
 export type MemberUpdate = {
-  firstName?: string;
-  lastName?: string;
+  fullName?: string;
+  firstName?: string | null;
+  lastName?: string | null;
   phone?: string | null;
   email?: string | null;
   status?: MemberStatus;
@@ -119,6 +121,7 @@ export function memberInsert(
   return {
     organizationId,
     siteId: input.siteId,
+    fullName: input.fullName,
     firstName: input.firstName,
     lastName: input.lastName,
     phone: input.phone,
@@ -127,10 +130,48 @@ export function memberInsert(
   };
 }
 
-export function memberUpdate(patch: PatchMember, now: Date): MemberUpdate {
+function memberNameUpdate(
+  patch: PatchMember,
+  previous?: { fullName: string; firstName: string | null; lastName: string | null },
+): Pick<MemberUpdate, 'fullName' | 'firstName' | 'lastName'> {
+  const hasFull = Object.hasOwn(patch, 'fullName');
+  const hasFirst = Object.hasOwn(patch, 'firstName');
+  const hasLast = Object.hasOwn(patch, 'lastName');
+  if (!previous) {
+    return {
+      ...patchField<string>(patch, 'fullName'),
+      ...patchField<string | null>(patch, 'firstName'),
+      ...patchField<string | null>(patch, 'lastName'),
+    };
+  }
+  if (hasFull && !hasFirst && !hasLast) {
+    if (patch.fullName === previous.fullName) return {};
+    return { fullName: patch.fullName, firstName: null, lastName: null };
+  }
+  if (!hasFull && (hasFirst || hasLast)) {
+    const nextFirst = patch.firstName ?? previous.firstName;
+    const nextLast = patch.lastName ?? previous.lastName;
+    const nextFull = [nextFirst, nextLast].filter((part): part is string => Boolean(part)).join(' ');
+    return {
+      fullName: nextFull,
+      ...patchField<string | null>(patch, 'firstName'),
+      ...patchField<string | null>(patch, 'lastName'),
+    };
+  }
   return {
-    ...patchField<string>(patch, 'firstName'),
-    ...patchField<string>(patch, 'lastName'),
+    ...patchField<string>(patch, 'fullName'),
+    ...patchField<string | null>(patch, 'firstName'),
+    ...patchField<string | null>(patch, 'lastName'),
+  };
+}
+
+export function memberUpdate(
+  patch: PatchMember,
+  now: Date,
+  previous?: { fullName: string; firstName: string | null; lastName: string | null },
+): MemberUpdate {
+  return {
+    ...memberNameUpdate(patch, previous),
     ...patchField<string | null>(patch, 'phone'),
     ...patchField<string | null>(patch, 'email'),
     ...patchField<MemberStatus>(patch, 'status'),

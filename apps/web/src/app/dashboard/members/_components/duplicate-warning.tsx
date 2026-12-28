@@ -6,7 +6,7 @@ import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { StatusPill } from "@/components/status";
 import { Button } from "@/components/ui/button";
 import { formatSiteDate } from "@/lib/format";
-import { memberDetailHref } from "../contracts";
+import { memberDetailHref, memberFullName } from "../contracts";
 import type { PossibleDuplicate } from "../possible-duplicates";
 
 export function useDuplicateWarning(answer: { possibleDuplicates?: PossibleDuplicate[] }) {
@@ -56,7 +56,7 @@ export function DuplicateWarningPanel({ duplicates, organizationId, pending, onC
       </div>
       <ul className="divide-y divide-border border-y border-border">
         {duplicates.map((match) => {
-          const name = `${match.firstName} ${match.lastName}`;
+          const name = memberFullName(match);
           return (
             <li className="flex flex-col gap-2 py-3 sm:flex-row sm:items-center sm:justify-between" key={match.id}>
               <div className="min-w-0 space-y-1.5 text-sm">
@@ -108,7 +108,7 @@ export function DuplicateWarningPanel({ duplicates, organizationId, pending, onC
           className="w-full sm:w-auto"
           disabled={pending}
           onClick={(event) => {
-            const field = event.currentTarget.form?.elements.namedItem("firstName");
+            const field = event.currentTarget.form?.elements.namedItem("fullName");
             if (field instanceof HTMLElement) field.focus();
             onEdit();
           }}

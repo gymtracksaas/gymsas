@@ -6,7 +6,7 @@ import {
   messageTextMessages,
 } from '../database/schema/organization-message-texts.schema.js';
 
-const personalFields = ['firstName', 'lastName', 'phone', 'email'] as const;
+const personalFields = ['fullName', 'firstName', 'lastName', 'phone', 'email'] as const;
 
 const changeFields = [
   ...personalFields,

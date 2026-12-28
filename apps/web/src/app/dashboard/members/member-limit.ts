@@ -42,6 +42,11 @@ function asNonEmptyString(value: unknown, field: string): string {
   return value;
 }
 
+function asString(value: unknown, field: string): string {
+  if (typeof value !== "string") throw new Error(`Invalid ${field}`);
+  return value;
+}
+
 function asNullableString(value: unknown, field: string): string | null {
   if (value === null || value === undefined) return null;
   if (typeof value !== "string") throw new Error(`Invalid ${field}`);
@@ -72,7 +77,7 @@ export function validateMemberLimitCandidates(value: unknown): MemberLimitCandid
       siteName: asNonEmptyString(entry.siteName, "candidate.siteName"),
       memberCode: asInt(entry.memberCode, "candidate.memberCode"),
       firstName: asNonEmptyString(entry.firstName, "candidate.firstName"),
-      lastName: asNonEmptyString(entry.lastName, "candidate.lastName"),
+      lastName: asString(entry.lastName, "candidate.lastName"),
       lastPaymentDate: asNullableString(entry.lastPaymentDate, "candidate.lastPaymentDate"),
       dueAmountMinor: asNullableString(entry.dueAmountMinor, "candidate.dueAmountMinor"),
       hasRunningMembership: Boolean(entry.hasRunningMembership),

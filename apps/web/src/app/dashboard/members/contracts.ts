@@ -4,12 +4,25 @@ import type { CustomerFailure, ResponseValidator } from "@/lib/api/customer-api"
 import type { MeContextOrganization } from "@/lib/api/me-context";
 import { memberMembershipSummaryField, type MembershipSummary } from "../_lib/membership-payment.ts";
 
+export const MEMBER_FULL_NAME_MAX_LENGTH = 200;
+
+export function memberFullName(member: {
+  fullName?: string | null;
+  firstName?: string | null;
+  lastName?: string | null;
+}): string {
+  const full = member.fullName?.trim();
+  if (full) return full;
+  return [member.firstName?.trim(), member.lastName?.trim()].filter(Boolean).join(" ");
+}
+
 export interface Member {
   id: string;
   organizationId: string;
   siteId: string;
   memberCode: string | null;
   memberNumber: string | null;
+  fullName: string;
   firstName: string;
   lastName: string;
   phone: string | null;
@@ -57,6 +70,7 @@ function parseMember(value: unknown, requireMembershipSummary: boolean): Member 
     siteId: record.siteId,
     memberCode: parseMemberCode(record.memberCode),
     memberNumber,
+    fullName: text(record.fullName) && record.fullName.trim() ? record.fullName : memberFullName({ firstName: record.firstName, lastName: record.lastName }),
     firstName: record.firstName,
     lastName: record.lastName,
     phone: record.phone,

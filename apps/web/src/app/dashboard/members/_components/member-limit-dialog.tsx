@@ -10,6 +10,7 @@ import { currentSessionRevision } from "@/lib/auth/session-revision";
 import { formatMad, formatSiteDate } from "@/lib/format";
 import { markDashboardDataChanged } from "@/lib/view-data/route-freshness";
 import { subscriptionHref } from "../../subscription/contracts";
+import { memberFullName } from "../contracts";
 import {
   archiveMembersBatchAction,
   loadMemberLimitCandidatesAction,
@@ -47,7 +48,7 @@ function CandidateRow({
         <input
           id={inputId}
           type="checkbox"
-          aria-label={`Sélectionner ${candidate.firstName} ${candidate.lastName}`}
+          aria-label={`Sélectionner ${memberFullName(candidate)}`}
           checked={checked}
           disabled={disabled}
           onChange={() => onToggle(candidate.id)}
@@ -55,7 +56,7 @@ function CandidateRow({
         />
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
           <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5 font-medium text-foreground">
-            <span className="truncate">{candidate.firstName} {candidate.lastName}</span>
+            <span className="truncate">{memberFullName(candidate)}</span>
             <span className="text-xs font-normal text-muted-foreground tabular-nums">#{candidate.memberCode}</span>
             <span className="text-xs font-normal text-muted-foreground">· {candidate.siteName}</span>
           </span>

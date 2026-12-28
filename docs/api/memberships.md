@@ -21,7 +21,7 @@ computed on every `GET` from one server instant in the site's current timezone
 
 - `GET /memberships` accepts `limit`, `offset`, `siteId`, `memberId`, `status`,
   `effectiveStatus` and `include=relations`. Filtering precedes pagination.
-  `include=relations` adds nullable `member: { id, firstName, lastName }` and
+  `include=relations` adds nullable `member: { id, fullName, firstName, lastName }` and
   `plan: { id, name }`.
 - `GET /memberships/{membershipId}` accepts `include=relations`, adding
   `relations.member` and `relations.plan` with `access: granted|denied|missing`,

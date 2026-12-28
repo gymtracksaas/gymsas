@@ -11,18 +11,35 @@ type PublicTimestamps = { createdAt: string; updatedAt: string };
  * cannot widen the public response. The row type stays the source of truth for
  * each field's type and nullability.
  */
+export type PublicMemberNames = {
+  fullName: string;
+  firstName: string;
+  lastName: string;
+};
+
+export function publicMemberNames(row: {
+  fullName: string;
+  firstName: string | null;
+  lastName: string | null;
+}): PublicMemberNames {
+  return {
+    fullName: row.fullName,
+    firstName: row.firstName ?? row.fullName,
+    lastName: row.lastName ?? '',
+  };
+}
+
 export type Member = Pick<
   typeof customers.$inferSelect,
   | 'id'
   | 'organizationId'
   | 'siteId'
-  | 'firstName'
-  | 'lastName'
   | 'phone'
   | 'email'
   | 'status'
   | 'photoVersion'
 > &
+  PublicMemberNames &
   PublicTimestamps & { memberNumber: string; memberCode: string; archivedAt: string | null };
 export type MembershipPlan = Omit<
   typeof membershipPlans.$inferSelect,
@@ -42,7 +59,7 @@ export type Membership = Omit<
   PublicTimestamps & { memberId: string; planId: string };
 
 export type MembershipWithRelations = Membership & {
-  member: { id: string; firstName: string; lastName: string } | null;
+  member: ({ id: string } & PublicMemberNames) | null;
   plan: { id: string; name: string } | null;
 };
 /**
@@ -81,8 +98,7 @@ export function toMember(row: typeof customers.$inferSelect): Member {
     siteId: row.siteId,
     memberNumber: formatMemberNumber(row.memberNumber),
     memberCode: String(row.memberCode),
-    firstName: row.firstName,
-    lastName: row.lastName,
+    ...publicMemberNames(row),
     phone: row.phone,
     email: row.email,
     status: row.status,

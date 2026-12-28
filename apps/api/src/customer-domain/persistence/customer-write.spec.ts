@@ -157,6 +157,7 @@ describe('member persistence builders', () => {
     expect(memberInsert(org, request)).toEqual({
       organizationId: org,
       siteId: site,
+      fullName: 'Synthetic Member',
       firstName: 'Synthetic',
       lastName: 'Member',
       phone: '+212612345678',
@@ -164,7 +165,7 @@ describe('member persistence builders', () => {
       status: 'active',
     });
     expect(Object.keys(memberInsert(org, request)).sort()).toEqual(
-      ['email', 'firstName', 'lastName', 'organizationId', 'phone', 'siteId', 'status'].sort(),
+      ['email', 'firstName', 'fullName', 'lastName', 'organizationId', 'phone', 'siteId', 'status'].sort(),
     );
   });
   it('updates only patched fields and always sets a server timestamp', () => {
@@ -200,7 +201,7 @@ describe('member persistence builders', () => {
     } as unknown as Parameters<typeof memberInsert>[1]);
     expect(inserted.organizationId).toBe('ffffffff-ffff-4fff-8fff-ffffffffffff');
     expect(Object.keys(inserted).sort()).toEqual([
-      'email', 'firstName', 'lastName', 'organizationId', 'phone', 'siteId', 'status',
+      'email', 'firstName', 'fullName', 'lastName', 'organizationId', 'phone', 'siteId', 'status',
     ]);
   });
 });
@@ -294,5 +295,39 @@ describe('membership persistence builders', () => {
       now,
     );
     expect(result).toEqual({ startDate: '2026-11-01', updatedAt: now });
+  });
+});
+describe('member fullName persistence', () => {
+  it('stores full-name-only members with null firstName and lastName without splitting', () => {
+    const request = createMember({ siteId: site, fullName: '  Fatima Zahra El Alami  ' });
+    expect(memberInsert(org, request)).toEqual({
+      organizationId: org,
+      siteId: site,
+      fullName: 'Fatima Zahra El Alami',
+      firstName: null,
+      lastName: null,
+      phone: null,
+      email: null,
+      status: 'active',
+    });
+  });
+
+  it('preserves legacy firstName/lastName when fullName is unchanged on update and clears them when edited', () => {
+    const legacy = { fullName: 'Amine Benali', firstName: 'Amine', lastName: 'Benali' };
+    expect(memberUpdate(patchMember({ fullName: 'Amine Benali', phone: '0612345678' }), now, legacy)).toEqual({
+      phone: '+212612345678',
+      updatedAt: now,
+    });
+    expect(memberUpdate(patchMember({ fullName: 'Amine El Alami' }), now, legacy)).toEqual({
+      fullName: 'Amine El Alami',
+      firstName: null,
+      lastName: null,
+      updatedAt: now,
+    });
+    expect(memberUpdate(patchMember({ firstName: 'Omar' }), now, legacy)).toEqual({
+      fullName: 'Omar Benali',
+      firstName: 'Omar',
+      updatedAt: now,
+    });
   });
 });

@@ -11,7 +11,7 @@ function sampleReceipt(gym: string): ReceiptSummary {
     membershipId: "102",
     paymentId: "102",
     exempt: false,
-    member: { id: "102", firstName: "Fatima", lastName: "Exemple", phone: null, memberCode: "102", memberNumber: "GT-000102" },
+    member: { id: "102", fullName: "Fatima Exemple", firstName: "Fatima", lastName: "Exemple", phone: null, memberCode: "102", memberNumber: "GT-000102" },
     site: { id: "102", name: gym },
     plan: { id: "102", name: "Mensuel", durationMonths: 1 },
     startDate: "2026-12-01",

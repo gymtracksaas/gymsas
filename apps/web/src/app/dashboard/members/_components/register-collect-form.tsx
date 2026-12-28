@@ -146,15 +146,14 @@ export function RegisterCollectForm({
   const startsWithSite = initialSite !== undefined;
   const [draft, setDraft] = useState(() => ({
     siteId: initialSite?.id ?? "",
-    firstName: prefill.firstName,
-    lastName: prefill.lastName,
+    fullName: prefill.fullName,
     phone: prefill.phone,
     email: "",
     planId: "",
     startDate: initialSite ? siteToday(initialSite.timezone) : "",
   }));
   const update = (key: keyof typeof draft) => (event: { target: { value: string } }) => {
-    if (key === "firstName" || key === "lastName" || key === "phone") warning.forget();
+    if (key === "fullName" || key === "phone") warning.forget();
     setDraft((current) => ({ ...current, [key]: event.target.value }));
   };
   const updateSite = (event: { target: { value: string } }) => {
@@ -241,7 +240,7 @@ export function RegisterCollectForm({
   }, [anotherStatus]);
 
   useEffect(() => {
-    if (restarted) document.getElementById(startsWithSite ? "register-firstName" : "register-site")?.focus();
+    if (restarted) document.getElementById(startsWithSite ? "register-fullName" : "register-site")?.focus();
   }, [restarted, startsWithSite]);
   const reportReceipt = useEffectEvent(onReceipt);
   useEffect(() => {
@@ -361,7 +360,7 @@ export function RegisterCollectForm({
         </>}
         alerts={confirmationAlerts}
         endDate={unpaid.membership.endDate}
-        memberName={`${draft.firstName} ${draft.lastName}`.trim()}
+        memberName={draft.fullName.trim()}
         planName={changed?.planName ?? plan?.name ?? ""}
         price={unpaid.price}
         siteName={sites.find((site) => site.id === unpaid.membership.siteId)?.name ?? ""}
@@ -489,15 +488,9 @@ export function RegisterCollectForm({
             {sites.map((site) => <option key={site.id} value={site.id}>{site.name}</option>)}
           </NativeSelect>
         </div>}
-        <div className="grid gap-4 sm:grid-cols-2">
         <div>
-          <label className={LABEL} htmlFor="register-firstName">Prénom</label>
-          <input autoComplete="given-name" className={`mt-1.5 ${operationalFieldClass}`} id="register-firstName" maxLength={100} name="firstName" onChange={update("firstName")} required value={draft.firstName} />
-        </div>
-        <div>
-          <label className={LABEL} htmlFor="register-lastName">Nom</label>
-          <input autoComplete="family-name" className={`mt-1.5 ${operationalFieldClass}`} id="register-lastName" maxLength={100} name="lastName" onChange={update("lastName")} required value={draft.lastName} />
-        </div>
+          <label className={LABEL} htmlFor="register-fullName">Nom complet</label>
+          <input autoComplete="name" className={`mt-1.5 ${operationalFieldClass}`} id="register-fullName" maxLength={200} name="fullName" onChange={update("fullName")} required value={draft.fullName} />
         </div>
         <div className="grid gap-4 sm:grid-cols-2">
         <div>

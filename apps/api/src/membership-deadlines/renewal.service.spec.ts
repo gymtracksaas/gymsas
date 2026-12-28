@@ -36,7 +36,7 @@ function site() {
 
 function member() {
   return {
-    id: memberId, organizationId, siteId, firstName: 'Atlas', lastName: 'One',
+    id: memberId, organizationId, siteId, fullName: 'Atlas One', firstName: 'Atlas', lastName: 'One',
     phone: '+212600000001', email: null, status: 'active' as const, memberNumber: 'GT-000042', memberCode: 124,
     createdAt: new Date('2020-01-01T00:00:00Z'), updatedAt: new Date('2020-01-01T00:00:00Z'),
   };
@@ -248,7 +248,7 @@ describe('atomic renewal (collectCash true)', () => {
       membershipId: renewedId,
       paymentId: expect.stringMatching(/^[0-9a-f-]{36}$/i),
       exempt: false,
-      member: { id: memberId, firstName: 'Atlas', lastName: 'One', phone: '+212600000001', memberNumber: 'GT-000042', memberCode: '124' },
+      member: { id: memberId, fullName: 'Atlas One', firstName: 'Atlas', lastName: 'One', phone: '+212600000001', memberNumber: 'GT-000042', memberCode: '124' },
       site: { id: siteId, name: 'Atlas One' },
       plan: { id: planId, name: 'Mensuel', durationMonths: 1 },
       startDate: '2020-02-02',

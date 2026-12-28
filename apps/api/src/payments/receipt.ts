@@ -12,6 +12,7 @@ import {
   sites,
 } from '../database/schema/index.js';
 import { formatMemberNumber } from '../customer-domain/contracts/member-number.js';
+import { publicMemberNames } from '../customer-domain/contracts/resources.js';
 import { CustomerDomainError } from '../customer-domain/errors/customer-domain.error.js';
 import { customerPredicate, type CustomerScope } from '../customer-domain/scope/customer-scope.js';
 
@@ -32,6 +33,7 @@ export type CashReceipt = {
   exempt: boolean;
   member: {
     id: string;
+    fullName: string;
     firstName: string;
     lastName: string;
     phone: string | null;
@@ -51,8 +53,9 @@ export type CashReceipt = {
 export function buildImmediateCashReceipt(input: {
   member: {
     id: string;
-    firstName: string;
-    lastName: string;
+    fullName: string;
+    firstName: string | null;
+    lastName: string | null;
     phone: string | null;
     memberNumber: bigint | number | string;
     memberCode: number;
@@ -70,8 +73,7 @@ export function buildImmediateCashReceipt(input: {
     exempt,
     member: {
       id: input.member.id,
-      firstName: input.member.firstName,
-      lastName: input.member.lastName,
+      ...publicMemberNames(input.member),
       phone: input.member.phone,
       memberNumber: formatMemberNumber(input.member.memberNumber),
       memberCode: String(input.member.memberCode),
@@ -124,7 +126,7 @@ export async function readCashResult(tx: DatabaseTransaction, scope: CustomerSco
     paymentId: exempt ? null : payment?.id ?? null,
     exempt,
     member: {
-      id: member.id, firstName: member.firstName, lastName: member.lastName,
+      id: member.id, ...publicMemberNames(member),
       phone: member.phone, memberNumber: formatMemberNumber(member.memberNumber),
       memberCode: String(member.memberCode),
     },

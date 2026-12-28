@@ -239,7 +239,7 @@ describe('financial read authorization (GYM-93)', () => {
       paymentRow({ ...hidden, payment: { ...visible.payment, id: secondId } }),
     ];
     const details = {
-      siteName: 'Casa', timezone: 'Africa/Casablanca', firstName: 'Anas', lastName: 'Berrada',
+      siteName: 'Casa', timezone: 'Africa/Casablanca', fullName: 'Anas Berrada', firstName: 'Anas', lastName: 'Berrada',
       periodStart: '2026-01-01', periodEnd: '2026-01-31',
     };
     fixture.receiptDetails = [{ paymentId: otherPeriodId, memberCode: 125, ...details }];

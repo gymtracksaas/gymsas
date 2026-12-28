@@ -45,6 +45,9 @@ export function trimmedText(value: unknown, max: number): string {
   if (result.length < 1 || result.length > max) invalidRequest();
   return result;
 }
+export function memberFullName(value: unknown): string {
+  return trimmedText(value, 200);
+}
 export function memberName(value: unknown): string {
   return trimmedText(value, 100);
 }

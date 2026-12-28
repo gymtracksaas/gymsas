@@ -516,3 +516,42 @@ describe('member contact rejection codes', () => {
     }
   });
 });
+
+describe('member fullName validation', () => {
+  const siteId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+
+  it('accepts a single-word, multi-word, and Arabic fullName without splitting', () => {
+    expect(createMember({ siteId, fullName: '  Hamza  ' })).toMatchObject({
+      fullName: 'Hamza',
+      firstName: null,
+      lastName: null,
+    });
+    expect(createMember({ siteId, fullName: 'Fatima Zahra El Alami' })).toMatchObject({
+      fullName: 'Fatima Zahra El Alami',
+      firstName: null,
+      lastName: null,
+    });
+    expect(createMember({ siteId, fullName: 'محمد العلوي' })).toMatchObject({
+      fullName: 'محمد العلوي',
+      firstName: null,
+      lastName: null,
+    });
+  });
+
+  it('still accepts legacy firstName + lastName payloads and derives fullName', () => {
+    expect(createMember({ siteId, firstName: 'Amine', lastName: 'Benali' })).toMatchObject({
+      fullName: 'Amine Benali',
+      firstName: 'Amine',
+      lastName: 'Benali',
+    });
+  });
+
+  it('refuses empty, whitespace-only, over-limit, or partial name payloads', () => {
+    expect(() => createMember({ siteId, fullName: '' })).toThrow();
+    expect(() => createMember({ siteId, fullName: '   ' })).toThrow();
+    expect(() => createMember({ siteId, fullName: 'a'.repeat(201) })).toThrow();
+    expect(() => createMember({ siteId })).toThrow();
+    expect(() => createMember({ siteId, firstName: 'Amine' })).toThrow();
+    expect(() => patchMember({ fullName: '   ' })).toThrow();
+  });
+});
