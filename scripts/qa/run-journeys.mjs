@@ -1,6 +1,6 @@
 import { spawn, execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, readdirSync, writeFileSync } from 'node:fs';
+import { closeSync, constants, existsSync, mkdirSync, openSync, readFileSync, readlinkSync, readdirSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { createServer } from 'node:net';
 import { fileURLToPath } from 'node:url';
@@ -41,6 +41,12 @@ const selectedFiles = [];
 while (args.includes('--selected-file')) selectedFiles.push(resolve(root, option('--selected-file')));
 const pnpm = pnpmPath();
 if (!/^v24\.24\./.test(process.version)) throw new Error('Use Node 24.24.x.');
+function readEntryBytes(path) {
+  try { return readlinkSync(path, { encoding: 'buffer' }); }
+  catch (error) { if (error.code !== 'EINVAL') throw error; }
+  const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW);
+  try { return readFileSync(fd); } finally { closeSync(fd); }
+}
 function sourceIdentity(directory) {
   const git = (...values) => {
     const result = runLocalGit(values, { cwd: directory, maxBuffer: 32 * 1024 * 1024 });
@@ -55,8 +61,7 @@ function sourceIdentity(directory) {
     diffHash: createHash('sha256').update(git('diff', 'HEAD', '--binary', ...paths)).digest('hex'),
     untracked,
     untrackedHash: createHash('sha256').update(Buffer.concat(untracked.flatMap(path => {
-      const full = join(directory, path);
-      const bytes = lstatSync(full).isSymbolicLink() ? readlinkSync(full, { encoding: 'buffer' }) : readFileSync(full);
+      const bytes = readEntryBytes(join(directory, path));
       return [Buffer.from(JSON.stringify([path, bytes.length])), bytes];
     }))).digest('hex'),
   };

@@ -1,4 +1,4 @@
-import { readFileSync, readdirSync, writeFileSync, existsSync } from 'node:fs';
+import { readFileSync, readdirSync, writeFileSync, existsSync, openSync, closeSync, unlinkSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { catalogPathFor } from './catalog-guard.mjs';
 import { localPostgres17Bin, generateCandidateCatalogs } from './local-catalog-generation.mjs';
@@ -26,15 +26,33 @@ if (versionsNeedingCatalog.length>0) {
   } else {
     for (const version of versionsNeedingCatalog) {
       const destination=catalogPathFor(version);
-      if (!existsSync(destination)) {
+      let fd;
+      try {
+        fd=openSync(destination,'wx');
+      } catch (error) {
+        if (error.code==='EEXIST') continue;
+        throw error;
+      }
+      let created=false;
+      try {
         const priorVersion=allVersions[allVersions.indexOf(version)-1];
         const prior=priorVersion ? catalogPathFor(priorVersion) : null;
-        if (!prior || !existsSync(prior)) {
-          throw new Error(`Cannot seed catalogs/${version}.json: prior catalog ${prior ?? 'none'} is missing. Run 'node scripts/db/regenerate-candidate-catalogs.mjs' where PostgreSQL 17 is installed.`);
+        const missingMessage=`Cannot seed catalogs/${version}.json: prior catalog ${prior ?? 'none'} is missing. Run 'node scripts/db/regenerate-candidate-catalogs.mjs' where PostgreSQL 17 is installed.`;
+        if (!prior) throw new Error(missingMessage);
+        let bytes;
+        try {
+          bytes=readFileSync(prior);
+        } catch (error) {
+          if (error.code==='ENOENT') throw new Error(missingMessage);
+          throw error;
         }
-        writeFileSync(destination,readFileSync(prior));
-        console.log(`Created catalogs/${version}.json from the previous state; review and update the post-migration catalog before merging.`);
+        writeFileSync(fd,bytes);
+        created=true;
+      } finally {
+        closeSync(fd);
+        if (!created) unlinkSync(destination);
       }
+      console.log(`Created catalogs/${version}.json from the previous state; review and update the post-migration catalog before merging.`);
     }
     console.log(`PostgreSQL 17 is not available locally. Run 'node scripts/db/regenerate-candidate-catalogs.mjs' where PostgreSQL 17 is installed to generate real catalogs for: ${versionsNeedingCatalog.join(', ')}.`);
   }

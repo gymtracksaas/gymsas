@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { existsSync, lstatSync, readFileSync, readdirSync, mkdirSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { closeSync, constants, existsSync, fstatSync, lstatSync, openSync, readFileSync, readdirSync, mkdirSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, posix, relative, sep } from 'node:path';
 import { runLocalGit } from '../dev/local-git.mjs';
 
@@ -13,17 +13,27 @@ const ts = await import('../dev/ts-api.mjs').then((module) => module.default).ca
 function treeDigest(root, excluded = []) {
   const hash = createHash('sha256');
   function visit(relative, path) {
-    const stat = lstatSync(path);
-    if (stat.isSymbolicLink()) throw new Error(`Unexpected symlink in build output: ${relative}`);
-    hash.update(JSON.stringify([relative, stat.isDirectory() ? 'directory' : 'file']));
-    if (stat.isDirectory()) {
+    let fd;
+    try { fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK); }
+    catch (error) { if (error.code === 'ELOOP') throw new Error(`Unexpected symlink in build output: ${relative}`); throw error; }
+    let stat;
+    let bytes;
+    let isDirectory = false;
+    try {
+      stat = fstatSync(fd);
+      if (stat.isDirectory()) isDirectory = true;
+      else if (stat.isFile()) bytes = readFileSync(fd);
+      else throw new Error(`Unexpected build output: ${relative}`);
+    } finally { closeSync(fd); }
+    hash.update(JSON.stringify([relative, isDirectory ? 'directory' : 'file']));
+    if (isDirectory) {
       for (const name of readdirSync(path).sort(compareUtf16)) {
         const child = relative ? `${relative}/${name}` : name;
         if (!excluded.includes(child)) visit(child, join(path, name));
       }
-    } else if (stat.isFile()) {
-      hash.update(String(stat.size)).update(':').update(readFileSync(path));
-    } else throw new Error(`Unexpected build output: ${relative}`);
+    } else {
+      hash.update(String(stat.size)).update(':').update(bytes);
+    }
   }
   visit('', root);
   return hash.digest('hex');
@@ -56,10 +66,15 @@ function resolveApiTestImports(root, files, apiTestInput) {
   for (let i = 0; i < queue.length; i += 1) {
     const file = queue[i];
     const full = join(root, file);
-    if (!existsSync(full)) continue;
-    const stat = lstatSync(full);
-    if (!stat.isFile() || realpathSync(full) !== full) continue;
-    const pre = ts.preProcessFile(readFileSync(full, 'utf8'), true, true);
+    let fd;
+    try { fd = openSync(full, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK); }
+    catch (error) { if (error.code === 'ENOENT' || error.code === 'ELOOP' || error.code === 'ENOTDIR') continue; throw error; }
+    let text;
+    try {
+      if (!fstatSync(fd).isFile() || realpathSync(full) !== full) continue;
+      text = readFileSync(fd, 'utf8');
+    } finally { closeSync(fd); }
+    const pre = ts.preProcessFile(text, true, true);
     for (const ref of [...pre.importedFiles, ...pre.referencedFiles]) {
       if (!ref.fileName.startsWith('.')) continue;
       const candidate = posix.normalize(posix.join(posix.dirname(file), ref.fileName));

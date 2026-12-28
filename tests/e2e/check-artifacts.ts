@@ -8,13 +8,13 @@ import {
 import { join, resolve } from "node:path";
 import { execFileSync } from "node:child_process";
 import "./environment.ts";
+import { isSensitiveEnvName } from "./sensitive-env-name.ts";
 
 const root = resolve(process.env.E2E_ARTIFACT_ROOT || ".");
 const sources = ["playwright-report", "test-results"];
 const sensitiveValues = Object.entries(process.env)
   .filter(
-    ([name, value]) =>
-      value && /PASSWORD|TOKEN|SECRET|E2E_.*_EMAIL$/.test(name),
+    ([name, value]) => value && isSensitiveEnvName(name),
   )
   .map(([, value]) => value!);
 let checked = 0;
