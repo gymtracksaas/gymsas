@@ -139,6 +139,8 @@ export interface GymtrackApiRequestInit {
   body?: unknown;
   binaryBody?: Uint8Array;
   binaryContentType?: string;
+  maxBinaryBytes?: number;
+  importFilename?: string;
   ifNoneMatch?: string;
   /** Feature-provided stable key for an idempotent mutation. */
   idempotencyKey?: string;
@@ -192,6 +194,7 @@ const readCallers = new Map([
   ["me", "web.context"],
   ["dashboard-overview", "web.dashboard"],
   ["members", "web.members"],
+  ["member-imports", "web.memberImports"],
   ["memberships", "web.memberships"],
   ["membership-plans", "web.plans"],
   ["membership-deadlines", "web.deadlines"],
@@ -258,7 +261,7 @@ function requiresOrganization(path: string): boolean {
   if (path === DASHBOARD_LOGIN_ENTRY_PATH) return false;
   const pathname = path.split(/[?#]/, 1)[0] ?? path;
   const normalized = pathname.startsWith("/") ? pathname : `/${pathname}`;
-  return ["/announcements", "/dashboard-overview", "/members", "/membership-plans", "/memberships", "/membership-deadlines", "/notifications", "/payments", "/membership-periods"].some(
+  return ["/announcements", "/dashboard-overview", "/members", "/member-imports", "/membership-plans", "/memberships", "/membership-deadlines", "/notifications", "/payments", "/membership-periods"].some(
     (prefix) => normalized === prefix || normalized.startsWith(`${prefix}/`),
   );
 }
@@ -443,10 +446,12 @@ async function fetchGymtrackApi(
     }
   }
   if (init.binaryBody !== undefined) {
-    if (init.body !== undefined || !init.binaryContentType || init.binaryBody.byteLength > 1_048_576) {
-      throw new GymtrackApiError("validation", "Invalid photo request.", { status: 400, code: "INVALID_PHOTO" });
+    const limit = init.maxBinaryBytes ?? 1_048_576;
+    if (init.body !== undefined || !init.binaryContentType || init.binaryBody.byteLength > limit) {
+      throw new GymtrackApiError("validation", "Invalid binary request.", { status: 400, code: "VALIDATION_ERROR" });
     }
     headers["content-type"] = init.binaryContentType;
+    if (init.importFilename) headers["x-import-filename"] = init.importFilename;
     requestInit.body = new Uint8Array(init.binaryBody);
   }
 
@@ -676,6 +681,44 @@ function timedStream({ response, trace }: GymtrackApiFetchResult) {
       return reader.cancel(reason);
     },
   }, { highWaterMark: 0 });
+}
+
+export async function tryRequestGymtrackImportTemplate(
+  format: "xlsx" | "csv",
+  init: Pick<GymtrackApiRequestInit, "organizationId" | "resolveAuth" | "fetcher" | "signal">,
+): Promise<GymtrackApiResult<Response>> {
+  try {
+    const { response } = await fetchGymtrackApi(`/member-imports/template?format=${format}`, {
+      ...init,
+      method: "GET",
+    });
+    return { ok: true, status: response.status, data: response };
+  } catch (error) {
+    return { ok: false, error: toGymtrackApiError(error) };
+  }
+}
+
+export async function tryRequestGymtrackImportInspect<T = unknown>(
+  siteId: string,
+  sheet: string | undefined,
+  init: Pick<GymtrackApiRequestInit, "organizationId" | "binaryBody" | "importFilename" | "resolveAuth" | "fetcher" | "signal">,
+): Promise<GymtrackApiResult<T>> {
+  try {
+    if (!UUID_PATTERN.test(siteId)) {
+      throw new GymtrackApiError("validation", "Invalid site.", { status: 400, code: "VALIDATION_ERROR" });
+    }
+    const query = new URLSearchParams({ siteId: siteId.toLowerCase() });
+    if (sheet) query.set("sheet", sheet);
+    const { status, data } = await performGymtrackApiRequest<T>(`/member-imports/inspect?${query}`, {
+      ...init,
+      method: "POST",
+      binaryContentType: "application/octet-stream",
+      maxBinaryBytes: 5_242_880,
+    });
+    return { ok: true, status, data };
+  } catch (error) {
+    return { ok: false, error: toGymtrackApiError(error) };
+  }
 }
 
 export async function tryRequestGymtrackPhoto(
