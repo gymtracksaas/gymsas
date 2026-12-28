@@ -14,11 +14,12 @@ import { FORM_SUBMIT_CLASS } from "@/components/actions";
 import { useSurroundingUnsavedChanges } from "@/components/unsaved-changes";
 import { currentSessionRevision } from "@/lib/auth/session-revision";
 import { markDashboardDataChanged } from "@/lib/view-data/route-freshness";
-import type { MemberFormAction } from "../actions";
+import type { MemberFormAction, MemberFormState } from "../actions";
 import { EMPTY_MEMBER_PREFILL, type MemberPrefill } from "../../_lib/member-prefill";
 import { MEMBER_CREATE_UNCERTAIN_MESSAGE, memberDetailHref, memberListHref, type Member } from "../contracts";
 import { setConfirmedDuplicates } from "../possible-duplicates";
 import { DuplicateWarningPanel, useDuplicateWarning } from "./duplicate-warning";
+import { MemberLimitDialog } from "./member-limit-dialog";
 
 const subscribeHydration = () => () => {};
 
@@ -45,15 +46,26 @@ export function MemberForm({
   sites,
   member,
   prefill = EMPTY_MEMBER_PREFILL,
+  isOwner = false,
 }: {
   action: MemberFormAction;
   organizationId: string;
   sites: Array<{ id: string; name: string }>;
   member?: Member;
   prefill?: MemberPrefill;
+  isOwner?: boolean;
 }) {
   const submitAction = useDialogAction(member ? action : keepingLostAnswers(action), member ? "Membre mis à jour" : { title: "Membre ajouté", another: "Ajouter un autre membre", view: "Voir le membre" });
-  const [state, formAction, pending] = useActionState(submitAction, { message: null });
+  const attemptKey = useRef<string | null>(null);
+  const [limitDialogOpen, setLimitDialogOpen] = useState(false);
+  const [state, formAction, pending] = useActionState<MemberFormState, FormData>(async (previous, data) => {
+    const next = await submitAction(previous, data);
+    if (next.limitReached) {
+      attemptKey.current = null;
+      setLimitDialogOpen(true);
+    }
+    return next;
+  }, { message: null });
   const guard = useSurroundingUnsavedChanges();
   const track = guard?.track;
   const dismiss = useDialogDismiss();
@@ -62,7 +74,6 @@ export function MemberForm({
   const router = useRouter();
   const hydrated = useSyncExternalStore(subscribeHydration, () => true, () => false);
   const warning = useDuplicateWarning(state);
-  const attemptKey = useRef<string | null>(null);
   const attempt = useRef<FormData | null>(null);
   const inFlight = useRef(false);
   useEffect(() => {
@@ -217,6 +228,13 @@ export function MemberForm({
           checkMember(member.id);
         } : undefined} prefetch={false}>{recoveryLabel}</Link>
       ) : null}
+      <MemberLimitDialog
+        open={limitDialogOpen}
+        organizationId={organizationId}
+        siteId={draft.siteId || member?.siteId || undefined}
+        isOwner={isOwner}
+        onClose={() => setLimitDialogOpen(false)}
+      />
     </form>
   );
 }

@@ -16,6 +16,8 @@ import { WorkspaceRefusal, resolveRefusedWorkspace } from "../_components/worksp
 import { WorkspaceShell } from "../_components/workspace-shell";
 import { selectedOrganization, selectedOwnerRead } from "../_lib/selected-organization";
 import { RetryLedger } from "../payments/ledger-retry";
+import { classifyMemberUsage, memberUsageHint } from "../members/member-limit";
+import { memberListHref } from "../members/contracts";
 import {
   SUBSCRIPTION_PATH,
   formatSubscriptionPrice,
@@ -77,9 +79,11 @@ export default async function SubscriptionPage({
   const subscription = selection.result.data.subscription;
   const reminder = subscriptionReminderCopy(subscription);
   const badge = subscription ? subscriptionStatePresentation(subscription.state) : null;
-  const usagePercent = subscription && subscription.memberLimit && subscription.memberLimit > 0
-    ? Math.min(100, Math.round((subscription.membersUsed / subscription.memberLimit) * 100))
+  const usage = subscription
+    ? classifyMemberUsage(subscription.membersUsed, subscription.memberLimit)
     : null;
+  const usagePercent = usage?.percent ?? null;
+  const usageHint = subscription ? memberUsageHint(subscription.membersUsed, subscription.memberLimit) : null;
 
   return (
     <WorkspaceShell organization={organization} workspace={workspace}>
@@ -176,14 +180,23 @@ export default async function SubscriptionPage({
                       <div
                         className={cn(
                           "h-full rounded-full transition-all",
-                          usagePercent >= 90 ? "bg-amber-500" : "bg-primary",
+                          usage?.severity === "exceeded" || usage?.severity === "reached"
+                            ? "bg-destructive"
+                            : usage?.severity === "high" || usage?.severity === "warning"
+                              ? "bg-amber-500"
+                              : "bg-primary",
                         )}
                         style={{ width: `${usagePercent}%` }}
                       />
                     </div>
-                    <p className="text-xs text-muted-foreground tabular-nums">
-                      {usagePercent} % de la limite de votre formule
+                    <p className="text-xs text-muted-foreground">
+                      {usageHint}
                     </p>
+                    {usage && (usage.severity === "high" || usage.severity === "reached" || usage.severity === "exceeded") ? (
+                      <ActionLink href={memberListHref(organization.id)} emphasis="secondary" className="mt-1 self-start text-xs">
+                        Gérer mes membres
+                      </ActionLink>
+                    ) : null}
                   </div>
                 ) : (
                   <p className="text-sm text-muted-foreground">Sans limite de membres</p>

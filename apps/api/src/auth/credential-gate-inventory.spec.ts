@@ -45,7 +45,7 @@ const controllers = [
 const writesGatedInTransaction = [
   'AnnouncementManagementController.publish', 'AnnouncementManagementController.withdraw', 'AnnouncementsController.markRead',
   'CashCommandController.collect', 'CashCommandController.configure', 'CashCommandController.correct',
-  'CashCommandController.policy', 'MembersController.archive', 'MembersController.bringBack', 'MembersController.create', 'MembersController.moveSite', 'MembersController.patch',
+  'CashCommandController.policy', 'MembersController.archive', 'MembersController.archiveBatch', 'MembersController.bringBack', 'MembersController.notifyLimitReached', 'MembersController.create', 'MembersController.moveSite', 'MembersController.patch',
   'MembersController.register', 'MembershipDeadlinesController.confirmReminder', 'MembershipDeadlinesController.renew', 'MembershipPeriodsController.create',
   'MembershipPlansController.create', 'MembershipPlansController.patch', 'MembershipsController.cancelUnpaid', 'MembershipsController.create',
   'MembershipsController.patch', 'MembershipsController.record', 'MembershipsController.settle', 'MessageTextsController.restore', 'MessageTextsController.save', 'NotificationsController.markAllRead', 'NotificationsController.markRead', 'SitesController.create', 'SitesController.edit',

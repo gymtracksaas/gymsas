@@ -10,10 +10,13 @@ import { markDashboardDataChanged } from "@/lib/view-data/route-freshness";
 import { setMemberArchivedAction } from "../actions";
 import { ARCHIVE_UNCERTAIN_MESSAGE, type MemberArchiveResult } from "../member-archive";
 import { moveNotice } from "../member-move";
+import { MemberLimitDialog } from "./member-limit-dialog";
 
 export interface ArchiveTarget {
   organizationId: string;
   memberId: string;
+  siteId?: string;
+  isOwner?: boolean;
   name: string;
   archived: boolean;
   runningUntil: string | null;
@@ -53,7 +56,8 @@ export default function ArchiveMemberDialog({ target, onClose, onCloseAutoFocus,
   onSaved: (message: string) => void;
 }) {
   const router = useRouter();
-  const [key] = useState(() => crypto.randomUUID());
+  const [key, setKey] = useState(() => crypto.randomUUID());
+  const [limitDialogOpen, setLimitDialogOpen] = useState(false);
   const [running, setRunning] = useState(target.runningUntil !== null);
   const [notice, setNotice] = useState("");
   const [uncertain, setUncertain] = useState(false);
@@ -88,6 +92,11 @@ export default function ArchiveMemberDialog({ target, onClose, onCloseAutoFocus,
       inFlight.current = false;
       if (!result.ok) {
         stale.current = true;
+        if (result.limitReached) {
+          setKey(crypto.randomUUID());
+          setLimitDialogOpen(true);
+          return;
+        }
         setNotice(moveNotice(result, { uncertain }));
         if (result.outcomeUnknown) setUncertain(true);
         if (result.stillRunning) setRunning(true);
@@ -97,6 +106,21 @@ export default function ArchiveMemberDialog({ target, onClose, onCloseAutoFocus,
       onSaved(result.archived ? `La fiche de ${target.name} est archivée.` : `La fiche de ${target.name} est de nouveau active dans les listes.`);
       onClose();
     });
+  }
+
+  if (limitDialogOpen) {
+    return (
+      <MemberLimitDialog
+        open
+        organizationId={target.organizationId}
+        siteId={target.siteId}
+        isOwner={target.isOwner === true}
+        onClose={() => {
+          setLimitDialogOpen(false);
+          if (stale.current) router.refresh();
+        }}
+      />
+    );
   }
 
   return (

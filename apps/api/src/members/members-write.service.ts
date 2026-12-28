@@ -16,6 +16,12 @@ import { customerPredicate, deferredInput, withCustomerWrite } from '../customer
 import { previousRequestColumn, recordCommand, replayDecision, type PreviousRequest } from '../payments/idempotency.js';
 import { idempotencyKey } from '../payments/validation.js';
 import { setMemberArchived } from './member-archive.js';
+import {
+  archiveMembersBatch,
+  notifyOwnerLimitReached,
+  readMemberLimitCandidates,
+} from './member-limit.js';
+import type { IdentityReadBudget } from '../database/database.service.js';
 import { moveMemberSite } from './member-site-move.js';
 import { requireMemberSite } from './member-site-access.js';
 import {
@@ -145,6 +151,31 @@ export class MembersWriteService {
     body: unknown,
   ): Promise<Member> {
     return moveMemberSite(this.database, this.rbacRollout, user, { organizationHeader, memberId, key, body });
+  }
+
+  limitCandidates(
+    user: AuthenticatedUser,
+    organizationHeader: unknown,
+    budget?: IdentityReadBudget,
+  ) {
+    return readMemberLimitCandidates(this.database, this.rbacRollout, user, organizationHeader, budget);
+  }
+
+  archiveBatch(
+    user: AuthenticatedUser,
+    organizationHeader: unknown,
+    key: unknown,
+    body: unknown,
+  ) {
+    return archiveMembersBatch(this.database, this.rbacRollout, user, { organizationHeader, key, body });
+  }
+
+  notifyLimitReached(
+    user: AuthenticatedUser,
+    organizationHeader: unknown,
+    body: unknown,
+  ) {
+    return notifyOwnerLimitReached(this.database, this.rbacRollout, user, organizationHeader, body);
   }
 
   setArchived(

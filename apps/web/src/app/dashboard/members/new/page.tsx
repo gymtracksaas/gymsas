@@ -96,6 +96,7 @@ export default async function NewMemberPage({ searchParams }: { searchParams: Pr
         <MemberForm
           action={createMemberAction}
           organizationId={organization.id}
+          isOwner={organization.role === "owner"}
           prefill={prefillFromParams(params)}
           sites={sites.map(({ id, name }) => ({ id, name }))}
         />
