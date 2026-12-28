@@ -17,7 +17,7 @@ LANGUAGE plpgsql SECURITY INVOKER
 SET search_path = pg_catalog
 AS $$
 BEGIN
-  IF NOT (SELECT private.actor_is_platform_admin()) THEN
+  IF current_user = 'gymtrack_runtime' AND NOT (SELECT private.actor_is_platform_admin()) THEN
     IF NEW.slug IS DISTINCT FROM OLD.slug
       OR NEW.email IS DISTINCT FROM OLD.email
       OR NEW.currency IS DISTINCT FROM OLD.currency
