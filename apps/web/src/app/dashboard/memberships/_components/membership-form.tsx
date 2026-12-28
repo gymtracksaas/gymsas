@@ -74,7 +74,7 @@ export function MembershipForm({ action, organizationId, siteId, sites, memberPi
   const ready = editing || (Boolean(chosenPlan) && Boolean(startDate) && Boolean(endDate) && Boolean(effectivePayment) &&
     samePlanChange?.planActive !== false);
   const submitLabel = editing ? "Enregistrer l’abonnement"
-    : ready && effectivePayment && displayPrice ? paymentSubmitLabel(effectivePayment, displayPrice, free) : "Choisir le paiement";
+    : effectivePayment && displayPrice ? paymentSubmitLabel(effectivePayment, displayPrice, free) : "Choisir le paiement";
   return <form ref={track} action={formAction} className="space-y-5">
     {state.message && !state.outcomeUnknown ? <p aria-live="polite" className="rounded-lg border border-danger-border bg-danger/50 px-4 py-3 text-sm text-danger-foreground" role="alert">{state.message}</p> : null}
     {state.outcomeUnknown ? <p aria-live="polite" className="rounded-lg border border-warning-border bg-warning/50 px-4 py-3 text-sm text-warning-foreground" role="status">{state.message} {editing ? "Vérifiez l’abonnement avant de réessayer." : "Réessayez avec les mêmes informations pour vérifier le résultat."}</p> : null}

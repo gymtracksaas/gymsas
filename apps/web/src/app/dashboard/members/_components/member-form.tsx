@@ -35,6 +35,14 @@ function keepingLostAnswers(action: MemberFormAction): MemberFormAction {
   };
 }
 
+function markingSavedMember(action: MemberFormAction, organizationId: string): MemberFormAction {
+  return async (state, data) => {
+    const result = await action(state, data);
+    if (result.savedHref) markDashboardDataChanged({ sessionRevision: currentSessionRevision(), organizationId });
+    return result;
+  };
+}
+
 function SubmitButton({ label, pending, blocked }: { label: string; pending: boolean; blocked: boolean }) {
   return <Button variant="unstyled" className={FORM_SUBMIT_CLASS} disabled={pending || blocked} type="submit">{pending ? "Enregistrement…" : label}</Button>;
 }
@@ -55,7 +63,8 @@ export function MemberForm({
   prefill?: MemberPrefill;
   isOwner?: boolean;
 }) {
-  const submitAction = useDialogAction(member ? action : keepingLostAnswers(action), member ? "Membre mis à jour" : { title: "Membre ajouté", another: "Ajouter un autre membre", view: "Voir le membre" });
+  const baseAction = member ? action : keepingLostAnswers(action);
+  const submitAction = useDialogAction(markingSavedMember(baseAction, organizationId), member ? "Membre mis à jour" : { title: "Membre ajouté", another: "Ajouter un autre membre", view: "Voir le membre" });
   const attemptKey = useRef<string | null>(null);
   const [limitDialogOpen, setLimitDialogOpen] = useState(false);
   const [state, formAction, pending] = useActionState<MemberFormState, FormData>(async (previous, data) => {

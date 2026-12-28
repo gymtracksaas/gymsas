@@ -14,6 +14,7 @@ import { DeferredFormDialog } from "./deferred-form-dialog";
 import { messageScope } from "./member-message/organization-scope";
 import { MessageScopeProvider } from "./member-message/message-scope";
 import { createFormHistory } from "@/lib/form-history";
+import { claimFormHistorySettle } from "@/lib/form-history-settle";
 
 const DismissContext = createContext<(() => void) | null>(null);
 
@@ -68,15 +69,38 @@ export function DashboardFormDialog({ title, wide, record = false, children }: {
   const opener = useRef<HTMLElement | null>(null);
   const changes = useUnsavedChanges({ beforeUnload: true });
   const { isChanged, run, saved: forgetChanges } = changes;
-  const [history] = useState(() => createFormHistory({
-    push: () => window.history.pushState(window.history.state, "", window.location.href),
-    go: (delta) => {
-      if (delta === -1) router.back();
-      else window.history.go(delta);
-    },
-    isChanged,
-    ask: run,
-  }));
+  const [{ history, disposeSettle }] = useState(() => {
+    const pending: {
+      settleCleanup: (() => void) | null;
+      history: ReturnType<typeof createFormHistory> | null;
+    } = { settleCleanup: null, history: null };
+    const created = createFormHistory({
+      push: () => window.history.pushState(window.history.state, "", window.location.href),
+      go: (delta, reason) => {
+        if (reason === "settle") {
+          pending.settleCleanup?.();
+          pending.settleCleanup = claimFormHistorySettle(window.location.href, () => {
+            pending.settleCleanup = null;
+            pending.history?.traversed(true);
+          });
+          window.history.go(-1);
+          return;
+        }
+        if (delta === -1) router.back();
+        else window.history.go(delta);
+      },
+      isChanged,
+      ask: run,
+    });
+    pending.history = created;
+    return {
+      history: created,
+      disposeSettle: () => {
+        pending.settleCleanup?.();
+        pending.settleCleanup = null;
+      },
+    };
+  });
   const saved = useCallback(() => {
     forgetChanges();
     window.setTimeout(history.settle, 0);
@@ -94,8 +118,9 @@ export function DashboardFormDialog({ title, wide, record = false, children }: {
       document.removeEventListener("input", onEdit);
       document.removeEventListener("change", onEdit);
       window.removeEventListener("popstate", onPopState);
+      disposeSettle();
     };
-  }, [history]);
+  }, [disposeSettle, history]);
 
   function dismiss() {
     if (!history.isLeaving()) guard.run(history.leave);
