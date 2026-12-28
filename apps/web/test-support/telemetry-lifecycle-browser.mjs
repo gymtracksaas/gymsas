@@ -4,13 +4,13 @@ import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { gunzipSync } from "node:zlib";
 import { createRequire } from "node:module";
+import ts from "../../../scripts/dev/ts-api.mjs";
 import { chromium } from "@playwright/test";
 import { logoutResponse } from "./logout-route-fixture.mjs";
 import { callbackResponse } from "./callback-route-fixture.mjs";
 import { hasExactHostname } from "./url-match.mjs";
 
 const require = createRequire(new URL("../package.json", import.meta.url));
-const ts = require("typescript");
 
 const ANALYTICS_CONSENT_KEY = "gymtrack.analytics-permission.v1";
 

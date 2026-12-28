@@ -6,7 +6,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import test, { after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { renderToReadableStream } from "react-dom/server";
-import ts from "typescript";
+import ts from "../../../../../../scripts/dev/ts-api.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const CUSTOMER_API_PATH = pathToFileURL(path.join(HERE, "../../../lib/api/customer-api.ts")).href;

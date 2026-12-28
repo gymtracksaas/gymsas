@@ -4,7 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import ts from "typescript";
+import ts from "../../../../../scripts/dev/ts-api.mjs";
 
 const WEB_SRC = new URL("../../", import.meta.url);
 const OVERVIEW_WIDGETS = new URL("./_components/overview/overview-widgets.tsx", import.meta.url).href;
