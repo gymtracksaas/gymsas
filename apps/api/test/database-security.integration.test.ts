@@ -642,7 +642,18 @@ it('returns the organization workspace with exact detail-read parity in one snap
     adminLifecycle.getReadiness({ id: platformAdmin }, atlas),
     ownerInvitations.listPending({ id: platformAdmin }, atlas),
   ]);
-  expect(workspace).toEqual({ organization, sites, readiness, invitations });
+  const existingAccess = {
+    id: expect.any(String), planName: 'Existing access', trial: false, memberLimit: null,
+    startsAt: organization.createdAt.toISOString(), endsAt: null,
+  };
+  expect(workspace).toEqual({
+    organization, sites, readiness, invitations,
+    subscription: {
+      current: { ...existingAccess, state: 'active' },
+      items: [{ ...existingAccess, priceMinor: null, durationMonths: null, cancelledAt: null }],
+      plans: [],
+    },
+  });
 });
 
 it('rejects malformed and unknown workspace identifiers without leaking organization presence', async () => {

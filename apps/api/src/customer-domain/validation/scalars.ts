@@ -150,6 +150,12 @@ export function durationMonths(value: unknown): number {
     invalidRequest();
   return value;
 }
+export function wholeNumber(min: number, max: number): (value: unknown) => number {
+  return (value) => {
+    if (typeof value !== 'number' || !Number.isInteger(value) || value < min || value > max) invalidRequest();
+    return value;
+  };
+}
 export function currency(value: unknown): string {
   if (typeof value !== 'string' || !/^[A-Z]{3}$/.test(value)) invalidRequest();
   return value;

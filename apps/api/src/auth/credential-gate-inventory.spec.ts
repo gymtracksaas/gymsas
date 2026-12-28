@@ -14,6 +14,8 @@ import { MembersController } from '../members/members.controller.js';
 import { MembershipDeadlinesController } from '../membership-deadlines/membership-deadlines.controller.js';
 import { AnnouncementManagementController } from '../announcements/announcement-management.controller.js';
 import { AnnouncementsController } from '../announcements/announcements.module.js';
+import { GymSubscriptionsController } from '../gym-subscriptions/gym-subscriptions.controller.js';
+import { GymtrackPlansController } from '../gym-subscriptions/gymtrack-plans.controller.js';
 import { AdminNotificationsController } from '../notifications/admin-notifications.controller.js';
 import { NotificationsController } from '../notifications/notifications.controller.js';
 import { MessageTextsController } from '../message-texts/message-texts.controller.js';
@@ -61,6 +63,7 @@ const readsByPost = ['MembershipDeadlinesController.checkMessage'];
 const adminControllers = [
   AdminApplicationsController, AdminApprovalController, AdminLifecycleController, AdminProvisioningController,
   FirstOwnerController, OwnerInvitationsController, AdminNotificationsController,
+  GymSubscriptionsController, GymtrackPlansController,
 ];
 
 const adminRoutesGatedByTheirService = [
@@ -75,6 +78,8 @@ const adminRoutesGatedByTheirService = [
   'AdminProvisioningController.updateSite', 'AdminProvisioningController.workspace',
   'FirstOwnerController.create', 'FirstOwnerController.reissue', 'FirstOwnerController.retry',
   'FirstOwnerController.status',
+  'GymSubscriptionsController.assign', 'GymSubscriptionsController.cancel', 'GymSubscriptionsController.changeEnd',
+  'GymtrackPlansController.create', 'GymtrackPlansController.list', 'GymtrackPlansController.update',
   'OwnerInvitationsController.issueOrReplace', 'OwnerInvitationsController.listPending',
   'OwnerInvitationsController.revoke',
 ];

@@ -39,6 +39,7 @@ const REAL_ROUTES = new Set([
   "/admin/organizations/new",
   "/admin/organizations/org-1",
   "/admin/applications",
+  "/admin/plans",
   "/start",
   "/logout",
   "/dashboard",
@@ -298,6 +299,7 @@ test("the Admin sections are the whole section navigation", () => {
       ["organizations", "/admin/organizations"],
       ["create_organization", "/admin/organizations/new"],
       ["applications", "/admin/applications"],
+      ["plans", "/admin/plans"],
     ],
   );
 });

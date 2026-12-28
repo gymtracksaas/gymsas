@@ -41,6 +41,7 @@ export type AdminDestinationId =
   | "organizations"
   | "create_organization"
   | "applications"
+  | "plans"
   | "switch_workspace"
   | "log_out";
 
@@ -94,6 +95,14 @@ export const ADMIN_SECTION_DESTINATIONS = [
     label: "Applications",
     href: "/admin/applications",
     description: "Book a Demo requests waiting for a Platform Admin decision.",
+    match: "prefix",
+    method: "get",
+  },
+  {
+    id: "plans",
+    label: "GymTrack plans",
+    href: "/admin/plans",
+    description: "What gyms pay Gymtrack for: price, duration and member limit.",
     match: "prefix",
     method: "get",
   },

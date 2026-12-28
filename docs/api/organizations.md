@@ -180,6 +180,34 @@ same rule `private.owner_save_site` applies to Owners.
 - The edit forms send a zone only when it changed, so other edits leave a stored value
   alone and an Administrator can still correct a bad one.
 
+## GymTrack plans and gym subscriptions
+
+A **GymTrack plan** is what a gym pays Gymtrack for. A **gym subscription** gives one
+plan to one gym. Both belong to the platform owners and are separate from the
+[membership plans](memberships.md) that a gym sells.
+
+- `GET` and `POST /admin/gymtrack-plans` and `PATCH /admin/gymtrack-plans/{planId}` manage
+  the plans. A plan is never deleted; an inactive one cannot be given any more.
+- `POST /admin/organizations/{organizationId}/subscriptions` copies the name, price,
+  duration and member limit, so a later plan change never alters it. `PATCH` on one
+  changes only its end. `POST …/cancel` removes one that has not started.
+- The constraint `gym_subscriptions_no_overlap` allows one subscription at a time. The
+  administrator ends the running one explicitly with `replacesCurrent`.
+- `GET /admin/organizations/{organizationId}/workspace` returns the section with the gym
+  page, so the page needs no second request.
+- Every route checks the platform administrator inside its transaction, and every write
+  adds an audit event. Row security gives gym staff no direct access to either table.
+
+Server code reads the state of a gym only through `private.gym_subscription(uuid)`. It
+answers a platform administrator or active staff of that gym, and returns `trial`,
+`active`, `ending_soon` (five days or less, with nothing after it), `expired` or
+`scheduled`, with the member limit. No row means that the gym never had a subscription.
+A later subscription with more places raises the limit at once; one with fewer places
+counts from its start. An expired subscription closes nothing: only a suspension does.
+
+Gyms that existed before this feature have "Existing access", without a price, a limit
+or an end. A new gym has no subscription until an administrator gives it one.
+
 ## First Owner provisioning
 
 Platform Admins use `/admin/organizations/{organizationId}/first-owner` to read or start
