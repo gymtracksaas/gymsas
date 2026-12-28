@@ -129,10 +129,10 @@ export function deadlinePage(value: unknown): { items: Deadline[]; hasMore: bool
   if (!value || typeof value !== "object") throw new Error("Invalid deadline page");
   const { items, hasMore } = value as Record<string, unknown>;
   if (!Array.isArray(items) || typeof hasMore !== "boolean") throw new Error("Invalid deadline page");
-  return { items: items.map(deadline), hasMore };
+  return { items: items.map(deadlineRow), hasMore };
 }
 
-function deadline(value: unknown): Deadline {
+export function deadlineRow(value: unknown): Deadline {
   if (!value || typeof value !== "object") throw new Error("Invalid deadline");
   const { membershipId, memberId, siteId, periodId, name, memberCode, memberNumber, phone, site, plan, date, amountMinor, paymentState } = value as Record<string, unknown>;
   if (typeof membershipId !== "string" || typeof memberId !== "string" || !UUID.test(memberId) ||

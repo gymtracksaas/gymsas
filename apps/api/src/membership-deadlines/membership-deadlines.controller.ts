@@ -10,6 +10,7 @@ import { CustomerDomainHttp, invalidRequest, pagination, queryRecord, rawCustome
 import { boundedRead, EXPORT_READ_LIMITS } from '../database/read-budget.js';
 import { MembershipDeadlinesService, type DeadlineFilters } from './membership-deadlines.service.js';
 import { messageCheckInput } from './message-check.js';
+import { REMINDER_STATE_QUERY, reminderStateInput } from './reminder-queue.js';
 
 function deadlineFilters(query: Record<string, string>): DeadlineFilters {
   const view = query.view ?? 'today';
@@ -21,6 +22,32 @@ function deadlineFilters(query: Record<string, string>): DeadlineFilters {
 @Controller('membership-deadlines')
 export class MembershipDeadlinesController {
   constructor(private readonly deadlines: MembershipDeadlinesService, private readonly renewals: RenewalService) {}
+
+  @Get('reminder-queue')
+  @CredentialGateInService()
+  reminderQueue(@CurrentUser() user: AuthenticatedUser, @Headers('x-organization-id') organization: unknown, @Req() request: Request,
+    @Res({ passthrough: true }) response: Response) {
+    return boundedRead(response, (budget) => this.deadlines.reminderQueueForRequest(user, () => {
+      const filters = deadlineFilters(queryRecord(rawCustomerQuery(request.originalUrl), ['view', 'siteId']));
+      return { organizationId: organizationHeader(organization), filters };
+    }, budget));
+  }
+
+  @Get(':id/reminder-state')
+  @CredentialGateInService()
+  reminderState(
+    @CurrentUser() user: AuthenticatedUser,
+    @Headers('x-organization-id') organization: unknown,
+    @Param('id') id: unknown,
+    @Req() request: Request,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    return boundedRead(response, (budget) => this.deadlines.reminderStateForRequest(user, () => ({
+      organizationId: organizationHeader(organization),
+      id: uuid(id),
+      subject: reminderStateInput(queryRecord(rawCustomerQuery(request.originalUrl), REMINDER_STATE_QUERY)),
+    }), budget));
+  }
 
   @Get(':id/renewal')
   @CredentialGateInService()

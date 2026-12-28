@@ -1102,6 +1102,85 @@ paths:
                   message: { type: string }
         "500": *internal
         "503": *unavailable
+  /membership-deadlines/reminder-queue:
+    parameters:
+      - $ref: "#/components/parameters/Organization"
+    get:
+      operationId: listReminderQueue
+      description: |
+        The people to remind for one deadlines view, in the order of that list,
+        with one line per member: the first one. Reads at most the first 500
+        rows of the list. Same rights and refusals as the deadlines list.
+      parameters:
+        - $ref: "#/components/parameters/WorkspaceProjection"
+        - *deadlineView
+        - $ref: "#/components/parameters/SiteFilter"
+      responses:
+        "200":
+          description: The people to remind
+          headers: *cache
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/ReminderQueue"
+                  - $ref: "#/components/schemas/WorkspaceEnvelope"
+        "400": *bad
+        "401": *unauth
+        "403": *forbidden
+        "500": *internal
+        "503": *unavailable
+  /membership-deadlines/{membershipId}/reminder-state:
+    parameters:
+      - $ref: "#/components/parameters/Organization"
+      - name: membershipId
+        in: path
+        required: true
+        schema: { $ref: "#/components/schemas/Uuid" }
+    get:
+      operationId: getReminderState
+      description: |
+        Whether one member still needs the reminder of a view, compared with
+        what the caller saw at the start. Requires memberships.read and
+        members.read, plus periods.read for overdue. A hidden or unknown
+        membership is a 404, also after a move to a site the caller cannot see.
+      parameters:
+        - $ref: "#/components/parameters/WorkspaceProjection"
+        - name: view
+          in: query
+          required: true
+          schema: { type: string, enum: [today, upcoming, overdue, expired] }
+        - name: siteId
+          in: query
+          required: true
+          description: The site of the member at the start. It is compared, and never gives access.
+          schema: { $ref: "#/components/schemas/Uuid" }
+        - name: periodId
+          in: query
+          required: false
+          description: Required for overdue, where it names the period to check. Not used by the other views.
+          schema: { $ref: "#/components/schemas/Uuid" }
+        - name: owed
+          in: query
+          required: true
+          description: Whether an amount was due at the start. Ignored for overdue and without periods.read.
+          schema: { type: string, enum: ["true", "false"] }
+      responses:
+        "200":
+          description: The current list row, or the reason to skip the member
+          headers: *cache
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/ReminderState"
+                  - $ref: "#/components/schemas/WorkspaceEnvelope"
+        "400": *bad
+        "401": *unauth
+        "403": *forbidden
+        "404": *missing
+        "500": *internal
+        "503": *unavailable
 components:
   securitySchemes:
     SupabaseBearer: { type: http, scheme: bearer, bearerFormat: JWT }
@@ -1453,6 +1532,51 @@ components:
           type: array
           items: { $ref: "#/components/schemas/MembershipDeadline" }
         hasMore: { type: boolean }
+    ReminderQueue:
+      type: object
+      additionalProperties: false
+      required: [items, hasMore]
+      properties:
+        items:
+          type: array
+          maxItems: 500
+          items: { $ref: "#/components/schemas/ReminderPerson" }
+        hasMore:
+          description: The list has more than the 500 rows that were read.
+          type: boolean
+    ReminderPerson:
+      type: object
+      additionalProperties: false
+      description: Each field has the same meaning as in MembershipDeadline.
+      required: [membershipId, memberId, siteId, periodId, name, phone, amountMinor]
+      properties:
+        membershipId: { $ref: "#/components/schemas/Uuid" }
+        memberId: { $ref: "#/components/schemas/Uuid" }
+        siteId: { $ref: "#/components/schemas/Uuid" }
+        periodId:
+          anyOf:
+            - $ref: "#/components/schemas/Uuid"
+            - type: "null"
+        name: { type: string }
+        phone: { type: [string, "null"] }
+        amountMinor:
+          anyOf:
+            - $ref: "./payment-periods-api.yaml#/components/schemas/MinorUnits"
+            - type: "null"
+    ReminderState:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [result, item]
+          properties:
+            result: { type: string, const: current }
+            item: { $ref: "#/components/schemas/MembershipDeadline" }
+        - type: object
+          additionalProperties: false
+          required: [result, reason]
+          properties:
+            result: { type: string, const: skipped }
+            reason: { type: string, enum: [paid, renewed, moved, cancelled, gone] }
     MemberCode:
       type: string
       description: Short code given by the database, unique inside one organization.

@@ -348,6 +348,20 @@ Forms ask before discarding typed values, through
 - When a reminder popup opens, it reads the last confirmed reminder of the same type for this member once, and again if the
   type changes. Within 24 hours it shows who, when (in the time of the site) and for which date. Staff can always continue.
   Nothing is shown while it reads or when there is none; a failed read shows one quiet line.
+- Échéances has a selection box for each row and one for the page. **Préparer les rappels** starts with the whole filtered list;
+  with a selection it names the count, as in **Préparer les rappels (3)**. The selection survives a page change, keeps the order of the
+  list and is dropped when a filter or the gym changes. A selection starts without a request; the whole list takes one read of at
+  most 500 rows, and the popup then says so.
+- The queue popup shows one member at a time with the same message body, « 3 sur 17 », **Précédent**, **Suivant** and **Passer**. One
+  person, one message, one click: nothing is sent in bulk and no window opens by itself. The people and their order are fixed at the
+  start, one line per member. The member shown is read again each time, never ahead. A member who paid, renewed, moved, cancelled,
+  left the list or is no longer accessible gets the reason instead of a text.
+- Going back and forth keeps the language, the typed text and an open question with its key, in memory only. If the facts changed, the
+  typed text stays with « Les informations ont changé. Relisez votre message. » Moving waits while a check or a save runs. Closing
+  with an edited text of a member who is not confirmed or skipped asks once. A confirmed member stays confirmed.
+- At each member the focus goes to the heading with the name and position; after **Message envoyé** it goes to **Suivant**.
+- The last screen, **Résumé**, lists confirmed members, passed members with the reason (**Sans confirmation** when nobody answered) and
+  members without a number. **Ajouter un numéro** follows the site right; then **Préparer le message** opens that member.
 - Échéances CSV export reports an empty export instead of downloading a
   header-only file.
 - The cash ledger identifies the original collector by an authorized display name or role, including Owners, with an unknown-author fallback. The collector filter uses the same labels and includes deactivated accounts.

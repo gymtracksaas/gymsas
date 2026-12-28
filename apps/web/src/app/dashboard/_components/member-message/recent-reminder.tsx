@@ -3,19 +3,11 @@
 import { useEffect, useState } from "react";
 import { cn } from "@/lib/utils";
 import { LAST_REMINDER_PATH, parseLastReminderOutcome, type LastReminderOutcome, type LastReminderRequest } from "./last-reminder";
+import { postForJson } from "./post-for-json";
 
 async function readLastReminder(request: LastReminderRequest, signal: AbortSignal): Promise<LastReminderOutcome> {
   try {
-    const response = await fetch(LAST_REMINDER_PATH, {
-      method: "POST",
-      cache: "no-store",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(request),
-      signal,
-    });
-    if (!response.ok) return { result: "unavailable" };
-    const answer: unknown = await response.json();
-    return parseLastReminderOutcome(answer);
+    return parseLastReminderOutcome(await postForJson(LAST_REMINDER_PATH, request, signal));
   } catch {
     return { result: "unavailable" };
   }

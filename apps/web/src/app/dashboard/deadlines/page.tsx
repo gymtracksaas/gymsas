@@ -27,7 +27,10 @@ import { DeadlineExport } from "./deadline-export";
 import { checkoutCapabilities } from "./checkout-capabilities";
 import { CheckoutWorkspace } from "./checkout-workspace";
 import { CodeButton, RowActions } from "./checkout-triggers";
+import { viewReminderKind } from "./reminder";
 import { ReminderButtons } from "./reminder-buttons";
+import { deadlineRowKey } from "./reminder-rows";
+import { ReminderSelection, SelectDeadline } from "./reminder-selection";
 import { canCollectCash, canReadCashReceipts, canRenewWithCollect, deadlineDateLabels, paymentLabels, paymentTones, PLAN_UNKNOWN_LABEL, views } from "./contracts";
 import { DEADLINE_PAGE_SIZE, DEADLINES_PATH, deadlineExportHref, deadlineFilters, deadlinesHref, listDeadlines, type DeadlineSearch } from "./data";
 
@@ -65,7 +68,6 @@ export default async function DeadlinesPage({ searchParams }: { searchParams: Pr
 
   const exportHref = deadlineExportHref(organizationId, filters);
   const canOperate = canCollectCash(organization) || canReadCashReceipts(organization) || canRenewWithCollect(organization);
-  const reminderKind = filters.view === "expired" ? "expired" : filters.view === "overdue" ? "overdue" : "expiring";
 
   return (
     <WorkspaceShell organization={organization} workspace={result.workspace}>
@@ -95,7 +97,9 @@ export default async function DeadlinesPage({ searchParams }: { searchParams: Pr
           </label>
         </LiveFilterForm>
 
-      <DeadlineRows result={result} organizationId={organizationId} filters={filters} offset={offset} canOperate={canOperate} reminderKind={reminderKind} />
+      <ReminderSelection key={`${filters.view}:${filters.siteId ?? ""}`} offset={offset} rows={result.data.items} siteId={filters.siteId ?? null} view={filters.view}>
+        <DeadlineRows result={result} organizationId={organizationId} filters={filters} offset={offset} canOperate={canOperate} />
+      </ReminderSelection>
       </section>
       </CheckoutWorkspace>
     </WorkspaceShell>
@@ -115,19 +119,23 @@ function Unavailable({ denied = false }: { denied?: boolean }) {
   );
 }
 
-function DeadlineRows({ result, organizationId, filters, offset, canOperate, reminderKind }: { result: Extract<Awaited<ReturnType<typeof listDeadlines>>, { ok: true }>; organizationId: string; filters: NonNullable<ReturnType<typeof deadlineFilters>>; offset: number; canOperate: boolean; reminderKind: "expired" | "overdue" | "expiring" }) {
+function DeadlineRows({ result, organizationId, filters, offset, canOperate }: { result: Extract<Awaited<ReturnType<typeof listDeadlines>>, { ok: true }>; organizationId: string; filters: NonNullable<ReturnType<typeof deadlineFilters>>; offset: number; canOperate: boolean }) {
     const { data } = result;
+  const reminderKind = viewReminderKind(filters.view);
   const columns = ["Membre", "Formule et site", deadlineDateLabels[filters.view], "Règlement", "Rappel"];
   return <>
       {data.items.length ? (
         <Card className={phoneRows.frame}>
           <Table className={`${phoneRows.table} sm:min-w-[42rem]`}>
             <thead className={phoneRows.head}>
-              <tr>{[...columns, ...(canOperate ? ["Actions"] : [])].map(column => <th key={column} scope="col" className={`px-4 py-3 font-medium ${column === "Actions" ? phoneRows.pinnedHead : ""}`}>{column}</th>)}</tr>
+              <tr><th aria-label="Sélection" scope="col" className="w-12 py-3 pl-4" />{[...columns, ...(canOperate ? ["Actions"] : [])].map(column => <th key={column} scope="col" className={`px-4 py-3 font-medium ${column === "Actions" ? phoneRows.pinnedHead : ""}`}>{column}</th>)}</tr>
             </thead>
             <tbody className={phoneRows.body}>
               {data.items.map(item => (
-                <tr key={item.periodId ?? item.membershipId} aria-label={`${item.name} ${memberReference(item)}`} className={phoneRows.row}>
+                <tr key={deadlineRowKey(item)} aria-label={`${item.name} ${memberReference(item)}`} className={phoneRows.row}>
+                  <td className={`${phoneRows.wide} max-sm:-order-3 sm:py-1 sm:pl-4`}>
+                    <SelectDeadline label={`${item.name} ${memberReference(item)}`} rowKey={deadlineRowKey(item)} />
+                  </td>
                   <td className={`${phoneRows.cell} max-sm:-order-2`}>
                     <Link prefetch={false} className="font-medium text-foreground underline-offset-4 hover:underline"
                       href={`/dashboard/memberships/${item.membershipId}?organization=${organizationId}`}
