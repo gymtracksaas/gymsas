@@ -373,7 +373,7 @@ describe('member import drafts on real PostgreSQL', () => {
       if (error !== rollbackExplain) throw error;
     }
     console.info(`[measure] EXPLAIN (ANALYZE, BUFFERS) of the duplicate refresh:\n${plan}`);
-  }, 60_000);
+  });
 
   it('keeps 2,000 rows with one shared name and phone and 2,000 existing members linear and shows the same five matches', async () => {
     const sharedName = 'Famille Partagée';
@@ -446,7 +446,7 @@ describe('member import drafts on real PostgreSQL', () => {
       .filter((match: { kind: string }) => match.kind === 'row')
       .map((match: { rowNumber: number }) => match.rowNumber))
       .toEqual([2, 3, 4, 5, 6]);
-  }, 60_000);
+  });
 
   it('AC7 expires drafts after 24 hours, keeps saved drafts 7 days, and deletes rows only on a write', async () => {
     const created = await uploadDraft(gym, gym.owner, csv(readyRows(3))).expect(201);
