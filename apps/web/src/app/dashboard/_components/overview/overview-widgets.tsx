@@ -41,8 +41,9 @@ export function dashboardWidgetLayout({ subscriptionBanner, cashTotals, overdue,
   );
 }
 
-export function dashboardWidgets({ organizationId, identityId, showCash, showDeadlines, showOverdue, showSubscription = false, ledgerHref, overview: started }: {
+export function dashboardWidgets({ organizationId, organizationName, identityId, showCash, showDeadlines, showOverdue, showSubscription = false, ledgerHref, overview: started }: {
   organizationId: string;
+  organizationName?: string;
   identityId: string;
   showCash: boolean;
   showDeadlines: boolean;
@@ -56,7 +57,7 @@ export function dashboardWidgets({ organizationId, identityId, showCash, showDea
   return dashboardWidgetLayout({
     subscriptionBanner: showSubscription ? (
       <Suspense fallback={null}>
-        <SubscriptionBannerWidget organizationId={organizationId} overview={overview} />
+        <SubscriptionBannerWidget organizationId={organizationId} organizationName={organizationName} overview={overview} />
       </Suspense>
     ) : null,
     cashTotals: showCash ? (
@@ -254,8 +255,8 @@ export function Row({ label, children }: { label: string; children: ReactNode })
   );
 }
 
-async function SubscriptionBannerWidget({ organizationId, overview }: { organizationId: string; overview: OverviewRequest }) {
+async function SubscriptionBannerWidget({ organizationId, organizationName, overview }: { organizationId: string; organizationName?: string; overview: OverviewRequest }) {
   const subscription = await overview.subscription;
   if (!subscription || subscription.reminderKind === null) return null;
-  return <SubscriptionReminderBanner organizationId={organizationId} subscription={subscription} />;
+  return <SubscriptionReminderBanner organizationId={organizationId} organizationName={organizationName} subscription={subscription} />;
 }
