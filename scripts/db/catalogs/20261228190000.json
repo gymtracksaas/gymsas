@@ -6651,14 +6651,14 @@
         "name": "enforce_owner_organization_update",
         "arguments": "",
         "returns": "trigger",
+        "source": "\nBEGIN\n  IF current_user = 'gymtrack_runtime' AND NOT (SELECT private.actor_is_platform_admin()) THEN\n    IF NEW.slug IS DISTINCT FROM OLD.slug\n      OR NEW.email IS DISTINCT FROM OLD.email\n      OR NEW.currency IS DISTINCT FROM OLD.currency\n      OR NEW.timezone IS DISTINCT FROM OLD.timezone\n      OR NEW.status IS DISTINCT FROM OLD.status THEN\n      RAISE EXCEPTION 'Owners can only update organization details and logo'\n        USING ERRCODE = '42501';\n    END IF;\n  END IF;\n  RETURN NEW;\nEND;\n",
         "language": "plpgsql",
         "security_definer": false,
         "configuration": [
           "search_path=pg_catalog"
         ],
-        "runtime_execute": true,
         "runtime_owned": false,
-        "source": "\nBEGIN\n  IF current_user = 'gymtrack_runtime' AND NOT (SELECT private.actor_is_platform_admin()) THEN\n    IF NEW.slug IS DISTINCT FROM OLD.slug\n      OR NEW.email IS DISTINCT FROM OLD.email\n      OR NEW.currency IS DISTINCT FROM OLD.currency\n      OR NEW.timezone IS DISTINCT FROM OLD.timezone\n      OR NEW.status IS DISTINCT FROM OLD.status THEN\n      RAISE EXCEPTION 'Owners can only update organization details and logo'\n        USING ERRCODE = '42501';\n    END IF;\n  END IF;\n  RETURN NEW;\nEND;\n"
+        "runtime_execute": true
       },
       {
         "name": "erase_member_history_values",
@@ -7460,10 +7460,10 @@
         "table": "organizations",
         "name": "organizations_owner_update_guard",
         "function": "enforce_owner_organization_update",
-        "enabled": "O",
-        "row_level": true,
         "before": true,
+        "row_level": true,
         "on_insert": false,
+        "enabled": "O",
         "definition": "CREATE TRIGGER organizations_owner_update_guard BEFORE UPDATE ON app.organizations FOR EACH ROW EXECUTE FUNCTION private.enforce_owner_organization_update()"
       },
       {
