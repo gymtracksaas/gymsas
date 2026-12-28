@@ -32,7 +32,10 @@ test('Vitest include patterns normalize separators and escape glob metacharacter
 });
 
 test('sensitive environment name matching keeps the exact legacy match set with anchored patterns', () => {
-  const legacyMatches = name => name.includes('PASSWORD') || name.includes('TOKEN') || name.includes('SECRET') || /^.*E2E_.*_EMAIL$/.test(name);
+  const legacyMatches = name => {
+    const lastLine = name.split(/\r\n|[\n\r\u2028\u2029]/).at(-1);
+    return name.includes('PASSWORD') || name.includes('TOKEN') || name.includes('SECRET') || /^.*E2E_.*_EMAIL$/.test(lastLine);
+  };
   const names = [
     '',
     'PASSWORD',
@@ -50,8 +53,16 @@ test('sensitive environment name matching keeps the exact legacy match set with 
     'password',
     'token',
     'e2e_owner_email',
+    'DB_\nPASSWORD',
+    'TOKEN\n',
+    'foo\nE2E_OWNER_EMAIL',
+    'foo\rE2E_OWNER_EMAIL',
+    'E2E_OWNER\n_EMAIL',
+    'E2E_OWNER_EMAIL\n',
+    'SECRET\u2028MORE',
+    'foo\u2029E2E_OWNER_EMAIL',
   ];
   for (const name of names) {
-    assert.equal(isSensitiveEnvName(name), legacyMatches(name), name);
+    assert.equal(isSensitiveEnvName(name), legacyMatches(name), JSON.stringify(name));
   }
 });

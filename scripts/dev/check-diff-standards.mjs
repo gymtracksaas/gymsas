@@ -1,4 +1,4 @@
-import { closeSync, existsSync, fstatSync, openSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import { closeSync, constants, existsSync, fstatSync, openSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
@@ -633,8 +633,11 @@ export function walkTsxFiles(directory) {
 
 function readTextIfFile(path) {
   let fd;
-  try { fd = openSync(path, 'r'); }
-  catch (error) { if (error.code === 'ENOENT' || error.code === 'EISDIR') return null; throw error; }
+  try { fd = openSync(path, constants.O_RDONLY | constants.O_NONBLOCK); }
+  catch (error) {
+    if (['ENOENT', 'EISDIR', 'ENOTDIR', 'ENXIO', 'ELOOP'].includes(error.code)) return null;
+    throw error;
+  }
   try {
     if (!fstatSync(fd).isFile()) return null;
     return readFileSync(fd, 'utf8');

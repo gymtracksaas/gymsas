@@ -110,8 +110,12 @@ export function verifyRootsOffline({ roots, rootsHashes, files }) {
         if (root === 'privateOutputRoot') deny(`Private output must start empty: found ${path}`);
         const full = posix.join(roots[root], path);
         let fd;
-        try { fd = openSync(full, constants.O_RDONLY | constants.O_NOFOLLOW); }
-        catch (error) { if (error.code === 'ELOOP') deny('Symlink input denied'); throw error; }
+        try { fd = openSync(full, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK); }
+        catch (error) {
+          if (error.code === 'ELOOP') deny('Symlink input denied');
+          if (error.code === 'ENXIO') deny('Unexpected input file');
+          throw error;
+        }
         let bytes;
         let isDirectory = false;
         try {
