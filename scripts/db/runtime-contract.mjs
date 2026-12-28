@@ -257,6 +257,18 @@ reviewedSelectColumns['20261228150000'] = reviewedSelectColumns['20261228140000'
 reviewedSelectColumns['20261228160000'] = reviewedSelectColumns['20261228150000'];
 reviewedSelectColumns['20261228170000'] = reviewedSelectColumns['20261228150000'];
 reviewedSelectColumns['20261228190000'] = reviewedSelectColumns['20261228150000'];
+reviewedSelectColumns['20261229020000'] = {
+  ...reviewedSelectColumns['20261228190000'],
+  'app.member_import_drafts': [
+    'id', 'organization_id', 'site_id', 'created_by_auth_user_id', 'status', 'total_rows',
+    'saved_on_purpose', 'expires_at', 'created_at', 'updated_at',
+  ],
+  'app.member_import_rows': [
+    'id', 'organization_id', 'draft_id', 'row_number', 'full_name', 'phone', 'email', 'plan_name',
+    'end_date', 'state', 'error_codes', 'duplicate_matches', 'selected', 'was_corrected',
+    'name_key', 'created_at', 'updated_at',
+  ],
+};
 
 /**
  * The reviewed column-scoped SELECT pins of one catalog version.

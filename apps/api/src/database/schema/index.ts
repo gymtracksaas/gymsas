@@ -13,6 +13,8 @@ export * from './memberships.schema.js';
 export * from './customer-relations.js';
 export * from './member-archive-events.schema.js';
 export * from './member-site-moves.schema.js';
+export * from './member-import-drafts.schema.js';
+export * from './member-import-rows.schema.js';
 export * from './membership-periods.schema.js';
 export * from './member-reminders.schema.js';
 export * from './payments.schema.js';
