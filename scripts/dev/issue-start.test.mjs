@@ -32,6 +32,7 @@ function fakeGit({ linked = false, dirty = '', url = 'https://github.com/gymtrac
     calls.push(args.join(' '));
     if (args[0] === 'remote') return `${url}\n`;
     if (args[0] === 'for-each-ref' && args.at(-1) === 'refs/remotes/origin/') return 'refs/remotes/origin/develop\nrefs/remotes/origin/fix/12-ecran_show_the_member_photo\n';
+    if (args.includes('--git-common-dir') && !args.includes('--git-dir')) return '/work/gym/.git\n';
     if (args.includes('--git-dir')) return `/work/gym/.git${linked ? '/worktrees/x' : ''}\n/work/gym/.git\n`;
     if (args.includes('--show-toplevel')) return '/elsewhere/x\n';
     return args[0] === 'status' ? dirty : '';
