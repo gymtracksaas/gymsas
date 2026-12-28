@@ -38,7 +38,9 @@ and `main` with read-only tokens.
 
 [CodeQL](../.github/workflows/codeql.yml) runs the `security-extended` suite on pull requests and pushes to
 `develop` and `main`, and every Monday from `main`. Two parallel jobs scan `javascript-typescript` and `actions`
-(workflow files) and upload separate results. It does not scan SQL: the PostgreSQL policy suites cover RLS and
+(workflow files) and upload separate results. That describes the file on `develop`: a push or schedule run uses
+the file on its own branch, so `main` still runs the previous single-language default scan until a release
+carries this file there (stage 3 below). It does not scan SQL: the PostgreSQL policy suites cover RLS and
 migrations. **Today it is advisory: no rule requires its results.**
 
 Handle every new alert: fix it, or dismiss it on GitHub with a written reason. Never disable a query to get a
