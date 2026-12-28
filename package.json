@@ -67,6 +67,6 @@
   },
   "devDependencies": {
     "@playwright/test": "1.66.1",
-    "knip": "^6.56.2"
+    "knip": "^6.58.0"
   }
 }
