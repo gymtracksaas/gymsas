@@ -372,97 +372,108 @@ describe('gym history on real PostgreSQL', () => {
     expect(await ownerPage(gym, `?afterId=${foreign}`)).toEqual({ items: [], hasNewer: false, hasOlder: false });
   });
 
-  it('reads the first page and one member from partial indexes with 100,000 lines', async () => {
-    const gyms = [await createGym(admin), await createGym(admin)] as const;
-    await admin.begin(async (tx) => {
-      await tx`SET LOCAL session_replication_role = 'replica'`;
-      for (const gym of gyms) {
-        await tx`INSERT INTO private.audit_events
-          (event_type,actor_auth_user_id,organization_id,resource_type,resource_id,history_category,site_id,member_id,member_code,created_at)
-          SELECT 'member.updated',${gym.owner}::uuid,${gym.org}::uuid,'member',${gym.member}::uuid,'member',${gym.site}::uuid,
-            CASE WHEN line % 1000 = 0 THEN ${gym.member}::uuid ELSE gen_random_uuid() END,
-            CASE WHEN line % 1000 = 0 THEN 100 ELSE 1000 + line END,
-            '2026-01-01T00:00:00Z'::timestamptz + line * interval '1 minute'
-          FROM generate_series(1, 50000) AS line`;
-      }
-    });
-    await admin`ANALYZE private.audit_events`;
-    const [gym] = gyms;
-    const explain = (query: Parameters<typeof historyPageSql>[1]) =>
-      harness.database.withIdentity(gym.owner, async (tx) => {
-        await tx.execute(sql`SELECT set_config('gymtrack.staff_admin_organization_id', ${gym.org}, true)`);
-        const rows = await tx.execute<{ 'QUERY PLAN': Array<{ 'Execution Time': number }> }>(
-          sql`EXPLAIN (ANALYZE, FORMAT JSON) ${historyPageSql(gym.org, query)}`,
-        );
-        const [plan] = rows[0]?.['QUERY PLAN'] ?? [];
-        return { text: JSON.stringify(plan), milliseconds: plan?.['Execution Time'] };
+  describe('with 100,000 lines', () => {
+    let gym: Gym;
+
+    beforeAll(async () => {
+      gym = await createGym(admin);
+      const gyms = [gym, await createGym(admin)];
+      await admin.begin(async (tx) => {
+        await tx`SET LOCAL session_replication_role = 'replica'`;
+        for (const target of gyms) {
+          await tx`INSERT INTO private.audit_events
+            (event_type,actor_auth_user_id,organization_id,resource_type,resource_id,history_category,site_id,member_id,member_code,created_at)
+            SELECT 'member.updated',${target.owner}::uuid,${target.org}::uuid,'member',${target.member}::uuid,'member',${target.site}::uuid,
+              CASE WHEN line % 1000 = 0 THEN ${target.member}::uuid ELSE gen_random_uuid() END,
+              CASE WHEN line % 1000 = 0 THEN 100 ELSE 1000 + line END,
+              '2026-01-01T00:00:00Z'::timestamptz + line * interval '1 minute'
+            FROM generate_series(1, 50000) AS line`;
+        }
       });
-    const first = await explain({ limit: 25 });
-    const member = await explain({ limit: 25, member: { code: 100 } });
-    process.stdout.write(`gym history, 100000 lines: first page ${first.milliseconds} ms, one member ${member.milliseconds} ms\n`);
-    expect(first.text).toContain('"audit_events_history_idx"');
-    expect(member.text).toContain('"audit_events_history_member_idx"');
-    expect((await ownerPage(gym)).items).toHaveLength(25);
-    const found = (await ownerPage(gym, '?member=100&limit=50')).items;
-    expect(found).toHaveLength(50);
-    expect(new Set(found.map((line: { member: { id: string } }) => line.member.id))).toEqual(new Set([gym.member]));
-  }, 60_000);
+      await admin`ANALYZE private.audit_events`;
+    }, 120_000);
+
+    it('reads the first page and one member from partial indexes', async () => {
+      const explain = (query: Parameters<typeof historyPageSql>[1]) =>
+        harness.database.withIdentity(gym.owner, async (tx) => {
+          await tx.execute(sql`SELECT set_config('gymtrack.staff_admin_organization_id', ${gym.org}, true)`);
+          const rows = await tx.execute<{ 'QUERY PLAN': Array<{ 'Execution Time': number }> }>(
+            sql`EXPLAIN (ANALYZE, FORMAT JSON) ${historyPageSql(gym.org, query)}`,
+          );
+          const [plan] = rows[0]?.['QUERY PLAN'] ?? [];
+          return { text: JSON.stringify(plan), milliseconds: plan?.['Execution Time'] };
+        });
+      const first = await explain({ limit: 25 });
+      const member = await explain({ limit: 25, member: { code: 100 } });
+      process.stdout.write(`gym history, 100000 lines: first page ${first.milliseconds} ms, one member ${member.milliseconds} ms\n`);
+      expect(first.text).toContain('"audit_events_history_idx"');
+      expect(member.text).toContain('"audit_events_history_member_idx"');
+      expect((await ownerPage(gym)).items).toHaveLength(25);
+      const found = (await ownerPage(gym, '?member=100&limit=50')).items;
+      expect(found).toHaveLength(50);
+      expect(new Set(found.map((line: { member: { id: string } }) => line.member.id))).toEqual(new Set([gym.member]));
+    });
+  });
 });
 
 describe('gym history migration on an existing database', () => {
-  it('shows old owner actions, keeps administrator actions private and never invents a code', async () => {
-    const { admin, close } = await startCustomerPostgres({ isolation: 'cluster', throughVersion: PREVIOUS_VERSION });
-    try {
-      const gym = await createGym(admin);
-      const [period, payment, secondSite, firstSite] = [randomUUID(), randomUUID(), randomUUID(), randomUUID()];
-      const [exOwner, stranger] = [randomUUID(), randomUUID()];
-      await admin`INSERT INTO auth.users(id) VALUES (${exOwner}), (${stranger})`;
-      await admin.begin(async (tx) => {
-        await tx`SET LOCAL session_replication_role = 'replica'`;
-        await tx`INSERT INTO app.sites(id,organization_id,name) VALUES (${secondSite},${gym.org},'Deux'),(${firstSite},${gym.org},'Un')`;
-        await tx`INSERT INTO private.owner_first_sites(organization_id,operation_id,site_id,name,timezone)
-          VALUES (${gym.org},${randomUUID()},${firstSite},'Un','Africa/Casablanca')`;
-        await tx`INSERT INTO app.staff_memberships(organization_id,auth_user_id,role,revoked_at)
-          VALUES (${gym.org},${exOwner},'owner','2026-01-01T00:00:00Z')`;
-        await tx`INSERT INTO app.membership_periods(id,organization_id,site_id,customer_id,membership_id,starts_on,ends_on_exclusive,due_date,price_minor)
-          VALUES (${period},${gym.org},${gym.site},${gym.member},${gym.membership},'2026-10-01','2026-11-01','2026-10-01',25000)`;
-        await tx`INSERT INTO app.payments(id,organization_id,membership_period_id,amount_minor,received_at,recorded_by_auth_user_id,collected_site_id)
-          VALUES (${payment},${gym.org},${period},25000,'2026-10-02T10:00:00Z',${gym.owner},${gym.site})`;
-        await tx`INSERT INTO app.payment_reversals(organization_id,payment_id,reversed_by_auth_user_id,reason)
-          VALUES (${gym.org},${payment},${gym.owner},'Ancienne erreur')`;
-        const line = (type: string, actor: string, resource: string, resourceId: string, metadata = '{}') =>
-          tx`INSERT INTO private.audit_events(event_type,actor_auth_user_id,organization_id,resource_type,resource_id,metadata)
-            VALUES (${type},${actor},${gym.org},${resource},${resourceId},${metadata}::text::jsonb)`;
-        await line('payment.reverse', gym.owner, 'payment', payment);
-        await line('payment.record', gym.owner, 'payment', payment);
-        await line('staff_membership.deactivated', exOwner, 'staff_membership', gym.managerMembership);
-        await line('staff_role.created', stranger, 'staff_role', randomUUID());
-        await line('site.updated', gym.owner, 'site', gym.site);
-        await line('site.updated', gym.owner, 'site', secondSite, '{"changedFields":["name"]}');
-        await line('site.updated', platformOnly, 'site', secondSite);
-        await line('site.created', gym.owner, 'site', secondSite);
-        await line('site.created', gym.owner, 'site', firstSite);
-        await line('credential.delivery_recorded', gym.owner, 'credential_delivery', randomUUID());
-      });
+  let harness: CustomerPostgresHarness;
 
-      await applyCustomerMigrations(admin, { afterVersion: PREVIOUS_VERSION, throughVersion: HISTORY_VERSION });
-
-      expect(await admin`SELECT event_type, history_category, site_id, member_id, member_code, metadata
-        FROM private.audit_events WHERE organization_id = ${gym.org} AND history_category IS NOT NULL
-        ORDER BY history_category, event_type`).toEqual([
-        {
-          event_type: 'payment.reverse', history_category: 'payment', site_id: gym.site, member_id: gym.member,
-          member_code: null, metadata: { amountMinor: '25000', membershipId: gym.membership, fields: ['reason'] },
-        },
-        { event_type: 'site.created', history_category: 'site', site_id: secondSite, member_id: null, member_code: null, metadata: {} },
-        { event_type: 'site.updated', history_category: 'site', site_id: gym.site, member_id: null, member_code: null, metadata: {} },
-        { event_type: 'staff_membership.deactivated', history_category: 'staff', site_id: null, member_id: null, member_code: null, metadata: {} },
-      ]);
-      expect(await admin`SELECT member_id, personal_values FROM private.audit_event_personal_values`).toEqual([
-        { member_id: gym.member, personal_values: { reason: 'Ancienne erreur' } },
-      ]);
-    } finally {
-      await close();
-    }
+  beforeAll(async () => {
+    harness = await startCustomerPostgres({ isolation: 'cluster', throughVersion: PREVIOUS_VERSION });
   }, 180_000);
+
+  afterAll(async () => harness.close());
+
+  it('shows old owner actions, keeps administrator actions private and never invents a code', async () => {
+    const { admin } = harness;
+    const gym = await createGym(admin);
+    const [period, payment, secondSite, firstSite] = [randomUUID(), randomUUID(), randomUUID(), randomUUID()];
+    const [exOwner, stranger] = [randomUUID(), randomUUID()];
+    await admin`INSERT INTO auth.users(id) VALUES (${exOwner}), (${stranger})`;
+    await admin.begin(async (tx) => {
+      await tx`SET LOCAL session_replication_role = 'replica'`;
+      await tx`INSERT INTO app.sites(id,organization_id,name) VALUES (${secondSite},${gym.org},'Deux'),(${firstSite},${gym.org},'Un')`;
+      await tx`INSERT INTO private.owner_first_sites(organization_id,operation_id,site_id,name,timezone)
+        VALUES (${gym.org},${randomUUID()},${firstSite},'Un','Africa/Casablanca')`;
+      await tx`INSERT INTO app.staff_memberships(organization_id,auth_user_id,role,revoked_at)
+        VALUES (${gym.org},${exOwner},'owner','2026-01-01T00:00:00Z')`;
+      await tx`INSERT INTO app.membership_periods(id,organization_id,site_id,customer_id,membership_id,starts_on,ends_on_exclusive,due_date,price_minor)
+        VALUES (${period},${gym.org},${gym.site},${gym.member},${gym.membership},'2026-10-01','2026-11-01','2026-10-01',25000)`;
+      await tx`INSERT INTO app.payments(id,organization_id,membership_period_id,amount_minor,received_at,recorded_by_auth_user_id,collected_site_id)
+        VALUES (${payment},${gym.org},${period},25000,'2026-10-02T10:00:00Z',${gym.owner},${gym.site})`;
+      await tx`INSERT INTO app.payment_reversals(organization_id,payment_id,reversed_by_auth_user_id,reason)
+        VALUES (${gym.org},${payment},${gym.owner},'Ancienne erreur')`;
+      const line = (type: string, actor: string, resource: string, resourceId: string, metadata = '{}') =>
+        tx`INSERT INTO private.audit_events(event_type,actor_auth_user_id,organization_id,resource_type,resource_id,metadata)
+          VALUES (${type},${actor},${gym.org},${resource},${resourceId},${metadata}::text::jsonb)`;
+      await line('payment.reverse', gym.owner, 'payment', payment);
+      await line('payment.record', gym.owner, 'payment', payment);
+      await line('staff_membership.deactivated', exOwner, 'staff_membership', gym.managerMembership);
+      await line('staff_role.created', stranger, 'staff_role', randomUUID());
+      await line('site.updated', gym.owner, 'site', gym.site);
+      await line('site.updated', gym.owner, 'site', secondSite, '{"changedFields":["name"]}');
+      await line('site.updated', platformOnly, 'site', secondSite);
+      await line('site.created', gym.owner, 'site', secondSite);
+      await line('site.created', gym.owner, 'site', firstSite);
+      await line('credential.delivery_recorded', gym.owner, 'credential_delivery', randomUUID());
+    });
+
+    await applyCustomerMigrations(admin, { afterVersion: PREVIOUS_VERSION, throughVersion: HISTORY_VERSION });
+
+    expect(await admin`SELECT event_type, history_category, site_id, member_id, member_code, metadata
+      FROM private.audit_events WHERE organization_id = ${gym.org} AND history_category IS NOT NULL
+      ORDER BY history_category, event_type`).toEqual([
+      {
+        event_type: 'payment.reverse', history_category: 'payment', site_id: gym.site, member_id: gym.member,
+        member_code: null, metadata: { amountMinor: '25000', membershipId: gym.membership, fields: ['reason'] },
+      },
+      { event_type: 'site.created', history_category: 'site', site_id: secondSite, member_id: null, member_code: null, metadata: {} },
+      { event_type: 'site.updated', history_category: 'site', site_id: gym.site, member_id: null, member_code: null, metadata: {} },
+      { event_type: 'staff_membership.deactivated', history_category: 'staff', site_id: null, member_id: null, member_code: null, metadata: {} },
+    ]);
+    expect(await admin`SELECT member_id, personal_values FROM private.audit_event_personal_values`).toEqual([
+      { member_id: gym.member, personal_values: { reason: 'Ancienne erreur' } },
+    ]);
+  });
 });

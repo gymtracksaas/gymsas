@@ -78,10 +78,12 @@ type HistoryEntry = {
   sites: { addedIds: string[]; removedIds: string[] } | null;
 };
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
 function recordOf(value: unknown): Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : {};
+  return isRecord(value) ? value : {};
 }
 
 function textOf(value: unknown): string | null {
@@ -120,11 +122,9 @@ function isPersonal(field: string): field is PersonalField {
 function entryChanges(metadata: Record<string, unknown>, personal: Record<string, unknown>) {
   const recorded = recordOf(metadata.changes);
   return changeFields.flatMap((field) => {
-    if (field === 'roleName') {
-      const change = roleChange(metadata);
-      return change ? [{ field, ...change }] : [];
-    }
-    const change = changeOf(isPersonal(field) ? personal[field] : recorded[field]);
+    const change = field === 'roleName'
+      ? roleChange(metadata)
+      : changeOf(isPersonal(field) ? personal[field] : recorded[field]);
     return change ? [{ field, ...change }] : [];
   });
 }

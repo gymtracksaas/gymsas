@@ -428,7 +428,7 @@ export class StaffWriteService {
             deliveryIntentId: null,
           };
         }
-        let toRoleName: string;
+        let toRoleName: string | null;
         if (input.rolePreset === 'cashier') {
           const role = await this.loadAssignmentRole(tx, scope.organizationId, current.customRoleId);
           if (!role || !matchesCashierRole(role.storedKeys) ||
