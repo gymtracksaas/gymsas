@@ -370,8 +370,8 @@ function previewDetails(planEffective: boolean, periodEffective: boolean) {
     columns: sql`
       page.membership_id AS "membershipId",
       ${periodSelect},
-      ${customers.firstName} || ' ' || ${customers.lastName} AS name,
-      ${customers.firstName} AS "firstName",
+      ${customers.fullName} AS name,
+      COALESCE(${customers.firstName}, ${customers.fullName}) AS "firstName",
       ${memberNumberSql} AS "memberNumber",
       ${memberCodeSql} AS "memberCode",
       ${customers.phone} AS phone,
