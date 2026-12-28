@@ -173,7 +173,8 @@ export class AdminProvisioningService {
       page: pageInput,
       query,
       status,
-    }: { page?: unknown; query?: unknown; status?: unknown },
+      subscription,
+    }: { page?: unknown; query?: unknown; status?: unknown; subscription?: unknown },
   ) {
     return this.credentialGate.withAllowedIdentityRead(
       user,
@@ -207,9 +208,30 @@ export class AdminProvisioningService {
           status !== 'suspended'
         )
           throw new BadRequestException('Invalid lifecycle status');
+        if (
+          subscription !== undefined &&
+          subscription !== 'trial' &&
+          subscription !== 'active' &&
+          subscription !== 'ending_soon' &&
+          subscription !== 'expired' &&
+          subscription !== 'suspended'
+        )
+          throw new BadRequestException('Invalid subscription filter');
 
         const search = query?.trim();
         const limit = 20;
+        const subscriptionPredicate =
+          subscription === undefined
+            ? undefined
+            : subscription === 'suspended'
+              ? eq(organizations.status, 'suspended')
+              : sql`(
+                  ${organizations.status} <> 'suspended'
+                  AND EXISTS (
+                    SELECT 1 FROM private.gym_subscription(${organizations.id}) AS sub
+                    WHERE sub.state = ${subscription}
+                  )
+                )`;
         const organizationsPage = await tx
           .select()
           .from(organizations)
@@ -218,6 +240,7 @@ export class AdminProvisioningService {
               status === undefined
                 ? undefined
                 : eq(organizations.status, status),
+              subscriptionPredicate,
               search
                 ? sql`(
             strpos(lower(${organizations.name}), lower(${search})) = 1
@@ -246,6 +269,16 @@ export class AdminProvisioningService {
           organizationId: string;
           siteCount: number;
           activeOwnerCount: number;
+          ownerName: string | null;
+          memberCount: number | null;
+          lastActivityAt: string | Date | null;
+          subscriptionId: string | null;
+          planName: string | null;
+          subscriptionState: string | null;
+          subscriptionTrial: boolean | null;
+          memberLimit: number | null;
+          subscriptionStartsAt: string | Date | null;
+          subscriptionEndsAt: string | Date | null;
           invitationId: string | null;
           targetEmail: string | null;
           targetRole: string | null;
@@ -269,6 +302,20 @@ export class AdminProvisioningService {
           (SELECT count(*)::int FROM app.staff_memberships m
             WHERE m.organization_id = o.id
               AND m.role = 'owner' AND m.revoked_at IS NULL) AS "activeOwnerCount",
+          (SELECT m.display_name FROM app.staff_memberships m
+            WHERE m.organization_id = o.id
+              AND m.role = 'owner' AND m.revoked_at IS NULL
+            ORDER BY m.created_at ASC, m.id ASC
+            LIMIT 1) AS "ownerName",
+          COALESCE(u.member_count, 0)::int AS "memberCount",
+          u.last_activity_at::text AS "lastActivityAt",
+          sub.subscription_id AS "subscriptionId",
+          sub.plan_name AS "planName",
+          sub.state AS "subscriptionState",
+          sub.is_trial AS "subscriptionTrial",
+          sub.member_limit AS "memberLimit",
+          sub.starts_at::text AS "subscriptionStartsAt",
+          sub.ends_at::text AS "subscriptionEndsAt",
           i.id AS "invitationId",
           i.target_email AS "targetEmail",
           i.target_role AS "targetRole",
@@ -276,6 +323,8 @@ export class AdminProvisioningService {
           i.created_at AS "createdAt"
         FROM (SELECT unnest(ARRAY[${idList}]::uuid[]) AS id) o
         LEFT JOIN latest_invitation i ON i.organization_id = o.id
+        LEFT JOIN private.admin_organization_usage_metrics(ARRAY[${idList}]::uuid[]) u ON u.organization_id = o.id
+        LEFT JOIN LATERAL private.gym_subscription(o.id) sub ON true
       `);
         const directory = new Map(
           directoryRows.map((item) => [item.organizationId, item]),
@@ -294,6 +343,21 @@ export class AdminProvisioningService {
                   createdAt: new Date(entry.createdAt as string | Date),
                 }
               : null;
+            const currentSubscription = entry?.subscriptionId
+              ? {
+                  id: entry.subscriptionId,
+                  planName: entry.planName as string,
+                  state: entry.subscriptionState as string,
+                  trial: Boolean(entry.subscriptionTrial),
+                  memberLimit: entry.memberLimit === null || entry.memberLimit === undefined
+                    ? null
+                    : Number(entry.memberLimit),
+                  startsAt: new Date(entry.subscriptionStartsAt as string | Date).toISOString(),
+                  endsAt: entry.subscriptionEndsAt
+                    ? new Date(entry.subscriptionEndsAt).toISOString()
+                    : null,
+                }
+              : null;
             return {
               organization,
               readiness: organizationReadiness(
@@ -301,6 +365,12 @@ export class AdminProvisioningService {
                 Number(entry?.activeOwnerCount ?? 0),
               ),
               invitations: invitation ? [invitation] : [],
+              ownerName: entry?.ownerName ?? null,
+              memberCount: Number(entry?.memberCount ?? 0),
+              lastActivityAt: entry?.lastActivityAt
+                ? new Date(entry.lastActivityAt).toISOString()
+                : null,
+              subscription: currentSubscription,
             };
           }),
         };

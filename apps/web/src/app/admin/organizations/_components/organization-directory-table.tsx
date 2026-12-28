@@ -23,7 +23,10 @@ import {
   type OrganizationDirectoryRow,
   type OrganizationDirectoryView,
 } from "./organization-directory.ts";
-import { LifecycleStatusBadge } from "../../_components/admin-badge";
+import { AdminBadge, LifecycleStatusBadge } from "../../_components/admin-badge";
+import { subscriptionState } from "../../_components/subscription-text";
+import { AdminWhatsappButton } from "./admin-whatsapp-popup";
+import type { SubscriptionDirectoryFilter } from "./organization-directory.ts";
 
 const STATUS_OPTIONS: readonly {
   readonly value: LifecycleStatusFilter;
@@ -32,6 +35,18 @@ const STATUS_OPTIONS: readonly {
   { value: "all", label: "All lifecycle statuses" },
   { value: "provisioning", label: "Provisioning" },
   { value: "active", label: "Active" },
+  { value: "suspended", label: "Suspended" },
+];
+
+const SUBSCRIPTION_FILTER_OPTIONS: readonly {
+  readonly value: SubscriptionDirectoryFilter;
+  readonly label: string;
+}[] = [
+  { value: "all", label: "All subscription states" },
+  { value: "trial", label: "Trial" },
+  { value: "active", label: "Active" },
+  { value: "ending_soon", label: "Ending soon" },
+  { value: "expired", label: "Expired" },
   { value: "suspended", label: "Suspended" },
 ];
 
@@ -91,7 +106,7 @@ function DirectoryFilters({ filters }: { filters: OrganizationDirectoryFilters }
       aria-label="Filter organizations"
       className="rounded-2xl border border-border bg-card p-5"
     >
-      <div className="grid gap-4 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_auto] sm:items-start">
+      <div className="grid gap-4 sm:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)_minmax(0,1fr)_auto] sm:items-start">
         <div>
           <label
             className="block text-sm font-medium text-foreground"
@@ -123,6 +138,26 @@ function DirectoryFilters({ filters }: { filters: OrganizationDirectoryFilters }
             name="status"
           >
             {STATUS_OPTIONS.map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label}
+              </option>
+            ))}
+          </NativeSelect>
+        </div>
+        <div>
+          <label
+            className="block text-sm font-medium text-foreground"
+            htmlFor="organization-subscription"
+          >
+            Subscription state
+          </label>
+          <NativeSelect
+            className={`${controlClass} cursor-pointer`}
+            id="organization-subscription"
+            defaultValue={filters.subscription ?? "all"}
+            name="subscription"
+          >
+            {SUBSCRIPTION_FILTER_OPTIONS.map((option) => (
               <option key={option.value} value={option.value}>
                 {option.label}
               </option>
@@ -227,6 +262,18 @@ function OrganizationTable({ rows }: { rows: readonly OrganizationDirectoryRow[]
                 Lifecycle
               </th>
               <th className="px-5 py-3.5 font-semibold" scope="col">
+                Plan
+              </th>
+              <th className="px-5 py-3.5 font-semibold" scope="col">
+                Members
+              </th>
+              <th className="px-5 py-3.5 font-semibold" scope="col">
+                End date
+              </th>
+              <th className="px-5 py-3.5 font-semibold" scope="col">
+                Last activity
+              </th>
+              <th className="px-5 py-3.5 font-semibold" scope="col">
                 Timezone
               </th>
               <th className="px-5 py-3.5 font-semibold" scope="col">
@@ -278,6 +325,27 @@ function OrganizationRow({ row }: { row: OrganizationDirectoryRow }) {
       <td className="px-5 py-4 align-top">
         <LifecycleStatusBadge status={row.status} />
       </td>
+      <td className="px-5 py-4 align-top">
+        {row.plan ? (
+          <div className="space-y-1">
+            <span className="block font-medium text-foreground">{row.plan.name}</span>
+            <AdminBadge tone={subscriptionState(row.plan).tone}>
+              {subscriptionState(row.plan).label}
+            </AdminBadge>
+          </div>
+        ) : (
+          <span className="text-xs text-muted-foreground">No plan</span>
+        )}
+      </td>
+      <td className="whitespace-nowrap px-5 py-4 align-top text-foreground">
+        {row.membersUsed ?? "0"}
+      </td>
+      <td className="whitespace-nowrap px-5 py-4 align-top text-foreground">
+        {row.endDate ?? <span className="text-xs text-muted-foreground">No end date</span>}
+      </td>
+      <td className="whitespace-nowrap px-5 py-4 align-top text-xs text-muted-foreground">
+        {row.lastActivity ?? "No activity yet"}
+      </td>
       <td className="whitespace-nowrap px-5 py-4 align-top font-mono text-xs text-foreground/80">
         {row.timezone}
       </td>
@@ -318,9 +386,12 @@ function OrganizationRow({ row }: { row: OrganizationDirectoryRow }) {
         )}
       </td>
       <td className="whitespace-nowrap px-5 py-4 align-top text-right">
-        <Link className={`font-semibold ${linkClass}`} href={organizationDetailHref(row.id)} prefetch={false}>
-          Manage →
-        </Link>
+        <div className="inline-flex items-center justify-end gap-3">
+          <AdminWhatsappButton compact organizationId={row.id} organizationName={row.name} />
+          <Link className={`font-semibold ${linkClass}`} href={organizationDetailHref(row.id)} prefetch={false}>
+            Manage →
+          </Link>
+        </div>
       </td>
     </tr>
   );

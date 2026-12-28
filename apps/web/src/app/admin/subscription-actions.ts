@@ -5,8 +5,9 @@ import { redirect } from "next/navigation";
 
 import { isAdminSessionFailure } from "@/lib/api/admin";
 import {
-  assignGymSubscription, cancelGymSubscription, changeGymSubscriptionEnd, createGymtrackPlan, subscriptionErrorMessage,
-  updateGymtrackPlan,
+  assignGymSubscription, cancelGymSubscription, cancelGymSubscriptionPayment, changeGymSubscriptionEnd,
+  checkAdminWhatsappTarget, createGymtrackPlan, previewCancelGymSubscriptionPayment, recordGymSubscriptionPayment,
+  subscriptionErrorMessage, updateGymtrackPlan, type AdminWhatsappTarget, type PaymentCancelPreview,
 } from "@/lib/api/admin-subscriptions";
 import { organizationDetailHref } from "./organizations/_components/organization-directory.ts";
 
@@ -66,4 +67,74 @@ export async function cancelSubscriptionAction(
   organizationId: string, subscriptionId: string, previous: SubscriptionActionState,
 ) {
   return save(previous, organizationDetailHref(organizationId), () => cancelGymSubscription(organizationId, subscriptionId));
+}
+
+export async function recordGymPaymentAction(
+  organizationId: string,
+  subscriptionId: string,
+  previous: SubscriptionActionState,
+  formData: FormData,
+): Promise<SubscriptionActionState> {
+  return save(previous, organizationDetailHref(organizationId), () =>
+    recordGymSubscriptionPayment(organizationId, subscriptionId, {
+      id: text(formData, "id") ?? "",
+      amount: text(formData, "amount"),
+      paidOn: text(formData, "paidOn"),
+      methodNote: text(formData, "methodNote"),
+      newEndsOn: text(formData, "newEndsOn"),
+    }));
+}
+
+export type PreviewCancelPaymentResult =
+  | { readonly ok: true; readonly preview: PaymentCancelPreview }
+  | { readonly ok: false; readonly message: string };
+
+export async function previewCancelGymPaymentAction(
+  organizationId: string,
+  paymentId: string,
+): Promise<PreviewCancelPaymentResult> {
+  try {
+    const preview = await previewCancelGymSubscriptionPayment(organizationId, paymentId);
+    return { ok: true, preview };
+  } catch (error) {
+    if (isAdminSessionFailure(error)) {
+      redirect("/login");
+    }
+    return { ok: false, message: subscriptionErrorMessage(error) };
+  }
+}
+
+export async function cancelGymPaymentAction(
+  organizationId: string,
+  paymentId: string,
+  previous: SubscriptionActionState,
+  formData: FormData,
+): Promise<SubscriptionActionState> {
+  const expectedTimelineVersion = text(formData, "expectedTimelineVersion");
+  const hasConfirmed = formData.has("confirmedEndsOn");
+  return save(previous, organizationDetailHref(organizationId), () =>
+    cancelGymSubscriptionPayment(organizationId, paymentId, {
+      reason: text(formData, "reason"),
+      ...(expectedTimelineVersion ? { expectedTimelineVersion } : {}),
+      ...(hasConfirmed ? { confirmedEndsOn: text(formData, "confirmedEndsOn") || null } : {}),
+      correctionReason: text(formData, "correctionReason"),
+    }));
+}
+
+export type AdminWhatsappCheckResult =
+  | { readonly ok: true; readonly target: AdminWhatsappTarget }
+  | { readonly ok: false; readonly message: string };
+
+export async function checkAdminWhatsappAction(
+  organizationId: string,
+): Promise<AdminWhatsappCheckResult> {
+  try {
+    const target = await checkAdminWhatsappTarget(organizationId);
+    return { ok: true, target };
+  } catch (error) {
+    if (isAdminSessionFailure(error)) {
+      redirect("/login");
+    }
+    return { ok: false, message: subscriptionErrorMessage(error) };
+  }
 }

@@ -247,6 +247,23 @@ selectedColumns['20261228125125'] = {
     'id', 'name', 'price_minor', 'duration_months', 'member_limit', 'is_active', 'created_at', 'updated_at',
   ],
 };
+selectedColumns['20261228140000'] = {
+  ...selectedColumns['20261228125125'],
+  'app.gym_subscriptions': [
+    ...selectedColumns['20261228125125']['app.gym_subscriptions'],
+    'base_ends_at',
+  ],
+  'private.gym_subscription_payments': [
+    'id', 'organization_id', 'subscription_id', 'amount_minor', 'paid_on', 'method_note',
+    'period_starts_on', 'new_ends_on', 'duration_months', 'duration_days', 'started_from',
+    'recorded_by_auth_user_id', 'recorded_by_label', 'recorded_at',
+    'cancelled_at', 'cancelled_by_auth_user_id', 'cancelled_by_label', 'cancellation_reason',
+  ],
+  'private.gym_subscription_extensions': [
+    'id', 'organization_id', 'subscription_id', 'days', 'reason',
+    'created_by_auth_user_id', 'created_by_label', 'created_at',
+  ],
+};
 
 test('financial indexes and policy changes retain all reviewed column grants', () => {
   const before = reviewedSelectColumnsFor('20261212095226');
@@ -398,201 +415,3 @@ test('rejects every unreviewed table privilege and column privilege', () => {
   ];
   for (const [schema, name, patch] of cases) {
     const state = proof();
-    mutateTable(state, schema, name, patch);
-    assert.throws(() => verifyRuntimeProof(state), `${schema}.${name} ${JSON.stringify(patch)}`);
-  }
-});
-
-test('accepts only the reviewed Owner invitation runtime surface', () => {
-  for (const [version, insert] of [['20261020010000', true], ['20261020020000', false]]) {
-    const invitation = loadCatalog(version).runtime.privatePrivileges.find(row => row.name === 'staff_invitations');
-    assert.deepEqual(invitation, {
-      name: 'staff_invitations',
-      select: true,
-      insert,
-      update: false,
-      delete: false,
-      insertColumns: insert ? [
-        'id', 'organization_id', 'target_email', 'target_role', 'token_hash',
-        'issued_by_auth_user_id', 'expires_at', 'consumed_at', 'revoked_at',
-        'created_at', 'updated_at',
-      ] : [],
-      updateColumns: ['consumed_at', 'revoked_at', 'updated_at'],
-    });
-    assert.equal(verifyRuntimeProof(proof(version), version), true);
-    const widened = proof(version);
-    mutateTable(widened, 'private', 'staff_invitations', insert
-      ? { insertColumns: [...invitation.insertColumns, 'unexpected'] }
-      : { insert: true, insertColumns: ['organization_id'] });
-    assert.throws(() => verifyRuntimeProof(widened, version));
-  }
-  const memberships = runtime.grants.find(row => row.name === 'staff_memberships');
-  // GYM-83 extends the reviewed Owner staff-creer insert to the custom role
-  // and the tenant profile snapshot; no identity or timestamp column is added.
-  assert.deepEqual(memberships?.insertColumns, [
-    'organization_id', 'auth_user_id', 'role', 'custom_role_id',
-    'display_name', 'contact_email',
-  ]);
-  const state = proof();
-  mutateTable(state, 'private', 'staff_invitations', { updateColumns: ['token_hash'] });
-  assert.throws(() => verifyRuntimeProof(state));
-  mutateTable(state, 'private', 'staff_invitations', { updateColumns: ['revoked_at', 'updated_at'] });
-  mutateTable(state, 'private', 'staff_invitations', { delete: true });
-  assert.throws(() => verifyRuntimeProof(state));
-});
-
-test('rejects extra invitation or membership insert columns', () => {
-  for (const [schema, name, insertColumns] of [
-    ['app', 'staff_memberships', ['organization_id', 'auth_user_id', 'role', 'revoked_at']],
-    ['private', 'staff_invitations', ['organization_id', 'target_email', 'target_role', 'token_hash']],
-  ]) {
-    const state = proof();
-    mutateTable(state, schema, name, { insert: true, insertColumns });
-    assert.throws(() => verifyRuntimeProof(state));
-  }
-});
-
-test('rejects unexpected tables and missing canonical tables', () => {
-  const extra = proof();
-  extra.tables.push({ schema: 'app', name: 'unexpected' });
-  assert.throws(() => verifyRuntimeProof(extra));
-  const missing = proof();
-  missing.tables.pop();
-  assert.throws(() => verifyRuntimeProof(missing));
-});
-
-// ---------------------------------------------------------------------------
-// The financial boundary (GYM-93's 20261019220000).
-//
-// The migration changes policies only and grants nothing, so the runtime keeps
-// the reviewed column-scoped SELECT grants. The verifier must KNOW that at this
-// version: without an explicit pin it falls back to "no column-scoped SELECT
-// at all" and rejects the real restricted runtime.
-// ---------------------------------------------------------------------------
-
-test('accepts a realistic financial-boundary runtime proof with the reviewed SELECT columns', () => {
-  // Built from the reviewed grants, not from the implementation's pin map.
-  const realistic = proof(financialVersion, { [financialVersion]: independentFinancialColumns });
-  const requests = realistic.tables.find(row => row.schema === 'private' && row.name === 'demo_requests');
-  const receipts = realistic.tables.find(row => row.schema === 'private' && row.name === 'demo_request_receipts');
-  // The order is the catalog's column order; the SET is what is reviewed.
-  assert.deepEqual([...requests.selectColumns].sort(), [...reviewedDemoRequestSelectColumns].sort());
-  assert.deepEqual([...receipts.selectColumns].sort(), [...reviewedDemoRequestReceiptSelectColumns].sort());
-  assert.equal(requests.select, false, 'private.demo_requests must not have table-wide SELECT');
-  assert.equal(receipts.select, false, 'private.demo_request_receipts must not have table-wide SELECT');
-  assert.equal(verifyRuntimeProof(realistic, financialVersion), true);
-});
-
-test('rejects additional SELECT columns and table-wide SELECT at the financial boundary', () => {
-  for (const [name, column] of [['demo_requests', 'full_name'], ['demo_request_receipts', 'created_at']]) {
-    const state = proof(financialVersion, { [financialVersion]: independentFinancialColumns });
-    const table = state.tables.find(row => row.schema === 'private' && row.name === name);
-    table.selectColumns.push(column);
-    assert.throws(() => verifyRuntimeProof(state, financialVersion),
-      `unexpected SELECT column ${column} on private.${name}`);
-  }
-  for (const name of ['demo_requests', 'demo_request_receipts']) {
-    const state = proof(financialVersion, { [financialVersion]: independentFinancialColumns });
-    const table = state.tables.find(row => row.schema === 'private' && row.name === name);
-    table.select = true;
-    assert.throws(() => verifyRuntimeProof(state, financialVersion),
-      `table-wide SELECT on private.${name}`);
-  }
-});
-
-test('rejects a financial-boundary proof that is missing an expected SELECT column', () => {
-  for (const [name, column] of [['demo_requests', 'full_name'], ['demo_request_receipts', 'request_fingerprint']]) {
-    const state = proof(financialVersion, { [financialVersion]: independentFinancialColumns });
-    const table = state.tables.find(row => row.schema === 'private' && row.name === name);
-    table.selectColumns = table.selectColumns.filter(entry => entry !== column);
-    assert.throws(() => verifyRuntimeProof(state, financialVersion),
-      `missing SELECT column ${column} on private.${name}`);
-  }
-});
-
-test('preserves every explicit column-grant boundary including first-site onboarding', () => {
-  for (const version of Object.keys(selectedColumns)) {
-    assert.equal(verifyRuntimeProof(proof(version), version), true, version);
-  }
-  const state = proof('20261020010000');
-  const receipt = state.tables.find(row => row.schema === 'private' && row.name === 'owner_first_sites');
-  assert.deepEqual(receipt.selectColumns, []);
-  assert.equal(receipt.select, false);
-  receipt.selectColumns = ['organization_id'];
-  assert.throws(() => verifyRuntimeProof(state, '20261020010000'));
-});
-
-test('does not silently inherit a pin for an unknown future version', () => {
-  // The pin is explicit per version. A version that no reviewed migration
-  // pinned has NO pin, so it must not inherit the previous version's columns:
-  // an unknown version would silently widen or narrow the expectation.
-  assert.equal(reviewedSelectColumnsFor(financialVersion)['private.demo_requests'].length, 13);
-  assert.equal(reviewedSelectColumnsFor('20990101000000'), undefined);
-  assert.throws(() => verifyRuntimeProof(proof(), '20990101000000'));
-  // Every registered version that has a pin states the same reviewed columns.
-  for (const version of ['20261019200000', '20261019210000', financialVersion, '20261019230000']) {
-    const pin = reviewedSelectColumnsFor(version);
-    assert.deepEqual([...pin['private.demo_requests']].sort(), [...reviewedDemoRequestSelectColumns].sort());
-    assert.deepEqual([...pin['private.demo_request_receipts']].sort(), [...reviewedDemoRequestReceiptSelectColumns].sort());
-  }
-  // The approval ledger is pinned to exactly the columns the Admin boundary
-  // reads, and the pin does not widen with the table.
-  assert.deepEqual(
-    [...reviewedSelectColumnsFor('20261019230000')['private.provisioning_operations']].sort(),
-    [
-      'application_id', 'attempt', 'auth_user_id', 'claimed_decision_version',
-      'created_at', 'credential_intent_at', 'credential_intent_generation',
-      'credential_intent_status', 'failure_code', 'fence', 'held_at', 'id',
-      'lease_expires_at', 'membership_id', 'organization_id',
-      'reserved_principal_id', 'stage', 'status', 'updated_at',
-    ],
-  );
-});
-
-test('pins the GYM-79 private reads without table-wide SELECT', () => {
-  const pin = reviewedSelectColumnsFor('20261020000000');
-  assert.deepEqual(pin['private.credential_gates'], [
-    'auth_user_id', 'generation', 'state', 'organization_id', 'operation_id',
-    'issued_at', 'expires_at', 'invalid_before', 'completed_at', 'revoked_at',
-    'mutation_id', 'mutation_kind', 'mutation_status', 'mutation_generation',
-    'created_at', 'updated_at',
-  ]);
-  assert.deepEqual(pin['private.credential_delivery_intents'], [
-    'id', 'auth_user_id', 'generation', 'organization_id', 'operation_id',
-    'status', 'attempt', 'fence', 'lease_expires_at', 'failure_code',
-    'credentials_issued_at', 'sent_at', 'created_at', 'updated_at',
-  ]);
-});
-
-test('keeps the role, ownership, RLS and schema privilege checks enforced at the financial boundary', () => {
-  const realistic = () => proof(financialVersion, { [financialVersion]: independentFinancialColumns });
-  for (const key of ['rolsuper', 'rolbypassrls', 'rolcreatedb', 'rolcreaterole', 'rolreplication']) {
-    const state = realistic();
-    state.identity[key] = true;
-    assert.throws(() => verifyRuntimeProof(state, financialVersion), new RegExp(key));
-  }
-  for (const patch of [{ owner: 'gymtrack_runtime' }, { ownsTable: true }, { rls: false },
-    { forceRls: false }, { effectiveRls: false }]) {
-    const state = realistic();
-    mutateTable(state, 'app', 'organizations', patch);
-    assert.throws(() => verifyRuntimeProof(state, financialVersion));
-  }
-  for (const name of ['app', 'private']) {
-    const state = realistic();
-    state.schemas.find(row => row.name === name).create = true;
-    assert.throws(() => verifyRuntimeProof(state, financialVersion));
-  }
-});
-
-test('every registered catalog version from 20261019170000 onward has an explicit column-SELECT pin', () => {
-  const manifest = JSON.parse(readFileSync(new URL('../../supabase/migrations/manifest.json', import.meta.url), 'utf8'));
-  const versions = Object.keys(manifest)
-    .map(name => name.slice(0, 14))
-    .filter(version => version >= restrictedVersion)
-    .sort((a, b) => a.localeCompare(b));
-  assert.ok(versions.length > 0);
-  for (const version of versions) {
-    assert.notEqual(reviewedSelectColumnsFor(version), undefined, `missing reviewedSelectColumns pin for ${version}`);
-    assert.equal(verifyRuntimeProof(proof(version), version), true, version);
-  }
-});

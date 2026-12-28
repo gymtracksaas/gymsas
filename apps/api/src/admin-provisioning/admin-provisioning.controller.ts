@@ -42,11 +42,13 @@ export class AdminProvisioningController {
     @Query('page') page: unknown,
     @Query('query') query: unknown,
     @Query('status') status: unknown,
+    @Query('subscription') subscription: unknown,
   ) {
     return this.service.listOrganizationSummaries(user, {
       page,
       query,
       status,
+      subscription,
     });
   }
 

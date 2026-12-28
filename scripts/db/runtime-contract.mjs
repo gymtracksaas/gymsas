@@ -235,6 +235,23 @@ reviewedSelectColumns['20261228125125'] = {
     'id', 'name', 'price_minor', 'duration_months', 'member_limit', 'is_active', 'created_at', 'updated_at',
   ],
 };
+reviewedSelectColumns['20261228140000'] = {
+  ...reviewedSelectColumns['20261228125125'],
+  'app.gym_subscriptions': [
+    ...reviewedSelectColumns['20261228125125']['app.gym_subscriptions'],
+    'base_ends_at',
+  ],
+  'private.gym_subscription_payments': [
+    'id', 'organization_id', 'subscription_id', 'amount_minor', 'paid_on', 'method_note',
+    'period_starts_on', 'new_ends_on', 'duration_months', 'duration_days', 'started_from',
+    'recorded_by_auth_user_id', 'recorded_by_label', 'recorded_at',
+    'cancelled_at', 'cancelled_by_auth_user_id', 'cancelled_by_label', 'cancellation_reason',
+  ],
+  'private.gym_subscription_extensions': [
+    'id', 'organization_id', 'subscription_id', 'days', 'reason',
+    'created_by_auth_user_id', 'created_by_label', 'created_at',
+  ],
+};
 
 /**
  * The reviewed column-scoped SELECT pins of one catalog version.
