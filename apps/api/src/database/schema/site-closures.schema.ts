@@ -69,6 +69,8 @@ export const siteClosureExtensions = app.table(
     closureId: uuid('closure_id').notNull(),
     customerId: uuid('customer_id').notNull(),
     membershipId: uuid('membership_id').notNull(),
+    beforeStartDate: date('before_start_date', { mode: 'string' }).notNull(),
+    afterStartDate: date('after_start_date', { mode: 'string' }).notNull(),
     beforeEndDate: date('before_end_date', { mode: 'string' }).notNull(),
     afterEndDate: date('after_end_date', { mode: 'string' }).notNull(),
     lostDays: integer('lost_days').notNull(),
@@ -85,14 +87,23 @@ export const siteClosureExtensions = app.table(
       t.closureId,
       t.membershipId,
     ),
-    check('site_closure_extensions_lost_days_check', sql`${t.lostDays} > 0`),
+    check('site_closure_extensions_lost_days_check', sql`${t.lostDays} >= 0`),
     check(
       'site_closure_extensions_dates_check',
-      sql`${t.afterEndDate} = ${t.beforeEndDate} + ${t.lostDays}`,
+      sql`${t.afterStartDate} >= ${t.beforeStartDate}
+        AND ${t.afterEndDate} >= ${t.afterStartDate}
+        AND ${t.afterEndDate} = ${t.beforeEndDate}
+          + (${t.afterStartDate} - ${t.beforeStartDate}) + ${t.lostDays}
+        AND (${t.lostDays} > 0 OR ${t.afterStartDate} > ${t.beforeStartDate})`,
     ),
     check(
       'site_closure_extensions_status_check',
       sql`${t.status} IN ('active', 'undone')`,
+    ),
+    check(
+      'site_closure_extensions_undo_check',
+      sql`(${t.status} = 'active' AND ${t.undoneByAuthUserId} IS NULL AND ${t.undoneAt} IS NULL)
+        OR (${t.status} = 'undone' AND ${t.undoneByAuthUserId} IS NOT NULL AND ${t.undoneAt} IS NOT NULL)`,
     ),
     foreignKey({
       name: 'site_closure_extensions_closure_fkey',

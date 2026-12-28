@@ -16,6 +16,7 @@ const id = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const previewCandidate = {
   membershipId: id(10), name: "Amina Idrissi", memberCode: 124,
   currentEndDate: "2026-04-30", lostDays: 5, newEndDate: "2026-05-05",
+  movedCount: 0, movedStartDate: null, movedEndDate: null, skipReason: null,
 };
 const candidate = {
   ...previewCandidate, memberId: id(11), firstName: "Amina", phone: "+212612345678",
@@ -32,6 +33,7 @@ const detail = {
 };
 const change = {
   membershipId: id(10), extensionId: id(30), memberId: id(11), name: "Amina Idrissi",
+  beforeStartDate: "2026-04-30", afterStartDate: "2026-04-30",
   beforeEndDate: "2026-04-30", afterEndDate: "2026-05-05", lostDays: 5,
   periods: [{
     periodId: id(40),
@@ -79,8 +81,13 @@ test("a list, its detail and its summary keep the counts and dates of the API", 
 });
 
 test("an extension and an undo return the changed periods and skipped members", () => {
-  const extended = { closureId: id(20), extendedCount: 1, alreadyExtended: 0, extended: [change], detail };
+  const extended = {
+    closureId: id(20), extendedCount: 1, alreadyExtended: 0, skippedCount: 0,
+    extended: [change], skipped: [], detail,
+  };
   assert.deepEqual(closureExtendResponse(extended), extended);
+  const knocked = { ...extended, skippedCount: 1, skipped: [{ membershipId: id(10), memberId: id(11), name: "Amina Idrissi", reason: "successor_site" }] };
+  assert.deepEqual(closureExtendResponse(knocked), knocked);
   const undone = {
     closureId: id(20), restoredCount: 0, skippedCount: 1, restored: [],
     skipped: [{ membershipId: id(10), memberId: id(11), extensionId: id(30), reason: "changed" }],
@@ -88,7 +95,17 @@ test("an extension and an undo return the changed periods and skipped members", 
   };
   assert.deepEqual(closureUndoResponse(undone), undone);
   assert.throws(() => closureExtendResponse({ ...extended, extended: [{ ...change, periods: [{ ...change.periods[0], periodId: "x" }] }] }));
+  assert.throws(() => closureExtendResponse({ ...extended, skipped: [{ ...knocked.skipped[0], reason: "other" }] }));
   assert.throws(() => closureUndoResponse({ ...undone, skipped: [{ ...undone.skipped[0], reason: 1 }] }));
+  const movedPreview = {
+    siteId: id(2), siteName: "Centre", startsOn: "2026-02-10", endsOn: "2026-02-14",
+    closureDays: 5, concernedCount: 1, limit: 25, offset: 0, hasMore: false,
+    candidates: [{
+      ...previewCandidate, movedCount: 1, movedStartDate: "2026-03-06", movedEndDate: "2026-04-06",
+    }],
+  };
+  assert.deepEqual(closurePreviewResponse(movedPreview), movedPreview);
+  assert.throws(() => closurePreviewResponse({ ...movedPreview, candidates: [{ ...movedPreview.candidates[0], skipReason: "other" }] }));
 
   const many = Array.from({ length: 201 }, (_, index) => ({ ...change, membershipId: id(1000 + index) }));
   assert.equal(closureExtendResponse({ ...extended, extendedCount: 201, extended: many }).extended.length, 201);

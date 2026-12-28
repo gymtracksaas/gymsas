@@ -172,6 +172,99 @@ async function seedScenario(admin: CustomerPostgresHarness['admin'], gym: Gym): 
   return rest;
 }
 
+async function addCustomer(admin: CustomerPostgresHarness['admin'], gym: Gym, name: string, siteId = gym.siteA) {
+  const id = randomUUID();
+  const [first, ...rest] = name.split(' ');
+  await admin`INSERT INTO app.customers(
+    id,organization_id,site_id,full_name,first_name,last_name,phone,status
+  ) VALUES (
+    ${id},${gym.org},${siteId},${name},${first},${rest.join(' ') || first},
+    ${`+2126${Math.floor(Math.random() * 1e8).toString().padStart(8, '0')}`},'active'
+  )`;
+  return id;
+}
+
+async function addMembership(admin: CustomerPostgresHarness['admin'], gym: Gym, input: {
+  customerId: string;
+  siteId?: string;
+  start: string;
+  end: string;
+  status?: string;
+  periods: Array<[string, string, string]>;
+}) {
+  const id = randomUUID();
+  const siteId = input.siteId ?? gym.siteA;
+  await admin`INSERT INTO app.memberships(
+    id,organization_id,site_id,customer_id,membership_plan_id,start_date,end_date,status
+  ) VALUES (
+    ${id},${gym.org},${siteId},${input.customerId},${gym.plan},
+    ${input.start}::date,${input.end}::date,${input.status ?? 'active'}
+  )`;
+  const periodIds: string[] = [];
+  for (const [startsOn, endsOnExclusive, dueDate] of input.periods) {
+    const periodId = randomUUID();
+    periodIds.push(periodId);
+    await admin`INSERT INTO app.membership_periods(
+      id,organization_id,site_id,customer_id,membership_id,
+      starts_on,ends_on_exclusive,due_date,price_minor,status
+    ) VALUES (
+      ${periodId},${gym.org},${siteId},${input.customerId},${id},
+      ${startsOn}::date,${endsOnExclusive}::date,${dueDate}::date,25000,'expected'
+    )`;
+  }
+  return { id, periodIds };
+}
+
+async function addCrossSiteMembership(admin: CustomerPostgresHarness['admin'], gym: Gym, input: {
+  customerId: string;
+  siteId: string;
+  start: string;
+  end: string;
+  periods: Array<[string, string, string]>;
+}) {
+  const id = randomUUID();
+  const periodIds: string[] = [];
+  await admin.begin(async (tx) => {
+    await tx`SET LOCAL session_replication_role = replica`;
+    await tx`INSERT INTO app.memberships(
+      id,organization_id,site_id,customer_id,membership_plan_id,start_date,end_date,status,
+      price_minor,interval_months,calendar_rule_id,currency
+    ) VALUES (
+      ${id},${gym.org},${input.siteId},${input.customerId},${gym.plan},
+      ${input.start}::date,${input.end}::date,'active',25000,1,'calendar_anniversary_v1','MAD'
+    )`;
+    for (const [startsOn, endsOnExclusive, dueDate] of input.periods) {
+      const periodId = randomUUID();
+      periodIds.push(periodId);
+      await tx`INSERT INTO app.membership_periods(
+        id,organization_id,site_id,customer_id,membership_id,
+        starts_on,ends_on_exclusive,due_date,price_minor,status
+      ) VALUES (
+        ${periodId},${gym.org},${input.siteId},${input.customerId},${id},
+        ${startsOn}::date,${endsOnExclusive}::date,${dueDate}::date,25000,'expected'
+      )`;
+    }
+  });
+  return { id, periodIds };
+}
+
+async function payPeriod(
+  admin: CustomerPostgresHarness['admin'], gym: Gym, periodId: string,
+  receivedAt = '2026-03-02T10:00:00Z', siteId = gym.siteA,
+) {
+  const id = randomUUID();
+  await admin`INSERT INTO app.payments(
+    id,organization_id,membership_period_id,amount_minor,received_at,recorded_at,
+    recorded_by_auth_user_id,collected_site_id
+  ) VALUES (
+    ${id},${gym.org},${periodId},25000,${receivedAt}::timestamptz,
+    ${receivedAt}::timestamptz,${gym.owner},${siteId}
+  )`;
+  await admin`INSERT INTO app.period_settlements(organization_id,membership_period_id,payment_id)
+    VALUES (${gym.org},${periodId},${id})`;
+  return id;
+}
+
 describe('gym closures on real PostgreSQL', () => {
   let harness: CustomerPostgresHarness;
   let admin: CustomerPostgresHarness['admin'];
@@ -616,7 +709,8 @@ describe('gym closures on real PostgreSQL', () => {
     });
     expect(firstPreview.body.candidates.map((row: { name: string }) => row.name)).toEqual(['B Ends', 'C Starts']);
     expect(Object.keys(firstPreview.body.candidates[0]).sort()).toEqual([
-      'currentEndDate', 'lostDays', 'memberCode', 'membershipId', 'name', 'newEndDate',
+      'currentEndDate', 'lostDays', 'memberCode', 'membershipId', 'movedCount',
+      'movedEndDate', 'movedStartDate', 'name', 'newEndDate', 'skipReason',
     ]);
     const lastPreview = await owner.post('/closures/preview?limit=2&offset=4')
       .send({ siteId: gym.siteA, ...CLOSURE }).expect(200);
@@ -764,6 +858,395 @@ describe('gym closures on real PostgreSQL', () => {
     expect(undoHistory?.count).toBe(1);
   });
 
+  it('moves a paid renewal chain, preserves its receipt and restores the chain on undo', async () => {
+    const gym = await createGym(admin);
+    const owner = memberApi(app, gym.owner, gym.org);
+    const customer = await addCustomer(admin, gym, 'Renewal Paid');
+    const first = await addMembership(admin, gym, {
+      customerId: customer, start: '2026-01-01', end: '2026-02-28',
+      periods: [['2026-01-01', '2026-02-01', '2026-01-01'], ['2026-02-01', '2026-03-01', '2026-02-01']],
+    });
+    const renewal = await addMembership(admin, gym, {
+      customerId: customer, start: '2026-03-01', end: '2026-03-31',
+      periods: [['2026-03-01', '2026-04-01', '2026-03-01']],
+    });
+    const payment = await payPeriod(admin, gym, renewal.periodIds[0]!);
+    const receipt = async () => harness.database.withIdentity(gym.owner, (tx) => tx.execute<{
+      period_start: string; period_end: string;
+    }>(sql`SELECT period_start::text, period_end::text FROM private.payment_receipt_details(
+      ${gym.org}::uuid, ARRAY[${payment}::uuid]
+    )`));
+    const receiptBefore = await receipt();
+    expect(receiptBefore).toMatchObject([{ period_start: '2026-03-01', period_end: '2026-03-31' }]);
+
+    const preview = await owner.post('/closures/preview').send({ siteId: gym.siteA, ...CLOSURE }).expect(200);
+    expect(preview.body).toMatchObject({ concernedCount: 1 });
+    expect(preview.body.candidates).toMatchObject([{
+      membershipId: first.id, name: 'Renewal Paid', lostDays: 5, newEndDate: '2026-03-05',
+      movedCount: 1, movedStartDate: '2026-03-06', movedEndDate: '2026-04-05', skipReason: null,
+    }]);
+
+    const created = await owner.post('/closures').set('Idempotency-Key', 'renewal-create-0001')
+      .send({ siteId: gym.siteA, ...CLOSURE, reason: 'Travaux' }).expect(201);
+    const closureId = created.body.closure.id as string;
+    const detailBefore = await owner.get(`/closures/${closureId}`).expect(200);
+    expect(detailBefore.body.candidates[0]).toMatchObject({
+      membershipId: first.id, movedCount: 1, movedStartDate: '2026-03-06',
+      movedEndDate: '2026-04-05', skipReason: null,
+    });
+
+    const extended = await owner.post(`/closures/${closureId}/extend`)
+      .set('Idempotency-Key', 'renewal-extend-0001').send({}).expect(200);
+    expect(extended.body).toMatchObject({ extendedCount: 2, alreadyExtended: 0, skippedCount: 0, skipped: [] });
+    const firstChange = extended.body.extended.find((item: { membershipId: string }) => item.membershipId === first.id);
+    expect(firstChange).toMatchObject({
+      beforeStartDate: '2026-01-01', afterStartDate: '2026-01-01',
+      beforeEndDate: '2026-02-28', afterEndDate: '2026-03-05', lostDays: 5,
+    });
+    const renewalChange = extended.body.extended.find((item: { membershipId: string }) => item.membershipId === renewal.id);
+    expect(renewalChange).toMatchObject({
+      beforeStartDate: '2026-03-01', afterStartDate: '2026-03-06',
+      beforeEndDate: '2026-03-31', afterEndDate: '2026-04-05', lostDays: 0,
+    });
+    expect(renewalChange.periods).toContainEqual({
+      periodId: renewal.periodIds[0],
+      before: { startsOn: '2026-03-01', endsOnExclusive: '2026-04-01', dueDate: '2026-03-01' },
+      after: { startsOn: '2026-03-06', endsOnExclusive: '2026-04-06', dueDate: '2026-03-06' },
+    });
+
+    const stored = await admin<{ id: string; start_date: string; end_date: string }[]>`
+      SELECT id, start_date::text, end_date::text FROM app.memberships WHERE organization_id = ${gym.org}`;
+    const byId = Object.fromEntries(stored.map((row) => [row.id, row]));
+    expect(byId[first.id]).toMatchObject({ start_date: '2026-01-01', end_date: '2026-03-05' });
+    expect(byId[renewal.id]).toMatchObject({ start_date: '2026-03-06', end_date: '2026-04-05' });
+    const [renewalPeriod] = await admin<{ starts_on: string; ends_on_exclusive: string; due_date: string }[]>`
+      SELECT starts_on::text, ends_on_exclusive::text, due_date::text FROM app.membership_periods
+      WHERE id = ${renewal.periodIds[0]!}::uuid`;
+    expect(renewalPeriod).toEqual({
+      starts_on: '2026-03-06', ends_on_exclusive: '2026-04-06', due_date: '2026-03-06',
+    });
+    expect(await receipt()).toEqual(receiptBefore);
+    const history = await admin<{ metadata: { changes?: Record<string, unknown> } }[]>`
+      SELECT metadata FROM private.audit_events
+      WHERE organization_id = ${gym.org} AND event_type = 'closure.membership_extended'
+        AND resource_id = ${renewal.id}::uuid`;
+    expect(history).toHaveLength(1);
+    expect(history[0]?.metadata.changes).toMatchObject({
+      startDate: { from: '2026-03-01', to: '2026-03-06' },
+      endDate: { from: '2026-03-31', to: '2026-04-05' },
+    });
+
+    const repeated = await owner.post(`/closures/${closureId}/extend`)
+      .set('Idempotency-Key', 'renewal-extend-0002').send({}).expect(200);
+    expect(repeated.body).toMatchObject({ extendedCount: 0, alreadyExtended: 2, skippedCount: 0 });
+    const undone = await owner.post(`/closures/${closureId}/undo`)
+      .set('Idempotency-Key', 'renewal-undo-0001').send({}).expect(200);
+    expect(undone.body).toMatchObject({ restoredCount: 2, skippedCount: 0, skipped: [] });
+    const restored = await admin<{ id: string; start_date: string; end_date: string }[]>`
+      SELECT id, start_date::text, end_date::text FROM app.memberships WHERE organization_id = ${gym.org}`;
+    const restoredById = Object.fromEntries(restored.map((row) => [row.id, row]));
+    expect(restoredById[first.id]).toMatchObject({ start_date: '2026-01-01', end_date: '2026-02-28' });
+    expect(restoredById[renewal.id]).toMatchObject({ start_date: '2026-03-01', end_date: '2026-03-31' });
+    const [restoredPeriod] = await admin<{ starts_on: string; ends_on_exclusive: string; due_date: string }[]>`
+      SELECT starts_on::text, ends_on_exclusive::text, due_date::text FROM app.membership_periods
+      WHERE id = ${renewal.periodIds[0]!}::uuid`;
+    expect(restoredPeriod).toEqual({
+      starts_on: '2026-03-01', ends_on_exclusive: '2026-04-01', due_date: '2026-03-01',
+    });
+    expect(await receipt()).toEqual(receiptBefore);
+  });
+
+  it('absorbs small gaps, leaves large gaps alone and cascades three linked memberships', async () => {
+    const gym = await createGym(admin);
+    const owner = memberApi(app, gym.owner, gym.org);
+    const rootPeriods: Array<[string, string, string]> = [
+      ['2026-01-01', '2026-02-01', '2026-01-01'], ['2026-02-01', '2026-03-01', '2026-02-01'],
+    ];
+    const smallCustomer = await addCustomer(admin, gym, 'Small Gap');
+    const smallA = await addMembership(admin, gym, {
+      customerId: smallCustomer, start: '2026-01-01', end: '2026-02-28', periods: rootPeriods,
+    });
+    const smallB = await addMembership(admin, gym, {
+      customerId: smallCustomer, start: '2026-03-03', end: '2026-04-02',
+      periods: [['2026-03-03', '2026-04-03', '2026-03-03']],
+    });
+    const largeCustomer = await addCustomer(admin, gym, 'Large Gap');
+    const largeA = await addMembership(admin, gym, {
+      customerId: largeCustomer, start: '2026-01-01', end: '2026-02-28', periods: rootPeriods,
+    });
+    const largeB = await addMembership(admin, gym, {
+      customerId: largeCustomer, start: '2026-03-10', end: '2026-04-09',
+      periods: [['2026-03-10', '2026-04-10', '2026-03-10']],
+    });
+    const threeCustomer = await addCustomer(admin, gym, 'Three Links');
+    const threeA = await addMembership(admin, gym, {
+      customerId: threeCustomer, start: '2026-01-01', end: '2026-02-28', periods: rootPeriods,
+    });
+    const threeB = await addMembership(admin, gym, {
+      customerId: threeCustomer, start: '2026-03-01', end: '2026-03-31',
+      periods: [['2026-03-01', '2026-04-01', '2026-03-01']],
+    });
+    const threeC = await addMembership(admin, gym, {
+      customerId: threeCustomer, start: '2026-04-01', end: '2026-04-30',
+      periods: [['2026-04-01', '2026-05-01', '2026-04-01']],
+    });
+
+    const preview = await owner.post('/closures/preview').send({ siteId: gym.siteA, ...CLOSURE }).expect(200);
+    expect(preview.body).toMatchObject({ concernedCount: 3 });
+    const previewById = Object.fromEntries(preview.body.candidates.map((row: { membershipId: string }) => [row.membershipId, row]));
+    expect(previewById[smallA.id]).toMatchObject({
+      movedCount: 1, movedStartDate: '2026-03-06', movedEndDate: '2026-04-05', skipReason: null,
+    });
+    expect(previewById[largeA.id]).toMatchObject({
+      movedCount: 0, movedStartDate: null, movedEndDate: null, skipReason: null,
+    });
+    expect(previewById[threeA.id]).toMatchObject({
+      movedCount: 2, movedStartDate: '2026-03-06', movedEndDate: '2026-05-05', skipReason: null,
+    });
+
+    const created = await owner.post('/closures').set('Idempotency-Key', 'gap-create-0001')
+      .send({ siteId: gym.siteA, ...CLOSURE, reason: 'Travaux' }).expect(201);
+    const extended = await owner.post(`/closures/${created.body.closure.id}/extend`)
+      .set('Idempotency-Key', 'gap-extend-0001').send({}).expect(200);
+    expect(extended.body).toMatchObject({ extendedCount: 6, alreadyExtended: 0, skippedCount: 0 });
+
+    const memberships = await admin<{ id: string; start_date: string; end_date: string }[]>`
+      SELECT id, start_date::text, end_date::text FROM app.memberships WHERE organization_id = ${gym.org}`;
+    const dates = Object.fromEntries(memberships.map((row) => [row.id, row]));
+    expect(dates[smallA.id]).toMatchObject({ start_date: '2026-01-01', end_date: '2026-03-05' });
+    expect(dates[smallB.id]).toMatchObject({ start_date: '2026-03-06', end_date: '2026-04-05' });
+    expect(dates[largeA.id]).toMatchObject({ start_date: '2026-01-01', end_date: '2026-03-05' });
+    expect(dates[largeB.id]).toMatchObject({ start_date: '2026-03-10', end_date: '2026-04-09' });
+    expect(dates[threeA.id]).toMatchObject({ start_date: '2026-01-01', end_date: '2026-03-05' });
+    expect(dates[threeB.id]).toMatchObject({ start_date: '2026-03-06', end_date: '2026-04-05' });
+    expect(dates[threeC.id]).toMatchObject({ start_date: '2026-04-06', end_date: '2026-05-05' });
+    const largeRenewalPeriod = await admin<{ starts_on: string; ends_on_exclusive: string }[]>`
+      SELECT starts_on::text, ends_on_exclusive::text FROM app.membership_periods
+      WHERE id = ${largeB.periodIds[0]!}::uuid`;
+    expect(largeRenewalPeriod[0]).toEqual({ starts_on: '2026-03-10', ends_on_exclusive: '2026-04-10' });
+    const [extensions] = await admin<{ count: number }[]>`
+      SELECT count(*)::int AS count FROM app.site_closure_extensions
+      WHERE organization_id = ${gym.org} AND status = 'active'`;
+    expect(extensions?.count).toBe(6);
+    const [unmoved] = await admin<{ count: number }[]>`
+      SELECT count(*)::int AS count FROM app.site_closure_extensions
+      WHERE organization_id = ${gym.org} AND membership_id = ${largeB.id}::uuid`;
+    expect(unmoved?.count).toBe(0);
+  });
+
+  it('gives a renewal across the closure boundary its own lost days once and moves it once', async () => {
+    const gym = await createGym(admin);
+    const owner = memberApi(app, gym.owner, gym.org);
+    const customer = await addCustomer(admin, gym, 'Boundary Chain');
+    const first = await addMembership(admin, gym, {
+      customerId: customer, start: '2026-01-13', end: '2026-02-12',
+      periods: [['2026-01-13', '2026-02-13', '2026-01-13']],
+    });
+    const renewal = await addMembership(admin, gym, {
+      customerId: customer, start: '2026-02-13', end: '2026-03-12',
+      periods: [['2026-02-13', '2026-03-13', '2026-02-13']],
+    });
+
+    const preview = await owner.post('/closures/preview').send({ siteId: gym.siteA, ...CLOSURE }).expect(200);
+    expect(preview.body).toMatchObject({ concernedCount: 2 });
+    const previewFirst = preview.body.candidates.find((row: { membershipId: string }) => row.membershipId === first.id);
+    expect(previewFirst).toMatchObject({
+      lostDays: 3, newEndDate: '2026-02-15', movedCount: 1,
+      movedStartDate: '2026-02-16', movedEndDate: '2026-03-17', skipReason: null,
+    });
+    const previewRenewal = preview.body.candidates.find((row: { membershipId: string }) => row.membershipId === renewal.id);
+    expect(previewRenewal).toMatchObject({
+      lostDays: 2, newEndDate: '2026-03-17', movedCount: 0,
+      movedStartDate: null, movedEndDate: null, skipReason: null,
+    });
+
+    const created = await owner.post('/closures').set('Idempotency-Key', 'boundary-create-0001')
+      .send({ siteId: gym.siteA, ...CLOSURE, reason: 'Travaux' }).expect(201);
+    const closureId = created.body.closure.id as string;
+    const detail = await owner.get(`/closures/${closureId}`).expect(200);
+    expect(detail.body.candidates.find((row: { membershipId: string }) => row.membershipId === renewal.id))
+      .toMatchObject({ lostDays: 2, newEndDate: '2026-03-17' });
+
+    const extended = await owner.post(`/closures/${closureId}/extend`)
+      .set('Idempotency-Key', 'boundary-extend-0001').send({}).expect(200);
+    expect(extended.body).toMatchObject({ extendedCount: 2, alreadyExtended: 0, skippedCount: 0 });
+    const firstChange = extended.body.extended.find((item: { membershipId: string }) => item.membershipId === first.id);
+    expect(firstChange).toMatchObject({
+      beforeStartDate: '2026-01-13', afterStartDate: '2026-01-13',
+      beforeEndDate: '2026-02-12', afterEndDate: '2026-02-15', lostDays: 3,
+    });
+    const renewalChange = extended.body.extended.find((item: { membershipId: string }) => item.membershipId === renewal.id);
+    expect(renewalChange).toMatchObject({
+      beforeStartDate: '2026-02-13', afterStartDate: '2026-02-16',
+      beforeEndDate: '2026-03-12', afterEndDate: '2026-03-17', lostDays: 2,
+    });
+
+    const memberships = await admin<{ id: string; start_date: string; end_date: string }[]>`
+      SELECT id, start_date::text, end_date::text FROM app.memberships WHERE organization_id = ${gym.org}`;
+    const dates = Object.fromEntries(memberships.map((row) => [row.id, row]));
+    expect(dates[first.id]).toMatchObject({ start_date: '2026-01-13', end_date: '2026-02-15' });
+    expect(dates[renewal.id]).toMatchObject({ start_date: '2026-02-16', end_date: '2026-03-17' });
+    const periods = await admin<{ id: string; starts_on: string; ends_on_exclusive: string; due_date: string }[]>`
+      SELECT id, starts_on::text, ends_on_exclusive::text, due_date::text FROM app.membership_periods
+      WHERE organization_id = ${gym.org}`;
+    const periodsById = Object.fromEntries(periods.map((row) => [row.id, row]));
+    expect(periodsById[first.periodIds[0]!]).toEqual({
+      id: first.periodIds[0], starts_on: '2026-01-13', ends_on_exclusive: '2026-02-16', due_date: '2026-01-13',
+    });
+    expect(periodsById[renewal.periodIds[0]!]).toEqual({
+      id: renewal.periodIds[0], starts_on: '2026-02-16', ends_on_exclusive: '2026-03-18', due_date: '2026-02-16',
+    });
+    const [days] = await admin<{ count: number }[]>`
+      SELECT count(*)::int AS count FROM app.site_closure_extension_days
+      WHERE organization_id = ${gym.org} AND active`;
+    expect(days?.count).toBe(5);
+
+    const undone = await owner.post(`/closures/${closureId}/undo`)
+      .set('Idempotency-Key', 'boundary-undo-0001').send({}).expect(200);
+    expect(undone.body).toMatchObject({ restoredCount: 2, skippedCount: 0, skipped: [] });
+    const restored = await admin<{ id: string; start_date: string; end_date: string }[]>`
+      SELECT id, start_date::text, end_date::text FROM app.memberships WHERE organization_id = ${gym.org}`;
+    const restoredDates = Object.fromEntries(restored.map((row) => [row.id, row]));
+    expect(restoredDates[first.id]).toMatchObject({ start_date: '2026-01-13', end_date: '2026-02-12' });
+    expect(restoredDates[renewal.id]).toMatchObject({ start_date: '2026-02-13', end_date: '2026-03-12' });
+  });
+
+  it('skips the whole renewal chain on undo when its renewal changed since extension', async () => {
+    const gym = await createGym(admin);
+    const owner = memberApi(app, gym.owner, gym.org);
+    const customer = await addCustomer(admin, gym, 'Changed Chain');
+    const first = await addMembership(admin, gym, {
+      customerId: customer, start: '2026-01-01', end: '2026-02-28',
+      periods: [['2026-01-01', '2026-02-01', '2026-01-01'], ['2026-02-01', '2026-03-01', '2026-02-01']],
+    });
+    const renewal = await addMembership(admin, gym, {
+      customerId: customer, start: '2026-03-01', end: '2026-03-31',
+      periods: [['2026-03-01', '2026-04-01', '2026-03-01']],
+    });
+    const created = await owner.post('/closures').set('Idempotency-Key', 'changed-create-0001')
+      .send({ siteId: gym.siteA, ...CLOSURE, reason: 'Travaux' }).expect(201);
+    const closureId = created.body.closure.id as string;
+    await owner.post(`/closures/${closureId}/extend`)
+      .set('Idempotency-Key', 'changed-extend-0001').send({}).expect(200);
+
+    const second = await owner.post('/closures').set('Idempotency-Key', 'changed-create-0002')
+      .send({ siteId: gym.siteA, startsOn: '2026-03-10', endsOn: '2026-03-11', reason: 'Autre' }).expect(201);
+    const secondExtend = await owner.post(`/closures/${second.body.closure.id}/extend`)
+      .set('Idempotency-Key', 'changed-extend-0002').send({ membershipIds: [renewal.id] }).expect(200);
+    expect(secondExtend.body).toMatchObject({ extendedCount: 1, alreadyExtended: 0, skippedCount: 0 });
+
+    const undone = await owner.post(`/closures/${closureId}/undo`)
+      .set('Idempotency-Key', 'changed-undo-0001').send({}).expect(200);
+    expect(undone.body).toMatchObject({ restoredCount: 0, skippedCount: 2 });
+    expect(undone.body.skipped.map((entry: { membershipId: string }) => entry.membershipId).sort())
+      .toEqual([first.id, renewal.id].sort());
+    expect(undone.body.skipped.every((entry: { reason: string }) => entry.reason === 'changed')).toBe(true);
+    const memberships = await admin<{ id: string; start_date: string; end_date: string }[]>`
+      SELECT id, start_date::text, end_date::text FROM app.memberships WHERE organization_id = ${gym.org}`;
+    const dates = Object.fromEntries(memberships.map((row) => [row.id, row]));
+    expect(dates[first.id]).toMatchObject({ start_date: '2026-01-01', end_date: '2026-03-05' });
+    expect(dates[renewal.id]).toMatchObject({ start_date: '2026-03-06', end_date: '2026-04-07' });
+  });
+
+  it('skips an unsafe renewal chain without failing the rest of the batch', async () => {
+    const gym = await createGym(admin);
+    const owner = memberApi(app, gym.owner, gym.org);
+    const staff = memberApi(app, gym.staff.closure, gym.org);
+    const unsafeCustomer = await addCustomer(admin, gym, 'Unsafe Site');
+    const unsafe = await addMembership(admin, gym, {
+      customerId: unsafeCustomer, start: '2026-01-01', end: '2026-02-28',
+      periods: [['2026-01-01', '2026-02-01', '2026-01-01'], ['2026-02-01', '2026-03-01', '2026-02-01']],
+    });
+    const unsafeRenewal = await addCrossSiteMembership(admin, gym, {
+      customerId: unsafeCustomer, siteId: gym.siteB, start: '2026-03-01', end: '2026-03-31',
+      periods: [['2026-03-01', '2026-04-01', '2026-03-01']],
+    });
+    const safeCustomer = await addCustomer(admin, gym, 'Safe Site');
+    const safe = await addMembership(admin, gym, {
+      customerId: safeCustomer, start: '2026-01-01', end: '2026-02-28',
+      periods: [['2026-01-01', '2026-02-01', '2026-01-01'], ['2026-02-01', '2026-03-01', '2026-02-01']],
+    });
+
+    const ownerPreview = await owner.post('/closures/preview').send({ siteId: gym.siteA, ...CLOSURE }).expect(200);
+    expect(ownerPreview.body.candidates.find((row: { membershipId: string }) => row.membershipId === unsafe.id))
+      .toMatchObject({
+        movedCount: 1, movedStartDate: '2026-03-06', movedEndDate: '2026-04-05', skipReason: null,
+      });
+    const preview = await staff.post('/closures/preview').send({ siteId: gym.siteA, ...CLOSURE }).expect(200);
+    const previewById = Object.fromEntries(preview.body.candidates.map((row: { membershipId: string }) => [row.membershipId, row]));
+    expect(previewById[unsafe.id]).toMatchObject({
+      movedCount: 0, movedStartDate: null, movedEndDate: null, skipReason: 'successor_site',
+    });
+    expect(previewById[safe.id]).toMatchObject({ skipReason: null });
+
+    const created = await owner.post('/closures').set('Idempotency-Key', 'unsafe-create-0001')
+      .send({ siteId: gym.siteA, ...CLOSURE, reason: 'Travaux' }).expect(201);
+    const closureId = created.body.closure.id as string;
+    const detail = await staff.get(`/closures/${closureId}`).expect(200);
+    expect(detail.body.candidates.find((row: { membershipId: string }) => row.membershipId === unsafe.id))
+      .toMatchObject({ skipReason: 'successor_site' });
+    const extended = await staff.post(`/closures/${closureId}/extend`)
+      .set('Idempotency-Key', 'unsafe-extend-0001').send({}).expect(200);
+    expect(extended.body).toMatchObject({ extendedCount: 1, alreadyExtended: 0, skippedCount: 1 });
+    expect(extended.body.extended.map((item: { membershipId: string }) => item.membershipId)).toEqual([safe.id]);
+    expect(extended.body.skipped).toContainEqual({
+      membershipId: unsafe.id, memberId: unsafeCustomer, name: 'Unsafe Site', reason: 'successor_site',
+    });
+
+    const afterStaff = await admin<{ id: string; start_date: string; end_date: string }[]>`
+      SELECT id, start_date::text, end_date::text FROM app.memberships WHERE organization_id = ${gym.org}`;
+    const afterStaffById = Object.fromEntries(afterStaff.map((row) => [row.id, row]));
+    expect(afterStaffById[unsafe.id]).toMatchObject({ start_date: '2026-01-01', end_date: '2026-02-28' });
+    expect(afterStaffById[unsafeRenewal.id]).toMatchObject({ start_date: '2026-03-01', end_date: '2026-03-31' });
+    expect(afterStaffById[safe.id]).toMatchObject({ end_date: '2026-03-05' });
+
+    const ownerExtend = await owner.post(`/closures/${closureId}/extend`)
+      .set('Idempotency-Key', 'unsafe-extend-0002').send({}).expect(200);
+    expect(ownerExtend.body).toMatchObject({
+      extendedCount: 2, alreadyExtended: 1, skippedCount: 0, skipped: [],
+    });
+    const afterOwner = await admin<{ id: string; start_date: string; end_date: string }[]>`
+      SELECT id, start_date::text, end_date::text FROM app.memberships WHERE organization_id = ${gym.org}`;
+    const afterOwnerById = Object.fromEntries(afterOwner.map((row) => [row.id, row]));
+    expect(afterOwnerById[unsafe.id]).toMatchObject({ start_date: '2026-01-01', end_date: '2026-03-05' });
+    expect(afterOwnerById[unsafeRenewal.id]).toMatchObject({ start_date: '2026-03-06', end_date: '2026-04-05' });
+  });
+
+  it('adds a one-day closure once under a double confirmation', async () => {
+    const gym = await createGym(admin);
+    const s = await seedScenario(admin, gym);
+    const owner = memberApi(app, gym.owner, gym.org);
+    const parallelOwner = memberApi(parallelApp, gym.owner, gym.org);
+    const created = await owner.post('/closures').set('Idempotency-Key', 'one-day-create-0001')
+      .send({ siteId: gym.siteA, startsOn: '2026-02-10', endsOn: '2026-02-10', reason: 'Travaux' }).expect(201);
+    const closureId = created.body.closure.id as string;
+    const responses = await Promise.all([
+      owner.post(`/closures/${closureId}/extend`).set('Idempotency-Key', 'one-day-extend-0001')
+        .send({ membershipIds: [s.membershipFull] }).expect(200),
+      parallelOwner.post(`/closures/${closureId}/extend`).set('Idempotency-Key', 'one-day-extend-0002')
+        .send({ membershipIds: [s.membershipFull] }).expect(200),
+    ]);
+    expect(responses.map((response) => response.body.extendedCount as number).sort((a, b) => a - b))
+      .toEqual([0, 1]);
+    expect(responses.map((response) => response.body.alreadyExtended as number).sort((a, b) => a - b))
+      .toEqual([0, 1]);
+    const [membership] = await admin<{ end_date: string }[]>`
+      SELECT end_date::text FROM app.memberships WHERE id = ${s.membershipFull}::uuid`;
+    expect(membership?.end_date).toBe('2026-05-01');
+    const [extensions] = await admin<{ count: number }[]>`
+      SELECT count(*)::int AS count FROM app.site_closure_extensions
+      WHERE organization_id = ${gym.org} AND membership_id = ${s.membershipFull}::uuid`;
+    expect(extensions?.count).toBe(1);
+    const [days] = await admin<{ count: number }[]>`
+      SELECT count(*)::int AS count FROM app.site_closure_extension_days
+      WHERE organization_id = ${gym.org} AND membership_id = ${s.membershipFull}::uuid AND active`;
+    expect(days?.count).toBe(1);
+    const [period] = await admin<{ ends_on_exclusive: string }[]>`
+      SELECT ends_on_exclusive::text FROM app.membership_periods WHERE id = ${s.periodFullPaid}::uuid`;
+    expect(period?.ends_on_exclusive).toBe('2026-03-02');
+  });
+
+
   it('extends 2000 memberships in bounded groups under the write timeout budget', async () => {
     const gym = await createGym(admin);
     const owner = memberApi(app, gym.owner, gym.org);
@@ -785,6 +1268,16 @@ describe('gym closures on real PostgreSQL', () => {
       FROM generate_series(1, 2000) AS g
     `;
     await admin`
+      INSERT INTO app.memberships(
+        id, organization_id, site_id, customer_id, membership_plan_id, start_date, end_date
+      )
+      SELECT ('00000000-0000-4000-8000-' || lpad((300000 + g / 2)::text, 12, '0'))::uuid,
+        ${gym.org}::uuid, ${gym.siteA}::uuid,
+        ('00000000-0000-4000-8000-' || lpad((400000 + g)::text, 12, '0'))::uuid,
+        ${gym.plan}::uuid, '2026-05-01'::date, '2026-05-31'::date
+      FROM generate_series(2, 2000, 2) AS g
+    `;
+    await admin`
       INSERT INTO app.membership_periods(
         organization_id, site_id, customer_id, membership_id,
         starts_on, ends_on_exclusive, due_date, price_minor, status
@@ -799,6 +1292,33 @@ describe('gym closures on real PostgreSQL', () => {
       FROM generate_series(1, 2000) AS g
       CROSS JOIN generate_series(0, 3) AS m
     `;
+    await admin`
+      WITH inserted_periods AS (
+        INSERT INTO app.membership_periods(
+          organization_id, site_id, customer_id, membership_id,
+          starts_on, ends_on_exclusive, due_date, price_minor, status
+        )
+        SELECT ${gym.org}::uuid, ${gym.siteA}::uuid,
+          ('00000000-0000-4000-8000-' || lpad((400000 + g)::text, 12, '0'))::uuid,
+          ('00000000-0000-4000-8000-' || lpad((300000 + g / 2)::text, 12, '0'))::uuid,
+          '2026-05-01'::date, '2026-06-01'::date, '2026-05-01'::date,
+          25000, 'expected'
+        FROM generate_series(2, 2000, 2) AS g
+        RETURNING id, organization_id
+      ),
+      inserted_payments AS (
+        INSERT INTO app.payments(
+          organization_id, membership_period_id, amount_minor,
+          received_at, recorded_at, recorded_by_auth_user_id, collected_site_id
+        )
+        SELECT organization_id, id, 25000, '2026-05-02T10:00:00Z'::timestamptz,
+          '2026-05-02T10:00:00Z'::timestamptz, ${gym.owner}::uuid, ${gym.siteA}::uuid
+        FROM inserted_periods
+        RETURNING id, organization_id, membership_period_id
+      )
+      INSERT INTO app.period_settlements(organization_id, membership_period_id, payment_id)
+      SELECT organization_id, membership_period_id, id FROM inserted_payments
+    `;
     const created = await owner.post('/closures').set('Idempotency-Key', 'perf-create-0001')
       .send({ siteId: gym.siteA, ...CLOSURE, reason: 'Travaux' }).expect(201);
     const closureId = created.body.closure.id as string;
@@ -810,7 +1330,8 @@ describe('gym closures on real PostgreSQL', () => {
     expect(pagedPreview.body.candidates).toHaveLength(100);
     const membershipIds = (await admin<{ id: string }[]>`
       SELECT id::text AS id FROM app.memberships
-      WHERE organization_id = ${gym.org} ORDER BY id`).map((row) => row.id);
+      WHERE organization_id = ${gym.org} AND start_date = '2026-01-01'::date
+      ORDER BY id`).map((row) => row.id);
     expect(membershipIds).toHaveLength(2000);
 
     const timings: number[] = [];
@@ -822,12 +1343,12 @@ describe('gym closures on real PostgreSQL', () => {
         .set('Idempotency-Key', `perf-extend-${index}`)
         .send({ membershipIds: chunk }).expect(200);
       timings.push(performance.now() - started);
-      expect(extended.body).toMatchObject({ extendedCount: 200, alreadyExtended: 0 });
+      expect(extended.body).toMatchObject({ extendedCount: 300, alreadyExtended: 0, skippedCount: 0 });
     }
     const totalMs = performance.now() - startedAll;
     const maxMs = Math.max(...timings);
     console.info(
-      `[closures performance] 2000 memberships extended in ${timings.length} groups: ` +
+      `[closures performance] 2000 memberships and 1000 paid successors extended in ${timings.length} groups: ` +
       `total ${totalMs.toFixed(0)}ms, slowest group ${maxMs.toFixed(0)}ms`,
     );
     expect(maxMs).toBeLessThan(8000);
@@ -840,7 +1361,7 @@ describe('gym closures on real PostgreSQL', () => {
     const [extensions] = await admin<{ count: number }[]>`
       SELECT count(*)::int AS count FROM app.site_closure_extensions
       WHERE organization_id = ${gym.org} AND closure_id = ${closureId}::uuid AND status = 'active'`;
-    expect(extensions?.count).toBe(2000);
+    expect(extensions?.count).toBe(3000);
     const [days] = await admin<{ count: number }[]>`
       SELECT count(*)::int AS count FROM app.site_closure_extension_days
       WHERE organization_id = ${gym.org} AND active`;
@@ -849,5 +1370,18 @@ describe('gym closures on real PostgreSQL', () => {
       SELECT count(*)::int AS count FROM app.memberships
       WHERE organization_id = ${gym.org} AND end_date = '2026-05-05'::date`;
     expect(ended?.count).toBe(2000);
+    const [movedSuccessors] = await admin<{ count: number }[]>`
+      SELECT count(*)::int AS count FROM app.memberships
+      WHERE organization_id = ${gym.org}
+        AND start_date = '2026-05-06'::date AND end_date = '2026-06-05'::date`;
+    expect(movedSuccessors?.count).toBe(1000);
+    const [paidSuccessors] = await admin<{ count: number }[]>`
+      SELECT count(*)::int AS count FROM app.period_settlements s
+      JOIN app.membership_periods p
+        ON p.organization_id = s.organization_id AND p.id = s.membership_period_id
+      JOIN app.memberships m
+        ON m.organization_id = p.organization_id AND m.id = p.membership_id
+      WHERE m.organization_id = ${gym.org} AND m.start_date = '2026-05-06'::date`;
+    expect(paidSuccessors?.count).toBe(1000);
   }, 120_000);
 });

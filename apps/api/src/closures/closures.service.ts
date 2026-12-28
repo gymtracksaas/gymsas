@@ -78,6 +78,12 @@ export type ClosurePeriodChange = {
   after: { startsOn: string; endsOnExclusive: string; dueDate: string };
 };
 
+export type ClosureSkipReason =
+  | 'successor_site'
+  | 'successor_changed'
+  | 'already_extended'
+  | 'overlap';
+
 export type ClosureCandidate = {
   membershipId: string;
   memberId: string;
@@ -88,6 +94,10 @@ export type ClosureCandidate = {
   currentEndDate: string;
   lostDays: number;
   newEndDate: string;
+  movedCount: number;
+  movedStartDate: string | null;
+  movedEndDate: string | null;
+  skipReason: ClosureSkipReason | null;
   alreadyExtended: boolean;
   extensionStatus: 'active' | 'undone' | null;
   extensionId: string | null;
@@ -104,7 +114,8 @@ export type ClosurePreview = {
   offset: number;
   hasMore: boolean;
   candidates: Array<Pick<ClosureCandidate,
-    'membershipId' | 'name' | 'memberCode' | 'currentEndDate' | 'lostDays' | 'newEndDate'>>;
+    | 'membershipId' | 'name' | 'memberCode' | 'currentEndDate' | 'lostDays' | 'newEndDate'
+    | 'movedCount' | 'movedStartDate' | 'movedEndDate' | 'skipReason'>>;
 };
 
 export type ClosureDetail = {
@@ -139,17 +150,28 @@ type ExtensionChange = {
   extensionId: string;
   memberId: string;
   name?: string;
+  beforeStartDate: string;
+  afterStartDate: string;
   beforeEndDate: string;
   afterEndDate: string;
   lostDays: number;
   periods: ClosurePeriodChange[];
 };
 
+export type ClosureExtendSkip = {
+  membershipId: string;
+  memberId: string;
+  name?: string;
+  reason: ClosureSkipReason;
+};
+
 export type ClosureExtendResult = {
   closureId: string;
   extendedCount: number;
   alreadyExtended: number;
+  skippedCount: number;
   extended: ExtensionChange[];
+  skipped: ClosureExtendSkip[];
   detail: ClosureDetail;
 };
 
@@ -158,7 +180,13 @@ export type ClosureUndoResult = {
   restoredCount: number;
   skippedCount: number;
   restored: ExtensionChange[];
-  skipped: Array<{ membershipId: string; memberId: string; extensionId: string; reason: string }>;
+  skipped: Array<{
+    membershipId: string;
+    memberId: string;
+    name?: string;
+    extensionId: string;
+    reason: 'changed' | 'successor_site';
+  }>;
   detail: ClosureDetail;
 };
 
@@ -249,9 +277,16 @@ async function recordClosureChange(
   });
   const history = eventType
     ? historyBatchSql(items.map((item) => {
-      const change = eventType === 'closure.membership_extended'
+      const extending = eventType === 'closure.membership_extended';
+      const startChange = extending
+        ? { from: item.beforeStartDate, to: item.afterStartDate }
+        : { from: item.afterStartDate, to: item.beforeStartDate };
+      const endChange = extending
         ? { from: item.beforeEndDate, to: item.afterEndDate }
         : { from: item.afterEndDate, to: item.beforeEndDate };
+      const changes = item.beforeStartDate !== item.afterStartDate
+        ? { startDate: startChange, endDate: endChange }
+        : { endDate: endChange };
       return {
         id: randomUUID(),
         actor_auth_user_id: actorAuthUserId,
@@ -265,7 +300,7 @@ async function recordClosureChange(
           extensionId: item.extensionId,
           lostDays: item.lostDays,
           periods: item.periods,
-          changes: { endDate: change },
+          changes,
         },
         history_category: 'membership',
         site_id: siteId,
@@ -493,7 +528,9 @@ export class ClosuresService {
           closureId: previous.resourceId,
           extendedCount: 0,
           alreadyExtended: detail.activeExtensionCount,
+          skippedCount: 0,
           extended: [],
+          skipped: [],
           detail,
         };
       }
@@ -506,7 +543,9 @@ export class ClosuresService {
           closureId?: string;
           extendedCount?: number;
           alreadyExtended?: number;
+          skippedCount?: number;
           extended?: ExtensionChange[];
+          skipped?: ClosureExtendSkip[];
         } | Refused;
       }>(sql`
         SELECT private.extend_site_closure(
@@ -519,6 +558,7 @@ export class ClosuresService {
       if (refused(result.state)) refuse(result.state);
       if (result.state !== 'ok') throw new CustomerDomainError('INTERNAL_ERROR');
       const extended = result.extended ?? [];
+      const skipped = result.skipped ?? [];
       await recordClosureChange(
         tx, user.id, scope.organizationId, closureId, command, previous.hash,
         extended.length > 0 ? 'closure.membership_extended' : null,
@@ -527,6 +567,7 @@ export class ClosuresService {
           closureId,
           extendedCount: result.extendedCount ?? extended.length,
           alreadyExtended: result.alreadyExtended ?? 0,
+          skippedCount: result.skippedCount ?? skipped.length,
         },
       );
       const detail = await readDetail(tx, scope.organizationId, closureId);
@@ -534,7 +575,9 @@ export class ClosuresService {
         closureId,
         extendedCount: result.extendedCount ?? extended.length,
         alreadyExtended: result.alreadyExtended ?? 0,
+        skippedCount: result.skippedCount ?? skipped.length,
         extended,
+        skipped,
         detail,
       };
     }, deferred.validate).catch((error: unknown) => {
@@ -586,7 +629,13 @@ export class ClosuresService {
           restoredCount?: number;
           skippedCount?: number;
           restored?: ExtensionChange[];
-          skipped?: Array<{ membershipId: string; memberId: string; extensionId: string; reason: string }>;
+          skipped?: Array<{
+            membershipId: string;
+            memberId: string;
+            name?: string;
+            extensionId: string;
+            reason: 'changed' | 'successor_site';
+          }>;
         } | Refused;
       }>(sql`
         SELECT private.undo_site_closure(

@@ -963,6 +963,13 @@ export async function inspectCatalog(tx, creatorContract = 'dev') {
             AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog']
             AND has_function_privilege('gymtrack_runtime', p.oid, 'EXECUTE'))
           AND NOT (${history.some(row => row.version === '20261229030000')}
+            AND p.proname = 'site_closure_chain_plan'
+            AND pg_get_function_identity_arguments(p.oid) = 'p_organization_id uuid, p_closure_id uuid, p_site_id uuid, p_starts date, p_ends date, p_root_ids uuid[]'
+            AND p.pronargs = 6 AND p.pronargdefaults = 0 AND p.proretset
+            AND p.prorettype = 'record'::regtype AND p.prosecdef AND p.provolatile = 's'
+            AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog']
+            AND NOT has_function_privilege('gymtrack_runtime', p.oid, 'EXECUTE'))
+          AND NOT (${history.some(row => row.version === '20261229030000')}
             AND p.proname = 'site_closure_candidate_rows'
             AND pg_get_function_identity_arguments(p.oid) = 'p_organization_id uuid, p_site_id uuid, p_starts date, p_ends date, p_closure_id uuid'
             AND p.pronargs = 5 AND p.pronargdefaults = 0 AND p.proretset

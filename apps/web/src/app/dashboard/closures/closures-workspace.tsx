@@ -25,8 +25,11 @@ import {
   memberCountLabel,
   type ClosureCandidate,
   type ClosureDetail,
+  type ClosureExtendSkip,
+  type ClosureExtension,
   type ClosureList,
   type ClosurePreview,
+  type ClosureSkipReason,
 } from "./contracts";
 
 type Site = { id: string; name: string };
@@ -40,28 +43,67 @@ function OutcomeMessage({ children }: { children: string }) {
   return <p role="status" className="rounded-xl border border-border bg-muted px-4 py-3 text-sm break-words empty:sr-only">{children}</p>;
 }
 
-function ExtensionMessage({ detail, extendedCount, alreadyExtended }: {
+function skipReasonMessage(reason: ClosureSkipReason): string {
+  if (reason === "successor_site") {
+    return "Non étendu : un renouvellement ultérieur est sur un site que vous ne gérez pas.";
+  }
+  if (reason === "successor_changed") {
+    return "Non étendu : un renouvellement ultérieur a déjà été modifié ou étendu.";
+  }
+  if (reason === "already_extended") {
+    return "Non étendu : cette fermeture a déjà été appliquée à cet abonnement.";
+  }
+  return "Non étendu : les nouvelles dates chevaucheraient un autre abonnement.";
+}
+
+function skipReasonShort(reason: string): string {
+  if (reason === "successor_site") return "renouvellement sur un site non accessible";
+  if (reason === "successor_changed") return "renouvellement déjà modifié";
+  if (reason === "already_extended") return "déjà étendu";
+  if (reason === "overlap") return "chevauchement avec un autre abonnement";
+  return reason === "changed" ? "modifié depuis l’extension" : "raison inconnue";
+}
+
+function ExtensionMessage({ detail, extendedCount, alreadyExtended, extended, skippedCount, skipped }: {
   detail: ClosureDetail;
   extendedCount: number;
   alreadyExtended: number;
+  extended: ClosureExtension[];
+  skippedCount: number;
+  skipped: ClosureExtendSkip[];
 }) {
+  const parts: string[] = [];
   if (extendedCount > 0 && alreadyExtended > 0) {
-    return `${memberCountLabel(extendedCount)} étendu${extendedCount > 1 ? "s" : ""}. ${memberCountLabel(alreadyExtended)} déjà étendu${alreadyExtended > 1 ? "s" : ""}.`;
+    parts.push(`${memberCountLabel(extendedCount)} étendu${extendedCount > 1 ? "s" : ""}. ${memberCountLabel(alreadyExtended)} déjà étendu${alreadyExtended > 1 ? "s" : ""}.`);
+  } else if (extendedCount > 0) {
+    parts.push(`${memberCountLabel(extendedCount)} étendu${extendedCount > 1 ? "s" : ""}. Les dates de fin ont été mises à jour.`);
+  } else if (alreadyExtended > 0 || detail.activeExtensionCount > 0) {
+    parts.push("Cette fermeture a déjà été appliquée : aucun nouvel abonnement à étendre.");
+  } else {
+    parts.push("Aucun abonnement concerné à étendre.");
   }
-  if (extendedCount > 0) {
-    return `${memberCountLabel(extendedCount)} étendu${extendedCount > 1 ? "s" : ""}. Les dates de fin ont été mises à jour.`;
+  const movedCount = extended.filter((item) => item.beforeStartDate !== item.afterStartDate).length;
+  if (movedCount > 0) {
+    parts.push(movedCount === 1
+      ? "1 renouvellement a été décalé pour éviter un chevauchement."
+      : `${movedCount} renouvellements ont été décalés pour éviter un chevauchement.`);
   }
-  if (alreadyExtended > 0 || detail.activeExtensionCount > 0) {
-    return "Cette fermeture a déjà été appliquée : aucun nouvel abonnement à étendre.";
+  if (skippedCount > 0) {
+    const names = skipped.map((entry) => {
+      const found = detail.candidates.find((candidate) => candidate.membershipId === entry.membershipId);
+      const name = entry.name ?? found?.name ?? "un abonnement";
+      return `${name} (${skipReasonShort(entry.reason)})`;
+    });
+    parts.push(`${memberCountLabel(skippedCount)} non étendu${skippedCount > 1 ? "s" : ""} : ${names.join(", ")}.`);
   }
-  return "Aucun abonnement concerné à étendre.";
+  return parts.join(" ");
 }
 
 function UndoMessage({ detail, restoredCount, skippedCount, skipped }: {
   detail: ClosureDetail;
   restoredCount: number;
   skippedCount: number;
-  skipped: Array<{ membershipId: string; reason: string }>;
+  skipped: Array<{ membershipId: string; name?: string; reason: string }>;
 }) {
   const parts: string[] = [];
   if (restoredCount > 0) {
@@ -70,9 +112,10 @@ function UndoMessage({ detail, restoredCount, skippedCount, skipped }: {
   if (skippedCount > 0) {
     const names = skipped.map((entry) => {
       const found = detail.candidates.find((candidate) => candidate.membershipId === entry.membershipId);
-      return found?.name ?? "un abonnement";
+      const name = entry.name ?? found?.name ?? "un abonnement";
+      return `${name} (${skipReasonShort(entry.reason)})`;
     });
-    parts.push(`${memberCountLabel(skippedCount)} ignoré${skippedCount > 1 ? "s" : ""} car modifié${skippedCount > 1 ? "s" : ""} depuis l’extension : ${names.join(", ")}.`);
+    parts.push(`${memberCountLabel(skippedCount)} ignoré${skippedCount > 1 ? "s" : ""} : ${names.join(", ")}.`);
   }
   if (parts.length === 0) {
     return detail.activeExtensionCount === 0
@@ -92,13 +135,42 @@ function StatusBadge({ candidate }: { candidate: ClosureCandidate }) {
   return <Badge className="border-border bg-background px-2.5 py-0.5 text-foreground">À étendre</Badge>;
 }
 
-function CandidateFacts({ lostDays, endLabel, newEndLabel }: { lostDays: number; endLabel: string; newEndLabel: string | null }) {
+function CandidateFacts({
+  lostDays,
+  endLabel,
+  newEndLabel,
+  movedCount,
+  movedStartDate,
+  movedEndDate,
+  skipReason,
+}: {
+  lostDays: number;
+  endLabel: string;
+  newEndLabel: string | null;
+  movedCount: number;
+  movedStartDate: string | null;
+  movedEndDate: string | null;
+  skipReason: ClosureSkipReason | null;
+}) {
   return (
-    <dl className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground tabular-nums">
-      <div className="flex gap-1"><dt>Jours perdus :</dt><dd className="font-medium text-foreground">{lostDays}</dd></div>
-      <div className="flex gap-1"><dt>{newEndLabel ? "Fin actuelle :" : "Fin d’abonnement :"}</dt><dd className="font-medium text-foreground">{endLabel}</dd></div>
-      {newEndLabel ? <div className="flex gap-1"><dt>Nouvelle fin :</dt><dd className="font-medium text-foreground">{newEndLabel}</dd></div> : null}
-    </dl>
+    <>
+      <dl className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground tabular-nums">
+        <div className="flex gap-1"><dt>Jours perdus :</dt><dd className="font-medium text-foreground">{lostDays}</dd></div>
+        <div className="flex gap-1"><dt>{newEndLabel ? "Fin actuelle :" : "Fin d’abonnement :"}</dt><dd className="font-medium text-foreground">{endLabel}</dd></div>
+        {newEndLabel ? <div className="flex gap-1"><dt>Nouvelle fin :</dt><dd className="font-medium text-foreground">{newEndLabel}</dd></div> : null}
+        {movedCount > 0 && movedStartDate && movedEndDate ? (
+          <div className="flex gap-1">
+            <dt>{movedCount === 1 ? "Renouvellement décalé :" : "Renouvellements décalés :"}</dt>
+            <dd className="font-medium text-foreground">
+              {movedCount} · {closureDatesLabel(movedStartDate, movedEndDate)}
+            </dd>
+          </div>
+        ) : null}
+      </dl>
+      {skipReason ? (
+        <p className="mt-1 text-xs text-warning-foreground">{skipReasonMessage(skipReason)}</p>
+      ) : null}
+    </>
   );
 }
 
@@ -126,6 +198,10 @@ function PreviewCandidates({ preview, busy, onPage }: {
               lostDays={candidate.lostDays}
               endLabel={formatSiteDate(candidate.currentEndDate)}
               newEndLabel={formatSiteDate(candidate.newEndDate)}
+              movedCount={candidate.movedCount}
+              movedStartDate={candidate.movedStartDate}
+              movedEndDate={candidate.movedEndDate}
+              skipReason={candidate.skipReason}
             />
           </li>
         ))}
@@ -349,6 +425,9 @@ export function ClosuresWorkspace({
       detail: outcome.result.detail,
       extendedCount: outcome.result.extendedCount,
       alreadyExtended: outcome.result.alreadyExtended,
+      extended: outcome.result.extended,
+      skippedCount: outcome.result.skippedCount,
+      skipped: outcome.result.skipped,
     }));
   }
 
@@ -621,6 +700,10 @@ export function ClosuresWorkspace({
                         lostDays={candidate.lostDays}
                         endLabel={formatSiteDate(candidate.currentEndDate)}
                         newEndLabel={candidate.extensionStatus === null ? formatSiteDate(candidate.newEndDate) : null}
+                        movedCount={candidate.movedCount}
+                        movedStartDate={candidate.movedStartDate}
+                        movedEndDate={candidate.movedEndDate}
+                        skipReason={candidate.skipReason}
                       />
                     </div>
                     {candidate.extensionStatus === "active" ? (

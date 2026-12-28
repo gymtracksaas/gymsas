@@ -14,6 +14,12 @@ export type ClosurePeriodChange = {
   after: ClosurePeriodDates;
 };
 
+export type ClosureSkipReason =
+  | "successor_site"
+  | "successor_changed"
+  | "already_extended"
+  | "overlap";
+
 export type ClosurePreviewCandidate = {
   membershipId: string;
   name: string;
@@ -21,6 +27,10 @@ export type ClosurePreviewCandidate = {
   currentEndDate: string;
   lostDays: number;
   newEndDate: string;
+  movedCount: number;
+  movedStartDate: string | null;
+  movedEndDate: string | null;
+  skipReason: ClosureSkipReason | null;
 };
 
 export type ClosurePreview = {
@@ -46,6 +56,10 @@ export type ClosureCandidate = {
   currentEndDate: string;
   lostDays: number;
   newEndDate: string;
+  movedCount: number;
+  movedStartDate: string | null;
+  movedEndDate: string | null;
+  skipReason: ClosureSkipReason | null;
   alreadyExtended: boolean;
   extensionStatus: "active" | "undone" | null;
   extensionId: string | null;
@@ -100,17 +114,28 @@ export type ClosureExtension = {
   extensionId: string;
   memberId: string;
   name?: string;
+  beforeStartDate: string;
+  afterStartDate: string;
   beforeEndDate: string;
   afterEndDate: string;
   lostDays: number;
   periods: ClosurePeriodChange[];
 };
 
+export type ClosureExtendSkip = {
+  membershipId: string;
+  memberId: string;
+  name?: string;
+  reason: ClosureSkipReason;
+};
+
 export type ClosureExtendResult = {
   closureId: string;
   extendedCount: number;
   alreadyExtended: number;
+  skippedCount: number;
   extended: ClosureExtension[];
+  skipped: ClosureExtendSkip[];
   detail: ClosureDetail;
 };
 
@@ -119,7 +144,13 @@ export type ClosureUndoResult = {
   restoredCount: number;
   skippedCount: number;
   restored: ClosureExtension[];
-  skipped: Array<{ membershipId: string; memberId: string; extensionId: string; reason: string }>;
+  skipped: Array<{
+    membershipId: string;
+    memberId: string;
+    name?: string;
+    extensionId: string;
+    reason: "changed" | "successor_site";
+  }>;
   detail: ClosureDetail;
 };
 
@@ -156,6 +187,17 @@ function nullableText(value: unknown): string | null {
   return value === null ? null : text(value);
 }
 
+function nullableDate(value: unknown): string | null {
+  return value === null ? null : date(value);
+}
+
+const skipReasons = ["successor_site", "successor_changed", "already_extended", "overlap"] as const;
+
+function nullableSkipReason(value: unknown): ClosureSkipReason | null {
+  if (value === null) return null;
+  return skipReasons.includes(value as ClosureSkipReason) ? value as ClosureSkipReason : invalid();
+}
+
 function array<T>(value: unknown, parse: (entry: unknown) => T, max = Number.POSITIVE_INFINITY): T[] {
   if (!Array.isArray(value) || value.length > max) invalid();
   return value.map(parse);
@@ -185,6 +227,10 @@ function previewCandidate(value: unknown): ClosurePreviewCandidate {
     currentEndDate: date(row.currentEndDate),
     lostDays: count(row.lostDays),
     newEndDate: date(row.newEndDate),
+    movedCount: count(row.movedCount),
+    movedStartDate: nullableDate(row.movedStartDate),
+    movedEndDate: nullableDate(row.movedEndDate),
+    skipReason: nullableSkipReason(row.skipReason),
   };
 }
 
@@ -201,6 +247,10 @@ function candidate(value: unknown): ClosureCandidate {
     currentEndDate: date(row.currentEndDate),
     lostDays: count(row.lostDays),
     newEndDate: date(row.newEndDate),
+    movedCount: count(row.movedCount),
+    movedStartDate: nullableDate(row.movedStartDate),
+    movedEndDate: nullableDate(row.movedEndDate),
+    skipReason: nullableSkipReason(row.skipReason),
     alreadyExtended: flag(row.alreadyExtended),
     extensionStatus: row.extensionStatus,
     extensionId: row.extensionId === null ? null : uuid(row.extensionId),
@@ -261,10 +311,38 @@ function extension(value: unknown): ClosureExtension {
     membershipId: uuid(row.membershipId),
     extensionId: uuid(row.extensionId),
     memberId: uuid(row.memberId),
+    beforeStartDate: date(row.beforeStartDate),
+    afterStartDate: date(row.afterStartDate),
     beforeEndDate: date(row.beforeEndDate),
     afterEndDate: date(row.afterEndDate),
     lostDays: count(row.lostDays),
     periods: array(row.periods, periodChange, 500),
+  };
+  if (typeof row.name === "string") parsed.name = row.name;
+  return parsed;
+}
+
+function extendSkip(value: unknown): ClosureExtendSkip {
+  const row = record(value);
+  const parsed: ClosureExtendSkip = {
+    membershipId: uuid(row.membershipId),
+    memberId: uuid(row.memberId),
+    reason: skipReasons.includes(row.reason as ClosureSkipReason)
+      ? row.reason as ClosureSkipReason
+      : invalid(),
+  };
+  if (typeof row.name === "string") parsed.name = row.name;
+  return parsed;
+}
+
+function undoSkip(value: unknown): ClosureUndoResult["skipped"][number] {
+  const row = record(value);
+  if (row.reason !== "changed" && row.reason !== "successor_site") invalid();
+  const parsed: ClosureUndoResult["skipped"][number] = {
+    membershipId: uuid(row.membershipId),
+    memberId: uuid(row.memberId),
+    extensionId: uuid(row.extensionId),
+    reason: row.reason,
   };
   if (typeof row.name === "string") parsed.name = row.name;
   return parsed;
@@ -314,7 +392,9 @@ export function closureExtendResponse(value: unknown): ClosureExtendResult {
     closureId: uuid(row.closureId),
     extendedCount: count(row.extendedCount),
     alreadyExtended: count(row.alreadyExtended),
+    skippedCount: count(row.skippedCount),
     extended: array(row.extended, extension),
+    skipped: array(row.skipped, extendSkip),
     detail: closureDetail(row.detail),
   };
 }
@@ -326,15 +406,7 @@ export function closureUndoResponse(value: unknown): ClosureUndoResult {
     restoredCount: count(row.restoredCount),
     skippedCount: count(row.skippedCount),
     restored: array(row.restored, extension),
-    skipped: array(row.skipped, (entry) => {
-      const skip = record(entry);
-      return {
-        membershipId: uuid(skip.membershipId),
-        memberId: uuid(skip.memberId),
-        extensionId: uuid(skip.extensionId),
-        reason: text(skip.reason),
-      };
-    }),
+    skipped: array(row.skipped, undoSkip),
     detail: closureDetail(row.detail),
   };
 }

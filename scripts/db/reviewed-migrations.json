@@ -67,11 +67,11 @@
     "reason": "Adds full_name to app.customers, backfills only the new full_name column from existing first_name and last_name without altering existing values, relaxes first_name/last_name checks to allow NULL when a member is saved with full_name only, updates generated search columns to cover full_name, adds a BEFORE INSERT OR UPDATE trigger so the previous API keeps working when writing first_name/last_name, and replaces private.payment_receipt_details in the same transaction to also expose full_name while preserving non-null first_name/last_name columns."
   },
   "20261229030000_gym_closures.sql": {
-    "checksum": "2b4a406c670723f69bb7d40e187ae17b88c8f6dfbbdc4f7477404ccd53308445",
+    "checksum": "8bc5056e0030e11d5ddcbc85c6ecae400315f2e9a72c8695d1ebcda20f0bd8f3",
     "risks": [
       "DROP",
       "ALTER TABLE DROP"
     ],
-    "reason": "Replaces the message-text and staff-permission CHECK constraints under the same names in the same transaction to add closure, replaces private.payment_receipt_details to expose the original period dates, and replaces two membership triggers to allow only closure-ledger date moves. Adds empty closure tables, indexes, RLS policies and set-based functions with paginated preview/detail (default 25, max 100) and undo that skips changed or renewed memberships; no row, column or table is removed, and payments, receipts and the previous API keep working."
+    "reason": "Replaces the message-text and staff-permission CHECK constraints under the same names in the same transaction to add closure, replaces private.payment_receipt_details to expose the original period dates, and replaces two membership triggers to allow only closure-ledger date moves of memberships and moved renewal chains. Adds empty closure tables, indexes, RLS policies and set-based functions with paginated preview/detail (default 25, max 100), renewal-chain moves recorded in the extension ledger, and per-chain undo that skips changed or unmanageable renewal chains; no row, column or table is removed, and payments, receipts and the previous API keep working."
   }
 }

@@ -29,8 +29,9 @@ that uses it.
 nothing. A range must have `endsOn >= startsOn` and span at most 367 inclusive days. The preview
 returns `closureDays`, the total `concernedCount`, `limit`, `offset`, `hasMore` and one page of
 `candidates` ordered by name. Preview candidates carry only `membershipId`, `name`, `memberCode`,
-`currentEndDate`, `lostDays` and `newEndDate`; phone and split name stay on the detail response.
-The Web requests one page per action, so it never loads every member of a large closure.
+`currentEndDate`, `lostDays`, `newEndDate`, `movedCount`, `movedStartDate`, `movedEndDate` and
+`skipReason`; phone and split name stay on the detail response. The Web requests one page per
+action, so it never loads every member of a large closure.
 
 A membership is a candidate when it is active, its member is not archived, its site is the
 closure site and at least one closure date falls inside its inclusive membership coverage
@@ -41,6 +42,12 @@ starting during the closure loses only the days from its start; a membership tou
 first or last closure day loses that one day. Members of another site, archived members and
 non-active memberships are never candidates. Unpaid and paid memberships are both candidates.
 
+Preview and detail also plan the member's renewal chain in one set-based query. When extending
+the candidate would move later non-cancelled memberships of the same customer, the candidate
+reports `movedCount`, the earliest new start date `movedStartDate` and latest new end date
+`movedEndDate`. `skipReason` is `successor_site`, `successor_changed`, `already_extended` or
+`overlap` when the whole chain cannot be extended safely.
+
 Each date is treated as a site-local calendar date already exchanged as `YYYY-MM-DD`, so no
 server timezone conversion changes the count.
 
@@ -48,46 +55,67 @@ server timezone conversion changes the count.
 
 `POST /closures/{id}/extend` takes `{}` to extend every eligible candidate, or
 `membershipIds` with 1 to 200 unique UUIDs to extend a bounded subset. It returns `200` with
-`extendedCount`, `alreadyExtended`, the per-membership `extended` changes and the updated
-detail first page (`limit` 25, `offset` 0). The Web sends the current page's pending membership
-IDs, so staff can extend a large closure page by page and each response stays bounded.
+`extendedCount`, `alreadyExtended`, `skippedCount`, the per-membership `extended` changes,
+the skipped chain roots and the updated detail first page (`limit` 25, `offset` 0). The Web
+sends the current page's pending membership IDs, so staff can extend a large closure page by
+page and each response stays bounded.
 
-For each membership not yet extended by this closure:
+The organization advisory lock and all affected chain memberships are locked in id order
+before planning, so a concurrent renewal, closure extension or undo cannot slip into the
+chain. For each requested membership root not yet extended by this closure, the extension
+plans the customer's later non-cancelled memberships in `(startDate, id)` order:
 
-1. Lost dates are the closure dates inside its coverage that no active extension day already
-   covers.
-2. Each non-cancelled membership period is shifted in descending start order so its `startsOn`,
-   `endsOnExclusive` and `dueDate` move by the number of lost dates strictly before that field.
+1. Root lost dates are the closure dates inside its coverage that no active extension day
+   already covers. Each later membership also gets its own lost dates once when the closure
+   crosses its coverage.
+2. The root keeps its start date and moves its end date by its lost days. Each later
+   membership keeps its own lost days and moves forward by the smallest delta that starts it
+   after the previous membership's new end date; a gap absorbs days first, and the move
+   cascades through every later membership. Only changed memberships are extended.
+3. Every non-cancelled period of a moved membership is shifted in descending start order
+   across the whole member chain so its `startsOn`, `endsOnExclusive` and `dueDate` move by
+   the membership's move delta plus the number of its lost dates strictly before that field.
    A paid period therefore moves with the following periods without overlapping, and a
    receipt keeps the dates it was issued for. Cancelled periods are left untouched.
-3. The membership's `endDate` moves by the lost-day count.
-4. The extension, its day ledger and its before/after period rows are stored. The same
-   membership is never extended twice by the same closure: repeating the call reports it in
-   `alreadyExtended` and adds no days. A different closure with overlapping dates only counts
-   dates still uncompensated by the ledger.
+4. Each changed membership stores its extension with before/after start and end dates, its
+   day ledger and its period before/after ledger. The same membership is never extended twice
+   by the same closure: repeating the call reports it in `alreadyExtended` and adds no days.
+   A different closure with overlapping dates only counts dates still uncompensated by the
+   ledger.
+
+An unsafe chain is skipped as a unit without failing the rest of the batch. The `skipped`
+entries carry `membershipId`, `memberId`, `name` and one of `reason: "successor_site"`,
+`"successor_changed"`, `"already_extended"` or `"overlap"`. A chain is unsafe when the actor
+cannot manage a changed renewal's site, a later membership was already changed or extended,
+or moving the chain would overlap another membership.
 
 Every extension of a membership writes one `membership` history line
-(`closure.membership_extended`) containing the old and new end date and each period's before
-and after dates. WhatsApp messages are never sent automatically; staff may open the existing
-one-by-one message popup for an extended member.
+(`closure.membership_extended`) containing the old and new end date, the old and new start
+date when the membership moved, and each period's before and after dates. WhatsApp messages
+are never sent automatically; staff may open the existing one-by-one message popup for an
+extended member.
 
 ## Undo
 
 `POST /closures/{id}/undo` takes `{}`. It restores only dates changed by this closure's active
-extensions: membership end date and each recorded period's before dates. An extension is
-skipped with `reason: "changed"` and left untouched when:
+extensions: membership start and end dates and each recorded period's before dates. Active
+extensions are grouped by customer chain, and the whole chain is skipped and left untouched
+when any link changed or its site is not manageable by the actor. A skipped extension carries
+`reason: "changed"` or `"successor_site"`. A link is changed when:
 
 - its membership is no longer active;
-- its current end date no longer equals the extension's after end date;
+- its current start or end date no longer equals the extension's after start or end date;
 - a recorded period no longer exists as non-cancelled with its exact after dates;
 - another non-cancelled period was added to the membership after the extension; or
 - a newer membership of the same customer was created to start after the extended end date,
   as happens after a renewal.
 
 The response reports `restoredCount`, `skippedCount`, `restored`, `skipped` and the updated
-detail first page (`limit` 25, `offset` 0). Each restored membership writes one `membership`
-history line (`closure.membership_undo`) with the forward and reverse end-date change and period
-before/after values. Repeating an undo changes nothing and writes no history line.
+detail first page (`limit` 25, `offset` 0). Skipped entries include `membershipId`, `memberId`,
+`name`, `extensionId` and `reason`. Each restored membership writes one `membership` history
+line (`closure.membership_undo`) with the forward and reverse start-date change when it moved,
+the end-date change and period before/after values. Repeating an undo changes nothing and
+writes no history line.
 
 ## Message check compatibility
 
@@ -113,12 +141,12 @@ returns the current phone and, when the end date differs, `details-changed` with
   transaction with 8 statements (gate, organization lock, scope, closure lookup, idempotency
   replay, one set-based SQL extension or undo, idempotency/audit/history write, detail read), or
   6 on replay.
-- Extension and undo are set-based. Extensions, lost-day rows and the period before/after ledger
-  are inserted in one statement; period updates run once per period rank across all selected
-  memberships, never per member. Extending 2,000 memberships in bounded groups of 200 stays
-  below the 10-second write statement timeout and is covered by a timed integration test with
-  printed measurements. No preview, detail or write loads every member of the site into a
-  single browser page.
+- Extension, undo and chain planning are set-based. Extensions, moved renewals, lost-day rows
+  and the period before/after ledger are inserted in one statement; period updates run once per
+  period rank across all selected memberships, never per member. Extending 2,000 memberships
+  with 1,000 paid successors in bounded groups of 200 stays below the 10-second write statement
+  timeout and is covered by a timed integration test with printed measurements. No preview,
+  detail or write loads every member of the site into a single browser page.
 - PostgreSQL RLS also limits closure tables and functions to the same organization and site
   scope, so a direct table or function call cannot read or change another gym or site.
 - Payments, receipts and the checkout view are not updated by closure extensions. They continue

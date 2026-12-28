@@ -1773,8 +1773,11 @@ paths:
         every eligible candidate, or send membershipIds to bound one request to
         1 to 200 unique memberships, as the Web does for its displayed page.
         Safe to repeat: a membership already extended by this closure is
-        reported in alreadyExtended and gains no days. Payments and receipts
-        never change. The returned detail is the first page.
+        reported in alreadyExtended and gains no days. Extending also moves later
+        non-cancelled memberships of the same customer when a renewal would overlap
+        the new end date, recording their before/after start and end dates; an unsafe
+        chain is returned in skipped without failing the rest of the batch. Payments
+        and receipts never change. The returned detail is the first page.
       parameters:
         - $ref: "#/components/parameters/IdempotencyKey"
       requestBody:
@@ -1807,13 +1810,14 @@ paths:
     post:
       operationId: undoClosure
       description: >-
-        Restores only the end dates and periods changed by this closure's active
-        extensions and marks them undone in history. An extension is skipped
-        with reason changed and left untouched when its membership is no longer
-        active, its end date or a recorded period no longer matches the
-        extension, another non-cancelled period was added, or a newer
-        membership of the same customer was created to start after the extended
-        end date. The returned detail is the first page.
+        Restores the start dates, end dates and periods changed by this closure's
+        active extensions and marks them undone in history. A customer chain is
+        skipped with reason changed or successor_site and left untouched when any
+        extended membership is no longer active, its dates or a recorded period no
+        longer match the extension, another non-cancelled period was added, a newer
+        membership of the same customer was created after the extension, or the
+        actor cannot manage an extended renewal's site. The returned detail is the
+        first page.
       parameters:
         - $ref: "#/components/parameters/IdempotencyKey"
       requestBody:
@@ -2857,17 +2861,33 @@ components:
       type: object
       additionalProperties: false
       maxProperties: 0
+    ClosureSkipReason:
+      type: string
+      enum: [successor_site, successor_changed, already_extended, overlap]
     ClosurePreviewCandidate:
       type: object
       additionalProperties: false
-      required: [membershipId, name, memberCode, currentEndDate, lostDays, newEndDate]
+      required: [membershipId, name, memberCode, currentEndDate, lostDays, newEndDate, movedCount, movedStartDate, movedEndDate, skipReason]
       properties:
         membershipId: { $ref: "#/components/schemas/Uuid" }
         name: { type: string }
         memberCode: { type: integer, minimum: 100 }
         currentEndDate: { $ref: "#/components/schemas/Date" }
-        lostDays: { type: integer, minimum: 1 }
+        lostDays: { type: integer, minimum: 0 }
         newEndDate: { $ref: "#/components/schemas/Date" }
+        movedCount: { type: integer, minimum: 0 }
+        movedStartDate:
+          oneOf:
+            - $ref: "#/components/schemas/Date"
+            - type: "null"
+        movedEndDate:
+          oneOf:
+            - $ref: "#/components/schemas/Date"
+            - type: "null"
+        skipReason:
+          oneOf:
+            - $ref: "#/components/schemas/ClosureSkipReason"
+            - type: "null"
     ClosurePreview:
       type: object
       additionalProperties: false
@@ -2915,7 +2935,7 @@ components:
     ClosureCandidate:
       type: object
       additionalProperties: false
-      required: [membershipId, memberId, name, firstName, phone, memberCode, currentEndDate, lostDays, newEndDate, alreadyExtended, extensionStatus, extensionId]
+      required: [membershipId, memberId, name, firstName, phone, memberCode, currentEndDate, lostDays, newEndDate, movedCount, movedStartDate, movedEndDate, skipReason, alreadyExtended, extensionStatus, extensionId]
       properties:
         membershipId: { $ref: "#/components/schemas/Uuid" }
         memberId: { $ref: "#/components/schemas/Uuid" }
@@ -2924,8 +2944,21 @@ components:
         phone: { type: [string, "null"] }
         memberCode: { type: integer, minimum: 100 }
         currentEndDate: { $ref: "#/components/schemas/Date" }
-        lostDays: { type: integer, minimum: 1 }
+        lostDays: { type: integer, minimum: 0 }
         newEndDate: { $ref: "#/components/schemas/Date" }
+        movedCount: { type: integer, minimum: 0 }
+        movedStartDate:
+          oneOf:
+            - $ref: "#/components/schemas/Date"
+            - type: "null"
+        movedEndDate:
+          oneOf:
+            - $ref: "#/components/schemas/Date"
+            - type: "null"
+        skipReason:
+          oneOf:
+            - $ref: "#/components/schemas/ClosureSkipReason"
+            - type: "null"
         alreadyExtended: { type: boolean }
         extensionStatus: { type: [string, "null"], enum: [active, undone, null] }
         extensionId:
@@ -2981,29 +3014,44 @@ components:
     ClosureExtensionChange:
       type: object
       additionalProperties: false
-      required: [membershipId, extensionId, memberId, beforeEndDate, afterEndDate, lostDays, periods]
+      required: [membershipId, extensionId, memberId, beforeStartDate, afterStartDate, beforeEndDate, afterEndDate, lostDays, periods]
       properties:
         membershipId: { $ref: "#/components/schemas/Uuid" }
         extensionId: { $ref: "#/components/schemas/Uuid" }
         memberId: { $ref: "#/components/schemas/Uuid" }
         name: { type: string }
+        beforeStartDate: { $ref: "#/components/schemas/Date" }
+        afterStartDate: { $ref: "#/components/schemas/Date" }
         beforeEndDate: { $ref: "#/components/schemas/Date" }
         afterEndDate: { $ref: "#/components/schemas/Date" }
-        lostDays: { type: integer, minimum: 1 }
+        lostDays: { type: integer, minimum: 0 }
         periods:
           type: array
           items: { $ref: "#/components/schemas/ClosurePeriodChange" }
+    ClosureExtendSkip:
+      type: object
+      additionalProperties: false
+      required: [membershipId, memberId, reason]
+      properties:
+        membershipId: { $ref: "#/components/schemas/Uuid" }
+        memberId: { $ref: "#/components/schemas/Uuid" }
+        name: { type: string }
+        reason: { $ref: "#/components/schemas/ClosureSkipReason" }
     ClosureExtendResult:
       type: object
       additionalProperties: false
-      required: [closureId, extendedCount, alreadyExtended, extended, detail]
+      required: [closureId, extendedCount, alreadyExtended, skippedCount, extended, skipped, detail]
       properties:
         closureId: { $ref: "#/components/schemas/Uuid" }
         extendedCount: { type: integer, minimum: 0 }
         alreadyExtended: { type: integer, minimum: 0 }
+        skippedCount: { type: integer, minimum: 0 }
         extended:
           type: array
           items: { $ref: "#/components/schemas/ClosureExtensionChange" }
+        skipped:
+          type: array
+          items: { $ref: "#/components/schemas/ClosureExtendSkip" }
         detail: { $ref: "#/components/schemas/ClosureDetail" }
     ClosureUndoResult:
       type: object
@@ -3025,8 +3073,9 @@ components:
             properties:
               membershipId: { $ref: "#/components/schemas/Uuid" }
               memberId: { $ref: "#/components/schemas/Uuid" }
+              name: { type: string }
               extensionId: { $ref: "#/components/schemas/Uuid" }
-              reason: { type: string, enum: [changed] }
+              reason: { type: string, enum: [changed, successor_site] }
         detail: { $ref: "#/components/schemas/ClosureDetail" }
     MessageTextMessage:
       type: string

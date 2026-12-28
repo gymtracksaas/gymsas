@@ -17,6 +17,7 @@ const KEY = "closure-key-0001";
 const previewCandidate = {
   membershipId: id(20), name: "Amina Idrissi", memberCode: 124,
   currentEndDate: "2026-04-30", lostDays: 5, newEndDate: "2026-05-05",
+  movedCount: 0, movedStartDate: null, movedEndDate: null, skipReason: null,
 };
 const candidate = {
   ...previewCandidate, memberId: id(21), firstName: "Amina", phone: "+212612345678",
@@ -38,6 +39,7 @@ const detail = {
 };
 const change = {
   membershipId: id(20), extensionId: id(40), memberId: id(21), name: "Amina Idrissi",
+  beforeStartDate: "2026-04-30", afterStartDate: "2026-04-30",
   beforeEndDate: "2026-04-30", afterEndDate: "2026-05-05", lostDays: 5,
   periods: [{
     periodId: id(50),
@@ -84,7 +86,10 @@ test("a preview, creation, extension and undo call only their route with the sel
   assert.deepEqual(business()[0].body, { siteId: id(2), startsOn: "2026-02-10", endsOn: "2026-02-14", reason: "Travaux" });
 
   calls.length = 0;
-  const extended = { closureId: id(30), extendedCount: 1, alreadyExtended: 0, extended: [change], detail };
+  const extended = {
+    closureId: id(30), extendedCount: 1, alreadyExtended: 0, skippedCount: 0,
+    extended: [change], skipped: [], detail,
+  };
   respond = () => Response.json(extended);
   assert.deepEqual(await extendClosureAction({ organizationId: id(1), id: id(30), key: KEY, membershipIds: [id(20)] }), { ok: true, result: extended });
   assert.equal(business()[0].pathname, `/closures/${id(30)}/extend`);
