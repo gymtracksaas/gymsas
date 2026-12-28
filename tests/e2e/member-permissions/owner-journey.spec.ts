@@ -143,7 +143,12 @@ test('legacy Owner completes plan, member and membership creation with rollout d
     await page.getByLabel('Date de début', { exact: true }).fill(startDate);
     await choosePayment(page, 'Encaisser');
     await page.getByRole('button', { name: 'Encaisser · 300,00 MAD', exact: true }).click();
-    await page.getByRole('dialog', { name: 'Abonnement créé' }).getByRole('link', { name: 'Voir l’abonnement' }).click();
+    const confirmation = page.getByRole('dialog', { name: 'Abonnement créé' });
+    await expect(confirmation.getByRole('link', { name: 'Voir l’abonnement' })).toHaveAttribute('href', /\/dashboard\/memberships\/[0-9a-f-]{36}/);
+    await confirmation.getByRole('button', { name: 'Fermer', exact: true }).click();
+    await expect(confirmation).toHaveCount(0);
+    await expect(page, 'closing the confirmation returns to the member').toHaveURL(new RegExp(`/dashboard/members/${memberId}`));
+    await page.getByRole('link', { name: `Voir l’abonnement : ${planName}, ${startDate.split('-').reverse().join('/')}`, exact: true }).click();
     await expect(page, 'membership creation lands on the membership detail page').toHaveURL(/\/dashboard\/memberships\/[0-9a-f-]{36}/, { timeout: 30_000 });
     membershipId = recordId(page.url());
     expect(acceptance.harness.queryRows(`SELECT id::text, customer_id::text, membership_plan_id::text FROM app.memberships WHERE organization_id = '${organizationId}' AND customer_id = '${memberId}'`)).toEqual([{ id: membershipId, customer_id: memberId, membership_plan_id: planId }]);
