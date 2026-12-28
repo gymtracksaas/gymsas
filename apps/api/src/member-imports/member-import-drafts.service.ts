@@ -842,17 +842,7 @@ export class MemberImportDraftsService {
         }
         const counts = await this.loadCounts(tx, scope.organizationId, draftId);
         const freePlaces = await this.loadFreePlaces(tx, scope.organizationId);
-        let totalFiltered = counts.total;
-        if (filter) {
-          const [row] = await tx.execute<{ total: number }>(sql`
-            SELECT count(*)::int AS total
-            FROM app.member_import_rows
-            WHERE organization_id = ${scope.organizationId}::uuid
-              AND draft_id = ${draftId}::uuid
-              AND state = ${filter}
-          `);
-          totalFiltered = row?.total ?? 0;
-        }
+        const totalFiltered = filter ? counts[filter] : counts.total;
         const rows = await tx.execute<RowRecord>(sql`
           SELECT row_number AS "rowNumber", full_name AS "fullName", phone,
             unreadable_phone AS "unreadablePhone", email,
@@ -1037,8 +1027,14 @@ export class MemberImportDraftsService {
         if (!updated) throw new CustomerDomainError('INTERNAL_ERROR');
         const oldPhone = existing.phone;
         const oldNameKey = existing.nameKey ?? null;
-        const affected = await tx.execute<{ id: string; rowNumber: number; state: MemberImportRowState }>(sql`
-          SELECT id, row_number AS "rowNumber", state
+        const affected = await tx.execute<{
+          id: string;
+          rowNumber: number;
+          state: MemberImportRowState;
+          selected: boolean;
+          duplicateMatches: unknown;
+        }>(sql`
+          SELECT id, row_number AS "rowNumber", state, selected, duplicate_matches AS "duplicateMatches"
           FROM app.member_import_rows
           WHERE organization_id = ${scope.organizationId}::uuid AND draft_id = ${draftId}::uuid
             AND (
@@ -1058,6 +1054,7 @@ export class MemberImportDraftsService {
         const oldStates = new Map<number, MemberImportRowState>();
         for (const entry of affected) oldStates.set(entry.rowNumber, entry.state);
         oldStates.set(rowNumber, existing.state);
+        const previousRows = new Map(affected.map((entry) => [entry.rowNumber, entry]));
         const affectedIds = affected.map((row) => row.id);
         await this.refreshRows(tx, scope.organizationId, draftId, affectedIds);
         await this.updateDraftTimestamp(tx, scope.organizationId, draftId);
@@ -1086,7 +1083,12 @@ export class MemberImportDraftsService {
         if (!row) throw new CustomerDomainError('INTERNAL_ERROR');
         return {
           row,
-          affected: affectedRows,
+          affected: affectedRows.filter((entry) => {
+            const previous = previousRows.get(entry.rowNumber);
+            return entry.rowNumber === rowNumber || !previous
+              || previous.state !== entry.state || previous.selected !== entry.selected
+              || JSON.stringify(duplicateMatches(previous.duplicateMatches)) !== JSON.stringify(entry.duplicateMatches);
+          }),
           counts,
           freePlaces,
           newlyReadyUnselected: newlyReady.slice(capacity).map((entry) => entry.rowNumber),

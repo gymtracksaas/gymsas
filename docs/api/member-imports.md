@@ -47,6 +47,7 @@ state, its error codes and up to five matches per source.
   first.
 - A correction, skip or restore checks the row and every row that had or now has the same
   phone or a close name. Counts are recalculated in both directions from the stored rows.
+  The answer contains the corrected row and only the other rows that changed.
 - The registration duplicate rule and import `name_key` share one SQL function,
   `private.member_duplicate_name_key(text)`, including short names, accents, Arabic and
   archived members.

@@ -203,9 +203,12 @@ export function MemberImportDraftWorkspace({
         }
       }
       if (parsed.newlyReadyUnselected.length > 0) {
-        const rows = parsed.newlyReadyUnselected.map((value) => `ligne ${value}`).join(", ");
+        const count = parsed.newlyReadyUnselected.length;
+        const shown = parsed.newlyReadyUnselected.slice(0, 5).join(", ");
         setNoticeTone("caution");
-        setNotice(`${successNotice} ${rows} ${parsed.newlyReadyUnselected.length > 1 ? "sont devenues prêtes" : "est devenue prête"} mais non sélectionnée${parsed.newlyReadyUnselected.length > 1 ? "s" : ""} faute de place : cochez-la pour l’importer.`);
+        setNotice(count > 1
+          ? `${successNotice} ${count} lignes sont devenues prêtes mais ne sont pas sélectionnées, faute de place : ${shown}${count > 5 ? "…" : ""}.`
+          : `${successNotice} La ligne ${shown} est devenue prête mais n’est pas sélectionnée, faute de place.`);
       } else {
         setNoticeTone("positive");
         setNotice(successNotice);

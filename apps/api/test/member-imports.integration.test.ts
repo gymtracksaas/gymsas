@@ -421,6 +421,11 @@ describe('member import drafts on real PostgreSQL', () => {
     console.info(`[measure] member import 2000 rows sharing one name and phone + 2000 existing members: create=${createMs}ms slowest=${slowest.ms}ms (${slowest.text.replace(/\s+/g, ' ').slice(0, 80)})`);
 
     const draftId = created!.body.id as string;
+    const corrected = await auth(gym.owner, gym.org)
+      .patch(`/member-imports/drafts/${draftId}/rows/1501`)
+      .send({ planName: 'Mensuel' }).expect(200);
+    expect(corrected.body.row).toMatchObject({ rowNumber: 1501, planName: 'Mensuel', state: 'duplicate' });
+    expect(corrected.body.affected.map((row: { rowNumber: number }) => row.rowNumber)).toEqual([1501]);
     const first = await auth(gym.owner, gym.org)
       .get(`/member-imports/drafts/${draftId}?page=1&pageSize=25`).expect(200);
     const firstRow = first.body.rows.items[0];

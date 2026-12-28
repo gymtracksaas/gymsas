@@ -242,7 +242,7 @@ export function MemberImportDraftRowCard({
       ) : null}
 
       {editing ? (
-        <form aria-busy={busy} className="grid grid-cols-1 gap-3 rounded-xl border border-border bg-muted/20 p-3 sm:grid-cols-2" onSubmit={submitCorrection}>
+        <form aria-busy={busy} className="grid grid-cols-1 gap-3 rounded-xl border border-border bg-muted/20 p-3 sm:grid-cols-2" noValidate onSubmit={submitCorrection}>
           <div className="flex flex-col gap-1.5">
             <FieldLabel htmlFor={`${fieldId}-name`}>Nom complet</FieldLabel>
             <input
