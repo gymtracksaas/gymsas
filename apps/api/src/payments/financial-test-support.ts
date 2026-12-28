@@ -545,6 +545,9 @@ export function financialHarness(fixture: FinancialFixture): FinancialHarness {
       statements.push(query.sql);
       if (/pg_advisory_xact_lock/.test(query.sql)) return [];
       if (/private\.payment_receipt_details\(/.test(query.sql)) return fixture.receiptDetails ?? [];
+      if (/private\.membership_shifted_dates\(/.test(query.sql)) {
+        return [{ startsOn: query.params[2], endsOnExclusive: query.params[3] }];
+      }
       if (/^\s*INSERT INTO app\.organization_cash_settings/.test(query.sql)) {
         const previouslyRequired = fixture.cashPinRequired === true;
         fixture.cashPinRequired = query.params[1] === true;

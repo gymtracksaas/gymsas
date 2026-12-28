@@ -80,11 +80,20 @@ async function insertPeriod(
   )
     conflict();
   const offset = input.periodIndex * membership.intervalMonths;
-  const startsOn = calendarAnniversary(membership.startDate, offset);
-  const endsOnExclusive = calendarAnniversary(
+  const baseStartsOn = calendarAnniversary(membership.startDate, offset);
+  const baseEndsOnExclusive = calendarAnniversary(
     membership.startDate,
     offset + membership.intervalMonths,
   );
+  const [shifted] = await tx.execute<{ startsOn: string; endsOnExclusive: string }>(sql`
+    SELECT starts_on::text AS "startsOn", ends_on_exclusive::text AS "endsOnExclusive"
+    FROM private.membership_shifted_dates(
+      ${scope.organizationId}::uuid, ${membership.id}::uuid,
+      ${baseStartsOn}::date, ${baseEndsOnExclusive}::date
+    )
+  `);
+  if (!shifted) throw new CustomerDomainError('INTERNAL_ERROR');
+  const { startsOn, endsOnExclusive } = shifted;
   // Do not silently prorate a partial legacy agreement or extend its validity.
   if (
     startsOn > membership.endDate ||

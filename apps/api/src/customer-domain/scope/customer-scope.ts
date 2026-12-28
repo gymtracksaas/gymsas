@@ -51,7 +51,8 @@ export type CustomerResource =
   | 'staff'
   | 'sites'
   | 'membership-deadlines'
-  | 'payments-summary';
+  | 'payments-summary'
+  | 'closures';
 
 /**
  * Effective access for one verified identity in one organization.
@@ -331,7 +332,7 @@ export function assertCustomerPermission(
 
   // --- Legacy Owner / Manager behaviour, preserved exactly. ---
   if (
-    (request.resource === 'staff' || request.resource === 'sites' || request.resource === 'membership-deadlines' || request.resource === 'payments-summary') &&
+    (request.resource === 'staff' || request.resource === 'sites' || request.resource === 'membership-deadlines' || request.resource === 'payments-summary' || request.resource === 'closures') &&
     scope.role !== 'owner'
   )
     throw new CustomerDomainError('FORBIDDEN', 'permission_denied');

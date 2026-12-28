@@ -2,7 +2,7 @@ import { sql } from 'drizzle-orm';
 import { check, foreignKey, pgSchema, primaryKey, text, timestamp, uuid } from 'drizzle-orm/pg-core';
 import { organizations } from './organizations.schema.js';
 
-export const messageTextMessages = ['welcome', 'ending', 'comeback', 'unpaid', 'receipt'] as const;
+export const messageTextMessages = ['welcome', 'ending', 'comeback', 'unpaid', 'receipt', 'closure'] as const;
 export const messageTextLanguages = ['fr', 'darija', 'en'] as const;
 
 export const organizationMessageTexts = pgSchema('app').table(
@@ -19,7 +19,7 @@ export const organizationMessageTexts = pgSchema('app').table(
     primaryKey({ name: 'organization_message_texts_pkey', columns: [t.organizationId, t.message, t.language] }),
     check(
       'organization_message_texts_message_check',
-      sql`${t.message} IN ('welcome', 'ending', 'comeback', 'unpaid', 'receipt')`,
+      sql`${t.message} IN ('welcome', 'ending', 'comeback', 'unpaid', 'receipt', 'closure')`,
     ),
     check('organization_message_texts_language_check', sql`${t.language} IN ('fr', 'darija', 'en')`),
     check(
