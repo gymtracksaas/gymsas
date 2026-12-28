@@ -1,36 +1,47 @@
 "use client";
 
-import { useId, useMemo, useRef, useState, type ChangeEvent } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ChangeEvent } from "react";
 import { AlertCircle, CheckCircle2, Download, FileSpreadsheet, Info, Upload } from "lucide-react";
 
 import { PRIMARY_ACTION_CLASS, SECONDARY_ACTION_CLASS } from "@/components/actions";
-import { StatusPill } from "@/components/status";
+import { StatusMessage, StatusPill } from "@/components/status";
+import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/select";
+import { formatSiteDateTime, MOROCCO_TIME_ZONE } from "@/lib/format";
 import {
   buildMappedPreviewRows,
   hasRequiredNameMapping,
   IMPORT_CELL_ERROR_LABELS,
   IMPORT_FIELD_LABELS,
   IMPORT_TARGET_FIELDS,
+  importDraftErrorCode,
+  importDraftErrorMessage,
   importErrorMessage,
+  validateImportDraftCreated,
+  validateImportDraftList,
   validateImportInspectResponse,
+  type ImportDraftList,
   type ImportTargetField,
   type MemberImportInspectResult,
 } from "../contracts";
+import { MemberImportDraftWorkspace } from "./member-import-draft-workspace";
 
 interface SiteOption {
   id: string;
   name: string;
+  timezone: string;
 }
 
 const MAX_CLIENT_BYTES = 5_242_880;
 
 export function MemberImportWorkspace({
+  initialDraftId,
   organizationId,
   sites,
 }: {
+  initialDraftId: string | null;
   organizationId: string;
   sites: SiteOption[];
 }) {
@@ -45,9 +56,122 @@ export function MemberImportWorkspace({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [inspected, setInspected] = useState<MemberImportInspectResult | null>(null);
   const [mapping, setMapping] = useState<Array<ImportTargetField | null>>([]);
+  const [activeDraftId, setActiveDraftId] = useState<string | null>(initialDraftId);
+  const [draftList, setDraftList] = useState<ImportDraftList | null>(null);
+  const [draftsLoading, setDraftsLoading] = useState(true);
+  const [draftsError, setDraftsError] = useState<string | null>(null);
+  const [draftNotice, setDraftNotice] = useState<string | null>(null);
+  const [creatingDraft, setCreatingDraft] = useState(false);
+  const [createError, setCreateError] = useState<string | null>(null);
+
+  const livePreviewRows = useMemo(
+    () => (inspected ? buildMappedPreviewRows(inspected.previewRows, mapping) : []),
+    [inspected, mapping],
+  );
+  const nameMapped = useMemo(() => hasRequiredNameMapping(mapping), [mapping]);
 
   const xlsxTemplateHref = `/dashboard/members/import/template?organization=${encodeURIComponent(organizationId)}&format=xlsx`;
   const csvTemplateHref = `/dashboard/members/import/template?organization=${encodeURIComponent(organizationId)}&format=csv`;
+
+  const fetchDrafts = useCallback(async () => {
+    try {
+      const query = new URLSearchParams({ organization: organizationId, pageSize: "25" });
+      const response = await fetch(`/dashboard/members/import/drafts?${query}`, { cache: "no-store" });
+      const payload: unknown = await response.json().catch(() => null);
+      if (!response.ok) {
+        setDraftsError(importDraftErrorMessage(importDraftErrorCode(payload)));
+        setDraftList(null);
+        return;
+      }
+      const parsed = validateImportDraftList(payload);
+      if (!parsed) {
+        setDraftsError(importDraftErrorMessage(undefined));
+        setDraftList(null);
+        return;
+      }
+      setDraftList(parsed);
+    } catch {
+      setDraftsError(importDraftErrorMessage(undefined));
+      setDraftList(null);
+    } finally {
+      setDraftsLoading(false);
+    }
+  }, [organizationId]);
+
+  useEffect(() => {
+    if (activeDraftId) return;
+    const timer = setTimeout(() => {
+      void fetchDrafts();
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [activeDraftId, fetchDrafts]);
+
+  function siteTimezone(targetSiteId: string): string {
+    return sites.find((site) => site.id.toLowerCase() === targetSiteId.toLowerCase())?.timezone ?? MOROCCO_TIME_ZONE;
+  }
+
+  function openDraft(draftId: string) {
+    setActiveDraftId(draftId);
+    setDraftNotice(null);
+    const url = new URL(window.location.href);
+    url.searchParams.set("draft", draftId);
+    window.history.replaceState(null, "", `${url.pathname}${url.search}`);
+  }
+
+  function closeDraft(notice?: string) {
+    setActiveDraftId(null);
+    if (notice) setDraftNotice(notice);
+    const url = new URL(window.location.href);
+    url.searchParams.delete("draft");
+    window.history.replaceState(null, "", `${url.pathname}${url.search}`);
+    setDraftsLoading(true);
+    setDraftsError(null);
+  }
+
+  async function createDraft() {
+    if (!selectedFile || !siteId || !nameMapped) return;
+    if (selectedFile.size === 0) {
+      setCreateError(importErrorMessage("IMPORT_FILE_EMPTY"));
+      return;
+    }
+    if (selectedFile.size > MAX_CLIENT_BYTES) {
+      setCreateError(importErrorMessage("IMPORT_FILE_TOO_LARGE"));
+      return;
+    }
+    setCreatingDraft(true);
+    setCreateError(null);
+    try {
+      const query = new URLSearchParams({
+        organization: organizationId,
+        siteId,
+        mapping: JSON.stringify(mapping),
+      });
+      if (inspected?.selectedSheet) query.set("sheet", inspected.selectedSheet);
+      const response = await fetch(`/dashboard/members/import/drafts?${query}`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/octet-stream",
+          "x-import-filename": encodeURIComponent(selectedFile.name),
+        },
+        body: selectedFile,
+      });
+      const payload: unknown = await response.json().catch(() => null);
+      if (!response.ok) {
+        setCreateError(importDraftErrorMessage(importDraftErrorCode(payload)));
+        return;
+      }
+      const parsed = validateImportDraftCreated(payload);
+      if (!parsed) {
+        setCreateError(importDraftErrorMessage(undefined));
+        return;
+      }
+      openDraft(parsed.id);
+    } catch {
+      setCreateError(importDraftErrorMessage(undefined));
+    } finally {
+      setCreatingDraft(false);
+    }
+  }
 
   async function inspectUpload(file: File, targetSiteId: string, sheet?: string) {
     if (!targetSiteId) {
@@ -108,6 +232,7 @@ export function MemberImportWorkspace({
 
   function handleFileChange(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0] ?? null;
+    setCreateError(null);
     setSelectedFile(file);
     if (file) {
       void inspectUpload(file, siteId);
@@ -119,6 +244,7 @@ export function MemberImportWorkspace({
   }
 
   function handleSiteChange(nextSiteId: string) {
+    setCreateError(null);
     setSiteId(nextSiteId);
     if (selectedFile && nextSiteId) {
       void inspectUpload(selectedFile, nextSiteId, inspected?.selectedSheet);
@@ -133,6 +259,7 @@ export function MemberImportWorkspace({
 
   function handleMappingChange(columnIndex: number, rawValue: string) {
     const nextField = rawValue === "" ? null : (rawValue as ImportTargetField);
+    setCreateError(null);
     setMapping((prev) =>
       prev.map((current, idx) => {
         if (idx === columnIndex) return nextField;
@@ -142,11 +269,16 @@ export function MemberImportWorkspace({
     );
   }
 
-  const livePreviewRows = useMemo(
-    () => (inspected ? buildMappedPreviewRows(inspected.previewRows, mapping) : []),
-    [inspected, mapping],
-  );
-  const nameMapped = useMemo(() => hasRequiredNameMapping(mapping), [mapping]);
+  if (activeDraftId) {
+    return (
+      <MemberImportDraftWorkspace
+        draftId={activeDraftId}
+        organizationId={organizationId}
+        onBack={closeDraft}
+        sites={sites}
+      />
+    );
+  }
 
   if (sites.length === 0) {
     return (
@@ -160,6 +292,7 @@ export function MemberImportWorkspace({
 
   return (
     <div className="flex flex-col gap-6">
+      {draftNotice ? <StatusMessage label="Import annulé" tone="positive">{draftNotice}</StatusMessage> : null}
       <Card className="flex flex-col gap-4 p-5">
         <div className="flex flex-col gap-1">
           <h2 className="text-base font-semibold text-foreground">1. Télécharger le modèle</h2>
@@ -189,9 +322,80 @@ export function MemberImportWorkspace({
 
       <Card className="flex flex-col gap-4 p-5">
         <div className="flex flex-col gap-1">
+          <h2 className="text-base font-semibold text-foreground">Brouillons en cours</h2>
+          <p className="text-sm text-muted-foreground">
+            Reprenez un fichier vérifié sans le renvoyer. Un brouillon non enregistré est supprimé automatiquement après 24 heures.
+          </p>
+        </div>
+
+        {draftsLoading ? (
+          <p aria-live="polite" className="text-sm text-muted-foreground">Chargement des brouillons…</p>
+        ) : null}
+
+        {draftsError ? (
+          <div role="alert" className="flex flex-col items-start gap-2 rounded-xl border border-danger/30 bg-danger/10 p-3.5 text-sm text-danger-foreground">
+            <span>{draftsError}</span>
+            <Button
+              className="min-h-11"
+              onClick={() => {
+                setDraftsLoading(true);
+                setDraftsError(null);
+                void fetchDrafts();
+              }}
+              size="operational"
+              type="button"
+              variant="outline"
+            >
+              Réessayer
+            </Button>
+          </div>
+        ) : null}
+
+        {!draftsLoading && !draftsError && draftList && draftList.items.length === 0 ? (
+          <p className="text-sm text-muted-foreground">
+            Aucun brouillon en cours. Choisissez un fichier ci-dessous pour vérifier vos lignes.
+          </p>
+        ) : null}
+
+        {!draftsError && draftList && draftList.items.length > 0 ? (
+          <ul className="flex flex-col gap-2">
+            {draftList.items.map((draft) => (
+              <li
+                key={draft.id}
+                className="flex flex-col gap-2 rounded-xl border border-border bg-background p-3.5 sm:flex-row sm:items-center sm:justify-between"
+              >
+                <div className="flex min-w-0 flex-col gap-1 text-sm">
+                  <p className="flex flex-wrap items-center gap-2">
+                    <span className="font-medium [overflow-wrap:anywhere]">{draft.siteName}</span>
+                    {draft.savedOnPurpose ? <StatusPill label="Enregistré" tone="positive" /> : null}
+                  </p>
+                  <p className="text-xs text-muted-foreground tabular-nums">
+                    {draft.totalRows} ligne{draft.totalRows > 1 ? "s" : ""} · {draft.counts.ready} prête{draft.counts.ready > 1 ? "s" : ""} · {draft.counts.duplicate} doublon{draft.counts.duplicate > 1 ? "s" : ""} · {draft.counts.error} à corriger · {draft.counts.skipped} ignorée{draft.counts.skipped > 1 ? "s" : ""}
+                  </p>
+                  <p className="text-xs text-muted-foreground">
+                    Suppression automatique le {formatSiteDateTime(draft.expiresAt, siteTimezone(draft.siteId))}
+                  </p>
+                </div>
+                <Button className="min-h-11" onClick={() => openDraft(draft.id)} size="operational" type="button" variant="outline">
+                  Reprendre
+                </Button>
+              </li>
+            ))}
+          </ul>
+        ) : null}
+
+        {draftList && draftList.hasMore ? (
+          <p className="text-xs text-muted-foreground">
+            {draftList.items.length} brouillons affichés sur {draftList.total}. Annulez ou terminez-en un pour voir les suivants.
+          </p>
+        ) : null}
+      </Card>
+
+      <Card className="flex flex-col gap-4 p-5">
+        <div className="flex flex-col gap-1">
           <h2 className="text-base font-semibold text-foreground">2. Choisir le site et le fichier</h2>
           <p className="text-sm text-muted-foreground">
-            Formats acceptés : CSV, XLSX et XLS. Limite : 5 Mo et 2 000 lignes. Le fichier est lu en mémoire et jamais conservé.
+            Formats acceptés : CSV, XLSX et XLS. Limite : 5 Mo et 2 000 lignes. Le fichier est lu en mémoire pour l’aperçu ; la vérification complète crée un brouillon temporaire.
           </p>
         </div>
 
@@ -433,6 +637,36 @@ export function MemberImportWorkspace({
               <p>
                 Aucun membre n’est enregistré à cette étape. Vos colonnes et vos premières lignes sont prêtes pour la vérification complète des doublons et la confirmation d’import.
               </p>
+            </div>
+          </Card>
+
+          <Card className="flex flex-col gap-4 p-5">
+            <div className="flex flex-col gap-1">
+              <h2 className="text-base font-semibold text-foreground">
+                {inspected.sheets.length > 1 ? "6." : "5."} Vérifier et corriger les lignes
+              </h2>
+              <p className="text-sm text-muted-foreground">
+                GymTrack vérifie chaque ligne en groupes : erreurs de format, doublons dans le fichier et membres déjà enregistrés. Un brouillon privé est créé, puis supprimé après 24 heures (7 jours si vous l’enregistrez). Vous pourrez corriger, ignorer ou choisir les lignes avant l’import.
+              </p>
+            </div>
+
+            {createError ? (
+              <div role="alert" className="flex items-start gap-2.5 rounded-xl border border-danger/30 bg-danger/10 p-3.5 text-sm text-danger-foreground">
+                <AlertCircle aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+                <span>{createError}</span>
+              </div>
+            ) : null}
+
+            <div>
+              <Button
+                className="min-h-11"
+                disabled={!selectedFile || !siteId || !nameMapped || creatingDraft}
+                onClick={() => void createDraft()}
+                size="operational"
+                type="button"
+              >
+                {creatingDraft ? "Vérification des lignes en cours…" : "Vérifier les lignes"}
+              </Button>
             </div>
           </Card>
         </>

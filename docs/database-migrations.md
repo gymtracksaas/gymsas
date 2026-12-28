@@ -44,6 +44,10 @@ On DEV, finish these steps before the merge deploys the API. On PROD, the [autom
 
 A missing bucket or key makes photo writes answer 503 and does not affect other features. The isolated PostgreSQL fixture models only the Storage catalog that the policy needs.
 
+## Import draft cleanup
+
+The member-import migration `20261229020000` creates `private.purge_expired_member_import_drafts()`, a `SECURITY DEFINER` function with a fixed `search_path` that deletes expired `draft` records in bounded `SKIP LOCKED` batches across every gym and returns only a row count. Browser roles and `gymtrack_runtime` cannot execute it. No scheduled caller is connected yet. Creating a draft also opportunistically purges expired drafts for that gym, and only rows with status `draft` can expire; importing, imported or cancelled drafts are never removed by expiry.
+
 ## Dashboard cash projection maintenance
 
 The additive migration `20261219090000_dashboard_cash_projection.sql` adds the dashboard-only cash projection (`app.dashboard_cash_collectors`, `app.dashboard_cash_daily`, `app.dashboard_cash_site_state`). Payments and reversals maintain it atomically through write triggers keyed by collection site; the runtime role holds SELECT only. The migration marks pre-existing sites `ready=false` without running an unbounded ledger scan, so the dashboard keeps using the legacy summary until a site is rebuilt.

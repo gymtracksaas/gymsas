@@ -48,7 +48,8 @@ export type AdminAuditInput = {
     | 'cash_settings'
     | 'message_texts'
     | 'gymtrack_plan'
-    | 'gym_subscription';
+    | 'gym_subscription'
+    | 'member_import';
   resourceId: string;
   metadata?: Record<string, unknown>;
   history?: HistoryDetails;

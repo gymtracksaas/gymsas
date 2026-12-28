@@ -25,6 +25,7 @@ TRACKED = {
     "demo-requests-api.yaml",
     "password-recovery-api.yaml",
     "profile-photos-api.yaml",
+    "member-imports-api.yaml",
 }
 HTTP_METHODS = {"get", "post", "patch", "put", "delete", "head", "options", "trace"}
 

@@ -38,6 +38,15 @@ export interface MembershipTerms {
   endDate: string;
 }
 
+export interface HistoryImportSummary {
+  totalRows: number;
+  readyRows: number;
+  duplicateRows: number;
+  errorRows: number;
+  skippedRows: number;
+  correctedRows: number;
+}
+
 export interface HistoryEntry {
   id: string;
   action: string;
@@ -57,6 +66,7 @@ export interface HistoryEntry {
   duplicateCodes: string[];
   membershipTerms: MembershipTerms | null;
   messageText: { message: string; language: string } | null;
+  importSummary: HistoryImportSummary | null;
 }
 
 export interface HistoryPage {
@@ -146,6 +156,22 @@ function messageText(value: unknown): HistoryEntry["messageText"] {
   return { message: text(row.message), language: text(row.language) };
 }
 
+const IMPORT_SUMMARY_FIELDS = [
+  "totalRows", "readyRows", "duplicateRows", "errorRows", "skippedRows", "correctedRows",
+] as const;
+
+function importSummary(value: unknown): HistoryImportSummary | null {
+  if (value === undefined || value === null) return null;
+  const row = record(value);
+  const summary = {} as HistoryImportSummary;
+  for (const field of IMPORT_SUMMARY_FIELDS) {
+    const count = row[field];
+    if (typeof count !== "number" || !Number.isInteger(count) || count < 0 || count > 100_000) invalid();
+    summary[field] = count;
+  }
+  return summary;
+}
+
 function entry(value: unknown): HistoryEntry {
   const row = record(value);
   return {
@@ -173,6 +199,7 @@ function entry(value: unknown): HistoryEntry {
     duplicateCodes: duplicateCodes(row.duplicateCodes),
     membershipTerms: membershipTerms(row.membershipTerms),
     messageText: messageText(row.messageText),
+    importSummary: importSummary(row.importSummary),
   };
 }
 

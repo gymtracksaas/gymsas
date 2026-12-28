@@ -11,7 +11,7 @@ const entry = (overrides = {}) => ({
   target: { type: "member", id: id(3), name: null },
   membershipId: null, amountMinor: null, reason: null,
   changes: [{ field: "phone", from: "+212600000001", to: "+212600000002" }],
-  erasedFields: [], permissions: null, sites: null, duplicateCodes: [], membershipTerms: null, messageText: null, ...overrides,
+  erasedFields: [], permissions: null, sites: null, duplicateCodes: [], membershipTerms: null, messageText: null, importSummary: null, ...overrides,
 });
 const page = (items, overrides = {}) => ({ items, hasNewer: false, hasOlder: true, ...overrides });
 
@@ -25,8 +25,8 @@ test("a valid page keeps every field and drops what it does not know", () => {
   assert.deepEqual(historyPageValidator()(page([{ ...full, future: "value" }])), page([full]));
   const empty = entry({ actor: null, member: null, siteId: null, changes: [] });
   assert.deepEqual(historyPageValidator()(page([empty])).items, [empty]);
-  const { duplicateCodes, membershipTerms, messageText, ...previous } = entry();
-  assert.deepEqual(historyPageValidator()(page([previous])).items, [{ ...previous, duplicateCodes, membershipTerms, messageText }], "an API without these fields stays valid");
+  const { duplicateCodes, membershipTerms, messageText, importSummary, ...previous } = entry();
+  assert.deepEqual(historyPageValidator()(page([previous])).items, [{ ...previous, duplicateCodes, membershipTerms, messageText, importSummary }], "an API without these fields stays valid");
 });
 
 test("an action, a type or a changed field added later does not refuse the page", () => {
@@ -52,6 +52,10 @@ test("a malformed page is refused", () => {
     { membershipTerms: { planName: "", priceMinor: "20000", startDate: "2026-12-01", endDate: "2026-12-31" } },
     { messageText: "ending" }, { messageText: { message: "ending" } }, { messageText: { message: 1, language: "fr" } },
     { duplicateCodes: "124" }, { duplicateCodes: [124] }, { duplicateCodes: ["Amina"] }, { duplicateCodes: ["124", "125", "126", "127", "128", "129"] },
+    { importSummary: "200" }, { importSummary: { totalRows: 200 } },
+    { importSummary: { totalRows: 200, readyRows: 185, duplicateRows: 8, errorRows: 4, skippedRows: 3, correctedRows: "2" } },
+    { importSummary: { totalRows: 200, readyRows: 185, duplicateRows: 8, errorRows: 4, skippedRows: -1, correctedRows: 2 } },
+    { importSummary: { totalRows: 200, readyRows: 185, duplicateRows: 8, errorRows: 4, skippedRows: 1.5, correctedRows: 2 } },
   ]) assert.throws(() => validate(page([entry(overrides)])), undefined, JSON.stringify(overrides));
 });
 
