@@ -253,9 +253,11 @@ The worker core has no public route or schedule. It adds no foreground queries.
 It accepts a GET with the configured bearer secret and opens one dedicated
 `gymtrack_archive` transaction-pool connection per authorized run. Each batch
 takes a nonblocking transaction advisory lock, handles at most 25 candidates
-and releases the transaction before pausing. Concurrent runs can alternate
-batches. Only one may process a batch at a time. A busy or unfinished run
-must not be recorded as a completed sweep.
+and releases the transaction before pausing. Before processing each batch,
+the storage adapter must atomically claim or renew a single 90-second lease
+for the invocation ID using database time. Reject a different owner until
+expiry, including during pauses. The lease expires automatically after the
+last claim. A busy or unfinished run must not count as a completed sweep.
 
 The storage adapter must supply locked current rows and the database clock,
 apply decisions in the same transaction, and persist actual notice delivery.

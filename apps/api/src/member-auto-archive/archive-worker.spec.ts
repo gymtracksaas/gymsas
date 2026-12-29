@@ -3,6 +3,13 @@ import { archiveConnectionOptions, runArchiveJob } from '../database/archive-tra
 import { archiveSchedule, decideArchive, type ArchiveCandidate } from './archive-decision.js';
 import { runArchiveWorker } from './archive-worker.js';
 
+vi.mock('postgres', () => ({
+  default: () => ({
+    begin: (work: (tx: unknown) => unknown) => work(async () => [{ permitted: true, acquired: true }]),
+    end: vi.fn(),
+  }),
+}));
+
 const candidate: ArchiveCandidate = {
   registeredOn: '2024-01-01',
   coverageEndsOn: '2025-08-31',
@@ -105,16 +112,35 @@ describe('archive worker', () => {
 });
 
 describe('archive connection boundary', () => {
+  const url = 'postgresql://gymtrack_archive.example:fake@aws-0-eu.pooler.supabase.com:6543/postgres';
+
   it('rejects unauthorized work before resolving database credentials', async () => {
-    expect(await runArchiveJob({}, undefined, '', vi.fn())).toBe('denied');
+    expect(await runArchiveJob({}, undefined, '', { claimRun: vi.fn(), processBatch: vi.fn() })).toBe('denied');
+  });
+
+  it('requires the same run owner across transactions and excludes a competing invocation', async () => {
+    const request = { method: 'GET', authorization: 'Bearer test' };
+    let owner: string | undefined;
+    const claimRun = vi.fn(async (_tx: unknown, id: string, ttlMs: number) => {
+      expect(ttlMs).toBeGreaterThan(60_000);
+      owner ??= id;
+      return id === owner;
+    });
+    const processBatch = vi.fn<() => Promise<'more' | 'drained'>>()
+      .mockResolvedValueOnce('more').mockResolvedValue('drained');
+    const store = { claimRun, processBatch };
+    expect(await runArchiveJob(request, 'test', url, store)).toBe('drained');
+    expect(await runArchiveJob(request, 'test', url, store)).toBe('busy');
+    expect(claimRun).toHaveBeenCalledTimes(3);
+    expect(processBatch).toHaveBeenCalledTimes(2);
   });
 
   it('isolates the worker and prevents connection options overriding the pool limit', () => {
-    const url = 'postgresql://gymtrack_archive.example:fake@aws-0-eu.pooler.supabase.com:6543/postgres';
     const config = archiveConnectionOptions(url + '?max=20&sslmode=disable');
     expect(config.connection).toBe(url);
     expect(config.options).toMatchObject({ max: 1, prepare: false, fetch_types: false, ssl: { rejectUnauthorized: true } });
     expect(() => archiveConnectionOptions(url.replace('gymtrack_archive', 'gymtrack_runtime'))).toThrow();
+    expect(() => archiveConnectionOptions(url.replace('@aws', '@other.invalid,aws'))).toThrow();
     expect(() => archiveConnectionOptions(url.replace('6543', '5432'))).toThrow();
     expect(() => archiveConnectionOptions(url.replace('.supabase.com', '.supabase.com.invalid'))).toThrow();
   });

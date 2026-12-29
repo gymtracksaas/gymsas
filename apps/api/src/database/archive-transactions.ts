@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import postgres from 'postgres';
 import { runArchiveWorker, type ArchiveBatch } from '../member-auto-archive/archive-worker.js';
 import { supabaseRoot } from './supabase-root.js';
@@ -9,7 +10,7 @@ type ProcessBatch = (
 
 export function archiveConnectionOptions(connection: string) {
   const url = URL.parse(connection);
-  if (!url || !['postgres:', 'postgresql:'].includes(url.protocol) || !url.hostname.endsWith('.pooler.supabase.com')
+  if (!url || !['postgres:', 'postgresql:'].includes(url.protocol) || !/^[a-z0-9-]+\.pooler\.supabase\.com$/.test(url.hostname)
     || url.port !== '6543' || !/^gymtrack_archive\.[a-z0-9]+$/.test(url.username)
     || !url.password || url.pathname !== '/postgres') {
     throw new Error('Expected dedicated archive transaction pooler');
@@ -29,8 +30,12 @@ export async function runArchiveJob(
   request: Parameters<typeof runArchiveWorker>[0],
   secret: string | undefined,
   connection: string,
-  processBatch: ProcessBatch,
+  store: {
+    claimRun: (tx: postgres.TransactionSql, owner: string, ttlMs: number) => Promise<boolean>;
+    processBatch: ProcessBatch;
+  },
 ) {
+  const owner = randomUUID();
   let client: postgres.Sql | undefined;
   const transact: ArchiveBatch = async (limit, decide) => {
     if (!client) {
@@ -49,7 +54,8 @@ export async function runArchiveJob(
       `;
       if (gate?.permitted !== true) throw new Error('Invalid archive job identity');
       if (gate.acquired !== true) return 'busy';
-      return processBatch(tx, limit, decide);
+      if (await store.claimRun(tx, owner, 90_000) !== true) return 'busy';
+      return store.processBatch(tx, limit, decide);
     });
   };
   try {
