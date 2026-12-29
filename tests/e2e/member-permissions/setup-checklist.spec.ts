@@ -82,9 +82,14 @@ test("Owner setup checklist starts empty, follows real data, hides, reopens and 
         .getByRole("listitem").filter({ hasText: "Première formule" });
       await expect(completedPlanItem.getByText("Terminé", { exact: true })).toBeVisible();
       await expect(completedPlanItem.getByRole("link", { name: "Ouvrir les formules", exact: true })).toHaveCount(0);
+      const staffedItem = page.getByRole("region", { name: "Bien démarrer votre salle" })
+        .getByRole("listitem").filter({ hasText: "Équipe et rôles" });
+      await expect(staffedItem.getByText("Terminé", { exact: true })).toBeVisible();
+      await expect(staffedItem.getByRole("button", { name: "Ignorer cette étape", exact: true })).toHaveCount(0);
     });
 
     await test.step("skipping the optional staff step survives reload and hiding the list keeps it hidden", async () => {
+      await page.goto(`${LOCAL_WEB_URL}/dashboard?organization=${freshOrganizationId}`);
       const checklist = page.getByRole("region", { name: "Bien démarrer votre salle" });
       const staffItem = checklist.getByRole("listitem").filter({ hasText: "Équipe et rôles" });
       const skip = staffItem.getByRole("button", { name: "Ignorer cette étape", exact: true });
@@ -96,7 +101,7 @@ test("Owner setup checklist starts empty, follows real data, hides, reopens and 
       const reloadedStaff = page.getByRole("region", { name: "Bien démarrer votre salle" })
         .getByRole("listitem").filter({ hasText: "Équipe et rôles" });
       await expect(reloadedStaff.getByRole("button", { name: "Réafficher l’étape", exact: true })).toBeVisible();
-      expect(acceptance.harness.queryRows(`SELECT hidden, skipped_staff FROM app.organization_setup_checklists WHERE organization_id = '${owner.organizationId}'`))
+      expect(acceptance.harness.queryRows(`SELECT hidden, skipped_staff FROM app.organization_setup_checklists WHERE organization_id = '${freshOrganizationId}'`))
         .toEqual([{ hidden: false, skipped_staff: true }]);
       const hide = page.getByRole("button", { name: "Masquer la liste", exact: true });
       await hide.focus();
@@ -104,7 +109,7 @@ test("Owner setup checklist starts empty, follows real data, hides, reopens and 
       await expect(page.getByRole("region", { name: "Bien démarrer votre salle" })).toHaveCount(0);
       await page.reload();
       await expect(page.getByRole("region", { name: "Bien démarrer votre salle" })).toHaveCount(0);
-      expect(acceptance.harness.queryRows(`SELECT hidden, skipped_staff FROM app.organization_setup_checklists WHERE organization_id = '${owner.organizationId}'`))
+      expect(acceptance.harness.queryRows(`SELECT hidden, skipped_staff FROM app.organization_setup_checklists WHERE organization_id = '${freshOrganizationId}'`))
         .toEqual([{ hidden: true, skipped_staff: true }]);
     });
   } finally {
