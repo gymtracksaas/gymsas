@@ -254,9 +254,9 @@ It accepts a GET with the configured bearer secret and opens one dedicated
 `gymtrack_archive` transaction-pool connection per authorized run. Each batch
 takes a nonblocking transaction advisory lock, handles at most 25 candidates
 and releases the transaction before pausing. Before processing each batch,
-the storage adapter must atomically claim or renew a single 90-second lease
-for the invocation ID using database time. Reject a different owner until
-expiry, including during pauses. The lease expires automatically after the
+the worker claims or renews a single 90-second lease in
+`private.member_auto_archive_lease` using the database clock. A competing
+invocation cannot take it until expiry, including during pauses. The lease expires automatically after the
 last claim. A busy or unfinished run must not count as a completed sweep.
 
 The storage adapter must supply locked current rows and the database clock,
@@ -267,5 +267,14 @@ Invalidate the notice revision on renewal, payment, return, **Garder** or gym
 suspension. A fresh notice is mandatory after reactivation. Both the six-month
 Casablanca date and seven full days from delivery must pass before archiving.
 
-Keep scheduling disabled until the restricted database role, indexed work list,
+Migration `20261229102208` creates empty, private storage with forced RLS.
+The ordinary API role cannot read or change either table. The pending index
+on `private.member_auto_archive_work` orders non-null action times by instant,
+organization and member. Writers must clear the action time when archiving
+or suspending, clear both notice fields when changing revisions, and schedule
+the later of the Casablanca anniversary and 168 hours after delivery. A null
+action time keeps deferrals out of the queue without discarding their dates.
+There is no backfill, foreground write or cron invocation in this migration.
+
+Keep scheduling disabled until the restricted database role, work list maintenance,
 atomic history and notifications, owner controls, recovery and alerts are ready.
