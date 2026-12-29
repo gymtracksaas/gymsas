@@ -13,6 +13,7 @@ import { RetryLedger } from "../payments/ledger-retry";
 import { saveGymDetailsAction } from "./actions";
 import { GYM_PATH, parseGymDetails } from "./contracts";
 import { GymDetailsForm } from "./gym-details-form";
+import { GymExportCard } from "./gym-export-card";
 import { GymLogoField } from "./gym-logo-field";
 import { ReopenSetupChecklistButton } from "./reopen-setup-checklist-button";
 
@@ -89,6 +90,7 @@ export default async function GymPage({
             <ReopenSetupChecklistButton organizationId={organizationId} />
           </Card>
         ) : null}
+        <GymExportCard key={`export-${organizationId}`} organizationId={organizationId} />
       </section>
     </WorkspaceShell>
   );

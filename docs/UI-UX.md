@@ -440,6 +440,16 @@ Forms ask before discarding typed values, through
 
 - When adding or returning a member hits the plan limit (`MEMBER_LIMIT_REACHED`), the form keeps all typed fields intact and opens **Limite atteinte**. Owners see unpaid members with their last payment date, can archive a selection in one batch to free places, or follow the link to **Mon abonnement** to contact GymTrack. Non-owners never see other members or counts; they see a short French notice and **Prévenir le propriétaire**, which sends one notification per day.
 
+## Gym data export
+
+- **Exporter mes données** is the last card of **Ma salle**. It also shows when the gym is suspended and the page is read-only.
+- The card says what the ZIP holds and that photos are not included. The owner types the password again for each file. The field is
+  cleared on every attempt.
+- One click sends one request. The button shows **Préparation du fichier…**, and the owner keeps the page open. Leaving the page
+  cancels the request.
+- A refusal says what to do: wrong password, export already running, file too large or session ended. The focus returns to the
+  password. Nothing is downloaded after an error.
+
 ## History
 
 - **Historique**, the last entry of **Administration**, is for the Owner only. It lists the sensitive actions of the gym, newest first, 25 per page. Each line is one sentence, such as « Karim Alaoui a modifié la fiche du membre 124 », with the date in the time zone of the site, the old and new values, and links to the records that still exist. `history/sentences.ts` owns the words.

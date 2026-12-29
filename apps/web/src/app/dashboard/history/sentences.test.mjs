@@ -60,6 +60,7 @@ test("each action has its own French sentence", () => {
     ["site.updated", named("site", "Agdal"), "a modifié le site « Agdal »"],
     ["settings.cash_pin_policy_updated", { changes: [change("cashPinRequired", "false", "true")] }, "a rendu le code de caisse obligatoire"],
     ["settings.cash_pin_policy_updated", { changes: [change("cashPinRequired", "true", "false")] }, "a rendu le code de caisse facultatif"],
+    ["settings.data_exported", {}, "a téléchargé les données de la salle"],
     ["settings.cash_pin_policy_updated", {}, "a modifié le réglage du code de caisse"],
     ["settings.message_text_updated", { messageText: { message: "ending", language: "darija" } }, "a modifié le message « Fin d’abonnement proche » (Darija)"],
     ["settings.message_text_restored", { messageText: { message: "receipt", language: "fr" } }, "a rétabli le texte par défaut du message « Reçu » (Français)"],
