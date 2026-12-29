@@ -95,7 +95,7 @@ body:
         - Branch from updated `develop` using the real issue number and repository naming convention.
         - Open a PR targeting `develop`, include `Refs #<issue-number>` in its description, and add the PR URL to this issue.
         - Use `Closes #<issue-number>` only when merge satisfies the entire completion boundary; do not assume automatic closure for `develop` PRs.
-        - Do not merge or release without task authorization. Hosted acceptance remains owner-owned.
+        - Finishing and merging into develop needs no further approval. A release needs the owner's explicit OK. Hosted acceptance remains owner-owned.
     validations:
       required: false
 

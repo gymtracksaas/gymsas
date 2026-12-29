@@ -4,7 +4,7 @@ Use this guide to pick a command. [Test policy](../TESTING.md) decides which tes
 
 ## Choose your verification path
 
-**Default: code checks only.** The [local verification rule](../../AGENTS.md#local-verification) limits local work to path 1. Paths 2 to 5 are opt-in: run one only when the owner explicitly asks for that activity.
+**Default: code checks only.** The [local verification rule](../../AGENTS.md#local-verification) limits local work to path 1. Paths 2 to 5 are opt-in: run one only when the owner explicitly asks for that activity. The [DEV migration steps](../database-migrations.md#author-and-apply) of your own pull request need no request.
 
 - A UI edit, a bug fix, or a general request to test, verify or finish does not ask for a runtime activity. A request for one activity does not cover another.
 - Do not ask for permission as a routine step. Finish the code checks and [report what was not run](#report-unrun-proof).
