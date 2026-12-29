@@ -79,6 +79,7 @@ test("a wrong text or target never reaches the API", async () => {
   const empty = await saveMessageTextAction(id(1), "ending", "fr", { body: " ", closing: null });
   assert.deepEqual(empty, { ok: false, field: "body", message: "Écrivez un texte." });
   assert.equal((await saveMessageTextAction(id(1), "ending", "fr", { body: "{unknown}", closing: null })).field, "body");
+  assert.equal((await saveMessageTextAction(id(1), "unknown", "fr", { body: "a", closing: null })).ok, false);
   assert.equal((await restoreMessageTextAction(id(1), "../members", "fr")).ok, false);
   assert.deepEqual(requests, []);
 });
