@@ -210,6 +210,19 @@ test("signed action callers distinguish registration, renewal, collection and st
         `${method} ${path}`,
       );
     }
+    let fallbackHeaders;
+    const fallback = await tryRequestGymtrackApi("/members/unmapped-action", {
+      method: "POST",
+      organizationId,
+      body: {},
+      resolveAuth: authenticated,
+      fetcher: async (_, init) => {
+        fallbackHeaders = init.headers;
+        return Response.json({});
+      },
+    });
+    assert.equal(fallback.ok, true);
+    assert.equal(fallbackHeaders["x-gymtrack-caller"], "web.action");
   });
 });
 

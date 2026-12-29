@@ -200,6 +200,8 @@ test('the operations generator keeps admission and acquisition separate and uniq
     assert.match(traceCoverage.targets[0].expr, /!=\s*`"route":"unmatched"`/);
     assert.doesNotMatch(traceCoverage.targets[0].expr, /"route":"\/unmatched"/);
     assert.match(traceCoverage.targets[0].expr, /sum\(count_over_time\([^)]*sampled_trace[^)]*\)\) or vector\(0\)/);
+    assert.match(traceCoverage.targets[0].expr, /or vector\(0\)\)\) \/ sum\(count_over_time\(/);
+    assert.doesNotMatch(traceCoverage.targets[0].expr.split('/ sum(count_over_time(')[1] ?? '', /vector\(0\)/);
     assert.match(traceCoverage.description, /Zero percent/);
     assert.match(applicationRoutes.targets[0].expr, /sum by \(route\)/);
     assert.match(applicationRoutes.targets[0].expr, /!=\s*`"route":"unmatched"`/);
