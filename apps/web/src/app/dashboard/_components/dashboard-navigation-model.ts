@@ -207,6 +207,24 @@ export function dashboardNavigation({
   };
 }
 
+export function activeKeyFor(pathname: string): DashboardNavKey {
+  if (pathname === "/dashboard") return "dashboard";
+  if (pathname.startsWith("/dashboard/memberships")) return "memberships";
+  if (pathname.startsWith("/dashboard/members")) return "members";
+  if (pathname.startsWith("/dashboard/plans")) return "plans";
+  if (pathname.startsWith("/dashboard/deadlines")) return "deadlines";
+  if (pathname.startsWith("/dashboard/payments")) return "payments";
+  if (pathname.startsWith("/dashboard/sites")) return "sites";
+  if (pathname.startsWith("/dashboard/staff")) return "staff";
+  if (pathname.startsWith("/dashboard/announcements")) return "announcements";
+  if (pathname.startsWith("/dashboard/roles")) return "roles";
+  if (pathname.startsWith("/dashboard/messages")) return "messages";
+  if (pathname.startsWith("/dashboard/gym")) return "gym";
+  if (pathname.startsWith("/dashboard/subscription")) return "subscription";
+  if (pathname.startsWith("/dashboard/history")) return "history";
+  return "dashboard";
+}
+
 export function quickNavigation({ groups }: DashboardNavigation): readonly DashboardNavItem[] {
   const items = groups
     .filter((group) => group.id !== "administration")
