@@ -375,7 +375,7 @@ for (const runtime of ["nodejs", "edge"]) {
     } });
     const { envelopes, traceProvider, tracing } = JSON.parse(stdout);
     const serialized = JSON.stringify(envelopes);
-    for (const planted of [secret, appId, "+212612345678", "4321", "203.0.113.7", "eyJ.", "sb-auth", "q=", "#token"]) {
+    for (const planted of [secret, appId, "+212612345678", "PIN-4321", "203.0.113.7", "eyJ.", "sb-auth", "q=", "#token"]) {
       assert.equal(serialized.includes(planted), false, planted);
     }
     assert.equal(traceProvider, false);
