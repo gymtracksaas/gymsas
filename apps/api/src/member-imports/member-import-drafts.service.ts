@@ -40,7 +40,6 @@ import {
   type MemberImportResult,
   type MemberImportResultCounts,
   type MemberImportDraftStatus,
-  type MemberImportRefusalReason,
   type MemberImportRowState,
 } from './draft-contracts.js';
 import { claimDraftForImport, type DraftClaimOutcome } from './draft-transitions.js';
@@ -1179,9 +1178,9 @@ export class MemberImportDraftsService {
         throw new CustomerDomainError('INTERNAL_ERROR');
       }
       const insertedInFileOrder = [...inserted].sort((left, right) => left.memberCode - right.memberCode);
-      const links = importRows.map((row, index) => ({
-        row_id: row.id,
-        customer_id: insertedInFileOrder[index]!.id,
+      const links = insertedInFileOrder.map((customer, index) => ({
+        row_id: importRows[index]?.id,
+        customer_id: customer.id,
       }));
       const [linked] = await tx.execute<{ importedCount: number; waitingCount: number | null }>(sql`
         WITH linked AS (

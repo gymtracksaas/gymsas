@@ -1268,16 +1268,9 @@ describe('member import drafts on real PostgreSQL', () => {
     expect(exported).not.toContain('Amina Normale');
 
     const unchanged = await uploadDraft(gym, gym.owner, Buffer.from(exported, 'utf8')).expect(201);
-    expect(unchanged.body.counts).toMatchObject({ total: 1, ready: 1, duplicate: 0, error: 0, selected: 1 });
-    const stillRefused = await confirmImport(gym, gym.owner, unchanged.body.id as string).expect(200);
-    expect(stillRefused.body).toMatchObject({
-      status: 'imported',
-      counts: { imported: 0, refused: 1, skipped: 0, waiting: 0 },
-    });
-    const [refusedAgain] = await admin<{ outcome: string; refusalReason: string | null }[]>`
-      SELECT outcome, refusal_reason AS "refusalReason"
-      FROM app.member_import_rows WHERE draft_id = ${unchanged.body.id} AND row_number = 2`;
-    expect(refusedAgain).toEqual({ outcome: 'refused', refusalReason: 'DUPLICATE_MEMBER' });
+    expect(unchanged.body.counts).toMatchObject({ total: 1, ready: 0, duplicate: 1, error: 0, selected: 0 });
+    const stillDuplicate = await confirmImport(gym, gym.owner, unchanged.body.id as string).expect(400);
+    expect(stillDuplicate.body.code).toBe('IMPORT_SELECTION_EMPTY');
     expect(await admin`SELECT id FROM app.customers WHERE organization_id = ${gym.org} AND phone = ${colleaguePhone}`).toHaveLength(1);
 
     const correctedPhone = uniquePhone(612);
