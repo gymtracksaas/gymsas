@@ -1113,6 +1113,64 @@ paths:
         "403": *forbidden
         "500": *internal
         "503": *unavailable
+  /gym-export:
+    parameters:
+      - $ref: "#/components/parameters/Organization"
+    post:
+      operationId: exportGym
+      description: >-
+        Owner-only ZIP with one UTF-8 CSV for each subject and LISEZ-MOI.txt, all
+        read at the same moment. The password is checked again for each file. A
+        suspended gym is allowed. Nothing is stored: the answer is the file.
+        Photos are not included.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [password]
+              properties:
+                password: { type: string, minLength: 1, maxLength: 1024, writeOnly: true }
+      responses:
+        "200":
+          description: The ZIP, returned after its history line is saved
+          headers:
+            <<: *cache
+            Content-Disposition:
+              schema: { type: string }
+          content:
+            application/zip:
+              schema: { type: string, format: binary }
+        "400": *bad
+        "401": *unauth
+        "403":
+          description: >-
+            The caller is not the Owner of this gym (FORBIDDEN), the password is
+            wrong (REAUTH_REQUIRED), or a credential restriction code
+          headers: *cache
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/Error"
+                  - $ref: "#/components/schemas/CredentialGateError"
+                  - $ref: "#/components/schemas/GymExportError"
+        "409":
+          description: Another export of this gym is running (GYM_EXPORT_RUNNING)
+          headers: *cache
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/GymExportError" }
+        "413":
+          description: The ZIP exceeds 50 MB (GYM_EXPORT_TOO_LARGE); no file is sent
+          headers: *cache
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/GymExportError" }
+        "500": *internal
+        "503": *unavailable
   /membership-plans:
     parameters:
       - $ref: "#/components/parameters/Organization"
@@ -3846,6 +3904,15 @@ components:
         endsOn: { type: [string, "null"], format: date }
         daysRemaining: { type: [integer, "null"] }
         reminderKind: { type: [string, "null"], enum: [ending_soon, expired, null] }
+    GymExportError:
+      type: object
+      additionalProperties: false
+      required: [statusCode, error, code, message]
+      properties:
+        statusCode: { type: integer, enum: [403, 409, 413] }
+        error: { type: string }
+        code: { type: string, enum: [REAUTH_REQUIRED, GYM_EXPORT_RUNNING, GYM_EXPORT_TOO_LARGE] }
+        message: { type: string }
     Error:
       type: object
       additionalProperties: false

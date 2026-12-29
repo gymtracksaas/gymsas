@@ -223,7 +223,7 @@ def validate_customer():
         "/memberships", "/memberships/{membershipId}", "/memberships/record",
         "/memberships/{membershipId}/settlement", "/memberships/{membershipId}/cancel-unpaid",
         "/dashboard-overview", "/setup-checklist", "/membership-deadlines", "/membership-deadlines/export", "/membership-deadlines/reminder-queue",
-        "/membership-deadlines/{membershipId}/reminder-state", "/history",
+        "/membership-deadlines/{membershipId}/reminder-state", "/history", "/gym-export",
         "/message-texts", "/message-texts/{message}/{language}",
         "/closures", "/closures/preview", "/closures/{id}", "/closures/{id}/extend", "/closures/{id}/undo",
         "/notifications/{id}/read", "/notifications/read-all",
@@ -259,7 +259,7 @@ def validate_customer():
             for required in ("400", "401", "403", "500", "503"):
                 check(required in responses, f"{label}: missing {required}")
             if method == "post":
-                success_code = "200" if path in ("/staff", "/members/{memberId}/site", "/members/{memberId}/archive", "/members/{memberId}/return", "/members/{memberId}/auto-archive/keep", "/members/archive-batch", "/members/limit-alert", "/memberships/{membershipId}/cancel-unpaid", "/announcements/{id}/withdraw", "/announcements/{id}/read", "/notifications/{id}/read", "/notifications/read-all", "/closures/preview", "/closures/{id}/extend", "/closures/{id}/undo") else "201"
+                success_code = "200" if path in ("/staff", "/members/{memberId}/site", "/members/{memberId}/archive", "/members/{memberId}/return", "/members/{memberId}/auto-archive/keep", "/members/archive-batch", "/members/limit-alert", "/memberships/{membershipId}/cancel-unpaid", "/announcements/{id}/withdraw", "/announcements/{id}/read", "/notifications/{id}/read", "/notifications/read-all", "/closures/preview", "/closures/{id}/extend", "/closures/{id}/undo", "/gym-export") else "201"
                 check(success_code in responses, f"{label}: missing {success_code}")
             if method == "patch" or (method == "get" and "{" in path):
                 check("404" in responses, f"{label}: missing 404")
@@ -268,7 +268,7 @@ def validate_customer():
             if method in ("post", "patch", "put"):
                 check(op["requestBody"]["required"] is True,
                       f"{label}: requestBody not required")
-    check(ops == 54, f"expected 54 operations, found {ops}")
+    check(ops == 55, f"expected 55 operations, found {ops}")
 
     # --- query allowlists --------------------------------------------------------
     def params(path, method, location="query"):
@@ -359,6 +359,15 @@ def validate_customer():
     check(export_response["content"] == {"text/csv": {"schema": {"type": "string"}}},
           "deadline export must return CSV")
     check("Content-Disposition" in export_response["headers"], "deadline export attachment header")
+    gym_export = doc["paths"]["/gym-export"]["post"]
+    gym_export_response = gym_export["responses"]["200"]
+    check(gym_export_response["content"] == {"application/zip": {"schema": {"type": "string", "format": "binary"}}},
+          "gym export must return a ZIP")
+    check("Content-Disposition" in gym_export_response["headers"], "gym export attachment header")
+    check("413" in gym_export["responses"], "gym export must declare its size limit")
+    gym_export_body = gym_export["requestBody"]["content"]["application/json"]["schema"]
+    check(gym_export_body["required"] == ["password"] and gym_export_body["additionalProperties"] is False,
+          "gym export accepts only the password")
     membership_params = doc["paths"]["/memberships"]["get"]["parameters"]
     include = next(resolve(item) for item in membership_params if resolve(item)["name"] == "include")
     check(include["schema"] == {"type": "string", "enum": ["relations"]},
