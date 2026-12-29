@@ -13,6 +13,7 @@ import {
   StreamableFile,
 } from '@nestjs/common';
 import type { Request, Response } from 'express';
+import { Readable } from 'node:stream';
 import { CredentialGateInService, CredentialGateInTransaction } from '../auth/auth.module.js';
 import type { AuthenticatedUser } from '../auth/auth-user.js';
 import { CurrentUser } from '../auth/current-user.decorator.js';
@@ -163,5 +164,59 @@ export class MemberImportsController {
   ) {
     this.privateNoStore(response);
     return this.drafts.cancelDraft(user, organizationId, draftId);
+  }
+
+  @Post('drafts/:draftId/import')
+  @HttpCode(200)
+  @CredentialGateInTransaction()
+  confirmImport(
+    @CurrentUser() user: AuthenticatedUser,
+    @Headers('x-organization-id') organizationId: unknown,
+    @Param('draftId') draftId: unknown,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    this.privateNoStore(response);
+    return this.drafts.confirmImport(user, organizationId, draftId);
+  }
+
+  @Post('drafts/:draftId/continue')
+  @HttpCode(200)
+  @CredentialGateInTransaction()
+  continueImport(
+    @CurrentUser() user: AuthenticatedUser,
+    @Headers('x-organization-id') organizationId: unknown,
+    @Param('draftId') draftId: unknown,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    this.privateNoStore(response);
+    return this.drafts.continueImport(user, organizationId, draftId);
+  }
+
+  @Get('drafts/:draftId/result')
+  @CredentialGateInTransaction()
+  getImportResult(
+    @CurrentUser() user: AuthenticatedUser,
+    @Headers('x-organization-id') organizationId: unknown,
+    @Param('draftId') draftId: unknown,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    this.privateNoStore(response);
+    return this.drafts.getImportResult(user, organizationId, draftId);
+  }
+
+  @Get('drafts/:draftId/refused.csv')
+  @CredentialGateInService()
+  async refusedRowsCsv(
+    @CurrentUser() user: AuthenticatedUser,
+    @Headers('x-organization-id') organizationId: unknown,
+    @Param('draftId') draftId: unknown,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    const file = await this.drafts.downloadRefusedRowsCsv(user, organizationId, draftId);
+    this.privateNoStore(response);
+    response.setHeader('Content-Disposition', `attachment; filename="${file.filename}"`);
+    return new StreamableFile(Readable.from(file.chunks, { objectMode: false, highWaterMark: 64 * 1024 }), {
+      type: file.contentType,
+    });
   }
 }

@@ -10,6 +10,9 @@ export type MemberImportDraftStatus = (typeof memberImportDraftStatuses)[number]
 const memberImportRowStates = ['ready', 'duplicate', 'error', 'skipped'] as const;
 export type MemberImportRowState = (typeof memberImportRowStates)[number];
 
+export const memberImportRefusalReasons = ['DUPLICATE_MEMBER', 'DUPLICATE_ROW', 'INVALID_ROW'] as const;
+export type MemberImportRefusalReason = (typeof memberImportRefusalReasons)[number];
+
 export type ImportDraftRowErrorCode = ImportCellErrorCode | 'NAME_REQUIRED' | 'PLAN_NAME_TOO_LONG';
 export type ImportDraftRowError = {
   field: ImportTargetField;
@@ -142,6 +145,32 @@ export type ImportDraftSelectionResult = {
 export type ImportDraftCancelResult = {
   draftId: string;
   counts: ImportDraftCounts;
+};
+
+export type MemberImportResultStatus = 'importing' | 'imported';
+export type MemberImportBlockedReason = 'ORGANIZATION_NOT_ACTIVE' | 'MEMBER_LIMIT_REACHED' | 'IMPORT_EXPIRED';
+export type MemberImportResultCounts = {
+  imported: number;
+  refused: number;
+  skipped: number;
+  waiting: number;
+};
+
+export type MemberImportResult = {
+  draftId: string;
+  siteId: string;
+  siteName: string;
+  status: MemberImportResultStatus;
+  running: boolean;
+  canContinue: boolean;
+  blockedReason: MemberImportBlockedReason | null;
+  confirmedAt: string;
+  expiresAt: string;
+  expired: boolean;
+  previewCounts: ImportDraftCounts;
+  counts: MemberImportResultCounts;
+  freePlaces: ImportDraftFreePlaces;
+  refusedCsvAvailable: boolean;
 };
 
 const TARGET_FIELDS = new Set<string>([

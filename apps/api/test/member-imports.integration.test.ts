@@ -105,6 +105,7 @@ describe('member import drafts on real PostgreSQL', () => {
   }, 180_000);
 
   afterEach(async () => {
+    await admin`DELETE FROM app.staff_notifications WHERE organization_id IN (${gym.org}, ${otherGym.org})`;
     await admin`DELETE FROM app.member_import_drafts WHERE organization_id IN (${gym.org}, ${otherGym.org})`;
     await admin`DELETE FROM private.audit_event_personal_values
       WHERE event_id IN (SELECT id FROM private.audit_events WHERE organization_id IN (${gym.org}, ${otherGym.org}))`;
@@ -960,5 +961,750 @@ describe('member import drafts on real PostgreSQL', () => {
       .patch(`/member-imports/drafts/${draftId}/rows/3`).send({ fullName: '   ' }).expect(200);
     expect(blank.body.row).toMatchObject({ fullName: null, state: 'error', selected: false });
     expect(blank.body.row.errorCodes).toEqual([{ field: 'fullName', code: 'NAME_REQUIRED' }]);
+  });
+
+  const confirmImport = (targetGym: Gym, token: string, draftId: string) =>
+    auth(token, targetGym.org).post(`/member-imports/drafts/${draftId}/import`);
+  const continueImport = (targetGym: Gym, token: string, draftId: string) =>
+    auth(token, targetGym.org).post(`/member-imports/drafts/${draftId}/continue`);
+  const importResult = (targetGym: Gym, token: string, draftId: string) =>
+    auth(token, targetGym.org).get(`/member-imports/drafts/${draftId}/result`);
+  const importCsv = (targetGym: Gym, token: string, draftId: string) =>
+    auth(token, targetGym.org).get(`/member-imports/drafts/${draftId}/refused.csv`);
+  const isoInstant = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
+
+  it('AC1 AC2 AC4 AC6 AC8 AC13 confirms once, imports the first 15 rows, leaves 5 waiting and finishes on manual Continue', async () => {
+    const created = await uploadDraft(gym, gym.owner, csv(readyRows(20))).expect(201);
+    const draftId = created.body.id as string;
+    expect(created.body.counts).toMatchObject({ ready: 20, selected: 20 });
+    const cleared = await auth(gym.owner, gym.org)
+      .patch(`/member-imports/drafts/${draftId}/selection`)
+      .send({ selectedRowNumbers: [] }).expect(200);
+    expect(cleared.body.counts.selected).toBe(0);
+    const empty = await confirmImport(gym, gym.owner, draftId).expect(400);
+    expect(empty.body.code).toBe('IMPORT_SELECTION_EMPTY');
+    const [stillDraft] = await admin<{ status: string; confirmedAt: string | null }[]>`
+      SELECT status, confirmed_at AS "confirmedAt" FROM app.member_import_drafts WHERE id = ${draftId}`;
+    expect(stillDraft).toEqual({ status: 'draft', confirmedAt: null });
+    const selected = await auth(gym.owner, gym.org)
+      .patch(`/member-imports/drafts/${draftId}/selection`)
+      .send({ selectedRowNumbers: Array.from({ length: 20 }, (_, index) => index + 2) }).expect(200);
+    expect(selected.body.counts.selected).toBe(20);
+
+    await setMemberLimit(admin, gym.org, 15);
+    const confirmed = await confirmImport(gym, gym.owner, draftId).expect(200);
+    expect(confirmed.body).toMatchObject({
+      draftId, siteId: gym.site, siteName: 'Centre', status: 'importing',
+      running: false, canContinue: false, blockedReason: 'MEMBER_LIMIT_REACHED',
+      expired: false,
+      previewCounts: { total: 20, ready: 20, duplicate: 0, error: 0, skipped: 0, corrected: 0, selected: 20 },
+      counts: { imported: 15, refused: 0, skipped: 0, waiting: 5 },
+      freePlaces: { memberLimit: 15, membersUsed: 15, freePlaces: 0 },
+      refusedCsvAvailable: false,
+    });
+    expect(confirmed.body.confirmedAt).toMatch(isoInstant);
+    expect(confirmed.body.expiresAt).toMatch(isoInstant);
+    expect(Date.parse(confirmed.body.expiresAt) - Date.parse(confirmed.body.confirmedAt)).toBe(7 * 24 * 60 * 60 * 1000);
+    const confirmedAt = confirmed.body.confirmedAt as string;
+    const expiresAt = confirmed.body.expiresAt as string;
+
+    const initialRows = await admin<{ rowNumber: number; outcome: string | null; customerId: string | null }[]>`
+      SELECT row_number AS "rowNumber", outcome, customer_id AS "customerId"
+      FROM app.member_import_rows WHERE draft_id = ${draftId} ORDER BY row_number`;
+    expect(initialRows.slice(0, 15).every((row) => row.outcome === 'imported' && row.customerId !== null)).toBe(true);
+    expect(initialRows.slice(15).every((row) => row.outcome === 'waiting' && row.customerId === null)).toBe(true);
+    expect(new Set(initialRows.slice(0, 15).map((row) => row.customerId)).size).toBe(15);
+    const firstCustomers = await admin<{ id: string; fullName: string }[]>`
+      SELECT id, full_name AS "fullName" FROM app.customers WHERE organization_id = ${gym.org} ORDER BY full_name`;
+    expect(firstCustomers.map((row) => row.fullName).sort()).toEqual(
+      Array.from({ length: 15 }, (_, index) => `Membre ${index + 1}`).sort(),
+    );
+    const firstIds = new Set(firstCustomers.map((row) => row.id));
+    expect(initialRows.slice(0, 15).every((row) => firstIds.has(row.customerId!))).toBe(true);
+    const [importedState] = await admin<{ customers: number; memberships: number; periods: number; payments: number }[]>`
+      SELECT (SELECT count(*)::int FROM app.customers WHERE organization_id = ${gym.org}) AS customers,
+        (SELECT count(*)::int FROM app.memberships WHERE organization_id = ${gym.org}) AS memberships,
+        (SELECT count(*)::int FROM app.membership_periods WHERE organization_id = ${gym.org}) AS periods,
+        (SELECT count(*)::int FROM app.payments WHERE organization_id = ${gym.org}) AS payments`;
+    expect(importedState).toEqual({ customers: 15, memberships: 0, periods: 0, payments: 0 });
+
+    const repeated = await confirmImport(gym, gym.owner, draftId).expect(200);
+    expect(repeated.body.counts).toEqual({ imported: 15, refused: 0, skipped: 0, waiting: 5 });
+    expect(await admin`SELECT id FROM app.customers WHERE organization_id = ${gym.org}`).toHaveLength(15);
+    expect(await admin`SELECT id FROM app.staff_notifications WHERE organization_id = ${gym.org} AND event_key LIKE 'member_import.completed:%'`).toHaveLength(0);
+    expect(await admin`SELECT id FROM private.audit_events WHERE organization_id = ${gym.org} AND event_type = 'member_import.imported'`).toHaveLength(0);
+
+    const blockedContinue = await continueImport(gym, gym.owner, draftId).expect(200);
+    expect(blockedContinue.body).toMatchObject({
+      counts: { imported: 15, refused: 0, skipped: 0, waiting: 5 },
+      blockedReason: 'MEMBER_LIMIT_REACHED', canContinue: false,
+    });
+    expect(await admin`SELECT id FROM app.customers WHERE organization_id = ${gym.org}`).toHaveLength(15);
+    expect((await importCsv(gym, gym.owner, draftId).expect(404)).body.code).toBe('NOT_FOUND');
+
+    await admin`UPDATE app.gym_subscriptions SET member_limit = 25 WHERE organization_id = ${gym.org}`;
+    const ready = await importResult(gym, gym.owner, draftId).expect(200);
+    expect(ready.body).toMatchObject({
+      status: 'importing', canContinue: true, blockedReason: null,
+      confirmedAt, expiresAt,
+      counts: { imported: 15, refused: 0, skipped: 0, waiting: 5 },
+      freePlaces: { memberLimit: 25, membersUsed: 15, freePlaces: 10 },
+    });
+
+    const continued = await continueImport(gym, gym.owner, draftId).expect(200);
+    expect(continued.body).toMatchObject({
+      draftId, status: 'imported', running: false, canContinue: false, blockedReason: null,
+      expired: false, confirmedAt, expiresAt,
+      counts: { imported: 20, refused: 0, skipped: 0, waiting: 0 },
+      freePlaces: { memberLimit: 25, membersUsed: 20, freePlaces: 5 },
+      refusedCsvAvailable: false,
+    });
+    const finalRows = await admin<{ outcome: string; customerId: string | null }[]>`
+      SELECT outcome, customer_id AS "customerId" FROM app.member_import_rows
+      WHERE draft_id = ${draftId} ORDER BY row_number`;
+    expect(finalRows).toHaveLength(20);
+    expect(finalRows.every((row) => row.outcome === 'imported' && row.customerId !== null)).toBe(true);
+    expect(new Set(finalRows.map((row) => row.customerId)).size).toBe(20);
+    const allCustomers = await admin<{ id: string; fullName: string }[]>`
+      SELECT id, full_name AS "fullName" FROM app.customers WHERE organization_id = ${gym.org}`;
+    expect(allCustomers).toHaveLength(20);
+    expect(new Set(allCustomers.map((row) => row.fullName)).size).toBe(20);
+    const allCustomerIds = new Set(allCustomers.map((row) => row.id));
+    expect(finalRows.every((row) => allCustomerIds.has(row.customerId!))).toBe(true);
+    const [finalState] = await admin<{ memberships: number; periods: number; payments: number; status: string; confirmedAt: string }[]>`
+      SELECT (SELECT count(*)::int FROM app.memberships WHERE organization_id = ${gym.org}) AS memberships,
+        (SELECT count(*)::int FROM app.membership_periods WHERE organization_id = ${gym.org}) AS periods,
+        (SELECT count(*)::int FROM app.payments WHERE organization_id = ${gym.org}) AS payments,
+        draft.status, draft.confirmed_at AS "confirmedAt"
+      FROM app.member_import_drafts draft WHERE draft.id = ${draftId}`;
+    expect(finalState).toMatchObject({
+      memberships: 0, periods: 0, payments: 0, status: 'imported',
+      confirmedAt: expect.stringMatching(isoInstant),
+    });
+
+    const notifications = await admin<{ eventKey: string; message: string; link: string }[]>`
+      SELECT event_key AS "eventKey", message, link FROM app.staff_notifications
+      WHERE organization_id = ${gym.org} AND event_key = ${`member_import.completed:${draftId}`}`;
+    expect(notifications).toHaveLength(1);
+    expect(notifications[0]).toMatchObject({
+      message: 'Import terminé : 20 membres enregistrés.',
+      link: `/dashboard/members/import?organization=${gym.org}&result=${draftId}`,
+    });
+    const events = await admin<{ metadata: Record<string, number> }[]>`
+      SELECT metadata FROM private.audit_events
+      WHERE organization_id = ${gym.org} AND event_type = 'member_import.imported'`;
+    expect(events).toHaveLength(1);
+    expect(events[0]!.metadata).toEqual({ imported: 20, refused: 0, skipped: 0, waiting: 0 });
+    expect(Object.keys(events[0]!.metadata).sort()).toEqual(['imported', 'refused', 'skipped', 'waiting']);
+    const history = await auth(gym.owner, gym.org).get('/history').expect(200);
+    expect(history.body.items[0]).toMatchObject({
+      action: 'member_import.imported', category: 'member', siteId: gym.site,
+      target: { type: 'member_import', id: draftId, name: null },
+      importSummary: null,
+      importResult: { imported: 20, refused: 0, skipped: 0, waiting: 0 },
+    });
+    expect(JSON.stringify(history.body)).not.toMatch(/Membre 1|@example|\+2127/);
+
+    const repeatedAgain = await confirmImport(gym, gym.owner, draftId).expect(200);
+    expect(repeatedAgain.body.status).toBe('imported');
+    expect(await admin`SELECT id FROM app.customers WHERE organization_id = ${gym.org}`).toHaveLength(20);
+    expect(await admin`SELECT id FROM app.staff_notifications WHERE organization_id = ${gym.org} AND event_key = ${`member_import.completed:${draftId}`}`).toHaveLength(1);
+    expect(await admin`SELECT id FROM private.audit_events WHERE organization_id = ${gym.org} AND event_type = 'member_import.imported'`).toHaveLength(1);
+  });
+
+  it('AC1 gives one import and one linked member per row for concurrent confirmations', async () => {
+    const created = await uploadDraft(gym, gym.owner, csv(readyRows(5))).expect(201);
+    const draftId = created.body.id as string;
+    const [first, second] = await Promise.all([
+      confirmImport(gym, gym.owner, draftId),
+      confirmImport(gym, gym.owner, draftId),
+    ]);
+    expect(first.status).toBe(200);
+    expect(second.status).toBe(200);
+    const result = await importResult(gym, gym.owner, draftId).expect(200);
+    expect(result.body).toMatchObject({
+      status: 'imported',
+      counts: { imported: 5, refused: 0, skipped: 0, waiting: 0 },
+    });
+    const rows = await admin<{ outcome: string; customerId: string }[]>`
+      SELECT outcome, customer_id AS "customerId" FROM app.member_import_rows
+      WHERE draft_id = ${draftId}`;
+    expect(rows).toHaveLength(5);
+    expect(rows.every((row) => row.outcome === 'imported' && row.customerId)).toBe(true);
+    expect(new Set(rows.map((row) => row.customerId)).size).toBe(5);
+    expect(await admin`SELECT id FROM app.customers WHERE organization_id = ${gym.org}`).toHaveLength(5);
+    expect(await admin`SELECT id FROM app.staff_notifications WHERE organization_id = ${gym.org} AND event_key = ${`member_import.completed:${draftId}`}`).toHaveLength(1);
+    expect(await admin`SELECT id FROM private.audit_events WHERE organization_id = ${gym.org} AND event_type = 'member_import.imported'`).toHaveLength(1);
+  });
+
+  it('AC3 AC9 keeps unprocessed rows waiting when a later group fails and Continue processes only those rows', async () => {
+    const created = await uploadDraft(gym, gym.owner, csv(readyRows(400))).expect(201);
+    const draftId = created.body.id as string;
+    expect(created.body.counts).toMatchObject({ ready: 400, selected: 400 });
+    await admin.unsafe(`
+      CREATE FUNCTION private.test_fail_member_import_group() RETURNS trigger
+      LANGUAGE plpgsql AS $$
+      BEGIN
+        IF NEW.phone = '${uniquePhone(201)}' THEN
+          RAISE EXCEPTION 'synthetic group failure' USING ERRCODE = 'P0001';
+        END IF;
+        RETURN NEW;
+      END;
+      $$;
+      CREATE TRIGGER test_fail_member_import_group BEFORE INSERT ON app.customers
+      FOR EACH ROW EXECUTE FUNCTION private.test_fail_member_import_group();
+    `);
+    let failedStatus = 0;
+    let failedBody: { code?: string } = {};
+    try {
+      const failed = await confirmImport(gym, gym.owner, draftId);
+      failedStatus = failed.status;
+      failedBody = failed.body as { code?: string };
+    } finally {
+      await admin.unsafe(`
+        DROP TRIGGER IF EXISTS test_fail_member_import_group ON app.customers;
+        DROP FUNCTION IF EXISTS private.test_fail_member_import_group();
+      `);
+    }
+    expect(failedStatus).toBe(500);
+    expect(failedBody.code).toBe('INTERNAL_ERROR');
+    const [partial] = await admin<{
+      status: string; token: string | null; lease: string | null;
+      imported: number; refused: number; skipped: number; waiting: number;
+    }[]>`
+      SELECT status, run_token AS token, run_lease_until AS lease,
+        imported_count AS imported, refused_count AS refused,
+        skipped_count AS skipped, waiting_count AS waiting
+      FROM app.member_import_drafts WHERE id = ${draftId}`;
+    expect(partial).toMatchObject({
+      status: 'importing', token: null, lease: null,
+      imported: 200, refused: 0, skipped: 0, waiting: 200,
+    });
+    const [counts] = await admin<{ imported: number; waiting: number; customers: number }[]>`
+      SELECT (SELECT count(*)::int FROM app.member_import_rows WHERE draft_id = ${draftId} AND outcome = 'imported') AS imported,
+        (SELECT count(*)::int FROM app.member_import_rows WHERE draft_id = ${draftId} AND outcome = 'waiting') AS waiting,
+        (SELECT count(*)::int FROM app.customers WHERE organization_id = ${gym.org}) AS customers`;
+    expect(counts).toEqual({ imported: 200, waiting: 200, customers: 200 });
+    const waitingResult = await importResult(gym, gym.owner, draftId).expect(200);
+    expect(waitingResult.body).toMatchObject({
+      status: 'importing', running: false, canContinue: true, blockedReason: null,
+      counts: { imported: 200, refused: 0, skipped: 0, waiting: 200 },
+    });
+    const continued = await continueImport(gym, gym.owner, draftId).expect(200);
+    expect(continued.body).toMatchObject({
+      status: 'imported', running: false, canContinue: false, blockedReason: null,
+      counts: { imported: 400, refused: 0, skipped: 0, waiting: 0 },
+    });
+    const rows = await admin<{ outcome: string; customerId: string }[]>`
+      SELECT outcome, customer_id AS "customerId" FROM app.member_import_rows
+      WHERE draft_id = ${draftId} ORDER BY row_number`;
+    expect(rows).toHaveLength(400);
+    expect(rows.every((row) => row.outcome === 'imported' && row.customerId)).toBe(true);
+    expect(new Set(rows.map((row) => row.customerId)).size).toBe(400);
+    const [customers] = await admin<{ count: number }[]>`
+      SELECT count(*)::int AS count FROM app.customers WHERE organization_id = ${gym.org}`;
+    expect(customers!.count).toBe(400);
+    expect(await admin`SELECT id FROM app.staff_notifications WHERE organization_id = ${gym.org} AND event_key = ${`member_import.completed:${draftId}`}`).toHaveLength(1);
+    expect(await admin`SELECT id FROM private.audit_events WHERE organization_id = ${gym.org} AND event_type = 'member_import.imported'`).toHaveLength(1);
+  });
+
+  it('AC5 AC10 refuses a row when a colleague registered the same person and downloads a reusable, safe refused CSV', async () => {
+    const colleaguePhone = uniquePhone(610);
+    const normalPhone = uniquePhone(611);
+    const created = await uploadDraft(gym, gym.owner, csv([
+      ['=1+1', colleaguePhone, null, 'Mensuel', '31/12/2027'],
+      ['Amina Normale', normalPhone, 'amina@example.test', null, null],
+    ])).expect(201);
+    const draftId = created.body.id as string;
+    expect(created.body.counts).toMatchObject({ ready: 2, selected: 2 });
+    const colleagueId = randomUUID();
+    await admin`INSERT INTO app.customers (id, organization_id, site_id, full_name, first_name, last_name, phone, status)
+      VALUES (${colleagueId}, ${gym.org}, ${gym.site}, 'Collègue Inscrit', 'Collègue', 'Inscrit', ${colleaguePhone}, 'active')`;
+    const confirmed = await confirmImport(gym, gym.owner, draftId).expect(200);
+    expect(confirmed.body).toMatchObject({
+      status: 'imported', expired: false,
+      counts: { imported: 1, refused: 1, skipped: 0, waiting: 0 },
+      refusedCsvAvailable: true,
+    });
+    const [row2, row3] = await admin<{ outcome: string; refusalReason: string | null; customerId: string | null }[]>`
+      SELECT outcome, refusal_reason AS "refusalReason", customer_id AS "customerId"
+      FROM app.member_import_rows WHERE draft_id = ${draftId} ORDER BY row_number`;
+    expect(row2).toEqual({ outcome: 'refused', refusalReason: 'DUPLICATE_MEMBER', customerId: null });
+    expect(row3!.outcome).toBe('imported');
+    expect(row3!.customerId).not.toBeNull();
+    expect(row3!.customerId).not.toBe(colleagueId);
+    const colleagues = await admin<{ count: number }[]>`
+      SELECT count(*)::int AS count FROM app.customers
+      WHERE organization_id = ${gym.org} AND phone = ${colleaguePhone}`;
+    expect(colleagues[0]!.count).toBe(1);
+    const [importedRow] = await admin<{ phone: string; fullName: string }[]>`
+      SELECT phone, full_name AS "fullName" FROM app.customers WHERE id = ${row3!.customerId}`;
+    expect(importedRow).toEqual({ phone: normalPhone, fullName: 'Amina Normale' });
+    const notifications = await admin<{ message: string }[]>`
+      SELECT message FROM app.staff_notifications
+      WHERE organization_id = ${gym.org} AND event_key = ${`member_import.completed:${draftId}`}`;
+    expect(notifications).toHaveLength(1);
+    expect(notifications[0]!.message).toBe('Import terminé : 1 membre enregistré, 1 ligne refusée.');
+    const events = await admin<{ metadata: Record<string, number> }[]>`
+      SELECT metadata FROM private.audit_events
+      WHERE organization_id = ${gym.org} AND event_type = 'member_import.imported'`;
+    expect(events[0]!.metadata).toEqual({ imported: 1, refused: 1, skipped: 0, waiting: 0 });
+    const history = await auth(gym.owner, gym.org).get('/history').expect(200);
+    expect(history.body.items[0]).toMatchObject({
+      action: 'member_import.imported',
+      importResult: { imported: 1, refused: 1, skipped: 0, waiting: 0 },
+    });
+    expect(JSON.stringify(history.body)).not.toMatch(/Collègue Inscrit|=1\+1|amina@example|\+2127/);
+
+    const csvResponse = await importCsv(gym, gym.owner, draftId).expect(200);
+    expect(csvResponse.headers['content-type']).toMatch(/^text\/csv; charset=utf-8$/);
+    expect(csvResponse.headers['content-disposition']).toContain('attachment; filename="lignes-refusees-import-membres.csv"');
+    expect(csvResponse.headers['cache-control']).toBe('private, no-store');
+    expect(csvResponse.headers['x-content-type-options']).toBe('nosniff');
+    const exported = csvResponse.text;
+    expect(exported.startsWith('\uFEFF')).toBe(true);
+    expect(exported).toContain('"Ligne";"Nom complet";"Téléphone";"Email";"Formule";"Date de fin";"Motif"');
+    expect(exported).toContain(`"2";"'=1+1";"'${colleaguePhone}";"";"Mensuel";"2027-03-15";"Membre déjà existant (même téléphone ou nom proche)"`);
+    expect(exported).not.toContain('Amina Normale');
+
+    const unchanged = await uploadDraft(gym, gym.owner, Buffer.from(exported, 'utf8')).expect(201);
+    expect(unchanged.body.counts).toMatchObject({ total: 1, ready: 1, duplicate: 0, error: 0, selected: 1 });
+    const stillRefused = await confirmImport(gym, gym.owner, unchanged.body.id as string).expect(200);
+    expect(stillRefused.body).toMatchObject({
+      status: 'imported',
+      counts: { imported: 0, refused: 1, skipped: 0, waiting: 0 },
+    });
+    const [refusedAgain] = await admin<{ outcome: string; refusalReason: string | null }[]>`
+      SELECT outcome, refusal_reason AS "refusalReason"
+      FROM app.member_import_rows WHERE draft_id = ${unchanged.body.id} AND row_number = 2`;
+    expect(refusedAgain).toEqual({ outcome: 'refused', refusalReason: 'DUPLICATE_MEMBER' });
+    expect(await admin`SELECT id FROM app.customers WHERE organization_id = ${gym.org} AND phone = ${colleaguePhone}`).toHaveLength(1);
+
+    const correctedPhone = uniquePhone(612);
+    const correctedFile = exported.replace(`"'+${colleaguePhone.slice(1)}"`, `"${correctedPhone}"`);
+    expect(correctedFile).not.toBe(exported);
+    const reuploaded = await uploadDraft(gym, gym.owner, Buffer.from(correctedFile, 'utf8')).expect(201);
+    expect(reuploaded.body.counts).toMatchObject({ total: 1, ready: 1, duplicate: 0, error: 0, selected: 1 });
+    const reimported = await confirmImport(gym, gym.owner, reuploaded.body.id as string).expect(200);
+    expect(reimported.body).toMatchObject({
+      status: 'imported',
+      counts: { imported: 1, refused: 0, skipped: 0, waiting: 0 },
+    });
+    const [importedCorrected] = await admin<{ phone: string; fullName: string }[]>`
+      SELECT phone, full_name AS "fullName" FROM app.customers
+      WHERE organization_id = ${gym.org} AND phone = ${correctedPhone}`;
+    expect(importedCorrected).toEqual({ phone: correctedPhone, fullName: '=1+1' });
+  });
+
+  it('AC7 stops a suspended gym, imports nothing while inactive and waits for a manual Continue after reactivation', async () => {
+    const precreated = await uploadDraft(gym, gym.owner, csv(readyRows(1, 700))).expect(201);
+    const precreatedId = precreated.body.id as string;
+    await admin`UPDATE app.organizations SET status = 'suspended' WHERE id = ${gym.org}`;
+    try {
+      const suspendedUpload = await uploadDraft(gym, gym.owner, csv(readyRows(1, 710)));
+      expect(suspendedUpload.status).toBe(409);
+      expect(suspendedUpload.body.code).toBe('ORGANIZATION_NOT_ACTIVE');
+      const denied = await confirmImport(gym, gym.owner, precreatedId).expect(409);
+      expect(denied.body.code).toBe('ORGANIZATION_NOT_ACTIVE');
+      expect(await admin`SELECT id FROM app.customers WHERE organization_id = ${gym.org}`).toHaveLength(0);
+      const [stillDraft] = await admin<{ status: string; confirmedAt: string | null }[]>`
+        SELECT status, confirmed_at AS "confirmedAt" FROM app.member_import_drafts WHERE id = ${precreatedId}`;
+      expect(stillDraft).toEqual({ status: 'draft', confirmedAt: null });
+    } finally {
+      await admin`UPDATE app.organizations SET status = 'active' WHERE id = ${gym.org}`;
+    }
+
+    const created = await uploadDraft(gym, gym.owner, csv(readyRows(400))).expect(201);
+    const draftId = created.body.id as string;
+    await admin.unsafe(`
+      CREATE FUNCTION private.test_suspend_member_import_group() RETURNS trigger
+      LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog AS $$
+      BEGIN
+        IF NEW.phone = '${uniquePhone(1)}' THEN
+          UPDATE app.organizations SET status = 'suspended' WHERE id = '${gym.org}'::uuid;
+        END IF;
+        RETURN NEW;
+      END;
+      $$;
+      CREATE TRIGGER test_suspend_member_import_group AFTER INSERT ON app.customers
+      FOR EACH ROW EXECUTE FUNCTION private.test_suspend_member_import_group();
+    `);
+    let confirmed: { body: Record<string, unknown> } = { body: {} };
+    try {
+      const response = await confirmImport(gym, gym.owner, draftId).expect(200);
+      confirmed = response;
+    } finally {
+      await admin.unsafe(`
+        DROP TRIGGER IF EXISTS test_suspend_member_import_group ON app.customers;
+        DROP FUNCTION IF EXISTS private.test_suspend_member_import_group();
+      `);
+    }
+    try {
+      expect(confirmed.body).toMatchObject({
+        draftId, status: 'importing', running: false, canContinue: false,
+        blockedReason: 'ORGANIZATION_NOT_ACTIVE', expired: false,
+        counts: { imported: 200, refused: 0, skipped: 0, waiting: 200 },
+      });
+      expect(await admin`SELECT id FROM app.customers WHERE organization_id = ${gym.org}`).toHaveLength(200);
+      const [stored] = await admin<{ status: string; token: string | null; lease: string | null }[]>`
+        SELECT status, run_token AS token, run_lease_until AS lease
+        FROM app.member_import_drafts WHERE id = ${draftId}`;
+      expect(stored).toEqual({ status: 'importing', token: null, lease: null });
+      expect((await importResult(gym, gym.owner, draftId).expect(409)).body.code).toBe('ORGANIZATION_NOT_ACTIVE');
+      expect((await continueImport(gym, gym.owner, draftId).expect(409)).body.code).toBe('ORGANIZATION_NOT_ACTIVE');
+      expect((await confirmImport(gym, gym.owner, draftId).expect(409)).body.code).toBe('ORGANIZATION_NOT_ACTIVE');
+      expect(await admin`SELECT id FROM app.customers WHERE organization_id = ${gym.org}`).toHaveLength(200);
+    } finally {
+      await admin`UPDATE app.organizations SET status = 'active' WHERE id = ${gym.org}`;
+    }
+    const afterReactivation = await importResult(gym, gym.owner, draftId).expect(200);
+    expect(afterReactivation.body).toMatchObject({
+      status: 'importing', running: false, canContinue: true, blockedReason: null,
+      counts: { imported: 200, refused: 0, skipped: 0, waiting: 200 },
+    });
+    expect(await admin`SELECT id FROM app.customers WHERE organization_id = ${gym.org}`).toHaveLength(200);
+    const continued = await continueImport(gym, gym.owner, draftId).expect(200);
+    expect(continued.body).toMatchObject({
+      status: 'imported', running: false, canContinue: false, blockedReason: null,
+      counts: { imported: 400, refused: 0, skipped: 0, waiting: 0 },
+    });
+    const rows = await admin<{ outcome: string; customerId: string | null }[]>`
+      SELECT outcome, customer_id AS "customerId" FROM app.member_import_rows
+      WHERE draft_id = ${draftId} ORDER BY row_number`;
+    expect(rows).toHaveLength(400);
+    expect(rows.every((row) => row.outcome === 'imported' && row.customerId)).toBe(true);
+    expect(new Set(rows.map((row) => row.customerId)).size).toBe(400);
+    expect(await admin`SELECT id FROM app.customers WHERE organization_id = ${gym.org}`).toHaveLength(400);
+    const repeated = await continueImport(gym, gym.owner, draftId).expect(200);
+    expect(repeated.body.counts).toEqual({ imported: 400, refused: 0, skipped: 0, waiting: 0 });
+    expect(await admin`SELECT id FROM app.customers WHERE organization_id = ${gym.org}`).toHaveLength(400);
+    expect(await admin`SELECT id FROM app.staff_notifications WHERE organization_id = ${gym.org} AND event_key = ${`member_import.completed:${draftId}`}`).toHaveLength(1);
+    expect(await admin`SELECT id FROM private.audit_events WHERE organization_id = ${gym.org} AND event_type = 'member_import.imported'`).toHaveLength(1);
+  });
+
+  it('AC8 sends one completion notification and only the highest 90% threshold when a group crosses 80% and 90%', async () => {
+    await setMemberLimit(admin, gym.org, 10);
+    const created = await uploadDraft(gym, gym.owner, csv(readyRows(9))).expect(201);
+    const draftId = created.body.id as string;
+    expect(created.body.counts).toMatchObject({ ready: 9, selected: 9 });
+    await admin`DELETE FROM app.staff_notifications WHERE organization_id = ${gym.org}`;
+    const confirmed = await confirmImport(gym, gym.owner, draftId).expect(200);
+    expect(confirmed.body).toMatchObject({
+      status: 'imported',
+      counts: { imported: 9, refused: 0, skipped: 0, waiting: 0 },
+      freePlaces: { memberLimit: 10, membersUsed: 9, freePlaces: 1 },
+    });
+    const notifications = await admin<{ eventKey: string; message: string }[]>`
+      SELECT event_key AS "eventKey", message FROM app.staff_notifications
+      WHERE organization_id = ${gym.org} ORDER BY event_key`;
+    const threshold = notifications.filter((notification) => notification.eventKey.startsWith('member_limit.threshold:'));
+    expect(threshold).toHaveLength(1);
+    expect(threshold[0]!.eventKey).toMatch(/^member_limit\.threshold:90:\d{4}-w\d{2}$/);
+    expect(threshold[0]!.message).toContain('90 %');
+    expect(notifications.filter((notification) => notification.eventKey.includes(':80:'))).toEqual([]);
+    const completion = notifications.filter((notification) => notification.eventKey === `member_import.completed:${draftId}`);
+    expect(completion).toHaveLength(1);
+    expect(completion[0]!.message).toBe('Import terminé : 9 membres enregistrés.');
+    expect(notifications).toHaveLength(2);
+    await confirmImport(gym, gym.owner, draftId).expect(200);
+    await continueImport(gym, gym.owner, draftId).expect(200);
+    const afterRetries = await admin<{ count: number }[]>`
+      SELECT count(*)::int AS count FROM app.staff_notifications WHERE organization_id = ${gym.org}`;
+    expect(afterRetries[0]!.count).toBe(2);
+  });
+
+  it('AC11 deletes waiting and refused rows after 7 fixed days, keeps counts and purges globally only without an active lease', async () => {
+    const colleaguePhone = uniquePhone(620);
+    await admin`INSERT INTO app.customers (organization_id, site_id, full_name, first_name, last_name, phone, status)
+      VALUES (${gym.org}, ${gym.site}, 'Collègue', 'Collègue', 'Existant', ${colleaguePhone}, 'active')`;
+    await setMemberLimit(admin, gym.org, 3);
+    const created = await uploadDraft(gym, gym.owner, csv([
+      ['Refusée', colleaguePhone, null, null, null],
+      ...readyRows(3, 621),
+    ])).expect(201);
+    const draftId = created.body.id as string;
+    const selected = await auth(gym.owner, gym.org)
+      .patch(`/member-imports/drafts/${draftId}/selection`)
+      .send({ selectedRowNumbers: [2, 3, 4, 5] }).expect(200);
+    expect(selected.body.counts).toMatchObject({ ready: 4, selected: 4 });
+    const confirmed = await confirmImport(gym, gym.owner, draftId).expect(200);
+    expect(confirmed.body).toMatchObject({
+      draftId, status: 'importing', running: false, canContinue: false,
+      blockedReason: 'MEMBER_LIMIT_REACHED', expired: false,
+      previewCounts: { total: 4, ready: 4, duplicate: 0, error: 0, skipped: 0, corrected: 0, selected: 4 },
+      counts: { imported: 2, refused: 1, skipped: 0, waiting: 1 },
+      freePlaces: { memberLimit: 3, membersUsed: 3, freePlaces: 0 },
+      refusedCsvAvailable: true,
+    });
+    expect(Date.parse(confirmed.body.expiresAt) - Date.parse(confirmed.body.confirmedAt))
+      .toBe(7 * 24 * 60 * 60 * 1000);
+    const previewCounts = { total: 4, ready: 4, duplicate: 0, error: 0, skipped: 0, corrected: 0, selected: 4 };
+    const [before] = await admin<{ rows: number }[]>`
+      SELECT count(*)::int AS rows FROM app.member_import_rows WHERE draft_id = ${draftId}`;
+    expect(before!.rows).toBe(4);
+    await admin`UPDATE app.member_import_drafts SET confirmed_at = now() - interval '8 days' WHERE id = ${draftId}`;
+    const [fixed] = await admin<{ confirmedAt: string; expiresAt: string }[]>`
+      SELECT to_char(confirmed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "confirmedAt",
+        to_char((confirmed_at + interval '7 days') AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "expiresAt"
+      FROM app.member_import_drafts WHERE id = ${draftId}`;
+    const expired = await importResult(gym, gym.owner, draftId).expect(200);
+    expect(expired.body).toMatchObject({
+      draftId, status: 'importing', running: false, canContinue: false,
+      blockedReason: 'IMPORT_EXPIRED', expired: true,
+      confirmedAt: fixed!.confirmedAt, expiresAt: fixed!.expiresAt,
+      previewCounts,
+      counts: { imported: 2, refused: 1, skipped: 0, waiting: 1 },
+      freePlaces: { memberLimit: 3, membersUsed: 3, freePlaces: 0 },
+      refusedCsvAvailable: false,
+    });
+    expect(Date.parse(expired.body.expiresAt) - Date.parse(expired.body.confirmedAt))
+      .toBe(7 * 24 * 60 * 60 * 1000);
+    const expiredContinue = await continueImport(gym, gym.owner, draftId).expect(200);
+    expect(expiredContinue.body).toMatchObject({
+      expiresAt: fixed!.expiresAt, expired: true, blockedReason: 'IMPORT_EXPIRED',
+      canContinue: false, counts: { imported: 2, refused: 1, skipped: 0, waiting: 1 },
+    });
+    const expiredConfirm = await confirmImport(gym, gym.owner, draftId).expect(200);
+    expect(expiredConfirm.body.expiresAt).toBe(fixed!.expiresAt);
+    const [afterExpiry] = await admin<{
+      rows: number; imported: number; refused: number; skipped: number; waiting: number;
+      status: string; previewCounts: Record<string, number>;
+    }[]>`
+      SELECT (SELECT count(*)::int FROM app.member_import_rows WHERE draft_id = ${draftId}) AS rows,
+        draft.imported_count AS imported, draft.refused_count AS refused,
+        draft.skipped_count AS skipped, draft.waiting_count AS waiting,
+        draft.status, draft.preview_counts AS "previewCounts"
+      FROM app.member_import_drafts draft WHERE draft.id = ${draftId}`;
+    expect(afterExpiry).toMatchObject({
+      rows: 0, imported: 2, refused: 1, skipped: 0, waiting: 1,
+      status: 'importing', previewCounts,
+    });
+    const expiredCsv = await importCsv(gym, gym.owner, draftId).expect(410);
+    expect(expiredCsv.body.code).toBe('IMPORT_DRAFT_EXPIRED');
+
+    await admin`UPDATE app.gym_subscriptions SET member_limit = 10 WHERE organization_id = ${gym.org}`;
+    const expiredGymDraft = await uploadDraft(gym, gym.owner, csv(readyRows(3, 630))).expect(201);
+    const expiredGymDraftId = expiredGymDraft.body.id as string;
+    await confirmImport(gym, gym.owner, expiredGymDraftId).expect(200);
+    await admin`UPDATE app.member_import_drafts SET confirmed_at = now() - interval '8 days'
+      WHERE id = ${expiredGymDraftId}`;
+    const freshOtherDraft = await uploadDraft(otherGym, otherGym.owner, csv(readyRows(1, 640))).expect(201);
+    await confirmImport(otherGym, otherGym.owner, freshOtherDraft.body.id as string).expect(200);
+    const leasedOtherDraft = await uploadDraft(otherGym, otherGym.owner, csv(readyRows(2, 650))).expect(201);
+    const leasedDraftId = leasedOtherDraft.body.id as string;
+    await admin`UPDATE app.member_import_drafts
+      SET status = 'importing', confirmed_at = now() - interval '8 days',
+        run_token = ${randomUUID()}, run_lease_until = now() + interval '1 hour'
+      WHERE id = ${leasedDraftId}`;
+    expect(await admin`SELECT id FROM app.member_import_rows WHERE draft_id = ${leasedDraftId}`).toHaveLength(2);
+    const [firstPurge] = await admin<{ removed: number }[]>`
+      SELECT private.purge_expired_member_import_rows() AS removed`;
+    expect(firstPurge!.removed).toBe(3);
+    expect(await admin`SELECT id FROM app.member_import_rows WHERE draft_id = ${expiredGymDraftId}`).toHaveLength(0);
+    expect(await admin`SELECT id FROM app.member_import_rows WHERE draft_id = ${leasedDraftId}`).toHaveLength(2);
+    expect(await admin`SELECT id FROM app.member_import_rows WHERE draft_id = ${freshOtherDraft.body.id}`).toHaveLength(1);
+    await admin`UPDATE app.member_import_drafts SET run_token = NULL, run_lease_until = NULL WHERE id = ${leasedDraftId}`;
+    const [secondPurge] = await admin<{ removed: number }[]>`
+      SELECT private.purge_expired_member_import_rows() AS removed`;
+    expect(secondPurge!.removed).toBe(2);
+    expect(await admin`SELECT id FROM app.member_import_rows WHERE draft_id = ${leasedDraftId}`).toHaveLength(0);
+    const [thirdPurge] = await admin<{ removed: number }[]>`
+      SELECT private.purge_expired_member_import_rows() AS removed`;
+    expect(thirdPurge!.removed).toBe(0);
+    const [grants] = await admin<{
+      anon: boolean; authenticated: boolean; serviceRole: boolean; runtime: boolean;
+      definer: boolean; volatile: string; searchPath: string[];
+    }[]>`
+      SELECT
+        has_function_privilege('anon', 'private.purge_expired_member_import_rows()', 'EXECUTE') AS anon,
+        has_function_privilege('authenticated', 'private.purge_expired_member_import_rows()', 'EXECUTE') AS authenticated,
+        has_function_privilege('service_role', 'private.purge_expired_member_import_rows()', 'EXECUTE') AS "serviceRole",
+        has_function_privilege('gymtrack_runtime', 'private.purge_expired_member_import_rows()', 'EXECUTE') AS runtime,
+        p.prosecdef AS definer, p.provolatile AS volatile, p.proconfig AS "searchPath"
+      FROM pg_proc p
+      WHERE p.oid = 'private.purge_expired_member_import_rows()'::regprocedure`;
+    expect(grants).toEqual({
+      anon: false, authenticated: false, serviceRole: false, runtime: false,
+      definer: true, volatile: 'v', searchPath: ['search_path=pg_catalog'],
+    });
+  });
+
+  it('AC13 denies other gyms, managers and direct runtime access to confirmation, continuation, result and CSV', async () => {
+    const created = await uploadDraft(gym, gym.owner, csv(readyRows(2))).expect(201);
+    const draftId = created.body.id as string;
+    for (const [token, org] of [
+      [otherGym.owner, otherGym.org],
+      [gym.manager, gym.org],
+      [gym.zeroSiteManager, gym.org],
+      [otherGym.owner, gym.org],
+    ] as const) {
+      const confirmed = await auth(token, org).post(`/member-imports/drafts/${draftId}/import`);
+      expect([403, 404]).toContain(confirmed.status);
+      const continued = await auth(token, org).post(`/member-imports/drafts/${draftId}/continue`);
+      expect([403, 404]).toContain(continued.status);
+      const result = await auth(token, org).get(`/member-imports/drafts/${draftId}/result`);
+      expect([403, 404]).toContain(result.status);
+      const csvResponse = await auth(token, org).get(`/member-imports/drafts/${draftId}/refused.csv`);
+      expect([403, 404]).toContain(csvResponse.status);
+    }
+    const [unchangedDraft] = await admin<{ status: string; confirmedAt: string | null; rows: number }[]>`
+      SELECT (SELECT status FROM app.member_import_drafts WHERE id = ${draftId}) AS status,
+        (SELECT confirmed_at FROM app.member_import_drafts WHERE id = ${draftId}) AS "confirmedAt",
+        (SELECT count(*)::int FROM app.member_import_rows WHERE draft_id = ${draftId}) AS rows`;
+    expect(unchangedDraft).toEqual({ status: 'draft', confirmedAt: null, rows: 2 });
+    expect(await admin`SELECT id FROM app.customers WHERE organization_id = ${gym.org}`).toHaveLength(0);
+
+    const confirmed = await confirmImport(gym, gym.owner, draftId).expect(200);
+    expect(confirmed.body.status).toBe('imported');
+    expect(confirmed.body.counts).toEqual({ imported: 2, refused: 0, skipped: 0, waiting: 0 });
+    for (const [token, org] of [
+      [otherGym.owner, otherGym.org],
+      [gym.manager, gym.org],
+      [gym.zeroSiteManager, gym.org],
+      [otherGym.owner, gym.org],
+    ] as const) {
+      const retried = await auth(token, org).post(`/member-imports/drafts/${draftId}/import`);
+      expect([403, 404]).toContain(retried.status);
+      const continued = await auth(token, org).post(`/member-imports/drafts/${draftId}/continue`);
+      expect([403, 404]).toContain(continued.status);
+      const result = await auth(token, org).get(`/member-imports/drafts/${draftId}/result`);
+      expect([403, 404]).toContain(result.status);
+      const csvResponse = await auth(token, org).get(`/member-imports/drafts/${draftId}/refused.csv`);
+      expect([403, 404]).toContain(csvResponse.status);
+    }
+    expect(await admin`SELECT id FROM app.customers WHERE organization_id = ${gym.org}`).toHaveLength(2);
+    expect(await admin`SELECT id FROM app.staff_notifications WHERE organization_id = ${gym.org}`).toHaveLength(1);
+    expect(await admin`SELECT id FROM private.audit_events WHERE organization_id = ${gym.org} AND event_type = 'member_import.imported'`).toHaveLength(1);
+
+    const visibleTo = (user: string) => harness.database.withIdentity(user, async (tx) => {
+      const [row] = await tx.execute<{ drafts: number; rows: number }>(sql`SELECT
+        (SELECT count(*)::int FROM app.member_import_drafts WHERE id = ${draftId}::uuid) AS drafts,
+        (SELECT count(*)::int FROM app.member_import_rows WHERE draft_id = ${draftId}::uuid) AS rows`);
+      return row;
+    });
+    expect(await visibleTo(otherGym.owner)).toEqual({ drafts: 0, rows: 0 });
+    expect(await visibleTo(gym.manager)).toEqual({ drafts: 0, rows: 0 });
+    expect(await visibleTo(gym.owner)).toEqual({ drafts: 1, rows: 2 });
+    const changed = await harness.database.withIdentityWrite(otherGym.owner, (tx) => tx.execute(sql`
+      UPDATE app.member_import_drafts SET status = 'draft'
+      WHERE id = ${draftId}::uuid RETURNING id`));
+    expect(changed).toHaveLength(0);
+    const changedRows = await harness.database.withIdentityWrite(gym.manager, (tx) => tx.execute(sql`
+      UPDATE app.member_import_rows SET outcome = 'waiting'
+      WHERE draft_id = ${draftId}::uuid RETURNING id`));
+    expect(changedRows).toHaveLength(0);
+    const [finalDraft] = await admin<{ status: string; outcome: string }[]>`
+      SELECT (SELECT status FROM app.member_import_drafts WHERE id = ${draftId}) AS status,
+        (SELECT outcome FROM app.member_import_rows WHERE draft_id = ${draftId} AND row_number = 2) AS outcome`;
+    expect(finalDraft).toEqual({ status: 'imported', outcome: 'imported' });
+  });
+
+  it('AC15 imports 2,000 ready rows for a gym with 2,000 members in 200-row groups within statement and transaction budgets', async () => {
+    const existing = Array.from({ length: 2000 }, (_, index) => {
+      const n = index + 1;
+      return {
+        full_name: `Ancien ${n}`,
+        first_name: 'Ancien',
+        last_name: `${n}`,
+        phone: uniquePhone(100000 + index),
+      };
+    });
+    await admin`INSERT INTO app.customers(organization_id, site_id, full_name, first_name, last_name, phone)
+      SELECT ${gym.org}::uuid, ${gym.site}::uuid, item.full_name, item.first_name, item.last_name, item.phone
+      FROM jsonb_to_recordset(${admin.json(existing)})
+        AS item(full_name text, first_name text, last_name text, phone text)`;
+    const created = await uploadDraft(gym, gym.owner, csv(readyRows(2000))).expect(201);
+    const draftId = created.body.id as string;
+    expect(created.body.counts).toMatchObject({
+      total: 2000, ready: 2000, duplicate: 0, error: 0, selected: 2000,
+    });
+
+    const client = harness.database.db.$client as unknown as { options: { debug?: unknown } };
+    const database = harness.database as unknown as {
+      withIdentityWrite: (
+        authUserId: string,
+        work: (tx: unknown) => Promise<unknown>,
+        bind?: unknown,
+      ) => Promise<unknown>;
+    };
+    const originalDebug = client.options.debug;
+    const originalWrite = database.withIdentityWrite;
+    const boundWrite = originalWrite.bind(harness.database);
+    const statements: Array<{ text: string; at: number }> = [];
+    const transactionMs: number[] = [];
+    client.options.debug = (_connection: number, text: string) => {
+      statements.push({ text, at: performance.now() });
+    };
+    database.withIdentityWrite = async (authUserId, work, bind) => {
+      const started = performance.now();
+      try {
+        return await boundWrite(authUserId, work, bind);
+      } finally {
+        transactionMs.push(performance.now() - started);
+      }
+    };
+    let confirmed: { body: Record<string, unknown> } = { body: {} };
+    let importMs = 0;
+    try {
+      const started = performance.now();
+      const response = await confirmImport(gym, gym.owner, draftId).expect(200);
+      importMs = Math.round(performance.now() - started);
+      confirmed = response;
+    } finally {
+      database.withIdentityWrite = originalWrite;
+      client.options.debug = originalDebug;
+    }
+    const finishedAt = performance.now();
+    const gaps = statements.map((statement, index) => ({
+      text: statement.text,
+      ms: Math.round((statements[index + 1]?.at ?? finishedAt) - statement.at),
+    }));
+    const measured = gaps.filter((statement) =>
+      /^\s*(?:WITH|INSERT|UPDATE|DELETE|SELECT)\b/i.test(statement.text)
+      && !statement.text.trim().toLowerCase().startsWith('select set_config'));
+    const slowest = measured.reduce((worst, current) => current.ms > worst.ms ? current : worst, { text: '', ms: 0 });
+    const customerInserts = statements.filter((statement) => /INSERT INTO app\.customers\b/i.test(statement.text));
+    expect(confirmed.body).toMatchObject({
+      draftId, status: 'imported', running: false, canContinue: false, blockedReason: null, expired: false,
+      counts: { imported: 2000, refused: 0, skipped: 0, waiting: 0 },
+      freePlaces: { memberLimit: null, membersUsed: 4000, freePlaces: null },
+      refusedCsvAvailable: false,
+    });
+    expect(customerInserts).toHaveLength(10);
+    expect(customerInserts.every((statement) => statement.text.includes('jsonb_to_recordset'))).toBe(true);
+    expect(transactionMs).toHaveLength(12);
+    const slowestTransaction = Math.max(...transactionMs);
+    expect(importMs).toBeLessThan(60_000);
+    expect(measured.length).toBeGreaterThan(50);
+    expect(measured.length).toBeLessThan(400);
+    expect(slowest.ms).toBeGreaterThan(0);
+    expect(slowest.ms).toBeLessThan(2_000);
+    expect(slowestTransaction).toBeLessThan(3_000);
+    console.info(`[measure] member import 2000 rows in 200-row groups: import=${importMs}ms statements=${measured.length} inserts=${customerInserts.length} slowestStatement=${slowest.ms}ms slowestTransaction=${Math.round(slowestTransaction)}ms slowestSql=${slowest.text.replace(/\s+/g, ' ').slice(0, 80)}`);
+
+    const [resultState] = await admin<{
+      customers: number; importedRows: number; linkedRows: number; distinctLinks: number;
+      memberships: number; periods: number; payments: number;
+    }[]>`
+      SELECT
+        (SELECT count(*)::int FROM app.customers WHERE organization_id = ${gym.org}) AS customers,
+        (SELECT count(*)::int FROM app.member_import_rows WHERE draft_id = ${draftId} AND outcome = 'imported') AS "importedRows",
+        (SELECT count(*)::int FROM app.member_import_rows WHERE draft_id = ${draftId} AND customer_id IS NOT NULL) AS "linkedRows",
+        (SELECT count(DISTINCT customer_id)::int FROM app.member_import_rows WHERE draft_id = ${draftId}) AS "distinctLinks",
+        (SELECT count(*)::int FROM app.memberships WHERE organization_id = ${gym.org}) AS memberships,
+        (SELECT count(*)::int FROM app.membership_periods WHERE organization_id = ${gym.org}) AS periods,
+        (SELECT count(*)::int FROM app.payments WHERE organization_id = ${gym.org}) AS payments`;
+    expect(resultState).toEqual({
+      customers: 4000, importedRows: 2000, linkedRows: 2000, distinctLinks: 2000,
+      memberships: 0, periods: 0, payments: 0,
+    });
+    expect(await admin`SELECT id FROM app.staff_notifications WHERE organization_id = ${gym.org} AND event_key = ${`member_import.completed:${draftId}`}`).toHaveLength(1);
+    expect(await admin`SELECT id FROM private.audit_events WHERE organization_id = ${gym.org} AND event_type = 'member_import.imported'`).toHaveLength(1);
+    const [activity] = await admin<{ count: number }[]>`
+      SELECT count(*)::int AS count FROM pg_stat_activity
+      WHERE datname = current_database()
+        AND usename = 'gymtrack_runtime'
+        AND xact_start IS NOT NULL`;
+    expect(activity!.count).toBe(0);
   });
 });

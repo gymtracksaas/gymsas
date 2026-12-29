@@ -2,6 +2,7 @@ import { normalizePhone } from '../customer-domain/validation/phone.js';
 import { date as validateIsoDate, email as validateEmail } from '../customer-domain/validation/scalars.js';
 import type { ImportTargetField } from './column-matcher.js';
 import type { ParsedDataRow } from './reader/spreadsheet-reader.js';
+import { needsFormulaGuard } from './refused-csv.js';
 
 const MAX_MEMBER_FULL_NAME_LENGTH = 200;
 const MAX_UNREADABLE_TEXT_LENGTH = 1000;
@@ -39,6 +40,10 @@ export type NormalizedDraftRow = NormalizedPreviewRow & {
 
 function boundedOriginal(value: string | undefined): string | null {
   return value === undefined ? null : value.slice(0, MAX_UNREADABLE_TEXT_LENGTH);
+}
+
+function unguardedCellValue(value: string): string {
+  return value.startsWith("'") && needsFormulaGuard(value.slice(1)) ? value.slice(1) : value;
 }
 
 function isValidIsoCalendarDate(iso: string): boolean {
@@ -83,7 +88,7 @@ function normalizedImportRow(
     if (cell.hadFormula) hasFormula = true;
     const field = mapping[idx];
     if (!field || !cell.value) return;
-    if (!values.has(field)) values.set(field, cell.value);
+    if (!values.has(field)) values.set(field, unguardedCellValue(cell.value));
   });
 
   const fullName = values.get('fullName');
