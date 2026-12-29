@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { dashboardNavigation, quickNavigation, matchesWorkspaceSelection, receivedAnnouncementSummary, receivedBefore, sameWorkspaceProjection } from "./dashboard-navigation-model.ts";
+import { activeKeyFor, dashboardNavigation, quickNavigation, matchesWorkspaceSelection, receivedAnnouncementSummary, receivedBefore, sameWorkspaceProjection } from "./dashboard-navigation-model.ts";
 import { allowedWorkspacePages, canReadMembers, canReadMemberships, canReadPlans, canViewDeadlines } from "../_lib/page-access.ts";
 
 const ORGANIZATION = "00000000-0000-4000-8000-000000000001";
@@ -257,6 +257,25 @@ test("an omitted allowedPages list fails closed to the Dashboard only", () => {
     const navigation = dashboardNavigation({ organizationId: ORGANIZATION, role });
     assert.deepEqual(keysOf(navigation), ["dashboard"], role);
   }
+});
+
+test("every owner menu entry resolves its own path to its own active key", () => {
+  const navigation = dashboardNavigation({ organizationId: ORGANIZATION, role: "owner", allowedPages: allowedWorkspacePages({ role: "owner", status: "active" }) });
+  const items = navigation.groups.flatMap((group) => group.items);
+  assert.ok(items.length > 0, "the owner menu has entries in every group");
+  assert.ok(items.some((item) => item.key === "closures"), "the owner menu includes Fermetures");
+  for (const item of items) {
+    const pathname = new URL(item.href, "https://example.test").pathname;
+    assert.equal(activeKeyFor(pathname), item.key, `${item.key} (${pathname})`);
+  }
+});
+
+test("member and membership sub-pages keep their own section active", () => {
+  assert.equal(activeKeyFor(`/dashboard/members/${ORGANIZATION}`), "members");
+  assert.equal(activeKeyFor(`/dashboard/memberships/${ORGANIZATION}`), "memberships");
+  assert.equal(activeKeyFor("/dashboard/memberships"), "memberships");
+  assert.equal(activeKeyFor("/dashboard"), "dashboard");
+  assert.equal(activeKeyFor("/dashboard/unknown-page"), "dashboard");
 });
 
 test("Mon abonnement is an administration entry that only the owner has", () => {
