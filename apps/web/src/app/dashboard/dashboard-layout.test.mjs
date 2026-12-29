@@ -21,6 +21,7 @@ const stubs = new Map([
   ["../../deadlines/reminder-buttons", "export const ReminderButtons = () => null"],
   ["../../deadlines/checkout-triggers", "export const RenewButton = () => null"],
   ["./subscription-reminder-banner", "export const SubscriptionReminderBanner = () => null"],
+  ["./setup-checklist/setup-checklist-card", `import { createElement } from ${JSON.stringify(REACT_URL)}; export const SetupChecklistCard = () => createElement("div", { "data-setup-checklist-card": true }); export const SetupChecklistSkeleton = () => createElement("section", { "aria-label": "Bien démarrer votre salle" }, "Chargement de la liste de démarrage");`],
 ]);
 
 module.registerHooks({
@@ -118,6 +119,23 @@ test("dashboardWidgets keeps independent deadline and cash Suspense fallbacks in
   }));
   assert.match(cashOnly, /aria-label="Résumé de la caisse"/);
   assert.doesNotMatch(cashOnly, /Abonnements bientôt expirés|Abonnements expirés|Paiements en retard/);
+});
+
+test("dashboardWidgets keeps the setup checklist skeleton first when requested", () => {
+  const pending = new Promise(() => {});
+  const html = renderToStaticMarkup(dashboardWidgets({
+    organizationId: ORGANIZATION_ID,
+    identityId: IDENTITY_ID,
+    showCash: true,
+    showDeadlines: true,
+    showOverdue: true,
+    showSetupChecklist: true,
+    ledgerHref: null,
+    overview: { setupChecklist: pending, upcoming: pending, expired: pending, overdue: pending, summary: pending, workspace: pending },
+  }));
+  const checklist = html.indexOf("Chargement de la liste de démarrage");
+  const cash = html.indexOf('aria-label="Résumé de la caisse"');
+  assert.ok(checklist >= 0 && cash > checklist, html);
 });
 
 test("dashboard loading skeleton mirrors the final cash-totals-first order and geometry", () => {

@@ -30,6 +30,7 @@ import { QuickAccessTile } from "./_components/overview/quick-access-tile";
 import { CashDetailsSkeleton, CashTotalsSkeleton } from "./_components/overview/cash-overview";
 import { DASHBOARD_LINK_CLASS } from "./_components/overview/overview-styles";
 import { dashboardWidgetLayout, dashboardWidgets, Row, WidgetSkeleton } from "./_components/overview/overview-widgets";
+import { SetupChecklistSkeleton } from "./_components/overview/setup-checklist/setup-checklist-card";
 import { checkoutCapabilities } from "./deadlines/checkout-capabilities";
 import { CheckoutWorkspace } from "./deadlines/checkout-workspace";
 import { CodeButton } from "./deadlines/checkout-triggers";
@@ -135,6 +136,7 @@ function overviewSections(organization: MeContextOrganization): DashboardOvervie
     showDeadlines: canViewDeadlines(organization),
     showOverdue: canViewOverduePayments(organization),
     showSubscription: organization.role === "owner",
+    showSetupChecklist: organization.role === "owner" && organization.status === "active",
   };
 }
 
@@ -259,12 +261,12 @@ async function renderReadyWorkspace({
     ? `/dashboard/members/register?organization=${organizationQuery}`
     : null;
   const ledgerHref = isOwner ? `/dashboard/payments?organization=${organizationQuery}` : null;
-  const { showCash, showDeadlines, showOverdue, showSubscription } = overviewSections(organization);
+  const { showCash, showDeadlines, showOverdue, showSubscription, showSetupChecklist } = overviewSections(organization);
   const shortcuts = (["members", "memberships", "plans", "staff", "roles"] as const)
     .filter((shortcut) => canOpenWorkspacePage(organization, shortcut));
-  const hasOverview = showCash || showDeadlines || showOverdue;
+  const hasOverview = showCash || showDeadlines || showOverdue || showSetupChecklist;
   const organizationId = organization.id;
-  const widgetOptions = { organizationId, organizationName: organization.name, identityId, showCash, showDeadlines, showOverdue, showSubscription, ledgerHref };
+  const widgetOptions = { organizationId, organizationName: organization.name, identityId, showCash, showDeadlines, showOverdue, showSubscription, showSetupChecklist, ledgerHref };
   async function openOverview() {
     "use server";
     return dashboardWidgets(widgetOptions);
@@ -328,6 +330,7 @@ async function renderReadyWorkspace({
               {directLogin ? <DirectLoginCanonicalUrl organizationId={organization.id} /> : null}
               {directLogin && !startedOverview ? (
                 <DirectLoginOverview openOverview={openOverview} fallback={dashboardWidgetLayout({
+                  setupChecklist: showSetupChecklist ? <SetupChecklistSkeleton /> : null,
                   cashTotals: showCash ? <CashTotalsSkeleton /> : null,
                   overdue: showOverdue ? <WidgetSkeleton title="Paiements en retard" /> : null,
                   upcoming: showDeadlines ? <WidgetSkeleton title="Abonnements bientôt expirés" /> : null,

@@ -31,12 +31,13 @@ const lateRow = (n, overrides = {}) => ({
   site: "Centre", plan: "Quarterly", date: `2026-11-${10 + n}`, paymentState: "overdue", ...overrides,
 });
 
-async function dashboard(organization, workspace = {}, overdue = empty) {
+async function dashboard(organization, workspace = {}, overdue = empty, setupChecklist) {
   const paths = [];
   globalThis.fetch = async (url) => {
     paths.push(new URL(String(url)).pathname);
     return new Response([
       { workspace: { user, organization, organizationCount: 1, platformAdmin: false, ...workspace } },
+      ...(setupChecklist === undefined ? [] : [{ setupChecklist }]),
       { upcoming: empty },
       { expired: empty },
       { overdue },
@@ -74,6 +75,34 @@ test("an Owner starts with the registration and ends with the account details, i
   assert.match(html, /Africa\/Casablanca/);
   assert.match(html, /staff@example\.test/);
   assert.deepEqual(paths, ["/dashboard-overview"]);
+});
+
+test("a new gym shows the setup checklist with zero steps done and opens gym details first", async () => {
+  const checklist = { steps: { gym: false, plan: false, member: false, staff: false, payment: false }, skippedSteps: [] };
+  const { html, paths } = await dashboard(owner, {}, empty, checklist);
+  assert.match(html, /id="setup-checklist-heading"/);
+  assert.match(html, /Bien démarrer votre salle/);
+  assert.match(html, /0 sur 5 étapes terminées/);
+  assert.match(html, />Français</);
+  assert.match(html, />Darija</);
+  const gym = html.indexOf(`href="/dashboard/gym?organization=${owner.id}"`);
+  const plans = html.indexOf(`href="/dashboard/plans?organization=${owner.id}"`);
+  assert.ok(gym >= 0 && plans > gym, "the gym details step is the first action");
+  assert.match(html, /Ignorer cette étape/);
+  assert.deepEqual(paths, ["/dashboard-overview"]);
+});
+
+test("a skipped staff step stays out of the remaining setup count and can be shown again", async () => {
+  const checklist = {
+    steps: { gym: true, plan: true, member: false, staff: false, payment: false },
+    skippedSteps: ["staff"],
+  };
+  const { html } = await dashboard(owner, {}, empty, checklist);
+  assert.match(html, /2 sur 4 étapes terminées/);
+  assert.match(html, /Étape facultative ignorée\./);
+  assert.match(html, /Réafficher l’étape/);
+  assert.doesNotMatch(html, /Ignorer cette étape/);
+  assert.doesNotMatch(html, /\/dashboard\/staff\?organization=/);
 });
 
 test("a cashier without a cash code reads the message above the lists", async () => {
