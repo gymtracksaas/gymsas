@@ -140,3 +140,18 @@ test("owner uploads, corrects, skips, compares, reopens and cancels an import dr
     DELETE FROM app.customers WHERE organization_id = '${owner.organizationId}' AND last_name = '${existingLast}';
   `);
 });
+
+test("Importer opens the full import page and Back returns to a clean members list", async ({ page }) => {
+  await page.goto(scoped("/dashboard/members"));
+  await page.getByRole("link", { name: "Importer", exact: true }).click();
+  await test.step("the full import page replaces the members list", async () => {
+    await expect(page.getByRole("heading", { level: 1, name: "Importer des membres" })).toBeVisible();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+  });
+  await expect(page).toHaveURL(scoped("/dashboard/members/import"));
+
+  await page.goBack();
+  await expect(page).toHaveURL(scoped("/dashboard/members"));
+  await expect(page.getByRole("heading", { level: 1, name: "Membres", exact: true })).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+});

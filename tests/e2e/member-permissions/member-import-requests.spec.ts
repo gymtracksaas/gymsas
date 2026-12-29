@@ -426,8 +426,19 @@ test("member import confirmation pauses on the member limit, resumes manually an
     const notification = panel.getByRole("link", { name: /Import terminé : 2 membres enregistrés, 1 ligne refusée\./ });
     await expect(notification).toBeVisible();
     await expect(notification).toHaveAttribute("href", `/dashboard/members/import?organization=${owner.organizationId}&result=${draftId}`);
-    await page.keyboard.press("Escape");
-    await expect(panel).toHaveCount(0);
+    await page.goto(scoped("/dashboard/members"));
+    await expect(page.getByRole("heading", { level: 1, name: "Membres", exact: true })).toBeVisible();
+    await bell.click();
+    await notification.click();
+    await test.step("the notification opens the full import result page", async () => {
+      await expect(page.getByRole("heading", { level: 1, name: "Importer des membres" })).toBeVisible();
+      await expect(page.getByText("2 membres enregistrés, 1 ligne refusée.", { exact: false }).first()).toBeVisible();
+      await expect(page.getByRole("dialog")).toHaveCount(0);
+    });
+    await expect.poll(() => acceptance.harness.queryRows(`
+      SELECT read_at IS NOT NULL AS read FROM app.staff_notifications
+      WHERE organization_id = '${owner.organizationId}' AND event_key = 'member_import.completed:${draftId}'
+    `)).toEqual([{ read: true }]);
 
     const history = await measure("open history", async () => {
       const response = await page.goto(scoped("/dashboard/history"));
