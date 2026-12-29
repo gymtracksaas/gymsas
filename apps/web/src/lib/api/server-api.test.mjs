@@ -130,6 +130,42 @@ test("signed context tracing uses only server-generated identifiers", async (t) 
   });
 });
 
+test("signed read callers cover member imports and the other mapped resources", async () => {
+  const key = "test-only-signing-key".repeat(2);
+  const organizationId = "00000000-0000-4000-8000-000000000001";
+  const cases = [
+    ["/member-imports/drafts", "web.memberimports"],
+    ["/announcements/count", "web.announcements"],
+    ["/profile-photos/me", "web.profilephotos"],
+    ["/session/activity", "web.session"],
+    ["/v1/me/context", "web.context"],
+    ["/subscription", "web.subscription"],
+    ["/owner/onboarding/first-site", "web.owneronboarding"],
+    ["/v1/staff-invitations/resolve", "web.invitations"],
+  ];
+  await withApiEnv({ NEXT_PUBLIC_API_URL: "https://api.example.test", GYMTRACK_TRACE_SIGNING_KEY: key }, async () => {
+    for (const [path, caller] of cases) {
+      let headers;
+      const result = await tryRequestGymtrackApi(path, {
+        organizationId: path.startsWith("/announcements") || path.startsWith("/member-imports") ? organizationId : undefined,
+        resolveAuth: authenticated,
+        fetcher: async (_, init) => {
+          headers = init.headers;
+          return Response.json({});
+        },
+      });
+      assert.equal(result.ok, true);
+      assert.equal(headers["x-gymtrack-caller"], caller, path);
+      const [time, signature] = headers["x-gymtrack-trace-signature"].split(".");
+      assert.equal(
+        signature,
+        createHmac("sha256", key).update(`${time}.${caller}.${headers.traceparent}`).digest("hex"),
+        path,
+      );
+    }
+  });
+});
+
 test("trailing slashes in the configured base URL never leak into the request path", async () => {
   await withApiEnv(
     { NEXT_PUBLIC_API_URL: "https://api.example.test" + "/".repeat(100000) },
