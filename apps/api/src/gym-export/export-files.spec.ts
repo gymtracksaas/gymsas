@@ -17,8 +17,8 @@ const missing = {
   'app.gym_subscriptions': 'read through private.owner_gym_subscription',
   'app.site_closure_extension_days': 'the owner reads the total in prolongations.csv',
   'app.site_closure_extension_periods': 'the owner reads the new dates in periodes.csv',
-  'private.gym_subscription_extensions': 'the owner has no access yet',
-  'private.gym_subscription_payments': 'the owner has no access yet',
+  'private.gym_subscription_extensions': 'read through private.owner_gym_subscription_extensions',
+  'private.gym_subscription_payments': 'read through private.owner_gym_subscription_payments',
   'private.gymtrack_plans': 'the subscription keeps its own copy of the plan',
 };
 

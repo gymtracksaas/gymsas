@@ -221,9 +221,11 @@ Owner-only routes (`Cache-Control: private, no-store`):
   password is checked.
 - In `paiements.csv`, "Montant net" is zero for a cancelled payment, so its sum for a range
   of "Reçu le" equals Caisse.
+- What the gym paid to Gymtrack comes from `private.owner_gym_subscription_payments` and
+  `private.owner_gym_subscription_extensions`. They answer the current Owner only, and never
+  return the notes, reasons or names of our administrators.
 - Photos, passwords, cash codes, account identifiers and old personal values of the
-  history are not included. What the gym paid to Gymtrack is not included yet: the Owner
-  has no access to these tables.
+  history are not included.
 
 The [inventory](../../scripts/db/gym-export.json) decides which tables belong to the
 export. `export-files.spec.ts` fails when an included table is not read and no reason is
