@@ -20,7 +20,7 @@ announcements and normal daily work (payments, paid registrations and renewals).
 | `role` | `staff_role.created`, `staff_role.permissions_updated` |
 | `plan` | `membership_plan.created`, `membership_plan.updated` |
 | `site` | `site.created`, `site.updated` by the Owner |
-| `settings` | `settings.cash_pin_policy_updated`, `settings.message_text_updated`, `settings.message_text_restored` |
+| `settings` | `settings.cash_pin_policy_updated`, `settings.message_text_updated`, `settings.message_text_restored`, `settings.data_exported` |
 
 - RLS shows these lines only to the live Owner of the gym. The API refuses every other
   role. Nothing in the app can update or delete a line.
@@ -51,6 +51,8 @@ announcements and normal daily work (payments, paid registrations and renewals).
 - `closure.membership_extended` and `closure.membership_undo` carry the membership end-date
   change in `changes` and the before/after dates of each affected period in the private
   metadata ([rules](closures.md#extend)).
+- `settings.data_exported` says who downloaded the [gym data](organizations.md#gym-data-export)
+  and when. It carries no other value.
 - Lines written before migration `20261228005500` have no member code and may have no
   old values. They still open.
 

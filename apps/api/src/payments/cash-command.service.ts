@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { sql } from 'drizzle-orm';
 import type { AuthenticatedUser } from '../auth/auth-user.js';
+import { isPasswordInput, verifyPassword } from '../auth/verify-password.js';
 import type { PermissionKey } from '../authorization/permission-catalog.js';
 import { RbacRolloutState } from '../authorization/rbac-rollout.js';
 import { recordAuditEvent } from '../admin-provisioning/admin-audit.service.js';
@@ -55,7 +56,7 @@ export class CashCommandService {
     const deferred = deferredInput(() => {
       const body = bodyRecord(input, ['pin', 'password']);
       const pin = cashPin(body.pin);
-      if (typeof body.password !== 'string' || !body.password.length || body.password.length > 1024) invalidRequest();
+      if (!isPasswordInput(body.password)) invalidRequest();
       return { pin, password: body.password };
     });
     await withCustomerRead(
@@ -66,26 +67,7 @@ export class CashCommandService {
       deferred.validate,
     );
     const { pin, password } = deferred.value();
-    if (!user.email) throw new CustomerDomainError('REAUTH_REQUIRED');
-    const provider = this.config.getOrThrow<string>('SUPABASE_URL');
-    const endpoint = new URL('/auth/v1/token?grant_type=password', provider);
-    const response = await fetch(endpoint, {
-      method: 'POST', redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(8000),
-      headers: { apikey: this.config.getOrThrow<string>('SUPABASE_PUBLISHABLE_KEY'), 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: user.email, password }),
-    }).catch(() => { throw new CustomerDomainError('SERVICE_UNAVAILABLE'); });
-    if (response.status === 400 || response.status === 401 || response.status === 403) throw new CustomerDomainError('REAUTH_REQUIRED');
-    if (!response.ok) throw new CustomerDomainError('SERVICE_UNAVAILABLE');
-    const result: unknown = await response.json().catch(() => {
-      throw new CustomerDomainError('SERVICE_UNAVAILABLE');
-    });
-    if (
-      !result || typeof result !== 'object' || Array.isArray(result) || !('user' in result) ||
-      !result.user || typeof result.user !== 'object' || Array.isArray(result.user) ||
-      !('id' in result.user) || typeof result.user.id !== 'string' || result.user.id !== user.id
-    ) {
-      throw new CustomerDomainError('REAUTH_REQUIRED');
-    }
+    await verifyPassword(this.config, user, password);
     const verifier = await newVerifier(pin);
     return withCustomerWrite(this.database, user, { ...collectScope(organizationHeader), rbacRollout: this.rbacRollout }, async (tx, scope) => {
       await tx.execute(sql`INSERT INTO private.staff_cash_pins (organization_id, auth_user_id)
