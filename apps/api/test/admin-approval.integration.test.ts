@@ -14,6 +14,7 @@ import { OwnerOnboardingService } from '../src/owner-onboarding/owner-onboarding
 import { DatabaseService } from '../src/database/database.service.js';
 import { DemoRequestsService } from '../src/demo-requests/demo-requests.service.js';
 import { demoRequestKeyHash } from '../src/demo-requests/demo-requests.validation.js';
+import { GymSubscriptionsController } from '../src/gym-subscriptions/gym-subscriptions.controller.js';
 import { PlatformAdminService } from '../src/platform-admin/platform-admin.service.js';
 import type { ResendCredentialMailService } from '../src/mail/resend-credential-mail.service.js';
 import {
@@ -700,6 +701,24 @@ describe('the approval provisioning flow against real PostgreSQL', () => {
       JOIN app.organizations o ON o.id = t.organization_id
       WHERE t.operation_id = ${operationId}`;
     expect(trials).toEqual([{ starts_at: completedGate.completed_at, member_limit: 300, is_trial: true, deadline_ok: true, alerts: 3 }]);
+
+    const [prepared] = await harness.admin`SELECT t.organization_id, t.subscription_id, s.ends_at,
+        to_char(now() AT TIME ZONE o.timezone, 'YYYY-MM-DD') AS today
+      FROM private.approval_trials t JOIN app.gym_subscriptions s ON s.id = t.subscription_id
+      JOIN app.organizations o ON o.id = t.organization_id WHERE t.operation_id = ${operationId}`;
+    const subscriptions = new GymSubscriptionsController(gates, new PlatformAdminService(), new AdminAuditService());
+    const actor = { id: customerFixture.platformOnly };
+    const paymentId = randomUUID();
+    await subscriptions.recordPayment(actor, prepared.organization_id, prepared.subscription_id, {
+      id: paymentId, amountMinor: 30000, paidOn: prepared.today, methodNote: 'Cash', durationMonths: 1,
+    });
+    expect(await harness.admin`SELECT is_trial FROM app.gym_subscriptions WHERE id = ${prepared.subscription_id}`)
+      .toEqual([{ is_trial: false }]);
+    expect(await harness.admin`SELECT milestone FROM private.trial_alerts WHERE subscription_id = ${prepared.subscription_id}`)
+      .toHaveLength(0);
+    await subscriptions.cancelPayment(actor, prepared.organization_id, paymentId, { reason: 'Correction' });
+    expect(await harness.admin`SELECT is_trial, ends_at FROM app.gym_subscriptions WHERE id = ${prepared.subscription_id}`)
+      .toEqual([{ is_trial: true, ends_at: prepared.ends_at }]);
 
     await harness.admin.begin(async (tx) => {
       const [trial] = await tx`SELECT subscription_id FROM private.approval_trials
