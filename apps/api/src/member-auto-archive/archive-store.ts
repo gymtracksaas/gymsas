@@ -238,13 +238,15 @@ export async function processArchiveBatchDetailed(
     throw new Error('Archive decisions do not match the batch');
   }
   const parsed = decisions.map((decision) => parseDecision(decision));
-  const applyRows = await tx<{ applied: unknown }[]>`
-    SELECT private.apply_member_auto_archive_batch(${JSON.stringify(parsed.map(decisionPayload))}::text::jsonb) AS applied
+  const applyRows = await tx<{ applied: unknown; delivered: unknown }[]>`
+    SELECT private.apply_member_auto_archive_batch(${JSON.stringify(parsed.map(decisionPayload))}::text::jsonb) AS applied,
+      private.deliver_trial_alerts() AS delivered
   `;
   if (applyRows.length !== 1) throw new Error('Archive apply returned no result');
   const applied = parseArchiveApply(applyRows[0]?.applied);
+  const delivered = integer(applyRows[0]?.delivered, 0, 100, 'trial alerts delivered');
   return {
-    outcome: claim.claimed === limit ? 'more' : 'drained',
+    outcome: claim.claimed === limit || delivered === 100 ? 'more' : 'drained',
     claimed: claim.claimed,
     deferred: claim.deferred,
     noticed: applied.noticed,

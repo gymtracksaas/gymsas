@@ -193,3 +193,9 @@ Split by topic: [workspace context](api/organizations.md#workspace-context),
 [receipts](api/payments.md#receipts),
 [first password change](api/authentication.md#onboarding-and-first-password-change) and
 [bounded reads](#bounded-reads).
+
+### Automatic owner trials (#807)
+
+Only a new application approval prepares a trial. Completing its owner gate starts 14 local calendar days with 300 places. The existing owner subscription read supplies usage and countdown independently of paid reminders. Expiry leaves access open. A valid payment switches the same period to paid. The admin directory adds nullable `convertedOn` from the earliest uncancelled payment.
+
+The #804 worker calls `private.deliver_trial_alerts()` in its existing apply statement. A full batch of 100 requests another pass within the worker budget. Delivery requires the enabled, scheduled archive worker. No separate schedule is installed. A deadline change replaces pending work. Recipient keys include the deadline and milestone. Check concurrent completion, rollback, missed runs, conversion and last-payment cancellation before rollout.

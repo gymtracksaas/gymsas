@@ -6,7 +6,7 @@ import {
   loadAdminOrganizationOverviews,
   type AdminOrganizationOverview,
 } from "@/lib/api/admin";
-import { subscriptionDate } from "../../_components/subscription-text.ts";
+import { dateInputValue, subscriptionDate } from "../../_components/subscription-text.ts";
 import type {
   OrganizationDirectoryLoad,
   OrganizationDirectoryRequest,
@@ -35,6 +35,11 @@ function toOrganizationDirectoryRow(
   const { organization, readiness, invitations, subscription, memberCount, lastActivityAt } = overview;
   const ownerState = describeAdminOwnerState(readiness, invitations);
   const setupState = describeAdminSetupState(readiness);
+  const remaining = subscription?.state === "trial" && subscription.endsAt
+    ? (Date.parse(dateInputValue(subscription.endsAt, organization.timezone)) - Date.parse(dateInputValue(new Date(), organization.timezone))) / 86400000
+    : null;
+  const detail = subscription?.convertedOn ? ` · Converted ${subscription.convertedOn}`
+    : remaining === null ? "" : ` · ${remaining} days left`;
 
   return {
     id: organization.id,
@@ -53,7 +58,7 @@ function toOrganizationDirectoryRow(
       requirements: setupState.requirements,
     },
     plan: subscription
-      ? { name: subscription.planName, state: subscription.state, trial: subscription.trial }
+      ? { name: subscription.planName + detail, state: subscription.state, trial: subscription.trial }
       : null,
     membersUsed: formatMembersUsed(memberCount, subscription?.memberLimit ?? null),
     lastActivity: lastActivityAt ? formatAdminTimestamp(lastActivityAt) : null,

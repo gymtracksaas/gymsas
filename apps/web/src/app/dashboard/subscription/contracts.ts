@@ -128,6 +128,17 @@ export interface SubscriptionReminderCopy {
 }
 
 export function subscriptionReminderCopy(subscription: OwnerSubscription | null): SubscriptionReminderCopy | null {
+  if (subscription?.trial && subscription.endsOn && (subscription.state === "trial" || subscription.state === "expired")) {
+    const expired = subscription.state === "expired";
+    const days = subscription.daysRemaining;
+    const usage = subscription.memberLimit === null ? `${subscription.membersUsed}` : `${subscription.membersUsed} / ${subscription.memberLimit}`;
+    return {
+      kind: expired ? "expired" : "ending_soon",
+      title: expired ? "Votre essai est terminé" : days === 0 ? "Votre essai se termine aujourd’hui"
+        : days === null ? "Votre essai GymTrack" : `Essai · ${days} ${days === 1 ? "jour restant" : "jours restants"}`,
+      body: `Membres : ${usage}. Fin de l’essai le ${formatSiteDate(subscription.endsOn)}. ${expired ? "Votre accès reste ouvert. Contactez GymTrack pour renouveler." : ""}`,
+    };
+  }
   if (!subscription || subscription.reminderKind === null || subscription.trial || subscription.endsAt === null) {
     return null;
   }
