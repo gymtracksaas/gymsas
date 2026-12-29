@@ -25,6 +25,7 @@ import { MessageTextsController } from '../message-texts/message-texts.controlle
 import { MembershipPlansController } from '../membership-plans/membership-plans.controller.js';
 import { MembershipsController } from '../memberships/memberships.controller.js';
 import { CashCommandController } from '../payments/cash-command.controller.js';
+import { ClosuresController } from '../closures/closures.controller.js';
 import { MembershipPeriodsController, PaymentsController } from '../payments/financial.controller.js';
 import { SitesController } from '../sites/sites.controller.js';
 import { StaffRolesController } from '../staff-roles/staff-roles.controller.js';
@@ -38,7 +39,7 @@ import { SessionActivityController } from './session-activity.controller.js';
 import { SupabaseJwtGuard } from './supabase-jwt.guard.js';
 
 const controllers = [
-  AccessCheckController, AnnouncementManagementController, AnnouncementsController, DashboardOverviewController, MemberImportsController, MembersController, MembershipDeadlinesController, MembershipPlansController,
+  AccessCheckController, AnnouncementManagementController, AnnouncementsController, ClosuresController, DashboardOverviewController, MemberImportsController, MembersController, MembershipDeadlinesController, MembershipPlansController,
   MembershipsController, CashCommandController, MembershipPeriodsController, PaymentsController,
   SitesController, StaffRolesController, StaffController, ProfilePhotosController, SessionActivityController,
   GymDetailsController, GymHistoryController, MessageTextsController, NotificationsController, OwnerSubscriptionController,
@@ -47,7 +48,7 @@ const controllers = [
 const writesGatedInTransaction = [
   'AnnouncementManagementController.publish', 'AnnouncementManagementController.withdraw', 'AnnouncementsController.markRead',
   'CashCommandController.collect', 'CashCommandController.configure', 'CashCommandController.correct',
-  'CashCommandController.policy', 'MembersController.archive', 'MembersController.archiveBatch', 'MembersController.bringBack', 'MembersController.notifyLimitReached', 'MembersController.create', 'MembersController.moveSite', 'MembersController.patch',
+  'CashCommandController.policy', 'ClosuresController.create', 'ClosuresController.extend', 'ClosuresController.undo', 'MembersController.archive', 'MembersController.archiveBatch', 'MembersController.bringBack', 'MembersController.notifyLimitReached', 'MembersController.create', 'MembersController.moveSite', 'MembersController.patch',
   'MembersController.register', 'MemberImportsController.cancelDraft', 'MemberImportsController.confirmImport',
   'MemberImportsController.continueImport', 'MemberImportsController.createDraft', 'MemberImportsController.getImportResult',
   'MemberImportsController.patchRow', 'MemberImportsController.saveDraft', 'MemberImportsController.updateSelection',
@@ -66,7 +67,7 @@ const writesGatedInTransaction = [
 
 const guardGated: string[] = [];
 
-const readsByPost = ['MembershipDeadlinesController.checkMessage', 'MemberImportsController.inspect'];
+const readsByPost = ['ClosuresController.preview', 'MembershipDeadlinesController.checkMessage', 'MemberImportsController.inspect'];
 
 const adminControllers = [
   AdminApplicationsController, AdminApprovalController, AdminLifecycleController, AdminProvisioningController,

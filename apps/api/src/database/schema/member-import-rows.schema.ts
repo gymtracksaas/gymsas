@@ -11,6 +11,7 @@ import {
   text,
   timestamp,
   unique,
+  uniqueIndex,
   uuid,
   varchar,
 } from 'drizzle-orm/pg-core';
@@ -70,7 +71,7 @@ export const memberImportRows = pgSchema('app').table(
     unique('member_import_rows_draft_row_key').on(t.draftId, t.rowNumber),
     index('member_import_rows_draft_phone_idx').on(t.draftId, t.phone).where(sql`${t.phone} IS NOT NULL`),
     index('member_import_rows_draft_state_idx').on(t.draftId, t.state),
-    index('member_import_rows_customer_link_idx').on(t.organizationId, t.customerId).where(sql`${t.customerId} IS NOT NULL`).unique(),
+    uniqueIndex('member_import_rows_customer_link_idx').on(t.organizationId, t.customerId).where(sql`${t.customerId} IS NOT NULL`),
     index('member_import_rows_draft_outcome_idx').on(t.draftId, t.outcome, t.rowNumber),
   ],
 );

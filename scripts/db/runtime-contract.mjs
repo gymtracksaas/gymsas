@@ -270,15 +270,16 @@ reviewedSelectColumns['20261229020000'] = {
     'updated_at',
   ],
 };
+reviewedSelectColumns['20261229030000'] = reviewedSelectColumns['20261229020000'];
 reviewedSelectColumns['20261229040000'] = {
-  ...reviewedSelectColumns['20261229020000'],
+  ...reviewedSelectColumns['20261229030000'],
   'app.member_import_drafts': [
-    ...reviewedSelectColumns['20261229020000']['app.member_import_drafts'],
+    ...reviewedSelectColumns['20261229030000']['app.member_import_drafts'],
     'confirmed_at', 'preview_counts', 'run_token', 'run_lease_until', 'imported_count',
     'refused_count', 'skipped_count', 'waiting_count',
   ],
   'app.member_import_rows': [
-    ...reviewedSelectColumns['20261229020000']['app.member_import_rows'],
+    ...reviewedSelectColumns['20261229030000']['app.member_import_rows'],
     'outcome', 'refusal_reason', 'customer_id',
   ],
 };

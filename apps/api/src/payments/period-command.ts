@@ -40,7 +40,7 @@ export async function generatePeriod(
       ),
     );
   if (member?.archivedAt) throw new CustomerDomainError('MEMBER_ARCHIVED');
-  const period = await insertPeriod(tx, scope, command, input, previous.hash, membership, member?.status);
+  const period = await insertPeriod(tx, scope, command, input, previous.hash, membership, member?.status, false);
   return readPeriod(tx, scope, period.id);
 }
 
@@ -55,7 +55,7 @@ export async function createInitialPeriod(
 ) {
   const periodCommand = { ...command, key: membership.id, operation: 'membership-period.create' };
   const input = { membershipId: membership.id, periodIndex: 0, exemptReason };
-  return insertPeriod(tx, scope, periodCommand, input, payloadHash(input), membership, memberStatus, alsoRecord);
+  return insertPeriod(tx, scope, periodCommand, input, payloadHash(input), membership, memberStatus, true, alsoRecord);
 }
 
 async function insertPeriod(
@@ -66,6 +66,7 @@ async function insertPeriod(
   hash: string,
   membership: typeof memberships.$inferSelect,
   memberStatus: string | undefined,
+  newMembership: boolean,
   alsoRecord: readonly CommandRecord[] = [],
 ) {
   if (
@@ -80,11 +81,19 @@ async function insertPeriod(
   )
     conflict();
   const offset = input.periodIndex * membership.intervalMonths;
-  const startsOn = calendarAnniversary(membership.startDate, offset);
-  const endsOnExclusive = calendarAnniversary(
-    membership.startDate,
-    offset + membership.intervalMonths,
-  );
+  const endOffset = offset + membership.intervalMonths;
+  const calendar = {
+    startsOn: calendarAnniversary(membership.startDate, offset),
+    endsOnExclusive: calendarAnniversary(membership.startDate, endOffset),
+  };
+  const shiftedDates = newMembership ? [] : await tx.execute<typeof calendar>(sql`
+    SELECT starts_on::text AS "startsOn", ends_on_exclusive::text AS "endsOnExclusive"
+    FROM private.membership_shifted_dates(
+      ${scope.organizationId}::uuid, ${membership.id}::uuid,
+      ${offset}::integer, ${endOffset}::integer
+    )
+  `);
+  const { startsOn, endsOnExclusive } = shiftedDates.at(0) ?? calendar;
   // Do not silently prorate a partial legacy agreement or extend its validity.
   if (
     startsOn > membership.endDate ||

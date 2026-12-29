@@ -1,7 +1,7 @@
 import { formatMad, formatSiteDate } from "../../../../lib/format.ts";
 import { defaultTexts, owesMoney, type MessageLanguage } from "./texts.ts";
 
-export const messageKeys = ["welcome", "ending", "comeback", "unpaid", "receipt"] as const;
+export const messageKeys = ["welcome", "ending", "comeback", "unpaid", "receipt", "closure"] as const;
 export type MessageKey = typeof messageKeys[number];
 
 export const messageLabels: Record<MessageKey, string> = {
@@ -10,6 +10,7 @@ export const messageLabels: Record<MessageKey, string> = {
   comeback: "Invitation à revenir",
   unpaid: "Paiement à régler",
   receipt: "Reçu",
+  closure: "Fermeture de la salle",
 };
 
 export const detailLabels = {
@@ -35,6 +36,7 @@ export const allowedDetails: Record<MessageKey, readonly DetailKey[]> = {
   comeback: ["prenom", "salle", "code", "date"],
   unpaid: ["prenom", "salle", "code", "montant"],
   receipt: ["prenom", "salle", "code"],
+  closure: ["prenom", "salle", "code", "date"],
 };
 
 const TEXT_LIMIT = 600;

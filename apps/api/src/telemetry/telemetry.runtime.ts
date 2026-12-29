@@ -36,6 +36,7 @@ export type DatabaseOperationName =
   | 'membership_deadline_rows'
   | 'membership_deadline_site'
   | 'membership_message_check'
+  | 'closure_message_check'
   | 'membership_reminder_state'
   | 'staff_admin_scope_bind'
   | 'payments_ledger'
@@ -60,6 +61,8 @@ export type DatabaseOperationName =
   | 'message_text_save'
   | 'message_text_restore'
   | 'membership_insert'
+  | 'site_closures_list'
+  | 'closure_scope'
   | 'period_insert'
   | 'payment_insert'
   | 'settlement_insert';

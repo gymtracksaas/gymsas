@@ -178,6 +178,9 @@ same route checks [receipts](payments.md#receipts). Shapes are in
   owed, whether the membership has ended (`ended`), so an old page cannot send the wrong
   text. `renewed` means
   nothing is owed and the member has an active membership at the same site that ends later.
+- **`closure`** checks the extension of a membership after a [site closure](closures.md): the
+  caller needs `closures.manage` at the member's site, and the answer returns the current
+  end date (`details: { purpose: "closure", endDate }`) when it changed.
 - Without `periods.read` the query reads no period. A submitted amount or a `payment-due`
   reminder then gives `details-hidden`.
 - **Cost:** 1 request, 1 read transaction and 1 business statement
@@ -257,12 +260,15 @@ keeps the text of the application.
 | `comeback` | An expired membership | `{prenom}` `{salle}` `{code}` `{date}` |
 | `unpaid` | An unpaid period | `{prenom}` `{salle}` `{code}` `{montant}` |
 | `receipt` | The words before (`body`) and after (`closing`) the receipt | `{prenom}` `{salle}` `{code}` |
+| `closure` | A membership extended after a site closure | `{prenom}` `{salle}` `{code}` `{date}` |
 
 Languages are `fr`, `darija` and `en`. The insurance message joins this list with
 [#832](https://github.com/gymtracksaas/gymsas/issues/832).
 
-- **`GET /message-texts`** returns `{ items }` with the changed texts, 15 at most. It needs
-  `memberships.read` and `members.read`, like the deadlines.
+- **`GET /message-texts`** returns `{ items }` with the changed texts, 18 at most. It needs
+  `memberships.read` and `members.read`, like the deadlines. By default the `closure` message
+  is omitted so older web clients still receive the five message kinds they know; send
+  `include=closure` to read the closure text. Any other `include` value is a 400.
 - **`PUT /message-texts/{message}/{language}`** takes exactly `{ body, closing }` and returns
   the saved text. `closing` is `null` for every message except `receipt`, where it is
   optional. The last save wins.

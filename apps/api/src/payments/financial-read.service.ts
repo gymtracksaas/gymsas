@@ -1417,13 +1417,38 @@ export class FinancialReadService {
           false,
           this.rbacRollout,
         );
-        const period = await readPeriod(tx, scope, id);
-        if (!checkout) return period;
-        if (!period.paymentId || !isCustomerPermissionEffective(scope,
+        const current = await readPeriod(tx, scope, id);
+        if (!checkout) return current;
+        if (!current.paymentId || !isCustomerPermissionEffective(scope,
           { resource: 'memberships', permission: 'payments.read' }, this.rbacRollout)) {
-          return { period, receipt: null };
+          return { period: current, receipt: null };
         }
-        const paymentId = period.paymentId;
+        const paymentId = current.paymentId;
+        let period = current;
+        const [original] = await tx.execute<{
+          beforeStartsOn: string;
+          beforeEndsOnExclusive: string;
+          beforeDueDate: string;
+        }>(sql`
+          SELECT ep.before_starts_on::text AS "beforeStartsOn",
+            ep.before_ends_on_exclusive::text AS "beforeEndsOnExclusive",
+            ep.before_due_date::text AS "beforeDueDate"
+          FROM app.site_closure_extension_periods ep
+          JOIN app.site_closure_extensions e
+            ON e.organization_id = ep.organization_id AND e.id = ep.extension_id
+          WHERE ep.organization_id = ${scope.organizationId}
+            AND ep.period_id = ${id}
+          ORDER BY e.created_at, e.id
+          LIMIT 1
+        `);
+        if (original) {
+          period = {
+            ...period,
+            startsOn: original.beforeStartsOn,
+            endsOnExclusive: original.beforeEndsOnExclusive,
+            dueDate: original.beforeDueDate,
+          };
+        }
         const [receipt] = await tx.transaction(async (section) => {
           await section.execute(sql`SET LOCAL statement_timeout = '2s'`);
           const [payment] = await section.select({

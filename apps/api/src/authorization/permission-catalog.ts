@@ -30,6 +30,7 @@ export const permissionKeys = [
   'payments.read',
   'payments.collect',
   'payments.summary.read',
+  'closures.manage',
 ] as const;
 
 export type PermissionKey = (typeof permissionKeys)[number];
@@ -68,6 +69,7 @@ export const permissionCatalog: Readonly<
   'payments.read': { grantable: true, boundary: 'site' },
   'payments.collect': { grantable: true, boundary: 'site' },
   'payments.summary.read': { grantable: true, boundary: 'site' },
+  'closures.manage': { grantable: true, boundary: 'site' },
 });
 
 export const grantablePermissionKeys: readonly PermissionKey[] = Object.freeze(
@@ -124,6 +126,7 @@ export const resourcePermissions: Readonly<
     'payments.collect',
   ]),
   'payments-summary': unmodifiable(['payments.summary.read']),
+  closures: unmodifiable(['closures.manage']),
   // Protected: Owner staff/role administration is never a custom-role action.
   staff: unmodifiable([]),
 });

@@ -8,6 +8,7 @@ import {
   canReadMembers,
   canReadMemberships,
   canReadPlans,
+  canViewClosures,
   canViewDeadlines,
   dashboardReturnHref,
   pageAccessDeniedMessage,
@@ -85,6 +86,9 @@ test("Limited custom roles see only pages backed by their permissions", () => {
     "members",
     "memberships",
   ]);
+  assert.deepEqual(allowedWorkspacePages(custom(["closures.manage"])), ["dashboard", "closures"]);
+  assert.deepEqual(allowedWorkspacePages(custom(["closures.manage"], "suspended")), ["dashboard"]);
+  assert.deepEqual(allowedWorkspacePages(org({ role: "manager" })).includes("closures"), false);
 });
 
 test("page predicates match canOpenWorkspacePage for every permission combination", () => {
@@ -107,6 +111,7 @@ test("page predicates match canOpenWorkspacePage for every permission combinatio
     assert.equal(canOpenWorkspacePage(organization, "memberships"), canReadMemberships(organization));
     assert.equal(canOpenWorkspacePage(organization, "plans"), canReadPlans(organization));
     assert.equal(canOpenWorkspacePage(organization, "deadlines"), canViewDeadlines(organization));
+    assert.equal(canOpenWorkspacePage(organization, "closures"), canViewClosures(organization));
   }
 });
 

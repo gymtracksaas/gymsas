@@ -8,7 +8,7 @@ export const messageLanguages = [
 
 export type MessageLanguage = typeof messageLanguages[number]["key"];
 
-export type DefaultTexts = Record<"welcome" | "ending" | "comeback" | "unpaid" | "receipt", string>;
+export type DefaultTexts = Record<"welcome" | "ending" | "comeback" | "unpaid" | "receipt" | "closure", string>;
 
 export interface ReceiptWords {
   title: string;
@@ -36,6 +36,7 @@ export const defaultTexts: Record<MessageLanguage, DefaultTexts> = {
     comeback: "Bonjour {prenom}, votre abonnement chez {salle} a pris fin le {date}. Vous pouvez le renouveler lors de votre prochain passage. Merci !",
     unpaid: "Bonjour {prenom}, il reste {montant} à régler pour votre abonnement chez {salle}. Vous pouvez payer lors de votre prochain passage. Merci !",
     receipt: "Bonjour {prenom}, voici votre reçu de {salle}. Merci !",
+    closure: "Bonjour {prenom}, votre abonnement chez {salle} est prolongé jusqu’au {date} suite à la fermeture de la salle. Merci de votre compréhension !",
   },
   darija: {
     welcome: "Mer7ba bik f {salle}, {prenom}! Lcode dyalek houwa {code}. Tadrib mowaffa9!",
@@ -43,6 +44,7 @@ export const defaultTexts: Record<MessageLanguage, DefaultTexts> = {
     comeback: "Salam {prenom}, l'abonnement dyalek f {salle} sala nhar {date}. T9der tjeddedo mlli tji l la salle. Chokran!",
     unpaid: "Salam {prenom}, ba9i {montant} f l'abonnement dyalek f {salle}. T9der tkhelles mlli tji l la salle. Chokran!",
     receipt: "Salam {prenom}, hada reçu dyalek mn {salle}. Chokran!",
+    closure: "Salam {prenom}, l'abonnement dyalek f {salle} tmded hta l nhar {date} b sabab lghar9a dyal la salle. Chokran!",
   },
   en: englishTexts,
 };

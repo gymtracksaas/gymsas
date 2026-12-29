@@ -42,7 +42,7 @@ info:
     credential or an internal exception message.
     All responses, including errors, use Cache-Control private, no-store.
     Selected-workspace projection: a customer GET (Members, Membership Plans,
-    Memberships, membership deadlines, staff, custom roles, sites, gym history and message
+    Memberships, membership deadlines, closures, staff, custom roles, sites, gym history and message
     texts) may send
     the optional X-Gymtrack-Workspace: selected header. When the route resolved
     the requested organization's live scope in its own authorized transaction,
@@ -1617,6 +1617,229 @@ paths:
         "404": *missing
         "500": *internal
         "503": *unavailable
+  /closures:
+    parameters:
+      - $ref: "#/components/parameters/Organization"
+    get:
+      operationId: listClosures
+      description: >-
+        Site closures of the selected gym, newest first. Owners read every site;
+        a custom role needs closures.manage and reads only assigned sites.
+        Legacy Managers are refused with 403. An inaccessible siteId query is
+        refused with 403. Requires an activated closures.manage action.
+      parameters:
+        - $ref: "#/components/parameters/WorkspaceProjection"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/SiteFilter"
+      responses:
+        "200":
+          description: Page of closures
+          headers: *cache
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/ClosureList"
+                  - $ref: "#/components/schemas/WorkspaceEnvelope"
+        "400": *bad
+        "401": *unauth
+        "403": *forbidden
+        "500": *internal
+        "503": *unavailable
+    post:
+      operationId: createClosure
+      description: >-
+        Records an immutable site closure. Only dates on the closure are stored;
+        memberships are extended by POST /closures/{id}/extend. An inaccessible
+        or foreign site and an inactive organization are refused without a row.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateClosure" }
+            example:
+              {
+                siteId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+                startsOn: "2026-02-10",
+                endsOn: "2026-02-14",
+                reason: "Travaux dans la salle",
+              }
+      responses:
+        "201":
+          description: Created closure, or the one already created by the same key and body
+          headers: *cache
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ClosureDetail" }
+        "400": *bad
+        "401": *unauth
+        "403": *forbidden
+        "404": *missing
+        "409": *conflict
+        "500": *internal
+        "503": *unavailable
+  /closures/preview:
+    parameters:
+      - $ref: "#/components/parameters/Organization"
+    post:
+      operationId: previewClosure
+      description: >-
+        Computes, without writing, which active non-archived memberships at the
+        site lose days inside the inclusive closure dates and how their end
+        dates would move. Returns one page of candidates ordered by name using
+        limit (default 25, maximum 100) and offset; concernedCount is the full
+        count and hasMore says whether another page exists. Only the fields
+        needed by the preview are returned. Dates already compensated by an
+        active extension day are not counted again.
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Offset"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ClosureDates" }
+            example:
+              {
+                siteId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+                startsOn: "2026-02-10",
+                endsOn: "2026-02-14",
+              }
+      responses:
+        "200":
+          description: Closure preview page and total concerned count
+          headers: *cache
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ClosurePreview" }
+        "400": *bad
+        "401": *unauth
+        "403": *forbidden
+        "404": *missing
+        "409": *conflict
+        "500": *internal
+        "503": *unavailable
+  /closures/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Organization"
+      - name: id
+        in: path
+        required: true
+        schema: { $ref: "#/components/schemas/Uuid" }
+    get:
+      operationId: getClosure
+      description: >-
+        One closure with its extension counts and one page of candidates ordered
+        by name. concernedCount is the full count; limit and offset default to
+        25 and 0 with a maximum of 100 and 100000, and hasMore says whether
+        another page exists. A foreign or unauthorized closure is 403 or 404
+        with no data.
+      parameters:
+        - $ref: "#/components/parameters/WorkspaceProjection"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Offset"
+      responses:
+        "200":
+          description: Closure detail page
+          headers: *cache
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/ClosureDetail"
+                  - $ref: "#/components/schemas/WorkspaceEnvelope"
+        "400": *bad
+        "401": *unauth
+        "403": *forbidden
+        "404": *missing
+        "500": *internal
+        "503": *unavailable
+  /closures/{id}/extend:
+    parameters:
+      - $ref: "#/components/parameters/Organization"
+      - name: id
+        in: path
+        required: true
+        schema: { $ref: "#/components/schemas/Uuid" }
+    post:
+      operationId: extendClosure
+      description: >-
+        Extends the eligible concerned memberships by the closure days each
+        actually loses, shifting all non-cancelled periods and recording each
+        change in history in the same transaction. Omit membershipIds to extend
+        every eligible candidate, or send membershipIds to bound one request to
+        1 to 200 unique memberships, as the Web does for its displayed page.
+        Safe to repeat: a membership already extended by this closure is
+        reported in alreadyExtended and gains no days. Extending also moves later
+        non-cancelled memberships of the same customer when a renewal would overlap
+        the new end date, recording their before/after start and end dates; an unsafe
+        chain is returned in skipped without failing the rest of the batch. Payments
+        and receipts never change. The returned detail is the first page.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ExtendClosure" }
+            example: {}
+      responses:
+        "200":
+          description: Extension result and updated detail
+          headers: *cache
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ClosureExtendResult" }
+        "400": *bad
+        "401": *unauth
+        "403": *forbidden
+        "404": *missing
+        "409": *conflict
+        "500": *internal
+        "503": *unavailable
+  /closures/{id}/undo:
+    parameters:
+      - $ref: "#/components/parameters/Organization"
+      - name: id
+        in: path
+        required: true
+        schema: { $ref: "#/components/schemas/Uuid" }
+    post:
+      operationId: undoClosure
+      description: >-
+        Restores the start dates, end dates and periods changed by this closure's
+        active extensions and marks them undone in history. A customer chain is
+        skipped with reason changed or successor_site and left untouched when any
+        extended membership is no longer active, its dates or a recorded period no
+        longer match the extension, another non-cancelled period was added, a newer
+        membership of the same customer was created after the extension, or the
+        actor cannot manage an extended renewal's site. The returned detail is the
+        first page.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UndoClosure" }
+            example: {}
+      responses:
+        "200":
+          description: Undo result and updated detail
+          headers: *cache
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ClosureUndoResult" }
+        "400": *bad
+        "401": *unauth
+        "403": *forbidden
+        "404": *missing
+        "409": *conflict
+        "500": *internal
+        "503": *unavailable
   /message-texts:
     parameters:
       - $ref: "#/components/parameters/Organization"
@@ -1626,9 +1849,16 @@ paths:
         The WhatsApp texts this gym changed, ordered by message then language.
         A message and language without a line uses the text of the application.
         Requires memberships.read and members.read. The texts belong to the
-        gym, so every site reads the same ones.
+        gym, so every site reads the same ones. By default the closure message
+        is omitted so already-deployed clients keep their known message set;
+        include=closure reads it. Any other include value is 400.
       parameters:
         - $ref: "#/components/parameters/WorkspaceProjection"
+        - name: include
+          in: query
+          required: false
+          description: Send closure to include the site closure message.
+          schema: { type: string, enum: [closure] }
       responses:
         "200":
           description: The changed texts of the gym
@@ -2617,15 +2847,267 @@ components:
           type: [string, "null"]
           maxLength: 120
           description: Name of the sender at that moment, or null when the account had no name.
+    ClosureDates:
+      type: object
+      additionalProperties: false
+      required: [siteId, startsOn, endsOn]
+      properties:
+        siteId: { $ref: "#/components/schemas/Uuid" }
+        startsOn: { $ref: "#/components/schemas/Date" }
+        endsOn: { $ref: "#/components/schemas/Date" }
+    CreateClosure:
+      type: object
+      additionalProperties: false
+      required: [siteId, startsOn, endsOn, reason]
+      properties:
+        siteId: { $ref: "#/components/schemas/Uuid" }
+        startsOn: { $ref: "#/components/schemas/Date" }
+        endsOn: { $ref: "#/components/schemas/Date" }
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 500
+          description: Trimmed before validation; 1 to 500 characters.
+    ExtendClosure:
+      type: object
+      additionalProperties: false
+      description: Omit membershipIds to extend every eligible concerned membership.
+      properties:
+        membershipIds:
+          type: array
+          minItems: 1
+          maxItems: 200
+          uniqueItems: true
+          items: { $ref: "#/components/schemas/Uuid" }
+    UndoClosure:
+      type: object
+      additionalProperties: false
+      maxProperties: 0
+    ClosureSkipReason:
+      type: string
+      enum: [successor_site, successor_changed, already_extended, overlap]
+    ClosurePreviewCandidate:
+      type: object
+      additionalProperties: false
+      required: [membershipId, name, memberCode, currentEndDate, lostDays, newEndDate, movedCount, movedStartDate, movedEndDate, skipReason]
+      properties:
+        membershipId: { $ref: "#/components/schemas/Uuid" }
+        name: { type: string }
+        memberCode: { type: integer, minimum: 100 }
+        currentEndDate: { $ref: "#/components/schemas/Date" }
+        lostDays: { type: integer, minimum: 0 }
+        newEndDate: { $ref: "#/components/schemas/Date" }
+        movedCount: { type: integer, minimum: 0 }
+        movedStartDate:
+          oneOf:
+            - $ref: "#/components/schemas/Date"
+            - type: "null"
+        movedEndDate:
+          oneOf:
+            - $ref: "#/components/schemas/Date"
+            - type: "null"
+        skipReason:
+          oneOf:
+            - $ref: "#/components/schemas/ClosureSkipReason"
+            - type: "null"
+    ClosurePreview:
+      type: object
+      additionalProperties: false
+      required: [siteId, siteName, startsOn, endsOn, closureDays, concernedCount, limit, offset, hasMore, candidates]
+      properties:
+        siteId: { $ref: "#/components/schemas/Uuid" }
+        siteName: { type: string }
+        startsOn: { $ref: "#/components/schemas/Date" }
+        endsOn: { $ref: "#/components/schemas/Date" }
+        closureDays: { type: integer, minimum: 1 }
+        concernedCount: { type: integer, minimum: 0 }
+        limit: { type: integer, minimum: 1, maximum: 100 }
+        offset: { type: integer, minimum: 0, maximum: 100000 }
+        hasMore: { type: boolean }
+        candidates:
+          type: array
+          maxItems: 100
+          items: { $ref: "#/components/schemas/ClosurePreviewCandidate" }
+    ClosureListItem:
+      type: object
+      additionalProperties: false
+      required: [id, siteId, siteName, startsOn, endsOn, reason, closureDays, createdAt, activeExtensionCount, undoneExtensionCount]
+      properties:
+        id: { $ref: "#/components/schemas/Uuid" }
+        siteId: { $ref: "#/components/schemas/Uuid" }
+        siteName: { type: string }
+        startsOn: { $ref: "#/components/schemas/Date" }
+        endsOn: { $ref: "#/components/schemas/Date" }
+        reason: { type: string, minLength: 1, maxLength: 500 }
+        closureDays: { type: integer, minimum: 1 }
+        createdAt: { type: string, format: date-time }
+        activeExtensionCount: { type: integer, minimum: 0 }
+        undoneExtensionCount: { type: integer, minimum: 0 }
+    ClosureList:
+      type: object
+      additionalProperties: false
+      required: [items, limit, offset, hasMore]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/ClosureListItem" }
+        limit: { type: integer, minimum: 1, maximum: 100 }
+        offset: { type: integer, minimum: 0, maximum: 100000 }
+        hasMore: { type: boolean }
+    ClosureCandidate:
+      type: object
+      additionalProperties: false
+      required: [membershipId, memberId, name, firstName, phone, memberCode, currentEndDate, lostDays, newEndDate, movedCount, movedStartDate, movedEndDate, skipReason, alreadyExtended, extensionStatus, extensionId]
+      properties:
+        membershipId: { $ref: "#/components/schemas/Uuid" }
+        memberId: { $ref: "#/components/schemas/Uuid" }
+        name: { type: string }
+        firstName: { type: string }
+        phone: { type: [string, "null"] }
+        memberCode: { type: integer, minimum: 100 }
+        currentEndDate: { $ref: "#/components/schemas/Date" }
+        lostDays: { type: integer, minimum: 0 }
+        newEndDate: { $ref: "#/components/schemas/Date" }
+        movedCount: { type: integer, minimum: 0 }
+        movedStartDate:
+          oneOf:
+            - $ref: "#/components/schemas/Date"
+            - type: "null"
+        movedEndDate:
+          oneOf:
+            - $ref: "#/components/schemas/Date"
+            - type: "null"
+        skipReason:
+          oneOf:
+            - $ref: "#/components/schemas/ClosureSkipReason"
+            - type: "null"
+        alreadyExtended: { type: boolean }
+        extensionStatus: { type: [string, "null"], enum: [active, undone, null] }
+        extensionId:
+          oneOf:
+            - $ref: "#/components/schemas/Uuid"
+            - type: "null"
+    ClosureDetail:
+      type: object
+      additionalProperties: false
+      required: [closure, closureDays, concernedCount, limit, offset, hasMore, activeExtensionCount, undoneExtensionCount, candidates]
+      properties:
+        closure:
+          type: object
+          additionalProperties: false
+          required: [id, organizationId, siteId, siteName, startsOn, endsOn, reason, createdAt, createdByAuthUserId]
+          properties:
+            id: { $ref: "#/components/schemas/Uuid" }
+            organizationId: { $ref: "#/components/schemas/Uuid" }
+            siteId: { $ref: "#/components/schemas/Uuid" }
+            siteName: { type: string }
+            startsOn: { $ref: "#/components/schemas/Date" }
+            endsOn: { $ref: "#/components/schemas/Date" }
+            reason: { type: string, minLength: 1, maxLength: 500 }
+            createdAt: { type: string, format: date-time }
+            createdByAuthUserId: { $ref: "#/components/schemas/Uuid" }
+        closureDays: { type: integer, minimum: 1 }
+        concernedCount: { type: integer, minimum: 0 }
+        limit: { type: integer, minimum: 1, maximum: 100 }
+        offset: { type: integer, minimum: 0, maximum: 100000 }
+        hasMore: { type: boolean }
+        activeExtensionCount: { type: integer, minimum: 0 }
+        undoneExtensionCount: { type: integer, minimum: 0 }
+        candidates:
+          type: array
+          maxItems: 100
+          items: { $ref: "#/components/schemas/ClosureCandidate" }
+    ClosurePeriodDates:
+      type: object
+      additionalProperties: false
+      required: [startsOn, endsOnExclusive, dueDate]
+      properties:
+        startsOn: { $ref: "#/components/schemas/Date" }
+        endsOnExclusive: { $ref: "#/components/schemas/Date" }
+        dueDate: { $ref: "#/components/schemas/Date" }
+    ClosurePeriodChange:
+      type: object
+      additionalProperties: false
+      required: [periodId, before, after]
+      properties:
+        periodId: { $ref: "#/components/schemas/Uuid" }
+        before: { $ref: "#/components/schemas/ClosurePeriodDates" }
+        after: { $ref: "#/components/schemas/ClosurePeriodDates" }
+    ClosureExtensionChange:
+      type: object
+      additionalProperties: false
+      required: [membershipId, extensionId, memberId, beforeStartDate, afterStartDate, beforeEndDate, afterEndDate, lostDays, periods]
+      properties:
+        membershipId: { $ref: "#/components/schemas/Uuid" }
+        extensionId: { $ref: "#/components/schemas/Uuid" }
+        memberId: { $ref: "#/components/schemas/Uuid" }
+        name: { type: string }
+        beforeStartDate: { $ref: "#/components/schemas/Date" }
+        afterStartDate: { $ref: "#/components/schemas/Date" }
+        beforeEndDate: { $ref: "#/components/schemas/Date" }
+        afterEndDate: { $ref: "#/components/schemas/Date" }
+        lostDays: { type: integer, minimum: 0 }
+        periods:
+          type: array
+          items: { $ref: "#/components/schemas/ClosurePeriodChange" }
+    ClosureExtendSkip:
+      type: object
+      additionalProperties: false
+      required: [membershipId, memberId, reason]
+      properties:
+        membershipId: { $ref: "#/components/schemas/Uuid" }
+        memberId: { $ref: "#/components/schemas/Uuid" }
+        name: { type: string }
+        reason: { $ref: "#/components/schemas/ClosureSkipReason" }
+    ClosureExtendResult:
+      type: object
+      additionalProperties: false
+      required: [closureId, extendedCount, alreadyExtended, skippedCount, extended, skipped, detail]
+      properties:
+        closureId: { $ref: "#/components/schemas/Uuid" }
+        extendedCount: { type: integer, minimum: 0 }
+        alreadyExtended: { type: integer, minimum: 0 }
+        skippedCount: { type: integer, minimum: 0 }
+        extended:
+          type: array
+          items: { $ref: "#/components/schemas/ClosureExtensionChange" }
+        skipped:
+          type: array
+          items: { $ref: "#/components/schemas/ClosureExtendSkip" }
+        detail: { $ref: "#/components/schemas/ClosureDetail" }
+    ClosureUndoResult:
+      type: object
+      additionalProperties: false
+      required: [closureId, restoredCount, skippedCount, restored, skipped, detail]
+      properties:
+        closureId: { $ref: "#/components/schemas/Uuid" }
+        restoredCount: { type: integer, minimum: 0 }
+        skippedCount: { type: integer, minimum: 0 }
+        restored:
+          type: array
+          items: { $ref: "#/components/schemas/ClosureExtensionChange" }
+        skipped:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [membershipId, memberId, extensionId, reason]
+            properties:
+              membershipId: { $ref: "#/components/schemas/Uuid" }
+              memberId: { $ref: "#/components/schemas/Uuid" }
+              name: { type: string }
+              extensionId: { $ref: "#/components/schemas/Uuid" }
+              reason: { type: string, enum: [changed, successor_site] }
+        detail: { $ref: "#/components/schemas/ClosureDetail" }
     MessageTextMessage:
       type: string
-      enum: [welcome, ending, comeback, unpaid, receipt]
+      enum: [welcome, ending, comeback, unpaid, receipt, closure]
     MessageTexts:
       type: object
       additionalProperties: false
       required: [items]
       properties:
-        items: { type: array, maxItems: 15, items: { $ref: "#/components/schemas/MessageText" } }
+        items: { type: array, maxItems: 18, items: { $ref: "#/components/schemas/MessageText" } }
     MessageText:
       type: object
       additionalProperties: false
@@ -2643,7 +3125,7 @@ components:
         text needs 1 to 600 characters, or 1 to 250 for each part of the
         receipt. Other control characters are refused. Braces only surround a
         detail of the message: {prenom}, {salle} and {code} everywhere, {date}
-        in welcome, ending and comeback, {montant} in unpaid.
+        in welcome, ending, comeback and closure, {montant} in unpaid.
       required: [body, closing]
       properties:
         body: { type: string }

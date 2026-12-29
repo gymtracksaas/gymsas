@@ -152,7 +152,6 @@ export interface GymtrackApiRequestInit {
   /** Defaults to `getRequestAuth()` (request-scoped verified Supabase session). */
   resolveAuth?: GymtrackApiAuthResolver;
   workspaceProjection?: boolean;
-  /** Outbound timeout in milliseconds. Defaults to 10 seconds, at most 120 seconds. */
   timeoutMs?: number;
 }
 

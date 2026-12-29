@@ -22,7 +22,13 @@ export type ReceiptCheck = {
   endDate: string;
 };
 
-export type MessageCheck = ReminderCheck | ReceiptCheck;
+export type ClosureCheck = {
+  purpose: "closure";
+  phone: string | null;
+  endDate: string;
+};
+
+export type MessageCheck = ReminderCheck | ReceiptCheck | ClosureCheck;
 export type MessageCheckRequest = { organizationId: string; membershipId: string; check: MessageCheck };
 
 export type ReminderDetails = {
@@ -41,10 +47,15 @@ export type ReceiptDetails = {
   endDate: string;
 };
 
+export type ClosureDetails = {
+  purpose: "closure";
+  endDate: string;
+};
+
 export type MessageCheckAnswer =
   | { result: "ready"; phone: string }
   | { result: "phone-changed"; phone: string | null }
-  | { result: "details-changed"; phone: string | null; details: ReminderDetails | ReceiptDetails }
+  | { result: "details-changed"; phone: string | null; details: ReminderDetails | ReceiptDetails | ClosureDetails }
   | { result: "details-hidden" };
 
 export type RefusedOutcome = { result: "denied"; reason: "session" | "access" } | { result: "unavailable" };
@@ -92,7 +103,16 @@ export const minorUnits = (value: unknown) => matching(value, MINOR);
 
 function messageCheck(value: unknown): MessageCheck {
   const row = record(value);
-  if (oneOf(row.purpose, ["reminder", "receipt"]) === "receipt") {
+  const purpose = oneOf(row.purpose, ["reminder", "receipt", "closure"]);
+  if (purpose === "closure") {
+    exactly(row, ["purpose", "phone", "endDate"]);
+    return {
+      purpose,
+      phone: nullable(row.phone, phoneText),
+      endDate: date(row.endDate),
+    };
+  }
+  if (purpose === "receipt") {
     exactly(row, ["purpose", "phone", "paymentId", "startDate", "endDate"]);
     return {
       purpose: "receipt",
@@ -124,9 +144,13 @@ export function parseMessageCheckRequest(value: unknown): MessageCheckRequest | 
   }
 }
 
-function messageDetails(value: unknown, purpose: MessageCheck["purpose"]): ReminderDetails | ReceiptDetails {
+function messageDetails(value: unknown, purpose: MessageCheck["purpose"]): ReminderDetails | ReceiptDetails | ClosureDetails {
   const row = record(value);
   if (row.purpose !== purpose) throw new Error("Wrong message check purpose");
+  if (purpose === "closure") {
+    exactly(row, ["purpose", "endDate"]);
+    return { purpose, endDate: date(row.endDate) };
+  }
   if (purpose === "receipt") {
     exactly(row, ["purpose", "status", "startDate", "endDate"]);
     return { purpose, status: oneOf(row.status, ["valid", "cancelled"]), startDate: date(row.startDate), endDate: date(row.endDate) };

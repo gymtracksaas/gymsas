@@ -14,7 +14,7 @@ announcements and normal daily work (payments, paid registrations and renewals).
 | Category | Actions |
 | --- | --- |
 | `member` | `member.updated`, `member.duplicate_confirmed`, `member.site_moved`, `member_import.imported`, `member_import.cancelled` |
-| `membership` | `membership.updated`, `membership.recorded_unpaid`, `membership.unpaid_cancelled` |
+| `membership` | `membership.updated`, `membership.recorded_unpaid`, `membership.unpaid_cancelled`, `closure.membership_extended`, `closure.membership_undo` |
 | `payment` | `payment.reverse` |
 | `staff` | `staff.created`, `staff_membership.deactivated`, `staff.assignment_changed`, `staff.cash_pin_reset` |
 | `role` | `staff_role.created`, `staff_role.permissions_updated` |
@@ -48,6 +48,9 @@ announcements and normal daily work (payments, paid registrations and renewals).
 - `membership.recorded_unpaid` and `membership.unpaid_cancelled` carry the plan name, price and
   dates in `membershipTerms` ([rules](memberships.md#paid-or-not-paid)). It is null for other
   actions. The reason of a cancellation is a personal value.
+- `closure.membership_extended` and `closure.membership_undo` carry the membership end-date
+  change in `changes` and the before/after dates of each affected period in the private
+  metadata ([rules](closures.md#extend)).
 - Lines written before migration `20261228005500` have no member code and may have no
   old values. They still open.
 

@@ -10,6 +10,7 @@ export const WORKSPACE_PAGE_KEYS = [
   "sites",
   "staff",
   "announcements",
+  "closures",
   "roles",
   "messages",
   "gym",
@@ -29,6 +30,7 @@ const WORKSPACE_PAGE_LABELS: Record<WorkspacePageKey, string> = {
   sites: "Sites",
   staff: "Équipe",
   announcements: "Annonces",
+  closures: "Fermetures",
   roles: "Rôles",
   messages: "Messages WhatsApp",
   gym: "Ma salle",
@@ -60,6 +62,12 @@ export function canReadPlans(organization: MeContextOrganization): boolean {
   return organization.role !== "custom" || customRoleHoldsAll(organization, ["plans.read"]);
 }
 
+export function canViewClosures(organization: MeContextOrganization): boolean {
+  if (organization.role === "owner") return true;
+  if (organization.status !== "active") return false;
+  return customRoleHoldsAll(organization, ["closures.manage"]);
+}
+
 export function canViewDeadlines(organization: MeContextOrganization): boolean {
   if (organization.role === "owner") return true;
   if (organization.status !== "active") return false;
@@ -84,6 +92,8 @@ export function canOpenWorkspacePage(
       return canReadPlans(organization);
     case "deadlines":
       return canViewDeadlines(organization);
+    case "closures":
+      return canViewClosures(organization);
     case "payments":
     case "sites":
     case "staff":
