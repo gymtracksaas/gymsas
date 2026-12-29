@@ -229,6 +229,7 @@ def validate_customer():
         "/notifications/{id}/read", "/notifications/read-all",
         "/subscription",
         "/members/limit-candidates", "/members/archive-batch", "/members/limit-alert",
+        "/members/auto-archive/upcoming", "/members/auto-archive/archived", "/members/{memberId}/auto-archive/keep",
     ])
     check(paths == expected, f"path set mismatch: {paths}")
     check(not any(p.startswith("/v1") for p in paths), "/v1 prefix found")
@@ -258,7 +259,7 @@ def validate_customer():
             for required in ("400", "401", "403", "500", "503"):
                 check(required in responses, f"{label}: missing {required}")
             if method == "post":
-                success_code = "200" if path in ("/staff", "/members/{memberId}/site", "/members/{memberId}/archive", "/members/{memberId}/return", "/members/archive-batch", "/members/limit-alert", "/memberships/{membershipId}/cancel-unpaid", "/announcements/{id}/withdraw", "/announcements/{id}/read", "/notifications/{id}/read", "/notifications/read-all", "/closures/preview", "/closures/{id}/extend", "/closures/{id}/undo") else "201"
+                success_code = "200" if path in ("/staff", "/members/{memberId}/site", "/members/{memberId}/archive", "/members/{memberId}/return", "/members/{memberId}/auto-archive/keep", "/members/archive-batch", "/members/limit-alert", "/memberships/{membershipId}/cancel-unpaid", "/announcements/{id}/withdraw", "/announcements/{id}/read", "/notifications/{id}/read", "/notifications/read-all", "/closures/preview", "/closures/{id}/extend", "/closures/{id}/undo") else "201"
                 check(success_code in responses, f"{label}: missing {success_code}")
             if method == "patch" or (method == "get" and "{" in path):
                 check("404" in responses, f"{label}: missing 404")
@@ -267,7 +268,7 @@ def validate_customer():
             if method in ("post", "patch", "put"):
                 check(op["requestBody"]["required"] is True,
                       f"{label}: requestBody not required")
-    check(ops == 51, f"expected 51 operations, found {ops}")
+    check(ops == 54, f"expected 54 operations, found {ops}")
 
     # --- query allowlists --------------------------------------------------------
     def params(path, method, location="query"):
@@ -287,6 +288,20 @@ def validate_customer():
           "history query keys")
     check(params("/members", "get") == ["afterId", "archived", "include", "limit", "offset", "q", "siteId", "status"],
           f"member list query keys: {params('/members', 'get')}")
+    check(params("/members/auto-archive/upcoming", "get") == ["after", "limit"],
+          "auto archive upcoming query keys")
+    check(params("/members/auto-archive/archived", "get") == ["after", "date", "limit"],
+          "auto archive archived query keys")
+    check(params("/members/{memberId}/auto-archive/keep", "post") == [],
+          "auto archive keep accepts no query parameters")
+    for auto_path, auto_method in (("/members/auto-archive/upcoming", "get"),
+                                   ("/members/auto-archive/archived", "get"),
+                                   ("/members/{memberId}/auto-archive/keep", "post")):
+        check({"200", "400", "401", "403", "404", "500", "503"}
+              <= set(doc["paths"][auto_path][auto_method]["responses"]),
+              f"{auto_method.upper()} {auto_path}: incomplete responses")
+    check("409" in doc["paths"]["/members/{memberId}/auto-archive/keep"]["post"]["responses"],
+          "auto archive keep conflict response")
     check(params("/members/{memberId}", "get") == ["include"], "member query keys")
     check(params("/members/{memberId}/last-reminder", "get") == ["kind"], "last reminder query keys")
     check(params("/membership-plans", "get") == ["isActive", "limit", "offset", "q"],
@@ -408,6 +423,12 @@ def validate_customer():
             check(item.get("additionalProperties") is False, f"{name} allows extra keys")
     check(doc["components"]["schemas"]["HasMore"].get("type") == "boolean",
           "HasMore must be a boolean")
+    for name in ("MemberPage", "MemberSearchPage"):
+        auto_archive = doc["components"]["schemas"][name]["properties"].get("autoArchive", {})
+        check(auto_archive.get("type") == "boolean" and auto_archive.get("const") is True,
+              f"{name} autoArchive marker")
+        check("autoArchive" not in doc["components"]["schemas"][name].get("required", []),
+              f"{name} autoArchive must stay optional")
 
     # --- UUID schema matches runtime --------------------------------------------
     compiled = re.compile(doc["components"]["schemas"]["Uuid"]["pattern"])

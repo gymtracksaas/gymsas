@@ -319,6 +319,29 @@ export function verifySnapshot(phase, state, creatorContract = 'dev', expectedVe
         role: 'gymtrack_runtime', member: creator.name, grantor: creator.grantor,
         admin_option: true, inherit_option: false, set_option: false,
       }]);
+    if (history.includes('20261229160000')) {
+      assert.deepEqual(state.archiveRole, {
+        rolname: 'gymtrack_archive',
+        rolsuper: false,
+        rolbypassrls: false,
+        rolcreatedb: false,
+        rolcreaterole: false,
+        rolreplication: false,
+        rolinherit: false,
+        private_usage: true,
+        private_create: false,
+        app_usage: false,
+        lease_select: true,
+        lease_insert: true,
+        lease_update: true,
+        lease_delete: false,
+        work_select: false,
+        digests_select: false,
+        customers_select: false,
+        platform_notifications_select: false,
+        memberships: false,
+      });
+    }
     assert.equal(state.runtimeSchemaUsage, true);
     assert.equal(state.runtimeSchemaCreate, false);
     assert.equal(state.runtimePrivateUsage, false);
@@ -503,6 +526,47 @@ export async function inspectCatalog(tx, creatorContract = 'dev') {
       };
       const extras = {};
       if (runtimeRoles.length) {
+        if (history.some(row => row.version === '20261229160000')) {
+          const [archiveRole] = await tx`SELECT r.rolname, r.rolsuper, r.rolbypassrls,
+            r.rolcreatedb, r.rolcreaterole, r.rolreplication, r.rolinherit,
+            has_schema_privilege(r.oid,'private','USAGE') AS private_usage,
+            has_schema_privilege(r.oid,'private','CREATE') AS private_create,
+            has_schema_privilege(r.oid,'app','USAGE') AS app_usage,
+            has_table_privilege(r.oid,lease_table.oid,'SELECT') AS lease_select,
+            has_table_privilege(r.oid,lease_table.oid,'INSERT') AS lease_insert,
+            has_table_privilege(r.oid,lease_table.oid,'UPDATE') AS lease_update,
+            has_table_privilege(r.oid,lease_table.oid,'DELETE') AS lease_delete,
+            has_table_privilege(r.oid,work_table.oid,'SELECT') AS work_select,
+            has_table_privilege(r.oid,digests_table.oid,'SELECT') AS digests_select,
+            has_table_privilege(r.oid,customers_table.oid,'SELECT') AS customers_select,
+            has_table_privilege(r.oid,platform_notifications_table.oid,'SELECT') AS platform_notifications_select,
+            EXISTS (
+              SELECT 1 FROM pg_auth_members am
+              JOIN pg_roles granted ON granted.oid = am.roleid
+              JOIN pg_roles member ON member.oid = am.member
+              WHERE member.rolname = 'gymtrack_archive' OR (
+                granted.rolname = 'gymtrack_archive' AND NOT (
+                  member.rolname IN ('postgres', 'gymtrack_migrator')
+                  AND (to_jsonb(am)->>'admin_option')::boolean
+                  AND NOT (to_jsonb(am)->>'inherit_option')::boolean
+                  AND NOT (to_jsonb(am)->>'set_option')::boolean
+                )
+              )
+            ) AS memberships
+            FROM pg_roles r
+            LEFT JOIN pg_class lease_table ON lease_table.relname = 'member_auto_archive_lease'
+              AND lease_table.relnamespace = (SELECT oid FROM pg_namespace WHERE nspname = 'private')
+            LEFT JOIN pg_class work_table ON work_table.relname = 'member_auto_archive_work'
+              AND work_table.relnamespace = (SELECT oid FROM pg_namespace WHERE nspname = 'private')
+            LEFT JOIN pg_class digests_table ON digests_table.relname = 'member_auto_archive_digests'
+              AND digests_table.relnamespace = (SELECT oid FROM pg_namespace WHERE nspname = 'private')
+            LEFT JOIN pg_class customers_table ON customers_table.relname = 'customers'
+              AND customers_table.relnamespace = (SELECT oid FROM pg_namespace WHERE nspname = 'app')
+            LEFT JOIN pg_class platform_notifications_table ON platform_notifications_table.relname = 'platform_notifications'
+              AND platform_notifications_table.relnamespace = (SELECT oid FROM pg_namespace WHERE nspname = 'private')
+            WHERE r.rolname = 'gymtrack_archive'`;
+          extras.archiveRole = archiveRole ?? null;
+        }
         extras.roleMemberships = await tx`SELECT granted.rolname AS role,
           member.rolname AS member, grantor.rolname AS grantor,
           (to_jsonb(m)->>'admin_option')::boolean AS admin_option,
@@ -1031,6 +1095,70 @@ export async function inspectCatalog(tx, creatorContract = 'dev') {
             AND p.prorettype = 'jsonb'::regtype AND p.prosecdef AND p.provolatile = 'v'
             AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog']
             AND has_function_privilege('gymtrack_runtime', p.oid, 'EXECUTE'))
+          AND NOT (${history.some(row => row.version === '20261229160000')}
+            AND p.proname = 'reset_member_auto_archive_on_reactivation'
+            AND pg_get_function_identity_arguments(p.oid) = ''
+            AND p.pronargs = 0 AND p.pronargdefaults = 0 AND p.prorettype = 'trigger'::regtype
+            AND p.prosecdef AND p.provolatile = 'v'
+            AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog']
+            AND NOT has_function_privilege('gymtrack_runtime', p.oid, 'EXECUTE')
+            AND NOT has_function_privilege('gymtrack_archive', p.oid, 'EXECUTE'))
+          AND NOT (${history.some(row => row.version === '20261229160000')}
+            AND p.proname = 'claim_member_auto_archive_batch'
+            AND pg_get_function_identity_arguments(p.oid) = 'p_limit integer'
+            AND p.pronargs = 1 AND p.pronargdefaults = 0 AND NOT p.proretset
+            AND p.prorettype = 'jsonb'::regtype AND p.prosecdef AND p.provolatile = 'v'
+            AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog']
+            AND NOT has_function_privilege('gymtrack_runtime', p.oid, 'EXECUTE')
+            AND has_function_privilege('gymtrack_archive', p.oid, 'EXECUTE'))
+          AND NOT (${history.some(row => row.version === '20261229160000')}
+            AND p.proname = 'write_member_auto_archive_notifications'
+            AND pg_get_function_identity_arguments(p.oid) = 'p_organization_ids uuid[], p_business_date date'
+            AND p.pronargs = 2 AND p.pronargdefaults = 0 AND NOT p.proretset
+            AND p.prorettype = 'integer'::regtype AND p.prosecdef AND p.provolatile = 'v'
+            AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog']
+            AND NOT has_function_privilege('gymtrack_runtime', p.oid, 'EXECUTE')
+            AND NOT has_function_privilege('gymtrack_archive', p.oid, 'EXECUTE'))
+          AND NOT (${history.some(row => row.version === '20261229160000')}
+            AND p.proname = 'apply_member_auto_archive_batch'
+            AND pg_get_function_identity_arguments(p.oid) = 'p_decisions jsonb'
+            AND p.pronargs = 1 AND p.pronargdefaults = 0 AND NOT p.proretset
+            AND p.prorettype = 'jsonb'::regtype AND p.prosecdef AND p.provolatile = 'v'
+            AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog']
+            AND NOT has_function_privilege('gymtrack_runtime', p.oid, 'EXECUTE')
+            AND has_function_privilege('gymtrack_archive', p.oid, 'EXECUTE'))
+          AND NOT (${history.some(row => row.version === '20261229160000')}
+            AND p.proname = 'report_member_auto_archive_alert'
+            AND pg_get_function_identity_arguments(p.oid) = 'p_kind text'
+            AND p.pronargs = 1 AND p.pronargdefaults = 0 AND NOT p.proretset
+            AND p.prorettype = 'integer'::regtype AND p.prosecdef AND p.provolatile = 'v'
+            AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog']
+            AND NOT has_function_privilege('gymtrack_runtime', p.oid, 'EXECUTE')
+            AND has_function_privilege('gymtrack_archive', p.oid, 'EXECUTE'))
+          AND NOT (${history.some(row => row.version === '20261229160000')}
+            AND p.proname = 'requeue_member_auto_archive'
+            AND pg_get_function_identity_arguments(p.oid) = 'p_organization_id uuid, p_customer_ids uuid[]'
+            AND p.pronargs = 2 AND p.pronargdefaults = 0 AND NOT p.proretset AND p.prorettype = 'integer'::regtype
+            AND p.prosecdef AND p.provolatile = 'v'
+            AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog']
+            AND has_function_privilege('gymtrack_runtime', p.oid, 'EXECUTE')
+            AND NOT has_function_privilege('gymtrack_archive', p.oid, 'EXECUTE'))
+          AND NOT (${history.some(row => row.version === '20261229160000')}
+            AND p.proname = 'keep_member_from_auto_archive'
+            AND pg_get_function_identity_arguments(p.oid) = 'p_organization_id uuid, p_customer_id uuid, p_kept_until date'
+            AND p.pronargs = 3 AND p.pronargdefaults = 0 AND NOT p.proretset
+            AND p.prorettype = 'jsonb'::regtype AND p.prosecdef AND p.provolatile = 'v'
+            AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog']
+            AND has_function_privilege('gymtrack_runtime', p.oid, 'EXECUTE')
+            AND NOT has_function_privilege('gymtrack_archive', p.oid, 'EXECUTE'))
+          AND NOT (${history.some(row => row.version === '20261229160000')}
+            AND p.proname = 'member_auto_archive_upcoming'
+            AND pg_get_function_identity_arguments(p.oid) = 'p_organization_id uuid, p_limit integer, p_after_at timestamp with time zone, p_after_id uuid'
+            AND p.pronargs = 4 AND p.pronargdefaults = 0 AND NOT p.proretset
+            AND p.prorettype = 'jsonb'::regtype AND p.prosecdef AND p.provolatile = 's'
+            AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog']
+            AND has_function_privilege('gymtrack_runtime', p.oid, 'EXECUTE')
+            AND NOT has_function_privilege('gymtrack_archive', p.oid, 'EXECUTE'))
           AND NOT (p.proname IN (
             'require_credential_gate_transition',
             'require_credential_intent_transition'

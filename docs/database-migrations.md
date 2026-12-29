@@ -77,6 +77,18 @@ The additive migration `20261219090000_dashboard_cash_projection.sql` adds the d
 - Rollback/rollout switch: set `app.dashboard_cash_site_state.ready = false` for the affected sites. The projection statement then skips collector and daily scans through its readiness gate and both the dashboard and `GET /payments/summary` (`readDashboardCashSummary`) fall back to the legacy ledger summary for that request without altering the projected rows. A later explicit `private.rebuild_dashboard_cash_site` restores the fast path; a timezone edit alone does not re-enable a rolled-back site. No applied SQL is rewritten; use a reviewed forward correction for schema changes.
 - Rebuild cost: both the manual rebuild and the timezone-update trigger hold the per-site advisory transaction lock until commit while they replace that site's daily and collector rows from all historical payments and reversals. Payment and reversal writers for that site wait on the lock for the whole rebuild, and long histories lengthen that wait. Run rebuilds per site outside long transactions, avoid rebuilding many sites in one transaction, and bound operations with appropriate statement/lock expectations.
 
+## Automatic member archive
+
+Migration `20261229160000_member_auto_archive_jobs.sql` extends the private
+automatic archive storage from `20261229102208`: it creates the restricted
+`gymtrack_archive` database role, lease cursors and digest tables, the archive
+claim/apply/alert functions, the runtime requeue/keep/upcoming functions and the
+organization reactivation trigger. Apply it in order after `20261229102208` and
+before enabling `AUTO_ARCHIVE_ENABLED`. The API job connects only as
+`gymtrack_archive` on the transaction pooler; the runtime role cannot execute
+the archive claim/apply/alert functions, and the archive role cannot read
+business tables.
+
 ## PROD releases (owner-controlled)
 
 The owner authorizes each production release ([standing authorization](../AGENTS.md#standing-authorization)). An authorized merge of `develop` into `main` can then apply the waiting reviewed migrations, as one step of the [automated release](production/rollout.md#automated-release). Nobody runs PROD SQL by hand next to it. If it stops, SQL by hand needs a [separate owner authorization](production/emergency-recovery.md#what-each-authorization-covers). Gates, rehearsal and recovery are in [production/database-release.md](production/database-release.md).
