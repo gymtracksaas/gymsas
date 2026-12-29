@@ -9,7 +9,9 @@ test("Owner setup checklist starts empty, follows real data, hides, reopens and 
   const freshSiteId = randomUUID();
   const freshMembershipId = randomUUID();
   const planName = `Setup ${randomUUID()}`;
-  const primaryOrganizationUrl = `${LOCAL_WEB_URL}/dashboard?organization=${owner.organizationId}`;
+  const returningOrganizationId = randomUUID();
+  const returningStaffUserId = randomUUID();
+  const returningDashboardUrl = `${LOCAL_WEB_URL}/dashboard?organization=${returningOrganizationId}`;
 
   try {
     await test.step("a new gym shows zero completed steps and opens gym details from the first step", async () => {
@@ -54,15 +56,27 @@ test("Owner setup checklist starts empty, follows real data, hides, reopens and 
       await expect(page.getByRole("heading", { name: "Bien démarrer votre salle", exact: true })).toBeVisible();
     });
 
-    await test.step("reopening from gym settings restores the hidden fixture checklist and creating a plan marks its step done", async () => {
-      await page.goto(`${LOCAL_WEB_URL}/dashboard/gym?organization=${owner.organizationId}`);
+    await test.step("reopening from gym settings restores a hidden checklist and creating a plan marks its step done", async () => {
+      acceptance.harness.adminSql(`
+        INSERT INTO app.organizations(id, name, slug, status)
+          VALUES ('${returningOrganizationId}', 'Journey Returning', 'journey-returning-${returningOrganizationId}', 'active');
+        INSERT INTO app.organization_setup_checklists(organization_id, hidden)
+          VALUES ('${returningOrganizationId}', true);
+        INSERT INTO app.sites(id, organization_id, name)
+          VALUES ('${randomUUID()}', '${returningOrganizationId}', 'Returning Site');
+        INSERT INTO auth.users(id) VALUES ('${returningStaffUserId}');
+        INSERT INTO app.staff_memberships(id, organization_id, auth_user_id, role) VALUES
+          ('${randomUUID()}', '${returningOrganizationId}', '${owner.userId}', 'owner'),
+          ('${randomUUID()}', '${returningOrganizationId}', '${returningStaffUserId}', 'manager');
+      `);
+      await page.goto(`${LOCAL_WEB_URL}/dashboard/gym?organization=${returningOrganizationId}`);
       await expect(page.getByRole("heading", { name: "Configuration de la salle", exact: true })).toBeVisible();
       await page.getByRole("button", { name: "Réafficher la liste de démarrage", exact: true }).click();
       await expect(page.getByRole("link", { name: "Ouvrir le tableau de bord", exact: true })).toBeVisible();
-      expect(acceptance.harness.queryRows(`SELECT hidden, skipped_staff FROM app.organization_setup_checklists WHERE organization_id = '${owner.organizationId}'`))
+      expect(acceptance.harness.queryRows(`SELECT hidden, skipped_staff FROM app.organization_setup_checklists WHERE organization_id = '${returningOrganizationId}'`))
         .toEqual([{ hidden: false, skipped_staff: false }]);
       await page.getByRole("link", { name: "Ouvrir le tableau de bord", exact: true }).click();
-      await expect(page).toHaveURL(primaryOrganizationUrl);
+      await expect(page).toHaveURL(returningDashboardUrl);
       const checklist = page.getByRole("region", { name: "Bien démarrer votre salle" });
       const planItem = checklist.getByRole("listitem").filter({ hasText: "Première formule" });
       await expect(planItem).toBeVisible();
@@ -75,9 +89,9 @@ test("Owner setup checklist starts empty, follows real data, hides, reopens and 
       await page.getByLabel("Prix", { exact: true }).fill("250");
       await page.getByRole("button", { name: "Ajouter la formule", exact: true }).click();
       await expect(page.getByRole("dialog", { name: "Formule ajoutée", exact: true })).toBeVisible();
-      expect(acceptance.harness.queryRows(`SELECT name FROM app.membership_plans WHERE organization_id = '${owner.organizationId}' AND name = '${planName}'`))
+      expect(acceptance.harness.queryRows(`SELECT name FROM app.membership_plans WHERE organization_id = '${returningOrganizationId}'`))
         .toEqual([{ name: planName }]);
-      await page.goto(primaryOrganizationUrl);
+      await page.goto(returningDashboardUrl);
       const completedPlanItem = page.getByRole("region", { name: "Bien démarrer votre salle" })
         .getByRole("listitem").filter({ hasText: "Première formule" });
       await expect(completedPlanItem.getByText("Terminé", { exact: true })).toBeVisible();
@@ -114,12 +128,11 @@ test("Owner setup checklist starts empty, follows real data, hides, reopens and 
     });
   } finally {
     acceptance.harness.adminSql(`
-      DELETE FROM app.membership_plans WHERE organization_id = '${owner.organizationId}' AND name = '${planName}';
       DELETE FROM app.organization_setup_checklists WHERE organization_id = '${freshOrganizationId}';
       DELETE FROM app.sites WHERE organization_id = '${freshOrganizationId}';
       DELETE FROM app.staff_memberships WHERE organization_id = '${freshOrganizationId}';
       DELETE FROM app.organizations WHERE id = '${freshOrganizationId}';
-      UPDATE app.organization_setup_checklists SET hidden = true, skipped_staff = false WHERE organization_id = '${owner.organizationId}';
+      UPDATE app.staff_memberships SET revoked_at = now() WHERE organization_id = '${returningOrganizationId}' AND revoked_at IS NULL;
     `);
   }
 });

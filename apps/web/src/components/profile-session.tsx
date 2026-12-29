@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useSyncExternalStore, type ReactNode } from "react";
+import { useRouter } from "next/navigation";
+
 import { currentSessionRevision, observeSessionRevision } from "@/lib/auth/session-revision";
 
 function unverified(): undefined {
@@ -8,10 +10,11 @@ function unverified(): undefined {
 }
 
 export function ProfileSession({ revision, children }: { revision: string | null; children: ReactNode }) {
+  const router = useRouter();
   const current = useSyncExternalStore(observeSessionRevision, currentSessionRevision, unverified);
   useEffect(() => {
-    if (current !== undefined && current !== revision) window.location.reload();
-  }, [current, revision]);
+    if (current !== undefined && current !== revision) router.refresh();
+  }, [current, revision, router]);
 
   useEffect(() => {
     function restore(event: PageTransitionEvent) {

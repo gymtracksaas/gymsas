@@ -1,3 +1,4 @@
+import { csvLine } from '../customer-domain/contracts/csv-cell.js';
 import type { DeadlineFilters, DeadlineRow } from './membership-deadlines.service.js';
 
 const statusLabels: Record<DeadlineRow['paymentState'], string> = {
@@ -15,22 +16,17 @@ const deadlineCsvDateHeaders = {
   overdue: 'Paiement d\u00fb le',
 } as const satisfies Record<DeadlineFilters['view'], string>;
 
-function cell(value: string) {
-  const safe = /^[\s\p{Cf}]*[=+\-@\t\r\n\uff1d\uff0b\uff0d\uff20]/u.test(value) ? "'" + value : value;
-  return '"' + safe.replaceAll('"', '""') + '"';
-}
-
 export type CsvRow = Pick<DeadlineRow, 'name' | 'memberCode' | 'site' | 'plan' | 'date' | 'paymentState'>;
 
 export function* deadlinesCsvChunks(rows: Iterable<CsvRow>, view: DeadlineFilters['view'], header = true) {
   const columns = ['Nom complet', 'Matricule', 'Site', 'Formule', deadlineCsvDateHeaders[view], 'R\u00e8glement'];
-  if (header) yield '\uFEFF' + columns.map(cell).join(';') + '\r\n';
+  if (header) yield '\uFEFF' + csvLine(columns);
   let chunk = '';
   let bytes = 0;
   for (const row of rows) {
-    const line = [
+    const line = csvLine([
       row.name, row.memberCode, row.site, row.plan ?? '', row.date, statusLabels[row.paymentState],
-    ].map(cell).join(';') + '\r\n';
+    ]);
     const size = Buffer.byteLength(line);
     if (chunk && bytes + size > 64 * 1024) {
       yield chunk;

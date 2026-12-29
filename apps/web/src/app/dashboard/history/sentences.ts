@@ -201,6 +201,8 @@ function actionWords(entry: HistoryEntry, sites: readonly { id: string; name: st
       return `a modifié ${quoted(entry, "le site", "un site")}`;
     case "settings.organization_updated":
       return "a modifié le nom de la salle";
+    case "settings.data_exported":
+      return "a téléchargé les données de la salle";
     case "settings.message_text_updated": {
       const changed = changedMessage(entry);
       return changed ? `a modifié le message ${changed}` : "a modifié un message WhatsApp";

@@ -9,6 +9,8 @@ export const customerErrorDefinitions = {
   UNAUTHENTICATED: [401, 'Unauthorized', 'Not authenticated'],
   FORBIDDEN: [403, 'Forbidden', 'Access denied'],
   DEADLINE_EXPORT_TOO_LARGE: [413, 'Payload Too Large', 'Too many rows to export'],
+  GYM_EXPORT_RUNNING: [409, 'Conflict', 'An export of this gym is already running'],
+  GYM_EXPORT_TOO_LARGE: [413, 'Payload Too Large', 'Export exceeds the allowed size'],
   IMPORT_FILE_TOO_LARGE: [413, 'Payload Too Large', 'Import file exceeds 5 MiB'],
   IMPORT_FILE_EMPTY: [400, 'Bad Request', 'Import file is empty'],
   IMPORT_FILE_UNSUPPORTED_TYPE: [400, 'Bad Request', 'Use a CSV, XLSX or XLS file'],

@@ -296,6 +296,7 @@ reviewedSelectColumns['20261229223000'] = {
     ...reviewedSelectColumns['20261229210000']['private.gym_subscription_extensions'], 'trial_previous', 'trial_deadline',
   ],
 };
+reviewedSelectColumns['20261229231037'] = reviewedSelectColumns['20261229223000'];
 reviewedSelectColumns['20261229233000'] = reviewedSelectColumns['20261229223000'];
 
 /**

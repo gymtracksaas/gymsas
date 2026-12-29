@@ -15,6 +15,7 @@ import {
   sanitizeApiErrorCode,
   tryRequestGymtrackApi,
   tryRequestGymtrackDeadlineCsv,
+  tryRequestGymtrackGymExport,
   tryRequestGymtrackImportConfirmDraft,
   tryRequestGymtrackImportContinueDraft,
   tryRequestGymtrackImportRefusedCsv,
@@ -1127,5 +1128,29 @@ test("member, staff and personal photo paths still dispatch", async () => {
       `https://api.example.test/profile-photos/me`,
     ]);
     assert.equal(new Headers(seen[2].init.headers).has("x-organization-id"), false);
+  });
+});
+
+test("gym export posts the password for one organization and accepts only a ZIP", async () => {
+  await withApiEnv({ NEXT_PUBLIC_API_URL: "https://api.example.test" }, async () => {
+    const init = (fetcher) => ({ organizationId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", resolveAuth: authenticated, fetcher });
+    const signal = new AbortController().signal;
+    const body = new ReadableStream();
+    const accepted = await tryRequestGymtrackGymExport("secret", init(async (url, request) => {
+      assert.equal(String(url), "https://api.example.test/gym-export");
+      assert.equal(request.method, "POST");
+      assert.equal(request.redirect, "error");
+      assert.equal(request.body, JSON.stringify({ password: "secret" }));
+      assert.equal(request.headers["x-organization-id"], "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa");
+      return new Response(body, { headers: { "content-type": "application/zip" } });
+    }), signal);
+    assert.equal(accepted.ok, true);
+    assert.equal(accepted.data, body);
+
+    const refused = await tryRequestGymtrackGymExport("wrong", init(async () => Response.json({ code: "REAUTH_REQUIRED" }, { status: 403 })), signal);
+    assert.equal(refused.ok, false);
+    assert.equal(refused.error.code, "REAUTH_REQUIRED");
+    const page = await tryRequestGymtrackGymExport("secret", init(async () => new Response("<html>", { headers: { "content-type": "text/html" } })), signal);
+    assert.equal(page.ok, false);
   });
 });

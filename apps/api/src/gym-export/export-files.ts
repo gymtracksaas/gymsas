@@ -1,0 +1,284 @@
+import { sql, type SQL } from 'drizzle-orm';
+
+export type ExportFile = {
+  name: string;
+  columns: readonly string[];
+  rows: (organizationId: string) => SQL;
+};
+
+const choice = (value: SQL, labels: Record<string, string>) =>
+  sql`CASE ${value}::text ${sql.join(Object.entries(labels).map(([key, label]) => sql`WHEN ${key}::text THEN ${label}::text`), sql` `)} ELSE ${value}::text END`;
+const yesNo = (value: SQL) => sql`CASE WHEN ${value} THEN 'Oui' ELSE 'Non' END`;
+const mad = (minor: SQL) => sql`replace(round(${minor} / 100.0, 2)::text, '.', ',')`;
+const moment = (value: SQL, timezone: SQL) => sql`to_char(${value} AT TIME ZONE ${timezone}, 'YYYY-MM-DD HH24:MI:SS')`;
+const cells = (...values: SQL[]) => sql`jsonb_build_array(${sql.join(values, sql`, `)}) AS cells`;
+
+const people = (organizationId: string) => sql`(
+  SELECT DISTINCT ON (staff.auth_user_id) staff.auth_user_id,
+    COALESCE(NULLIF(btrim(staff.display_name), ''), staff.contact_email) AS name
+  FROM app.staff_memberships AS staff
+  WHERE staff.organization_id = ${organizationId}::uuid
+  ORDER BY staff.auth_user_id, (staff.revoked_at IS NULL) DESC, staff.created_at DESC, staff.id DESC
+)`;
+
+const member = [sql`member.member_code`, sql`member.full_name`] as const;
+const joinMember = (alias: SQL) => sql`JOIN app.customers AS member
+  ON member.organization_id = ${alias}.organization_id AND member.id = ${alias}.customer_id`;
+const joinGym = (alias: SQL) => sql`JOIN app.organizations AS gym ON gym.id = ${alias}.organization_id`;
+
+const languages = { fr: 'Français', darija: 'Darija', en: 'Anglais' };
+
+export const exportFiles: readonly ExportFile[] = [
+  {
+    name: 'salle.csv',
+    columns: ['Nom', 'Téléphone', 'E-mail', 'Adresse', 'Devise', 'Fuseau horaire', 'État', 'Créée le', 'Code de caisse exigé'],
+    rows: (organizationId) => sql`
+      SELECT ${cells(sql`gym.name`, sql`gym.phone`, sql`gym.email`, sql`gym.address`, sql`gym.currency`, sql`gym.timezone`,
+        choice(sql`gym.status`, { active: 'Active', suspended: 'Suspendue', provisioning: 'En préparation' }),
+        moment(sql`gym.created_at`, sql`gym.timezone`), yesNo(sql`cash.cash_pin_required`))}
+      FROM app.organizations AS gym
+      LEFT JOIN app.organization_cash_settings AS cash ON cash.organization_id = gym.id
+      WHERE gym.id = ${organizationId}::uuid`,
+  },
+  {
+    name: 'abonnement-gymtrack.csv',
+    columns: ['Offre', 'Prix (MAD)', 'Durée (mois)', 'Limite de membres', 'Essai', 'Début', 'Fin', 'État'],
+    rows: (organizationId) => sql`
+      SELECT ${cells(sql`subscription.plan_name`, mad(sql`subscription.price_minor`), sql`subscription.duration_months`,
+        sql`subscription.member_limit`, yesNo(sql`subscription.is_trial`),
+        moment(sql`subscription.starts_at`, sql`subscription.timezone`), moment(sql`subscription.ends_at`, sql`subscription.timezone`),
+        choice(sql`subscription.state`, {
+          active: 'Actif', trial: 'Essai', ending_soon: 'Se termine bientôt', expired: 'Terminé', scheduled: 'À venir',
+        }))}
+      FROM private.owner_gym_subscription(${organizationId}::uuid) AS subscription`,
+  },
+  {
+    name: 'paiements-gymtrack.csv',
+    columns: ['Référence', 'Payé le', 'Offre', 'Montant (MAD)', 'Période du', 'Nouvelle fin', 'État', 'Enregistré le', 'Annulé le'],
+    rows: (organizationId) => sql`
+      SELECT ${cells(sql`payment.payment_id`, sql`payment.paid_on`, sql`payment.plan_name`, mad(sql`payment.amount_minor`),
+        sql`payment.period_starts_on`, sql`payment.new_ends_on`,
+        sql`CASE WHEN payment.cancelled_at IS NULL THEN 'Valide' ELSE 'Annulé' END`,
+        moment(sql`payment.recorded_at`, sql`gym.timezone`), moment(sql`payment.cancelled_at`, sql`gym.timezone`))}
+      FROM private.owner_gym_subscription_payments(${organizationId}::uuid) AS payment
+      JOIN app.organizations AS gym ON gym.id = ${organizationId}::uuid
+      ORDER BY payment.paid_on, payment.recorded_at, payment.payment_id`,
+  },
+  {
+    name: 'prolongations-gymtrack.csv',
+    columns: ['Date', 'Offre', 'Jours ajoutés'],
+    rows: (organizationId) => sql`
+      SELECT ${cells(moment(sql`extension.created_at`, sql`gym.timezone`), sql`extension.plan_name`, sql`extension.days`)}
+      FROM private.owner_gym_subscription_extensions(${organizationId}::uuid) AS extension
+      JOIN app.organizations AS gym ON gym.id = ${organizationId}::uuid
+      ORDER BY extension.created_at, extension.extension_id`,
+  },
+  {
+    name: 'sites.csv',
+    columns: ['Nom', 'Fuseau horaire', 'Créé le'],
+    rows: (organizationId) => sql`
+      SELECT ${cells(sql`site.name`, sql`site.timezone`, moment(sql`site.created_at`, sql`site.timezone`))}
+      FROM app.sites AS site
+      WHERE site.organization_id = ${organizationId}::uuid
+      ORDER BY site.name, site.id`,
+  },
+  {
+    name: 'formules.csv',
+    columns: ['Nom', 'Description', 'Durée (mois)', 'Prix', 'Devise', 'Active', 'Créée le'],
+    rows: (organizationId) => sql`
+      SELECT ${cells(sql`plan.name`, sql`plan.description`, sql`plan.duration_months`,
+        sql`replace(round(plan.price, 2)::text, '.', ',')`, sql`plan.currency`, yesNo(sql`plan.is_active`),
+        moment(sql`plan.created_at`, sql`gym.timezone`))}
+      FROM app.membership_plans AS plan ${joinGym(sql`plan`)}
+      WHERE plan.organization_id = ${organizationId}::uuid
+      ORDER BY plan.name, plan.id`,
+  },
+  {
+    name: 'membres.csv',
+    columns: ['Matricule', 'Nom complet', 'Prénom', 'Nom', 'Téléphone', 'E-mail', 'Site', 'État', 'Archivé le', 'Inscrit le'],
+    rows: (organizationId) => sql`
+      SELECT ${cells(...member, sql`member.first_name`, sql`member.last_name`, sql`member.phone`, sql`member.email`, sql`site.name`,
+        sql`CASE WHEN member.archived_at IS NOT NULL THEN 'Archivé' WHEN member.status = 'active' THEN 'Actif' ELSE 'Inactif' END`,
+        moment(sql`member.archived_at`, sql`site.timezone`), moment(sql`member.created_at`, sql`site.timezone`))}
+      FROM app.customers AS member
+      JOIN app.sites AS site ON site.organization_id = member.organization_id AND site.id = member.site_id
+      WHERE member.organization_id = ${organizationId}::uuid
+      ORDER BY member.member_code`,
+  },
+  {
+    name: 'abonnements.csv',
+    columns: ['Référence', 'Matricule', 'Nom complet', 'Site', 'Formule', 'Début', 'Fin', 'Prix (MAD)', 'État', 'Créé le'],
+    rows: (organizationId) => sql`
+      SELECT ${cells(sql`membership.id`, ...member, sql`site.name`, sql`plan.name`, sql`membership.start_date`, sql`membership.end_date`,
+        mad(sql`membership.price_minor`),
+        choice(sql`membership.status`, { active: 'Actif', expired: 'Terminé', cancelled: 'Annulé', suspended: 'Suspendu' }),
+        moment(sql`membership.created_at`, sql`site.timezone`))}
+      FROM app.memberships AS membership ${joinMember(sql`membership`)}
+      JOIN app.sites AS site ON site.organization_id = membership.organization_id AND site.id = membership.site_id
+      JOIN app.membership_plans AS plan ON plan.organization_id = membership.organization_id AND plan.id = membership.membership_plan_id
+      WHERE membership.organization_id = ${organizationId}::uuid
+      ORDER BY membership.start_date, membership.id`,
+  },
+  {
+    name: 'periodes.csv',
+    columns: ['Référence', 'Abonnement', 'Matricule', 'Nom complet', 'Du', 'Au', 'À payer le', 'Montant dû (MAD)', 'État',
+      'Paiement', 'Motif d’exonération', 'Annulée le', 'Motif d’annulation'],
+    rows: (organizationId) => sql`
+      SELECT ${cells(sql`period.id`, sql`period.membership_id`, ...member, sql`period.starts_on`, sql`period.ends_on_exclusive - 1`,
+        sql`period.due_date`, mad(sql`period.price_minor`),
+        sql`CASE WHEN period.status = 'cancelled' THEN 'Annulée' WHEN period.status = 'exempt' THEN 'Exonérée'
+          WHEN settlement.payment_id IS NOT NULL THEN 'Payée' ELSE 'À payer' END`,
+        sql`settlement.payment_id`, sql`period.exempt_reason`, moment(sql`period.cancelled_at`, sql`site.timezone`), sql`period.cancel_reason`)}
+      FROM app.membership_periods AS period ${joinMember(sql`period`)}
+      JOIN app.sites AS site ON site.organization_id = period.organization_id AND site.id = period.site_id
+      LEFT JOIN app.period_settlements AS settlement
+        ON settlement.organization_id = period.organization_id AND settlement.membership_period_id = period.id
+      WHERE period.organization_id = ${organizationId}::uuid
+      ORDER BY period.starts_on, period.id`,
+  },
+  {
+    name: 'paiements.csv',
+    columns: ['Référence', 'Reçu le', 'Enregistré le', 'Site', 'Matricule', 'Nom complet', 'Période du', 'Période au', 'Montant', 'Montant net',
+      'Devise', 'Moyen', 'Encaissé par', 'État', 'Annulé le', 'Annulé par', 'Motif d’annulation', 'Motif de date'],
+    rows: (organizationId) => sql`
+      SELECT ${cells(sql`payment.id`, moment(sql`payment.received_at`, sql`site.timezone`), moment(sql`payment.recorded_at`, sql`site.timezone`),
+        sql`site.name`, ...member, sql`period.starts_on`, sql`period.ends_on_exclusive - 1`, mad(sql`payment.amount_minor`),
+        sql`CASE WHEN reversal.payment_id IS NULL THEN ${mad(sql`payment.amount_minor`)} ELSE '0,00' END`,
+        sql`payment.currency`, choice(sql`payment.method`, { cash: 'Espèces' }), sql`collector.name`,
+        sql`CASE WHEN reversal.payment_id IS NULL THEN 'Valide' ELSE 'Annulé' END`,
+        moment(sql`reversal.reversed_at`, sql`site.timezone`), sql`reverser.name`, sql`reversal.reason`, sql`payment.backdate_reason`)}
+      FROM app.payments AS payment
+      JOIN app.membership_periods AS period
+        ON period.organization_id = payment.organization_id AND period.id = payment.membership_period_id
+      ${joinMember(sql`period`)}
+      JOIN app.sites AS site ON site.organization_id = payment.organization_id AND site.id = payment.collected_site_id
+      LEFT JOIN app.payment_reversals AS reversal
+        ON reversal.organization_id = payment.organization_id AND reversal.payment_id = payment.id
+      LEFT JOIN ${people(organizationId)} AS collector ON collector.auth_user_id = payment.recorded_by_auth_user_id
+      LEFT JOIN ${people(organizationId)} AS reverser ON reverser.auth_user_id = reversal.reversed_by_auth_user_id
+      WHERE payment.organization_id = ${organizationId}::uuid
+      ORDER BY payment.received_at, payment.id`,
+  },
+  {
+    name: 'equipe.csv',
+    columns: ['Nom', 'E-mail', 'Rôle', 'Sites', 'Ajouté le', 'Désactivé le'],
+    rows: (organizationId) => sql`
+      SELECT ${cells(sql`staff.display_name`, sql`staff.contact_email`,
+        sql`COALESCE(role.name, ${choice(sql`staff.role`, { owner: 'Propriétaire', manager: 'Gérant' })})`,
+        sql`(SELECT string_agg(site.name, ', ' ORDER BY site.name)
+          FROM app.site_assignments AS assignment
+          JOIN app.sites AS site ON site.organization_id = assignment.organization_id AND site.id = assignment.site_id
+          WHERE assignment.organization_id = staff.organization_id AND assignment.staff_membership_id = staff.id
+            AND assignment.revoked_at IS NULL)`,
+        moment(sql`staff.created_at`, sql`gym.timezone`), moment(sql`staff.revoked_at`, sql`gym.timezone`))}
+      FROM app.staff_memberships AS staff ${joinGym(sql`staff`)}
+      LEFT JOIN app.staff_roles AS role ON role.organization_id = staff.organization_id AND role.id = staff.custom_role_id
+      WHERE staff.organization_id = ${organizationId}::uuid
+      ORDER BY staff.created_at, staff.id`,
+  },
+  {
+    name: 'roles.csv',
+    columns: ['Rôle', 'Autorisation'],
+    rows: (organizationId) => sql`
+      SELECT ${cells(sql`role.name`, sql`permission.permission_key`)}
+      FROM app.staff_roles AS role
+      LEFT JOIN app.staff_role_permissions AS permission ON permission.staff_role_id = role.id
+      WHERE role.organization_id = ${organizationId}::uuid
+      ORDER BY role.name, role.id, permission.permission_key`,
+  },
+  {
+    name: 'messages-whatsapp.csv',
+    columns: ['Message', 'Langue', 'Texte', 'Fin du message'],
+    rows: (organizationId) => sql`
+      SELECT ${cells(choice(sql`text.message`, {
+        welcome: 'Bienvenue', ending: 'Fin proche', comeback: 'Retour', unpaid: 'Impayé', receipt: 'Reçu', closure: 'Fermeture',
+      }), choice(sql`text.language`, languages), sql`text.body`, sql`text.closing`)}
+      FROM app.organization_message_texts AS text
+      WHERE text.organization_id = ${organizationId}::uuid
+      ORDER BY text.message, text.language`,
+  },
+  {
+    name: 'rappels.csv',
+    columns: ['Envoyé le', 'Matricule', 'Nom complet', 'Type', 'Langue', 'Date concernée', 'Envoyé par'],
+    rows: (organizationId) => sql`
+      SELECT ${cells(moment(sql`reminder.sent_at`, sql`gym.timezone`), ...member,
+        choice(sql`reminder.kind`, { expiring: 'Fin proche', expired: 'Abonnement terminé', overdue: 'Paiement en retard' }),
+        choice(sql`reminder.language`, languages), sql`reminder.subject_date`, sql`reminder.sent_by_name`)}
+      FROM app.member_reminders AS reminder ${joinMember(sql`reminder`)} ${joinGym(sql`reminder`)}
+      WHERE reminder.organization_id = ${organizationId}::uuid
+      ORDER BY reminder.sent_at, reminder.id`,
+  },
+  {
+    name: 'changements-de-site.csv',
+    columns: ['Date', 'Matricule', 'Nom complet', 'Ancien site', 'Nouveau site', 'Par'],
+    rows: (organizationId) => sql`
+      SELECT ${cells(moment(sql`move.moved_at`, sql`gym.timezone`), ...member, sql`origin.name`, sql`destination.name`, sql`person.name`)}
+      FROM app.member_site_moves AS move ${joinMember(sql`move`)} ${joinGym(sql`move`)}
+      JOIN app.sites AS origin ON origin.organization_id = move.organization_id AND origin.id = move.from_site_id
+      JOIN app.sites AS destination ON destination.organization_id = move.organization_id AND destination.id = move.to_site_id
+      LEFT JOIN ${people(organizationId)} AS person ON person.auth_user_id = move.moved_by_auth_user_id
+      WHERE move.organization_id = ${organizationId}::uuid
+      ORDER BY move.moved_at, move.id`,
+  },
+  {
+    name: 'archivages.csv',
+    columns: ['Date', 'Matricule', 'Nom complet', 'Action', 'Origine', 'Par'],
+    rows: (organizationId) => sql`
+      SELECT ${cells(moment(sql`event.occurred_at`, sql`gym.timezone`), ...member,
+        choice(sql`event.action`, { archived: 'Archivé', returned: 'Réactivé' }),
+        choice(sql`event.origin`, { manual: 'Manuel', automatic: 'Automatique' }), sql`person.name`)}
+      FROM app.member_archive_events AS event ${joinMember(sql`event`)} ${joinGym(sql`event`)}
+      LEFT JOIN ${people(organizationId)} AS person ON person.auth_user_id = event.actor_auth_user_id
+      WHERE event.organization_id = ${organizationId}::uuid
+      ORDER BY event.occurred_at, event.id`,
+  },
+  {
+    name: 'fermetures.csv',
+    columns: ['Site', 'Du', 'Au', 'Motif', 'Créée le'],
+    rows: (organizationId) => sql`
+      SELECT ${cells(sql`site.name`, sql`closure.starts_on`, sql`closure.ends_on`, sql`closure.reason`, moment(sql`closure.created_at`, sql`site.timezone`))}
+      FROM app.site_closures AS closure
+      JOIN app.sites AS site ON site.organization_id = closure.organization_id AND site.id = closure.site_id
+      WHERE closure.organization_id = ${organizationId}::uuid
+      ORDER BY closure.starts_on, closure.id`,
+  },
+  {
+    name: 'prolongations.csv',
+    columns: ['Site', 'Abonnement', 'Matricule', 'Nom complet', 'Ancienne fin', 'Nouvelle fin', 'Jours ajoutés', 'État', 'Créée le', 'Annulée le'],
+    rows: (organizationId) => sql`
+      SELECT ${cells(sql`site.name`, sql`extension.membership_id`, ...member, sql`extension.before_end_date`, sql`extension.after_end_date`,
+        sql`extension.lost_days`, choice(sql`extension.status`, { active: 'Active', undone: 'Annulée' }),
+        moment(sql`extension.created_at`, sql`site.timezone`), moment(sql`extension.undone_at`, sql`site.timezone`))}
+      FROM app.site_closure_extensions AS extension ${joinMember(sql`extension`)}
+      JOIN app.sites AS site ON site.organization_id = extension.organization_id AND site.id = extension.site_id
+      WHERE extension.organization_id = ${organizationId}::uuid
+      ORDER BY extension.created_at, extension.id`,
+  },
+  {
+    name: 'annonces.csv',
+    columns: ['Titre', 'Texte', 'Priorité', 'Destinataires', 'Publiée le', 'Expire le', 'Retirée le'],
+    rows: (organizationId) => sql`
+      SELECT ${cells(sql`announcement.title`, sql`announcement.body`,
+        choice(sql`announcement.priority`, { normal: 'Normale', important: 'Importante' }),
+        sql`CASE
+          WHEN NOT announcement.targeted THEN 'Toute l’équipe'
+          WHEN announcement.audience_kind = 'roles' THEN (SELECT string_agg(role.name, ', ' ORDER BY role.name)
+            FROM app.announcement_roles AS target
+            JOIN app.staff_roles AS role ON role.organization_id = target.organization_id AND role.id = target.role_id
+            WHERE target.organization_id = announcement.organization_id AND target.announcement_id = announcement.id)
+          WHEN announcement.audience_kind = 'people' THEN (SELECT string_agg(staff.display_name, ', ' ORDER BY staff.display_name)
+            FROM app.announcement_people AS target
+            JOIN app.staff_memberships AS staff ON staff.organization_id = target.organization_id AND staff.id = target.staff_membership_id
+            WHERE target.organization_id = announcement.organization_id AND target.announcement_id = announcement.id)
+          ELSE (SELECT string_agg(site.name, ', ' ORDER BY site.name)
+            FROM app.announcement_sites AS target
+            JOIN app.sites AS site ON site.organization_id = target.organization_id AND site.id = target.site_id
+            WHERE target.organization_id = announcement.organization_id AND target.announcement_id = announcement.id)
+        END`,
+        moment(sql`announcement.published_at`, sql`gym.timezone`), moment(sql`announcement.expires_at`, sql`gym.timezone`),
+        moment(sql`announcement.withdrawn_at`, sql`gym.timezone`))}
+      FROM app.announcements AS announcement ${joinGym(sql`announcement`)}
+      WHERE announcement.organization_id = ${organizationId}::uuid
+      ORDER BY announcement.published_at, announcement.id`,
+  },
+];

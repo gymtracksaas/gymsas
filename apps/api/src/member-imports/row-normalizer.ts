@@ -1,8 +1,8 @@
+import { needsFormulaGuard } from '../customer-domain/contracts/csv-cell.js';
 import { normalizePhone } from '../customer-domain/validation/phone.js';
 import { date as validateIsoDate, email as validateEmail } from '../customer-domain/validation/scalars.js';
 import type { ImportTargetField } from './column-matcher.js';
 import type { ParsedDataRow } from './reader/spreadsheet-reader.js';
-import { needsFormulaGuard } from './refused-csv.js';
 
 const MAX_MEMBER_FULL_NAME_LENGTH = 200;
 const MAX_UNREADABLE_TEXT_LENGTH = 1000;

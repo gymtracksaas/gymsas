@@ -46,6 +46,8 @@ export type DatabaseOperationName =
   | 'payment_receipt_details'
   | 'payments_summary_rows'
   | 'gym_history_page'
+  | 'gym_export_lock'
+  | 'gym_export_rows'
   | 'gym_history_actor_fallback'
   | 'dashboard_cash_projection_rows'
   | 'cash_pin_policy'

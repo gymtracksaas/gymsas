@@ -1,0 +1,26 @@
+export function readMe(gymName: string, createdAt: Date, suspended: boolean): string {
+  return [
+    `Données de ${gymName}`,
+    `Export GymTrack du ${createdAt.toISOString().slice(0, 16).replace('T', ' ')} (UTC)`,
+    '',
+    'Chaque fichier CSV contient un sujet et s’ouvre dans Excel. Tous décrivent le même instant.',
+    '',
+    '- salle, sites, formules : votre salle et ses offres.',
+    '- abonnement-gymtrack, paiements-gymtrack, prolongations-gymtrack : votre offre GymTrack et ce que vous avez payé.',
+    '- membres : tous les membres, avec les membres archivés.',
+    '- abonnements, periodes : les abonnements et ce qui est dû pour chaque période.',
+    '- paiements : tous les encaissements, avec les paiements annulés.',
+    '  La somme de « Montant net » pour des dates de « Reçu le » est égale au total de la Caisse.',
+    '- equipe, roles : votre équipe et ses autorisations.',
+    '- messages-whatsapp, rappels, annonces : vos textes, les rappels confirmés et les annonces.',
+    '- changements-de-site, archivages, fermetures, prolongations : le suivi des membres et des sites.',
+    '- historique : les actions sensibles faites dans la salle, sans les anciennes valeurs personnelles.',
+    '',
+    'Les photos ne sont pas incluses. Les mots de passe et les codes de caisse ne sont jamais exportés.',
+    ...(suspended ? ['Votre salle est suspendue : le fichier des annonces est vide.'] : []),
+    'Une apostrophe avant +, -, = ou @ empêche Excel de lire le texte comme une formule.',
+    '',
+    'Ce fichier contient des données personnelles. Gardez-le dans un endroit sûr.',
+    '',
+  ].join('\r\n');
+}

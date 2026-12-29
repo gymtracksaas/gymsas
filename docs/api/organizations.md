@@ -198,6 +198,40 @@ Owner-only routes (`Cache-Control: private, no-store`):
   audits in the same transaction. The line is visible in
   [Historique](history.md); an edit that changes nothing writes none.
 
+## Gym data export
+
+`POST /gym-export` with `{ password }` answers with one ZIP of the gym for its Owner.
+
+- It holds `LISEZ-MOI.txt` and one semicolon-separated CSV for each subject, with a byte
+  order mark for Excel. Cells that start like a formula get an apostrophe.
+- The file is never stored, so no link can be shared, stolen or left behind. Each file
+  needs the password again.
+- Three short steps keep remote calls outside transactions: check the Owner, check the
+  password with Supabase Auth, then read. The read is one `repeatable read` snapshot in
+  the heavy lane with a 60-second limit. It checks the Owner again and reads 2,000 rows
+  at a time from a cursor, one after the other, so daily work keeps the other
+  connections.
+- A last write checks the Owner again and adds `settings.data_exported` to
+  [Historique](history.md). If it fails, no file is sent.
+- An advisory lock allows one export at a time for each gym (`409 GYM_EXPORT_RUNNING`).
+  A ZIP above 50 MB is refused (`413 GYM_EXPORT_TOO_LARGE`).
+- A suspended gym can export. Its announcements stay closed by row security, so that
+  file is empty and `LISEZ-MOI.txt` says so.
+- Managers, custom roles, platform administrators and other gyms get 403 before the
+  password is checked.
+- In `paiements.csv`, "Montant net" is zero for a cancelled payment, so its sum for a range
+  of "Reçu le" equals Caisse.
+- What the gym paid to Gymtrack comes from `private.owner_gym_subscription_payments` and
+  `private.owner_gym_subscription_extensions`. They answer the current Owner only, and never
+  return the notes, reasons or names of our administrators.
+- Photos, passwords, cash codes, account identifiers and old personal values of the
+  history are not included.
+
+The [inventory](../../scripts/db/gym-export.json) decides which tables belong to the
+export. `export-files.spec.ts` fails when an included table is not read and no reason is
+written. A feature that adds business data adds its file to
+`apps/api/src/gym-export/export-files.ts`.
+
 ## Administrator organization and site writes
 
 `POST` and `PATCH` on `/v1/admin/organizations` and on its `sites` accept a time zone
