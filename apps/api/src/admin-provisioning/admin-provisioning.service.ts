@@ -314,7 +314,7 @@ export class AdminProvisioningService {
           sub.plan_name AS "planName",
           sub.state AS "subscriptionState",
           sub.is_trial AS "subscriptionTrial",
-          private.trial_conversion(sub.subscription_id)::text AS "convertedOn",
+          CASE WHEN NOT sub.is_trial THEN private.trial_conversion(sub.subscription_id)::text END AS "convertedOn",
           sub.member_limit AS "memberLimit",
           sub.starts_at::text AS "subscriptionStartsAt",
           sub.ends_at::text AS "subscriptionEndsAt",

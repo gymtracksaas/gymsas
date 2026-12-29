@@ -442,6 +442,7 @@ export type HarnessOptions = {
   withWeb?: boolean;
   webApiUrl?: string;
   templatePort?: number;
+  autoArchive?: boolean;
   webApiResponseStatus?: (request: { method: string; path: string }) => number | undefined | Promise<number | undefined>;
   webApiResponseCompletion?: (response: { method: string; path: string; status: number }) => void;
   webApiRequestAborted?: (request: { method: string; path: string }) => void;
@@ -535,7 +536,7 @@ export async function startLocalMemberHarness(
     });
     if (standalone) seedFixtures(adminDatabaseUrl);
 
-    const api = startApiProcess(cluster.port, databaseName, activatedActions, mail.url);
+    const api = startApiProcess(cluster.port, databaseName, activatedActions, mail.url, options.autoArchive === true);
     owned.own('API process', () => stopOwnedChild(api));
     options.onStage?.('api-started', {
       clusterPort: cluster.port,
@@ -1232,6 +1233,7 @@ function startApiProcess(
   databaseName: string,
   activatedActions: readonly string[],
   mailUrl: string,
+  autoArchive: boolean,
 ): OwnedChild {
   const entry = join(APP_ROOT, 'apps/api/dist/bundle/main.mjs');
   if (!existsSync(entry)) {
@@ -1257,6 +1259,7 @@ function startApiProcess(
       CORS_ALLOWED_ORIGINS: LOCAL_WEB_URL,
       RBAC_CUSTOM_ROLE_ACTIONS: activatedActions.join(','),
       DEMO_REQUEST_TRUSTED_PROXY_HOPS: '0',
+      AUTO_ARCHIVE_ENABLED: String(autoArchive),
     },
     'API process',
   );

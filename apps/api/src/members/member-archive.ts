@@ -1,3 +1,4 @@
+import type { ConfigService } from '@nestjs/config';
 import { and, eq, isNotNull, isNull, sql, type AnyColumn, type SQL } from 'drizzle-orm';
 import type { AuthenticatedUser } from '../auth/auth-user.js';
 import type { RbacRolloutState } from '../authorization/rbac-rollout.js';
@@ -9,6 +10,7 @@ import { bodyRecord } from '../customer-domain/validation/body.js';
 import { boolean, uuid } from '../customer-domain/validation/scalars.js';
 import type { DatabaseService } from '../database/database.service.js';
 import { customers } from '../database/schema/customers.schema.js';
+import { requeueMembersForAutoArchive } from '../member-auto-archive/requeue.js';
 import { recordCommands, replay } from '../payments/idempotency.js';
 import { idempotencyKey } from '../payments/validation.js';
 
@@ -43,6 +45,7 @@ export async function setMemberArchived(
   rbacRollout: RbacRolloutState,
   user: AuthenticatedUser,
   request: { organizationHeader: unknown; memberId: unknown; key: unknown; body: unknown; archived: boolean },
+  config?: ConfigService,
 ): Promise<Member> {
   const { archived } = request;
   const deferred = deferredInput(() => ({
@@ -82,6 +85,9 @@ export async function setMemberArchived(
           command, hash, resourceType: 'member', resourceId: memberId,
           history: { category: 'member', siteId: member.siteId, memberId },
         }]);
+        if (!archived) {
+          await requeueMembersForAutoArchive(tx, config, scope.organizationId, [memberId]);
+        }
       }
       return toMember(member);
     }, deferred.validate);

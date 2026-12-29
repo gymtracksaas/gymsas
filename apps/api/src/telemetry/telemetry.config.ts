@@ -25,6 +25,7 @@ export type TelemetrySettings =
       traceSampleRatio: number;
       healthTraceSampleRatio: number;
       traceSigningKey?: string;
+      authProbeSecret?: string;
       environment: 'development' | 'production';
       release: string;
     };
@@ -111,9 +112,11 @@ export function readTelemetrySettings(
   }
 
   const traceSigningKey = env.GYMTRACK_TRACE_SIGNING_KEY?.trim();
+  const authProbeSecret = env.GYMTRACK_AUTH_PROBE_SECRET?.trim();
   return {
     enabled: true,
     ...(traceSigningKey && traceSigningKey.length >= 32 ? { traceSigningKey } : {}),
+    ...(authProbeSecret && authProbeSecret.length >= 32 ? { authProbeSecret } : {}),
     endpoint,
     headers,
     traceSampleRatio,

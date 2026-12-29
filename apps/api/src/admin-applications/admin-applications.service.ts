@@ -146,35 +146,36 @@ export class AdminApplicationsService {
       const phone = normalizePhone(row.phone);
       const phones = phone?.startsWith('+212') ? [phone, '0' + phone.slice(4)] : [phone ?? row.phone];
       const similar = await tx.execute<{ id: string; label: string; kind: string; field: string }>(sql`
+        WITH cutoff AS (SELECT submitted_at FROM private.demo_requests WHERE id = ${id}::uuid)
         SELECT id, label, kind, field FROM (
           (SELECT id, gym_name AS label, 'application' AS kind, 'email' AS field
             FROM private.demo_requests WHERE lower(email) = lower(${row.email})
-              AND submitted_at < ${row.submittedAt.toISOString()}::timestamptz
+              AND submitted_at < (SELECT submitted_at FROM cutoff)
             ORDER BY submitted_at DESC, id DESC LIMIT 3)
           UNION ALL
           (SELECT id, gym_name AS label, 'application' AS kind, 'phone' AS field
             FROM private.demo_requests WHERE phone = ANY(ARRAY[${sql.join(phones.map((value) => sql`${value}`), sql`, `)}]::text[])
-              AND submitted_at < ${row.submittedAt.toISOString()}::timestamptz
+              AND submitted_at < (SELECT submitted_at FROM cutoff)
             ORDER BY submitted_at DESC, id DESC LIMIT 3)
           UNION ALL
           (SELECT id, gym_name AS label, 'application' AS kind, 'name' AS field
             FROM private.demo_requests WHERE regexp_replace(lower(gym_name), '[^[:alnum:]]', '', 'g') = regexp_replace(lower(${row.gymName}::text), '[^[:alnum:]]', '', 'g')
-              AND submitted_at < ${row.submittedAt.toISOString()}::timestamptz
+              AND submitted_at < (SELECT submitted_at FROM cutoff)
             ORDER BY submitted_at DESC, id DESC LIMIT 3)
           UNION ALL
           (SELECT id, name AS label, 'gym' AS kind, 'email' AS field
             FROM app.organizations WHERE lower(email) = lower(${row.email})
-              AND created_at < ${row.submittedAt.toISOString()}::timestamptz
+              AND created_at < (SELECT submitted_at FROM cutoff)
             ORDER BY created_at DESC, id DESC LIMIT 3)
           UNION ALL
           (SELECT id, name AS label, 'gym' AS kind, 'phone' AS field
             FROM app.organizations WHERE phone = ANY(ARRAY[${sql.join(phones.map((value) => sql`${value}`), sql`, `)}]::text[])
-              AND created_at < ${row.submittedAt.toISOString()}::timestamptz
+              AND created_at < (SELECT submitted_at FROM cutoff)
             ORDER BY created_at DESC, id DESC LIMIT 3)
           UNION ALL
           (SELECT id, name AS label, 'gym' AS kind, 'name' AS field
             FROM app.organizations WHERE regexp_replace(lower(name), '[^[:alnum:]]', '', 'g') = regexp_replace(lower(${row.gymName}::text), '[^[:alnum:]]', '', 'g')
-              AND created_at < ${row.submittedAt.toISOString()}::timestamptz
+              AND created_at < (SELECT submitted_at FROM cutoff)
             ORDER BY created_at DESC, id DESC LIMIT 3)
         ) matches
       `);

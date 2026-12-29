@@ -156,6 +156,8 @@ export async function gymSubscriptionSection(
     extensions: (row.extensions ?? []).map((ext) => ({
       ...ext,
       days: Number(ext.days),
+      trialPrevious: optionalInstant(ext.trialPrevious),
+      trialDeadline: optionalInstant(ext.trialDeadline),
       createdAt: instant(ext.createdAt),
     })),
     memberCount: Number(row.memberCount ?? 0),

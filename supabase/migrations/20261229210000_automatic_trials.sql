@@ -22,7 +22,9 @@ BEGIN
     INSERT INTO private.approval_trials (organization_id, operation_id, owner_id)
     SELECT NEW.organization_id, NEW.operation_id, NEW.auth_user_id
     FROM private.provisioning_operations p
-    WHERE p.id = NEW.operation_id AND p.organization_id = NEW.organization_id AND p.application_id IS NOT NULL;
+    WHERE p.id = NEW.operation_id AND p.organization_id = NEW.organization_id AND p.application_id IS NOT NULL
+      AND p.auth_user_id = NEW.auth_user_id
+    ON CONFLICT (organization_id) DO NOTHING;
   ELSIF OLD.state = 'change_required' AND NEW.state = 'completed'
     AND OLD.mutation_status = 'auth_updated'
     AND NEW.auth_user_id = nullif(current_setting('gymtrack.auth_user_id', true), '')::uuid THEN
@@ -102,7 +104,7 @@ DECLARE
   processed integer := 0;
 BEGIN
   FOR item IN
-    SELECT a.*, s.organization_id, o.name FROM private.trial_alerts a
+    SELECT a.*, s.organization_id, o.name, o.timezone FROM private.trial_alerts a
     JOIN app.gym_subscriptions s ON s.id = a.subscription_id
     JOIN app.organizations o ON o.id = s.organization_id
     WHERE a.due_at <= statement_timestamp() AND s.is_trial AND s.cancelled_at IS NULL AND s.ends_at = a.deadline
@@ -112,7 +114,8 @@ BEGIN
     INSERT INTO app.staff_notifications (organization_id, staff_membership_id, event_key, message, link)
     SELECT item.organization_id, m.id, event_id,
       CASE WHEN item.milestone = 0 THEN 'Votre essai est terminé. Contactez GymTrack pour renouveler. Votre accès reste ouvert.'
-        ELSE 'Votre essai GymTrack arrive à échéance. Consultez votre abonnement pour renouveler.' END,
+        ELSE 'Fin de votre essai GymTrack le ' || to_char(item.deadline AT TIME ZONE item.timezone, 'DD/MM/YYYY')
+          || '. Consultez votre abonnement pour renouveler.' END,
       '/dashboard/subscription?organization=' || item.organization_id
     FROM app.staff_memberships m WHERE m.organization_id = item.organization_id AND m.role = 'owner' AND m.revoked_at IS NULL
     ON CONFLICT ON CONSTRAINT staff_notifications_event_key DO NOTHING;
@@ -129,8 +132,10 @@ BEGIN
 END
 $$;
 REVOKE ALL ON FUNCTION private.deliver_trial_alerts() FROM PUBLIC, anon, authenticated, service_role, gymtrack_runtime;
+GRANT EXECUTE ON FUNCTION private.deliver_trial_alerts() TO gymtrack_archive;
+
 CREATE FUNCTION private.trial_conversion(p_id uuid) RETURNS date
-LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog AS $$
+LANGUAGE sql STABLE STRICT SECURITY DEFINER SET search_path = pg_catalog AS $$
   SELECT min(p.paid_on) FROM private.gym_subscription_payments p
   WHERE p.subscription_id = p_id AND p.cancelled_at IS NULL
     AND (SELECT private.actor_is_platform_admin()) AND (SELECT private.credential_gate_allows_business_access())

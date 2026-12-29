@@ -1,4 +1,5 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 
 import { recordAuditEvent } from '../admin-provisioning/admin-audit.service.js';
@@ -32,6 +33,7 @@ import {
   DatabaseService,
   type DatabaseTransaction,
 } from '../database/database.service.js';
+import { requeueMembersForAutoArchive } from '../member-auto-archive/requeue.js';
 import {
   customers,
   membershipPlans,
@@ -227,6 +229,7 @@ export class MembershipsWriteService {
   constructor(
     private readonly database: DatabaseService,
     private readonly rbacRollout: RbacRolloutState = RbacRolloutState.disabled(),
+    @Optional() private readonly config?: ConfigService,
   ) {}
 
   async create(
@@ -411,6 +414,9 @@ export class MembershipsWriteService {
               metadata: { membershipId: updated.id, changes },
               history: { category: 'membership', siteId: locked.siteId, memberId: locked.customerId },
             });
+          }
+          if (updated.endDate < locked.endDate || updated.status !== locked.status) {
+            await requeueMembersForAutoArchive(tx, this.config, scope.organizationId, [locked.customerId]);
           }
 
           return toMembership(updated);

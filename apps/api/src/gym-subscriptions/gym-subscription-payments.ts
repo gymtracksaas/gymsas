@@ -141,7 +141,7 @@ async function loadCancellationTimeline(
       SELECT id, created_at::text AS at, days
       FROM private.gym_subscription_extensions
       WHERE trial_deadline IS NULL
-      AND organization_id = ${organizationId}::uuid
+        AND organization_id = ${organizationId}::uuid
         AND subscription_id = ${target.subscriptionId}::uuid
       ORDER BY created_at ASC, id ASC
     `),
@@ -397,7 +397,11 @@ export async function cancelSubscriptionPayment(
     : sql`${finalEndsOn}::date::timestamp AT TIME ZONE ${organization.timezone}`;
   await tx.execute(sql`
     UPDATE app.gym_subscriptions
-    SET ends_at = CASE WHEN is_trial AND base_ends_at IS NOT NULL THEN base_ends_at ELSE ${endExpr} END
+    SET ends_at = CASE
+      WHEN is_trial AND plan_id IS NULL AND ${finalEndsOn}::date = (base_ends_at AT TIME ZONE ${organization.timezone})::date
+        THEN base_ends_at
+      ELSE ${endExpr}
+    END
     WHERE id = ${timeline.target.subscriptionId}::uuid AND organization_id = ${organization.id}::uuid
   `);
 

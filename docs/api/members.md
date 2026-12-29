@@ -247,34 +247,85 @@ and the current registration and site permissions.
 - Keep the two reads separate unless one query proves the same current-site
   authorization before it selects receipt fields, and is measurably faster.
 
-### Automatic archive worker (#804, inactive)
+### Automatic archive (#804)
 
-The worker core has no public route or schedule. It adds no foreground queries.
-It accepts a GET with the configured bearer secret and opens one dedicated
-`gymtrack_archive` transaction-pool connection per authorized run. Each batch
-takes a nonblocking transaction advisory lock, handles at most 25 candidates
-and releases the transaction before pausing. Before processing each batch,
-the worker claims or renews a single 90-second lease in
-`private.member_auto_archive_lease` using the database clock. A competing
-invocation cannot take it until expiry, including during pauses. The lease expires automatically after the
-last claim. A busy or unfinished run must not count as a completed sweep.
+Automatic archive is off unless `AUTO_ARCHIVE_ENABLED` is exactly `true`. While
+off, no extra statement runs, no requeue hook is sent, `GET /members` has no
+`autoArchive` marker, and the owner routes and the job route answer `404`
+before any archive SQL or archive connection.
 
-The storage adapter must supply locked current rows and the database clock,
-apply decisions in the same transaction, and persist actual notice delivery.
-Use the last inclusive day of non-cancelled coverage (including future, unpaid
-and free coverage), registration, return or **Garder**, whichever is latest.
-Invalidate the notice revision on renewal, payment, return, **Garder** or gym
-suspension. A fresh notice is mandatory after reactivation. Both the six-month
-Casablanca date and seven full days from delivery must pass before archiving.
+Owner routes (all require `X-Organization-Id`, `Cache-Control: private, no-store`
+and the Owner role; a suspended gym keeps the reads and answers `409`
+`ORGANIZATION_NOT_ACTIVE` on Garder):
 
-Migration `20261229102208` creates empty, private storage with forced RLS.
-The ordinary API role cannot read or change either table. The pending index
-on `private.member_auto_archive_work` orders non-null action times by instant,
-organization and member. Writers must clear the action time when archiving
-or suspending, clear both notice fields when changing revisions, and schedule
-the later of the Casablanca anniversary and 168 hours after delivery. A null
-action time keeps deferrals out of the queue without discarding their dates.
-There is no backfill, foreground write or cron invocation in this migration.
+- `GET /members/auto-archive/upcoming?limit=25&after=<cursor>` lists members
+  with a valid current notice that are still eligible to be archived, ordered
+  by `archiveOn` then `memberId`. `limit` is 1 to 50 (default 25), `after` is
+  the opaque `nextCursor` text of at most 200 characters, and `total` counts
+  the same set.
+- `GET /members/auto-archive/archived?limit=25&after=<cursor>&date=YYYY-MM-DD`
+  lists `app.member_archive_events` rows with origin `automatic`, newest first.
+  `date` limits the result to one `Africa/Casablanca` day. Each item says
+  whether the member is still archived.
+- `POST /members/:memberId/auto-archive/keep` takes `{}` and returns
+  `{ memberId, keptUntil }`, where `keptUntil` is today plus six calendar months
+  in Casablanca. A second call the same day returns the same answer and writes
+  nothing. A member no longer in the upcoming list answers `409`
+  `BUSINESS_CONFLICT`; an unknown or other-gym member answers `404`.
 
-Keep scheduling disabled until the restricted database role, work list maintenance,
-atomic history and notifications, owner controls, recovery and alerts are ready.
+`GET /members` adds `autoArchive: true` for an Owner only while the feature is
+on. It adds no statement.
+
+The worker is `GET /internal/jobs/member-auto-archive`, called only with the
+configured `Authorization: Bearer <CRON_SECRET>` and no JWT. `CRON_SECRET` must
+be at least 16 non-whitespace characters. It opens one dedicated
+`gymtrack_archive` transaction-pool connection from `ARCHIVE_DATABASE_URL` per
+authorized run and never touches `DatabaseService`. There is no cron entry in
+`apps/api/vercel.json` or `apps/api/bundle.mjs`; the route answers
+`{ outcome: "drained" | "pending" | "busy" }`. A failed run answers `500`; a
+deadlock or lock failure (`40P01`, `55P03`) is retried once. Each run writes one
+JSON `member_auto_archive_run` console line with `outcome`, `batches`,
+`noticed`, `archived`, `deferred`, `durationMs` and `gapHours`. It reports a
+`failed`, `backlog` or `missed` alert once at most to active platform admins
+through `private.platform_notifications`; `missed` means the previous batch is
+older than 30 hours.
+
+Each batch takes the nonblocking transaction advisory lock of its gym, handles
+at most 25 candidates and claims or renews the single 90-second lease in
+`private.member_auto_archive_lease` using the database clock. A locked gym or
+customer is deferred for 10 minutes. The two business statements per batch are
+`private.claim_member_auto_archive_batch` and
+`private.apply_member_auto_archive_batch`; decisions are always taken live in
+`archive-decision.ts` under the locks. New members are found by the persistent
+`member_number` cursor and the cursor stops at the first row younger than one
+hour.
+
+The anchor is the latest of registration, the last inclusive day of
+non-cancelled coverage (including future, unpaid and free coverage), the last
+return, **Garder**, and the last payment recorded after the current notice. The
+notice date is `anchor + 6 months - 8 days` in `Africa/Casablanca`; the effective
+archive date is `max(anchor + 6 months, notice date + 8 days)` and a member is
+archived only once today reaches it and 168 hours have passed since
+`notice_delivered_at`. Renewal, payment, return, **Garder** or suspension voids
+the notice; reactivation clears notices and starts a fresh one. A 3-day gap
+between batches keeps a notice and a 6-day gap starts a new epoch and voids it.
+
+Requeue hooks write one `private.requeue_member_auto_archive` statement in the
+same transaction only while the flag is on: a cancelled unpaid membership, a
+membership edit moving the end date earlier or changing status, a closure undo
+with restored members, and **Réactiver** when it changes the member. Writes that
+only move the date later need no queue statement.
+
+Owners receive `app.staff_notifications` rows keyed
+`member_auto_archive.notice:<date>` and
+`member_auto_archive.summary:<date>`, linked to the automatic archive page.
+History adds `member.auto_archived` (actor `null`, metadata `{}`) and
+`member.auto_archive_kept` (actor the owner, metadata `{ keptUntil }`). Archive
+events keep origin `automatic`, and automatic archive never changes a
+membership, period or payment.
+
+Migration `20261229160000` adds the worker functions, role, triggers and owner
+support on top of the storage from `20261229102208`. Do not enable the flag or
+schedule the route until the deployment has applied it.
+
+For activation, checks, monitoring, recovery and rollback, see [automatic member archive operations](../production/member-auto-archive.md).

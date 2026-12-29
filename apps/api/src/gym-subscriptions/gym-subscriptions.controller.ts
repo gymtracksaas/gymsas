@@ -140,7 +140,7 @@ export class GymSubscriptionsController {
   ) {
     return this.change(user, rawOrganization, async (tx, organization) => {
       if (typeof raw === 'object' && raw !== null && 'days' in raw) {
-        const body = bodyRecord(raw, ['days', 'reason', 'expectedEndsAt']);
+        const body = subscriptionInput(() => bodyRecord(raw, ['days', 'reason', 'expectedEndsAt']));
         const days = body.days;
         const reason = optionalReason(body.reason);
         const expected = body.expectedEndsAt;

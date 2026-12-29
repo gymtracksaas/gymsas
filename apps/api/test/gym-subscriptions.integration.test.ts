@@ -236,6 +236,7 @@ it('requires a reason and extends an expired trial once from today', async () =>
   const extend = (body: unknown) => subscriptions.changeEnd(platformAdmin, atlas, trial.id, body);
   await expect(extend({ ...input, reason: ' ' })).rejects.toMatchObject({ status: 400 });
   await expect(extend({ ...input, days: 31 })).rejects.toMatchObject({ status: 400 });
+  await expect(subscriptions.changeEnd({ id: atlasOwner }, atlas, trial.id, input)).rejects.toMatchObject({ status: 403 });
   const result = await extend(input);
   expect(result.extensions).toHaveLength(1);
   expect(result.extensions[0]).toMatchObject({ days: 7, reason: input.reason });

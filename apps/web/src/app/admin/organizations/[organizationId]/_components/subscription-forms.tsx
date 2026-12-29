@@ -154,7 +154,9 @@ export function SubscriptionControls({ organizationId, subscription, endsOn, sta
 }) {
   return (
     <div className="mt-3 flex flex-wrap items-end gap-3">
-      <ChangeEndForm organizationId={organizationId} subscription={subscription} endsOn={endsOn} />
+      {!subscription.trial || started ? (
+        <ChangeEndForm organizationId={organizationId} subscription={subscription} endsOn={endsOn} />
+      ) : null}
       {started ? null : <RemoveForm organizationId={organizationId} subscription={subscription} />}
     </div>
   );

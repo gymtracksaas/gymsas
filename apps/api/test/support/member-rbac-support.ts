@@ -46,6 +46,7 @@ import { CashCommandController } from '../../src/payments/cash-command.controlle
 import { CashCommandService } from '../../src/payments/cash-command.service.js';
 import { ClosuresController } from '../../src/closures/closures.controller.js';
 import { ClosuresService } from '../../src/closures/closures.service.js';
+import { MemberAutoArchiveService } from '../../src/member-auto-archive/member-auto-archive.service.js';
 
 import { customerFixture } from './customer-postgres-harness.js';
 
@@ -125,8 +126,9 @@ export async function buildRbacTestApp(options: {
   database: DatabaseService;
   rollout: RbacRolloutState;
   verifyJwt: (token: string) => Promise<{ id: string }>;
+  config?: ConfigService;
 }): Promise<INestApplication> {
-  const { database, rollout, verifyJwt } = options;
+  const { database, rollout, verifyJwt, config } = options;
   const module = await Test.createTestingModule({
     controllers: [
       ClosuresController,
@@ -148,18 +150,19 @@ export async function buildRbacTestApp(options: {
       realCredentialGateProvider(database),
       { provide: SupabaseJwtService, useValue: { verify: verifyJwt } },
       { provide: RbacRolloutState, useValue: rollout },
-      { provide: ClosuresService, useValue: new ClosuresService(database, new CredentialGateService(database), rollout) },
-      { provide: MembersReadService, useValue: new MembersReadService(database, rollout) },
-      { provide: MembersWriteService, useValue: new MembersWriteService(database, rollout) },
+      { provide: ClosuresService, useValue: new ClosuresService(database, new CredentialGateService(database), rollout, config) },
+      { provide: MembersReadService, useValue: new MembersReadService(database, rollout, new CredentialGateService(database), config) },
+      { provide: MembersWriteService, useValue: new MembersWriteService(database, rollout, config) },
       { provide: RegisterAndCollectService, useValue: new RegisterAndCollectService(database, rollout) },
+      { provide: MemberAutoArchiveService, useValue: new MemberAutoArchiveService(database, config) },
       { provide: MembershipDeadlinesService, useValue: new MembershipDeadlinesService(database, rollout) },
       { provide: MessageTextsService, useValue: new MessageTextsService(database, new CredentialGateService(database), rollout) },
       { provide: RenewalService, useValue: new RenewalService(database, rollout) },
       { provide: MembershipPlansReadService, useValue: new MembershipPlansReadService(database) },
       { provide: MembershipPlansWriteService, useValue: new MembershipPlansWriteService(database) },
       { provide: MembershipsReadService, useValue: new MembershipsReadService(database, rollout) },
-      { provide: MembershipsWriteService, useValue: new MembershipsWriteService(database, rollout) },
-      { provide: MembershipPaymentService, useValue: new MembershipPaymentService(database, rollout) },
+      { provide: MembershipsWriteService, useValue: new MembershipsWriteService(database, rollout, config) },
+      { provide: MembershipPaymentService, useValue: new MembershipPaymentService(database, rollout, config) },
       { provide: FinancialReadService, useValue: new FinancialReadService(database, rollout) },
       { provide: FinancialWriteService, useValue: new FinancialWriteService(database, rollout) },
       { provide: CashCommandService, useValue: new CashCommandService(database, new ConfigService({}), rollout) },

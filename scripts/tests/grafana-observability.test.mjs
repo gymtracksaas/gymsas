@@ -13,7 +13,7 @@ execFileSync(process.execPath, [
   'manifests', manifests, 'Probe A,Probe B', 'Browser A',
 ]);
 
-function iteration(job, mocks) {
+function iteration(job, mocks, secrets = { get: async () => 'private-test-value' }) {
   const { spec } = JSON.parse(readFileSync(join(manifests, `gymtrack-${job}.json`), 'utf8'));
   const { script } = spec.settings.scripted ?? spec.settings.browser;
   const source = Buffer.from(script, 'base64').toString('utf8');
@@ -23,7 +23,6 @@ function iteration(job, mocks) {
     .replace('export default async function', 'return async function');
   const check = (value, assertions) => Object.values(assertions).every((assertion) => assertion(value));
   const fail = (message) => { throw new Error(message); };
-  const secrets = { get: async () => 'private-test-value' };
   return new Function('check', 'fail', 'secrets', 'http', 'browser', run)(
     check, fail, secrets, mocks.http, mocks.browser,
   );
@@ -38,6 +37,47 @@ test('the deployed DEV HTTP script stops the iteration for a bad status or body'
   response.status = 200;
   response.body = '{"status":"down"}';
   await assert.rejects(run, /did not return the expected response/);
+});
+
+test('the generated auth probe checks send the environment probe secret header', async () => {
+  for (const env of ['development', 'production']) {
+    const requests = [];
+    const requestedSecrets = [];
+    const secrets = {
+      get: async (name) => {
+        requestedSecrets.push(name);
+        return `value-for-${name}`;
+      },
+    };
+    const run = iteration(`${env}-auth-api`, {
+      http: {
+        get: (url, options) => {
+          requests.push({ url, options });
+          return { status: 401, body: '' };
+        },
+      },
+    }, secrets);
+    await run();
+    assert.equal(requests.length, 1);
+    assert.equal(
+      requests[0].options.headers['x-gymtrack-auth-probe'],
+      `value-for-gymtrack-${env}-auth-probe`,
+    );
+    assert.ok(requestedSecrets.includes(`gymtrack-${env}-auth-probe`));
+    if (env === 'development') {
+      assert.equal(
+        requests[0].options.headers['x-vercel-protection-bypass'],
+        'value-for-gymtrack-development-api-bypass',
+      );
+    } else {
+      assert.equal(requests[0].options.headers['x-vercel-protection-bypass'], undefined);
+      assert.equal(requestedSecrets.some((name) => name === 'gymtrack-development-api-bypass'), false);
+    }
+  }
+  const productionHealth = JSON.parse(readFileSync(join(manifests, 'gymtrack-production-api.json'), 'utf8'));
+  assert.ok(productionHealth.spec.settings.http);
+  const productionAuth = JSON.parse(readFileSync(join(manifests, 'gymtrack-production-auth-api.json'), 'utf8'));
+  assert.ok(productionAuth.spec.settings.scripted);
 });
 
 test('the deployed Members script stops the iteration with a sanitized error and closes the browser', async () => {
@@ -101,9 +141,20 @@ test('the operations generator keeps admission and acquisition separate and uniq
       assert.doesNotMatch(errorExpr, /"route":"\/unmatched"/);
       assert.match(errorExpr, /"route":"\/health"/);
       assert.match(errorExpr, /"route":"\/v1\/health\/database"/);
+      assert.match(errorExpr, /!=\s*`"probe":"auth-api"`/);
       assert.match(errorExpr, />= 20/);
       assert.equal(errorRule.spec.expressions.C.model.conditions[0].evaluator.params[0], 5);
-      assert.match(errorRule.spec.annotations.summary, /health probes and unmatched routes/);
+      assert.match(errorRule.spec.annotations.summary, /health probes, unmatched routes and the synthetic auth probe/);
+
+      const lowVolumeErrorRule = JSON.parse(readFileSync(join(directory, 'out', 'rules', `gymtrack-${env}-api-5xx-low-volume.json`), 'utf8'));
+      const lowVolumeErrorExpr = lowVolumeErrorRule.spec.expressions.A.model.expr;
+      assert.match(lowVolumeErrorExpr, /!=\s*`"probe":"auth-api"`/);
+      assert.match(lowVolumeErrorExpr, /< 20/);
+      assert.doesNotMatch(lowVolumeErrorExpr, />= 20/);
+      assert.equal(lowVolumeErrorRule.spec.expressions.C.model.conditions[0].evaluator.params[0], 0);
+      assert.equal(lowVolumeErrorRule.spec.annotations.__panelId__, '11');
+      assert.equal(lowVolumeErrorRule.spec.for, '5m');
+      assert.match(lowVolumeErrorRule.spec.annotations.summary, /fewer than 20 completed application requests/);
 
       const latencyRule = JSON.parse(readFileSync(join(directory, 'out', 'rules', `gymtrack-${env}-api-latency.json`), 'utf8'));
       const latencyExpr = latencyRule.spec.expressions.A.model.expr;
@@ -111,9 +162,21 @@ test('the operations generator keeps admission and acquisition separate and uniq
       assert.doesNotMatch(latencyExpr, /"route":"\/unmatched"/);
       assert.match(latencyExpr, /"route":"\/health"/);
       assert.match(latencyExpr, /"route":"\/v1\/health\/database"/);
+      assert.match(latencyExpr, /!=\s*`"probe":"auth-api"`/);
       assert.match(latencyExpr, />= 20/);
       assert.equal(latencyRule.spec.expressions.C.model.conditions[0].evaluator.params[0], 1);
-      assert.match(latencyRule.spec.annotations.summary, /health probes and unmatched routes/);
+      assert.match(latencyRule.spec.annotations.summary, /health probes, unmatched routes and the synthetic auth probe/);
+
+      const lowVolumeLatencyRule = JSON.parse(readFileSync(join(directory, 'out', 'rules', `gymtrack-${env}-api-latency-low-volume.json`), 'utf8'));
+      const lowVolumeLatencyExpr = lowVolumeLatencyRule.spec.expressions.A.model.expr;
+      assert.match(lowVolumeLatencyExpr, /quantile_over_time\(0\.95,/);
+      assert.match(lowVolumeLatencyExpr, /!=\s*`"probe":"auth-api"`/);
+      assert.match(lowVolumeLatencyExpr, /< 20/);
+      assert.doesNotMatch(lowVolumeLatencyExpr, />= 20/);
+      assert.equal(lowVolumeLatencyRule.spec.expressions.C.model.conditions[0].evaluator.params[0], 1);
+      assert.equal(lowVolumeLatencyRule.spec.annotations.__panelId__, '7');
+      assert.equal(lowVolumeLatencyRule.spec.for, '5m');
+      assert.match(lowVolumeLatencyRule.spec.annotations.summary, /fewer than 20 completed application requests/);
 
       const outageRule = JSON.parse(readFileSync(join(directory, 'out', 'rules', `gymtrack-${env}-auth-dependency-outage.json`), 'utf8'));
       const outageExpr = outageRule.spec.expressions.A.model.expr;
@@ -122,6 +185,7 @@ test('the operations generator keeps admission and acquisition separate and uniq
       assert.match(outageExpr, /"route":"unmatched"/);
       assert.doesNotMatch(outageExpr, /"route":"\/unmatched"/);
       assert.match(outageExpr, /"route":"\/health"/);
+      assert.match(outageExpr, /!=\s*`"probe":"auth-api"`/);
       assert.equal(outageRule.spec.expressions.C.model.conditions[0].evaluator.params[0], 2);
       assert.equal(outageRule.spec.for, '5m');
       assert.equal(outageRule.spec.noDataState, 'Ok');
@@ -129,11 +193,11 @@ test('the operations generator keeps admission and acquisition separate and uniq
 
       const rejectionRule = JSON.parse(readFileSync(join(directory, 'out', 'rules', `gymtrack-${env}-auth-rejection-spike.json`), 'utf8'));
       const rejectionExpr = rejectionRule.spec.expressions.A.model.expr;
-      assert.match(rejectionExpr, /invalid_token\|expired_token\|credential_gate_denied\|organization_denied\|permission_denied\|site_denied\|platform_admin_denied/);
-      assert.doesNotMatch(rejectionExpr, /missing_bearer|malformed_bearer/);
+      assert.match(rejectionExpr, /missing_bearer\|malformed_bearer\|invalid_token\|expired_token\|credential_gate_denied\|organization_denied\|permission_denied\|site_denied\|platform_admin_denied/);
       assert.match(rejectionExpr, /"route":"unmatched"/);
       assert.doesNotMatch(rejectionExpr, /"route":"\/unmatched"/);
       assert.match(rejectionExpr, /"route":"\/health"/);
+      assert.match(rejectionExpr, /!=\s*`"probe":"auth-api"`/);
       assert.match(rejectionExpr, />= 20/);
       assert.equal(rejectionRule.spec.expressions.C.model.conditions[0].evaluator.params[0], 25);
       assert.equal(rejectionRule.spec.for, '5m');
@@ -144,6 +208,10 @@ test('the operations generator keeps admission and acquisition separate and uniq
       const prefix = `gymtrack-${env}-`;
       for (const name of readdirSync(join(directory, 'out', 'rules')).filter((file) => file.startsWith(prefix))) {
         const rule = JSON.parse(readFileSync(join(directory, 'out', 'rules', name), 'utf8'));
+        const expression = rule.spec.expressions.A.model.expr;
+        if (expression.includes('http.server.request.completed')) {
+          assert.ok(expression.includes('!= `"probe":"auth-api"`'), name);
+        }
         if (env === 'dev') assert.equal(rule.spec.notificationSettings?.receiver, 'gymtrack-dev-email', name);
         else {
           assert.equal(rule.spec.notificationSettings, undefined, `${name} must not route notifications`);
@@ -216,6 +284,7 @@ test('the operations generator keeps admission and acquisition separate and uniq
       for (const route of ['/health', '/health/', '/health/database', '/health/database/', '/v1/health', '/v1/health/', '/v1/health/database', '/v1/health/database/', 'unmatched']) {
         assert.ok(panel.targets[0].expr.includes(`"route":"${route}"`), `${panel.id} excludes ${route}`);
       }
+      assert.ok(panel.targets[0].expr.includes('!= `"probe":"auth-api"`'), `${panel.id} excludes the auth probe`);
       assert.doesNotMatch(panel.targets[0].expr, /"route":"\/unmatched"/);
     }
     for (const { targets } of panels) {
@@ -227,10 +296,12 @@ test('the operations generator keeps admission and acquisition separate and uniq
         for (const route of ['/health', '/health/', '/health/database', '/health/database/', '/v1/health', '/v1/health/', '/v1/health/database', '/v1/health/database/', 'unmatched']) {
           assert.ok(expr.includes(`"route":"${route}"`), `panel ${panel.id} excludes ${route}`);
         }
+        assert.ok(expr.includes('!= `"probe":"auth-api"`'), `panel ${panel.id} excludes the auth probe`);
         assert.doesNotMatch(expr, /"route":"\/unmatched"/, `panel ${panel.id} uses the exact unmatched value`);
       }
     }
     assert.match(panel(30).targets[0].expr, /instance_first_request/);
+    assert.doesNotMatch(panel(30).targets[0].expr, /"probe":"auth-api"/);
     assert.match(authByCategory.targets[0].expr, /sum by \(auth_failure\)/);
     assert.equal(authOutageVsDenial.targets.length, 3);
     assert.match(authOutageVsDenial.targets[0].expr, /jwks_unavailable\|verification_unavailable\|credential_gate_unavailable/);

@@ -82,6 +82,21 @@ test("missing names and codes never leave a hole or show an identifier", () => {
   assert.equal(sentence("membership_plan.created", { ...named("membership_plan", null), changes: [change("name", null, "Annuel")] }), "a créé la formule « Annuel »");
 });
 
+test("automatic archive lines name GymTrack and explain the six-month delay", () => {
+  assert.equal(historySentence(entry("member.auto_archived", { actor: null, member }), sites), "GymTrack a archivé automatiquement le membre 124");
+  assert.equal(historySentence(entry("member.auto_archived", { member }), sites), "GymTrack a archivé automatiquement le membre 124");
+  assert.equal(historySentence(entry("member.auto_archived", { actor: null }), sites), "GymTrack a archivé automatiquement un membre");
+  assert.equal(
+    historySentence(entry("member.auto_archive_kept", { member }), sites),
+    "Karim Alaoui a gardé le membre 124 : pas d’archivage automatique avant 6 mois",
+  );
+  assert.equal(
+    historySentence(entry("member.auto_archive_kept", { actor: null })),
+    "Auteur inconnu a gardé un membre : pas d’archivage automatique avant 6 mois",
+  );
+  assert.doesNotMatch(historySentence(entry("member.auto_archived", { actor: null, member }), sites), /Auteur inconnu/);
+});
+
 test("old and new values are written for people", () => {
   assert.deepEqual(texts(entry("member.updated", { changes: [change("phone", "+212600000001", null), change("status", "active", "inactive"), change("status", "active", "frozen")] })), [
     "Téléphone : +212600000001 → Non renseigné", "Statut : Actif → Inactif", "Statut : Actif → Statut inconnu",
