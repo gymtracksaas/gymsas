@@ -327,3 +327,5 @@ membership, period or payment.
 Migration `20261229160000` adds the worker functions, role, triggers and owner
 support on top of the storage from `20261229102208`. Do not enable the flag or
 schedule the route until the deployment has applied it.
+
+For activation, checks, monitoring, recovery and rollback, see [automatic member archive operations](../production/member-auto-archive.md).

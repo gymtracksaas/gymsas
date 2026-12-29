@@ -8,6 +8,7 @@ This guide owns telemetry configuration, activation, privacy rules, dashboards, 
 | --- | --- |
 | API metrics, logs and traces | Grafana, `service_name="gymtrack-api"`, separated by `deployment_environment_name`. Throughput, p50/p95 and route rankings use one Loki event per completed request |
 | Database and pooler | The Supabase Project dashboard, one feed per project. Use the [Supabase guide](supabase-agent.md) for `pg_stat_statements`, Advisors and logs. The API's `/health/database` checks that the API can use the database with its runtime role |
+| Automatic member archive | [Operations runbook](../production/member-auto-archive.md) for its daily job, logs, platform notifications and external missed-run alert |
 | External traffic | [Synthetic checks](#schedule-and-verify-external-checks) for the homepage, API health, database readiness, the signed-out redirect and API auth rejection, plus an optional browser sign-in |
 | App usage | [PostHog](#web-analytics-contract-posthog), consented events only |
 | Browser and web server errors | [Sentry](sentry-agent.md#web-error-contract-sentry), sanitized |

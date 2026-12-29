@@ -89,6 +89,8 @@ before enabling `AUTO_ARCHIVE_ENABLED`. The API job connects only as
 the archive claim/apply/alert functions, and the archive role cannot read
 business tables.
 
+Role login, activation, checks and rollback are in [automatic member archive operations](production/member-auto-archive.md).
+
 ## PROD releases (owner-controlled)
 
 The owner authorizes each production release ([standing authorization](../AGENTS.md#standing-authorization)). An authorized merge of `develop` into `main` can then apply the waiting reviewed migrations, as one step of the [automated release](production/rollout.md#automated-release). Nobody runs PROD SQL by hand next to it. If it stops, SQL by hand needs a [separate owner authorization](production/emergency-recovery.md#what-each-authorization-covers). Gates, rehearsal and recovery are in [production/database-release.md](production/database-release.md).
