@@ -61,10 +61,10 @@ export async function updateMembershipAction(state: MembershipFormState, data: F
 
   const outcome = await updateMembership(createCustomerApiRequester(), { organizationId, membershipId, fields });
   if (!outcome.ok) return { ...EMPTY, message: outcome.message, ...(outcome.outcomeUnknown ? { outcomeUnknown: true } : {}) };
+  const savedHref = `/dashboard/memberships/${encodeURIComponent(membershipId)}?organization=${encodeURIComponent(outcome.organizationId)}`;
+  if (data.get("inDialog") === "true") return { message: null, savedHref, refreshOnClose: true };
   revalidatePath("/dashboard/memberships");
   revalidatePath(`/dashboard/memberships/${membershipId}`);
   revalidatePath(`/dashboard/members/${outcome.membership.memberId}`);
-  const savedHref = `/dashboard/memberships/${encodeURIComponent(membershipId)}?organization=${encodeURIComponent(outcome.organizationId)}`;
-  if (data.get("inDialog") === "true") return { message: null, savedHref };
   redirect(savedHref);
 }
