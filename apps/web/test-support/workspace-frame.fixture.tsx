@@ -27,6 +27,7 @@ const memberSearch: MemberSearchWorkspace = {
     canSettleWithCollect: false,
     canReverse: false,
     canCancelUnpaid: false,
+    canCorrectImport: false,
     cashPinRequired: false,
     hasCashPin: false,
     siteTimeZones: {},

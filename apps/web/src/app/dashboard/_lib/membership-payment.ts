@@ -47,6 +47,7 @@ export interface MembershipSummary {
   membershipEndDate: string | null;
   membershipEnded: boolean | null;
   payment: MembershipPaymentWord;
+  imported: boolean;
   dueMembershipId: string | null;
   duePeriodId: string | null;
   dueAmountMinor: string | null;
@@ -114,6 +115,7 @@ export function parseMembershipSummary(value: unknown): MembershipSummary {
     membershipEndDate: endDate,
     membershipEnded: ended as boolean | null,
     payment: payment as MembershipPaymentWord,
+    imported: row.imported === true,
     dueMembershipId,
     duePeriodId,
     dueAmountMinor,
@@ -135,6 +137,7 @@ export function priceFromMinor(minor: string): string {
 }
 
 export function membershipPaymentText(summary: MembershipSummary): string {
+  if (summary.imported && summary.payment === "unrecorded") return "Repris de votre ancien fichier";
   if (summary.payment === "unpaid" && summary.dueAmountMinor !== null) {
     return `${membershipPaymentWords.unpaid} · ${formatMad(summary.dueAmountMinor)}`;
   }
@@ -143,7 +146,7 @@ export function membershipPaymentText(summary: MembershipSummary): string {
 
 export function membershipDateText(summary: MembershipSummary): string {
   if (summary.membershipEndDate === null) return "Sans abonnement";
-  if (summary.payment === "unrecorded" && summary.membershipStartDate !== null) {
+  if (!summary.imported && summary.payment === "unrecorded" && summary.membershipStartDate !== null) {
     return `Du ${formatSiteDate(summary.membershipStartDate)} au ${formatSiteDate(summary.membershipEndDate)}`;
   }
   if (summary.membershipEnded) return `Expiré le ${formatSiteDate(summary.membershipEndDate)}`;

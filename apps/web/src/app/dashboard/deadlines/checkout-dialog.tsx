@@ -285,10 +285,11 @@ export default function CheckoutDialog({ capabilities, task, dismiss, onCloseAut
 
   const timeZone = period?.timeZone ?? (summary ? capabilities.siteTimeZones[summary.site.id.toLowerCase()] : undefined) ?? MOROCCO_TIME_ZONE;
   const canCollectPeriod = capabilities.canCollect && period && !receipt && !period.paymentId && ["unpaid", "overdue"].includes(period.state);
+  const importedSettlement = task.kind === "settle" && debtSummary?.imported === true;
   const ready = !done && !memberGone && (showCode || !!canCollectPeriod || correction ||
     (task.kind === "renew" && !!plan && !!end && !!effectivePayment && (planChange === null || planChange.planActive)) ||
-    (task.kind === "settle" && !!settlement && !!effectivePayment));
-  const choiceReady = task.kind === "renew" ? !!plan && !!end : task.kind === "settle" ? !!settlement : false;
+    (task.kind === "settle" && !!settlement && !!effectivePayment && !importedSettlement));
+  const choiceReady = task.kind === "renew" ? !!plan && !!end : task.kind === "settle" ? !!settlement && !importedSettlement : false;
   const target = task.kind === "cash" ? task.row : null;
   const sendable = done && !correction && receipt && !receipt.reversed && !summary && period &&
     target?.membershipId && target.memberNumber && target.phone !== undefined
@@ -315,6 +316,9 @@ export default function CheckoutDialog({ capabilities, task, dismiss, onCloseAut
         Du {formatSiteDate(period.from)} au {formatSiteDate(new Date(Date.parse(period.until + "T00:00:00Z") - 86400000).toISOString().slice(0,10))}</p>}
       {!showCode && task.kind === "settle" && settlement && <p className="mt-1 rounded-xl bg-muted px-4 py-3 text-sm text-muted-foreground tabular-nums">
         {formatPrice(settlement.price)} · du {formatSiteDate(settlement.startDate)} au {formatSiteDate(settlement.endDate)}
+      </p>}
+      {!showCode && importedSettlement && <p className="mt-3 rounded-xl border border-border bg-muted px-4 py-3 text-sm text-muted-foreground" role="status">
+        Abonnement repris de votre ancien fichier : aucun paiement n’est à enregistrer pour cette période.
       </p>}
       {!showCode && summary && <ReceiptSummaryCard className="my-3" operation={task.kind === "renew" ? "renewal" : "late-payment"} receipt={summary} timeZone={timeZone} />}
       {!showCode && receipt && !summary && <p className="my-3 break-all text-sm tabular-nums">Reçu {receipt.id}<br/>{receipt.receivedAtText || formatSiteDateTime(receipt.receivedAt, timeZone)}</p>}
@@ -351,7 +355,7 @@ export default function CheckoutDialog({ capabilities, task, dismiss, onCloseAut
         </>}
         {!showCode && task.kind === "renew" && options && !done && !correction && plan && <PaymentChoiceField canCollect={capabilities.canRenewWithCollect}
           disabled={frozen || (planChange !== null && !planChange.planActive)} free={free} onChange={setPayment} value={effectivePayment} />}
-        {!showCode && task.kind === "settle" && settlement && !done && <PaymentChoiceField canCollect={capabilities.canSettleWithCollect}
+        {!showCode && task.kind === "settle" && settlement && !done && !importedSettlement && <PaymentChoiceField canCollect={capabilities.canSettleWithCollect}
           disabled={frozen} free={settleFree} onChange={setPayment} value={effectivePayment} />}
         {!showCode && choiceReady && debtNotice && !done && <p className="rounded-lg border border-warning-border bg-warning/40 px-3 py-2 text-sm text-warning-foreground" role="status">{debtNotice}</p>}
         {!showCode && task.kind === "renew" && changedMatch && !done && <div aria-live="polite" className="rounded-lg border border-warning-border bg-warning/40 px-3 py-2 text-sm text-warning-foreground" role="status">

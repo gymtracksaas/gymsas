@@ -2,11 +2,12 @@
 
 import { requestCustomerApi, type CustomerApiResult } from "@/lib/api/customer-api";
 import type { MeContextOrganization } from "@/lib/api/me-context";
+import { validCalendarDate } from "../../../lib/api/timestamp.ts";
 
 import { parseMembershipCreationSaved } from "../_lib/membership-creation.ts";
 import type { PaymentChoice } from "../_lib/membership-payment.ts";
 import { invalid, message, record, organizationSite, safeId, sitedReceipt, siteReceipt, type CheckoutOutcome, type PaymentReceipt } from "./checkout-response";
-import { canCancelUnpaidMembership, canCollectCash, canRenewWithCollect, canRenewWithoutCollect, canSettleMembershipWithCollect, canSettleMembershipWithoutCollect } from "./contracts";
+import { canCancelUnpaidMembership, canCollectCash, canCorrectImportedCoverage, canRenewWithCollect, canRenewWithoutCollect, canSettleMembershipWithCollect, canSettleMembershipWithoutCollect } from "./contracts";
 import { withRecordedAtText, type ReceiptSummary } from "./receipt";
 import { parseRenewalResult, type RenewalResult } from "./renewal-contract";
 import { renewalAttemptBody, type RenewalAttempt } from "./renewal-attempt";
@@ -135,6 +136,41 @@ export async function cancelUnpaidMembership(
   if (!result.ok) {
     return result.failure === "conflict"
       ? { ok: false, message: "Cet abonnement ne peut plus être annulé : un paiement existe déjà ou aucun montant non payé n’est à annuler. Rien n’a été modifié." }
+      : message(result);
+  }
+  return { ok: true, data: result.data };
+}
+
+export async function correctImportedCoverage(
+  org: string,
+  key: string,
+  membershipId: string,
+  expectedEndDate: string,
+  endDate: string,
+  reason: string,
+): Promise<CheckoutOutcome<{ id: string; endDate: string }>> {
+  const trimmed = reason.trim();
+  if (!safeId(membershipId) || !UUID.test(key) || !validCalendarDate(expectedEndDate) || !validCalendarDate(endDate) ||
+    !trimmed || trimmed.length > 500) return invalid;
+  const result = await requestCustomerApi({
+    organizationId: org,
+    authorizeOrganization: canCorrectImportedCoverage,
+    path: `/memberships/${membershipId}/correct-import`,
+    method: "POST",
+    idempotencyKey: key,
+    body: { expectedEndDate, endDate, reason: trimmed },
+    validateResponse: (value) => {
+      const row = record(value);
+      if (typeof row.id !== "string" || row.id.toLowerCase() !== membershipId.toLowerCase() ||
+        typeof row.endDate !== "string" || !validCalendarDate(row.endDate)) {
+        throw new Error("Invalid import correction");
+      }
+      return { id: row.id, endDate: row.endDate };
+    },
+  });
+  if (!result.ok) {
+    return result.failure === "conflict"
+      ? { ok: false, message: "Cette date ne peut plus être corrigée : la date a changé ou la nouvelle date chevauche un autre abonnement. Rien n’a été modifié." }
       : message(result);
   }
   return { ok: true, data: result.data };

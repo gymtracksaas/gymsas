@@ -61,9 +61,15 @@ export type Deadline = {
   date: string;
   amountMinor: string | null;
   paymentState: keyof typeof paymentLabels;
+  imported: boolean;
 };
 
+export const IMPORTED_COVERAGE_LABEL = "Repris de votre ancien fichier";
 export const PLAN_UNKNOWN_LABEL = "Formule inconnue";
+
+export function deadlinePaymentLabel(row: Pick<Deadline, "paymentState" | "imported">): string {
+  return row.imported && row.paymentState === "review" ? IMPORTED_COVERAGE_LABEL : paymentLabels[row.paymentState];
+}
 
 type MembershipPeriod = {
   id: string;
@@ -137,7 +143,7 @@ export function deadlinePage(value: unknown): { items: Deadline[]; hasMore: bool
 
 export function deadlineRow(value: unknown): Deadline {
   if (!value || typeof value !== "object") throw new Error("Invalid deadline");
-  const { membershipId, memberId, siteId, periodId, name, firstName, memberCode, memberNumber, phone, site, plan, date, amountMinor, paymentState } = value as Record<string, unknown>;
+  const { membershipId, memberId, siteId, periodId, name, firstName, memberCode, memberNumber, phone, site, plan, date, amountMinor, paymentState, imported } = value as Record<string, unknown>;
   if (typeof membershipId !== "string" || typeof memberId !== "string" || !UUID.test(memberId) ||
     typeof siteId !== "string" || !UUID.test(siteId) ||
     !(amountMinor === null || (typeof amountMinor === "string" && /^\d+$/.test(amountMinor))) || !(periodId === null || typeof periodId === "string") ||
@@ -148,7 +154,7 @@ export function deadlineRow(value: unknown): Deadline {
     typeof paymentState !== "string" || !Object.hasOwn(paymentLabels, paymentState)) {
     throw new Error("Invalid deadline");
   }
-  return { membershipId, memberId, siteId, periodId, name, firstName: firstName ?? null, memberCode: parseMemberCode(memberCode), memberNumber, phone, site, plan, date, amountMinor, paymentState: paymentState as keyof typeof paymentLabels };
+  return { membershipId, memberId, siteId, periodId, name, firstName: firstName ?? null, memberCode: parseMemberCode(memberCode), memberNumber, phone, site, plan, date, amountMinor, paymentState: paymentState as keyof typeof paymentLabels, imported: imported === true };
 }
 
 export function deadlineExport(value: unknown): ReadableStream<Uint8Array> {
@@ -238,5 +244,9 @@ export function canReverseCash(organization: MeContextOrganization): boolean {
 }
 
 export function canCancelUnpaidMembership(organization: MeContextOrganization): boolean {
+  return organization.status === "active" && organization.role === "owner";
+}
+
+export function canCorrectImportedCoverage(organization: MeContextOrganization): boolean {
   return organization.status === "active" && organization.role === "owner";
 }

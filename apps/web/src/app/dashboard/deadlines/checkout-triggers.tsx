@@ -53,7 +53,7 @@ export function RowActions({ row }: { row: Deadline }) {
   return <div className="flex flex-wrap items-center gap-2 sm:flex-nowrap">
     <PeriodCashButton paymentState={row.paymentState}
       target={{ membershipId: row.membershipId, periodId: row.periodId, name: row.name, memberCode: row.memberCode, memberNumber: row.memberNumber, phone: row.phone, site: row.site }} />
-    {row.paymentState === "review" && <SettlementButton target={{ membershipId: row.membershipId, memberId: row.memberId, name: row.name, memberCode: row.memberCode, memberNumber: row.memberNumber, phone: row.phone, site: row.site }} />}
+    {row.paymentState === "review" && !row.imported && <SettlementButton target={{ membershipId: row.membershipId, memberId: row.memberId, name: row.name, memberCode: row.memberCode, memberNumber: row.memberNumber, phone: row.phone, site: row.site }} />}
     {workspace.canRenew && <RenewButton membership={{ memberId: row.memberId, membershipId: row.membershipId, name: row.name, memberCode: row.memberCode, memberNumber: row.memberNumber, site: row.site }} />}
   </div>;
 }

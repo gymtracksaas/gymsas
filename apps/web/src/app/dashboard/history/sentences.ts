@@ -169,6 +169,13 @@ function actionWords(entry: HistoryEntry, sites: readonly { id: string; name: st
     }
     case "membership.updated":
       return `a modifié l’abonnement ${ofMember(entry)}`;
+    case "membership.import_corrected": {
+      const change = entry.changes.find((item) => item.field === "endDate");
+      const from = change?.from ? formatSiteDate(change.from) : "";
+      const to = change?.to ? formatSiteDate(change.to) : "";
+      const dates = from && to ? ` : du ${from} au ${to}` : "";
+      return `a corrigé la date reprise de l’abonnement ${ofMember(entry)}${dates}`;
+    }
     case "closure.membership_extended":
       return `a étendu l’abonnement ${ofMember(entry)} après une fermeture`;
     case "closure.membership_undo":
