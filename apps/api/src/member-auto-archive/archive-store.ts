@@ -3,7 +3,9 @@ import { UUID_PATTERN } from '../customer-domain/validation/scalars.js';
 import {
   isArchiveAction,
   isArchiveReason,
+  type ArchiveAction,
   type ArchiveBatchDecision,
+  type ArchiveReason,
   type ArchiveWorkItem,
 } from './archive-decision.js';
 
@@ -32,11 +34,17 @@ export type ArchiveBatchSummary = AppliedRecord & {
 const isoInstant = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?(?:Z|[+-]\d{2}:\d{2})$/;
 const statuses = ['active', 'suspended', 'provisioning'] as const;
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isUnknownArray(value: unknown): value is readonly unknown[] {
+  return Array.isArray(value);
+}
+
 function object(value: unknown, label: string): Record<string, unknown> {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
-    throw new Error(`Invalid ${label}`);
-  }
-  return value as Record<string, unknown>;
+  if (!isRecord(value)) throw new Error(`Invalid ${label}`);
+  return value;
 }
 
 function keys(value: Record<string, unknown>, expected: readonly string[], label: string) {
@@ -97,7 +105,8 @@ function parseMember(value: unknown): ArchiveWorkItem {
     'organizationId', 'memberId', 'revision', 'registeredOn', 'coverageEndsOn', 'returnedOn',
     'keptOn', 'paidOn', 'archived', 'organizationStatus', 'notice',
   ], 'archive member');
-  if (typeof member.archived !== 'boolean') throw new Error('Invalid archived flag');
+  const archived = member.archived;
+  if (typeof archived !== 'boolean') throw new Error('Invalid archived flag');
   let notice: ArchiveWorkItem['notice'] = null;
   if (member.notice !== null) {
     const noticeValue = object(member.notice, 'archive notice');
@@ -116,7 +125,7 @@ function parseMember(value: unknown): ArchiveWorkItem {
     returnedOn: optionalDate(member.returnedOn, 'return date'),
     keptOn: optionalDate(member.keptOn, 'kept date'),
     paidOn: optionalDate(member.paidOn, 'payment date'),
-    archived: member.archived,
+    archived,
     organizationStatus: status(member.organizationStatus),
     notice,
   };
@@ -128,8 +137,9 @@ export function parseArchiveClaim(value: unknown, limit: number): ClaimRecord {
   keys(claim, ['now', 'previousBatchAt', 'claimed', 'deferred', 'members'], 'archive claim');
   const claimed = integer(claim.claimed, 0, limit, 'claimed');
   const deferred = integer(claim.deferred, 0, claimed, 'deferred');
-  if (!Array.isArray(claim.members)) throw new Error('Invalid archive members');
-  const members = claim.members.map((entry) => parseMember(entry));
+  const rawMembers = claim.members;
+  if (!isUnknownArray(rawMembers)) throw new Error('Invalid archive members');
+  const members = rawMembers.map((entry) => parseMember(entry));
   if (members.length !== claimed - deferred) throw new Error('Archive member count mismatch');
   return {
     now: instant(claim.now, 'archive time'),
@@ -158,7 +168,9 @@ function parseDecision(value: unknown): ArchiveBatchDecision {
     'reason', 'keepsNotice', 'archiveOn',
   ]);
   if (Object.keys(decision).some((key) => !known.has(key))) throw new Error('Invalid archive decision keys');
-  if (!isArchiveAction(decision.action)) throw new Error('Invalid archive action');
+  const rawAction = decision.action;
+  if (!isArchiveAction(rawAction)) throw new Error('Invalid archive action');
+  const action: ArchiveAction = rawAction;
   if (decision.nextActionAt !== null && decision.nextActionAt !== undefined
     && (!(decision.nextActionAt instanceof Date) || !Number.isFinite(decision.nextActionAt.getTime()))) {
     throw new Error('Invalid archive next action');
@@ -168,15 +180,18 @@ function parseDecision(value: unknown): ArchiveBatchDecision {
     ? null : calendarDate(decision.keptOn, 'decision kept date');
   const anchorOn = decision.anchorOn === null || decision.anchorOn === undefined
     ? null : calendarDate(decision.anchorOn, 'decision anchor');
-  const reason = decision.reason === null || decision.reason === undefined
-    ? null : decision.reason;
-  if (reason !== null && !isArchiveReason(reason)) throw new Error('Invalid archive reason');
+  let reason: ArchiveReason | null = null;
+  if (decision.reason !== null && decision.reason !== undefined) {
+    const rawReason = decision.reason;
+    if (!isArchiveReason(rawReason)) throw new Error('Invalid archive reason');
+    reason = rawReason;
+  }
   if (decision.keepsNotice !== undefined && typeof decision.keepsNotice !== 'boolean') {
     throw new Error('Invalid keeps notice');
   }
   const keepsNotice = decision.keepsNotice === true;
-  if (decision.action === 'wait' && nextActionAt === null) throw new Error('Wait decision needs a date');
-  if (decision.action === 'notify') {
+  if (action === 'wait' && nextActionAt === null) throw new Error('Wait decision needs a date');
+  if (action === 'notify') {
     if (nextActionAt === null || anchorOn === null || reason === null) throw new Error('Notify decision is incomplete');
   }
   if (decision.archiveOn !== null && decision.archiveOn !== undefined) calendarDate(decision.archiveOn, 'decision archive');
@@ -184,7 +199,7 @@ function parseDecision(value: unknown): ArchiveBatchDecision {
     organizationId: uuid(decision.organizationId, 'decision organization id'),
     memberId: uuid(decision.memberId, 'decision member id'),
     revision: uuid(decision.revision, 'decision revision'),
-    action: decision.action,
+    action,
     anchorOn: anchorOn ?? '',
     reason: reason ?? 'never_subscribed',
     archiveOn: decision.archiveOn === null || decision.archiveOn === undefined

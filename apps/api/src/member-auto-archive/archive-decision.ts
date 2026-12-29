@@ -147,7 +147,7 @@ export function decideArchive(member: ArchiveCandidate, now: Date): ArchiveDecis
 }
 
 export function isArchiveReason(value: unknown): value is ArchiveReason {
-  return typeof value === 'string' && reasonValues.includes(value as ArchiveReason);
+  return typeof value === 'string' && reasonValues.some((reason) => reason === value);
 }
 
 export function isArchiveAction(value: unknown): value is ArchiveAction {

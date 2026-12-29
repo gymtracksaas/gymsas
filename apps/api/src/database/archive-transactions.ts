@@ -21,6 +21,10 @@ export type ArchiveJobHooks = {
 
 export type ArchiveAlertKind = 'failed' | 'backlog' | 'missed';
 
+function isUnknownArray(value: unknown): value is readonly unknown[] {
+  return Array.isArray(value);
+}
+
 function errorCode(error: unknown): string | undefined {
   const seen = new Set<unknown>();
   const queue: unknown[] = [error];
@@ -30,11 +34,10 @@ function errorCode(error: unknown): string | undefined {
     if (!current || typeof current !== 'object' || seen.has(current)) continue;
     seen.add(current);
     visited += 1;
-    const candidate = current as { code?: unknown; cause?: unknown; errors?: unknown };
-    if (typeof candidate.code === 'string') return candidate.code;
-    if (candidate.cause !== undefined) queue.push(candidate.cause);
-    if (Array.isArray(candidate.errors)) {
-      for (const nested of candidate.errors) queue.push(nested);
+    if ('code' in current && typeof current.code === 'string') return current.code;
+    if ('cause' in current && current.cause !== undefined) queue.push(current.cause);
+    if ('errors' in current && isUnknownArray(current.errors)) {
+      for (const nested of current.errors) queue.push(nested);
     }
   }
   return undefined;
