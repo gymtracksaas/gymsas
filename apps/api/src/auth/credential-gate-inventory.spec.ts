@@ -8,6 +8,7 @@ import { AdminLifecycleController } from '../admin-lifecycle/admin-lifecycle.con
 import { AdminProvisioningController } from '../admin-provisioning/admin-provisioning.controller.js';
 import { OwnerInvitationsController } from '../owner-invitations/owner-invitations.controller.js';
 import { GymDetailsController } from '../gym-details/gym-details.controller.js';
+import { SetupChecklistController } from '../setup-checklist/setup-checklist.controller.js';
 import { GymHistoryController } from '../gym-history/gym-history.controller.js';
 import { DashboardOverviewController } from '../dashboard-overview/dashboard-overview.controller.js';
 import { AccessCheckController } from '../me/access-check.controller.js';
@@ -42,7 +43,7 @@ const controllers = [
   AccessCheckController, AnnouncementManagementController, AnnouncementsController, ClosuresController, DashboardOverviewController, MemberImportsController, MembersController, MembershipDeadlinesController, MembershipPlansController,
   MembershipsController, CashCommandController, MembershipPeriodsController, PaymentsController,
   SitesController, StaffRolesController, StaffController, ProfilePhotosController, SessionActivityController,
-  GymDetailsController, GymHistoryController, MessageTextsController, NotificationsController, OwnerSubscriptionController,
+  GymDetailsController, SetupChecklistController, GymHistoryController, MessageTextsController, NotificationsController, OwnerSubscriptionController,
 ];
 
 const writesGatedInTransaction = [
@@ -59,7 +60,7 @@ const writesGatedInTransaction = [
   'StaffController.previewAssignment', 'StaffController.reissueCredential', 'StaffController.resetCashPin', 'StaffRolesController.confirmEdit',
   'StaffRolesController.create', 'StaffRolesController.previewEdit',
   'ProfilePhotosController.writeMember', 'ProfilePhotosController.removeMember',
-  'GymDetailsController.update',
+  'GymDetailsController.update', 'SetupChecklistController.update',
   'ProfilePhotosController.writeOwn', 'ProfilePhotosController.removeOwn',
   'ProfilePhotosController.writeOrganization', 'ProfilePhotosController.removeOrganization',
   'SessionActivityController.renew',

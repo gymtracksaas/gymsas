@@ -21,6 +21,7 @@ import { visibleMembershipEntrySummary } from '../me/me.service.js';
 import { OwnerSubscriptionService } from '../gym-subscriptions/owner-subscription.service.js';
 import { cashSummaryPermission, FinancialReadService } from '../payments/financial-read.service.js';
 import { platformAdminEligibility } from '../platform-admin/platform-admin.service.js';
+import { bindStaffAdminScope } from '../staff/staff-scope.js';
 import { isDatabaseTimeout, recordRequestMetric, runObservedDatabaseTransaction } from '../telemetry/telemetry.database.js';
 
 const deadlinePage = { limit: 6, offset: 0 };
@@ -28,7 +29,7 @@ const deadlinePage = { limit: 6, offset: 0 };
 export const DASHBOARD_REQUEST_BUDGET_MS = 8_000;
 const DASHBOARD_CLEANUP_RESERVE_MS = 1_000;
 
-type DashboardSection = 'dashboard_subscription' | 'dashboard_upcoming' | 'dashboard_expired' | 'dashboard_overdue' | 'dashboard_cash_summary';
+type DashboardSection = 'dashboard_setup_checklist' | 'dashboard_subscription' | 'dashboard_upcoming' | 'dashboard_expired' | 'dashboard_overdue' | 'dashboard_cash_summary';
 type SectionTimeoutState = { effectiveMs: number | undefined };
 
 const identityStatementTimeoutMs = 5_000;
@@ -49,6 +50,7 @@ type DashboardEntryProjection = {
 };
 
 const sectionStatementTimeoutMs: Record<DashboardSection, number> = {
+  dashboard_setup_checklist: 2_000,
   dashboard_subscription: 1_000,
   dashboard_upcoming: 2_000,
   dashboard_expired: 2_000,
@@ -89,7 +91,7 @@ export class DashboardOverviewService {
         start();
         return { route: entry.route };
       }
-      const { scope, workspace, sectionTimeoutSet } = await resolveScopeWithWorkspace(
+      const { scope, workspace, sectionTimeoutSet, setupChecklist } = await resolveScopeWithWorkspace(
         tx, user, entry.organizationId, this.rbacRollout, sectionStatementTimeoutMs.dashboard_upcoming,
       );
       const canReadDeadlines = isCustomerPermissionEffective(scope, deadlinePermission, this.rbacRollout)
@@ -104,6 +106,20 @@ export class DashboardOverviewService {
       const timeout: SectionTimeoutState = {
         effectiveMs: sectionTimeoutSet ? sectionStatementTimeoutMs.dashboard_upcoming : initialTimeoutMs,
       };
+      if (scope.role === 'owner' && scope.organizationStatus === 'active' && setupChecklist?.visible === true) {
+        const skippedSteps = setupChecklist.skippedSteps;
+        const checklist = await readSection(
+          tx, signal, deadline, timeout, 'dashboard_setup_checklist',
+          async (section, _rearm, sectionTimeoutMs) => {
+            await runObservedDatabaseTransaction('staff_admin_scope_bind', async () =>
+              bindStaffAdminScope(section, scope, sectionTimeoutMs),
+            );
+            return readSetupChecklist(section, scope.organizationId, skippedSteps);
+          },
+          true,
+        );
+        delivery.push({ setupChecklist: checklist ?? null });
+      }
       const ownerSub = this.ownerSubscription;
       if (scope.role === 'owner' && ownerSub) {
         const subscriptionRead = await readSection(
@@ -325,6 +341,79 @@ async function readSection<T>(
   } catch (error) {
     return degradedSection(error, signal, timeout);
   }
+}
+
+type SetupChecklistRow = {
+  gym: boolean;
+  plan: boolean;
+  member: boolean;
+  staff: boolean;
+  payment: boolean;
+};
+
+type SetupChecklist = {
+  steps: {
+    gym: boolean;
+    plan: boolean;
+    member: boolean;
+    staff: boolean;
+    payment: boolean;
+  };
+  skippedSteps: 'staff'[];
+};
+
+async function readSetupChecklist(
+  tx: DatabaseTransaction,
+  organizationId: string,
+  skippedSteps: 'staff'[],
+): Promise<SetupChecklist> {
+  const [row] = await tx.execute<SetupChecklistRow>(sql`
+    SELECT
+      EXISTS (
+        SELECT 1 FROM app.organizations AS organization
+        WHERE organization.id = ${organizationId}
+          AND organization.logo_version IS NOT NULL
+          AND (
+            btrim(COALESCE(organization.phone, '')) <> ''
+            OR btrim(COALESCE(organization.address, '')) <> ''
+          )
+        LIMIT 1
+      ) AS gym,
+      EXISTS (
+        SELECT 1 FROM app.membership_plans AS plan
+        WHERE plan.organization_id = ${organizationId}
+        LIMIT 1
+      ) AS plan,
+      EXISTS (
+        SELECT 1 FROM app.customers AS customer
+        WHERE customer.organization_id = ${organizationId}
+          AND customer.archived_at IS NULL
+        LIMIT 1
+      ) AS member,
+      EXISTS (
+        SELECT 1 FROM app.staff_memberships AS membership
+        WHERE membership.organization_id = ${organizationId}
+          AND membership.revoked_at IS NULL
+          AND membership.role IS DISTINCT FROM 'owner'
+        LIMIT 1
+      ) AS staff,
+      EXISTS (
+        SELECT 1 FROM app.payments AS payment
+        WHERE payment.organization_id = ${organizationId}
+        LIMIT 1
+      ) AS payment
+  `);
+  if (!row) throw new Error('Missing dashboard setup checklist projection');
+  return {
+    steps: {
+      gym: row.gym === true,
+      plan: row.plan === true,
+      member: row.member === true,
+      staff: row.staff === true,
+      payment: row.payment === true,
+    },
+    skippedSteps,
+  };
 }
 
 type LateLists = { expired?: DeadlinePreviewPage; overdue?: DeadlinePreviewPage };

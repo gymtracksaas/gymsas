@@ -1,6 +1,7 @@
 import { ActionLink } from "@/components/actions";
 import { AppScreen } from "@/components/app-screen";
 import { PageHeader } from "@/components/page-header";
+import { Card } from "@/components/ui/card";
 import { createCustomerApiRequester } from "@/lib/api/customer-api";
 import { APP_EYEBROW } from "@/lib/ui/presentation";
 import { WorkspaceScopeClear } from "../_components/dashboard-shell";
@@ -13,6 +14,7 @@ import { saveGymDetailsAction } from "./actions";
 import { GYM_PATH, parseGymDetails } from "./contracts";
 import { GymDetailsForm } from "./gym-details-form";
 import { GymLogoField } from "./gym-logo-field";
+import { ReopenSetupChecklistButton } from "./reopen-setup-checklist-button";
 
 export const dynamic = "force-dynamic";
 
@@ -76,6 +78,17 @@ export default async function GymPage({
           readOnly={readOnly}
           saveAction={saveGymDetailsAction}
         />
+        {!readOnly ? (
+          <Card aria-labelledby="room-setup-heading" className="flex flex-col gap-3 rounded-2xl p-5 sm:p-6">
+            <div className="flex flex-col gap-1">
+              <h2 className="text-base font-semibold" id="room-setup-heading">Configuration de la salle</h2>
+              <p className="text-sm text-muted-foreground">
+                Réaffichez la liste de démarrage sur le tableau de bord pour suivre les premières étapes de votre salle.
+              </p>
+            </div>
+            <ReopenSetupChecklistButton organizationId={organizationId} />
+          </Card>
+        ) : null}
       </section>
     </WorkspaceShell>
   );

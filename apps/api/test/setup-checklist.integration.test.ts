@@ -1,0 +1,300 @@
+import type { INestApplication } from '@nestjs/common';
+import { Test } from '@nestjs/testing';
+import { sql } from 'drizzle-orm';
+import { randomUUID } from 'node:crypto';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { RbacRolloutState, rbacRolloutFromList } from '../src/authorization/rbac-rollout.js';
+import { CredentialGateService } from '../src/auth/credential-gate.service.js';
+import { SupabaseJwtGuard } from '../src/auth/supabase-jwt.guard.js';
+import { SupabaseJwtService } from '../src/auth/supabase-jwt.service.js';
+import { DashboardOverviewController } from '../src/dashboard-overview/dashboard-overview.controller.js';
+import { DashboardOverviewService } from '../src/dashboard-overview/dashboard-overview.service.js';
+import { DatabaseService } from '../src/database/database.service.js';
+import { MembershipDeadlinesService } from '../src/membership-deadlines/membership-deadlines.service.js';
+import { FinancialReadService } from '../src/payments/financial-read.service.js';
+import { SetupChecklistController } from '../src/setup-checklist/setup-checklist.controller.js';
+import { SetupChecklistService } from '../src/setup-checklist/setup-checklist.service.js';
+import { getActiveTelemetryRuntime, setActiveTelemetryRuntime } from '../src/telemetry/telemetry.runtime.js';
+import { customerHttpErrors } from './support/customer-http-test.js';
+import {
+  customerFixture,
+  expectDatabaseCode,
+  startCustomerPostgres,
+  type CustomerPostgresHarness,
+} from './support/customer-postgres-harness.js';
+import { forbiddenBody, inactiveBody, memberApi } from './support/member-rbac-support.js';
+
+const rollout = rbacRolloutFromList('*');
+let harness: CustomerPostgresHarness;
+let admin: CustomerPostgresHarness['admin'];
+let app: INestApplication;
+
+function parseLines(text: string): Array<Record<string, unknown>> {
+  return text.split('\n').filter(Boolean).map((line) => JSON.parse(line) as Record<string, unknown>);
+}
+
+function captureStatements() {
+  const previous = getActiveTelemetryRuntime();
+  const operations: string[] = [];
+  let count = 0;
+  setActiveTelemetryRuntime({
+    reportUnexpectedError: () => undefined,
+    countDatabaseStatement: () => { count += 1; },
+    async traceDatabaseOperation(operation, work) {
+      operations.push(operation);
+      return work(() => undefined);
+    },
+  });
+  return {
+    operations,
+    count: () => count,
+    restore: () => setActiveTelemetryRuntime(previous),
+  };
+}
+
+async function createGym() {
+  const org = randomUUID();
+  const owner = randomUUID();
+  const site = randomUUID();
+  const membership = randomUUID();
+  await admin`INSERT INTO auth.users(id) VALUES (${owner})`;
+  await admin`INSERT INTO app.organizations(id,name,slug,status)
+    VALUES (${org},'Setup gym',${`setup-${org}`},'active')`;
+  await admin`INSERT INTO app.sites(id,organization_id,name) VALUES (${site},${org},'Casa')`;
+  await admin`INSERT INTO app.staff_memberships(id,organization_id,auth_user_id,role)
+    VALUES (${membership},${org},${owner},'owner')`;
+  return { org, owner, site };
+}
+
+async function addStaff(gym: Awaited<ReturnType<typeof createGym>>, role: 'manager' | 'cashier') {
+  const user = randomUUID();
+  const membership = randomUUID();
+  await admin`INSERT INTO auth.users(id) VALUES (${user})`;
+  if (role === 'manager') {
+    await admin`INSERT INTO app.staff_memberships(id,organization_id,auth_user_id,role)
+      VALUES (${membership},${gym.org},${user},'manager')`;
+  } else {
+    const customRole = randomUUID();
+    await admin`INSERT INTO app.staff_roles(id,organization_id,name,catalog_version)
+      VALUES (${customRole},${gym.org},'Caisse',1)`;
+    await admin`INSERT INTO app.staff_role_permissions(staff_role_id,permission_key)
+      VALUES (${customRole},'members.read'), (${customRole},'plans.read')`;
+    await admin`INSERT INTO app.staff_memberships(id,organization_id,auth_user_id,custom_role_id)
+      VALUES (${membership},${gym.org},${user},${customRole})`;
+  }
+  return user;
+}
+
+async function dashboard(gym: { org: string }, user: string) {
+  const response = await memberApi(app, user, gym.org).get('/dashboard-overview').expect(200);
+  return parseLines(response.text).flatMap((line) => Object.entries(line).slice(0, 1) as Array<[string, unknown]>);
+}
+
+function patch(gym: { org: string }, user: string, body: object) {
+  return memberApi(app, user, gym.org).patch('/setup-checklist').send(body);
+}
+
+beforeAll(async () => {
+  harness = await startCustomerPostgres({ isolation: 'template' });
+  admin = harness.admin;
+  const gate = new CredentialGateService(harness.database);
+  const module = await Test.createTestingModule({
+    controllers: [DashboardOverviewController, SetupChecklistController],
+    providers: [
+      SupabaseJwtGuard,
+      DashboardOverviewService,
+      SetupChecklistService,
+      { provide: DatabaseService, useValue: harness.database },
+      { provide: CredentialGateService, useValue: gate },
+      { provide: RbacRolloutState, useValue: rollout },
+      { provide: SupabaseJwtService, useValue: { verify: async (token: string) => ({ id: token }) } },
+      { provide: FinancialReadService, useValue: new FinancialReadService(harness.database, rollout) },
+      {
+        provide: MembershipDeadlinesService,
+        useValue: new MembershipDeadlinesService(harness.database, rollout, gate),
+      },
+    ],
+  }).compile();
+  app = module.createNestApplication();
+  await app.init();
+}, 180_000);
+
+afterAll(async () => {
+  try {
+    await app?.close();
+  } finally {
+    await harness?.close();
+  }
+});
+
+describe('setup checklist on real PostgreSQL', () => {
+  it('starts a new gym at zero steps and derives each step from saved data', async () => {
+    const gym = await createGym();
+    const initial = await dashboard(gym, gym.owner);
+    expect(initial[0]?.[0]).toBe('workspace');
+    expect(initial[1]).toEqual([
+      'setupChecklist',
+      { steps: { gym: false, plan: false, member: false, staff: false, payment: false }, skippedSteps: [] },
+    ]);
+
+    const planId = randomUUID();
+    const customerId = randomUUID();
+    const membershipId = randomUUID();
+    const periodId = randomUUID();
+    await admin`UPDATE app.organizations
+      SET logo_version = ${randomUUID()}, phone = '+212600000000' WHERE id = ${gym.org}`;
+    await admin`INSERT INTO app.membership_plans(id,organization_id,name,duration_months,price)
+      VALUES (${planId},${gym.org},'Mensuel',1,250)`;
+    await admin`INSERT INTO app.customers(id,organization_id,site_id,first_name,last_name,status)
+      VALUES (${customerId},${gym.org},${gym.site},'Salma','Idrissi','active')`;
+    const otherGym = await createGym();
+    await addStaff(otherGym, 'manager');
+    expect((await dashboard(gym, gym.owner))[1]).toMatchObject(['setupChecklist', { steps: { staff: false } }]);
+    await addStaff(gym, 'cashier');
+    await admin`INSERT INTO app.memberships(id,organization_id,site_id,customer_id,membership_plan_id,start_date,end_date)
+      VALUES (${membershipId},${gym.org},${gym.site},${customerId},${planId},CURRENT_DATE,CURRENT_DATE + 30)`;
+    await admin`INSERT INTO app.membership_periods(id,organization_id,site_id,customer_id,membership_id,starts_on,ends_on_exclusive,due_date,price_minor,status)
+      VALUES (${periodId},${gym.org},${gym.site},${customerId},${membershipId},CURRENT_DATE,(CURRENT_DATE + INTERVAL '1 month')::date,CURRENT_DATE,25000,'expected')`;
+    await admin`INSERT INTO app.payments(id,organization_id,membership_period_id,amount_minor,received_at,recorded_by_auth_user_id,collected_site_id)
+      VALUES (${randomUUID()},${gym.org},${periodId},25000,now(),${gym.owner},${gym.site})`;
+
+    const completed = await dashboard(gym, gym.owner);
+    expect(completed[1]).toEqual([
+      'setupChecklist',
+      { steps: { gym: true, plan: true, member: true, staff: true, payment: true }, skippedSteps: [] },
+    ]);
+  });
+
+  it('hides, reopens, skips and unskips while adding exactly two statements when visible', async () => {
+    const gym = await createGym();
+
+    const visibleProbe = captureStatements();
+    let sections: Array<[string, unknown]>;
+    try {
+      sections = await dashboard(gym, gym.owner);
+    } finally {
+      visibleProbe.restore();
+    }
+    expect(sections.map(([name]) => name)).toContain('setupChecklist');
+    expect(visibleProbe.operations).toContain('dashboard_setup_checklist');
+    const visibleStatements = visibleProbe.count();
+
+    const hidden = await patch(gym, gym.owner, { action: 'hide' }).expect(200);
+    expect(hidden.body).toEqual({ visible: false, skippedSteps: [] });
+    const hiddenAgain = await patch(gym, gym.owner, { action: 'hide' }).expect(200);
+    expect(hiddenAgain.body).toEqual({ visible: false, skippedSteps: [] });
+
+    const hiddenProbe = captureStatements();
+    let hiddenSections: Array<[string, unknown]>;
+    try {
+      hiddenSections = await dashboard(gym, gym.owner);
+    } finally {
+      hiddenProbe.restore();
+    }
+    expect(hiddenSections.map(([name]) => name)).not.toContain('setupChecklist');
+    expect(hiddenProbe.operations).not.toContain('dashboard_setup_checklist');
+    expect(visibleStatements).toBe(hiddenProbe.count() + 2);
+
+    const reopened = await patch(gym, gym.owner, { action: 'reopen' }).expect(200);
+    expect(reopened.body).toEqual({ visible: true, skippedSteps: [] });
+    expect((await dashboard(gym, gym.owner)).map(([name]) => name)).toContain('setupChecklist');
+
+    const skipped = await patch(gym, gym.owner, { action: 'skip', step: 'staff' }).expect(200);
+    expect(skipped.body).toEqual({ visible: true, skippedSteps: ['staff'] });
+    expect(await patch(gym, gym.owner, { action: 'skip', step: 'staff' }).expect(200)).toMatchObject({
+      body: { visible: true, skippedSteps: ['staff'] },
+    });
+    expect((await dashboard(gym, gym.owner))[1]).toEqual([
+      'setupChecklist',
+      { steps: { gym: false, plan: false, member: false, staff: false, payment: false }, skippedSteps: ['staff'] },
+    ]);
+
+    const hiddenWithSkip = await patch(gym, gym.owner, { action: 'hide' }).expect(200);
+    expect(hiddenWithSkip.body).toEqual({ visible: false, skippedSteps: ['staff'] });
+    const unskipped = await patch(gym, gym.owner, { action: 'unskip', step: 'staff' }).expect(200);
+    expect(unskipped.body).toEqual({ visible: false, skippedSteps: [] });
+
+    await patch(gym, gym.owner, { action: 'reopen' }).expect(200);
+    for (const invalid of [
+      {},
+      { action: 'hide', step: 'staff' },
+      { action: 'reopen', extra: true },
+      { action: 'skip' },
+      { action: 'skip', step: 'payment' },
+      { action: 'unknown' },
+    ]) {
+      await patch(gym, gym.owner, invalid).expect(400).expect(customerHttpErrors.validation);
+    }
+  });
+
+  it('keeps existing gyms hidden and refuses managers, cashiers and foreign owners', async () => {
+    const existing = await dashboard({ org: customerFixture.atlas }, customerFixture.atlasOwner);
+    expect(existing.map(([name]) => name)).not.toContain('setupChecklist');
+
+    const gym = await createGym();
+    const other = await createGym();
+    const manager = await addStaff(gym, 'manager');
+    const cashier = await addStaff(gym, 'cashier');
+
+    expect((await dashboard(gym, gym.owner)).map(([name]) => name)).toContain('setupChecklist');
+    expect((await dashboard(gym, manager)).map(([name]) => name)).not.toContain('setupChecklist');
+    expect((await dashboard(gym, cashier)).map(([name]) => name)).not.toContain('setupChecklist');
+
+    for (const caller of [manager, cashier]) {
+      const refused = await patch(gym, caller, { action: 'hide' }).expect(403);
+      expect(refused.body).toEqual(forbiddenBody);
+    }
+    await patch(gym, gym.owner, { action: 'hide' }).set('X-Organization-Id', other.org).expect(403).expect(forbiddenBody);
+    await memberApi(app, other.owner, gym.org).get('/dashboard-overview').expect(403).expect(forbiddenBody);
+    await memberApi(app, other.owner, gym.org).patch('/setup-checklist').send({ action: 'hide' })
+      .expect(403).expect(forbiddenBody);
+    expect(await patch(gym, gym.owner, { action: 'reopen' }).expect(200)).toMatchObject({ body: { visible: true } });
+
+    await admin`UPDATE app.organizations SET status = 'suspended' WHERE id = ${gym.org}`;
+    const suspended = await patch(gym, gym.owner, { action: 'hide' }).expect(409);
+    expect(suspended.body).toEqual(inactiveBody);
+    expect((await dashboard(gym, gym.owner)).map(([name]) => name)).not.toContain('setupChecklist');
+  });
+
+  it('denies direct runtime reads and writes outside the owner policy', async () => {
+    const gym = await createGym();
+    const other = await createGym();
+    const manager = await addStaff(gym, 'manager');
+    const cashier = await addStaff(gym, 'cashier');
+    await patch(gym, gym.owner, { action: 'skip', step: 'staff' }).expect(200);
+
+    for (const caller of [manager, cashier]) {
+      const rows = await harness.database.withIdentity(caller, (tx) =>
+        tx.execute<{ organization_id: string }>(sql`
+          SELECT organization_id FROM app.organization_setup_checklists WHERE organization_id = ${gym.org}`));
+      expect(rows).toHaveLength(0);
+      const updated = await harness.database.withIdentityWrite(caller, (tx) =>
+        tx.execute<{ organization_id: string }>(sql`
+          UPDATE app.organization_setup_checklists SET hidden = true
+          WHERE organization_id = ${gym.org} RETURNING organization_id`));
+      expect(updated).toHaveLength(0);
+    }
+
+    const foreignRows = await harness.database.withIdentity(other.owner, (tx) =>
+      tx.execute<{ organization_id: string }>(sql`
+        SELECT organization_id FROM app.organization_setup_checklists WHERE organization_id = ${gym.org}`));
+    expect(foreignRows).toHaveLength(0);
+    const foreignUpdate = await harness.database.withIdentityWrite(other.owner, (tx) =>
+      tx.execute<{ organization_id: string }>(sql`
+        UPDATE app.organization_setup_checklists SET hidden = true
+        WHERE organization_id = ${gym.org} RETURNING organization_id`));
+    expect(foreignUpdate).toHaveLength(0);
+
+    const failure = await harness.database.withIdentityWrite(manager, (tx) =>
+      tx.execute(sql`
+        INSERT INTO app.organization_setup_checklists (organization_id, hidden)
+        VALUES (${other.org}, true)`)).catch((error: unknown) => error);
+    expectDatabaseCode(failure, '42501');
+
+    const [row] = await admin`SELECT hidden, skipped_staff FROM app.organization_setup_checklists
+      WHERE organization_id = ${gym.org}`;
+    expect(row).toEqual({ hidden: false, skipped_staff: true });
+    const otherRows = await admin`SELECT 1 FROM app.organization_setup_checklists WHERE organization_id = ${other.org}`;
+    expect(otherRows).toHaveLength(0);
+  });
+});

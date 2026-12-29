@@ -8,6 +8,7 @@ import { requestGymtrackDashboardOverview, requestGymtrackPaymentLedger, webRequ
 import { normalizeSelectedWorkspace, type SelectedWorkspace } from "@/lib/api/me-context";
 
 import { deadlinePage } from "../deadlines/contracts";
+import { parseSetupChecklist, type SetupChecklistState } from "../_lib/setup-checklist";
 import { validUuid } from "../members/contracts";
 import { staffPageResponseValidator, type StaffPage } from "../staff/contracts";
 import { canViewLedger, collectorLabel, ledgerPage, ledgerQuery, type LedgerCollector, type LedgerFilters } from "./contracts";
@@ -79,9 +80,9 @@ function parseSection<T>(value: unknown, parse: (value: unknown) => T): T | null
   }
 }
 
-export type DashboardOverviewSections = { showDeadlines: boolean; showCash: boolean; showOverdue: boolean; showSubscription?: boolean };
+export type DashboardOverviewSections = { showDeadlines: boolean; showCash: boolean; showOverdue: boolean; showSubscription?: boolean; showSetupChecklist?: boolean };
 
-type OverviewSection = "subscription" | "upcoming" | "expired" | "overdue" | "summary";
+type OverviewSection = "setupChecklist" | "subscription" | "upcoming" | "expired" | "overdue" | "summary";
 
 const dashboardSections = channel("gymtrack.web.dashboard");
 
@@ -129,6 +130,7 @@ export function loadDashboardOverview(
   const summary = Promise.withResolvers<ReturnType<typeof cashSummary> | null>();
   const overdue = Promise.withResolvers<ReturnType<typeof deadlinePage> | null>();
   const subscription = Promise.withResolvers<OwnerSubscription | null>();
+  const setupChecklist = Promise.withResolvers<SetupChecklistState | null>();
   const workspace = Promise.withResolvers<DashboardWorkspaceResult>();
   const controller = new AbortController();
   const started = performance.now();
@@ -137,11 +139,12 @@ export function loadDashboardOverview(
   let wanted: DashboardOverviewSections | null | undefined;
   const decided = Promise.resolve(sections).then((value) => {
     wanted = value;
+    if (value?.showSetupChecklist) unsettled.add("setupChecklist");
     if (value?.showDeadlines) unsettled.add("upcoming").add("expired");
     if (value?.showCash) unsettled.add("summary");
     if (value?.showOverdue) unsettled.add("overdue");
     if (value?.showSubscription) unsettled.add("subscription");
-    if (!value || (!value.showDeadlines && !value.showCash && !value.showOverdue && !value.showSubscription)) controller.abort();
+    if (!value || (!value.showDeadlines && !value.showCash && !value.showOverdue && !value.showSubscription && !value.showSetupChecklist)) controller.abort();
     return value;
   }, () => {
     wanted = null;
@@ -202,6 +205,7 @@ export function loadDashboardOverview(
             workspace.resolve({ ok: false, failure: "unsupported" });
             const current = wanted === undefined ? await decided : wanted;
             if (!current) return;
+            if (current.showSetupChecklist && "setupChecklist" in data) settle("setupChecklist", setupChecklist, data.setupChecklist, parseSetupChecklist);
             if (current.showSubscription && "subscription" in data) settle("subscription", subscription, data.subscription, ownerSubscription);
             if (current.showDeadlines && "upcoming" in data) settle("upcoming", upcoming, data.upcoming, deadlinePage);
             if (current.showDeadlines && "expired" in data) settle("expired", expired, data.expired, deadlinePage);
@@ -218,6 +222,7 @@ export function loadDashboardOverview(
       workspace.resolve({ ok: false, failure: "unavailable" });
       await decided;
       for (const section of [...unsettled]) report(section, "missing");
+      setupChecklist.resolve(null);
       upcoming.resolve(null);
       expired.resolve(null);
       summary.resolve(null);
@@ -227,7 +232,15 @@ export function loadDashboardOverview(
   }
 
   void read();
-  return { subscription: subscription.promise, upcoming: upcoming.promise, expired: expired.promise, overdue: overdue.promise, summary: summary.promise, workspace: workspace.promise };
+  return {
+    setupChecklist: setupChecklist.promise,
+    subscription: subscription.promise,
+    upcoming: upcoming.promise,
+    expired: expired.promise,
+    overdue: overdue.promise,
+    summary: summary.promise,
+    workspace: workspace.promise,
+  };
 }
 
 export type LedgerCollectorResult =

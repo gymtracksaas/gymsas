@@ -521,6 +521,30 @@ test("an owner fetches all three sections with one overview request", async () =
   assert.equal(dispatched("/membership-deadlines").length, 0);
 });
 
+test("the owner setup checklist arrives in the existing overview stream and an older response resolves it as null", async () => {
+  const workspace = { user: { id: id(10), email: "staff@example.test" }, organization: currentOrganization, organizationCount: 1, platformAdmin: false };
+  const frame = { workspace };
+  const checklist = { steps: { gym: false, plan: false, member: false, staff: false, payment: false }, skippedSteps: [] };
+  const fallback = respond;
+  respond = ({ url }) => url.endsWith("/dashboard-overview")
+    ? overviewResponse(frame, { setupChecklist: checklist })
+    : fallback({ url });
+  const result = loadDashboardOverview(ORGANIZATION_ID, id(10), { showDeadlines: false, showCash: false, showOverdue: false, showSetupChecklist: true });
+  assert.equal((await result.workspace).ok, true);
+  assert.deepEqual(await result.setupChecklist, checklist);
+  assert.equal(await result.upcoming, null);
+  assert.equal(dispatched("/dashboard-overview").length, 1);
+
+  calls.length = 0;
+  respond = ({ url }) => url.endsWith("/dashboard-overview")
+    ? overviewResponse(frame)
+    : fallback({ url });
+  const legacy = loadDashboardOverview(ORGANIZATION_ID, id(10), { showDeadlines: false, showCash: false, showOverdue: false, showSetupChecklist: true });
+  assert.equal((await legacy.workspace).ok, true);
+  assert.equal(await legacy.setupChecklist, null);
+  assert.equal(dispatched("/dashboard-overview").length, 1);
+});
+
 test("the overview resolves each section as its line arrives before the stream closes", async () => {
   const encoder = new TextEncoder();
   const fallback = respond;

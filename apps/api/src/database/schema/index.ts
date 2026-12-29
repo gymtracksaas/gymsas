@@ -23,6 +23,7 @@ export * from './payment-reversals.schema.js';
 export * from './idempotency-requests.schema.js';
 export * from './organization-cash-settings.schema.js';
 export * from './organization-message-texts.schema.js';
+export * from './organization-setup-checklists.schema.js';
 export * from './site-closures.schema.js';
 export * from './staff-cash-pins.schema.js';
 export * from './demo-requests.schema.js';
