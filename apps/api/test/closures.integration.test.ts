@@ -1377,6 +1377,9 @@ describe('gym closures on real PostgreSQL', () => {
         .send({ membershipIds: chunk }).expect(200);
       timings.push(performance.now() - started);
       expect(extended.body).toMatchObject({ extendedCount: 300, alreadyExtended: 0, skippedCount: 0 });
+      if (index === 0) {
+        await admin`ANALYZE app.site_closure_extensions, app.site_closure_extension_periods, app.site_closure_extension_days`;
+      }
     }
     const totalMs = performance.now() - startedAll;
     const maxMs = Math.max(...timings);
