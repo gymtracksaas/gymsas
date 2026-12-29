@@ -110,8 +110,8 @@ upcoming, six expired and six overdue deadlines, then the cash summary.
   backpressure. The deadline also bounds drain waits.
 - `SET LOCAL statement_timeout` is sent only when the effective value is unknown or must
   change. A healthy Owner dashboard runs six statements, and a direct login adds
-  `dashboard_entry`. When the setup checklist is visible, its one
-  `dashboard_setup_checklist` statement is added (seven statements); when it is hidden,
+  `dashboard_entry`. When the setup checklist is visible, it adds the Owner
+  staff scope binding and one `EXISTS` read (eight statements); when it is hidden,
   absent for the role or the gym has no list, the count stays six.
 - The upcoming list streams as soon as it is read. Expired and overdue then share one
   statement (`readLatePreviewPages`). If it fails, each is read again in its own

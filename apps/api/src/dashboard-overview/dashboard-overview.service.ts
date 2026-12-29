@@ -21,6 +21,7 @@ import { visibleMembershipEntrySummary } from '../me/me.service.js';
 import { OwnerSubscriptionService } from '../gym-subscriptions/owner-subscription.service.js';
 import { cashSummaryPermission, FinancialReadService } from '../payments/financial-read.service.js';
 import { platformAdminEligibility } from '../platform-admin/platform-admin.service.js';
+import { bindStaffAdminScope } from '../staff/staff-scope.js';
 import { isDatabaseTimeout, recordRequestMetric, runObservedDatabaseTransaction } from '../telemetry/telemetry.database.js';
 
 const deadlinePage = { limit: 6, offset: 0 };
@@ -109,7 +110,12 @@ export class DashboardOverviewService {
         const skippedSteps = setupChecklist.skippedSteps;
         const checklist = await readSection(
           tx, signal, deadline, timeout, 'dashboard_setup_checklist',
-          async (section) => readSetupChecklist(section, scope.organizationId, skippedSteps),
+          async (section, _rearm, sectionTimeoutMs) => {
+            await runObservedDatabaseTransaction('staff_admin_scope_bind', async () =>
+              bindStaffAdminScope(section, scope, sectionTimeoutMs),
+            );
+            return readSetupChecklist(section, scope.organizationId, skippedSteps);
+          },
           true,
         );
         delivery.push({ setupChecklist: checklist ?? null });

@@ -90,7 +90,7 @@ async function dashboard(gym: { org: string }, user: string) {
   return parseLines(response.text).flatMap((line) => Object.entries(line).slice(0, 1) as Array<[string, unknown]>);
 }
 
-function patch(gym: { org: string }, user: string, body: unknown) {
+function patch(gym: { org: string }, user: string, body: object) {
   return memberApi(app, user, gym.org).patch('/setup-checklist').send(body);
 }
 
@@ -147,7 +147,10 @@ describe('setup checklist on real PostgreSQL', () => {
       VALUES (${planId},${gym.org},'Mensuel',1,250)`;
     await admin`INSERT INTO app.customers(id,organization_id,site_id,first_name,last_name,status)
       VALUES (${customerId},${gym.org},${gym.site},'Salma','Idrissi','active')`;
-    await addStaff(gym, 'manager');
+    const otherGym = await createGym();
+    await addStaff(otherGym, 'manager');
+    expect((await dashboard(gym, gym.owner))[1]).toMatchObject(['setupChecklist', { steps: { staff: false } }]);
+    await addStaff(gym, 'cashier');
     await admin`INSERT INTO app.memberships(id,organization_id,site_id,customer_id,membership_plan_id,start_date,end_date)
       VALUES (${membershipId},${gym.org},${gym.site},${customerId},${planId},CURRENT_DATE,CURRENT_DATE + 30)`;
     await admin`INSERT INTO app.membership_periods(id,organization_id,site_id,customer_id,membership_id,starts_on,ends_on_exclusive,due_date,price_minor,status)
@@ -162,7 +165,7 @@ describe('setup checklist on real PostgreSQL', () => {
     ]);
   });
 
-  it('hides, reopens, skips and unskips while adding exactly one statement when visible', async () => {
+  it('hides, reopens, skips and unskips while adding exactly two statements when visible', async () => {
     const gym = await createGym();
 
     const visibleProbe = captureStatements();
@@ -190,7 +193,7 @@ describe('setup checklist on real PostgreSQL', () => {
     }
     expect(hiddenSections.map(([name]) => name)).not.toContain('setupChecklist');
     expect(hiddenProbe.operations).not.toContain('dashboard_setup_checklist');
-    expect(visibleStatements).toBe(hiddenProbe.count() + 1);
+    expect(visibleStatements).toBe(hiddenProbe.count() + 2);
 
     const reopened = await patch(gym, gym.owner, { action: 'reopen' }).expect(200);
     expect(reopened.body).toEqual({ visible: true, skippedSteps: [] });
