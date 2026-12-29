@@ -300,6 +300,8 @@ selectedColumns['20261229050000'] = {
   'app.organization_setup_checklists': ['organization_id', 'hidden', 'skipped_staff'],
 };
 selectedColumns['20261229102208'] = selectedColumns['20261229050000'];
+selectedColumns['20261229160000'] = selectedColumns['20261229102208'];
+selectedColumns['20261229210000'] = selectedColumns['20261229160000'];
 
 test('financial indexes and policy changes retain all reviewed column grants', () => {
   const before = reviewedSelectColumnsFor('20261212095226');

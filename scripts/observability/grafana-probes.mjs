@@ -55,10 +55,13 @@ function writeManifests(output, probesCsv, browserProbe) {
   for (const [environment, { web }] of Object.entries(environments)) {
     for (const target of targets(environment)) {
       const { name, project, url, status, body, location } = target;
-      const settings = environment === 'development' ? {
+      const probeSecret = name === 'auth-api' ? `gymtrack-${environment}-auth-probe` : undefined;
+      const scripted = environment === 'development' || probeSecret !== undefined;
+      const settings = scripted ? {
         scripted: { script: encodedScript('./grafana-http.k6.js', {
           ...target,
-          bypassSecret: `gymtrack-development-${project}-bypass`,
+          ...(environment === 'development' ? { bypassSecret: `gymtrack-development-${project}-bypass` } : {}),
+          ...(probeSecret ? { probeSecret } : {}),
         }) },
       } : {
         http: {

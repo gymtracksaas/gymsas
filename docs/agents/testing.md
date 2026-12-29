@@ -174,6 +174,12 @@ The member search alone, with 1,000 members and then with 10,000. It measures 30
 GYMTRACK_PERF_MEMBERS=1000 GYMTRACK_PERF_WARMUP_RUNS=3 GYMTRACK_PERF_WARM_RUNS=30 pnpm perf:database member-search.perf.ts
 ```
 
+The automatic member archive harness defaults to 5,000 members over 40 gyms (`GYMTRACK_PERF_MEMBERS` accepts 2,000 to 100,000), reports seven archive and owner scenarios, captures query plans and fails on budget, integrity or full-table sequential scan violations:
+
+```sh
+GYMTRACK_PERF_MEMBERS=5000 pnpm perf:database member-auto-archive.perf.ts
+```
+
 ### Compare two captures
 
 ```sh

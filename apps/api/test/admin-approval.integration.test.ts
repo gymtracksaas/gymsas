@@ -591,6 +591,9 @@ describe('the approval provisioning flow against real PostgreSQL', () => {
     });
 
     const gates = new CredentialGateService(harness.database);
+    expect(await harness.admin`SELECT owner_id, subscription_id FROM private.approval_trials
+      WHERE organization_id = ${organizationId} AND operation_id = ${operationId}`)
+      .toEqual([{ owner_id: ownerId, subscription_id: null }]);
     const stillValidTokenDecision = await gates.evaluate({
       id: ownerId,
       issuedAt: Math.floor(Date.now() / 1000) - 60,
@@ -691,10 +694,12 @@ describe('the approval provisioning flow against real PostgreSQL', () => {
     expect(completedGate.invalid_before).toBeInstanceOf(Date);
     expect(completedGate.completed_at).toBeInstanceOf(Date);
     const trials = await harness.admin`SELECT s.starts_at, s.member_limit, s.is_trial,
+      (s.ends_at AT TIME ZONE o.timezone) = (s.starts_at AT TIME ZONE o.timezone) + interval '14 days' AS deadline_ok,
       (SELECT count(*)::int FROM private.trial_alerts a WHERE a.subscription_id = s.id) AS alerts
       FROM private.approval_trials t JOIN app.gym_subscriptions s ON s.id = t.subscription_id
+      JOIN app.organizations o ON o.id = t.organization_id
       WHERE t.operation_id = ${operationId}`;
-    expect(trials).toEqual([{ starts_at: completedGate.completed_at, member_limit: 300, is_trial: true, alerts: 3 }]);
+    expect(trials).toEqual([{ starts_at: completedGate.completed_at, member_limit: 300, is_trial: true, deadline_ok: true, alerts: 3 }]);
 
     const cutoffSeconds = Math.floor(
       completedGate.invalid_before.getTime() / 1000,

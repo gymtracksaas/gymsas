@@ -27,13 +27,14 @@ function saveError(status: number): string {
   return "Impossible d’enregistrer la photo. Réessayez.";
 }
 
-export function ProfilePhoto({ kind, id, organizationId, label, photoVersion, editable = false }: {
+export function ProfilePhoto({ kind, id, organizationId, label, photoVersion, editable = false, onVersionChange }: {
   kind: ProfileKind;
   id?: string;
   organizationId?: string;
   label: string;
   photoVersion?: string | null;
   editable?: boolean;
+  onVersionChange?: (version: string | null) => void;
 }) {
   const [file, setFile] = useState<{ source: File; key: number } | null>(null);
   const selection = useRef(0);
@@ -77,6 +78,7 @@ export function ProfilePhoto({ kind, id, organizationId, label, photoVersion, ed
       setFile(null);
       if (sourceRevision.current !== startedAt) return null;
       setVersion(saved.photoVersion);
+      onVersionChange?.(saved.photoVersion);
       setMessage("Photo enregistrée.");
       return null;
     } catch {
@@ -86,18 +88,24 @@ export function ProfilePhoto({ kind, id, organizationId, label, photoVersion, ed
 
   const remove = async () => {
     if (pending) return;
+    const startedAt = sourceRevision.current;
     setPending(true);
     setMessage(null);
     setFailure(null);
     const removed = await fetch(url, { method: "DELETE", cache: "no-store", signal: AbortSignal.timeout(UPLOAD_TIMEOUT_MS) })
       .then((response) => response.ok, () => false);
     if (removed) markChanged();
+    if (sourceRevision.current !== startedAt) {
+      setPending(false);
+      return;
+    }
     flushSync(() => {
       setPending(false);
       if (removed) setVersion((current) => current === version ? null : current);
       setMessage(removed ? "Photo supprimée." : null);
       setFailure(removed ? null : "Impossible de supprimer la photo. Réessayez.");
     });
+    if (removed) onVersionChange?.(null);
     (removed ? chooser : remover).current?.focus();
   };
 
