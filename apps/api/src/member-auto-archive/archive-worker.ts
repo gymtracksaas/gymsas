@@ -25,13 +25,17 @@ function digest(value: string) {
   return createHash('sha256').update(value).digest();
 }
 
+export function archiveAuthorizationMatches(authorization: string | undefined, secret: string | undefined) {
+  if (!secret || /\s/.test(secret) || !authorization) return false;
+  return timingSafeEqual(digest(authorization), digest('Bearer ' + secret));
+}
+
 export async function runArchiveWorker(
   request: { method?: string; authorization?: string },
   secret: string | undefined,
   transact: ArchiveBatch,
 ) {
-  if (request.method !== 'GET' || !secret || /\s/.test(secret) || !request.authorization ||
-      !timingSafeEqual(digest(request.authorization), digest('Bearer ' + secret))) {
+  if (request.method !== 'GET' || !archiveAuthorizationMatches(request.authorization, secret)) {
     return 'denied';
   }
 

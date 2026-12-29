@@ -22,12 +22,12 @@ type AppliedRecord = {
   requeued: number;
 };
 
-export type ArchiveBatchObserver = (summary: AppliedRecord & {
+export type ArchiveBatchSummary = AppliedRecord & {
   outcome: 'drained' | 'more';
   claimed: number;
   deferred: number;
   previousBatchAt: Date | null;
-}) => void;
+};
 
 const isoInstant = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?(?:Z|[+-]\d{2}:\d{2})$/;
 const statuses = ['active', 'suspended', 'provisioning'] as const;
@@ -209,12 +209,11 @@ function decisionPayload(decision: ArchiveBatchDecision) {
   };
 }
 
-export async function processArchiveBatch(
+export async function processArchiveBatchDetailed(
   tx: postgres.TransactionSql,
   limit: number,
   decide: (members: readonly ArchiveWorkItem[], now: Date) => ArchiveBatchDecision[],
-  observe?: ArchiveBatchObserver,
-): Promise<'drained' | 'more'> {
+): Promise<ArchiveBatchSummary> {
   const claimRows = await tx<{ claim: unknown }[]>`
     SELECT private.claim_member_auto_archive_batch(${limit}::integer) AS claim
   `;
@@ -230,9 +229,8 @@ export async function processArchiveBatch(
   `;
   if (applyRows.length !== 1) throw new Error('Archive apply returned no result');
   const applied = parseArchiveApply(applyRows[0]?.applied);
-  const outcome = claim.claimed === limit ? 'more' : 'drained';
-  observe?.({
-    outcome,
+  return {
+    outcome: claim.claimed === limit ? 'more' : 'drained',
     claimed: claim.claimed,
     deferred: claim.deferred,
     noticed: applied.noticed,
@@ -240,6 +238,13 @@ export async function processArchiveBatch(
     waiting: applied.waiting,
     requeued: applied.requeued,
     previousBatchAt: claim.previousBatchAt,
-  });
-  return outcome;
+  };
+}
+
+export async function processArchiveBatch(
+  tx: postgres.TransactionSql,
+  limit: number,
+  decide: (members: readonly ArchiveWorkItem[], now: Date) => ArchiveBatchDecision[],
+): Promise<'drained' | 'more'> {
+  return (await processArchiveBatchDetailed(tx, limit, decide)).outcome;
 }
