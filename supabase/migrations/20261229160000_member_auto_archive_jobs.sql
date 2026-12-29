@@ -1064,44 +1064,45 @@ BEGIN
     v_after_date := (p_after_at AT TIME ZONE 'Africa/Casablanca')::date;
   END IF;
 
-  WITH valid AS (
-    SELECT w.customer_id, c.full_name, c.member_code::text AS member_code, c.site_id,
-      GREATEST(
-        (w.notice_anchor_on + interval '6 months')::date,
-        (w.notice_delivered_at AT TIME ZONE 'Africa/Casablanca')::date + 8,
-        (now() AT TIME ZONE 'Africa/Casablanca')::date
-      ) AS archive_on,
-      w.notice_anchor_on AS since_on,
-      w.notice_reason AS reason
+  WITH noticed AS (
+    SELECT w.customer_id, w.notice_delivered_at, w.notice_anchor_on, w.notice_reason
     FROM private.member_auto_archive_work w
     JOIN private.member_auto_archive_lease l ON l.singleton
-    JOIN app.customers c
-      ON c.organization_id = w.organization_id
-     AND c.id = w.customer_id
     WHERE w.organization_id = p_organization_id
       AND w.notice_revision IS NOT NULL
-      AND w.notice_revision = w.revision
       AND w.notice_delivered_at >= l.epoch_started_at
-      AND w.notice_anchor_on IS NOT NULL
-      AND w.notice_reason IS NOT NULL
-      AND c.archived_at IS NULL
+  ), paid AS (
+    SELECT mp.customer_id, max(p.recorded_at) AS recorded_at
+    FROM app.payments p
+    JOIN app.membership_periods mp
+      ON mp.organization_id = p.organization_id
+     AND mp.id = p.membership_period_id
+     AND mp.status <> 'cancelled'
+    WHERE p.organization_id = p_organization_id
+      AND p.recorded_at > (SELECT min(n.notice_delivered_at) FROM noticed n)
+    GROUP BY mp.customer_id
+  ), valid AS (
+    SELECT n.customer_id, c.full_name, c.member_code::text AS member_code, c.site_id,
+      GREATEST(
+        (n.notice_anchor_on + interval '6 months')::date,
+        (n.notice_delivered_at AT TIME ZONE 'Africa/Casablanca')::date + 8,
+        (now() AT TIME ZONE 'Africa/Casablanca')::date
+      ) AS archive_on,
+      n.notice_anchor_on AS since_on,
+      n.notice_reason AS reason
+    FROM noticed n
+    JOIN app.customers c
+      ON c.organization_id = p_organization_id
+     AND c.id = n.customer_id
+     AND c.archived_at IS NULL
+    LEFT JOIN paid ON paid.customer_id = n.customer_id
+    WHERE (paid.recorded_at IS NULL OR paid.recorded_at <= n.notice_delivered_at)
       AND NOT EXISTS (
         SELECT 1 FROM app.memberships m
-        WHERE m.organization_id = w.organization_id
-          AND m.customer_id = w.customer_id
+        WHERE m.organization_id = p_organization_id
+          AND m.customer_id = n.customer_id
           AND m.status <> 'cancelled'
-          AND m.end_date > w.notice_anchor_on
-      )
-      AND NOT EXISTS (
-        SELECT 1
-        FROM app.membership_periods mp
-        JOIN app.payments p
-          ON p.organization_id = mp.organization_id
-         AND p.membership_period_id = mp.id
-        WHERE mp.organization_id = w.organization_id
-          AND mp.customer_id = w.customer_id
-          AND mp.status <> 'cancelled'
-          AND p.recorded_at > w.notice_delivered_at
+          AND m.end_date > n.notice_anchor_on
       )
   ), counted AS (
     SELECT count(*)::integer AS total FROM valid
