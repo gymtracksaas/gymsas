@@ -426,6 +426,8 @@ test("member import confirmation pauses on the member limit, resumes manually an
     const notification = panel.getByRole("link", { name: /Import terminé : 2 membres enregistrés, 1 ligne refusée\./ });
     await expect(notification).toBeVisible();
     await expect(notification).toHaveAttribute("href", `/dashboard/members/import?organization=${owner.organizationId}&result=${draftId}`);
+    await page.keyboard.press("Escape");
+    await expect(panel).toHaveCount(0);
     await page.goto(scoped("/dashboard/members"));
     await expect(page.getByRole("heading", { level: 1, name: "Membres", exact: true })).toBeVisible();
     await bell.click();
