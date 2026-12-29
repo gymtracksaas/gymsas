@@ -1351,6 +1351,7 @@ describe('gym closures on real PostgreSQL', () => {
       INSERT INTO app.period_settlements(organization_id, membership_period_id, payment_id)
       SELECT organization_id, membership_period_id, id FROM inserted_payments
     `;
+    await admin`ANALYZE app.customers, app.memberships, app.membership_periods`;
     const created = await owner.post('/closures').set('Idempotency-Key', 'perf-create-0001')
       .send({ siteId: gym.siteA, ...CLOSURE, reason: 'Travaux' }).expect(201);
     const closureId = created.body.closure.id as string;
