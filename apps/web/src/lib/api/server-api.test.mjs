@@ -18,6 +18,7 @@ import {
   tryRequestGymtrackImportConfirmDraft,
   tryRequestGymtrackImportContinueDraft,
   tryRequestGymtrackImportRefusedCsv,
+  tryRequestGymtrackPhoto,
   VERCEL_PROTECTION_BYPASS_HEADER,
 } from "./server-api.ts";
 
@@ -893,5 +894,142 @@ test("caller abort that wins before a later timeout is still cancellation on bod
     } finally {
       AbortSignal.timeout = originalTimeout;
     }
+  });
+});
+
+const PHOTO_ORGANIZATION = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+const PHOTO_ID = "11111111-1111-4111-8111-111111111111";
+
+test("organization logo requests are dispatched for GET, PUT and DELETE with the organization header", async () => {
+  await withApiEnv({ NEXT_PUBLIC_API_URL: "https://api.example.test" }, async () => {
+    const seen = [];
+    const fetcher = async (url, init) => {
+      seen.push({ url, init });
+      if (init.method === "PUT") return Response.json({ photoVersion: PHOTO_ID });
+      if (init.method === "DELETE") return new Response(null, { status: 204 });
+      return new Response(new Uint8Array([1, 2, 3]), { headers: { "content-type": "image/webp", etag: `"${PHOTO_ID}"` } });
+    };
+    const read = await tryRequestGymtrackPhoto("/profile-photos/organization", {
+      organizationId: PHOTO_ORGANIZATION,
+      resolveAuth: authenticated,
+      fetcher,
+    });
+    assert.equal(read.ok, true);
+    const saved = await tryRequestGymtrackPhoto("/profile-photos/organization", {
+      method: "PUT",
+      organizationId: PHOTO_ORGANIZATION,
+      binaryBody: new Uint8Array([4, 5, 6]),
+      binaryContentType: "image/png",
+      resolveAuth: authenticated,
+      fetcher,
+    });
+    assert.equal(saved.ok, true);
+    const removed = await tryRequestGymtrackPhoto("/profile-photos/organization", {
+      method: "DELETE",
+      organizationId: PHOTO_ORGANIZATION,
+      resolveAuth: authenticated,
+      fetcher,
+    });
+    assert.equal(removed.ok, true);
+    assert.deepEqual(seen.map(({ url }) => url), [
+      "https://api.example.test/profile-photos/organization",
+      "https://api.example.test/profile-photos/organization",
+      "https://api.example.test/profile-photos/organization",
+    ]);
+    assert.deepEqual(seen.map(({ init }) => init.method), ["GET", "PUT", "DELETE"]);
+    for (const { init } of seen) {
+      const headers = new Headers(init.headers);
+      assert.equal(headers.get("x-organization-id"), PHOTO_ORGANIZATION);
+      assert.equal(headers.get("authorization"), `Bearer ${ACCESS_TOKEN}`);
+    }
+    assert.deepEqual([...seen[1].init.body], [4, 5, 6]);
+    assert.equal(new Headers(seen[1].init.headers).get("content-type"), "image/png");
+  });
+});
+
+test("organization logo requests without a valid organization id never dispatch", async () => {
+  await withApiEnv({ NEXT_PUBLIC_API_URL: "https://api.example.test" }, async () => {
+    let called = false;
+    const fetcher = async () => {
+      called = true;
+      return new Response(new Uint8Array([1]), { headers: { "content-type": "image/webp" } });
+    };
+    for (const [init, code] of [
+      [{}, "ORGANIZATION_SELECTION_REQUIRED"],
+      [{ organizationId: "bad-id" }, "INVALID_ORGANIZATION_ID"],
+    ]) {
+      const result = await tryRequestGymtrackPhoto("/profile-photos/organization", {
+        resolveAuth: authenticated,
+        fetcher,
+        ...init,
+      });
+      assert.equal(result.ok, false);
+      if (!result.ok) {
+        assert.equal(result.error.kind, "validation");
+        assert.equal(result.error.status, 400);
+        assert.equal(result.error.code, code);
+      }
+    }
+    assert.equal(called, false);
+  });
+});
+
+test("only the exact organization logo path is accepted and lookalikes never dispatch", async () => {
+  await withApiEnv({ NEXT_PUBLIC_API_URL: "https://api.example.test" }, async () => {
+    let called = false;
+    const fetcher = async () => {
+      called = true;
+      return new Response(new Uint8Array([1]));
+    };
+    for (const path of [
+      `/profile-photos/organization/`,
+      `/profile-photos/organization/extra`,
+      `/profile-photos/organization/${PHOTO_ORGANIZATION}`,
+      `/profile-photos/organization?organization=${PHOTO_ORGANIZATION}`,
+      `/profile-photos/organizations`,
+      `/profile-photos/organization-logo`,
+      `/profile-photos/other`,
+      `/profile-photos/me/extra`,
+    ]) {
+      const result = await tryRequestGymtrackPhoto(path, {
+        organizationId: PHOTO_ORGANIZATION,
+        resolveAuth: authenticated,
+        fetcher,
+      });
+      assert.equal(result.ok, false, path);
+      if (!result.ok) {
+        assert.equal(result.error.status, 400, path);
+        assert.equal(result.error.code, "INVALID_PHOTO", path);
+      }
+    }
+    assert.equal(called, false);
+  });
+});
+
+test("member, staff and personal photo paths still dispatch", async () => {
+  await withApiEnv({ NEXT_PUBLIC_API_URL: "https://api.example.test" }, async () => {
+    const seen = [];
+    const fetcher = async (url, init) => {
+      seen.push({ url, init });
+      return new Response(new Uint8Array([1]), { headers: { "content-type": "image/webp" } });
+    };
+    for (const [path, organizationId] of [
+      [`/profile-photos/members/${PHOTO_ID}`, PHOTO_ORGANIZATION],
+      [`/profile-photos/staff/${PHOTO_ID}`, PHOTO_ORGANIZATION],
+      [`/profile-photos/me`, undefined],
+    ]) {
+      const result = await tryRequestGymtrackPhoto(path, {
+        ...(organizationId ? { organizationId } : {}),
+        resolveAuth: authenticated,
+        fetcher,
+      });
+      assert.equal(result.ok, true, path);
+    }
+    assert.deepEqual(seen.map(({ url }) => url), [
+      `https://api.example.test/profile-photos/members/${PHOTO_ID}`,
+      `https://api.example.test/profile-photos/staff/${PHOTO_ID}`,
+      `https://api.example.test/profile-photos/me`,
+    ]);
+    assert.equal(new Headers(seen[2].init.headers).has("x-organization-id"), false);
   });
 });

@@ -262,7 +262,7 @@ function requiresOrganization(path: string): boolean {
   if (path === DASHBOARD_LOGIN_ENTRY_PATH) return false;
   const pathname = path.split(/[?#]/, 1)[0] ?? path;
   const normalized = pathname.startsWith("/") ? pathname : `/${pathname}`;
-  return ["/announcements", "/dashboard-overview", "/members", "/member-imports", "/membership-plans", "/memberships", "/membership-deadlines", "/notifications", "/payments", "/membership-periods"].some(
+  return normalized === "/profile-photos/organization" || ["/announcements", "/dashboard-overview", "/members", "/member-imports", "/membership-plans", "/memberships", "/membership-deadlines", "/notifications", "/payments", "/membership-periods"].some(
     (prefix) => normalized === prefix || normalized.startsWith(`${prefix}/`),
   );
 }
@@ -991,7 +991,7 @@ export async function tryRequestGymtrackPhoto(
   init: Pick<GymtrackApiRequestInit, "method" | "organizationId" | "binaryBody" | "binaryContentType" | "ifNoneMatch" | "resolveAuth" | "fetcher" | "signal">,
 ): Promise<GymtrackApiResult<Response>> {
   try {
-    if (!/^\/profile-photos\/(?:members\/[0-9a-f-]{36}|staff\/[0-9a-f-]{36}|me)$/.test(path)) {
+    if (!/^\/profile-photos\/(?:members\/[0-9a-f-]{36}|staff\/[0-9a-f-]{36}|me|organization)$/.test(path)) {
       throw new GymtrackApiError("validation", "Invalid photo path.", { status: 400, code: "INVALID_PHOTO" });
     }
     const { response } = await fetchGymtrackApi(path, init);
