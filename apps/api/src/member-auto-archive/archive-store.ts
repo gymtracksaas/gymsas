@@ -239,7 +239,7 @@ export async function processArchiveBatchDetailed(
   }
   const parsed = decisions.map((decision) => parseDecision(decision));
   const applyRows = await tx<{ applied: unknown }[]>`
-    SELECT private.apply_member_auto_archive_batch(${JSON.stringify(parsed.map(decisionPayload))}::jsonb) AS applied
+    SELECT private.apply_member_auto_archive_batch(${JSON.stringify(parsed.map(decisionPayload))}::text::jsonb) AS applied
   `;
   if (applyRows.length !== 1) throw new Error('Archive apply returned no result');
   const applied = parseArchiveApply(applyRows[0]?.applied);

@@ -68,11 +68,7 @@ export function timeZoneOffsetMs(instant: Date, timezone: string): number {
 }
 
 function siteMidnight(value: string, timezone: string): Date {
-  const validated = date(value);
-  const [year, month, day] = validated.split('-').map(Number) as [number, number, number];
-  const target = new Date(0);
-  target.setUTCFullYear(year, month - 1, day);
-  target.setUTCHours(0, 0, 0, 0);
+  const target = new Date(`${date(value)}T00:00:00.000Z`);
   let instant = target.getTime();
   for (let attempt = 0; attempt < 4; attempt += 1) {
     const next = target.getTime() - timeZoneOffsetMs(new Date(instant), timezone);

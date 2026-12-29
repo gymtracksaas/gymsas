@@ -532,14 +532,14 @@ export async function inspectCatalog(tx, creatorContract = 'dev') {
             has_schema_privilege(r.oid,'private','USAGE') AS private_usage,
             has_schema_privilege(r.oid,'private','CREATE') AS private_create,
             has_schema_privilege(r.oid,'app','USAGE') AS app_usage,
-            has_table_privilege(r.oid,'private.member_auto_archive_lease','SELECT') AS lease_select,
-            has_table_privilege(r.oid,'private.member_auto_archive_lease','INSERT') AS lease_insert,
-            has_table_privilege(r.oid,'private.member_auto_archive_lease','UPDATE') AS lease_update,
-            has_table_privilege(r.oid,'private.member_auto_archive_lease','DELETE') AS lease_delete,
-            has_table_privilege(r.oid,'private.member_auto_archive_work','SELECT') AS work_select,
-            has_table_privilege(r.oid,'private.member_auto_archive_digests','SELECT') AS digests_select,
-            has_table_privilege(r.oid,'app.customers','SELECT') AS customers_select,
-            has_table_privilege(r.oid,'private.platform_notifications','SELECT') AS platform_notifications_select,
+            has_table_privilege(r.oid,lease_table.oid,'SELECT') AS lease_select,
+            has_table_privilege(r.oid,lease_table.oid,'INSERT') AS lease_insert,
+            has_table_privilege(r.oid,lease_table.oid,'UPDATE') AS lease_update,
+            has_table_privilege(r.oid,lease_table.oid,'DELETE') AS lease_delete,
+            has_table_privilege(r.oid,work_table.oid,'SELECT') AS work_select,
+            has_table_privilege(r.oid,digests_table.oid,'SELECT') AS digests_select,
+            has_table_privilege(r.oid,customers_table.oid,'SELECT') AS customers_select,
+            has_table_privilege(r.oid,platform_notifications_table.oid,'SELECT') AS platform_notifications_select,
             EXISTS (
               SELECT 1 FROM pg_auth_members am
               JOIN pg_roles granted ON granted.oid = am.roleid
@@ -553,7 +553,18 @@ export async function inspectCatalog(tx, creatorContract = 'dev') {
                 )
               )
             ) AS memberships
-            FROM pg_roles r WHERE r.rolname = 'gymtrack_archive'`;
+            FROM pg_roles r
+            LEFT JOIN pg_class lease_table ON lease_table.relname = 'member_auto_archive_lease'
+              AND lease_table.relnamespace = (SELECT oid FROM pg_namespace WHERE nspname = 'private')
+            LEFT JOIN pg_class work_table ON work_table.relname = 'member_auto_archive_work'
+              AND work_table.relnamespace = (SELECT oid FROM pg_namespace WHERE nspname = 'private')
+            LEFT JOIN pg_class digests_table ON digests_table.relname = 'member_auto_archive_digests'
+              AND digests_table.relnamespace = (SELECT oid FROM pg_namespace WHERE nspname = 'private')
+            LEFT JOIN pg_class customers_table ON customers_table.relname = 'customers'
+              AND customers_table.relnamespace = (SELECT oid FROM pg_namespace WHERE nspname = 'app')
+            LEFT JOIN pg_class platform_notifications_table ON platform_notifications_table.relname = 'platform_notifications'
+              AND platform_notifications_table.relnamespace = (SELECT oid FROM pg_namespace WHERE nspname = 'private')
+            WHERE r.rolname = 'gymtrack_archive'`;
           extras.archiveRole = archiveRole ?? null;
         }
         extras.roleMemberships = await tx`SELECT granted.rolname AS role,
