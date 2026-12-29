@@ -37,8 +37,8 @@ config. Browser `NEXT_PUBLIC_*` variables are public.
 
 1. **Identify scope & authority:** Record issue, branch/SHA, target, and any
    paired config SHA. Classify as app-only, SQL, config-only, or coordinated.
-   Check [standing authorization](../AGENTS.md#standing-authorization); code or
-   merge permission does not authorize a release.
+   [Standing authorization](../AGENTS.md#standing-authorization) covers every step
+   below into `develop`. It does not cover a release.
 2. **Prepare & validate:** Start from updated `develop`, run focused checks
    ([agents/testing.md](agents/testing.md)), push, fill the
    [pull request template](../.github/pull_request_template.md), and verify

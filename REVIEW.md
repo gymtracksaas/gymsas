@@ -1,6 +1,6 @@
 # Review guidance
 
-Find defects that could break the change's intended behavior. Read the linked issue, [CODE-STANDARDS.md](CODE-STANDARDS.md), relevant contracts and changed callers. [Git/CI shipping](docs/ci-cd.md) owns merge gates and approval policy; [agent delivery](docs/delivery.md) owns delivery coordination. This guide does not authorize a merge, deployment or subagent.
+Find defects that could break the change's intended behavior. Read the linked issue, [CODE-STANDARDS.md](CODE-STANDARDS.md), relevant contracts and changed callers. [Git/CI shipping](docs/ci-cd.md) owns merge gates and approval policy; [agent delivery](docs/delivery.md) owns delivery coordination. Merge authority is in [standing authorization](AGENTS.md#standing-authorization).
 
 ## Review the exact change
 
@@ -8,7 +8,7 @@ Find defects that could break the change's intended behavior. Read the linked is
 - Scale depth to impact. Read authorization, tenancy, payments, SQL, credentials, CI and release changes closely. For docs, check that instructions are true, usable and consistent with their owning source.
 - Look for submitted IDs treated as entitlement, work outside the identity-bound `tx` (direct `database.db` calls), weakened RLS, grants or tests, expanded migration authority, or a disabled delivery path described as active.
 - For SQL, API or web request changes, read the [performance and database rules](CODE-STANDARDS.md#3-performance-by-default) first and check the diff against each one that applies. A breach is a defect, not a style preference.
-- Look for decisions about behavior, scope, data or security that neither the issue nor the pull request discloses. Ask about them, and hold the merge when one needs the owner.
+- Look for decisions about behavior, scope, data or security that neither the issue nor the pull request discloses. Report each one as a finding. The author records the choice and its reason in the pull request; only an [owner-only](docs/agents/workflow.md#work-without-asking) decision holds the merge.
 - Check the affected existing entry points, callers and failure/recovery paths. A passing mock or skipped database test is not live proof.
 - Review by reading code and running the [local checks agents may use](AGENTS.md#local-verification). Do not start the app, a browser, a database or a benchmark unless the owner explicitly requests it. List runtime proof that was not run under readiness; its absence alone is not a code defect.
 - Apply the [Testing Keep Bar](docs/TESTING.md): any reviewer requesting a new permanent test must name the exact future regression and why existing checks (types, schemas, lint, current tests) would miss it; authors may decline cosmetic or exotic-edge coverage nits.
@@ -18,7 +18,7 @@ Find defects that could break the change's intended behavior. Read the linked is
 
 Start with the number of substantive findings, or say "No substantive findings found" and state the checks and limits. Each finding needs severity, file/line, trigger, practical impact and evidence. Prefer a code trace, or a small reproduction or failing check within the allowed local checks. An unverified concern is a question, not a confirmed defect.
 
-Report the whole bug class and affected instances together. Exclude style preferences, speculative machinery and unrelated pre-existing defects from the blocking list. Track unrelated defects separately when authorized. Missing CI, approval or provider evidence belongs in a separate readiness list, not disguised as a code defect.
+Report the whole bug class and affected instances together. Exclude style preferences, speculative machinery and unrelated pre-existing defects from the blocking list. Open a separate issue for an unrelated defect. Missing CI, approval or provider evidence belongs in a separate readiness list, not disguised as a code defect.
 
 ## Automated findings
 
@@ -57,6 +57,6 @@ Every review must emit two blocks:
 
 Authors fix each substantive finding or record why it does not apply. Recheck the defect, by code trace when its reproduction needs a runtime, and affected callers after a fix. Later passes review the changed diff, unresolved findings and regressions caused by the fix; do not restart an unrelated whole-repository audit.
 
-When automated reviewers are explicitly requested, use fresh context and bounded scope. After three fix/review rounds, stop repeating patches and reassess the approach with the task owner. Do not install other review automation or spawn agents merely because review is required.
+When automated reviewers are explicitly requested, use fresh context and bounded scope. After three fix/review rounds, stop repeating patches and choose a simpler approach yourself. Do not install other review automation or spawn agents merely because review is required.
 
 `develop` needs no approval. `main` needs independent human approval of the exact final revision, or the owner's explicit OK. Follow [Git/CI shipping](docs/ci-cd.md#record-review-or-an-owner-exception) to record either one. Record agent review separately from human approval. Every later push needs renewed evidence.

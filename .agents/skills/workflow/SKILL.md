@@ -50,7 +50,7 @@ Follow the [local verification rule](../../../AGENTS.md#local-verification) and 
 
 ### Stage 5: Checkpoint
 
-Send the Status / Proof / Next block. Continue through the pull request and the merge into `develop` without waiting for a reply ([standing authorization](../../../AGENTS.md#standing-authorization)). Skip what is owner only, and report it at the end. For `Standard` and `Delusional Perf` work you may offer one independent review, following the [delegation rules](../../../docs/agents/workflow.md#subagents-are-opt-in). Start it only after the owner agrees.
+Send the Status / Proof / Next block. Continue through the pull request and the merge into `develop` without waiting for a reply ([standing authorization](../../../AGENTS.md#standing-authorization)). Skip what is owner only, and report it at the end. For `Standard` and `Delusional Perf` work you may offer one independent review, following the [delegation rules](../../../docs/agents/workflow.md#subagents-are-opt-in). Offer it in the final report, and start it only after the owner agrees.
 
 ### Stage 6: Ship
 

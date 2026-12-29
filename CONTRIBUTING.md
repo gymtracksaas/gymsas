@@ -29,7 +29,7 @@ pnpm verify:smart --plan
 
 The plan only lists checks. Run the static checks and focused unit tests that fit your change. Contributors can also run `pnpm verify:smart --quick` while editing and `--final` before handoff; both can start runtime checks such as builds, databases or browsers.
 
-Agents follow [local verification](AGENTS.md#local-verification): code quality and performance checks only, unless the owner explicitly requests a runtime activity. List checks you did not run in the pull request. Leave full suites to CI unless diagnosing a wider failure. See the [verification guide](docs/agents/testing.md).
+Agents follow [local verification](AGENTS.md#local-verification): code quality and performance checks only, unless the owner explicitly requests a runtime activity. They finish and merge work into `develop` [without asking](docs/agents/workflow.md#work-without-asking). List checks you did not run in the pull request. Leave full suites to CI unless diagnosing a wider failure. See the [verification guide](docs/agents/testing.md).
 
 ## Pull requests, review, and CI
 

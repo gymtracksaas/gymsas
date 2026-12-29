@@ -24,7 +24,7 @@ Follow [docs/database-migrations.md](../../../docs/database-migrations.md). Unde
    - Preserve each `migration-dev-receipt.json` before a later apply replaces it. Stop immediately on any failed, timed-out, or partial result and inspect live history/catalog before retrying or writing a forward correction.
 5. **Verify and record evidence (with merge hold):**
    - Verify `/health/database`, affected allow/deny paths under `gymtrack_runtime`, and compatibility with the deployed API.
-   - If live shared-DEV restricted-runtime verification is unavailable or blocked after SQL is applied, keep the PR **Draft or on hold** and record the missing verification as a merge blocker until it passes or the owner explicitly reconciles it.
+   - If live shared-DEV restricted-runtime verification is unavailable or blocked after SQL is applied, find another safe way to run it and keep the PR in **Draft** until it passes. The migration user cannot `SET ROLE gymtrack_runtime` on DEV: use the API's own `DATABASE_URL`.
    - Record versions, checksums, applied SHA, and secret-free `migration-dev-receipt.json` summary in the PR `## Database migration` section. PROD migrations remain strictly owner-controlled ([author and apply](../../../docs/database-migrations.md#author-and-apply)).
 
 ## Done when

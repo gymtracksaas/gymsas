@@ -29,7 +29,7 @@ Moroccan gym operator app and SQL, GitHub `gymtracksaas/gymsas`. PRs target `dev
 
 ## Delegation
 
-Work alone. Before any subagent or review thread, suggest one live-catalog model from another family and wait for confirmation, unless the user already chose. [Details](docs/agents/workflow.md#subagents-are-opt-in).
+Work alone. A subagent or review thread needs the owner's choice. Offer one in the final report, never pause for it. [Details](docs/agents/workflow.md#subagents-are-opt-in).
 
 ## Start here
 
