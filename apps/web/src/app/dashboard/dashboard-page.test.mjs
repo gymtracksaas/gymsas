@@ -102,7 +102,9 @@ test("a skipped staff step stays out of the remaining setup count and can be sho
   assert.match(html, /Étape facultative ignorée\./);
   assert.match(html, /Réafficher l’étape/);
   assert.doesNotMatch(html, /Ignorer cette étape/);
-  assert.doesNotMatch(html, /\/dashboard\/staff\?organization=/);
+  const list = html.match(/<section aria-labelledby="setup-checklist-heading".*?<\/section>/)?.[0] ?? "";
+  assert.match(list, /Équipe et rôles/);
+  assert.doesNotMatch(list, /\/dashboard\/staff\?organization=/);
 });
 
 test("a cashier without a cash code reads the message above the lists", async () => {

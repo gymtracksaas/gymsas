@@ -30,7 +30,6 @@ import { QuickAccessTile } from "./_components/overview/quick-access-tile";
 import { CashDetailsSkeleton, CashTotalsSkeleton } from "./_components/overview/cash-overview";
 import { DASHBOARD_LINK_CLASS } from "./_components/overview/overview-styles";
 import { dashboardWidgetLayout, dashboardWidgets, Row, WidgetSkeleton } from "./_components/overview/overview-widgets";
-import { SetupChecklistSkeleton } from "./_components/overview/setup-checklist/setup-checklist-card";
 import { checkoutCapabilities } from "./deadlines/checkout-capabilities";
 import { CheckoutWorkspace } from "./deadlines/checkout-workspace";
 import { CodeButton } from "./deadlines/checkout-triggers";
@@ -330,7 +329,6 @@ async function renderReadyWorkspace({
               {directLogin ? <DirectLoginCanonicalUrl organizationId={organization.id} /> : null}
               {directLogin && !startedOverview ? (
                 <DirectLoginOverview openOverview={openOverview} fallback={dashboardWidgetLayout({
-                  setupChecklist: showSetupChecklist ? <SetupChecklistSkeleton /> : null,
                   cashTotals: showCash ? <CashTotalsSkeleton /> : null,
                   overdue: showOverdue ? <WidgetSkeleton title="Paiements en retard" /> : null,
                   upcoming: showDeadlines ? <WidgetSkeleton title="Abonnements bientôt expirés" /> : null,

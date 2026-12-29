@@ -7,7 +7,6 @@ import { useState } from "react";
 
 import { StatusPill } from "@/components/status";
 import { Button } from "@/components/ui/button";
-import { Skeleton } from "@/components/ui/skeleton";
 import { currentSessionRevision } from "@/lib/auth/session-revision";
 import { cn } from "@/lib/utils";
 import { markDashboardDataChanged } from "@/lib/view-data/route-freshness";
@@ -26,27 +25,6 @@ import {
   type SetupChecklistLanguage,
 } from "./guides";
 
-export function SetupChecklistSkeleton() {
-  return (
-    <section aria-label="Bien démarrer votre salle" aria-busy="true" className="flex min-w-0 flex-col gap-2 rounded-3xl bg-muted p-2">
-      <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 px-3.5 pt-1 max-sm:px-2">
-        <h2 className={SECTION_TITLE_CLASS}>Bien démarrer votre salle</h2>
-        <Skeleton className="h-11 w-28" />
-      </div>
-      <p className="sr-only" role="status">Chargement de la liste de démarrage</p>
-      <div className="flex flex-col gap-2">
-        {[0, 1].map((index) => (
-          <div className="flex min-h-28 min-w-0 flex-col gap-2 rounded-2xl bg-background px-3.5 py-3.5" key={index}>
-            <Skeleton className="h-4 w-40 max-w-full" />
-            <Skeleton className="h-3 w-64 max-w-full" />
-            <Skeleton className="h-11 w-36 max-w-full rounded-full" />
-          </div>
-        ))}
-      </div>
-    </section>
-  );
-}
-
 export function SetupChecklistCard({
   organizationId,
   checklist,
@@ -55,7 +33,7 @@ export function SetupChecklistCard({
   checklist: SetupChecklistState;
 }) {
   const router = useRouter();
-  const [state, setState] = useState(checklist);
+  const [skippedSteps, setSkippedSteps] = useState(checklist.skippedSteps);
   const [hidden, setHidden] = useState(false);
   const [language, setLanguage] = useState<SetupChecklistLanguage>("fr");
   const [pending, setPending] = useState<string | null>(null);
@@ -65,9 +43,9 @@ export function SetupChecklistCard({
   if (hidden) return null;
 
   const activeLanguage = setupChecklistLanguages.find(({ key }) => key === language) ?? setupChecklistLanguages[0];
-  const skippedStaff = state.skippedSteps.includes("staff");
+  const skippedStaff = skippedSteps.includes("staff");
   const visibleSteps = setupChecklistSteps.filter((step) => !(step === "staff" && skippedStaff));
-  const doneCount = visibleSteps.filter((step) => state.steps[step]).length;
+  const doneCount = visibleSteps.filter((step) => checklist.steps[step]).length;
   const totalCount = visibleSteps.length;
 
   async function update(input: SetupChecklistUpdateInput, key: string) {
@@ -82,7 +60,7 @@ export function SetupChecklistCard({
         return;
       }
       if (input.action === "hide") setHidden(true);
-      setState((current) => ({ ...current, skippedSteps: result.state.skippedSteps }));
+      setSkippedSteps(result.state.skippedSteps);
       if (input.action === "skip") setNotice(setupChecklistCopy.skipped[language]);
       if (input.action === "unskip") setNotice(null);
       markDashboardDataChanged({ sessionRevision: currentSessionRevision(), organizationId });
@@ -146,7 +124,7 @@ export function SetupChecklistCard({
       <ol className="flex flex-col gap-2">
         {setupChecklistSteps.map((step) => {
           const stepCopy = setupChecklistCopy.steps[step];
-          const done = state.steps[step];
+          const done = checklist.steps[step];
           const optionalSkipped = step === "staff" && skippedStaff;
           const href = `${setupChecklistStepPaths[step]}?organization=${encodeURIComponent(organizationId)}`;
           return (
@@ -197,7 +175,7 @@ export function SetupChecklistCard({
                         {stepCopy.action[language]}<span aria-hidden="true">&nbsp;→</span>
                       </Link>
                     ) : null}
-                    {stepCopy.optional ? (
+                    {stepCopy.optional && !done ? (
                       <Button
                         className="min-h-11"
                         disabled={pending !== null}

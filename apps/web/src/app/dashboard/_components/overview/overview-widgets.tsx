@@ -7,7 +7,7 @@ import { formatSiteDate } from "@/lib/format";
 import { memberReference } from "@/lib/member-code";
 import { loadDashboardOverview } from "../../payments/data";
 import { CashDetails, CashDetailsSkeleton, CashTotals, CashTotalsSkeleton } from "./cash-overview";
-import { SetupChecklistCard, SetupChecklistSkeleton } from "./setup-checklist/setup-checklist-card";
+import { SetupChecklistCard } from "./setup-checklist/setup-checklist-card";
 import { SubscriptionReminderBanner } from "./subscription-reminder-banner";
 import { DASHBOARD_LINK_CLASS, SECTION_TITLE_CLASS } from "./overview-styles";
 import { RenewButton } from "../../deadlines/checkout-triggers";
@@ -60,7 +60,7 @@ export function dashboardWidgets({ organizationId, organizationName, identityId,
   const overview = started ?? loadDashboardOverview(organizationId, identityId, { showCash, showDeadlines, showOverdue, showSubscription, showSetupChecklist });
   return dashboardWidgetLayout({
     setupChecklist: showSetupChecklist ? (
-      <Suspense fallback={<SetupChecklistSkeleton />}>
+      <Suspense fallback={null}>
         <SetupChecklistWidget organizationId={organizationId} overview={overview} />
       </Suspense>
     ) : null,

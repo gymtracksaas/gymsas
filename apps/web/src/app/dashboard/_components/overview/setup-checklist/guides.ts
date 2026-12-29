@@ -83,8 +83,8 @@ export const setupChecklistCopy: {
     gym: {
       title: { fr: "Informations de la salle", darija: "Ma3loumat dyal salle" },
       guide: {
-        fr: "Ajoutez le logo et au moins un téléphone ou une adresse. Ils apparaissent dans votre espace et sur vos reçus.",
-        darija: "Zid logo w 3la l9el telephone wla adresse. Kay-bano f l'espace dyalek w f les reçus.",
+        fr: "Ajoutez le logo et au moins un téléphone ou une adresse.",
+        darija: "Zid logo w 3la l9el telephone wla adresse.",
       },
       action: { fr: "Ouvrir Ma salle", darija: "Ft7 Ma salle" },
     },
