@@ -58,6 +58,7 @@ export const PROXY_PASSTHROUGH_ROUTES = [
   "/dashboard/memberships/member-search",
   "/dashboard/payments/collector-search",
   "/dashboard/deadlines/export",
+  "/dashboard/gym/export",
 ] as const;
 
 function isProxyPassthroughRoute(pathname: string): boolean {
