@@ -85,5 +85,3 @@ test("provisioning Owners and Managers await activation without writes", () => {
     assert.equal(result.mayOfferOrganizationPlanReads, false);
   }
 });
-
-// GYM-59 Fix 04: states are derived per newly validated organization.

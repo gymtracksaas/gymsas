@@ -27,7 +27,6 @@ export interface AdminBadgeView {
   readonly label: string;
 }
 
-/** A lifecycle badge's full vocabulary. */
 export interface LifecycleBadgeView extends AdminBadgeView {
   /** Decorative glyph paired with the word so the badge is not colour-only. */
   readonly glyph: string;
