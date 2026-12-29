@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { and, asc, eq, sql } from 'drizzle-orm';
+import { and, asc, eq, ne, sql } from 'drizzle-orm';
 import { recordAuditEvent } from '../admin-provisioning/admin-audit.service.js';
 import type { AuthenticatedUser } from '../auth/auth-user.js';
 import { CredentialGateReadException, CredentialGateService } from '../auth/credential-gate.service.js';
@@ -64,19 +64,23 @@ export class MessageTextsService {
 
   async list(
     user: AuthenticatedUser,
-    organizationId: () => string,
+    input: () => { organizationId: string; includeClosure: boolean },
     budget: IdentityReadBudget,
   ): Promise<{ items: MessageText[] }> {
     try {
       return await this.credentialGate.withAllowedIdentityRead(user, async (tx) => {
-        const scope = await resolveScope(tx, user.id, organizationId());
+        const { organizationId, includeClosure } = input();
+        const scope = await resolveScope(tx, user.id, organizationId);
         assertCustomerPermission(scope, deadlinePermission, false, this.rbacRollout);
         assertCustomerCoGrant(scope, deadlineMemberPermission, this.rbacRollout);
         await reserveReadStatement(tx, budget);
         const items = await runObservedDatabaseTransaction('message_texts_read', async () => tx
           .select(textColumns)
           .from(organizationMessageTexts)
-          .where(eq(organizationMessageTexts.organizationId, scope.organizationId))
+          .where(and(
+            eq(organizationMessageTexts.organizationId, scope.organizationId),
+            includeClosure ? undefined : ne(organizationMessageTexts.message, 'closure'),
+          ))
           .orderBy(asc(organizationMessageTexts.message), asc(organizationMessageTexts.language))
           .limit(MAX_TEXTS));
         return { items };

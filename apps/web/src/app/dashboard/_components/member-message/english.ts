@@ -6,6 +6,7 @@ export const englishTexts: DefaultTexts = {
   comeback: "Hello {prenom}, your membership at {salle} ended on {date}. You can renew it on your next visit. Thank you!",
   unpaid: "Hello {prenom}, {montant} is still due for your membership at {salle}. You can pay on your next visit. Thank you!",
   receipt: "Hello {prenom}, here is your receipt from {salle}. Thank you!",
+  closure: "Hello {prenom}, your membership at {salle} has been extended to {date} because the gym was closed. Thank you for your understanding!",
 };
 
 export const englishReceipt: ReceiptWords = {

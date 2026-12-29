@@ -44,7 +44,7 @@ test("the texts of the gym are one API read, unchanged and never stored", async 
   const answer = await response.json();
   assert.deepEqual(answer, { result: "ready", items: [ending, receipt] });
   assert.deepEqual(parseSavedTextsOutcome(answer), answer);
-  assert.deepEqual(calls.map(({ url, method, organizationId }) => [method, url.pathname, url.search, organizationId]), [["GET", "/message-texts", "", id(1)]]);
+  assert.deepEqual(calls.map(({ url, method, organizationId }) => [method, url.pathname, url.search, organizationId]), [["GET", "/message-texts", "?include=closure", id(1)]]);
   respond = () => Response.json({ items: [] });
   assert.deepEqual(await (await send({ organizationId: id(1) })).json(), { result: "ready", items: [] });
 });

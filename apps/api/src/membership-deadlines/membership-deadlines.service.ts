@@ -175,15 +175,17 @@ function messageCheckRow(
 ) {
   const today = sql`(now() AT TIME ZONE ${sites.timezone})::date`;
   const membershipEnd = check.purpose === 'reminder' && check.dateKind === 'membership-end';
-  const wantedPeriod = check.purpose === 'receipt'
-    ? check.paymentId === null ? eq(membershipPeriods.status, 'exempt') : undefined
-    : check.dateKind === 'payment-due' && check.periodId !== null
-      ? eq(membershipPeriods.id, check.periodId)
-      : and(
-        ne(membershipPeriods.status, 'cancelled'),
-        lte(membershipPeriods.startsOn, memberships.endDate),
-        gt(membershipPeriods.endsOnExclusive, memberships.endDate),
-      );
+  const wantedPeriod = check.purpose === 'closure'
+    ? undefined
+    : check.purpose === 'receipt'
+      ? check.paymentId === null ? eq(membershipPeriods.status, 'exempt') : undefined
+      : check.dateKind === 'payment-due' && check.periodId !== null
+        ? eq(membershipPeriods.id, check.periodId)
+        : and(
+          ne(membershipPeriods.status, 'cancelled'),
+          lte(membershipPeriods.startsOn, memberships.endDate),
+          gt(membershipPeriods.endsOnExclusive, memberships.endDate),
+        );
   return tx.select({
     siteId: memberships.siteId,
     phone: customers.phone,
@@ -219,7 +221,7 @@ function messageCheckRow(
       check.purpose === 'receipt' && check.paymentId !== null ? eq(periodSettlements.paymentId, check.paymentId) : undefined,
     ))
     .where(and(customerPredicate(scope, memberships), eq(memberships.id, id),
-      check.purpose === 'reminder' ? memberArchived(false) : undefined))
+      check.purpose === 'reminder' || check.purpose === 'closure' ? memberArchived(false) : undefined))
     .orderBy(sql`${periodSettlements.id} IS NULL`, asc(membershipPeriods.startsOn), asc(membershipPeriods.id))
     .limit(1);
 }
@@ -548,12 +550,44 @@ export class MembershipDeadlinesService {
       return await this.credentialGate.withAllowedIdentityRead(user, async (tx) => {
         const { organizationId, id, check } = input();
         const scope = await resolveScope(tx, user.id, organizationId);
-        assertCustomerPermission(scope, deadlinePermission, false, this.rbacRollout);
-        assertCustomerCoGrant(scope, deadlineMemberPermission, this.rbacRollout);
-        if (check.purpose === 'receipt') assertCustomerPermission(scope, periodsPermission, false, this.rbacRollout);
-        const periods = isCustomerPermissionEffective(scope, periodsPermission, this.rbacRollout);
+        if (check.purpose === 'closure') {
+          assertCustomerPermission(scope, { resource: 'closures', permission: 'closures.manage' }, false, this.rbacRollout);
+        } else {
+          assertCustomerPermission(scope, deadlinePermission, false, this.rbacRollout);
+          assertCustomerCoGrant(scope, deadlineMemberPermission, this.rbacRollout);
+          if (check.purpose === 'receipt') assertCustomerPermission(scope, periodsPermission, false, this.rbacRollout);
+        }
+        const periods = check.purpose === 'closure'
+          ? false : isCustomerPermissionEffective(scope, periodsPermission, this.rbacRollout);
         const payments = periods && isCustomerPermissionEffective(scope, paymentsPermission, this.rbacRollout);
         await reserveReadStatement(tx, budget);
+        if (check.purpose === 'closure') {
+          const [result] = await runObservedDatabaseTransaction('closure_message_check', async () => tx
+            .execute<{ result?: { state?: string; phone?: string | null; endDate?: string } }>(sql`
+              SELECT private.site_closure_message_check(
+                ${scope.organizationId}::uuid, ${id}::uuid
+              ) AS result
+            `));
+          const answer = result?.result;
+          if (!answer || answer.state === 'denied') {
+            throw new CustomerDomainError('FORBIDDEN', 'permission_denied');
+          }
+          if (answer.state === 'not_found' || typeof answer.endDate !== 'string') {
+            throw new CustomerDomainError('NOT_FOUND');
+          }
+          return decideMessageCheck({
+            phone: answer.phone ?? null,
+            membershipStatus: 'active',
+            startDate: answer.endDate,
+            endDate: answer.endDate,
+            ended: false,
+            hasSuccessor: false,
+            periodStatus: null,
+            dueDate: null,
+            priceMinor: null,
+            settlementId: null,
+          }, check, { periods: false, payments: false });
+        }
         const [row] = await runObservedDatabaseTransaction('membership_message_check', async () =>
           messageCheckRow(tx, scope, id, check, periods));
         if (!row) throw new CustomerDomainError('NOT_FOUND');

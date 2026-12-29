@@ -282,6 +282,7 @@ selectedColumns['20261229020000'] = {
     'updated_at',
   ],
 };
+selectedColumns['20261229030000'] = selectedColumns['20261229020000'];
 
 test('financial indexes and policy changes retain all reviewed column grants', () => {
   const before = reviewedSelectColumnsFor('20261212095226');

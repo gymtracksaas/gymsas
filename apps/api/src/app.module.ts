@@ -26,6 +26,7 @@ import { PaymentsModule } from './payments/payments.module.js';
 import { GymDetailsModule } from './gym-details/gym-details.module.js';
 import { GymHistoryModule } from './gym-history/gym-history.module.js';
 import { MessageTextsModule } from './message-texts/message-texts.module.js';
+import { ClosuresModule } from './closures/closures.module.js';
 import { SitesModule } from './sites/sites.module.js';
 import { StaffModule } from './staff/staff.module.js';
 import { StaffRolesModule } from './staff-roles/staff-roles.module.js';
@@ -60,6 +61,7 @@ import { DemoRequestScopedExceptionFilter } from './demo-requests/demo-requests.
     GymDetailsModule,
     GymHistoryModule,
     MessageTextsModule,
+    ClosuresModule,
     StaffRolesModule,
     DemoRequestsModule,
     PasswordRecoveryModule,

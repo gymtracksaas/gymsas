@@ -44,6 +44,8 @@ import { FinancialWriteService } from '../../src/payments/financial-write.servic
 import { MembershipPeriodsController, PaymentsController } from '../../src/payments/financial.controller.js';
 import { CashCommandController } from '../../src/payments/cash-command.controller.js';
 import { CashCommandService } from '../../src/payments/cash-command.service.js';
+import { ClosuresController } from '../../src/closures/closures.controller.js';
+import { ClosuresService } from '../../src/closures/closures.service.js';
 
 import { customerFixture } from './customer-postgres-harness.js';
 
@@ -127,6 +129,7 @@ export async function buildRbacTestApp(options: {
   const { database, rollout, verifyJwt } = options;
   const module = await Test.createTestingModule({
     controllers: [
+      ClosuresController,
       MembersController,
       MembershipDeadlinesController,
       MembershipPlansController,
@@ -145,6 +148,7 @@ export async function buildRbacTestApp(options: {
       realCredentialGateProvider(database),
       { provide: SupabaseJwtService, useValue: { verify: verifyJwt } },
       { provide: RbacRolloutState, useValue: rollout },
+      { provide: ClosuresService, useValue: new ClosuresService(database, new CredentialGateService(database), rollout) },
       { provide: MembersReadService, useValue: new MembersReadService(database, rollout) },
       { provide: MembersWriteService, useValue: new MembersWriteService(database, rollout) },
       { provide: RegisterAndCollectService, useValue: new RegisterAndCollectService(database, rollout) },

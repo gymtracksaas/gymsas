@@ -6,7 +6,7 @@ async function readTexts(input: unknown, signal: AbortSignal): Promise<SavedText
   const request = parseSavedTextsRequest(input);
   if (!request) return { result: "unavailable" };
   const read = await createCustomerApiRequester().lookup({
-    path: "/message-texts",
+    path: "/message-texts?include=closure",
     organizationId: request.organizationId,
     signal,
     validateResponse: parseSavedTexts,

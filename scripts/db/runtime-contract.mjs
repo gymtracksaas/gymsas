@@ -270,6 +270,7 @@ reviewedSelectColumns['20261229020000'] = {
     'updated_at',
   ],
 };
+reviewedSelectColumns['20261229030000'] = reviewedSelectColumns['20261229020000'];
 
 /**
  * The reviewed column-scoped SELECT pins of one catalog version.

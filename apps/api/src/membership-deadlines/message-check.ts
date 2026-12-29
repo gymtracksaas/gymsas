@@ -22,11 +22,18 @@ export type ReceiptCheck = {
   endDate: string;
 };
 
-export type MessageCheck = ReminderCheck | ReceiptCheck;
+export type ClosureCheck = {
+  purpose: 'closure';
+  phone: string | null;
+  endDate: string;
+};
+
+export type MessageCheck = ReminderCheck | ReceiptCheck | ClosureCheck;
 
 export type MessageSubject =
   | Pick<ReminderCheck, 'purpose' | 'dateKind' | 'periodId'>
-  | Pick<ReceiptCheck, 'purpose' | 'paymentId'>;
+  | Pick<ReceiptCheck, 'purpose' | 'paymentId'>
+  | Pick<ClosureCheck, 'purpose'>;
 
 export type MessageCheckRow = {
   phone: string | null;
@@ -59,10 +66,15 @@ type ReceiptDetails = {
   endDate: string;
 };
 
+type ClosureDetails = {
+  purpose: 'closure';
+  endDate: string;
+};
+
 export type MessageCheckAnswer =
   | { result: 'ready'; phone: string }
   | { result: 'phone-changed'; phone: string | null }
-  | { result: 'details-changed'; phone: string | null; details: ReminderDetails | ReceiptDetails }
+  | { result: 'details-changed'; phone: string | null; details: ReminderDetails | ReceiptDetails | ClosureDetails }
   | { result: 'details-hidden' };
 
 function storedPhone(value: unknown): string {
@@ -78,7 +90,8 @@ function minorUnits(value: unknown): string {
 export function messageCheckInput(value: unknown): MessageCheck {
   const reminderKeys = ['purpose', 'phone', 'periodId', 'dateKind', 'date', 'ended', 'amountMinor'];
   const receiptKeys = ['purpose', 'phone', 'paymentId', 'startDate', 'endDate'];
-  const { purpose } = bodyRecord(value, [...reminderKeys, ...receiptKeys]);
+  const closureKeys = ['purpose', 'phone', 'endDate'];
+  const { purpose } = bodyRecord(value, [...reminderKeys, ...receiptKeys, ...closureKeys]);
   if (purpose === 'reminder') {
     const body = bodyRecord(value, reminderKeys);
     required(body, reminderKeys);
@@ -93,6 +106,15 @@ export function messageCheckInput(value: unknown): MessageCheck {
       date: date(body.date),
       ended: boolean(body.ended),
       amountMinor: nullable(minorUnits)(body.amountMinor),
+    };
+  }
+  if (purpose === 'closure') {
+    const body = bodyRecord(value, closureKeys);
+    required(body, closureKeys);
+    return {
+      purpose,
+      phone: nullable(storedPhone)(body.phone),
+      endDate: date(body.endDate),
     };
   }
   if (purpose !== 'receipt') invalidRequest();
@@ -169,7 +191,18 @@ function decideReceipt(row: MessageCheckRow, check: ReceiptCheck, rights: Messag
   };
 }
 
+function decideClosure(row: MessageCheckRow, check: ClosureCheck): MessageCheckAnswer {
+  const phone = row.phone || null;
+  if (row.endDate === check.endDate) return phoneAnswer(phone, check.phone);
+  return {
+    result: 'details-changed',
+    phone,
+    details: { purpose: 'closure', endDate: row.endDate },
+  };
+}
+
 export function decideMessageCheck(row: MessageCheckRow, check: MessageCheck, rights: MessageCheckRights): MessageCheckAnswer {
+  if (check.purpose === 'closure') return decideClosure(row, check);
   return check.purpose === 'reminder'
     ? decideReminder(row, check, rights)
     : decideReceipt(row, check, rights);

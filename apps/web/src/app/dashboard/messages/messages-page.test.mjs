@@ -15,11 +15,14 @@ const organization = {
   cashPinRequired: false, hasCashPin: false,
 };
 const requests = [];
+const searches = [];
 let respond;
 beforeEach(() => {
   requests.length = 0;
+  searches.length = 0;
   globalThis.fetch = async (input, init = {}) => {
     const { pathname } = new URL(String(input));
+    searches.push(new URL(String(input)).search);
     requests.push({ call: `${init.method ?? "GET"} ${pathname}`, body: init.body ? JSON.parse(String(init.body)) : null });
     return respond(pathname);
   };
@@ -34,11 +37,12 @@ async function render(items, overrides = {}) {
   return renderDashboardFile("messages/page.tsx", "default", { searchParams: Promise.resolve({ organization: organization.id }) });
 }
 
-test("the owner sees the five messages, the default text and a preview after one read", async () => {
+test("the owner sees the six messages, the default text and a preview after one read", async () => {
   const html = await render([]);
   assert.deepEqual(calls(), ["GET /message-texts"]);
+  assert.equal(searches[0], "?include=closure");
   assert.match(html, /<h1[^>]*>Messages WhatsApp<\/h1>/);
-  for (const label of ["Bienvenue", "Fin d’abonnement proche", "Invitation à revenir", "Paiement à régler", "Reçu", "Texte par défaut", "Enregistrer", "Code du membre"]) assert.ok(html.includes(label), label);
+  for (const label of ["Bienvenue", "Fin d’abonnement proche", "Invitation à revenir", "Paiement à régler", "Reçu", "Fermeture de la salle", "Texte par défaut", "Enregistrer", "Code du membre"]) assert.ok(html.includes(label), label);
   assert.match(html, /Bienvenue chez Atlas Gym, Fatima ! Votre code membre est 102\./);
   assert.doesNotMatch(html, /Rétablir le texte par défaut|Assurance/);
 });

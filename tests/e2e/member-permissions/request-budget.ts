@@ -286,6 +286,23 @@ export const REQUEST_BUDGETS = {
     { metric: "auth.total", baseline: null, target: null },
     { metric: "next.document", baseline: null, target: null },
   ],
+  "closure.journey": [
+    { metric: "api.total", baseline: 10, target: 10, minimum: 10 },
+    { metric: "api GET /closures", baseline: 1, target: 1, minimum: 1 },
+    { metric: "api POST /closures/preview", baseline: 2, target: 2, minimum: 2 },
+    { metric: "api POST /closures", baseline: 1, target: 1, minimum: 1 },
+    { metric: "api GET /closures/:id", baseline: 1, target: 1, minimum: 1 },
+    { metric: "api POST /closures/:id/extend", baseline: 2, target: 2, minimum: 2 },
+    { metric: "api GET /message-texts", baseline: 1, target: 1, minimum: 1 },
+    { metric: "api POST /membership-deadlines/:id/message-check", baseline: 1, target: 1, minimum: 1 },
+    { metric: "api POST /closures/:id/undo", baseline: 1, target: 1, minimum: 1 },
+    { metric: "api GET /v1/me/context", baseline: 0, target: 0 },
+    { metric: "api.aborted", baseline: 0, target: 0 },
+    { metric: "api.failed", baseline: 0, target: 0 },
+    { metric: "next.document", baseline: 1, target: 1, minimum: 1 },
+    { metric: "auth.total", baseline: null, target: null },
+    { metric: "sql.statements", baseline: null, target: null },
+  ],
 } as const satisfies Record<string, readonly Budget[]>;
 
 export type BudgetJourney = keyof typeof REQUEST_BUDGETS;

@@ -13,6 +13,7 @@ export type DashboardNavKey =
   | "sites"
   | "staff"
   | "announcements"
+  | "closures"
   | "roles"
   | "messages"
   | "gym"
@@ -182,6 +183,7 @@ export function dashboardNavigation({
   const manage: DashboardNavItem[] = [
     { key: "memberships" as const, label: "Abonnements", href: href("/dashboard/memberships") },
     { key: "plans" as const, label: "Formules", href: href("/dashboard/plans") },
+    { key: "closures" as const, label: "Fermetures", href: href("/dashboard/closures") },
   ].filter((item) => allowed.has(item.key));
   const administration: DashboardNavItem[] = owner
     ? [

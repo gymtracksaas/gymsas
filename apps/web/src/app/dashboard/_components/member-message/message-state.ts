@@ -1,4 +1,4 @@
-import type { MessageCheck, MessageCheckOutcome, ReceiptDetails, ReminderDetails } from "./check.ts";
+import type { ClosureDetails, MessageCheck, MessageCheckOutcome, ReceiptDetails, ReminderDetails } from "./check.ts";
 import type { ReminderKind } from "./last-reminder.ts";
 import { whatsappDigits } from "./link.ts";
 
@@ -21,9 +21,14 @@ export type ReceiptFacts = {
   endDate: string;
 };
 
+export type ClosureFacts = {
+  purpose: "closure";
+  endDate: string;
+};
+
 export type MessageState = {
   phone: string | null;
-  facts: ReminderFacts | ReceiptFacts;
+  facts: ReminderFacts | ReceiptFacts | ClosureFacts;
   lock: "hidden" | "denied" | null;
 };
 
@@ -47,6 +52,7 @@ export const stoppedMessages = {
 
 export function stoppedMessage({ facts, lock }: MessageState, isWelcome = false): string | null {
   if (lock === "hidden") return HIDDEN_CHANGE_MESSAGE;
+  if (facts.purpose === "closure") return null;
   if (facts.purpose === "receipt") {
     if (facts.status !== "cancelled") return null;
     return isWelcome ? "Ce paiement a été annulé. Ce message n’est plus utile." : "Ce paiement a été annulé. Ce reçu ne peut plus être envoyé.";
@@ -55,6 +61,9 @@ export function stoppedMessage({ facts, lock }: MessageState, isWelcome = false)
 }
 
 export function messageCheckBody({ phone, facts }: MessageState): MessageCheck | null {
+  if (facts.purpose === "closure") {
+    return { purpose: "closure", phone, endDate: facts.endDate };
+  }
   if (facts.purpose === "receipt") {
     return { purpose: "receipt", phone, paymentId: facts.paymentId, startDate: facts.startDate, endDate: facts.endDate };
   }
@@ -63,7 +72,10 @@ export function messageCheckBody({ phone, facts }: MessageState): MessageCheck |
   return date ? { purpose, phone, periodId, dateKind, date, ended, amountMinor } : null;
 }
 
-function changedFacts(facts: MessageState["facts"], details: ReminderDetails | ReceiptDetails): MessageState["facts"] {
+function changedFacts(facts: MessageState["facts"], details: ReminderDetails | ReceiptDetails | ClosureDetails): MessageState["facts"] {
+  if (facts.purpose === "closure") {
+    return details.purpose === "closure" ? { ...facts, endDate: details.endDate } : facts;
+  }
   if (facts.purpose === "receipt") {
     return details.purpose === "receipt"
       ? { ...facts, status: details.status, startDate: details.startDate, endDate: details.endDate }

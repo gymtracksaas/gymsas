@@ -16,6 +16,7 @@ const descriptions: Record<MessageKey, string> = {
   comeback: "Pour un membre dont l’abonnement est terminé.",
   unpaid: "Pour un membre qui doit encore un montant.",
   receipt: "Après un paiement. Le montant, les dates et le numéro sont toujours ajoutés.",
+  closure: "Pour un membre dont l’abonnement est prolongé après une fermeture de la salle.",
 };
 
 type EditorProps = {

@@ -30,6 +30,7 @@ const allowedDetails: Record<Message, readonly string[]> = {
   comeback: membershipDetails,
   unpaid: [...memberDetails, 'montant'],
   receipt: memberDetails,
+  closure: membershipDetails,
 };
 
 function template(value: unknown, message: Message): string {

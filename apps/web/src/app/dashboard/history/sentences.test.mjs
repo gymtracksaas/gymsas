@@ -36,6 +36,8 @@ test("each action has its own French sentence", () => {
     ["member_import.cancelled", { target: { type: "member_import", id: id(5), name: null }, importSummary: { ...importSummary, totalRows: 1, correctedRows: 0, skippedRows: 1 } }, "a annulé un import de 1 ligne (0 corrigée, 1 ignorée)"],
     ["member_import.cancelled", { target: { type: "member_import", id: id(5), name: null } }, "a annulé un import de membres"],
     ["membership.updated", { member }, "a modifié l’abonnement du membre 124"],
+    ["closure.membership_extended", { member }, "a étendu l’abonnement du membre 124 après une fermeture"],
+    ["closure.membership_undo", { member }, "a annulé l’extension de l’abonnement du membre 124 après une fermeture"],
     ["membership.recorded_unpaid", { member, membershipTerms }, "a enregistré un abonnement non payé : Mensuel, 200,00\u00a0MAD, du 01/12/2026 au 31/12/2026"],
     ["membership.unpaid_cancelled", { member, membershipTerms }, "a annulé un abonnement non payé : Mensuel, 200,00\u00a0MAD, du 01/12/2026 au 31/12/2026"],
     ["membership.unpaid_cancelled", { member }, "a annulé un abonnement non payé"],
