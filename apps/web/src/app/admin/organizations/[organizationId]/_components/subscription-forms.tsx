@@ -103,13 +103,24 @@ function ChangeEndForm({ organizationId, subscription, endsOn }: {
     <form action={action} onSubmit={submitKeepingEntries(action, () => setAttempt((count) => count + 1))} className="space-y-2">
       <ActionError message={state.error} attempt={attempt} />
       <div className="flex flex-wrap items-end gap-2">
-        <label className={labelClass}>
-          {subscription.trial ? "End date" : "End date (empty for no end)"}
-          <input key={endsOn} className={inputClass} name="endsOn" type="date" required={subscription.trial} defaultValue={endsOn} />
-        </label>
+        {subscription.trial ? (
+          <>
+            <input type="hidden" name="expectedEndsAt" value={subscription.endsAt ?? ""} />
+            <label className={labelClass}>Days (1–30)
+              <input className={inputClass} type="number" name="days" min={1} max={30} required />
+            </label>
+            <label className={labelClass}>Reason
+              <input className={inputClass} name="reason" maxLength={300} required />
+            </label>
+          </>
+        ) : (
+          <label className={labelClass}>End date (empty for no end)
+            <input key={endsOn} className={inputClass} name="endsOn" type="date" defaultValue={endsOn} />
+          </label>
+        )}
         <Button variant="unstyled" className={ghostButtonClass} type="submit" disabled={pending}
-          aria-label={`Save the end date of ${subscription.planName}`}>
-          {pending ? "Saving…" : "Save end date"}
+          aria-label={subscription.trial ? "Extend trial" : `Save the end date of ${subscription.planName}`}>
+          {pending ? "Saving…" : subscription.trial ? "Extend trial" : "Save end date"}
         </Button>
       </div>
       <p role="status" className="text-sm text-muted-foreground">{state.saved > 0 && !pending && !state.error ? "End date saved." : null}</p>

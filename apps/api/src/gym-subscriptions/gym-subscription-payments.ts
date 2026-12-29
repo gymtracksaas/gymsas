@@ -140,7 +140,8 @@ async function loadCancellationTimeline(
     tx.execute<{ id: string; at: string; days: number }>(sql`
       SELECT id, created_at::text AS at, days
       FROM private.gym_subscription_extensions
-      WHERE organization_id = ${organizationId}::uuid
+      WHERE trial_deadline IS NULL
+      AND organization_id = ${organizationId}::uuid
         AND subscription_id = ${target.subscriptionId}::uuid
       ORDER BY created_at ASC, id ASC
     `),

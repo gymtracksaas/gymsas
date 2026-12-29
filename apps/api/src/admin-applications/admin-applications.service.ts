@@ -5,6 +5,7 @@ import {
 } from '@nestjs/common';
 import { and, desc, eq, sql } from 'drizzle-orm';
 
+import { normalizePhone } from '../customer-domain/validation/phone.js';
 import { demoRequests } from '../database/schema/demo-requests.schema.js';
 import { PlatformAdminDenied, PlatformAdminService } from '../platform-admin/platform-admin.service.js';
 import { AdminAuditService } from '../admin-provisioning/admin-audit.service.js';
@@ -41,6 +42,7 @@ const applicationProjection = {
 };
 
 export interface AdminApplication {
+  readonly similar?: readonly { id: string; label: string; kind: string; field: string }[];
   readonly id: string;
   readonly fullName: string;
   readonly email: string;
@@ -141,7 +143,42 @@ export class AdminApplicationsService {
         .from(demoRequests)
         .where(eq(demoRequests.id, id));
       if (!row) throw new NotFoundException('Application not found');
-      return toApplication(row);
+      const phone = normalizePhone(row.phone);
+      const phones = phone?.startsWith('+212') ? [phone, '0' + phone.slice(4)] : [phone ?? row.phone];
+      const similar = await tx.execute<{ id: string; label: string; kind: string; field: string }>(sql`
+        SELECT id, label, kind, field FROM (
+          (SELECT id, gym_name AS label, 'application' AS kind, 'email' AS field
+            FROM private.demo_requests WHERE lower(email) = lower(${row.email})
+              AND submitted_at < ${row.submittedAt.toISOString()}::timestamptz
+            ORDER BY submitted_at DESC, id DESC LIMIT 3)
+          UNION ALL
+          (SELECT id, gym_name AS label, 'application' AS kind, 'phone' AS field
+            FROM private.demo_requests WHERE phone = ANY(ARRAY[${sql.join(phones.map((value) => sql`${value}`), sql`, `)}]::text[])
+              AND submitted_at < ${row.submittedAt.toISOString()}::timestamptz
+            ORDER BY submitted_at DESC, id DESC LIMIT 3)
+          UNION ALL
+          (SELECT id, gym_name AS label, 'application' AS kind, 'name' AS field
+            FROM private.demo_requests WHERE regexp_replace(lower(gym_name), '[^[:alnum:]]', '', 'g') = regexp_replace(lower(${row.gymName}::text), '[^[:alnum:]]', '', 'g')
+              AND submitted_at < ${row.submittedAt.toISOString()}::timestamptz
+            ORDER BY submitted_at DESC, id DESC LIMIT 3)
+          UNION ALL
+          (SELECT id, name AS label, 'gym' AS kind, 'email' AS field
+            FROM app.organizations WHERE lower(email) = lower(${row.email})
+              AND created_at < ${row.submittedAt.toISOString()}::timestamptz
+            ORDER BY created_at DESC, id DESC LIMIT 3)
+          UNION ALL
+          (SELECT id, name AS label, 'gym' AS kind, 'phone' AS field
+            FROM app.organizations WHERE phone = ANY(ARRAY[${sql.join(phones.map((value) => sql`${value}`), sql`, `)}]::text[])
+              AND created_at < ${row.submittedAt.toISOString()}::timestamptz
+            ORDER BY created_at DESC, id DESC LIMIT 3)
+          UNION ALL
+          (SELECT id, name AS label, 'gym' AS kind, 'name' AS field
+            FROM app.organizations WHERE regexp_replace(lower(name), '[^[:alnum:]]', '', 'g') = regexp_replace(lower(${row.gymName}::text), '[^[:alnum:]]', '', 'g')
+              AND created_at < ${row.submittedAt.toISOString()}::timestamptz
+            ORDER BY created_at DESC, id DESC LIMIT 3)
+        ) matches
+      `);
+      return { ...toApplication(row), similar: similar.map(({ id, label, kind, field }) => ({ id, label, kind, field })) };
     });
   }
 

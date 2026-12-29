@@ -13,6 +13,7 @@ import {
 export type DemoApplicationStatus = "pending" | "rejected" | "approved";
 
 export interface AdminApplication {
+  readonly similar?: readonly { id: string; label: string; kind: string; field: string }[];
   readonly id: string;
   readonly fullName: string;
   readonly email: string;
@@ -92,7 +93,19 @@ export function normalizeAdminApplication(value: unknown): AdminApplication {
   if (typeof decisionVersion !== "number" || !Number.isInteger(decisionVersion) || decisionVersion < 0) {
     contractFail(`${context} has an invalid decisionVersion.`);
   }
+  const matches = record.similar === undefined ? [] : contractArray(record.similar, "similar");
+  if (matches.length > 18) contractFail("Too many matches");
+  const similar = matches.map((value) => {
+    const match = contractObject(value, "match");
+    const id = contractText(match, "id", context);
+    const field = contractText(match, "field", context);
+    const kind = contractText(match, "kind", context);
+    if (!/^[a-f0-9-]{36}$/i.test(id) || !["email", "phone", "name"].includes(field) ||
+      !["gym", "application"].includes(kind)) contractFail("Invalid match");
+    return { id, kind, field, label: contractText(match, "label", context) };
+  });
   return {
+    ...(similar.length ? { similar } : {}),
     id: contractText(record, "id", context),
     fullName: contractText(record, "fullName", context),
     email: contractText(record, "email", context),

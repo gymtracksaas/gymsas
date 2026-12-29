@@ -139,6 +139,40 @@ export class GymSubscriptionsController {
     @Body() raw: unknown,
   ) {
     return this.change(user, rawOrganization, async (tx, organization) => {
+      if (typeof raw === 'object' && raw !== null && 'days' in raw) {
+        const body = bodyRecord(raw, ['days', 'reason', 'expectedEndsAt']);
+        const days = body.days;
+        const reason = optionalReason(body.reason);
+        const expected = body.expectedEndsAt;
+        if (typeof days !== 'number' || !Number.isInteger(days) || days < 1 || days > 30 || !reason ||
+          typeof expected !== 'string' || expected.length > 30 || !Number.isFinite(Date.parse(expected))) {
+          throw new BadRequestException('Expected 1–30 days, a reason and the current trial end');
+        }
+        const id = subscriptionInput(() => uuid(rawId));
+        const [saved] = await tx.execute<{ previous: string; deadline: string }>(sql`
+          WITH candidate AS (
+            SELECT id, ends_at AS previous,
+              ((greatest(ends_at, statement_timestamp()) AT TIME ZONE ${organization.timezone})
+                + make_interval(days => ${days}::int)) AT TIME ZONE ${organization.timezone} AS deadline
+            FROM app.gym_subscriptions
+            WHERE id = ${id} AND organization_id = ${organization.id} AND is_trial AND cancelled_at IS NULL
+              AND starts_at <= statement_timestamp() AND date_trunc('milliseconds', ends_at) = ${new Date(expected).toISOString()}::timestamptz
+            FOR UPDATE
+          ), changed AS (
+            UPDATE app.gym_subscriptions s SET ends_at = c.deadline, base_ends_at = c.deadline
+            FROM candidate c WHERE s.id = c.id RETURNING c.previous, c.deadline
+          )
+          INSERT INTO private.gym_subscription_extensions
+            (organization_id, subscription_id, days, reason, created_by_auth_user_id, created_by_label, trial_previous, trial_deadline)
+          SELECT ${organization.id}, ${id}, ${days}, ${reason}, ${user.id}, ${adminActorLabel(user)}, previous, deadline FROM changed
+          RETURNING trial_previous::text AS previous, trial_deadline::text AS deadline
+        `);
+        if (!saved) throw subscriptionConflict('TRIAL_CHANGED');
+        await this.record(tx, user, organization.id, 'gym_subscription.end_changed', id, {
+          endsAt: saved.deadline, previousEndsAt: saved.previous, deltaDays: days, reason,
+        });
+        return;
+      }
       const { id, endsOn, reason } = subscriptionInput(() => {
         const body = bodyRecord(raw, ['endsOn', 'reason']);
         required(body, ['endsOn']);
@@ -148,12 +182,13 @@ export class GymSubscriptionsController {
           reason: optionalReason(body.reason),
         };
       });
-      const [current] = await tx.execute<{ currentEndsOn: string | null }>(sql`
-        SELECT to_char(ends_at AT TIME ZONE ${organization.timezone}, 'YYYY-MM-DD') AS "currentEndsOn"
+      const [current] = await tx.execute<{ trial: boolean; currentEndsOn: string | null }>(sql`
+        SELECT is_trial AS trial, to_char(ends_at AT TIME ZONE ${organization.timezone}, 'YYYY-MM-DD') AS "currentEndsOn"
         FROM app.gym_subscriptions
         WHERE id = ${id} AND organization_id = ${organization.id} AND cancelled_at IS NULL
       `);
       if (!current) throw new NotFoundException('Subscription not found');
+      if (current.trial) throw invalidSubscriptionDates();
       if (endsOn !== null && current.currentEndsOn !== null) {
         const deltaDays = diffCalendarDays(current.currentEndsOn, endsOn);
         if (deltaDays !== 0) {

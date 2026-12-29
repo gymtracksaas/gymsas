@@ -60,7 +60,10 @@ export async function changeSubscriptionEndAction(
   organizationId: string, subscriptionId: string, previous: SubscriptionActionState, formData: FormData,
 ) {
   return save(previous, organizationDetailHref(organizationId), () =>
-    changeGymSubscriptionEnd(organizationId, subscriptionId, text(formData, "endsOn")));
+    changeGymSubscriptionEnd(organizationId, subscriptionId, formData.has("days") ? {
+      days: Number(text(formData, "days")), reason: text(formData, "reason") ?? "",
+      expectedEndsAt: text(formData, "expectedEndsAt") ?? "",
+    } : text(formData, "endsOn")));
 }
 
 export async function cancelSubscriptionAction(
