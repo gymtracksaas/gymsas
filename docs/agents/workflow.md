@@ -8,6 +8,24 @@ The [workflow skill](../../.agents/skills/workflow/SKILL.md) owns the task loop:
 - Hosted configuration changes belong in `trackgym101/-gymsas-config` (`main`).
 - Keep CI, runner, delivery and unrelated cleanup out of feature scope, unless they block the outcome or have their own approved issue.
 
+### Work without asking
+
+The owner decided on 2026-12-29 that agents finish and merge work into `develop` on their own. A question that stops this work is a mistake, not caution.
+
+- **Decide.** For an open choice, use the issue, the product documents and the code. Pick the best option that is easy to undo, record it with the reason in `## Outcome`, and continue.
+- **Use the newest instruction.** "Ship it" or "take control" replaces an older limit such as "code checks only". A limit on where work runs, such as "nothing on the VM", moves tests and builds to CI. It does not stop the DEV migration of a pull request, which only sends SQL to the hosted database.
+- **Do not ask twice.** One request to ship several pull requests covers every step of each one, including its DEV migration.
+- **Look before you ask for a key.** `pnpm env:run NAME <command>` checks the shell, Infisical and `.env.dev`, also from a worktree.
+- **Keep moving.** When one item is blocked, work on the next one. While CI runs, review or fix another item. Report all blockers once, at the end.
+- **Fix findings yourself.** A failing check or a review finding is work to do, not a reason to hand back.
+
+**Owner only.** Do not do these, and do not stop for them. Skip the item, continue, and list it at the end with your recommendation:
+
+- `main`, production, releases, provider settings and new costs;
+- a reset of shared DEV, or a migration that destroys data you did not create. First look for an additive version and ship that;
+- work that another person has claimed;
+- a key that is not on the machine.
+
 ## 2. Self-review
 
 ### Two-pass self-review
@@ -31,7 +49,7 @@ Make two separate passes over the full diff (`<base>...HEAD`). Fix the findings 
 [Local verification](../../AGENTS.md#local-verification) limits agents to code quality and performance checks by default.
 
 - **Run without asking:** diff review, static checks such as lint and types, and focused pure unit tests that need no runtime setup.
-- **Run only when the owner explicitly requests that activity:** the app, servers, builds, browser or UI checks, screenshots, runtime tests, databases, external services and benchmarks. A UI edit or a general request to verify is not such a request.
+- **Run only when the owner explicitly requests that activity:** the app, servers, builds, browser or UI checks, screenshots, runtime tests, databases, external services and benchmarks. A UI edit or a general request to verify is not such a request. The [DEV migration steps](../database-migrations.md#author-and-apply) of your own pull request need no request.
 - **Select by hand:** use `pnpm verify:smart --plan`, then run only the safe checks it lists. Do not run `--quick` or `--final` automatically, because they can start runtime checks.
 - **Do not prompt for permission as a routine step.** List the proof you did not run and hand off the code. Missing runtime proof does not block an ordinary code handoff. CI, approval, merge and release gates still apply.
 
