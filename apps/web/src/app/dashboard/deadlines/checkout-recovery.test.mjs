@@ -41,3 +41,11 @@ test("a refusal that follows an unconfirmed attempt says it may already be recor
   assert.equal(checkoutRetryNotice(conflict, true), `La situation a changé. ${warning}`);
   assert.equal(checkoutRetryNotice(locked, true), `${cashRecoveryMessage("locked")} ${warning}`);
 });
+
+test("a member who left after an unconfirmed attempt is never described as not saved", () => {
+  const gone = { code: "NOT_FOUND", failure: "not-found", message: "Ce membre n’est plus accessible depuis vos sites. Rien n’a été enregistré." };
+  assert.equal(checkoutRetryNotice(gone, false), gone.message);
+  const uncertain = checkoutRetryNotice(gone, true);
+  assert.match(uncertain, /plus accessible depuis vos sites\. Une tentative précédente a peut-être été enregistrée/);
+  assert.doesNotMatch(uncertain, /Rien n’a été enregistré/);
+});

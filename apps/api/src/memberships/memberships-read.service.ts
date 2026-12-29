@@ -11,6 +11,7 @@ import type {
   MembershipQuery,
 } from '../customer-domain/contracts/requests.js';
 import {
+  publicMemberNames,
   type MembershipWithRelations,
   type Page,
 } from '../customer-domain/contracts/resources.js';
@@ -38,6 +39,7 @@ import type {
   MembershipRead,
   MembershipRelationsRead,
 } from '../customer-domain/contracts/membership-validity.js';
+import { outsideArchives } from '../members/member-archive.js';
 import { membershipValiditySelection, toMembershipRead } from './membership-validity.js';
 
 /**
@@ -119,6 +121,8 @@ export class MembershipsReadService {
 
         if (query.memberId !== undefined) {
           predicates.push(eq(memberships.customerId, query.memberId));
+        } else {
+          predicates.push(outsideArchives(scope, memberships.customerId));
         }
 
         if (query.status !== undefined) {
@@ -217,7 +221,7 @@ export class MembershipsReadService {
     const rows = await tx.select({
       membership: memberships,
       validity: membershipValiditySelection(evaluatedAt),
-      member: { id: customers.id, firstName: customers.firstName, lastName: customers.lastName },
+      member: { id: customers.id, fullName: customers.fullName, firstName: customers.firstName, lastName: customers.lastName },
       plan: { id: membershipPlans.id, name: membershipPlans.name },
     })
       .from(memberships)
@@ -229,7 +233,9 @@ export class MembershipsReadService {
 
     return {
       items: rows.slice(0, query.limit).map(({ membership, validity, member, plan }) => ({
-        ...toMembershipRead(membership, validity, evaluatedAt), member, plan,
+        ...toMembershipRead(membership, validity, evaluatedAt),
+        member: member ? { id: member.id, ...publicMemberNames(member) } : null,
+        plan,
       })),
       limit: query.limit,
       offset: query.offset,
@@ -285,6 +291,7 @@ export class MembershipsReadService {
                 id: customers.id,
                 organizationId: customers.organizationId,
                 siteId: customers.siteId,
+                fullName: customers.fullName,
                 firstName: customers.firstName,
                 lastName: customers.lastName,
               },
@@ -312,14 +319,21 @@ export class MembershipsReadService {
           const member: MembershipRelationsRead['member'] = !memberEffective
             ? { access: 'denied' }
             : row.member?.id
-              ? { access: 'granted', ...row.member }
+              ? { access: 'granted', ...row.member, ...publicMemberNames(row.member) }
               : { access: 'missing' };
           const plan: MembershipRelationsRead['plan'] = !planEffective
             ? { access: 'denied' }
             : row.plan?.id
               ? { access: 'granted', ...row.plan }
               : { access: 'missing' };
-          return { ...membership, relations: { member, plan } };
+          const showsAmount = isCustomerPermissionEffective(
+            scope, { resource: 'memberships', permission: 'periods.read' }, this.rbacRollout,
+          );
+          return {
+            ...membership,
+            relations: { member, plan },
+            ...(showsAmount ? { agreedPriceMinor: row.membership.priceMinor.toString() } : {}),
+          };
         });
       }, budget);
     } catch (error) {

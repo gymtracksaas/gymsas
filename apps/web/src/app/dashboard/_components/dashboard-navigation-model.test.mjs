@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { dashboardNavigation, quickNavigation, matchesWorkspaceSelection, receivedAnnouncementSummary, receivedBefore, sameWorkspaceProjection } from "./dashboard-navigation-model.ts";
+import { activeKeyFor, dashboardNavigation, quickNavigation, matchesWorkspaceSelection, receivedAnnouncementSummary, receivedBefore, sameWorkspaceProjection } from "./dashboard-navigation-model.ts";
 import { allowedWorkspacePages, canReadMembers, canReadMemberships, canReadPlans, canViewDeadlines } from "../_lib/page-access.ts";
 
 const ORGANIZATION = "00000000-0000-4000-8000-000000000001";
@@ -17,6 +17,24 @@ test("the owner navigation carries the Caisse ledger entry with the selected org
   assert.equal(payments.label, "Caisse");
   assert.equal(payments.href, `/dashboard/payments?organization=${encodeURIComponent(ORGANIZATION)}`,
     "the entry preserves the verified organization selection");
+});
+
+test("Historique is the last administration entry and only the owner has it", () => {
+  const navigation = (role) => dashboardNavigation({ organizationId: ORGANIZATION, role, allowedPages: allowedWorkspacePages({ role, status: "active" }) });
+  const administration = navigation("owner").groups.find((group) => group.id === "administration");
+  assert.deepEqual(administration?.items.at(-1), {
+    key: "history", label: "Historique", href: `/dashboard/history?organization=${ORGANIZATION}`,
+  });
+  for (const role of ["manager", "custom"]) assert.equal(keysOf(navigation(role)).includes("history"), false, role);
+});
+
+test("Messages WhatsApp is an administration entry that only the owner has", () => {
+  const navigation = (role) => dashboardNavigation({ organizationId: ORGANIZATION, role, allowedPages: allowedWorkspacePages({ role, status: "active" }) });
+  const administration = navigation("owner").groups.find((group) => group.id === "administration");
+  assert.deepEqual(administration?.items.find((item) => item.key === "messages"), {
+    key: "messages", label: "Messages WhatsApp", href: `/dashboard/messages?organization=${ORGANIZATION}`,
+  });
+  for (const role of ["manager", "custom"]) assert.equal(keysOf(navigation(role)).includes("messages"), false, role);
 });
 
 test("non-owner roles have no Caisse entry and no administration group", () => {
@@ -81,12 +99,15 @@ test("same-organization re-registration can preserve the sidebar without ignorin
     { announcementSummary: null },
     { announcementSummary: { total: 1, unread: 1, important: null, refreshAfterMs: null } },
     { accessFingerprint: "A".repeat(43) },
+    { checkoutCapabilities: { ...projection.checkoutCapabilities, canCollect: false } },
+    { messageScope: { ...projection.messageScope, editableSiteIds: [] } },
   ]) {
     assert.equal(sameWorkspaceProjection(projection, { ...projection, ...patch }), false);
   }
   const seeded = { ...projection, announcementSummary: { total: 1, unread: 1, important: null, refreshAfterMs: null } };
   assert.equal(sameWorkspaceProjection(seeded, { ...seeded, announcementSummary: { total: 1, unread: 1, important: null, refreshAfterMs: 500 } }), false);
   assert.equal(sameWorkspaceProjection(seeded, { ...seeded, announcementSummary: { total: 1, unread: 0, important: null, refreshAfterMs: null } }), false);
+  assert.equal(sameWorkspaceProjection(seeded, { ...seeded, announcementSummary: { ...seeded.announcementSummary, unreadNotifications: 1 } }), false);
   assert.equal(sameWorkspaceProjection(seeded, {
     ...seeded,
     announcementSummary: { total: 1, unread: 1, important: { id: "a", priority: "important", title: "T", body: "B", publishedAt: "2026-12-17T08:00:00Z", read: false }, refreshAfterMs: null },
@@ -236,4 +257,32 @@ test("an omitted allowedPages list fails closed to the Dashboard only", () => {
     const navigation = dashboardNavigation({ organizationId: ORGANIZATION, role });
     assert.deepEqual(keysOf(navigation), ["dashboard"], role);
   }
+});
+
+test("every owner menu entry resolves its own path to its own active key", () => {
+  const navigation = dashboardNavigation({ organizationId: ORGANIZATION, role: "owner", allowedPages: allowedWorkspacePages({ role: "owner", status: "active" }) });
+  const items = navigation.groups.flatMap((group) => group.items);
+  assert.ok(items.length > 0, "the owner menu has entries in every group");
+  assert.ok(items.some((item) => item.key === "closures"), "the owner menu includes Fermetures");
+  for (const item of items) {
+    const pathname = new URL(item.href, "https://example.test").pathname;
+    assert.equal(activeKeyFor(pathname), item.key, `${item.key} (${pathname})`);
+  }
+});
+
+test("member and membership sub-pages keep their own section active", () => {
+  assert.equal(activeKeyFor(`/dashboard/members/${ORGANIZATION}`), "members");
+  assert.equal(activeKeyFor(`/dashboard/memberships/${ORGANIZATION}`), "memberships");
+  assert.equal(activeKeyFor("/dashboard/memberships"), "memberships");
+  assert.equal(activeKeyFor("/dashboard"), "dashboard");
+  assert.equal(activeKeyFor("/dashboard/unknown-page"), "dashboard");
+});
+
+test("Mon abonnement is an administration entry that only the owner has", () => {
+  const navigation = (role) => dashboardNavigation({ organizationId: ORGANIZATION, role, allowedPages: allowedWorkspacePages({ role, status: "active" }) });
+  const administration = navigation("owner").groups.find((group) => group.id === "administration");
+  assert.deepEqual(administration?.items.find((item) => item.key === "subscription"), {
+    key: "subscription", label: "Mon abonnement", href: `/dashboard/subscription?organization=${ORGANIZATION}`,
+  });
+  for (const role of ["manager", "custom"]) assert.equal(keysOf(navigation(role)).includes("subscription"), false, role);
 });

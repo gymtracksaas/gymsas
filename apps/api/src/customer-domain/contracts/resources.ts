@@ -11,19 +11,36 @@ type PublicTimestamps = { createdAt: string; updatedAt: string };
  * cannot widen the public response. The row type stays the source of truth for
  * each field's type and nullability.
  */
+export type PublicMemberNames = {
+  fullName: string;
+  firstName: string;
+  lastName: string;
+};
+
+export function publicMemberNames(row: {
+  fullName: string;
+  firstName: string | null;
+  lastName: string | null;
+}): PublicMemberNames {
+  return {
+    fullName: row.fullName,
+    firstName: row.firstName ?? row.fullName,
+    lastName: row.lastName ?? '',
+  };
+}
+
 export type Member = Pick<
   typeof customers.$inferSelect,
   | 'id'
   | 'organizationId'
   | 'siteId'
-  | 'firstName'
-  | 'lastName'
   | 'phone'
   | 'email'
   | 'status'
   | 'photoVersion'
 > &
-  PublicTimestamps & { memberNumber: string };
+  PublicMemberNames &
+  PublicTimestamps & { memberNumber: string; memberCode: string; archivedAt: string | null };
 export type MembershipPlan = Omit<
   typeof membershipPlans.$inferSelect,
   keyof PublicTimestamps | 'calendarRuleId'
@@ -42,7 +59,7 @@ export type Membership = Omit<
   PublicTimestamps & { memberId: string; planId: string };
 
 export type MembershipWithRelations = Membership & {
-  member: { id: string; firstName: string; lastName: string } | null;
+  member: ({ id: string } & PublicMemberNames) | null;
   plan: { id: string; name: string } | null;
 };
 /**
@@ -80,12 +97,13 @@ export function toMember(row: typeof customers.$inferSelect): Member {
     organizationId: row.organizationId,
     siteId: row.siteId,
     memberNumber: formatMemberNumber(row.memberNumber),
-    firstName: row.firstName,
-    lastName: row.lastName,
+    memberCode: String(row.memberCode),
+    ...publicMemberNames(row),
     phone: row.phone,
     email: row.email,
     status: row.status,
     photoVersion: row.photoVersion,
+    archivedAt: row.archivedAt?.toISOString() ?? null,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };

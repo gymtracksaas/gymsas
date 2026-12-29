@@ -22,13 +22,19 @@ import {
 
 type Settings = Parameters<typeof createTelemetry>[0];
 
-function settings(traceSampleRatio = 1): Settings {
+function settings(
+  traceSampleRatio = 1,
+  healthTraceSampleRatio = traceSampleRatio,
+  authProbeSecret?: string,
+): Settings {
   const resolved = readTelemetrySettings({
     GYMTRACK_TELEMETRY_MODE: 'grafana',
     GRAFANA_LOCAL_OTLP_ENDPOINT:
       'https://otlp-gateway-prod-eu-west-0.grafana.net/otlp',
     GRAFANA_LOCAL_OTLP_HEADERS: 'Authorization=Basic synthetic-local',
     GYMTRACK_TELEMETRY_TRACE_SAMPLE_RATIO: String(traceSampleRatio),
+    GYMTRACK_TELEMETRY_HEALTH_TRACE_SAMPLE_RATIO: String(healthTraceSampleRatio),
+    ...(authProbeSecret ? { GYMTRACK_AUTH_PROBE_SECRET: authProbeSecret } : {}),
   });
   if (!resolved.enabled) throw new Error('expected enabled telemetry settings');
   return resolved;
@@ -45,13 +51,21 @@ type Harness = {
 const harnesses: Harness[] = [];
 
 function harness(
-  traceSampleRatio = 1, backgroundFlushIntervalMillis = 0, traceSigningKey?: string, uptimeMillis?: () => number,
+  traceSampleRatio = 1,
+  backgroundFlushIntervalMillis = 0,
+  traceSigningKey?: string,
+  uptimeMillis?: () => number,
+  healthTraceSampleRatio = traceSampleRatio,
+  authProbeSecret?: string,
 ): Harness {
   const spans = new InMemorySpanExporter();
   const metrics = new InMemoryMetricExporter(AggregationTemporality.CUMULATIVE);
   const logs = new InMemoryLogRecordExporter();
   const scheduled: Promise<unknown>[] = [];
-  const telemetry = createTelemetry({ ...settings(traceSampleRatio), ...(traceSigningKey ? { traceSigningKey } : {}) }, {
+  const telemetry = createTelemetry({
+    ...settings(traceSampleRatio, healthTraceSampleRatio, authProbeSecret),
+    ...(traceSigningKey ? { traceSigningKey } : {}),
+  }, {
     exporters: { trace: spans, metric: metrics, log: logs },
     waitUntil: (promise) => scheduled.push(promise),
     backgroundFlushIntervalMillis,
@@ -291,6 +305,50 @@ describe('telemetry request observations', () => {
       expect.objectContaining({ event: 'http.server.request.completed', auth_failure: category, status, route: '/members/:id' }),
     ]);
     expect(JSON.stringify([logs, metrics, item.spans.getFinishedSpans().map((span) => span.attributes)])).not.toContain('private');
+  });
+
+  it('marks only a secret-bearing unauthenticated GET context 401 response as the auth-api probe', async () => {
+    const secret = 'p'.repeat(32);
+    const item = harness(1, 0, undefined, undefined, 1, secret);
+    const cases = [
+      { route: '/v1/me/context', method: 'GET', status: 401, category: 'missing_bearer' as const, headers: { 'x-gymtrack-auth-probe': secret }, probe: 'auth-api' },
+      { route: '/v1/me/context', method: 'GET', status: 401, category: 'missing_bearer' as const, headers: {} as Record<string, string>, probe: undefined },
+      { route: '/v1/me/context', method: 'GET', status: 401, category: 'missing_bearer' as const, headers: { 'x-gymtrack-auth-probe': 'w'.repeat(32) }, probe: undefined },
+      { route: '/v1/me/context', method: 'GET', status: 401, category: 'malformed_bearer' as const, headers: { 'x-gymtrack-auth-probe': secret }, probe: undefined },
+      { route: '/v1/me/context', method: 'GET', status: 401, category: 'invalid_token' as const, headers: { 'x-gymtrack-auth-probe': secret }, probe: undefined },
+      { route: '/v1/me/context', method: 'GET', status: 200, category: undefined, headers: { 'x-gymtrack-auth-probe': secret }, probe: undefined },
+      { route: '/members', method: 'GET', status: 401, category: 'missing_bearer' as const, headers: { 'x-gymtrack-auth-probe': secret }, probe: undefined },
+      { route: '/v1/me/context', method: 'POST', status: 401, category: 'missing_bearer' as const, headers: { 'x-gymtrack-auth-probe': secret }, probe: undefined },
+    ];
+    for (const entry of cases) {
+      const request = fakeRequest({ method: entry.method, path: entry.route, route: { path: entry.route }, headers: entry.headers });
+      const response = fakeResponse(entry.status);
+      invoke(item.telemetry, request, response);
+      if (entry.category) authenticationFailures.set(request, entry.category);
+      response.finish();
+    }
+    await item.telemetry.flush();
+    const logs = item.logs.getFinishedLogRecords().map((record) => JSON.parse(String(record.body)) as Record<string, unknown>);
+    expect(logs.map(({ probe }) => probe)).toEqual(cases.map(({ probe }) => probe));
+    expect(exportedPayload(item)).not.toContain(secret);
+  });
+
+  it('keeps missing-bearer failures as application traffic when no probe secret is configured', async () => {
+    const item = harness();
+    const request = fakeRequest({
+      method: 'GET',
+      path: '/v1/me/context',
+      route: { path: '/v1/me/context' },
+      headers: { 'x-gymtrack-auth-probe': 'p'.repeat(32) },
+    });
+    const response = fakeResponse(401);
+    invoke(item.telemetry, request, response);
+    authenticationFailures.set(request, 'missing_bearer');
+    response.finish();
+    await item.telemetry.flush();
+    const logs = item.logs.getFinishedLogRecords().map((record) => JSON.parse(String(record.body)) as Record<string, unknown>);
+    expect(logs).toHaveLength(1);
+    expect(logs[0]).toEqual(expect.not.objectContaining({ probe: expect.anything() }));
   });
 
   it('marks only the first request of an instance and reports the startup time measured when it became ready', async () => {
@@ -1037,6 +1095,126 @@ describe('telemetry trace trust boundary', () => {
       | { value: { count: number } }
       | undefined;
     expect(point?.value.count).toBe(1);
+  });
+
+  it('accepts signed callers for web reads and allowlisted actions', async () => {
+    const key = 'test-only-signing-key'.repeat(2);
+    const requests = [
+      ['web.memberimports', 'GET', '/member-imports'],
+      ['web.announcements', 'GET', '/announcements'],
+      ['web.profilephotos', 'GET', '/profile-photos/me'],
+      ['web.subscription', 'GET', '/subscription'],
+      ['web.members.register', 'POST', '/members/register-and-collect'],
+      ['web.members.create', 'POST', '/members'],
+      ['web.deadlines.renew', 'POST', '/membership-deadlines/:id/renewal'],
+      ['web.payments.collect', 'POST', '/payments'],
+      ['web.payments.reverse', 'POST', '/payments/:id/reversals'],
+      ['web.staff.create', 'POST', '/staff'],
+      ['web.staff.deactivate', 'POST', '/staff/:id/deactivate'],
+      ['web.closures.preview', 'POST', '/closures/preview'],
+      ['web.admin.write', 'POST', '/v1/admin/organizations/example/approve'],
+      ['web.credentials.change', 'POST', '/v1/me/password-change'],
+    ] as const;
+    const item = harness(1, 0, key);
+    for (const [index, [caller, method, route]] of requests.entries()) {
+      const traceId = (index + 1).toString(16).padStart(32, '0');
+      const spanId = '2'.repeat(16);
+      const traceparent = `00-${traceId}-${spanId}-00`;
+      const time = Date.now();
+      const mac = createHmac('sha256', key).update(`${time}.${caller}.${traceparent}`).digest('hex');
+      const response = fakeResponse();
+      invoke(
+        item.telemetry,
+        fakeRequest({
+          method,
+          path: route,
+          route: { path: route },
+          headers: {
+            traceparent,
+            'x-gymtrack-caller': caller,
+            'x-gymtrack-trace-signature': `${time}.${mac}`,
+          },
+        }),
+        response,
+      );
+      response.finish();
+    }
+    await item.telemetry.flush();
+
+    expect(item.spans.getFinishedSpans().map((span) => span.attributes['gymtrack.caller']))
+      .toEqual(requests.map(([caller]) => caller));
+  });
+
+  it('rejects a signed caller outside the API allowlist', async () => {
+    const key = 'test-only-signing-key'.repeat(2);
+    const caller = 'web.members.register_freeform';
+    const traceId = '1'.repeat(32);
+    const spanId = '2'.repeat(16);
+    const traceparent = `00-${traceId}-${spanId}-00`;
+    const time = Date.now();
+    const mac = createHmac('sha256', key).update(`${time}.${caller}.${traceparent}`).digest('hex');
+    const item = harness(1, 0, key);
+    const response = fakeResponse();
+    invoke(
+      item.telemetry,
+      fakeRequest({
+        method: 'POST',
+        path: '/members/register-and-collect',
+        route: { path: '/members/register-and-collect' },
+        headers: {
+          traceparent,
+          'x-gymtrack-caller': caller,
+          'x-gymtrack-trace-signature': `${time}.${mac}`,
+        },
+      }),
+      response,
+    );
+    response.finish();
+    await item.telemetry.flush();
+
+    const span = item.spans.getFinishedSpans()[0];
+    expect(span?.parentSpanContext).toBeUndefined();
+    expect(span?.attributes['gymtrack.caller']).toBeUndefined();
+  });
+});
+
+describe('telemetry route sampling', () => {
+  it('samples application requests and excludes health probes by default', async () => {
+    const item = harness(1, 0, undefined, undefined, 0);
+    for (const [path, route] of [
+      ['/health', '/health'],
+      ['/v1/health/database', '/v1/health/database'],
+      ['/members', '/members'],
+    ] as const) {
+      const response = fakeResponse();
+      invoke(item.telemetry, fakeRequest({ path, route: { path: route } }), response);
+      response.finish();
+    }
+    await item.telemetry.flush();
+
+    expect(item.spans.getFinishedSpans().map((span) => span.attributes['http.route'])).toEqual(['/members']);
+    const logs = item.logs.getFinishedLogRecords().map((record) => JSON.parse(record.body as string));
+    expect(logs.find((log) => log.route === '/members')?.trace_id).toMatch(/^[0-9a-f]{32}$/);
+    expect(
+      logs
+        .filter((log) => log.route !== '/members')
+        .every((log) => !Object.hasOwn(log, 'trace_id')),
+    ).toBe(true);
+  });
+
+  it('applies the configured health ratio independently from application requests', async () => {
+    const item = harness(0, 0, undefined, undefined, 1);
+    for (const [path, route] of [
+      ['/health', '/health'],
+      ['/members', '/members'],
+    ] as const) {
+      const response = fakeResponse();
+      invoke(item.telemetry, fakeRequest({ path, route: { path: route } }), response);
+      response.finish();
+    }
+    await item.telemetry.flush();
+
+    expect(item.spans.getFinishedSpans().map((span) => span.attributes['http.route'])).toEqual(['/health']);
   });
 });
 

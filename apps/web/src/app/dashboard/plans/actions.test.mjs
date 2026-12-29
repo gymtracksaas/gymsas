@@ -67,6 +67,19 @@ function planForm() {
   return form;
 }
 
+test("a popup plan update refreshes only after the popup closes", async () => {
+  respond = () => Response.json(plan);
+  const form = planForm();
+  form.set("inDialog", "true");
+  assert.deepEqual(await updatePlanAction({ message: null }, form), {
+    message: null,
+    savedHref: `/dashboard/plans/${PLAN_ID}?organization=${ORGANIZATION_ID}`,
+    refreshOnClose: true,
+  });
+  assert.deepEqual(calls, [`PATCH /membership-plans/${PLAN_ID}`]);
+  assert.deepEqual(probe.revalidated, []);
+});
+
 for (const [name, action, write, expectedRedirect] of [
   ["create", createPlanAction, "POST /membership-plans", `NEXT_REDIRECT:replace:/dashboard/plans?organization=${ORGANIZATION_ID}&created=${PLAN_ID}`],
   ["update", updatePlanAction, `PATCH /membership-plans/${PLAN_ID}`, `NEXT_REDIRECT:push:/dashboard/plans/${PLAN_ID}?organization=${ORGANIZATION_ID}`],

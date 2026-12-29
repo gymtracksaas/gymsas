@@ -1,4 +1,6 @@
-import { createBrowserClient } from "@supabase/ssr";
+import { createBrowserClient, parseCookieHeader, serializeCookieHeader } from "@supabase/ssr";
+
+import { cookiesUnchanged, withSignedTokenExpiry } from "./token-expiry-fetch.ts";
 
 const LOOPBACK_ORIGIN = /^http:\/\/127\.0\.0\.1:\d+$/;
 const RUNTIME_SUPABASE_COOKIE = "gymtrack_runtime_supabase_url";
@@ -26,7 +28,20 @@ function getPublicEnv() {
   return { url, publishableKey };
 }
 
+function readCookies() {
+  return parseCookieHeader(document.cookie);
+}
+
 export function createBrowserSupabaseClient() {
   const { url, publishableKey } = getPublicEnv();
-  return createBrowserClient(url, publishableKey);
+  return createBrowserClient(url, publishableKey, {
+    cookies: {
+      getAll: readCookies,
+      setAll(writes) {
+        if (cookiesUnchanged(readCookies(), writes)) return;
+        for (const { name, value, options } of writes) document.cookie = serializeCookieHeader(name, value, options);
+      },
+    },
+    global: { fetch: withSignedTokenExpiry((input, init) => fetch(input, init), readCookies) },
+  });
 }

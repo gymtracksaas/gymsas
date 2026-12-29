@@ -51,9 +51,9 @@ function serializeForm(form: HTMLFormElement | null): string {
   return params.toString();
 }
 
-export function LiveFilterForm({ children, refreshCurrentPage, manual, ...props }: Pick<
+export function LiveFilterForm({ children, refreshCurrentPage, manual, pendingLabel = manual ? "Actualisation des paiements…" : "Actualisation des résultats…", ...props }: Pick<
   ComponentProps<"form">, "children" | "className" | "aria-labelledby"
-> & { refreshCurrentPage?: boolean; manual?: boolean }) {
+> & { refreshCurrentPage?: boolean; manual?: boolean; pendingLabel?: string }) {
   const router = useRouter();
   const hydrated = useSyncExternalStore(subscribeToHydration, () => true, () => false);
   const pathname = usePathname();
@@ -255,7 +255,7 @@ export function LiveFilterForm({ children, refreshCurrentPage, manual, ...props 
         {manual && hasUnappliedChanges ? <p className="basis-full text-sm text-muted-foreground" role="status">Les filtres ont changé. La liste affiche encore les filtres précédents.</p> : null}
       </form>
       <p className="mt-1 -mb-4 min-h-4 text-xs text-muted-foreground" role="status">
-        {isPending ? manual ? "Actualisation des paiements…" : "Actualisation des résultats…" : null}
+        {isPending ? pendingLabel : null}
       </p>
     </div>
   );

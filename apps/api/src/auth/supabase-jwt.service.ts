@@ -8,6 +8,7 @@ import type { AuthenticatedUser } from './auth-user.js';
 const EXPECTED_JWKS_PATH = '/auth/v1/.well-known/jwks.json';
 const EXPECTED_AUDIENCE = 'authenticated';
 const EXPECTED_ROLE = 'authenticated';
+const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function normalizeSupabaseUrl(supabaseUrl: string): string {
   let end = supabaseUrl.length;
@@ -129,12 +130,13 @@ export class SupabaseJwtService {
       throw new VerificationFailure('invalid_token');
     }
 
-    const user: AuthenticatedUser = { id: payload.sub };
+    if (typeof payload.session_id !== 'string' || !SESSION_ID.test(payload.session_id)) {
+      throw new VerificationFailure('invalid_token');
+    }
+
+    const user: AuthenticatedUser = { id: payload.sub, sessionId: payload.session_id };
     if (typeof payload.email === 'string' && payload.email.length > 0) {
       user.email = payload.email;
-    }
-    if (typeof payload.session_id === 'string' && payload.session_id.length > 0) {
-      user.sessionId = payload.session_id;
     }
     if (typeof payload.iat === 'number' && Number.isFinite(payload.iat)) {
       user.issuedAt = payload.iat;

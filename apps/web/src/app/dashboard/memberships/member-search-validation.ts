@@ -8,7 +8,7 @@ export function memberSearchPageValidator(
   offset: number,
 ): ResponseValidator<MemberPage> {
   return (value) => {
-    const page = memberPageResponseValidator(organizationId, limit, offset)(value);
+    const page = memberPageResponseValidator(organizationId, limit, offset, true)(value);
     if (
       page.items.some(
         (member) => member.siteId.toLowerCase() !== siteId || member.status !== "active",

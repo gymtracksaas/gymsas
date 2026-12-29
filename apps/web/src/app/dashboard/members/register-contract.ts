@@ -1,19 +1,19 @@
 import type { CustomerFailure, ResponseValidator } from "@/lib/api/customer-api";
 
-import { validateMember, type Member } from "./contracts.ts";
+import { INVALID_MEMBER_PHONE_MESSAGE, validateMember, type Member } from "./contracts.ts";
+import { confirmedDuplicates } from "./possible-duplicates.ts";
 import { validateMembership, type Membership } from "../memberships/contracts.ts";
 import { cashCodeCopy } from "../deadlines/cash-code-copy.ts";
 import { cashRecovery } from "../deadlines/checkout-recovery.ts";
 import { parseReceiptSummary, type ReceiptSummary } from "../deadlines/receipt.ts";
+import { parseMembershipChanged, type MembershipChanged } from "../_lib/membership-creation.ts";
+import { parsePaymentChoice, type PaymentChoice } from "../_lib/membership-payment.ts";
 
 export const REGISTER_COLLECT_LABEL = "Nouveau membre et encaissement";
 
-export interface RegisterCollectResult {
-  member: Member;
-  membership: Membership;
-  periodId: string;
-  receipt: ReceiptSummary;
-}
+export type RegisterCollectResult =
+  | { kind: "saved"; member: Member; membership: Membership; periodId: string; receipt: ReceiptSummary | null }
+  | { kind: "changed"; membershipChanged: MembershipChanged };
 
 export type RegistrationReceiptLookup = { status: "found"; receipt: ReceiptSummary } | { status: "unconfirmed" };
 
@@ -28,43 +28,50 @@ export function registrationReceiptLookup(value: unknown): RegistrationReceiptLo
   throw new Error("Invalid registration receipt lookup");
 }
 
+export const REGISTRATION_INACCESSIBLE_MESSAGE =
+  "Une demande d’inscription existe déjà, mais ce membre n’est plus accessible depuis vos sites. N’encaissez pas de nouveau. Demandez au propriétaire de la salle de vérifier.";
+
 export interface RegisterCollectFields {
   organizationId: string;
   siteId: string;
-  firstName: string;
-  lastName: string;
+  fullName: string;
   phone: string | null;
   email: string | null;
   planId: string;
   startDate: string | null;
+  endDate: string | null;
+  price: string | null;
+  payment: PaymentChoice | null;
   pin: string | null;
   idempotencyKey: string;
+  confirmedDuplicateIds: string[];
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const PIN = /^[0-9]{4}$/;
+const PRICE = /^(0|[1-9][0-9]{0,9})\.[0-9]{2}$/;
 
-export function registerCollectValidator(organizationId: string, siteId: string): ResponseValidator<RegisterCollectResult> {
+export function registerCollectValidator(organizationId: string, payment?: PaymentChoice | null): ResponseValidator<RegisterCollectResult> {
   const expectedOrganizationId = organizationId.toLowerCase();
-  const expectedSiteId = siteId.toLowerCase();
   return (value) => {
     if (typeof value !== "object" || value === null || Array.isArray(value)) throw new Error("Invalid registration");
     const row = value as Record<string, unknown>;
+    if (Object.hasOwn(row, "membershipChanged")) {
+      if (!payment) throw new Error("Unexpected membership change");
+      return { kind: "changed", membershipChanged: parseMembershipChanged(row.membershipChanged) };
+    }
     const member = validateMember(row.member);
     const membership = validateMembership(row.membership);
     if (typeof row.periodId !== "string" || !UUID.test(row.periodId) ||
         member.organizationId.toLowerCase() !== expectedOrganizationId ||
         membership.organizationId.toLowerCase() !== expectedOrganizationId ||
-        member.siteId.toLowerCase() !== expectedSiteId) {
+        membership.memberId.toLowerCase() !== member.id.toLowerCase()) {
       throw new Error("Invalid registration scope");
     }
-    return {
-      member,
-      membership,
-      periodId: row.periodId,
-      receipt: parseReceiptSummary(row.receipt),
-    };
+    const receipt = payment === "later" ? null : parseReceiptSummary(row.receipt);
+    if (payment === "later" && row.receipt !== null) throw new Error("Unexpected registration receipt");
+    return { kind: "saved", member, membership, periodId: row.periodId, receipt };
   };
 }
 
@@ -76,43 +83,60 @@ export function registerCollectFields(data: FormData): RegisterCollectFields | n
   const organizationId = value("organizationId");
   const siteId = value("siteId");
   const idempotencyKey = value("idempotencyKey");
-  const firstName = value("firstName");
-  const lastName = value("lastName");
+  const fullName = value("fullName");
   const planId = value("planId");
   if (!UUID.test(organizationId) || !UUID.test(siteId) || !UUID.test(idempotencyKey) || !UUID.test(planId) ||
-      !firstName || firstName.length > 100 || !lastName || lastName.length > 100) {
+      !fullName || fullName.length > 200) {
     return null;
   }
   const phone = value("phone");
   const email = value("email");
   const startDate = value("startDate");
+  const endDate = value("endDate");
+  const price = value("price");
+  const paymentValue = value("payment");
   const pin = value("pin");
   if (startDate && !DATE.test(startDate)) return null;
   if (pin && !PIN.test(pin)) return null;
+  let payment: PaymentChoice | null = null;
+  if (paymentValue) {
+    payment = parsePaymentChoice(paymentValue);
+    if (!payment) return null;
+    if (!DATE.test(startDate) || !DATE.test(endDate) || endDate < startDate || !PRICE.test(price)) return null;
+    if (payment === "later" && pin) return null;
+  } else if (endDate || price) {
+    return null;
+  }
+  const confirmedDuplicateIds = confirmedDuplicates(data);
+  if (!confirmedDuplicateIds) return null;
   return {
     organizationId,
     siteId,
-    firstName,
-    lastName,
+    fullName,
     phone: phone || null,
     email: email || null,
     planId,
     startDate: startDate || null,
-    pin: pin || null,
+    endDate: payment ? endDate : null,
+    price: payment ? price : null,
+    payment,
+    pin: payment === "later" ? null : pin || null,
     idempotencyKey,
+    confirmedDuplicateIds,
   };
 }
 
 export function registerCollectBody(fields: RegisterCollectFields): Record<string, unknown> {
   return {
     siteId: fields.siteId,
-    firstName: fields.firstName,
-    lastName: fields.lastName,
+    fullName: fields.fullName,
     planId: fields.planId,
     ...(fields.phone ? { phone: fields.phone } : {}),
     ...(fields.email ? { email: fields.email } : {}),
     ...(fields.startDate ? { startDate: fields.startDate } : {}),
+    ...(fields.payment ? { endDate: fields.endDate, price: fields.price, payment: fields.payment } : {}),
     ...(fields.pin ? { pin: fields.pin } : {}),
+    confirmedDuplicateIds: fields.confirmedDuplicateIds,
   };
 }
 
@@ -136,8 +160,15 @@ export function cashCodeSetupResolved(input: { recovery?: ReturnType<typeof cash
   return input.recovery === "required" && input.requiredVersion !== null && input.codeSavedVersion > input.requiredVersion;
 }
 
-export function registerPinRequired(input: { cashPinRequired: boolean; recoveryCode?: string; recovery?: ReturnType<typeof cashRecovery>; planPrice: string | null }): boolean {
+export function registerPinRequired(input: {
+  cashPinRequired: boolean;
+  recoveryCode?: string;
+  recovery?: ReturnType<typeof cashRecovery>;
+  planPrice: string | null;
+  payment?: PaymentChoice | null;
+}): boolean {
   if (input.recovery === "permission") return false;
+  if (input.payment === "later") return false;
   if (input.planPrice === null || input.planPrice === "0.00") return false;
   return input.cashPinRequired || input.recoveryCode === "CASH_CODE_REQUIRED";
 }
@@ -150,14 +181,14 @@ export function registerCollectFailureMessage(failure: CustomerFailure, code?: s
   }
   if (recovery) return cashCodeCopy.recovery[recovery];
   switch (code) {
-    case "INVALID_MEMBER_PHONE": return "Saisissez un numéro marocain de 10 chiffres commençant par 05, 06 ou 07, ou un numéro international commençant par +. Vous pouvez aussi laisser le champ Téléphone vide.";
+    case "INVALID_MEMBER_PHONE": return INVALID_MEMBER_PHONE_MESSAGE;
     case "INVALID_MEMBER_EMAIL": return "Saisissez une adresse e-mail valide, par exemple nom@exemple.com, ou laissez le champ E-mail vide.";
   }
   switch (failure) {
     case "unauthenticated": return "Votre session est terminée. Reconnectez-vous.";
     case "forbidden": return "Vous n’avez pas accès à cette salle ou à ce site.";
     case "validation": return "Vérifiez les informations du membre, puis réessayez.";
-    case "not-found": return "Cette formule ou ce site n’est pas disponible dans la salle sélectionnée.";
+    case "not-found": return REGISTRATION_INACCESSIBLE_MESSAGE;
     case "organization-inactive": return "Cette salle est en lecture seule tant qu’elle n’est pas active.";
     case "conflict": return "Cette inscription est en conflit avec les fiches actuelles du membre ou de la formule.";
     case "contract-error": return "Le service a renvoyé une réponse inattendue pour cette inscription.";

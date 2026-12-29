@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { canCollectCash, canReadCashReceipts, canReadCashSummary, canRegisterAndCollect, canRenewWithCollect, canReverseCash, canViewDeadlines, canViewOverduePayments, cashSetupNeeded, deadlinePage, membershipPeriodsPage, PLAN_UNKNOWN_LABEL } from "./contracts.ts";
+import { canCollectCash, canReadCashReceipts, canReadCashSummary, canReadPayments, canReadPeriods, canRegisterWithoutCollect, canRenewWithCollect, canReverseCash, canViewDeadlines, canViewOverduePayments, cashSetupNeeded, deadlinePage, memberPeriodsPage, membershipPeriodsPage } from "./contracts.ts";
 
 const id = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 
@@ -28,7 +28,7 @@ test("legacy owner and manager staff keep full cash capabilities while active", 
     assert.equal(canCollectCash(org), true);
     assert.equal(canReadCashReceipts(org), true);
     assert.equal(canRenewWithCollect(org), true);
-    assert.equal(canRegisterAndCollect(org), true);
+    assert.equal(canRegisterWithoutCollect(org), true);
   }
 });
 
@@ -53,11 +53,11 @@ test("a custom role needs the renewal grants to renew and collect", () => {
   assert.equal(canRenewWithCollect(custom(grants.slice(1))), false, "one missing grant denies the whole flow");
 });
 
-test("a custom role needs the register grants and a site to register and collect", () => {
-  const grants = ["members.create", "members.read", "plans.read", "memberships.create", "memberships.read", "periods.generate", "periods.read", "payments.collect"];
-  assert.equal(canRegisterAndCollect(custom(grants)), true);
-  assert.equal(canRegisterAndCollect(custom(grants.slice(2))), false, "one missing grant denies the flow");
-  assert.equal(canRegisterAndCollect(custom(grants, { sites: [] })), false, "no assigned site offers no screen");
+test("a custom role needs the register grants and a site to register a membership, without the right to collect", () => {
+  const grants = ["members.create", "members.read", "plans.read", "memberships.create", "memberships.read", "periods.generate", "periods.read"];
+  assert.equal(canRegisterWithoutCollect(custom(grants)), true);
+  assert.equal(canRegisterWithoutCollect(custom(grants.slice(2))), false, "one missing grant denies the flow");
+  assert.equal(canRegisterWithoutCollect(custom(grants, { sites: [] })), false, "no assigned site offers no screen");
 });
 
 test("a suspended organization is read-only for every cash action", () => {
@@ -66,7 +66,7 @@ test("a suspended organization is read-only for every cash action", () => {
     assert.equal(canCollectCash(org), false);
     assert.equal(canReadCashReceipts(org), false);
     assert.equal(canRenewWithCollect(org), false);
-    assert.equal(canRegisterAndCollect(org), false);
+    assert.equal(canRegisterWithoutCollect(org), false);
     assert.equal(canCollectCash(custom(["payments.collect"], { status })), false);
   }
 });
@@ -113,6 +113,9 @@ test("deadline rows carry the member phone for the WhatsApp reminder", () => {
   const page = deadlinePage({
     items: [{
       membershipId: id(70),
+      memberId: id(72),
+      siteId: id(2),
+      amountMinor: null,
       periodId: id(71),
       name: "Amina Idrissi",
       memberNumber: "GT-000123",
@@ -129,6 +132,9 @@ test("deadline rows carry the member phone for the WhatsApp reminder", () => {
   const withoutPhone = deadlinePage({
     items: [{
       membershipId: id(70),
+      memberId: id(72),
+      siteId: id(2),
+      amountMinor: null,
       periodId: null,
       name: "Sans telephone",
       memberNumber: "GT-000124",
@@ -144,7 +150,7 @@ test("deadline rows carry the member phone for the WhatsApp reminder", () => {
 
   assert.throws(() => deadlinePage({
     items: [{
-      membershipId: id(70), periodId: null, name: "X", memberNumber: "GT-000125",
+      membershipId: id(70), memberId: id(72), siteId: id(2), amountMinor: null, periodId: null, name: "X", memberNumber: "GT-000125",
       phone: 42, site: "Centre", plan: "Mensuel", date: "2026-11-30", paymentState: "unpaid",
     }],
     hasMore: false,
@@ -155,6 +161,9 @@ test("a row without plans.read keeps its plan empty instead of rejecting the pag
   const page = deadlinePage({
     items: [{
       membershipId: id(70),
+      memberId: id(72),
+      siteId: id(2),
+      amountMinor: null,
       periodId: id(71),
       name: "Sans formule",
       memberNumber: "GT-000126",
@@ -167,11 +176,10 @@ test("a row without plans.read keeps its plan empty instead of rejecting the pag
     hasMore: false,
   });
   assert.equal(page.items[0].plan, null);
-  assert.equal(page.items[0].plan ?? PLAN_UNKNOWN_LABEL, "Formule inconnue", "the row renders an explicit fallback");
 
   assert.throws(() => deadlinePage({
     items: [{
-      membershipId: id(70), periodId: null, name: "X", memberNumber: "GT-000127",
+      membershipId: id(70), memberId: id(72), siteId: id(2), amountMinor: null, periodId: null, name: "X", memberNumber: "GT-000127",
       phone: null, site: "Centre", plan: 7, date: "2026-11-30", paymentState: "unpaid",
     }],
     hasMore: false,
@@ -187,4 +195,56 @@ test("membership period page keeps the membership's collectable periods and drop
   ]);
   assert.throws(() => read({ items: [period(9, "unpaid", id(10))] }), "a period of another membership is rejected");
   assert.throws(() => read({ items: [period(9, "review")] }), "an unknown period state is rejected");
+});
+
+test("deadline rows need the member, the site and an exact amount still owed", () => {
+  const row = {
+    membershipId: id(70), memberId: id(72), siteId: id(2), periodId: id(71), name: "Amina Idrissi", memberCode: "124", memberNumber: "GT-000123",
+    phone: null, site: "Centre", plan: null, date: "2026-11-30", amountMinor: "20000", paymentState: "unpaid",
+  };
+  assert.deepEqual(deadlinePage({ items: [{ ...row, firstName: "Amina" }], hasMore: false }).items, [{ ...row, firstName: "Amina" }]);
+  assert.equal(deadlinePage({ items: [row], hasMore: false }).items[0].firstName, null, "an API without first names stays valid");
+  for (const wrong of [{ firstName: 7 }, { memberId: undefined }, { memberId: "x" }, { siteId: null }, { amountMinor: undefined }, { amountMinor: 20000 }, { amountMinor: "200.00" }, { amountMinor: "-1" }]) {
+    assert.throws(() => deadlinePage({ items: [{ ...row, ...wrong }], hasMore: false }), JSON.stringify(wrong));
+  }
+});
+
+test("deadline rows keep the short code, and an API without codes stays valid", () => {
+  const previous = {
+    membershipId: id(70), memberId: id(72), siteId: id(2), periodId: id(71), name: "Amina Idrissi", memberNumber: "GT-000123",
+    phone: null, site: "Centre", plan: null, date: "2026-11-30", amountMinor: "20000", paymentState: "unpaid",
+  };
+  const read = (row) => deadlinePage({ items: [row], hasMore: false }).items[0];
+  assert.equal(read({ ...previous, memberCode: "124" }).memberCode, "124");
+  for (const row of [previous, { ...previous, memberCode: null }]) assert.deepEqual(read(row), { ...previous, firstName: null, memberCode: null });
+  for (const memberCode of ["099", "GT-1", 124, ""]) assert.throws(() => read({ ...previous, memberCode }), JSON.stringify(memberCode));
+});
+
+test("each profile section follows its own read right, also in a read-only gym", () => {
+  const cashier = ["members.create", "members.read", "memberships.create", "memberships.read", "payments.collect", "periods.generate", "periods.read", "plans.read"];
+  for (const [org, periods, payments] of [
+    [organization(), true, true], [organization({ role: "manager" }), true, true], [organization({ status: "suspended" }), true, true],
+    [custom(cashier), true, false], [custom(["members.read"]), false, false], [custom(["payments.read"]), false, false],
+    [custom(["payments.read", "periods.read"]), true, true],
+  ]) {
+    assert.equal(canReadPeriods(org), periods);
+    assert.equal(canReadPayments(org), payments);
+  }
+});
+
+test("a member period page keeps only the known fields and refuses another member", () => {
+  const row = {
+    id: id(30), membershipId: id(31), memberId: id(32), siteId: id(2), startsOn: "2026-12-01", endsOnExclusive: "2027-01-01",
+    dueDate: "2026-12-05", priceMinor: "30000", state: "unpaid", paymentId: id(33),
+  };
+  const read = memberPeriodsPage(id(32), 12);
+  assert.deepEqual(read({ items: [row, { ...row, state: "cancelled" }], hasMore: true }), { hasMore: true, items: [{
+    id: id(30), membershipId: id(31), startsOn: "2026-12-01", endsOnExclusive: "2027-01-01", dueDate: "2026-12-05", amountMinor: "30000", paymentState: "unpaid",
+  }] });
+  for (const wrong of [
+    { memberId: id(40) }, { membershipId: "x" }, { priceMinor: 30000 }, { priceMinor: "300.00" }, { startsOn: "01/12/2026" },
+    { endsOnExclusive: null }, { dueDate: undefined }, { state: "review" }, { id: null },
+  ]) assert.throws(() => read({ items: [{ ...row, ...wrong }], hasMore: false }), JSON.stringify(wrong));
+  assert.throws(() => read({ items: [] }));
+  assert.throws(() => read({ items: Array(13).fill(row), hasMore: false }));
 });

@@ -13,8 +13,10 @@ import {
   CredentialGateService,
   classifyCredentialGateFailure,
   credentialGateException,
+  sessionInvalidated,
+  type CredentialGateDecision,
 } from './credential-gate.service.js';
-import { CREDENTIAL_GATE_EXEMPT } from './credential-gate.decorator.js';
+import { CREDENTIAL_GATE_EXEMPT, CREDENTIAL_GATE_IN_SERVICE } from './credential-gate.decorator.js';
 import type { AuthenticatedUser } from './auth-user.js';
 
 export const REQUEST_USER_KEY = 'user';
@@ -92,11 +94,17 @@ export class SupabaseJwtGuard implements CanActivate {
       context.getHandler(),
       context.getClass(),
     ]);
-    if (exempt === true) return true;
+    const checkedInService = this.reflector.getAllAndOverride<boolean>(CREDENTIAL_GATE_IN_SERVICE, [
+      context.getHandler(),
+      context.getClass(),
+    ]);
+    if (checkedInService === true) return true;
 
-    let decision;
+    let decision: CredentialGateDecision;
     try {
-      decision = await this.credentialGate.evaluate(request.user);
+      if (exempt !== true) decision = await this.credentialGate.evaluate(request.user);
+      else if (await this.credentialGate.isSessionActive(request.user)) return true;
+      else decision = sessionInvalidated;
     } catch (error) {
       authenticationFailures.set(request, classifyCredentialGateFailure(error));
       throw new ServiceUnavailableException({

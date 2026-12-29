@@ -4,6 +4,7 @@ import { attachSanitizedErrorMetadata } from '../../telemetry/telemetry.errors.j
 import { isDatabaseTimeout } from '../../telemetry/telemetry.database.js';
 
 export type CustomerDatabaseFailure =
+  | 'member-limit'
   | 'business-conflict'
   | 'forbidden'
   | 'transient'
@@ -45,9 +46,14 @@ export type CustomerDatabaseFailure =
  * No code path reads a message, table name, constraint name or credential, so
  * internal diagnostics cannot reach a client.
  */
+const MEMBER_LIMIT_CODES = new Set([
+  'GT001',
+]);
+
 const BUSINESS_CONFLICT_CODES = new Set([
   '23503', // foreign_key_violation
   '23505', // unique_violation
+  '23P01',
 ]);
 
 const FORBIDDEN_CODES = new Set([
@@ -110,6 +116,7 @@ export function classifyCustomerDatabaseError(
   error: unknown,
 ): CustomerDatabaseFailure {
   for (const code of databaseCodes(error)) {
+    if (MEMBER_LIMIT_CODES.has(code)) return 'member-limit';
     if (BUSINESS_CONFLICT_CODES.has(code)) return 'business-conflict';
     if (FORBIDDEN_CODES.has(code)) return 'forbidden';
     // Class 08 is the SQLSTATE connection-exception class; treat the whole class
@@ -131,6 +138,8 @@ export function translateCustomerDatabaseError(
     );
   }
   switch (classifyCustomerDatabaseError(error)) {
+    case 'member-limit':
+      return new CustomerDomainError('MEMBER_LIMIT_REACHED');
     case 'business-conflict':
       return new CustomerDomainError('BUSINESS_CONFLICT');
     case 'forbidden':

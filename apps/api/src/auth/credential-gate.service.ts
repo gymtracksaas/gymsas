@@ -130,6 +130,10 @@ export function decideGateAccess(
     : { kind: 'deny', status: 403, code: PASSWORD_CHANGE_REQUIRED_CODE };
 }
 
+export const sessionInvalidated: CredentialGateDenial = {
+  kind: 'deny', status: 401, code: SESSION_INVALIDATED_CODE,
+};
+
 /** Build the HTTP exception of a denial without exposing any row detail. */
 export function credentialGateException(denial: CredentialGateDenial): HttpException {
   const body = { statusCode: denial.status, code: denial.code };
@@ -268,6 +272,16 @@ export class CredentialGateService {
     return this.database.withIdentity(user.id, (tx) => this.evaluateInTransaction(tx, user));
   }
 
+  async isSessionActive(user: AuthenticatedUser): Promise<boolean> {
+    if (user.sessionId === undefined) return true;
+    return this.database.withIdentity(user.id, async (tx) => {
+      const [row] = await tx.execute<{ active: boolean }>(sql`
+        SELECT private.session_is_active(${user.sessionId}::uuid) AS active
+      `);
+      return row?.active === true;
+    });
+  }
+
   async withAllowedIdentityRead<T>(
     user: AuthenticatedUser,
     work: (tx: DatabaseTransaction) => Promise<T>,
@@ -316,8 +330,9 @@ export class CredentialGateService {
     let bootstrap: { row: GateDecisionRow | undefined } | undefined;
     const bind: IdentityBinder = async (tx, binding) => {
       const [row] = await runObservedDatabaseTransaction('credential_gate', () => tx.execute<GateDecisionRow>(sql`
-        SELECT * FROM private.bootstrap_identity_read(
+        SELECT * FROM private.bootstrap_session_read(
           ${binding.authUserId}::uuid,
+          ${user.sessionId ?? null}::uuid,
           ${binding.statementTimeoutMs ?? null}::integer,
           ${binding.lockTimeoutMs ?? null}::integer
         )
@@ -372,7 +387,8 @@ export class CredentialGateService {
         g.mutation_status AS "mutationStatus",
         g.mutation_generation AS "mutationGeneration",
         private.credential_gate_allows_business_access() AS allowed,
-        private.credential_onboarding_organization_status() AS "organizationStatus"
+        private.credential_onboarding_organization_status() AS "organizationStatus",
+        private.session_is_active(${user.sessionId ?? null}::uuid) AS "sessionActive"
       FROM (SELECT 1) AS anchor
       LEFT JOIN private.credential_gates g ON g.auth_user_id = ${user.id}
       LIMIT 1
@@ -382,6 +398,7 @@ export class CredentialGateService {
 }
 
 function decideGateRow(row: GateDecisionRow | undefined, user: AuthenticatedUser): CredentialGateDecision {
+  if (user.sessionId !== undefined && row?.sessionActive !== true) return sessionInvalidated;
   const decision = decideGateAccess(
     gateFromQuery(row),
     user.issuedAt,
@@ -398,6 +415,7 @@ function decideGateRow(row: GateDecisionRow | undefined, user: AuthenticatedUser
 }
 
 type GateDecisionRow = GateQueryRow & {
+  readonly sessionActive: boolean | null;
   readonly allowed: boolean | null;
   readonly organizationStatus: string | null;
 };

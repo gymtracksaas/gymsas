@@ -5,6 +5,7 @@ import type { NextRequest } from "next/server";
 import { decideProxyRoute, isTransientProxyAuthError } from "@/lib/auth/proxy-routing";
 import { buildSessionRedirect } from "@/lib/auth/proxy-response";
 import { coalescedJwksFetch } from "@/lib/supabase/jwks-fetch";
+import { cookiesUnchanged, withSignedTokenExpiry } from "@/lib/supabase/token-expiry-fetch";
 
 // Next 16 Proxy convention (renamed from Middleware): refreshes the Supabase
 // session cookies on matching requests and enforces optimistic route guards.
@@ -46,12 +47,13 @@ export default async function proxy(request: NextRequest) {
   }
 
   const supabase = createServerClient(url, publishableKey, {
-    global: { fetch: coalescedJwksFetch },
+    global: { fetch: withSignedTokenExpiry(coalescedJwksFetch, () => request.cookies.getAll()) },
     cookies: {
       getAll() {
         return request.cookies.getAll();
       },
       setAll(cookiesToSet) {
+        if (cookiesUnchanged(request.cookies.getAll(), cookiesToSet)) return;
         cookiesToSet.forEach(({ name, value }) => {
           request.cookies.set(name, value);
         });

@@ -1,19 +1,37 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { CredentialGateReadException, CredentialGateService } from '../auth/credential-gate.service.js';
-import { and, desc, eq, or, sql, type SQL } from 'drizzle-orm';
+import { and, eq, type SQL } from 'drizzle-orm';
 import type { AuthenticatedUser } from '../auth/auth-user.js';
 import { RbacRolloutState } from '../authorization/rbac-rollout.js';
-import { DatabaseService, type IdentityReadBudget } from '../database/database.service.js';
+import { DatabaseService, type DatabaseTransaction, type IdentityReadBudget } from '../database/database.service.js';
 import { reserveReadStatement } from '../database/read-budget.js';
 import { customers } from '../database/schema/customers.schema.js';
 import type { MemberQuery } from '../customer-domain/contracts/requests.js';
 import { type Member, type Page, toMember } from '../customer-domain/contracts/resources.js';
 import { CustomerDomainError } from '../customer-domain/errors/customer-domain.error.js';
 import { translateCustomerDatabaseError } from '../customer-domain/errors/database-errors.js';
-import { assertCustomerPermission, customerPredicate, readCustomerScope, resolveScope } from '../customer-domain/scope/customer-scope.js';
+import { assertCustomerPermission, customerPredicate, readCustomerScope, resolveScope, type CustomerScope } from '../customer-domain/scope/customer-scope.js';
 import { organizationHeader, uuid } from '../customer-domain/validation/scalars.js';
+import {
+  canReadReminders,
+  lastReminder,
+  lastReminderCoGrants,
+  recentReminders,
+  type Reminder,
+  type ReminderKind,
+} from '../member-reminders/member-reminders.js';
+import { memberArchived } from './member-archive.js';
 import { requireMemberSite } from './member-site-access.js';
-import { displayedMemberNumber, literalPrefixPattern } from '../customer-domain/validation/query.js';
+import { memberPageQuery, showsFirstPageOnly, type MemberMatchReason } from './member-search.js';
+import {
+  canReadMembershipSummary,
+  membershipSummaryColumn,
+  type WithMembershipSummary,
+} from './membership-summary.js';
+
+export const memberIncludes = ['reminders', 'membership-summary', 'profile'] as const;
+type MemberInclude = (typeof memberIncludes)[number];
 
 /**
  * `members.read` is the GYM-81 custom-role canary route binding, completed for
@@ -32,13 +50,14 @@ export class MembersReadService {
     database: DatabaseService,
     private readonly rbacRollout: RbacRolloutState = RbacRolloutState.disabled(),
     private readonly credentialGate: CredentialGateService = new CredentialGateService(database),
+    @Optional() private readonly config?: ConfigService,
   ) {}
 
   async listForRequest(
     user: AuthenticatedUser,
     input: () => { organizationId: string; query: MemberQuery },
     budget?: IdentityReadBudget,
-  ): Promise<Page<Member>> {
+  ): Promise<Page<Member & { matchReason?: MemberMatchReason } & WithMembershipSummary> & { autoArchive?: true }> {
     try {
       return await this.credentialGate.withAllowedIdentityRead(user, async (tx) => {
         const { organizationId, query } = input();
@@ -49,34 +68,31 @@ export class MembersReadService {
           ...(query.siteId === undefined ? {} : { siteId: query.siteId }),
         }, false, this.rbacRollout);
         if (query.siteId !== undefined) await requireMemberSite(tx, scope.organizationId, query.siteId);
+        const autoArchive: { autoArchive?: true } = this.config?.get<unknown>('AUTO_ARCHIVE_ENABLED') === 'true'
+          && scope.role === 'owner'
+          ? { autoArchive: true }
+          : {};
+        const firstPageOnly = showsFirstPageOnly(query.q);
+        if (firstPageOnly && (query.offset > 0 || query.afterId !== undefined)) {
+          return { items: [], limit: query.limit, offset: query.offset, hasMore: false, ...autoArchive };
+        }
         await reserveReadStatement(tx, budget);
 
-        const predicates: SQL[] = [customerPredicate(scope, customers)];
-        if (query.siteId !== undefined) predicates.push(eq(customers.siteId, query.siteId));
-        if (query.status !== undefined) predicates.push(eq(customers.status, query.status));
-        if (query.q !== undefined) {
-          const pattern = literalPrefixPattern(query.q);
-          const memberNumber = displayedMemberNumber(query.q);
-          const search = memberNumber === undefined
-            ? or(
-                sql`${customers.firstName} ILIKE ${pattern} ESCAPE '!'`,
-                sql`${customers.lastName} ILIKE ${pattern} ESCAPE '!'`,
-                sql`${customers.phone} ILIKE ${pattern} ESCAPE '!'`,
-              )
-            : eq(customers.memberNumber, memberNumber);
-          if (search) predicates.push(search);
-        }
-
-        if (query.afterId !== undefined) {
-          const anchor = tx.select({ createdAt: customers.createdAt }).from(customers)
-            .where(and(...predicates, eq(customers.id, query.afterId)));
-          predicates.push(sql`(${customers.createdAt}, ${customers.id}) < ((${anchor}), ${query.afterId}::uuid)`);
-        }
-        const rows = await tx.select().from(customers).where(and(...predicates))
-          .orderBy(desc(customers.createdAt), desc(customers.id))
-          .limit(query.limit + 1).offset(query.afterId === undefined ? query.offset : 0);
-        const hasMore = rows.length > query.limit;
-        return { items: rows.slice(0, query.limit).map(toMember), limit: query.limit, offset: query.offset, hasMore };
+        const filters: SQL[] = [customerPredicate(scope, customers), memberArchived(query.archived === true)];
+        if (query.siteId !== undefined) filters.push(eq(customers.siteId, query.siteId));
+        if (query.status !== undefined) filters.push(eq(customers.status, query.status));
+        const summary = query.include !== undefined && canReadMembershipSummary(scope, this.rbacRollout);
+        const rows = await memberPageQuery(tx, filters, query, {
+          ...(summary ? { membershipSummary: membershipSummaryColumn() } : {}),
+          forPanel: query.include === 'search',
+        });
+        const hasMore = !firstPageOnly && rows.length > query.limit;
+        const items = rows.slice(0, query.limit).map(({ membershipSummary, matchReason, ...member }) => ({
+          ...toMember(member),
+          ...(matchReason === null ? {} : { matchReason }),
+          ...(summary ? { membershipSummary } : {}),
+        }));
+        return { items, limit: query.limit, offset: query.offset, hasMore, ...autoArchive };
       }, budget);
     } catch (error) {
       if (error instanceof CredentialGateReadException) throw error;
@@ -93,23 +109,63 @@ export class MembersReadService {
 
   async getForRequest(
     user: AuthenticatedUser,
-    input: () => { organizationId: string; memberId: string },
+    input: () => { organizationId: string; memberId: string; include?: MemberInclude },
     budget?: IdentityReadBudget,
-  ): Promise<Member> {
+  ): Promise<Member & { reminders?: Reminder[] | null } & WithMembershipSummary> {
     try {
       return await this.credentialGate.withAllowedIdentityRead(user, async (tx) => {
-        const { organizationId, memberId } = input();
+        const { organizationId, memberId, include } = input();
         return readCustomerScope(tx, user, {
           organizationHeader: organizationId, resource: 'members',
           permission: 'members.read',
           rbacRollout: this.rbacRollout,
         }, async (tx, scope) => {
           await reserveReadStatement(tx, budget);
-          const [row] = await tx.select().from(customers).where(and(
-            customerPredicate(scope, customers), eq(customers.id, memberId),
-          ));
-          if (!row) throw new CustomerDomainError('NOT_FOUND');
-          return toMember(row);
+          const readsSummary = (include === 'membership-summary' || include === 'profile')
+            && canReadMembershipSummary(scope, this.rbacRollout);
+          const member = await this.findMember(tx, scope, memberId, readsSummary);
+          if (include !== 'reminders' && include !== 'profile') return member;
+          if (!canReadReminders(scope, this.rbacRollout)) return { ...member, reminders: null };
+          await reserveReadStatement(tx, budget);
+          return { ...member, reminders: await recentReminders(tx, scope, member.id, this.rbacRollout) };
+        });
+      }, budget);
+    } catch (error) {
+      if (error instanceof CredentialGateReadException) throw error;
+      throw translateCustomerDatabaseError(error);
+    }
+  }
+
+  private async findMember(tx: DatabaseTransaction, scope: CustomerScope, memberId: string, readsSummary: boolean):
+    Promise<Member & WithMembershipSummary> {
+    const chosen = and(customerPredicate(scope, customers), eq(customers.id, memberId));
+    if (!readsSummary) {
+      const [row] = await tx.select().from(customers).where(chosen);
+      if (!row) throw new CustomerDomainError('NOT_FOUND');
+      return toMember(row);
+    }
+    const [row] = await tx.select({ customer: customers, membershipSummary: membershipSummaryColumn() })
+      .from(customers).where(chosen);
+    if (!row) throw new CustomerDomainError('NOT_FOUND');
+    return { ...toMember(row.customer), membershipSummary: row.membershipSummary };
+  }
+
+  async lastReminderForRequest(
+    user: AuthenticatedUser,
+    input: () => { organizationId: string; memberId: string; kind: ReminderKind },
+    budget?: IdentityReadBudget,
+  ): Promise<{ lastReminder: Reminder | null }> {
+    try {
+      return await this.credentialGate.withAllowedIdentityRead(user, async (tx) => {
+        const { organizationId, memberId, kind } = input();
+        return readCustomerScope(tx, user, {
+          organizationHeader: organizationId, resource: 'members',
+          permission: 'members.read',
+          alsoRequireAcross: lastReminderCoGrants(kind),
+          rbacRollout: this.rbacRollout,
+        }, async (tx, scope) => {
+          await reserveReadStatement(tx, budget);
+          return { lastReminder: await lastReminder(tx, scope, memberId, kind) };
         });
       }, budget);
     } catch (error) {

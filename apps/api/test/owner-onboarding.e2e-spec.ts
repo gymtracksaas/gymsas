@@ -46,7 +46,7 @@ describe('Owner first-site module HTTP', () => {
         }),
       })
       .overrideProvider(CredentialGateService)
-      .useValue({ evaluate, read: async () => gate })
+      .useValue({ evaluate, isSessionActive: async () => true, read: async () => gate })
       .compile();
     app = module.createNestApplication();
     await app.init();

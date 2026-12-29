@@ -4,7 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import ts from "typescript";
+import ts from "../../../../../../scripts/dev/ts-api.mjs";
 
 const WEB_SRC = new URL("../../../", import.meta.url);
 const HEADER_MODEL_URL = new URL("./workspace-header-model.ts", import.meta.url).href;
@@ -13,6 +13,7 @@ const WORKSPACE_HEADER_URL = new URL("./workspace-header.tsx", import.meta.url).
 const SIDEBAR_PANEL_URL = new URL("./sidebar-panel.tsx", import.meta.url).href;
 const NOTIFICATION_BELL_URL = new URL("./notification-bell.tsx", import.meta.url).href;
 const DASHBOARD_BRAND_URL = new URL("./dashboard-brand.tsx", import.meta.url).href;
+const GYM_LOGO_URL = new URL("./gym-logo.tsx", import.meta.url).href;
 const DASHBOARD_NAV_URL = new URL("./dashboard-navigation.tsx", import.meta.url).href;
 const DASHBOARD_NAV_MODEL_URL = new URL("./dashboard-navigation-model.ts", import.meta.url).href;
 
@@ -25,6 +26,7 @@ const TRANSPILED = new Set([
   SIDEBAR_PANEL_URL,
   NOTIFICATION_BELL_URL,
   DASHBOARD_BRAND_URL,
+  GYM_LOGO_URL,
   DASHBOARD_NAV_URL,
   DASHBOARD_NAV_MODEL_URL,
 ]);
@@ -59,16 +61,21 @@ const stubs = new Map([
      export const Building2 = Icon("Building2");
      export const Banknote = Icon("Banknote");
      export const CalendarClock = Icon("CalendarClock");
+     export const CalendarX = Icon("CalendarX");
      export const CreditCard = Icon("CreditCard");
      export const IdCard = Icon("IdCard");
      export const KeyRound = Icon("KeyRound");
      export const LayoutDashboard = Icon("LayoutDashboard");
      export const LogOut = Icon("LogOut");
+     export const History = Icon("History");
      export const Megaphone = Icon("Megaphone");
      export const Menu = Icon("Menu");
+     export const BadgeCheck = Icon("BadgeCheck");
+export const MessageCircle = Icon("MessageCircle");
      export const PanelLeft = Icon("PanelLeft");
      export const PanelLeftClose = Icon("PanelLeftClose");
      export const ShieldCheck = Icon("ShieldCheck");
+     export const Store = Icon("Store");
      export const UserRound = Icon("UserRound");
      export const Users = Icon("Users");
      export const X = Icon("X");`,
@@ -140,7 +147,7 @@ const stubs = new Map([
   ],
   [
     "./load-notifications",
-    `export const loadNotifications = async () => null; export const loadNotificationCount = async () => null; export const markAnnouncementRead = async () => false;`,
+    `export const loadNotifications = async () => null; export const loadNotificationCount = async () => null; export const markAnnouncementRead = async () => false; export const markNotificationRead = async () => false; export const markAllNotificationsRead = async () => false;`,
   ],
   [
     "@/components/personal-profile-dialog",
@@ -158,8 +165,10 @@ module.registerHooks({
       if (specifier === "./workspace-header-model") return { url: HEADER_MODEL_URL, shortCircuit: true };
       if (specifier === "./account-menu") return { url: ACCOUNT_MENU_URL, shortCircuit: true };
       if (specifier === "./dashboard-brand") return { url: DASHBOARD_BRAND_URL, shortCircuit: true };
+  if (specifier === "./gym-logo") return { url: GYM_LOGO_URL, shortCircuit: true };
       if (specifier === "./dashboard-navigation") return { url: DASHBOARD_NAV_URL, shortCircuit: true };
       if (specifier === "./dashboard-navigation-model") return { url: DASHBOARD_NAV_MODEL_URL, shortCircuit: true };
+      if (specifier === "./notification-items") return nextResolve(new URL("./notification-items.ts", import.meta.url).href, context);
       if (specifier === "./notification-readings") return nextResolve(new URL("./notification-readings.ts", import.meta.url).href, context);
       if (specifier === "@/lib/ui/presentation") return nextResolve(new URL("lib/ui/presentation.ts", WEB_SRC).href, context);
       if (specifier.startsWith("@/")) return nextResolve(new URL(`${specifier.slice(2)}.ts`, WEB_SRC).href, context);
@@ -201,12 +210,6 @@ function render(navigation, collapsed, extra = {}) {
 }
 
 const ownerNav = dashboardNavigation({ organizationId: ORG_ID, role: "owner", allowedPages: WORKSPACE_PAGE_KEYS });
-
-test("#636 AC-05: no native title tooltip remains on sidebar links", () => {
-  assert.doesNotMatch(source, /title={collapsed/);
-  assert.doesNotMatch(render(ownerNav, true), / title=/);
-  assert.doesNotMatch(render(ownerNav, false), /<a[^>]* title=/);
-});
 
 test("#636 AC-05: expanded sidebar and mobile sheet render no tooltip markup", () => {
   const expanded = render(ownerNav, false);

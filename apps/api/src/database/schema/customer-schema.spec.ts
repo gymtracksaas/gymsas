@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { getTableConfig } from 'drizzle-orm/pg-core';
-import { customers, membershipPlans, memberships } from './index.js';
+import { customers, membershipPlans, memberships, memberArchiveEvents,
+  memberReminders, memberSiteMoves, organizationMessageTexts } from './index.js';
 import {
   toMember,
   toMembershipPlan,
@@ -16,6 +17,7 @@ describe('canonical customer SQL mapping', () => {
         'id',
         'organization_id',
         'site_id',
+        'full_name',
         'first_name',
         'last_name',
         'phone',
@@ -25,10 +27,12 @@ describe('canonical customer SQL mapping', () => {
         'updated_at',
         'member_number',
         'photo_version',
+        'member_code',
+        'archived_at',
       ],
       2,
-      3,
-      3,
+      6,
+      5,
     ],
     [
       membershipPlans,
@@ -99,6 +103,8 @@ describe('canonical customer SQL mapping', () => {
       '9999999999.99',
     );
     expect(customers.memberNumber.generatedIdentity?.type).toBe('always');
+    expect(customers.memberCode.getSQLType()).toBe('integer');
+    expect(customers.memberCode.notNull).toBe(true);
     expect(customers.phone.notNull).toBe(false);
     expect(customers.email.notNull).toBe(false);
     expect(membershipPlans.description.notNull).toBe(false);
@@ -114,6 +120,55 @@ describe('canonical customer SQL mapping', () => {
       ['organization_id', 'site_id', 'customer_id'],
       ['organization_id', 'membership_plan_id'],
     ]);
+    expect(getTableConfig(memberships).foreignKeys
+      .filter((fk) => fk.onUpdate === 'cascade').map((fk) => fk.getName())).toEqual(['memberships_customer_fkey']);
+  });
+  it('maps the member site moves', () => {
+    const config = getTableConfig(memberSiteMoves);
+    expect([config.schema, config.name]).toEqual(['app', 'member_site_moves']);
+    expect(config.columns.map((column) => column.name)).toEqual([
+      'id', 'organization_id', 'customer_id', 'from_site_id', 'to_site_id', 'moved_at', 'moved_by_auth_user_id',
+    ]);
+    expect(memberSiteMoves.id.generatedIdentity?.type).toBe('always');
+    expect(config.foreignKeys.map((fk) => fk.getName())).toEqual([
+      'member_site_moves_customer_fkey', 'member_site_moves_from_site_fkey', 'member_site_moves_to_site_fkey',
+    ]);
+    expect(config.indexes.map((item) => item.config.name)).toEqual(['member_site_moves_customer_idx']);
+  });
+  it('maps the member archive record', () => {
+    const config = getTableConfig(memberArchiveEvents);
+    expect([config.schema, config.name]).toEqual(['app', 'member_archive_events']);
+    expect(config.columns.map((column) => column.name)).toEqual([
+      'id', 'organization_id', 'customer_id', 'action', 'origin', 'occurred_at', 'actor_auth_user_id',
+    ]);
+    expect(config.foreignKeys.map((fk) => fk.getName())).toEqual(['member_archive_events_customer_fkey']);
+    expect(config.indexes.map((item) => item.config.name)).toEqual([
+      'member_archive_events_customer_idx', 'member_archive_events_automatic_org_idx',
+    ]);
+  });
+  it('maps the confirmed member reminders', () => {
+    const config = getTableConfig(memberReminders);
+    expect([config.schema, config.name]).toEqual(['app', 'member_reminders']);
+    expect(config.columns.map((column) => column.name)).toEqual([
+      'id', 'organization_id', 'customer_id', 'membership_id', 'period_id', 'kind', 'language', 'subject_date',
+      'sent_at', 'sent_by_auth_user_id', 'sent_by_name',
+    ]);
+    expect(config.columns.filter((column) => !column.notNull).map((column) => column.name)).toEqual(['period_id', 'sent_by_name']);
+    expect(config.foreignKeys.map((fk) => [fk.getName(), fk.onDelete])).toEqual([
+      ['member_reminders_customer_fkey', 'restrict'], ['member_reminders_membership_fkey', 'restrict'],
+      ['member_reminders_period_fkey', 'restrict'],
+    ]);
+    expect(config.indexes.map((item) => item.config.name)).toEqual(['member_reminders_customer_idx']);
+  });
+  it('maps the message texts of a gym', () => {
+    const config = getTableConfig(organizationMessageTexts);
+    expect([config.schema, config.name]).toEqual(['app', 'organization_message_texts']);
+    expect(config.columns.map((column) => column.name)).toEqual([
+      'organization_id', 'message', 'language', 'body', 'closing', 'updated_at',
+    ]);
+    expect(config.columns.filter((column) => !column.notNull).map((column) => column.name)).toEqual(['closing']);
+    expect(config.primaryKeys.map((key) => key.columns.map((column) => column.name))).toEqual([['organization_id', 'message', 'language']]);
+    expect(config.foreignKeys.map((fk) => [fk.getName(), fk.onDelete])).toEqual([['organization_message_texts_organization_fkey', 'cascade']]);
   });
   it('maps public names and exact values without SQL aliases leaking', () => {
     const base = {
@@ -126,8 +181,11 @@ describe('canonical customer SQL mapping', () => {
       toMember({
         ...base,
         memberNumber: 1n,
+        memberCode: 100,
         photoVersion: null,
+        archivedAt: null,
         siteId: 'site',
+        fullName: 'A B',
         firstName: 'A',
         lastName: 'B',
         phone: null,

@@ -30,12 +30,11 @@ import { QuickAccessTile } from "./_components/overview/quick-access-tile";
 import { CashDetailsSkeleton, CashTotalsSkeleton } from "./_components/overview/cash-overview";
 import { DASHBOARD_LINK_CLASS } from "./_components/overview/overview-styles";
 import { dashboardWidgetLayout, dashboardWidgets, Row, WidgetSkeleton } from "./_components/overview/overview-widgets";
-import { QuickMemberSearch } from "./_components/quick-member-search";
 import { checkoutCapabilities } from "./deadlines/checkout-capabilities";
 import { CheckoutWorkspace } from "./deadlines/checkout-workspace";
 import { CodeButton } from "./deadlines/checkout-triggers";
 import { CashSetupPrompt } from "./deadlines/cash-setup-prompt";
-import { canCollectCash, canReadCashSummary, canRegisterAndCollect, canViewDeadlines, canViewOverduePayments, cashSetupNeeded } from "./deadlines/contracts";
+import { canCollectCash, canReadCashSummary, canRegisterWithoutCollect, canViewDeadlines, canViewOverduePayments, cashSetupNeeded } from "./deadlines/contracts";
 import { validUuid } from "./members/contracts";
 import { DASHBOARD_ENTRY_PATHS, loadDashboardOverview, type DashboardOverviewSections } from "./payments/data";
 import type { MeContextOrganization, SelectedWorkspace, WorkspaceAnnouncementSummary } from "@/lib/api/me-context";
@@ -135,6 +134,8 @@ function overviewSections(organization: MeContextOrganization): DashboardOvervie
     showCash: canReadCashSummary(organization),
     showDeadlines: canViewDeadlines(organization),
     showOverdue: canViewOverduePayments(organization),
+    showSubscription: organization.role === "owner",
+    showSetupChecklist: organization.role === "owner" && organization.status === "active",
   };
 }
 
@@ -255,16 +256,16 @@ async function renderReadyWorkspace({
 
   const isOwner = organization.role === "owner";
   const organizationQuery = encodeURIComponent(organization.id);
-  const registerHref = canRegisterAndCollect(organization)
+  const registerHref = canRegisterWithoutCollect(organization)
     ? `/dashboard/members/register?organization=${organizationQuery}`
     : null;
   const ledgerHref = isOwner ? `/dashboard/payments?organization=${organizationQuery}` : null;
-  const { showCash, showDeadlines, showOverdue } = overviewSections(organization);
+  const { showCash, showDeadlines, showOverdue, showSubscription, showSetupChecklist } = overviewSections(organization);
   const shortcuts = (["members", "memberships", "plans", "staff", "roles"] as const)
     .filter((shortcut) => canOpenWorkspacePage(organization, shortcut));
-  const hasOverview = showCash || showDeadlines || showOverdue;
+  const hasOverview = showCash || showDeadlines || showOverdue || showSetupChecklist;
   const organizationId = organization.id;
-  const widgetOptions = { organizationId, identityId, showCash, showDeadlines, showOverdue, ledgerHref };
+  const widgetOptions = { organizationId, organizationName: organization.name, identityId, showCash, showDeadlines, showOverdue, showSubscription, showSetupChecklist, ledgerHref };
   async function openOverview() {
     "use server";
     return dashboardWidgets(widgetOptions);
@@ -323,15 +324,6 @@ async function renderReadyWorkspace({
                     {view.workspace.description}
                   </p>
                 </section>
-              ) : null}
-
-              {canOpenWorkspacePage(organization, "members") ? (
-                <Card aria-labelledby="front-desk-heading" className="relative mb-2 gap-0 rounded-3xl bg-muted p-4 ring-0 sm:px-5">
-                  <h2 className="sr-only" id="front-desk-heading">
-                    Accueil
-                  </h2>
-                  <QuickMemberSearch organizationId={organization.id} />
-                </Card>
               ) : null}
 
               {directLogin ? <DirectLoginCanonicalUrl organizationId={organization.id} /> : null}

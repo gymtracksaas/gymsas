@@ -17,6 +17,7 @@ import {
   adminApiErrorMessage,
   AdminApiError,
 } from "./admin-client.ts";
+import { normalizeCurrentGymSubscription, normalizeGymSubscriptionSection, type CurrentGymSubscription, type GymSubscriptionDirectoryFilter, type GymSubscriptionSection } from "./admin-subscriptions.ts";
 import {
   type OwnerInvitation,
   normalizeOwnerInvitations,
@@ -138,6 +139,7 @@ export interface AdminOrganizationWorkspace {
   readonly sites: readonly AdminSite[];
   readonly readiness: OrganizationReadiness;
   readonly invitations: readonly OwnerInvitation[];
+  readonly subscription: GymSubscriptionSection | null;
 }
 
 function normalizeAdminOrganizationWorkspace(
@@ -150,6 +152,7 @@ function normalizeAdminOrganizationWorkspace(
     sites: normalizeAdminSites(record["sites"]),
     readiness: normalizeOrganizationReadiness(record["readiness"]),
     invitations: normalizeOwnerInvitations(record["invitations"]),
+    subscription: record["subscription"] === undefined ? null : normalizeGymSubscriptionSection(record["subscription"]),
   };
 }
 
@@ -371,6 +374,10 @@ export interface AdminOrganizationOverview {
   readonly organization: AdminOrganization;
   readonly readiness: OrganizationReadiness;
   readonly invitations: readonly OwnerInvitation[];
+  readonly subscription: CurrentGymSubscription | null;
+  readonly memberCount: number;
+  readonly lastActivityAt: string | null;
+  readonly ownerName: string | null;
 }
 
 export type AdminOverviewState =
@@ -412,21 +419,27 @@ async function capture<T>(run: () => Promise<T>): Promise<Captured<T>> {
 export async function loadAdminOrganizationOverviews(
   deps: AdminRequestDependencies = {},
   page = 1,
-  { query, status }: { query?: string; status?: OrganizationStatus } = {},
+  { query, status, subscription }: { query?: string; status?: OrganizationStatus; subscription?: GymSubscriptionDirectoryFilter } = {},
 ): Promise<AdminOverviewState> {
   const params = new URLSearchParams({ page: String(page) });
   if (query) params.set("query", query);
   if (status) params.set("status", status);
+  if (subscription) params.set("subscription", subscription);
   const response = await capture(async () => {
     const data = contractObject(await requestAdminApi<unknown>(`${ADMIN_ORGANIZATIONS_PATH}/summary?${params}`, deps), "summary");
     const actualPage = contractCount(data["page"], "page", "summary");
     if (actualPage !== page || typeof data["hasMore"] !== "boolean") contractFail("summary pagination is invalid.");
     const overviews = contractArray(data["items"], "summary.items").map((item) => {
       const row = contractObject(item, "summary row");
+      const lastActivityRaw = row["lastActivityAt"];
       return {
         organization: normalizeAdminOrganization(row["organization"]),
         readiness: normalizeOrganizationReadiness(row["readiness"]),
         invitations: normalizeOwnerInvitations(row["invitations"]),
+        subscription: normalizeCurrentGymSubscription(row["subscription"]),
+        memberCount: row["memberCount"] === undefined ? 0 : contractCount(row["memberCount"], "memberCount", "summary row"),
+        lastActivityAt: lastActivityRaw === undefined || lastActivityRaw === null ? null : contractTimestamp(row, "lastActivityAt", "summary row"),
+        ownerName: row["ownerName"] === undefined ? null : contractNullableText(row, "ownerName", "summary row"),
       };
     });
     return { kind: "loaded" as const, page: actualPage, hasMore: data["hasMore"], overviews };
@@ -459,10 +472,6 @@ export async function loadAdminOrganizationWorkspace(
 
 function isMissingOrganizationStatus(status: number): boolean {
   return status === 404 || status === 400;
-}
-
-export function formatAdminLifecycleStatus(status: OrganizationStatus): string {
-  return status.charAt(0).toUpperCase() + status.slice(1);
 }
 
 export function describeAdminSiteState(siteCount: number): string {

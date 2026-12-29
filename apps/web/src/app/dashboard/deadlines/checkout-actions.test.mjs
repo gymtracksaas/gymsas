@@ -25,6 +25,7 @@ module.registerHooks({
     if (specifier === "./auth.ts" && context.parentURL?.startsWith(API_LIBRARY_PATH)) {
       return { url: "test-stub:api-auth", shortCircuit: true };
     }
+    if (/^\.\.\/\.\.\/(memberships|members|_lib)\/[a-z-]+$/.test(specifier)) return nextResolve(`${specifier}.ts`, context);
     for (const name of ["contracts", "renewal-contract", "renewal-attempt", "receipt", "checkout-response"]) {
       if (specifier === `./${name}` || specifier === `../${name}`) return nextResolve(`${specifier}.ts`, context);
     }
@@ -38,7 +39,7 @@ module.registerHooks({
   },
 });
 
-const { collectCash, configureCode, renew, reverseCash } = await import("./checkout-actions.ts");
+const { cancelUnpaidMembership, collectCash, configureCode, renew, reverseCash, settleMembership } = await import("./checkout-actions.ts");
 const { POST: readCheckout } = await import("./checkout-read/route.ts");
 const { captureRenewalAttempt } = await import("./renewal-attempt.ts");
 const { parseCheckoutRead } = await import("./checkout-response.ts");
@@ -99,9 +100,10 @@ beforeEach(() => {
         id: id(70),
         periodId: id(71),
         receipt: {
+          membershipId: id(70),
           paymentId: id(41),
           exempt: false,
-          member: { id: id(3), firstName: "Amina", lastName: "Idrissi", phone: "0612345678", memberNumber: "GT-000123" },
+          member: { id: id(3), fullName: "Amina Idrissi", firstName: "Amina", lastName: "Idrissi", phone: "0612345678", memberCode: "124", memberNumber: "GT-000123" },
           site: { id: SITE_ID, name: "Centre" },
           plan: { id: id(60), name: "Mensuel", durationMonths: 1 },
           startDate: "2026-11-01",
@@ -177,7 +179,7 @@ test("a custom role without the collect grants dispatches no collection", async 
 });
 
 test("a renewal retry under the same key replays the captured operation exactly", async () => {
-  const attempt = captureRenewalAttempt({ id: id(60), price: "300.00", months: 1 }, "2026-11-01");
+  const attempt = captureRenewalAttempt({ id: id(60), price: "300.00", months: 1 }, "2026-11-01", "cash");
   assert.ok(attempt);
 
   const first = await renew(ORGANIZATION_ID, KEY, id(70), attempt, "5614");
@@ -196,9 +198,50 @@ test("a renewal retry under the same key replays the captured operation exactly"
     startDate: "2026-11-01",
     endDate: "2026-11-30",
     price: "300.00",
-    collectCash: true,
+    payment: "cash",
     pin: "5614",
   });
+});
+
+const laterDesk = ["members.read", "plans.read", "memberships.read", "memberships.create", "periods.read", "periods.generate"];
+
+test("a role that cannot collect renews and settles without a payment only", async () => {
+  organization = { ...organization, role: "custom", customRole: customRole(laterDesk) };
+  respond = ({ url }) => url.endsWith("/v1/me/context")
+    ? contextFor(organization)
+    : Response.json({ id: id(70), periodId: id(71), receipt: null }, { status: 201 });
+  const attempt = (payment) => captureRenewalAttempt({ id: id(60), price: "300.00", months: 1 }, "2026-11-01", payment);
+
+  assert.deepEqual(await renew(ORGANIZATION_ID, KEY, id(69), attempt("later"), "5614"),
+    { ok: true, data: { kind: "saved", id: id(70), periodId: id(71), receipt: null } });
+  assert.deepEqual(await settleMembership(ORGANIZATION_ID, KEY, id(70), { price: "300.00", payment: "later" }, "5614"),
+    { ok: true, data: { id: id(70), periodId: id(71), receipt: null } });
+  assert.equal((await renew(ORGANIZATION_ID, KEY, id(69), attempt("cash"), null)).ok, false);
+  assert.equal((await settleMembership(ORGANIZATION_ID, KEY, id(70), { price: "300.00", payment: "cash" }, null)).ok, false);
+
+  assert.equal(dispatched("/renewal").length, 1);
+  const [settlement, ...others] = dispatched("/settlement");
+  assert.deepEqual(others, []);
+  assert.deepEqual(JSON.parse(settlement.body), { price: "300.00", payment: "later" });
+  assert.equal(settlement.headers["idempotency-key"], KEY);
+});
+
+test("a plan that changed during a renewal comes back with its new terms", async () => {
+  const membershipChanged = { planId: id(60), planName: "Mensuel", price: "350.00", startDate: "2026-11-01", endDate: "2026-11-30", planActive: true };
+  respond = ({ url }) => url.endsWith("/v1/me/context") ? contextFor(organization) : Response.json({ membershipChanged });
+  const attempt = captureRenewalAttempt({ id: id(60), price: "300.00", months: 1 }, "2026-11-01", "later");
+  assert.deepEqual(await renew(ORGANIZATION_ID, KEY, id(69), attempt, null), { ok: true, data: { kind: "changed", membershipChanged } });
+});
+
+test("only the owner cancels an unpaid membership, with a reason", async () => {
+  respond = ({ url }) => url.endsWith("/v1/me/context") ? contextFor(organization) : Response.json({ id: id(70), status: "cancelled" });
+  assert.deepEqual(await cancelUnpaidMembership(ORGANIZATION_ID, KEY, id(70), "  Erreur de saisie "),
+    { ok: true, data: { id: id(70), status: "cancelled" } });
+  assert.deepEqual(JSON.parse(dispatched("/cancel-unpaid")[0].body), { reason: "Erreur de saisie" });
+  assert.equal((await cancelUnpaidMembership(ORGANIZATION_ID, KEY, id(70), "   ")).ok, false);
+  organization = { ...organization, role: "manager" };
+  assert.equal((await cancelUnpaidMembership(ORGANIZATION_ID, KEY, id(70), "Erreur")).ok, false);
+  assert.equal(dispatched("/cancel-unpaid").length, 1);
 });
 
 test("cash confirmations and renewal receipts carry the time formatted by the web server", async () => {
@@ -212,13 +255,13 @@ test("cash confirmations and renewal receipts carry the time formatted by the we
   respond = ({ url }) => url.endsWith("/v1/me/context")
     ? contextFor(organization)
     : Response.json({ id: id(70), periodId: id(71), receipt: {
-      paymentId: id(41), exempt: false,
-      member: { id: id(3), firstName: "Amina", lastName: "Idrissi", phone: null, memberNumber: "GT-000123" },
+      membershipId: id(70), paymentId: id(41), exempt: false,
+      member: { id: id(3), fullName: "Amina Idrissi", firstName: "Amina", lastName: "Idrissi", phone: null, memberCode: "124", memberNumber: "GT-000123" },
       site: { id: SITE_ID, name: "Centre" }, plan: { id: id(60), name: "Mensuel", durationMonths: 1 },
       startDate: "2026-12-31", endDate: "2027-01-30", nextPaymentDate: "2027-01-30",
       amountMinor: "30000", currency: "MAD", recordedAt: "2026-12-31T23:30:00.000Z",
     } });
-  const attempt = captureRenewalAttempt({ id: id(60), price: "300.00", months: 1 }, "2026-12-31");
+  const attempt = captureRenewalAttempt({ id: id(60), price: "300.00", months: 1 }, "2026-12-31", "cash");
   const renewed = await renew(ORGANIZATION_ID, KEY, id(70), attempt, null);
   assert.equal(renewed.ok, true);
   assert.equal(renewed.data.receipt.recordedAtText, collected.data.receivedAtText);
@@ -270,6 +313,43 @@ test("a checkout read returns period and receipt privately from one verified con
 });
 
 
+test("the receipt of a collected payment takes one membership read and needs the plan right", async () => {
+  const membershipId = id(80);
+  const cashier = ["payments.collect", "periods.read", "memberships.read", "members.read"];
+  const granted = { access: "granted", id: id(60), organizationId: ORGANIZATION_ID, name: "Mensuel", price: "250.00", currency: "MAD", durationMonths: 1 };
+  let plan = granted;
+  respond = ({ url }) => url.endsWith("/v1/me/context") ? contextFor(organization) : Response.json({
+    id: membershipId, organizationId: ORGANIZATION_ID, siteId: SITE_ID, startDate: "2026-11-01", endDate: "2026-11-30",
+    relations: { member: { access: "granted", id: id(3), organizationId: ORGANIZATION_ID, siteId: SITE_ID, firstName: "Amina", lastName: "Idrissi" }, plan },
+  });
+  const read = async () => {
+    calls.length = 0;
+    const response = await readCheckout(new Request("https://web.example.test/dashboard/deadlines/checkout-read", {
+      method: "POST", body: JSON.stringify({ organizationId: ORGANIZATION_ID, kind: "receipt", id: membershipId }),
+    }));
+    assert.equal(response.headers.get("Cache-Control"), "private, no-store");
+    return parseCheckoutRead(await response.json());
+  };
+  const businessReads = () => calls.filter(({ url }) => !url.endsWith("/v1/me/context")).map(({ url }) => url.replace(API_URL, ""));
+
+  organization = { ...organization, role: "custom", customRole: customRole([...cashier, "plans.read"]) };
+  assert.deepEqual(await read(), { ok: true, kind: "receipt", membership: {
+    membershipId, siteId: SITE_ID, member: { id: id(3), fullName: "Amina Idrissi", firstName: "Amina", lastName: "Idrissi" },
+    plan: { id: id(60), name: "Mensuel", durationMonths: 1 }, startDate: "2026-11-01", endDate: "2026-11-30",
+  } });
+  assert.deepEqual(businessReads(), [`/memberships/${membershipId}?include=relations`]);
+
+  plan = { access: "denied" };
+  const planRefused = await read();
+  plan = granted;
+  organization = { ...organization, customRole: customRole(["members.read", "memberships.read", "plans.read"]) };
+  const collectRefused = await read();
+  for (const refused of [planRefused, collectRefused]) {
+    assert.equal(refused.ok, false);
+    assert.doesNotMatch(JSON.stringify(refused), /Amina|Mensuel|2026-11/, "a refused receipt names nothing");
+  }
+});
+
 test("closing a checkout read cancels the upstream request before it can load a receipt", async () => {
   const controller = new AbortController();
   const entered = Promise.withResolvers();
@@ -289,4 +369,46 @@ test("closing a checkout read cancels the upstream request before it can load a 
   controller.abort();
   assert.equal((await (await response).json()).ok, false);
   assert.equal(calls.filter((call) => !call.url.endsWith("/v1/me/context")).length, 1, "the receipt read never starts");
+});
+
+test("an old receipt shows the name and time of the site that collected it", async () => {
+  const receipt = { id: id(72), amountMinor: "10000", receivedAt: "2026-12-01T11:00:00Z", reversed: false };
+  const read = async (saved) => {
+    respond = ({ url }) => url.endsWith("/v1/me/context") ? contextFor(organization) : Response.json({ period: {
+      id: id(70), timezone: "Africa/Casablanca", priceMinor: "10000", startsOn: "2026-12-01", endsOnExclusive: "2027-01-01", paymentId: id(72), state: "paid",
+    }, receipt: saved });
+    const response = await readCheckout(new Request("https://web.example.test/dashboard/deadlines/checkout-read", {
+      method: "POST", body: JSON.stringify({ organizationId: ORGANIZATION_ID, kind: "cash", id: id(70) }),
+    }));
+    return parseCheckoutRead(await response.json()).receipt.data;
+  };
+  const moved = await read({ ...receipt, site: { id: id(8), name: "New York", timezone: "America/New_York" } });
+  assert.deepEqual(moved.site, { id: id(8), name: "New York" });
+  assert.match(moved.receivedAtText, /06:00:00/);
+  const previousApi = await read(receipt);
+  assert.equal(previousApi.site, undefined);
+  assert.ok(previousApi.receivedAtText);
+});
+
+test("a repeated collection names the hidden site that collected", async () => {
+  respond = ({ url }) => url.endsWith("/v1/me/context") ? contextFor(organization) : Response.json({
+    id: id(40), amountMinor: "30000", receivedAt: "2026-12-01T11:00:00Z", reversal: null, collectedSiteId: id(8), memberId: null, membershipId: null, periodState: null,
+    receiptDetails: { siteName: "New York", timezone: "America/New_York", memberCode: "124", firstName: "Amina", lastName: "Idrissi", periodStart: "2026-12-01", periodEnd: "2026-12-31" },
+  });
+  const collected = await collectCash(ORGANIZATION_ID, KEY, id(50), "30000", null);
+  assert.deepEqual(collected.data.site, { id: id(8), name: "New York" });
+  assert.match(collected.data.receivedAtText, /06:00:00/);
+});
+
+test("collecting, renewing or opening a payment for a member who left never asks to retry", async () => {
+  respond = ({ url }) => url.endsWith("/v1/me/context") ? contextFor(organization) : Response.json({ code: "NOT_FOUND", message: "refused" }, { status: 404 });
+  const attempt = captureRenewalAttempt({ id: id(60), price: "300.00", months: 1 }, "2026-11-01", "cash");
+  for (const refused of [await collectCash(ORGANIZATION_ID, KEY, id(50), "30000", null), await renew(ORGANIZATION_ID, KEY, id(70), attempt, null)]) {
+    assert.equal(refused.message, "Ce membre n’est plus accessible depuis vos sites. Rien n’a été enregistré.");
+    assert.equal(refused.uncertain, undefined);
+  }
+  const read = parseCheckoutRead(await (await readCheckout(new Request("https://web.example.test/dashboard/deadlines/checkout-read", {
+    method: "POST", body: JSON.stringify({ organizationId: ORGANIZATION_ID, kind: "cash", id: id(70) }),
+  }))).json());
+  assert.deepEqual(read, { ok: false, message: "Ce membre n’est plus accessible depuis vos sites.", failure: "not-found" });
 });

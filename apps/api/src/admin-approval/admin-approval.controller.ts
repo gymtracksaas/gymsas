@@ -8,14 +8,14 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { CurrentUser } from '../auth/current-user.decorator.js';
-import { CredentialGateExempt } from '../auth/auth.module.js';
+import { CredentialGateInService } from '../auth/auth.module.js';
 import { CredentialGateReadFilter } from '../auth/credential-gate-read.filter.js';
 import { SupabaseJwtGuard } from '../auth/supabase-jwt.guard.js';
 import type { AuthenticatedUser } from '../auth/auth-user.js';
 import { AdminApprovalService } from './admin-approval.service.js';
 
 @UseGuards(SupabaseJwtGuard)
-@CredentialGateExempt()
+@CredentialGateInService()
 @UseFilters(CredentialGateReadFilter)
 @Controller('admin/applications')
 export class AdminApprovalController {

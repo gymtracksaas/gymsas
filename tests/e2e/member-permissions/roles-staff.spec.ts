@@ -178,7 +178,7 @@ apiTrackingTest("Staff details shows the viewed account's effective site access"
       .getByText(/vous pouvez agir sur tous les sites/i)).toBeVisible();
     await page.goto(staffUrl());
     await page.getByRole("button", { name: "Notifications", exact: true }).click();
-    await expect(page.getByText("Aucune annonce active.")).toBeVisible();
+    await expect(page.getByText("Aucune notification.")).toBeVisible();
     await page.keyboard.press("Escape");
     webApiRequests.length = 0;
     await expect(page.locator(`a[href="${staffDetailUrl(owner.staffMembershipId)}"]`), "the Owner is not in the team list").toHaveCount(0);
@@ -294,7 +294,7 @@ test.describe("Owner role and staff journeys govern member access", () => {
     let staffEmail = "";
     let staffAuthUserId = "";
     let staffMemberId = "";
-    const createdMemberLastNames: string[] = [];
+    const createdMemberFullNames: string[] = [];
     const staffContext = await browser.newContext(identityContextOptions());
     const staffPage = await staffContext.newPage();
     try {
@@ -505,13 +505,14 @@ test.describe("Owner role and staff journeys govern member access", () => {
         const stamp = randomUUID().slice(0, 12);
         const staffFirst = `StaffMade${stamp}`;
         const ownerFirst = `OwnerMade${stamp}`;
-        createdMemberLastNames.push(stamp);
+        const staffFullName = `${staffFirst} ${stamp}`;
+        const ownerFullName = `${ownerFirst} ${stamp}`;
+        createdMemberFullNames.push(staffFullName, ownerFullName);
         await test.step("staff creates a member at the granted site", async () => {
           await addMemberControl(activeStaffPage).click();
           const dialog = activeStaffPage.getByRole("dialog", { name: "Ajouter un membre" });
           await dialog.getByLabel("Site", { exact: true }).selectOption(primarySite.id);
-          await dialog.getByLabel("Prénom", { exact: true }).fill(staffFirst);
-          await dialog.getByLabel("Nom", { exact: true }).fill(stamp);
+          await dialog.getByLabel("Nom complet", { exact: true }).fill(staffFullName);
           await dialog.getByRole("button", { name: "Ajouter le membre" }).click();
           await activeStaffPage.getByRole("dialog", { name: "Membre ajouté" }).getByRole("link", { name: "Voir le membre" }).click();
           await expect(activeStaffPage, "confirmation opens the new member detail").toHaveURL(
@@ -538,8 +539,7 @@ test.describe("Owner role and staff journeys govern member access", () => {
           await addMemberControl(page).click();
           const dialog = page.getByRole("dialog", { name: "Ajouter un membre" });
           await dialog.getByLabel("Site", { exact: true }).selectOption(secondarySite.id);
-          await dialog.getByLabel("Prénom", { exact: true }).fill(ownerFirst);
-          await dialog.getByLabel("Nom", { exact: true }).fill(stamp);
+          await dialog.getByLabel("Nom complet", { exact: true }).fill(ownerFullName);
           await dialog.getByRole("button", { name: "Ajouter le membre" }).click();
           await page.getByRole("dialog", { name: "Membre ajouté" }).getByRole("link", { name: "Voir le membre" }).click();
           await expect(page, "owner confirmation opens its member detail").toHaveURL(
@@ -802,7 +802,7 @@ test.describe("Owner role and staff journeys govern member access", () => {
         await test.step("independent API proof denies the revoked-site write", async () => {
           const deniedId = randomUUID();
           const beforeMembers = acceptance.harness.queryRows(
-            `SELECT id, first_name, last_name, updated_at FROM app.customers WHERE id = '${staffMemberId}' AND organization_id = '${organizationId}'`,
+            `SELECT id, full_name, first_name, last_name, updated_at FROM app.customers WHERE id = '${staffMemberId}' AND organization_id = '${organizationId}'`,
           );
           expect(beforeMembers, "the revoked-site row exists before the denied write").toHaveLength(1);
           const response = await request.patch(`${LOCAL_API_URL}/members/${staffMemberId}`, {
@@ -816,7 +816,7 @@ test.describe("Owner role and staff journeys govern member access", () => {
             code: "NOT_FOUND",
           });
           const afterMembers = acceptance.harness.queryRows(
-            `SELECT id, first_name, last_name, updated_at FROM app.customers WHERE id = '${staffMemberId}' AND organization_id = '${organizationId}'`,
+            `SELECT id, full_name, first_name, last_name, updated_at FROM app.customers WHERE id = '${staffMemberId}' AND organization_id = '${organizationId}'`,
           );
           expect(
             afterMembers,
@@ -937,10 +937,10 @@ test.describe("Owner role and staff journeys govern member access", () => {
       });
     } finally {
       await staffContext.close();
-      if (createdMemberLastNames.length > 0) {
-        const values = createdMemberLastNames.map((name) => `'${name}'`).join(", ");
+      if (createdMemberFullNames.length > 0) {
+        const values = createdMemberFullNames.map((name) => `'${name}'`).join(", ");
         acceptance.harness.adminSql(
-          `DELETE FROM app.customers WHERE organization_id = '${organizationId}' AND last_name IN (${values})`,
+          `DELETE FROM app.customers WHERE organization_id = '${organizationId}' AND full_name IN (${values})`,
         );
       }
     }

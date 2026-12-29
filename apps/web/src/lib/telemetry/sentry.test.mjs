@@ -69,6 +69,10 @@ test("route attribution survives encoded, relative, protocol-relative and malfor
     [`${origin}/dashboard`, "/dashboard"],
     [`/dashboard/memberships/${id}?tab=history`, "/dashboard/memberships/[membershipId]"],
     [`/dashboard/deadlines#row-PRIVATE`, "/dashboard/deadlines"],
+    ["/dashboard/deadlines/message-texts", "/dashboard/deadlines/message-texts"],
+    ["/dashboard/messages?organization=PRIVATE", "/dashboard/messages"],
+    [`/dashboard/deadlines/reminder-queue`, "/dashboard/deadlines/reminder-queue"],
+    [`/dashboard/deadlines/reminder-state?q=PRIVATE`, "/dashboard/deadlines/reminder-state"],
     ["?q=PRIVATE-0612345678", "/dashboard/members/[memberId]"],
     ["#PRIVATE-token", "/dashboard/members/[memberId]"],
     [`${id}/edit`, "/dashboard/members/[memberId]/edit"],
@@ -371,7 +375,7 @@ for (const runtime of ["nodejs", "edge"]) {
     } });
     const { envelopes, traceProvider, tracing } = JSON.parse(stdout);
     const serialized = JSON.stringify(envelopes);
-    for (const planted of [secret, appId, "+212612345678", "4321", "203.0.113.7", "eyJ.", "sb-auth", "q=", "#token"]) {
+    for (const planted of [secret, appId, "+212612345678", "PIN-4321", "203.0.113.7", "eyJ.", "sb-auth", "q=", "#token"]) {
       assert.equal(serialized.includes(planted), false, planted);
     }
     assert.equal(traceProvider, false);

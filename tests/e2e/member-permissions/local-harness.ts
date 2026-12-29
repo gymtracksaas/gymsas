@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
 import { LOCAL_ADMIN_KEY, LOCAL_AUTH_URL, LOCAL_PUBLISHABLE_KEY, startLocalAuthServer, type LocalAuthServer } from './local-auth-server.ts';
+import { closeSessionsSql, openSessionSql, sessionPlatformFixture } from '../../../scripts/db/session-platform-fixture.ts';
 import { LOCAL_MAIL_KEY, startLocalMailServer, type LocalMailServer } from './local-mail-server.ts';
 
 import { grantablePermissionKeys } from '../../../apps/api/src/authorization/permission-catalog.ts';
@@ -441,6 +442,7 @@ export type HarnessOptions = {
   withWeb?: boolean;
   webApiUrl?: string;
   templatePort?: number;
+  autoArchive?: boolean;
   webApiResponseStatus?: (request: { method: string; path: string }) => number | undefined | Promise<number | undefined>;
   webApiResponseCompletion?: (response: { method: string; path: string; status: number }) => void;
   webApiRequestAborted?: (request: { method: string; path: string }) => void;
@@ -460,9 +462,15 @@ export async function startMemberAcceptanceHarness(
   const owned = new OwnedResources(lifecycle);
   let identityDatabase: LocalHarness | undefined;
   try {
-    const auth = await startLocalAuthServer(FIXTURE_IDENTITIES, ({ userId }) => {
+    const identitySql = (statement: string) => {
       if (!identityDatabase) throw new Error('The disposable identity database is not ready.');
-      identityDatabase.adminSql(`INSERT INTO auth.users(id) VALUES ('${userId}') ON CONFLICT (id) DO NOTHING`);
+      identityDatabase.adminSql(statement);
+    };
+    const auth = await startLocalAuthServer(FIXTURE_IDENTITIES, ({ userId }) => {
+      identitySql(`INSERT INTO auth.users(id) VALUES ('${userId}') ON CONFLICT (id) DO NOTHING`);
+    }, {
+      open: (userId, sessionId) => identitySql(openSessionSql(userId, sessionId)),
+      close: (sessionIds) => identitySql(closeSessionsSql(sessionIds)),
     });
     owned.own('auth server', () => auth.close());
     options.onStage?.('auth-started', {});
@@ -528,7 +536,7 @@ export async function startLocalMemberHarness(
     });
     if (standalone) seedFixtures(adminDatabaseUrl);
 
-    const api = startApiProcess(cluster.port, databaseName, activatedActions, mail.url);
+    const api = startApiProcess(cluster.port, databaseName, activatedActions, mail.url, options.autoArchive === true);
     owned.own('API process', () => stopOwnedChild(api));
     options.onStage?.('api-started', {
       clusterPort: cluster.port,
@@ -837,7 +845,7 @@ function applyMigrations(adminDatabaseUrl: string, appRoot = APP_ROOT): void {
       CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;
       CREATE SCHEMA storage; CREATE TABLE storage.objects (id uuid PRIMARY KEY, bucket_id text NOT NULL);
       ALTER TABLE storage.objects ENABLE ROW LEVEL SECURITY;
-      CREATE SCHEMA auth; CREATE TABLE auth.users(id uuid PRIMARY KEY);
+      CREATE SCHEMA auth; CREATE TABLE auth.users(id uuid PRIMARY KEY); ${sessionPlatformFixture}
       CREATE SCHEMA supabase_migrations;
       CREATE TABLE supabase_migrations.schema_migrations(version text PRIMARY KEY);
     `,
@@ -861,6 +869,9 @@ function seedFixtures(adminDatabaseUrl: string): void {
       INSERT INTO app.organizations(id, name, slug, status) VALUES
         ('00000000-0000-4000-8000-000000000001', 'Gymtrack Atlas', 'gym90-atlas', 'active'),
         ('00000000-0000-4000-8000-000000000003', 'Gymtrack Suspended', 'gym90-suspended', 'suspended');
+      INSERT INTO app.organization_setup_checklists(organization_id, hidden) VALUES
+        ('00000000-0000-4000-8000-000000000001', true),
+        ('00000000-0000-4000-8000-000000000003', true);
       INSERT INTO app.sites(id, organization_id, name) VALUES
         ('00000000-0000-4000-8000-000000000020', '00000000-0000-4000-8000-000000000001', 'Atlas One'),
         ('00000000-0000-4000-8000-000000000021', '00000000-0000-4000-8000-000000000001', 'Atlas Two'),
@@ -915,6 +926,10 @@ function seedFixtures(adminDatabaseUrl: string): void {
       ('${JOURNEY_ORGANIZATIONS.primary.id}', 'Journey Atlas Primary', 'journey-atlas-primary', 'active'),
       ('${JOURNEY_ORGANIZATIONS.secondary.id}', 'Journey Atlas Secondary', 'journey-atlas-secondary', 'active'),
       ('${JOURNEY_ORGANIZATIONS.suspended.id}', 'Journey Atlas Suspended', 'journey-atlas-suspended', 'suspended');
+    INSERT INTO app.organization_setup_checklists(organization_id, hidden) VALUES
+      ('${JOURNEY_ORGANIZATIONS.primary.id}', true),
+      ('${JOURNEY_ORGANIZATIONS.secondary.id}', true),
+      ('${JOURNEY_ORGANIZATIONS.suspended.id}', true);
     INSERT INTO app.sites(id, organization_id, name) VALUES
       ('${JOURNEY_SITES.primary.id}', '${JOURNEY_SITES.primary.organizationId}', 'Journey Primary One'),
       ('${JOURNEY_SITES.secondary.id}', '${JOURNEY_SITES.secondary.organizationId}', 'Journey Primary Two'),
@@ -1218,6 +1233,7 @@ function startApiProcess(
   databaseName: string,
   activatedActions: readonly string[],
   mailUrl: string,
+  autoArchive: boolean,
 ): OwnedChild {
   const entry = join(APP_ROOT, 'apps/api/dist/bundle/main.mjs');
   if (!existsSync(entry)) {
@@ -1243,6 +1259,7 @@ function startApiProcess(
       CORS_ALLOWED_ORIGINS: LOCAL_WEB_URL,
       RBAC_CUSTOM_ROLE_ACTIONS: activatedActions.join(','),
       DEMO_REQUEST_TRUSTED_PROXY_HOPS: '0',
+      AUTO_ARCHIVE_ENABLED: String(autoArchive),
     },
     'API process',
   );

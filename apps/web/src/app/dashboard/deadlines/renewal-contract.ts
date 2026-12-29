@@ -1,6 +1,7 @@
 import type { ResponseValidator } from "@/lib/api/customer-api";
 
-import { parseReceiptSummary, type ReceiptSummary } from "./receipt.ts";
+import { parseMembershipCreationAnswer, type MembershipCreationAnswer } from "../_lib/membership-creation.ts";
+import type { PaymentChoice } from "../_lib/membership-payment.ts";
 import { createResponseReaders, UUID } from "./response-fields.ts";
 
 export interface RenewalPlan {
@@ -21,11 +22,7 @@ export interface RenewalOptions {
   plans: RenewalPlan[];
 }
 
-export interface RenewalResult {
-  id: string;
-  periodId: string;
-  receipt: ReceiptSummary;
-}
+export type RenewalResult = MembershipCreationAnswer;
 
 const PRICE = /^(0|[1-9][0-9]{0,9})\.[0-9]{2}$/;
 
@@ -74,11 +71,6 @@ export const parseRenewalOptions: ResponseValidator<RenewalOptions> = (value) =>
   };
 };
 
-export const parseRenewalResult: ResponseValidator<RenewalResult> = (value) => {
-  const row = record(value);
-  return {
-    id: string(row.id),
-    periodId: string(row.periodId),
-    receipt: parseReceiptSummary(row.receipt),
-  };
-};
+export function parseRenewalResult(value: unknown, payment: PaymentChoice): RenewalResult {
+  return parseMembershipCreationAnswer(value, payment);
+}

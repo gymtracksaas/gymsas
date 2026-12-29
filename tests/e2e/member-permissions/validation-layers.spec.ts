@@ -18,17 +18,17 @@ test.describe("form validation layers", () => {
     page,
   }) => {
     const stamp = randomUUID();
-    const lastName = `Native${stamp}`;
+    const email = `native-${stamp}@example.test`;
     expect(acceptance.harness.queryRows(
-      `SELECT id FROM app.customers WHERE organization_id = '${JOURNEY_ORGANIZATIONS.primary.id}' AND last_name = '${lastName}'`,
+      `SELECT id FROM app.customers WHERE organization_id = '${JOURNEY_ORGANIZATIONS.primary.id}' AND email = '${email}'`,
     ), "the native-validation member does not exist before submission").toHaveLength(0);
 
     await page.goto(membersUrl(JOURNEY_ORGANIZATIONS.primary.id));
     await addMemberControl(page).click();
     const dialog = page.getByRole("dialog", { name: "Ajouter un membre" });
     await dialog.getByLabel("Site", { exact: true }).selectOption(JOURNEY_SITES.primary.id);
-    await dialog.getByLabel("Nom", { exact: true }).fill(lastName);
-    await test.step("submit with the required first name missing", async () => {
+    await dialog.getByLabel("E-mail", { exact: true }).fill(email);
+    await test.step("submit with the required full name missing", async () => {
       await dialog.getByRole("button", { name: "Ajouter le membre" }).click();
       await expect(
         dialog,
@@ -43,17 +43,17 @@ test.describe("form validation layers", () => {
         "no server message appears when the browser blocks the submit",
       ).toHaveCount(0);
       const valueMissing = await dialog
-        .getByLabel("Prénom", { exact: true })
+        .getByLabel("Nom complet", { exact: true })
         .evaluate((element) => {
           if (!(element instanceof HTMLInputElement)) {
-            throw new Error("Expected the first name control to be an input");
+            throw new Error("Expected the full name control to be an input");
           }
           return element.validity.valueMissing;
         });
-      expect(valueMissing, "the first name control reports its missing value").toBe(true);
+      expect(valueMissing, "the full name control reports its missing value").toBe(true);
     });
     const stored = acceptance.harness.queryRows(
-      `SELECT id FROM app.customers WHERE organization_id = '${JOURNEY_ORGANIZATIONS.primary.id}' AND last_name = '${lastName}'`,
+      `SELECT id FROM app.customers WHERE organization_id = '${JOURNEY_ORGANIZATIONS.primary.id}' AND email = '${email}'`,
     );
     expect(stored.length, "the blocked submit wrote no member row").toBe(0);
   });
@@ -88,7 +88,6 @@ test.describe("form validation layers", () => {
     await expect(page.getByRole("button", { name: "Ajouter la formule" })).toBeDisabled();
     await expect(page.getByLabel("Devise")).toHaveValue("MAD");
     await expect(page.getByLabel("Devise")).not.toBeEditable();
-    await expect(page.getByText("Tous les prix sont en dirhams marocains (MAD).", { exact: true })).toBeVisible();
     await price.focus();
     await page.keyboard.press("Tab");
     await expect(page.getByLabel("Statut", { exact: true }), "Tab skips fixed Currency and focuses Status").toBeFocused();

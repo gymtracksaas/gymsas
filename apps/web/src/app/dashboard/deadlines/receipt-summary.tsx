@@ -1,10 +1,14 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { formatSiteDate } from "@/lib/format";
+import { memberReference } from "@/lib/member-code";
+import { memberFullName } from "../members/contracts";
 import { Button } from "@/components/ui/button";
+import { MessageButton } from "../_components/member-message/message-button";
+import { useMessageScope } from "../_components/member-message/message-scope";
 
-import { receiptAmountLine, receiptLabels, receiptRecordedAt, receiptRenewalFrom, receiptText, whatsappHref, type ReceiptOperation, type ReceiptSummary } from "./receipt";
+import { receiptAmountLine, receiptLabels, receiptPeriodLine, receiptRecordedAt, receiptRenewalFrom, receiptText, type ReceiptOperation, type ReceiptSummary } from "./receipt";
 
 export function ReceiptSummaryCard({ receipt, operation, timeZone, className }: {
   receipt: ReceiptSummary;
@@ -13,16 +17,31 @@ export function ReceiptSummaryCard({ receipt, operation, timeZone, className }: 
   className?: string;
 }) {
   const [copyState, setCopyState] = useState<"idle" | "copied" | "failed">("idle");
+  const [knownPhone, setKnownPhone] = useState<{ receipt: string; phone: string | null } | null>(null);
+  const receiptKey = receipt.paymentId ?? receipt.membershipId;
+  const rememberPhone = useCallback((phone: string | null) => setKnownPhone({ receipt: receiptKey, phone }), [receiptKey]);
+  const recipient = {
+    membershipId: receipt.membershipId,
+    memberId: receipt.member.id,
+    siteId: receipt.site.id,
+    name: memberFullName(receipt.member),
+    firstName: receipt.member.firstName,
+    memberCode: receipt.member.memberCode,
+    phone: knownPhone?.receipt === receiptKey ? knownPhone.phone : receipt.member.phone,
+    facts: { purpose: "receipt", paymentId: receipt.paymentId, status: "valid", startDate: receipt.startDate, endDate: receipt.endDate },
+  } as const;
   const renewalFrom = receiptRenewalFrom(receipt, operation, timeZone);
-  const text = receiptText(receipt, timeZone, operation);
-  const whatsapp = receipt.member.phone ? whatsappHref(receipt.member.phone, text) : "";
+  const scope = useMessageScope();
+  const gymName = receipt.gymName ?? scope?.organizationName;
+  const text = receiptText(receipt, timeZone, operation, { gymName });
   const title = receipt.exempt ? receiptLabels.freeTitle : receiptLabels.title;
   const methodLabel = receipt.exempt ? receiptLabels.free : receiptLabels.cash;
   const rows: Array<[string, string]> = [
-    [receiptLabels.member, `${receipt.member.firstName} ${receipt.member.lastName} · ${receipt.member.memberNumber}`],
+    [receiptLabels.member, `${memberFullName(receipt.member)} · ${memberReference(receipt.member)}`],
+    ...(gymName ? [["Salle", gymName] as [string, string]] : []),
     [receiptLabels.site, receipt.site.name],
     [receiptLabels.plan, `${receipt.plan.name} · ${receipt.plan.durationMonths} mois`],
-    [receiptLabels.period, `${formatSiteDate(receipt.startDate)} – ${formatSiteDate(receipt.endDate)}`],
+    [receiptLabels.period, receiptPeriodLine(receipt)],
     [receiptLabels.membershipEnds, formatSiteDate(receipt.endDate)],
     ...(renewalFrom ? [[receiptLabels.renewalFrom, formatSiteDate(renewalFrom)] as [string, string]] : []),
     [receiptLabels.amount, receiptAmountLine(receipt)],
@@ -46,7 +65,21 @@ export function ReceiptSummaryCard({ receipt, operation, timeZone, className }: 
     </dl>
     <p className="mt-2 text-xs text-muted-foreground">{methodLabel} · {receiptRecordedAt(receipt, timeZone)}</p>
     <div className="mt-3 flex flex-wrap gap-2">
-      {whatsapp ? <Button asChild size="operational"><a href={whatsapp} rel="noreferrer" target="_blank">{receiptLabels.whatsapp}</a></Button> : null}
+      <MessageButton
+        key={receiptKey}
+        onPhoneChange={rememberPhone}
+        size="operational"
+        subject={{ ...recipient, receipt, operation, timeZone }}
+      >{receiptLabels.whatsapp}</MessageButton>
+      {operation === "registration" ? (
+        <MessageButton
+          key={`welcome-${receiptKey}`}
+          onPhoneChange={rememberPhone}
+          size="operational"
+          subject={{ ...recipient, welcome: true }}
+          variant="outline"
+        >{receiptLabels.welcome}</MessageButton>
+      ) : null}
       <Button type="button" variant="outline" size="operational" onClick={copy}>{receiptLabels.copy}</Button>
       <p aria-live="polite" className="w-full text-sm text-muted-foreground empty:hidden">
         {copyState === "copied" ? receiptLabels.copied : copyState === "failed" ? receiptLabels.copyFailed : ""}

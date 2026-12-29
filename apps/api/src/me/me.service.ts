@@ -6,6 +6,7 @@ import { isGrantablePermissionKey } from '../authorization/permission-catalog.js
 import { RbacRolloutState } from '../authorization/rbac-rollout.js';
 import type { AuthenticatedUser } from '../auth/auth-user.js';
 import { CredentialGateService } from '../auth/credential-gate.service.js';
+import { unreadPlatformNotifications } from '../notifications/notification-items.js';
 import type { IdentityReadBudget } from '../database/database.service.js';
 import { platformAdminEligibility } from '../platform-admin/platform-admin.service.js';
 import { runObservedDatabaseTransaction } from '../telemetry/telemetry.database.js';
@@ -32,8 +33,9 @@ export class MeService {
   async getContext(user: AuthenticatedUser, budget?: IdentityReadBudget): Promise<MeContextResponse> {
     return this.credentialGate.withAllowedIdentityRead(user, async (tx) => {
       const [row] = await runObservedDatabaseTransaction('me_context', () =>
-        tx.execute<ContextRow>(sql`
+        tx.execute<ContextRow & { unreadNotifications: number | null }>(sql`
           SELECT ${platformAdminEligibility(user.id)} AS "platformAdmin",
+            CASE WHEN ${platformAdminEligibility(user.id)} THEN ${unreadPlatformNotifications(user.id)} END AS "unreadNotifications",
             ${ownPhotoVersion(user.id)} AS "photoVersion",
             ${membershipProjection(user.id, this.rbacRollout)} AS memberships
         `),
@@ -44,6 +46,7 @@ export class MeService {
         user: contextUser(user, row.photoVersion),
         organizations: contextOrganizations(row.memberships, this.rbacRollout),
         platformAdmin: row.platformAdmin === true,
+        ...(row.platformAdmin === true ? { unreadPlatformNotifications: row.unreadNotifications ?? 0 } : {}),
       };
     }, budget);
   }
@@ -74,7 +77,7 @@ export function membershipProjection(
               SELECT jsonb_agg(jsonb_build_object(${withAnnouncementSummary
                 ? sql`'announcementSummary', ${membershipAnnouncementSummary()},`
                 : sql``}
-                'id', o.id, 'name', o.name, 'status', o.status, 'role', m.role,
+                'id', o.id, 'name', o.name, 'logoVersion', o.logo_version, 'status', o.status, 'role', m.role,
                 'customRoleId', m.custom_role_id, 'customRoleName', r.name,
                 'permissions', ARRAY(
                   SELECT p.permission_key FROM app.staff_role_permissions AS p
@@ -146,9 +149,9 @@ export function contextOrganizations(
   for (const membership of memberships) {
     if (!isOrganizationStatus(membership.status)) continue;
 
-    const { id, name, status, sites, cashPinRequired, hasCashPin } = membership;
+    const { id, name, logoVersion, status, sites, cashPinRequired, hasCashPin } = membership;
     const organization = {
-      id, name, status, sites, cashPinRequired: cashPinRequired === true,
+      id, name, ...(logoVersion ? { logoVersion } : {}), status, sites, cashPinRequired: cashPinRequired === true,
       hasCashPin: hasCashPin === true,
     };
     const legacyRole = legacyRoleOf(membership.role);
@@ -182,6 +185,7 @@ export type ContextRow = {
   memberships: {
     id: string;
     name: string;
+    logoVersion?: string | null;
     status: string;
     role: string | null;
     customRoleId: string | null;

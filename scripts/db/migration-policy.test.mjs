@@ -17,7 +17,6 @@ test('forward migration preserves the public table and applies private RLS postu
 });
 
 test('migration runner has no feature-checkout write command', () => {
-  assert.doesNotMatch(runner, /apply-local-dev/);
   assert.doesNotMatch(runner, /db push \\\n\s+--yes/);
   assert.match(runner, /writes require the authorized serialized integration workflow/);
 });

@@ -42,7 +42,7 @@ interface Claims {
   readonly exp: number;
 }
 
-function issueToken(privateKey: KeyObject, issuer: string, identity: LocalAuthIdentity): string {
+function issueToken(privateKey: KeyObject, issuer: string, identity: LocalAuthIdentity, sessionId: string): string {
   const header = { alg: "RS256", typ: "JWT", kid: "gymtrack-local-acceptance" };
   const claims: Claims = {
     sub: identity.subject,
@@ -50,7 +50,7 @@ function issueToken(privateKey: KeyObject, issuer: string, identity: LocalAuthId
     role: "authenticated",
     aud: "authenticated",
     iss: issuer,
-    session_id: randomUUID(),
+    session_id: sessionId,
     iat: Math.floor(Date.now() / 1000),
     exp: Math.floor(Date.now() / 1000) + 3600,
   };
@@ -63,6 +63,7 @@ function issueToken(privateKey: KeyObject, issuer: string, identity: LocalAuthId
 
 export async function startLocalAuthProvider(
   identities: readonly LocalAuthIdentity[],
+  openSession: (subject: string, sessionId: string) => Promise<void>,
 ): Promise<LocalAuthProvider> {
   const { publicKey, privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
   const jwk = publicKey.export({ format: "jwk" });
@@ -95,7 +96,9 @@ export async function startLocalAuthProvider(
       const requested = body.email ? known.get(String(body.email)) : undefined;
       // An unknown address is refused exactly like a real provider would.
       const identity = requested ?? identities[0];
-      const accessToken = issueToken(privateKey, issuer, identity);
+      const sessionId = randomUUID();
+      if (requested) await openSession(identity.subject, sessionId);
+      const accessToken = issueToken(privateKey, issuer, identity, sessionId);
       response.writeHead(requested ? 200 : 400, { "content-type": "application/json" });
       response.end(
         JSON.stringify({

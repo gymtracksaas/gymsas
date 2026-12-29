@@ -4,7 +4,7 @@ import type { Request, Response } from 'express';
 import { boundedRead } from '../database/read-budget.js';
 import { AdminAuditService } from '../admin-provisioning/admin-audit.service.js';
 import type { AuthenticatedUser } from '../auth/auth-user.js';
-import { CredentialGateExempt, CredentialGateInTransaction } from '../auth/auth.module.js';
+import { CredentialGateInService, CredentialGateInTransaction } from '../auth/auth.module.js';
 import { CredentialGateService } from '../auth/credential-gate.service.js';
 import { CurrentUser } from '../auth/current-user.decorator.js';
 import { CustomerDomainHttp } from '../customer-domain/index.js';
@@ -66,7 +66,7 @@ export class AnnouncementManagementController {
     private readonly audit: AdminAuditService,
   ) {}
 
-  @CredentialGateExempt()
+  @CredentialGateInService()
   @Get('history')
   history(
     @CurrentUser() user: AuthenticatedUser,
@@ -96,7 +96,7 @@ export class AnnouncementManagementController {
       }), budget));
   }
 
-  @CredentialGateExempt()
+  @CredentialGateInService()
   @Get('recipients')
   recipients(
     @CurrentUser() user: AuthenticatedUser,
@@ -113,7 +113,7 @@ export class AnnouncementManagementController {
       }), budget));
   }
 
-  @CredentialGateExempt()
+  @CredentialGateInService()
   @Get(':id/readers')
   readers(
     @CurrentUser() user: AuthenticatedUser,

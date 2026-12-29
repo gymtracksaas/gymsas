@@ -1,0 +1,105 @@
+import type { MeContextOrganization } from "@/lib/api/me-context";
+import { validUtcTimestamp } from "../../../lib/api/timestamp.ts";
+import { formatSiteDateTime, MOROCCO_TIME_ZONE } from "../../../lib/format.ts";
+import { createResponseReaders, UUID } from "../deadlines/response-fields.ts";
+
+export const MEMBER_PAYMENTS_LIMIT = 25;
+export const MEMBER_PAYMENTS_PATH = "/dashboard/members/payments-read";
+
+export type MemberPayment = { id: string; periodId: string; amountMinor: string; receivedAtText: string; reversed: boolean };
+export type MemberPaymentsOutcome =
+  | { result: "ready"; payments: MemberPayment[]; hasMore: boolean }
+  | { result: "denied"; reason: "session" | "access" }
+  | { result: "unavailable" };
+
+const { record, string } = createResponseReaders({
+  record: () => new Error("Invalid member payments"),
+  field: () => new Error("Invalid member payment field"),
+  date: () => new Error("Invalid member payment date"),
+});
+
+function uuid(value: unknown): string {
+  const text = string(value);
+  if (!UUID.test(text)) throw new Error("Invalid member payment identifier");
+  return text;
+}
+
+function minorUnits(value: unknown): string {
+  const text = string(value);
+  if (!/^\d+$/.test(text)) throw new Error("Invalid member payment amount");
+  return text;
+}
+
+export function parseMemberPaymentsRequest(value: unknown): { organizationId: string; memberId: string } | null {
+  if (!value || typeof value !== "object") return null;
+  const { organizationId, memberId } = value as Record<string, unknown>;
+  return typeof organizationId === "string" && UUID.test(organizationId) && typeof memberId === "string" && UUID.test(memberId)
+    ? { organizationId, memberId }
+    : null;
+}
+
+export function memberPaymentsPage(memberId: string) {
+  return (value: unknown) => {
+    const { items, hasMore } = record(value);
+    if (!Array.isArray(items) || items.length > MEMBER_PAYMENTS_LIMIT || typeof hasMore !== "boolean") {
+      throw new Error("Invalid member payments");
+    }
+    return {
+      hasMore,
+      payments: items.map((item: unknown) => {
+        const row = record(item);
+        if (string(row.memberId).toLowerCase() !== memberId.toLowerCase() || !validUtcTimestamp(row.receivedAt) ||
+          (row.reversal !== null && typeof row.reversal !== "object")) {
+          throw new Error("Invalid member payment");
+        }
+        return {
+          id: uuid(row.id),
+          periodId: uuid(row.membershipPeriodId),
+          amountMinor: minorUnits(row.amountMinor),
+          receivedAt: row.receivedAt,
+          siteId: uuid(row.collectedSiteId ?? row.siteId),
+          hiddenTimeZone: row.receiptDetails ? string(record(row.receiptDetails).timezone) : null,
+          reversed: row.reversal !== null,
+        };
+      }),
+    };
+  };
+}
+
+export function readyMemberPayments(
+  page: ReturnType<ReturnType<typeof memberPaymentsPage>>,
+  sites: MeContextOrganization["sites"],
+): MemberPaymentsOutcome {
+  return {
+    result: "ready",
+    hasMore: page.hasMore,
+    payments: page.payments.map(({ id, periodId, amountMinor, receivedAt, siteId, hiddenTimeZone, reversed }) => {
+      const timeZone = sites.find(site => site.id.toLowerCase() === siteId.toLowerCase())?.timezone ?? hiddenTimeZone ?? MOROCCO_TIME_ZONE;
+      return { id, periodId, amountMinor, receivedAtText: formatSiteDateTime(receivedAt, timeZone), reversed };
+    }),
+  };
+}
+
+export function parseMemberPaymentsOutcome(value: unknown): MemberPaymentsOutcome {
+  const row = record(value);
+  if (row.result === "unavailable") return { result: "unavailable" };
+  if (row.result === "denied") return { result: "denied", reason: row.reason === "session" ? "session" : "access" };
+  if (row.result !== "ready" || !Array.isArray(row.payments) || typeof row.hasMore !== "boolean") {
+    throw new Error("Invalid member payments");
+  }
+  return {
+    result: "ready",
+    hasMore: row.hasMore,
+    payments: row.payments.map((item: unknown) => {
+      const payment = record(item);
+      if (typeof payment.reversed !== "boolean") throw new Error("Invalid member payment state");
+      return {
+        id: uuid(payment.id),
+        periodId: uuid(payment.periodId),
+        amountMinor: minorUnits(payment.amountMinor),
+        receivedAtText: string(payment.receivedAtText),
+        reversed: payment.reversed,
+      };
+    }),
+  };
+}

@@ -51,6 +51,7 @@ import type {
   DatabaseService,
   DatabaseTransaction,
 } from '../database/database.service.js';
+import type { FoundDuplicate } from '../members/possible-duplicates.js';
 import type { PaymentState } from './validation.js';
 
 export type FakeStaffMembership = {
@@ -110,9 +111,11 @@ export type FakePayment = {
 export type FakePaymentRow = {
   payment: FakePayment;
   siteId: string;
-  memberId: string;
-  membershipId: string;
-  state: PaymentState;
+  collectionSiteId?: string | null;
+  memberId: string | null;
+  membershipId: string | null;
+  memberCode?: number | null;
+  state: PaymentState | null;
   reversal: FakeReversal | null;
   recordedByEmail?: string | null;
   recordedByName?: string | null;
@@ -157,12 +160,14 @@ export type FakeCustomerRow = {
   id: string;
   organizationId: string;
   siteId: string;
-  firstName: string;
-  lastName: string;
+  fullName: string;
+  firstName: string | null;
+  lastName: string | null;
   phone: string | null;
   email: string | null;
   status: 'active' | 'inactive';
   memberNumber: string;
+  memberCode: number;
   createdAt: Date;
   updatedAt: Date;
 };
@@ -180,6 +185,7 @@ export type FinancialFixture = {
   periods: FakePeriodRow[];
   /** Rows the payment query returns. */
   payments: FakePaymentRow[];
+  receiptDetails?: Record<string, unknown>[];
   /** The agreement a period is generated for. */
   agreement: FakeAgreement | null;
   /** Status of the Member behind the agreement. */
@@ -195,6 +201,7 @@ export type FinancialFixture = {
   plans?: FakePlan[];
   siteRows?: FakeSite[];
   customerRows?: FakeCustomerRow[];
+  duplicates?: FoundDuplicate[];
   cashPinRequired?: boolean;
   staffCashPin?: { verifier: string; failures: number; blockedUntil: Date | null } | null;
   /** A table whose insert fails, to model a failing receipt or audit write. */
@@ -274,7 +281,7 @@ function selectBuilder(
       return sql`SELECT 1`;
     }
     from(next: unknown) {
-      if (next instanceof SQL && dialect.sqlToQuery(next).sql.startsWith('private.payment_ledger_first_page(')) {
+      if (next instanceof SQL && dialect.sqlToQuery(next).sql.includes('private.payment_ledger_first_page(')) {
         table = 'payments';
         return this;
       }
@@ -475,6 +482,7 @@ export function financialHarness(fixture: FinancialFixture): FinancialHarness {
           return rows.map(site => ({
             ...(projection.cashPinRequired === undefined ? {} : { cashPinRequired: fixture.cashPinRequired === true }),
             ...(previous === undefined ? {} : { previous }),
+            ...(projection.duplicates === undefined ? {} : { duplicates: fixture.duplicates ?? null }),
             siteName: (site as FakeSite).name,
             timezone: (site as FakeSite).timezone,
             plan,
@@ -536,6 +544,14 @@ export function financialHarness(fixture: FinancialFixture): FinancialHarness {
         return [{ authUserId: null, allowed: true, organizationStatus: null }];
       statements.push(query.sql);
       if (/pg_advisory_xact_lock/.test(query.sql)) return [];
+      if (/private\.payment_receipt_details\(/.test(query.sql)) return fixture.receiptDetails ?? [];
+      if (/private\.membership_shifted_dates\(/.test(query.sql)) return [];
+      if (/^\s*INSERT INTO app\.organization_cash_settings/.test(query.sql)) {
+        const previouslyRequired = fixture.cashPinRequired === true;
+        fixture.cashPinRequired = query.params[1] === true;
+        writes.push({ kind: 'statement', table: null, sql: query.sql, values: null });
+        return [{ previouslyRequired }];
+      }
       if (/FROM app\.organization_cash_settings/.test(query.sql))
         return [{ cashPinRequired: fixture.cashPinRequired === true }];
       if (/FROM private\.staff_cash_pin_verifiers|FROM private\.staff_cash_pins/.test(query.sql)) {
@@ -555,26 +571,26 @@ export function financialHarness(fixture: FinancialFixture): FinancialHarness {
       }
       if (/^\s*insert/i.test(query.sql)) {
         writes.push({ kind: 'statement', table: null, sql: query.sql, values: null });
-        if (/INSERT INTO app\.organization_cash_settings/.test(query.sql))
-          return [{ cashPinRequired: query.params[1] === true }];
         if (/INSERT INTO app\.memberships/.test(query.sql))
           return fixture.insertedMembership ? [fixture.insertedMembership] : [];
         if (/INSERT INTO app\.customers/.test(query.sql)) {
           if (fixture.insertedCustomerId === undefined) return [];
-          const [organizationId, siteId, firstName, lastName, phone, email, status] = query.params as [
-            string, string, string, string, string | null, string | null, string,
+          const [organizationId, siteId, fullName, firstName, lastName, phone, email, status] = query.params as [
+            string, string, string, string | null, string | null, string | null, string | null, string,
           ];
           const instant = new Date('2026-01-15T10:00:00.000Z');
           const insertedCustomer = {
             id: fixture.insertedCustomerId,
             organizationId,
             siteId,
+            fullName,
             firstName,
             lastName,
             phone,
             email,
             status: status as 'active' | 'inactive',
             memberNumber: (fixture.nextMemberNumber ?? 1n).toString(),
+            memberCode: 100,
             createdAt: instant,
             updatedAt: instant,
           };

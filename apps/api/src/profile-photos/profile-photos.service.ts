@@ -8,11 +8,12 @@ import { RbacRolloutState } from '../authorization/rbac-rollout.js';
 import { DatabaseService, type DatabaseTransaction } from '../database/database.service.js';
 import { accountPhotos } from '../database/schema/account-photos.schema.js';
 import { customers } from '../database/schema/customers.schema.js';
+import { organizations } from '../database/schema/organizations.schema.js';
 import { staffMemberships } from '../database/schema/staff-memberships.schema.js';
 import { CustomerDomainError } from '../customer-domain/errors/customer-domain.error.js';
 import { translateCustomerDatabaseError } from '../customer-domain/errors/database-errors.js';
-import { assertCustomerPermission, customerPredicate, deferredInput, withCustomerRead, withCustomerWrite, type CustomerScope } from '../customer-domain/scope/customer-scope.js';
-import { uuid } from '../customer-domain/validation/scalars.js';
+import { assertCustomerPermission, customerPredicate, deferredInput, resolveScope, withCustomerRead, withCustomerWrite, type CustomerScope } from '../customer-domain/scope/customer-scope.js';
+import { organizationHeader as parseOrganizationHeader, uuid } from '../customer-domain/validation/scalars.js';
 import { bindStaffAdminScope } from '../staff/staff-scope.js';
 import { ProfilePhotoStorageService } from './profile-photo-storage.service.js';
 import { readProfilePhoto } from './photo-file.js';
@@ -86,6 +87,45 @@ export class ProfilePhotosService {
           await tx.update(accountPhotos).set({ photoVersion: change.version }).where(owned);
         }
         return { prefix, version: current.version };
+      }),
+    };
+  }
+
+
+  private organization(user: AuthenticatedUser, organizationHeader: unknown): PhotoSubject {
+    const gate = new CredentialGateService(this.database);
+    return {
+      read: () => gate.withAllowedIdentityRead(user, async (tx) => {
+        const organizationId = parseOrganizationHeader(organizationHeader);
+        const scope = await resolveScope(tx, user.id, organizationId);
+        const [org] = await tx
+          .select({ version: organizations.logoVersion })
+          .from(organizations)
+          .where(eq(organizations.id, scope.organizationId));
+        if (!org) throw new CustomerDomainError('NOT_FOUND');
+        return { prefix: `organizations/${scope.organizationId}`, version: org.version };
+      }),
+      change: (change) => withCustomerWrite(this.database, user, {
+        organizationHeader,
+        resource: 'sites',
+        rbacRollout: this.rollout,
+      }, async (tx, scope) => {
+        if (scope.role !== 'owner') {
+          throw new CustomerDomainError('FORBIDDEN');
+        }
+        const [org] = await tx
+          .select({ version: organizations.logoVersion })
+          .from(organizations)
+          .where(eq(organizations.id, scope.organizationId))
+          .for('update');
+        if (!org) throw new CustomerDomainError('NOT_FOUND');
+        if (change && (change.expected === undefined || change.expected === org.version)) {
+          await tx
+            .update(organizations)
+            .set({ logoVersion: change.version, updatedAt: new Date() })
+            .where(eq(organizations.id, scope.organizationId));
+        }
+        return { prefix: `organizations/${scope.organizationId}`, version: org.version };
       }),
     };
   }
@@ -184,5 +224,17 @@ export class ProfilePhotosService {
 
   removeOwn(user: AuthenticatedUser) {
     return this.clear(this.own(user));
+  }
+
+  readOrganization(user: AuthenticatedUser, organizationId: unknown, cached: unknown) {
+    return this.load(this.organization(user, organizationId).read, cached);
+  }
+
+  writeOrganization(user: AuthenticatedUser, organizationId: unknown, request: Request) {
+    return this.replace(this.organization(user, organizationId), request);
+  }
+
+  removeOrganization(user: AuthenticatedUser, organizationId: unknown) {
+    return this.clear(this.organization(user, organizationId));
   }
 }

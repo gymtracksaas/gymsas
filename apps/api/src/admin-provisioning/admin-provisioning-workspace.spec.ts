@@ -24,6 +24,18 @@ const siteRows = [
   { id: 'site-1', organizationId: '11111111-1111-4111-8111-111111111111', name: 'Casa', timezone: 'Africa/Casablanca' },
   { id: 'site-2', organizationId: '11111111-1111-4111-8111-111111111111', name: 'Rabat', timezone: 'Africa/Casablanca' },
 ];
+const subscription = {
+  current: {
+    id: 'subscription-1', planName: 'Existing access', state: 'active', trial: false, memberLimit: null,
+    startsAt: '2026-12-01T00:00:00.000Z', endsAt: null,
+  },
+  items: [],
+  plans: [],
+  payments: [],
+  extensions: [],
+  memberCount: 0,
+  lastActivityAt: null,
+};
 const invitationExpiresAt = new Date('2027-01-01T00:00:00.000Z');
 const invitationCreatedAt = new Date('2026-12-01T00:00:00.000Z');
 
@@ -81,6 +93,7 @@ function createService({
       return readinessPolicy ? [{ policy: 1 }] : [];
     if (text.includes('set_config')) return [{ set_config: '' }];
     if (text.includes('staff_invitations')) return readiness ? [readiness] : [];
+    if (text.includes('gym_subscriptions')) return [subscription];
     return [];
   });
   const tx = { select, execute };
@@ -112,6 +125,7 @@ describe('AdminProvisioningService organization workspace round trips', () => {
 
     expect(result).toEqual({
       organization: organizationRow,
+      subscription,
       sites: siteRows,
       readiness: {
         siteCount: 2,
@@ -127,13 +141,14 @@ describe('AdminProvisioningService organization workspace round trips', () => {
         createdAt: invitationCreatedAt,
       }],
     });
-    expect(execute).toHaveBeenCalledTimes(3);
+    expect(execute).toHaveBeenCalledTimes(4);
     const statements = execute.mock.calls.map(([statement]) => statementText(statement));
     expect(statements[0]).toContain('pg_catalog.pg_policies');
     expect(statements[1]).toContain('set_config');
     expect(statements[2]).toContain('activeOwnerCount');
     expect(statements[2]).toContain('staff_invitations');
     expect(statements[2]).not.toContain('app.sites');
+    expect(statements[3]).toContain('gym_subscriptions');
   });
 
   it('verifies the workspace policy once per process, not on every request', async () => {
@@ -146,7 +161,7 @@ describe('AdminProvisioningService organization workspace round trips', () => {
     expect(
       statements.filter((statement) => statement.includes('pg_catalog.pg_policies')),
     ).toHaveLength(1);
-    expect(execute).toHaveBeenCalledTimes(5);
+    expect(execute).toHaveBeenCalledTimes(7);
   });
 
   it('returns no invitation when the pending owner invitation is absent', async () => {

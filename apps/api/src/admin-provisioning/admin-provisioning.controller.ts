@@ -1,5 +1,5 @@
 import { CredentialGateReadFilter } from '../auth/credential-gate-read.filter.js';
-import { CredentialGateExempt } from '../auth/auth.module.js';
+import { CredentialGateInService } from '../auth/auth.module.js';
 import {
   Body,
   Controller,
@@ -18,7 +18,7 @@ import type { AuthenticatedUser } from '../auth/auth-user.js';
 import { AdminProvisioningService } from './admin-provisioning.service.js';
 
 @UseGuards(SupabaseJwtGuard)
-@CredentialGateExempt()
+@CredentialGateInService()
 @UseFilters(CredentialGateReadFilter)
 @Controller('v1/admin/organizations')
 export class AdminProvisioningController {
@@ -42,11 +42,13 @@ export class AdminProvisioningController {
     @Query('page') page: unknown,
     @Query('query') query: unknown,
     @Query('status') status: unknown,
+    @Query('subscription') subscription: unknown,
   ) {
     return this.service.listOrganizationSummaries(user, {
       page,
       query,
       status,
+      subscription,
     });
   }
 

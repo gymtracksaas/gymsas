@@ -8,6 +8,7 @@ import { CredentialGateService } from '../../src/auth/credential-gate.service.js
  * the application they exercise live here once.
  */
 import type { INestApplication } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
 
@@ -20,12 +21,18 @@ import { MembersController } from '../../src/members/members.controller.js';
 import { MembersReadService } from '../../src/members/members-read.service.js';
 import { MembersWriteService } from '../../src/members/members-write.service.js';
 import { RegisterAndCollectService } from '../../src/members/register-and-collect.service.js';
+import { MembershipDeadlinesController } from '../../src/membership-deadlines/membership-deadlines.controller.js';
+import { MembershipDeadlinesService } from '../../src/membership-deadlines/membership-deadlines.service.js';
+import { RenewalService } from '../../src/membership-deadlines/renewal.service.js';
+import { MessageTextsController } from '../../src/message-texts/message-texts.controller.js';
+import { MessageTextsService } from '../../src/message-texts/message-texts.service.js';
 import { MembershipPlansController } from '../../src/membership-plans/membership-plans.controller.js';
 import { MembershipPlansReadService } from '../../src/membership-plans/membership-plans-read.service.js';
 import { MembershipPlansWriteService } from '../../src/membership-plans/membership-plans-write.service.js';
 import { MembershipsController } from '../../src/memberships/memberships.controller.js';
 import { MembershipsReadService } from '../../src/memberships/memberships-read.service.js';
 import { MembershipsWriteService } from '../../src/memberships/memberships-write.service.js';
+import { MembershipPaymentService } from '../../src/memberships/membership-payment.service.js';
 import { MeController } from '../../src/me/me.controller.js';
 import { MeService } from '../../src/me/me.service.js';
 import { PlatformAdminService } from '../../src/platform-admin/platform-admin.service.js';
@@ -33,7 +40,13 @@ import { StaffController } from '../../src/staff/staff.controller.js';
 import { StaffReadService } from '../../src/staff/staff-read.service.js';
 import { StaffWriteService } from '../../src/staff/staff-write.service.js';
 import { FinancialReadService } from '../../src/payments/financial-read.service.js';
-import { PaymentsController } from '../../src/payments/financial.controller.js';
+import { FinancialWriteService } from '../../src/payments/financial-write.service.js';
+import { MembershipPeriodsController, PaymentsController } from '../../src/payments/financial.controller.js';
+import { CashCommandController } from '../../src/payments/cash-command.controller.js';
+import { CashCommandService } from '../../src/payments/cash-command.service.js';
+import { ClosuresController } from '../../src/closures/closures.controller.js';
+import { ClosuresService } from '../../src/closures/closures.service.js';
+import { MemberAutoArchiveService } from '../../src/member-auto-archive/member-auto-archive.service.js';
 
 import { customerFixture } from './customer-postgres-harness.js';
 
@@ -90,6 +103,16 @@ export const memberApi = (
       .patch(path)
       .set('Authorization', 'Bearer ' + token)
       .set('X-Organization-Id', organizationId),
+  put: (path: string) =>
+    request(target.getHttpServer())
+      .put(path)
+      .set('Authorization', 'Bearer ' + token)
+      .set('X-Organization-Id', organizationId),
+  delete: (path: string) =>
+    request(target.getHttpServer())
+      .delete(path)
+      .set('Authorization', 'Bearer ' + token)
+      .set('X-Organization-Id', organizationId),
 });
 
 /**
@@ -103,14 +126,20 @@ export async function buildRbacTestApp(options: {
   database: DatabaseService;
   rollout: RbacRolloutState;
   verifyJwt: (token: string) => Promise<{ id: string }>;
+  config?: ConfigService;
 }): Promise<INestApplication> {
-  const { database, rollout, verifyJwt } = options;
+  const { database, rollout, verifyJwt, config } = options;
   const module = await Test.createTestingModule({
     controllers: [
+      ClosuresController,
       MembersController,
+      MembershipDeadlinesController,
       MembershipPlansController,
       MembershipsController,
+      MembershipPeriodsController,
       PaymentsController,
+      CashCommandController,
+      MessageTextsController,
       StaffController,
       MeController,
     ],
@@ -121,14 +150,22 @@ export async function buildRbacTestApp(options: {
       realCredentialGateProvider(database),
       { provide: SupabaseJwtService, useValue: { verify: verifyJwt } },
       { provide: RbacRolloutState, useValue: rollout },
-      { provide: MembersReadService, useValue: new MembersReadService(database, rollout) },
-      { provide: MembersWriteService, useValue: new MembersWriteService(database, rollout) },
+      { provide: ClosuresService, useValue: new ClosuresService(database, new CredentialGateService(database), rollout, config) },
+      { provide: MembersReadService, useValue: new MembersReadService(database, rollout, new CredentialGateService(database), config) },
+      { provide: MembersWriteService, useValue: new MembersWriteService(database, rollout, config) },
       { provide: RegisterAndCollectService, useValue: new RegisterAndCollectService(database, rollout) },
+      { provide: MemberAutoArchiveService, useValue: new MemberAutoArchiveService(database, config) },
+      { provide: MembershipDeadlinesService, useValue: new MembershipDeadlinesService(database, rollout) },
+      { provide: MessageTextsService, useValue: new MessageTextsService(database, new CredentialGateService(database), rollout) },
+      { provide: RenewalService, useValue: new RenewalService(database, rollout) },
       { provide: MembershipPlansReadService, useValue: new MembershipPlansReadService(database) },
       { provide: MembershipPlansWriteService, useValue: new MembershipPlansWriteService(database) },
       { provide: MembershipsReadService, useValue: new MembershipsReadService(database, rollout) },
-      { provide: MembershipsWriteService, useValue: new MembershipsWriteService(database, rollout) },
+      { provide: MembershipsWriteService, useValue: new MembershipsWriteService(database, rollout, config) },
+      { provide: MembershipPaymentService, useValue: new MembershipPaymentService(database, rollout, config) },
       { provide: FinancialReadService, useValue: new FinancialReadService(database, rollout) },
+      { provide: FinancialWriteService, useValue: new FinancialWriteService(database, rollout) },
+      { provide: CashCommandService, useValue: new CashCommandService(database, new ConfigService({}), rollout) },
       { provide: StaffReadService, useValue: new StaffReadService(database) },
       { provide: StaffWriteService, useValue: new StaffWriteService(database) },
       { provide: MeService, useValue: new MeService(new CredentialGateService(database), rollout) },

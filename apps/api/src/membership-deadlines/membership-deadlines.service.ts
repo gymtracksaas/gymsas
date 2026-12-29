@@ -3,14 +3,25 @@ import { and, asc, desc, eq, gt, isNull, lt, lte, ne, sql } from 'drizzle-orm';
 import type { AuthenticatedUser } from '../auth/auth-user.js';
 import { CredentialGateReadException, CredentialGateService } from '../auth/credential-gate.service.js';
 import { RbacRolloutState } from '../authorization/rbac-rollout.js';
-import { CustomerDomainError, memberNumberSql, type Pagination } from '../customer-domain/index.js';
+import { CustomerDomainError, memberCodeSql, memberNumberSql, type Pagination } from '../customer-domain/index.js';
 import { assertCustomerCoGrant, assertCustomerPermission, customerPredicate, isCustomerPermissionEffective, readCustomerScope, resolveScope, type CustomerScope } from '../customer-domain/scope/customer-scope.js';
 import { translateCustomerDatabaseError } from '../customer-domain/errors/database-errors.js';
 import { DatabaseService, type DatabaseTransaction, type IdentityReadBudget } from '../database/database.service.js';
 import { reserveReadStatement } from '../database/read-budget.js';
 import { customers, membershipPeriods, membershipPlans, memberships, periodSettlements, sites } from '../database/schema/index.js';
+import { confirmReminder, type Reminder } from '../member-reminders/member-reminders.js';
+import { memberArchived, outsideArchives } from '../members/member-archive.js';
 import { periodState } from '../payments/financial-read.service.js';
 import { deadlinesCsvChunks, type CsvRow } from './deadlines-csv.js';
+import { decideMessageCheck, type MessageCheck, type MessageCheckAnswer, type MessageSubject } from './message-check.js';
+import {
+  REMINDER_QUEUE_MAX_ROWS,
+  reminderPeople,
+  skipReason,
+  type ReminderQueue,
+  type ReminderState,
+  type ReminderSubject,
+} from './reminder-queue.js';
 import type { PaymentState } from '../payments/validation.js';
 import { runObservedDatabaseTransaction } from '../telemetry/telemetry.database.js';
 
@@ -23,13 +34,18 @@ export type DeadlineRow = {
   membershipId: string;
   periodId: string | null;
   name: string;
+  firstName: string;
   memberNumber: string;
+  memberCode: string;
   phone: string | null;
   site: string;
   plan: string | null;
   planId: string;
   date: string;
   paymentState: Exclude<PaymentState, 'cancelled'> | 'review';
+  memberId: string;
+  siteId: string;
+  amountMinor: string | null;
 };
 
 export type DeadlinePreviewPage = {
@@ -37,12 +53,9 @@ export type DeadlinePreviewPage = {
   hasMore: boolean;
 };
 
-function expiredWithoutSuccessor() {
+function activeSuccessor(endsLater: boolean) {
   const today = sql`(now() AT TIME ZONE ${sites.timezone})::date`;
-  return and(
-    sql`${memberships.status} IN ('active', 'expired')`,
-    sql`(${memberships.status} = 'expired' OR (${memberships.status} = 'active' AND ${memberships.endDate} < ${today}))`,
-    sql`NOT EXISTS (
+  return sql<boolean>`EXISTS (
       SELECT 1 FROM app.memberships successor
       WHERE successor.organization_id = ${memberships.organizationId}
         AND successor.site_id = ${memberships.siteId}
@@ -50,11 +63,26 @@ function expiredWithoutSuccessor() {
         AND successor.id <> ${memberships.id}
         AND successor.status = 'active'
         AND successor.end_date >= ${today}
-    )`,
+        ${endsLater ? sql`AND successor.end_date > ${memberships.endDate}` : sql``}
+    )`;
+}
+
+function expiredWithoutSuccessor() {
+  const today = sql`(now() AT TIME ZONE ${sites.timezone})::date`;
+  return and(
+    sql`${memberships.status} IN ('active', 'expired')`,
+    sql`(${memberships.status} = 'expired' OR (${memberships.status} = 'active' AND ${memberships.endDate} < ${today}))`,
+    sql`NOT ${activeSuccessor(false)}`,
   );
 }
 
-function deadlineRows(tx: DatabaseTransaction, scope: CustomerScope, filters: DeadlineFilters, rbacRollout: RbacRolloutState) {
+function deadlineRows(
+  tx: DatabaseTransaction,
+  scope: CustomerScope,
+  filters: DeadlineFilters,
+  rbacRollout: RbacRolloutState,
+  only?: { membershipId: string; periodId: string | null },
+) {
   const today = sql`(now() AT TIME ZONE ${sites.timezone})::date`;
   const overdue = filters.view === 'overdue';
   const expired = filters.view === 'expired';
@@ -80,14 +108,19 @@ function deadlineRows(tx: DatabaseTransaction, scope: CustomerScope, filters: De
   return tx.select({
     membershipId: memberships.id,
     periodId: membershipPeriods.id,
-    name: sql<string>`${customers.firstName} || ' ' || ${customers.lastName}`,
+    name: customers.fullName,
+    firstName: sql<string>`COALESCE(${customers.firstName}, ${customers.fullName})`,
     memberNumber: memberNumberSql,
+    memberCode: memberCodeSql,
     phone: customers.phone,
     site: sites.name,
     plan: membershipPlans.name,
     planId: memberships.membershipPlanId,
     date: sql<string>`${date}::text`,
     paymentState: sql<DeadlineRow['paymentState']>`CASE WHEN ${membershipPeriods.id} IS NULL THEN 'review' ELSE ${periodState()} END`,
+    memberId: memberships.customerId,
+    siteId: memberships.siteId,
+    amountMinor: sql<string | null>`CASE WHEN ${membershipPeriods.status} = 'expected' AND ${periodSettlements.id} IS NULL THEN ${membershipPeriods.priceMinor}::text END`,
   })
     .from(memberships)
     .innerJoin(sites, and(eq(sites.organizationId, memberships.organizationId), eq(sites.id, memberships.siteId)))
@@ -116,7 +149,10 @@ function deadlineRows(tx: DatabaseTransaction, scope: CustomerScope, filters: De
     ))
     .where(and(
       customerPredicate(scope, memberships),
+      memberArchived(false),
       filters.siteId ? eq(memberships.siteId, filters.siteId) : undefined,
+      only ? eq(memberships.id, only.membershipId) : undefined,
+      only?.periodId ? eq(membershipPeriods.id, only.periodId) : undefined,
       overdue
         ? and(eq(membershipPeriods.status, 'expected'), isNull(periodSettlements.membershipPeriodId), lt(membershipPeriods.dueDate, today))
         : expired ? expiredWithoutSuccessor() : and(eq(memberships.status, 'active'), expiry),
@@ -127,6 +163,67 @@ function deadlineRows(tx: DatabaseTransaction, scope: CustomerScope, filters: De
       asc(membershipPeriods.id),
     )
     .$dynamic();
+}
+
+function messageCheckRow(
+  tx: DatabaseTransaction,
+  scope: CustomerScope,
+  id: string,
+  check: MessageSubject,
+  readPeriods: boolean,
+  successorEndsLater = true,
+) {
+  const today = sql`(now() AT TIME ZONE ${sites.timezone})::date`;
+  const membershipEnd = check.purpose === 'reminder' && check.dateKind === 'membership-end';
+  const wantedPeriod = check.purpose === 'closure'
+    ? undefined
+    : check.purpose === 'receipt'
+      ? check.paymentId === null ? eq(membershipPeriods.status, 'exempt') : undefined
+      : check.dateKind === 'payment-due' && check.periodId !== null
+        ? eq(membershipPeriods.id, check.periodId)
+        : and(
+          ne(membershipPeriods.status, 'cancelled'),
+          lte(membershipPeriods.startsOn, memberships.endDate),
+          gt(membershipPeriods.endsOnExclusive, memberships.endDate),
+        );
+  return tx.select({
+    siteId: memberships.siteId,
+    phone: customers.phone,
+    membershipStatus: memberships.status,
+    startDate: memberships.startDate,
+    endDate: memberships.endDate,
+    ended: sql<boolean>`(${memberships.status} = 'expired' OR ${memberships.endDate} < ${today})`,
+    hasSuccessor: membershipEnd
+      ? activeSuccessor(successorEndsLater)
+      : sql<boolean>`false`,
+    periodStatus: membershipPeriods.status,
+    dueDate: membershipPeriods.dueDate,
+    priceMinor: membershipPeriods.priceMinor,
+    settlementId: periodSettlements.id,
+  })
+    .from(memberships)
+    .innerJoin(sites, and(eq(sites.organizationId, memberships.organizationId), eq(sites.id, memberships.siteId)))
+    .innerJoin(customers, and(
+      eq(customers.organizationId, memberships.organizationId),
+      eq(customers.siteId, memberships.siteId),
+      eq(customers.id, memberships.customerId),
+    ))
+    .leftJoin(membershipPeriods, readPeriods
+      ? and(
+        eq(membershipPeriods.organizationId, memberships.organizationId),
+        eq(membershipPeriods.membershipId, memberships.id),
+        wantedPeriod,
+      )
+      : sql`false`)
+    .leftJoin(periodSettlements, and(
+      eq(periodSettlements.organizationId, membershipPeriods.organizationId),
+      eq(periodSettlements.membershipPeriodId, membershipPeriods.id),
+      check.purpose === 'receipt' && check.paymentId !== null ? eq(periodSettlements.paymentId, check.paymentId) : undefined,
+    ))
+    .where(and(customerPredicate(scope, memberships), eq(memberships.id, id),
+      check.purpose === 'reminder' || check.purpose === 'closure' ? memberArchived(false) : undefined))
+    .orderBy(sql`${periodSettlements.id} IS NULL`, asc(membershipPeriods.startsOn), asc(membershipPeriods.id))
+    .limit(1);
 }
 
 type PreviewView = 'upcoming' | 'expired' | 'overdue';
@@ -156,7 +253,8 @@ function membershipPageRows(scope: CustomerScope, filters: PreviewFilters, perio
     ? sql`,
         ${membershipPeriods.id} AS period_id,
         ${membershipPeriods.status} AS period_status,
-        ${membershipPeriods.dueDate} AS period_due_date`
+        ${membershipPeriods.dueDate} AS period_due_date,
+        ${membershipPeriods.priceMinor} AS period_price_minor`
     : sql``;
   const pagePeriodJoin = periodEffective
     ? sql`
@@ -179,6 +277,7 @@ function membershipPageRows(scope: CustomerScope, filters: PreviewFilters, perio
         AND ${sites.id} = ${memberships.siteId}${pagePeriodJoin}
       WHERE ${and(
         customerPredicate(scope, memberships),
+        outsideArchives(scope, memberships.customerId),
         filters.siteId ? eq(memberships.siteId, filters.siteId) : undefined,
         eligibility,
       )}
@@ -199,11 +298,13 @@ function overduePageTables(scope: CustomerScope, filters: PreviewFilters, page: 
         ${membershipPeriods.siteId} AS site_id,
         ${membershipPeriods.membershipId} AS membership_id,
         ${membershipPeriods.status} AS period_status,
-        ${membershipPeriods.dueDate} AS due_date
+        ${membershipPeriods.dueDate} AS due_date,
+        ${membershipPeriods.priceMinor} AS price_minor
       FROM app.membership_periods
       LEFT JOIN settled ON settled.period_id = ${membershipPeriods.id}
       WHERE ${and(
         customerPredicate(scope, membershipPeriods),
+        outsideArchives(scope, membershipPeriods.customerId),
         filters.siteId ? eq(membershipPeriods.siteId, filters.siteId) : undefined,
         eq(membershipPeriods.status, 'expected'),
         sql`${membershipPeriods.dueDate} <= (now() AT TIME ZONE 'UTC')::date`,
@@ -228,7 +329,8 @@ function overduePageTables(scope: CustomerScope, filters: PreviewFilters, page: 
         late.site_timezone,
         late.period_id,
         late.period_status,
-        late.due_date AS period_due_date
+        late.due_date AS period_due_date,
+        late.price_minor AS period_price_minor
       FROM late
       JOIN app.memberships ON ${memberships.organizationId} = late.organization_id
         AND ${memberships.siteId} = late.site_id
@@ -252,6 +354,10 @@ function previewDetails(planEffective: boolean, periodEffective: boolean) {
         END
       END AS "paymentState"`
     : sql`'review'::text AS "paymentState"`;
+  const amountSelect = periodEffective
+    ? sql`CASE WHEN page.period_status = 'expected' AND ${periodSettlements.id} IS NULL
+        THEN page.period_price_minor::text END AS "amountMinor"`
+    : sql`NULL::text AS "amountMinor"`;
   const planJoin = planEffective
     ? sql`
     LEFT JOIN app.membership_plans ON ${membershipPlans.organizationId} = page.organization_id
@@ -266,14 +372,19 @@ function previewDetails(planEffective: boolean, periodEffective: boolean) {
     columns: sql`
       page.membership_id AS "membershipId",
       ${periodSelect},
-      ${customers.firstName} || ' ' || ${customers.lastName} AS name,
+      ${customers.fullName} AS name,
+      COALESCE(${customers.firstName}, ${customers.fullName}) AS "firstName",
       ${memberNumberSql} AS "memberNumber",
+      ${memberCodeSql} AS "memberCode",
       ${customers.phone} AS phone,
       page.site_name AS site,
       ${planSelect},
       page.membership_plan_id AS "planId",
       page.date::text AS date,
-      ${paymentStateSelect}`,
+      ${paymentStateSelect},
+      page.customer_id AS "memberId",
+      page.site_id AS "siteId",
+      ${amountSelect}`,
     joins: sql`
     JOIN app.customers ON ${customers.organizationId} = page.organization_id
       AND ${customers.siteId} = page.site_id
@@ -353,11 +464,12 @@ export async function boundedDeadlineExport(fetchBatch: () => Promise<CsvRow[]>,
 export const deadlinePermission = { resource: 'memberships', permission: 'memberships.read' } as const;
 export const deadlineMemberPermission = { resource: 'members', permission: 'members.read' } as const;
 export const periodsPermission = { resource: 'memberships', permission: 'periods.read' } as const;
+const paymentsPermission = { resource: 'memberships', permission: 'payments.read' } as const;
 
 @Injectable()
 export class MembershipDeadlinesService {
   constructor(
-    database: DatabaseService,
+    private readonly database: DatabaseService,
     private readonly rbacRollout: RbacRolloutState = RbacRolloutState.disabled(),
     private readonly credentialGate: CredentialGateService = new CredentialGateService(database),
   ) {}
@@ -383,6 +495,118 @@ export class MembershipDeadlinesService {
       if (error instanceof CredentialGateReadException) throw error;
       throw translateCustomerDatabaseError(error);
     }
+  }
+
+  async reminderQueueForRequest(
+    user: AuthenticatedUser,
+    input: () => { organizationId: string; filters: DeadlineFilters },
+    budget?: IdentityReadBudget,
+  ): Promise<ReminderQueue> {
+    const { items, hasMore } = await this.listForRequest(user, () => ({
+      ...input(), page: { limit: REMINDER_QUEUE_MAX_ROWS, offset: 0 },
+    }), budget);
+    return { items: reminderPeople(items), hasMore };
+  }
+
+  async reminderStateForRequest(
+    user: AuthenticatedUser,
+    input: () => { organizationId: string; id: string; subject: ReminderSubject },
+    budget?: IdentityReadBudget,
+  ): Promise<ReminderState> {
+    try {
+      return await this.credentialGate.withAllowedIdentityRead(user, async (tx) => {
+        const { organizationId, id, subject } = input();
+        const { view, siteId } = subject;
+        const scope = await resolveScope(tx, user.id, organizationId);
+        assertCustomerPermission(scope, deadlinePermission, false, this.rbacRollout);
+        assertCustomerCoGrant(scope, deadlineMemberPermission, this.rbacRollout);
+        if (view === 'overdue') this.assertOverdueAccess(scope);
+        const periods = isCustomerPermissionEffective(scope, periodsPermission, this.rbacRollout);
+        const dateKind = view === 'overdue' ? 'payment-due' : 'membership-end';
+        const periodId = view === 'overdue' ? subject.periodId : null;
+        await reserveReadStatement(tx, budget);
+        const [row] = await runObservedDatabaseTransaction('membership_reminder_state', async () =>
+          messageCheckRow(tx, scope, id, { purpose: 'reminder', dateKind, periodId }, periods, view !== 'expired'));
+        if (!row) throw new CustomerDomainError('NOT_FOUND');
+        const reason = skipReason(row, subject, periods);
+        if (reason) return { result: 'skipped', reason };
+        await reserveReadStatement(tx, budget);
+        const [item]: DeadlineRow[] = await runObservedDatabaseTransaction('membership_deadline_rows', async () =>
+          deadlineRows(tx, scope, { view, siteId }, this.rbacRollout, { membershipId: id, periodId }).limit(1));
+        return item ? { result: 'current', item } : { result: 'skipped', reason: 'gone' };
+      }, budget);
+    } catch (error) {
+      if (error instanceof CredentialGateReadException) throw error;
+      throw translateCustomerDatabaseError(error);
+    }
+  }
+
+  async checkMessageForRequest(
+    user: AuthenticatedUser,
+    input: () => { organizationId: string; id: string; check: MessageCheck },
+    budget?: IdentityReadBudget,
+  ): Promise<MessageCheckAnswer> {
+    try {
+      return await this.credentialGate.withAllowedIdentityRead(user, async (tx) => {
+        const { organizationId, id, check } = input();
+        const scope = await resolveScope(tx, user.id, organizationId);
+        if (check.purpose === 'closure') {
+          assertCustomerPermission(scope, { resource: 'closures', permission: 'closures.manage' }, false, this.rbacRollout);
+        } else {
+          assertCustomerPermission(scope, deadlinePermission, false, this.rbacRollout);
+          assertCustomerCoGrant(scope, deadlineMemberPermission, this.rbacRollout);
+          if (check.purpose === 'receipt') assertCustomerPermission(scope, periodsPermission, false, this.rbacRollout);
+        }
+        const periods = check.purpose === 'closure'
+          ? false : isCustomerPermissionEffective(scope, periodsPermission, this.rbacRollout);
+        const payments = periods && isCustomerPermissionEffective(scope, paymentsPermission, this.rbacRollout);
+        await reserveReadStatement(tx, budget);
+        if (check.purpose === 'closure') {
+          const [result] = await runObservedDatabaseTransaction('closure_message_check', async () => tx
+            .execute<{ result?: { state?: string; phone?: string | null; endDate?: string } }>(sql`
+              SELECT private.site_closure_message_check(
+                ${scope.organizationId}::uuid, ${id}::uuid
+              ) AS result
+            `));
+          const answer = result?.result;
+          if (!answer || answer.state === 'denied') {
+            throw new CustomerDomainError('FORBIDDEN', 'permission_denied');
+          }
+          if (answer.state === 'not_found' || typeof answer.endDate !== 'string') {
+            throw new CustomerDomainError('NOT_FOUND');
+          }
+          return decideMessageCheck({
+            phone: answer.phone ?? null,
+            membershipStatus: 'active',
+            startDate: answer.endDate,
+            endDate: answer.endDate,
+            ended: false,
+            hasSuccessor: false,
+            periodStatus: null,
+            dueDate: null,
+            priceMinor: null,
+            settlementId: null,
+          }, check, { periods: false, payments: false });
+        }
+        const [row] = await runObservedDatabaseTransaction('membership_message_check', async () =>
+          messageCheckRow(tx, scope, id, check, periods));
+        if (!row) throw new CustomerDomainError('NOT_FOUND');
+        return decideMessageCheck(row, check, { periods, payments });
+      }, budget);
+    } catch (error) {
+      if (error instanceof CredentialGateReadException) throw error;
+      throw translateCustomerDatabaseError(error);
+    }
+  }
+
+  confirmReminder(
+    user: AuthenticatedUser,
+    organizationHeader: unknown,
+    membershipId: unknown,
+    key: unknown,
+    body: unknown,
+  ): Promise<Reminder> {
+    return confirmReminder(this.database, this.rbacRollout, user, { organizationHeader, membershipId, key, body });
   }
 
   async readPreviewPage(
@@ -435,9 +659,10 @@ export class MembershipDeadlinesService {
           const query = deadlineRows(tx, scope, filters, this.rbacRollout).limit(DEADLINE_EXPORT_MAX_ROWS + 1);
           await reserveReadStatement(tx, budget);
           await tx.execute(sql`DECLARE deadline_export NO SCROLL CURSOR FOR
-            SELECT name, "memberNumber", site, plan, date, "paymentState"
+            SELECT name, "memberCode", site, plan, date, "paymentState"
             FROM (${query.getSQL()}) AS deadlines(
-              membership_id, period_id, name, "memberNumber", phone, site, plan, plan_id, date, "paymentState"
+              membership_id, period_id, name, first_name, "memberNumber", "memberCode", phone, site, plan, plan_id, date, "paymentState",
+              member_id, site_id, amount_minor
             )`);
           return boundedDeadlineExport(async () => {
             await reserveReadStatement(tx, budget);

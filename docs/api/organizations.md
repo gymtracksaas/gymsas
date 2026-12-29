@@ -1,0 +1,296 @@
+# Organization, site and workspace API notes
+
+Workspace discovery and the Dashboard, sites, and Platform Admin provisioning.
+Shapes: [customer-domain-api-contract.yaml](../customer-domain-api-contract.yaml) for
+`/dashboard-overview`, [admin-organizations-api.yaml](../admin-organizations-api.yaml)
+and [demo-requests-api.yaml](../demo-requests-api.yaml).
+
+## Workspace context
+
+`GET /v1/me/context` lists the caller's organizations. It separates workspace
+membership, operational sites (`{ id, name, timezone }`) and business authorization.
+The credential decision and the projection share one read-only identity transaction.
+
+- A person without staff access can receive an empty organization list. A missing or
+  invalid identity gets `401`.
+- It recognizes Owners, Managers and custom roles. A custom role is reported as
+  `role: "custom"` with a `customRole` block (id, name, granted keys), never as
+  `manager`, and only while custom-role enforcement is activated.
+- Empty site lists are valid. An active Manager without a site can enter the
+  workspace, and `/no-sites` is an optional recovery page. A suspended Manager can
+  have an empty list and still read permitted history, so the web then hides the
+  site filter. Hiding a filter never widens access.
+- Malformed context renders `unavailable`.
+- The result is a rendering hint, never an authorization token. This route stays the
+  source for discovery, missing or ambiguous selection, switching and login fallback.
+
+New application routes have no version prefix. Moving an existing `/v1` route needs
+coordinated code and tests.
+
+## Selected-workspace projection
+
+A customer `GET` may send `X-Gymtrack-Workspace: selected`. The API then reads the
+scope and the workspace in one `customer_workspace` statement, in the same
+transaction, so no extra workspace statement runs.
+
+- The 200 body becomes `{ data, workspace }`, with response headers
+  `X-Gymtrack-Workspace: selected` and `Vary: X-Gymtrack-Workspace`.
+- `workspace` holds `user`, `organization`, `organizationCount`, `platformAdmin`,
+  `accessFingerprint` and `announcementSummary`, which includes the unread number of
+  [notification items](notifications.md). `organization` matches the
+  `/v1/me/context` entry, including the required cash flags.
+- It is returned only when the whole read succeeds. A later permission, site or
+  co-grant refusal keeps its plain error.
+- Routes that resolve no scope, or two organizations, return the plain body without
+  the header. Callers then use `/v1/me/context`.
+- A failed projected read never falls back to a second context request: a
+  cancellation stays a cancellation, a 4xx keeps its refusal, and a timeout, network
+  failure, 5xx or unreadable body returns its mapped unavailable result.
+- Writes, exports, the NDJSON overview and errors are never wrapped. Nothing is cached
+  across requests.
+- The projection rereads membership after the business read. Earlier authorization
+  data cannot replace that fresh snapshot, and the live `visibleMembershipCount`
+  check stays. Keep the current SQL until the exact query under runtime policies
+  shows a net gain.
+
+## Access check
+
+`GET /access-check` with `X-Organization-Id` and no query revalidates a workspace that
+is already on screen. After the gate it runs one `access_check` statement and returns
+`{ organizationId, accessFingerprint }` with `private, no-store`. It runs no context,
+scope, widget or financial SQL. A revoked or invisible membership is `403`, credential
+denials keep their gate status and timeouts are `503`.
+
+- `accessFingerprint` is a SHA-256 digest of an access model version, the actor, the
+  activated custom-role actions, platform eligibility, the visible membership count,
+  the organization ID, role, lifecycle, custom role ID and effective grants, visible
+  site IDs, and the cash PIN policy and enrollment. Names and timezones are excluded.
+- The API never accepts a fingerprint as input. An unchanged value only means display
+  continuity: every operation still authorizes live. A changed value means the page
+  must load a fresh authorized workspace.
+- The dashboard shell checks when a tab hidden for at least 60 seconds returns with an
+  unchanged session and a registered fingerprint. It masks protected content and keeps
+  one check in flight.
+- It restores the view without a reload or a widget, context or cash read only when the
+  organization and fingerprint match under the same session revision.
+- A changed or missing fingerprint, a denial, a reauthentication or a session change
+  reloads the route. An outage or offline return stays masked with a retry. Repeated
+  `online` events become one check, and a retry pressed during a check starts another
+  only if that check fails.
+
+## Dashboard overview
+
+`GET /dashboard-overview` streams newline-delimited JSON: the `{ workspace }` line, then
+`{ setupChecklist }` for an active Owner whose checklist is visible, then up to six
+upcoming, six expired and six overdue deadlines, then the cash summary.
+
+- It requires `X-Organization-Id`, unless the only query parameter is `entry=login`,
+  which must be sent without the header. Any other query, a repeated or unknown entry
+  value, or both together is `400`.
+- The live credential gate runs before scope, in the same read-only transaction. Gate
+  denials keep their 401 or 403 code; a gate lookup failure is
+  `503 CREDENTIAL_STATUS_UNAVAILABLE`. A scope without a workspace is refused with 403
+  before headers.
+- Each section requires the permissions of its standalone route. An unauthorized
+  section is omitted, and a failed one is `null` if the stream can continue. A role
+  without effective `periods.read` receives no `overdue` line.
+- The final write runs after the transaction releases its connection.
+
+### Budget and order
+
+- One 8-second deadline starts at controller entry and covers admission, acquisition,
+  identity, gate, scope, sections, streaming and commit. Acquisition takes at most 2
+  seconds, statements 5 and locks 2. Deadline lists and the setup checklist are capped
+  at 2 seconds and the cash summary at 5, never past the 1-second cleanup reserve and
+  never 0.
+- A section without remaining budget is `null` and opens no savepoint. At expiry or
+  disconnect the API stops scheduling, lets SQL in flight settle, then releases the
+  connection. If headers were already sent, it terminates the stream.
+- At most four sections are queued in order, and the transaction never waits on socket
+  backpressure. The deadline also bounds drain waits.
+- `SET LOCAL statement_timeout` is sent only when the effective value is unknown or must
+  change. A healthy Owner dashboard runs six statements, and a direct login adds
+  `dashboard_entry`. When the setup checklist is visible, it adds the Owner
+  staff scope binding and one `EXISTS` read (eight statements); when it is hidden,
+  absent for the role or the gym has no list, the count stays six.
+- The upcoming list streams as soon as it is read. Expired and overdue then share one
+  statement (`readLatePreviewPages`). If it fails, each is read again in its own
+  savepoint. Keep `membership_periods` where it is: moving it behind the page limit
+  gave no consistent gain.
+- Cash comes from the [cash projection](payments.md#cash-summary).
+- The 2026-12-29 source review reconfirmed the six-statement healthy Owner path
+  and the heavy-lane cap of two concurrent dashboards. No further low-risk
+  statement merge was identified; use hosted panels `7` and `34` with the
+  section counters before changing a timeout or transaction boundary.
+
+### Setup checklist
+
+The owner-only checklist is derived from saved data instead of stored progress: gym
+details (logo and phone or address), first plan, first member or import, staff/roles and
+first payment. Staff is optional and can be skipped without enabling any unreleased
+feature. State is per organization.
+
+- New gyms start visible with zero completed steps. Existing gyms are backfilled with
+  `hidden = true` by migration `20261229050000`, so they never see the list
+  automatically. The Owner can reopen it with `PATCH /setup-checklist` `{ "action":
+  "reopen" }` from "Configuration de la salle" on the gym details page.
+- Only an active Owner receives `setupChecklist`; Managers, custom roles and suspended
+  organizations receive no line and no checklist query. A failed checklist read streams
+  `{ "setupChecklist": null }`. An older web ignores the extra line, and the current web
+  treats a missing line as no checklist, so deploy the API before the web.
+- Hiding the list persists per organization and stays hidden after sign-in until the
+  Owner reopens it. Repeated hide/reopen or skip/unskip calls are idempotent.
+- `PATCH /setup-checklist` accepts only `hide` and `reopen` without `step`, or `skip`
+  and `unskip` with `step: "staff"`. It runs one short identity-bound transaction,
+  returns `{ visible, skippedSteps }` directly (never wrapped in a workspace envelope),
+  denies Managers, custom roles and foreign Owners with 403, and refuses suspended
+  organizations with 409. Unknown fields and steps are `400`.
+
+### Login entry
+
+With `entry=login`, one `dashboard_entry` statement after the gate decides:
+
+| Account | Answer |
+| --- | --- |
+| Exactly one membership, not an Owner's provisioning organization | Same stream as if its ID had been sent |
+| Platform Admin with gyms, or a provisioning Owner | `{ route: "start" }` |
+| Platform Admin without gyms | `{ route: "admin" }` |
+| Several memberships | `{ route: "choose" }` |
+| No membership | `{ route: "no-access" }` |
+
+A route line runs no scope, workspace or section query. Pending invitations exist only
+in the browser, so the web keeps its invitation gate before it shows protected data.
+
+The web opens this mode for `/dashboard?entry=login` and for a bare `/dashboard`:
+
+- It accepts a workspace line only for the signed-in user with exactly one organization
+  and no platform-administrator role, and maps a route line through a fixed allowlist.
+- After the invitation gate, it replaces the login entry address with
+  `/dashboard?organization=<verified id>`.
+- A refusal or an unusable frame falls back to the context bootstrap, which keeps the
+  same redirects. For a bare `/dashboard`, so does a route line.
+- An outage never retries through context. The login entry reads credential onboarding
+  once and shows the unavailable state only when onboarding was verified.
+
+A scoped `/dashboard?organization=<uuid>` renders from the stream alone, without
+`GET /v1/me/context` or an initial announcement count. An outage renders the unavailable
+screen directly. Any other result, such as provisioning or a 401 or 403, falls back to
+the context bootstrap after the first frame and reuses the open stream when identity and
+organization match.
+
+## Owner site management
+
+Owner-only routes (`Cache-Control: private, no-store`):
+
+| Method | Path | Success |
+| --- | --- | --- |
+| GET | `/sites` | `200 { items, siteLimit: 2 }` ordered by name then ID (no query params) |
+| POST | `/sites` | `201` created site |
+| PATCH | `/sites/{siteId}` | `200` updated site |
+
+- Both writes require a trimmed nonblank `name` (at most 150 characters, no NUL) and an
+  optional named IANA `timezone` (at most 50 characters; defaults to the organization
+  timezone on create and the current site timezone on edit).
+- An edit ID outside the selected organization is `404`. Inactive writes are
+  `409 ORGANIZATION_NOT_ACTIVE`. A create at quota is `409 SITE_LIMIT_REACHED`; edits
+  stay allowed.
+- `owner_save_site` serializes quota checks with the shared organization write lock and
+  audits in the same transaction. The line is visible in
+  [Historique](history.md); an edit that changes nothing writes none.
+
+## Administrator organization and site writes
+
+`POST` and `PATCH` on `/v1/admin/organizations` and on its `sites` accept a time zone
+only when the API runtime can read it and `pg_timezone_names` holds the exact name, the
+same rule `private.owner_save_site` applies to Owners.
+
+- The check runs after authorization, inside the write transaction and before any
+  write, only when a zone is sent. A site created without one inherits the
+  organization's zone, which is checked too and refused rather than copied.
+- A refusal is `400` `INVALID_TIMEZONE`, shown on the time zone field.
+- The edit forms send a zone only when it changed, so other edits leave a stored value
+  alone and an Administrator can still correct a bad one.
+
+## GymTrack plans and gym subscriptions
+
+A **GymTrack plan** is what a gym pays Gymtrack for. A **gym subscription** gives one
+plan to one gym. Both belong to the platform owners and are separate from the
+[membership plans](memberships.md) that a gym sells.
+
+- `GET` and `POST /admin/gymtrack-plans` and `PATCH /admin/gymtrack-plans/{planId}` manage
+  the plans. A plan is never deleted; an inactive one cannot be given any more.
+- `POST /admin/organizations/{organizationId}/subscriptions` copies the name, price,
+  duration and member limit, so a later plan change never alters it. `PATCH` on one
+  changes only its end. `POST …/cancel` removes one that has not started.
+- The constraint `gym_subscriptions_no_overlap` allows one subscription at a time. The
+  administrator ends the running one explicitly with `replacesCurrent`.
+- `GET /admin/organizations/{organizationId}/workspace` returns the section with the gym
+  page, so the page needs no second request.
+- Every route checks the platform administrator inside its transaction, and every write
+  adds an audit event. Row security gives gym staff no direct access to either table.
+
+Server code reads the state of a gym only through `private.gym_subscription(uuid)`. It
+answers a platform administrator or active staff of that gym, and returns `trial`,
+`active`, `ending_soon` (five days or less, with nothing after it), `expired` or
+`scheduled`, with the member limit. No row means that the gym never had a subscription.
+A later subscription with more places raises the limit at once; one with fewer places
+counts from its start. An expired subscription closes nothing: only a suspension does.
+
+Gyms that existed before this feature have "Existing access", without a price, a limit
+or an end. A new gym has no subscription until an administrator gives it one.
+
+## Gym payments, billing directory and owner WhatsApp
+
+Platform administrators record what gyms pay Gymtrack separately from member payments
+(`private.gym_subscription_payments` and `private.gym_subscription_extensions`).
+Recording a gym payment never affects a gym's Caisse totals.
+
+- `POST /admin/organizations/{organizationId}/subscriptions/{subscriptionId}/payments`
+  records an idempotent payment (`id`, `amountMinor`, `paidOn`, `methodNote`, and
+  optional `newEndsOn` or `durationMonths`). A payment starts at the end of the current
+  trial or paid period when it is still running, and on `paidOn` when it has ended.
+- Payments are never edited. `GET .../payments/{paymentId}/cancel-preview` and
+  `POST .../payments/{paymentId}/cancel` cancel a payment with a required `reason` while
+  keeping the cancelled line visible. The end date is recalculated from the remaining
+  valid payments and extensions; if a later payment or extension exists, the server
+  returns the proposed end date with a `timelineVersion` and requires confirmation
+  (`409 PAYMENT_CANCEL_RECALCULATION_REQUIRED` if another admin changes the timeline in
+  between).
+- `GET /admin/organizations/summary` accepts an optional `subscription` filter
+  (`trial`, `active`, `ending_soon`, `expired`, `suspended`) and returns each gym's
+  current plan, `memberCount`, `lastActivityAt`, and `ownerName` in the same fixed
+  statement count via `private.admin_organization_usage_metrics(uuid[])` (counts and
+  timestamps only; never member names, phones, or emails).
+- `POST /admin/organizations/{organizationId}/subscriptions/whatsapp-check` verifies
+  platform admin access and returns the current gym/owner phone and subscription facts
+  before opening the WhatsApp popup; nothing is saved or sent automatically.
+
+## First Owner provisioning
+
+Platform Admins use `/admin/organizations/{organizationId}/first-owner` to read or start
+the first Owner operation for an organization in setup.
+
+- Creation accepts a name and email and reserves the operation before calling Auth.
+  Retry reuses its reserved principal and verifies provenance on recovery.
+- Reissue uses the credential delivery gate after the Owner has been created.
+- An email collision never attaches an existing principal.
+
+After the first password change, the Owner uses `GET` and
+`POST /owner/onboarding/first-site`. Setup is allowed while business access is closed;
+the command rechecks the credential and the Owner's provenance.
+
+## Admin application review queue
+
+`GET /admin/applications` sets `Cache-Control: private, no-store` on successful responses
+and on errors raised after its authentication guard. The guard runs before the route
+header is set, so its denials have no route-level cache header. The application detail
+and reject routes do not set this header.
+
+## Older invitations
+
+New legacy invitations are retired in the API and the runtime database. Existing ones
+keep their expiry, acceptance, replay protection and Admin revocation. `/signup`
+redirects to `/invite/account`, which verifies a pending token with the submitted
+recipient email before calling publishable-key Auth signup. That creates an identity
+only; acceptance by the confirmed account separately grants Owner access. Creating an
+identity directly at the provider grants no organization access.

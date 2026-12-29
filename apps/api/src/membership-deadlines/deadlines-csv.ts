@@ -20,7 +20,7 @@ function cell(value: string) {
   return '"' + safe.replaceAll('"', '""') + '"';
 }
 
-export type CsvRow = Pick<DeadlineRow, 'name' | 'memberNumber' | 'site' | 'plan' | 'date' | 'paymentState'>;
+export type CsvRow = Pick<DeadlineRow, 'name' | 'memberCode' | 'site' | 'plan' | 'date' | 'paymentState'>;
 
 export function* deadlinesCsvChunks(rows: Iterable<CsvRow>, view: DeadlineFilters['view'], header = true) {
   const columns = ['Nom complet', 'Matricule', 'Site', 'Formule', deadlineCsvDateHeaders[view], 'R\u00e8glement'];
@@ -29,7 +29,7 @@ export function* deadlinesCsvChunks(rows: Iterable<CsvRow>, view: DeadlineFilter
   let bytes = 0;
   for (const row of rows) {
     const line = [
-      row.name, row.memberNumber, row.site, row.plan ?? '', row.date, statusLabels[row.paymentState],
+      row.name, row.memberCode, row.site, row.plan ?? '', row.date, statusLabels[row.paymentState],
     ].map(cell).join(';') + '\r\n';
     const size = Buffer.byteLength(line);
     if (chunk && bytes + size > 64 * 1024) {

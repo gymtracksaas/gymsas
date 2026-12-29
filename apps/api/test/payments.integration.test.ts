@@ -14,6 +14,7 @@ import { realCredentialGateProvider } from './support/credential-gate-test-doubl
 import { MembershipsController } from '../src/memberships/memberships.controller.js';
 import { MembershipsReadService } from '../src/memberships/memberships-read.service.js';
 import { MembershipsWriteService } from '../src/memberships/memberships-write.service.js';
+import { MembershipPaymentService } from '../src/memberships/membership-payment.service.js';
 import {
   MembershipPeriodsController,
   PaymentsController,
@@ -64,6 +65,7 @@ beforeAll(async () => {
       { provide: RbacRolloutState, useValue: RbacRolloutState.disabled() },
       MembershipsReadService,
       MembershipsWriteService,
+      MembershipPaymentService,
       FinancialReadService,
       FinancialWriteService,
     ],

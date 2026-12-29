@@ -2,7 +2,7 @@ import { Controller, Get, Header, Headers, Req, Res, UseFilters, UseGuards } fro
 import type { Request, Response } from 'express';
 
 import type { AuthenticatedUser } from '../auth/auth-user.js';
-import { CredentialGateExempt } from '../auth/credential-gate.decorator.js';
+import { CredentialGateInService } from '../auth/credential-gate.decorator.js';
 import { CurrentUser } from '../auth/current-user.decorator.js';
 import { SupabaseJwtGuard } from '../auth/supabase-jwt.guard.js';
 import { CustomerDomainExceptionFilter } from '../customer-domain/errors/customer-domain.filter.js';
@@ -15,7 +15,7 @@ export class AccessCheckController {
   constructor(private readonly accessCheck: AccessCheckService) {}
 
   @Get()
-  @CredentialGateExempt()
+  @CredentialGateInService()
   @UseFilters(CustomerDomainExceptionFilter)
   @Header('Cache-Control', 'private, no-store')
   check(

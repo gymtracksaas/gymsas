@@ -206,11 +206,58 @@ describe('financial read authorization (GYM-93)', () => {
       amountMinor: '35000',
       currency: 'MAD',
       periodState: 'paid',
+      siteId,
+      receiptDetails: null,
       reversal: null,
     });
 
     const payment = await service.payment(user, organizationId, paymentId);
     expect(payment).toMatchObject({ id: paymentId, amountMinor: '35000' });
+  });
+
+  it('publishes the member code as a string on receipts, and null when the member is not visible', async () => {
+    const fixture = legacyFixture('owner');
+    const { service } = readService(fixture);
+    for (const [memberCode, published] of [[124, '124'], [null, null]] as const) {
+      fixture.payments = [paymentRow({ memberCode })];
+      const list = await service.payments(user, organizationId, query);
+      expect(list.items[0]?.memberCode).toBe(published);
+      const ledger = await service.payments(user, organizationId, { ...query, view: 'ledger' });
+      expect(ledger.items[0]?.memberCode).toBe(published);
+      expect((await service.payment(user, organizationId, paymentId)).memberCode).toBe(published);
+    }
+  });
+
+  it('fills a receipt whose period left the sites of the person, with one read per page', async () => {
+    const fixture = legacyFixture('manager');
+    const visible = paymentRow({ memberCode: 124 });
+    const secondId = '66666666-6666-4666-8666-666666666666';
+    const hidden = { memberId: null, membershipId: null, memberCode: null, state: null };
+    fixture.payments = [
+      visible,
+      paymentRow({ ...hidden, payment: { ...visible.payment, id: otherPeriodId } }),
+      paymentRow({ ...hidden, payment: { ...visible.payment, id: secondId } }),
+    ];
+    const details = {
+      siteName: 'Casa', timezone: 'Africa/Casablanca', fullName: 'Anas Berrada', firstName: 'Anas', lastName: 'Berrada',
+      periodStart: '2026-01-01', periodEnd: '2026-01-31',
+    };
+    fixture.receiptDetails = [{ paymentId: otherPeriodId, memberCode: 125, ...details }];
+    const { harness, service } = readService(fixture);
+
+    const { items } = await service.payments(user, organizationId, query);
+    expect(items[0]).toMatchObject({ memberId, memberCode: '124', periodState: 'paid', receiptDetails: null });
+    expect(items[1]).toMatchObject({
+      siteId, memberId: null, membershipId: null, periodState: null, memberCode: '125',
+      receiptDetails: { ...details, memberCode: '125' },
+    });
+    expect(items[2]).toMatchObject({ memberId: null, memberCode: null, receiptDetails: null });
+    const reads = () => harness.statements.filter((statement) => statement.includes('payment_receipt_details('));
+    expect(reads()).toHaveLength(1);
+
+    fixture.payments = [visible];
+    await service.payments(user, organizationId, query);
+    expect(reads()).toHaveLength(1);
   });
 
   it('keeps the legacy Manager behaviour: only the assigned sites, and an empty list rather than a denial', async () => {

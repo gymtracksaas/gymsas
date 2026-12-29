@@ -6,7 +6,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import test, { after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { renderToReadableStream } from "react-dom/server";
-import ts from "typescript";
+import ts from "../../../../../../scripts/dev/ts-api.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const CUSTOMER_API_PATH = pathToFileURL(path.join(HERE, "../../../lib/api/customer-api.ts")).href;
@@ -31,7 +31,7 @@ const presentationModules = new Map([
   ["@/components/ui/badge", "export const Badge = ({ children }) => children"],
   ["@/components/ui/select", "export const NativeSelect = ({ children }) => children"],
   ["@/components/ui/table", "export const Table = ({ children }) => children"],
-  ["@/components/actions", "export const ActionLink = ({ children }) => children; export const PRIMARY_ACTION_CLASS = ''"],
+  ["@/components/actions", "export const ActionLink = ({ children }) => children; export const PRIMARY_ACTION_CLASS = ''; export const SECONDARY_ACTION_CLASS = ''"],
   ["@/components/app-screen", "export const AppScreen = ({ title, lead }) => [title, lead].join(' ')"],
   ["@/components/empty-state", "export const EmptyState = ({ title }) => title"],
   ["@/components/page-header", "export const PageHeader = ({ title, description }) => [title, description].join(' ')"],
@@ -41,20 +41,22 @@ const presentationModules = new Map([
   ["@/components/ui/card", "export const Card = ({ children }) => children"],
   ["@/components/unsaved-changes", "export const WorkspaceLink = ({ children }) => children"],
   ["../deadlines/checkout-workspace", "export const CheckoutWorkspace = ({ children }) => children"],
-  ["../deadlines/checkout-triggers", "export const CodeButton = () => null"],
+  ["../deadlines/checkout-triggers", "export const CodeButton = () => null; export const PeriodCollectButton = () => null; export const RenewButton = () => null; export const SettlementButton = () => null"],
   ["./checkout-workspace", "export const CheckoutWorkspace = ({ children }) => children"],
   ["./checkout-triggers", "export const CodeButton = () => null; export const RowActions = () => null"],
   ["./action-cells", "export const ActionCells = ({ reminder, actions }) => [reminder, actions]"],
   ["./deadline-export", "export const DeadlineExport = () => null"],
   ["./reminder-buttons", "export const ReminderButtons = () => null"],
+  ["./reminder-selection", "export const ReminderSelection = ({ children }) => children; export const SelectDeadline = () => null"],
   ["./_components/add-member-dialog", "export const AddMemberDialog = () => null"],
   ["./_components/member-form", "export const MemberForm = () => null"],
+  ["./_components/member-membership-summary", "export const MemberPaymentActions = () => null"],
   ["./_components/members-workspace", "export const MembersWorkspace = ({ children }) => children"],
   ["./actions", "export const createStaffAction = () => null; export const createMemberAction = () => null"],
   ["../_components/loading-skeletons", "export const ListRowsSkeleton = ({ label }) => label; export const Skeleton = () => null"],
   ["../_components/live-filter-form", "export const LiveFilterForm = ({ children }) => children"],
   ["@/app/dashboard/_components/live-filter-form", "export const LiveFilterForm = ({ children }) => children"],
-  ["../_components/record-ui", "export const InitialsMark = () => null; export const RecordLink = ({ children }) => children; export const filterBarClass = ''; export const recordListClass = ''; export const recordRowClass = ''"],
+  ["../_components/record-ui", "export const InitialsMark = () => null; export const RecordLink = ({ children }) => children; export const filterBarClass = ''; export const recordInnerLinkClass = ''; export const recordListClass = ''; export const recordRowClass = ''"],
   ["../_components/workspace-shell", "export const WorkspaceShell = ({ children }) => children"],
   ["./workspace-shell", "export const WorkspaceShell = ({ children }) => children"],
   ["./dashboard-shell", "export const WorkspaceScopeClear = () => null"],
@@ -517,6 +519,30 @@ test("an owner fetches all three sections with one overview request", async () =
   assert.equal(dispatched("/dashboard-overview").length, 1);
   assert.equal(dispatched("/payments/summary").length, 0);
   assert.equal(dispatched("/membership-deadlines").length, 0);
+});
+
+test("the owner setup checklist arrives in the existing overview stream and an older response resolves it as null", async () => {
+  const workspace = { user: { id: id(10), email: "staff@example.test" }, organization: currentOrganization, organizationCount: 1, platformAdmin: false };
+  const frame = { workspace };
+  const checklist = { steps: { gym: false, plan: false, member: false, staff: false, payment: false }, skippedSteps: [] };
+  const fallback = respond;
+  respond = ({ url }) => url.endsWith("/dashboard-overview")
+    ? overviewResponse(frame, { setupChecklist: checklist })
+    : fallback({ url });
+  const result = loadDashboardOverview(ORGANIZATION_ID, id(10), { showDeadlines: false, showCash: false, showOverdue: false, showSetupChecklist: true });
+  assert.equal((await result.workspace).ok, true);
+  assert.deepEqual(await result.setupChecklist, checklist);
+  assert.equal(await result.upcoming, null);
+  assert.equal(dispatched("/dashboard-overview").length, 1);
+
+  calls.length = 0;
+  respond = ({ url }) => url.endsWith("/dashboard-overview")
+    ? overviewResponse(frame)
+    : fallback({ url });
+  const legacy = loadDashboardOverview(ORGANIZATION_ID, id(10), { showDeadlines: false, showCash: false, showOverdue: false, showSetupChecklist: true });
+  assert.equal((await legacy.workspace).ok, true);
+  assert.equal(await legacy.setupChecklist, null);
+  assert.equal(dispatched("/dashboard-overview").length, 1);
 });
 
 test("the overview resolves each section as its line arrives before the stream closes", async () => {
@@ -1227,7 +1253,7 @@ after(() => {
 test("the overdue section is delivered, attributed and kept apart from its siblings", async () => {
   const fallback = respond;
   const overdueRow = {
-    membershipId: id(70), periodId: id(71), name: "Late Member", memberNumber: "GT-000123", phone: null,
+    membershipId: id(70), memberId: id(72), siteId: id(2), amountMinor: "30000", periodId: id(71), name: "Late Member", firstName: "Late", memberCode: "124", memberNumber: "GT-000123", phone: null,
     site: "Centre", plan: null, date: "2026-11-22", paymentState: "overdue",
   };
   const page = { items: [], hasMore: false };

@@ -9,7 +9,7 @@ import { describeError } from './redact.mjs';
 
 const migrations = new URL('../../supabase/migrations/', import.meta.url);
 export const businessTables = ['organizations', 'site_assignments', 'sites', 'staff_memberships'];
-export const inspectedBusinessTables = ['announcement_people', 'announcement_reads', 'announcement_roles', 'announcement_sites', 'announcements', 'customers', 'dashboard_cash_collectors', 'dashboard_cash_daily', 'dashboard_cash_site_state', 'membership_periods', 'membership_plans', 'memberships', 'organization_cash_settings', 'payment_reversals', 'payments', 'period_settlements', 'staff_roles', 'staff_role_permissions', ...businessTables].sort((a, b) => a.localeCompare(b));
+export const inspectedBusinessTables = ['announcement_people', 'announcement_reads', 'announcement_roles', 'announcement_sites', 'announcements', 'customers', 'dashboard_cash_collectors', 'dashboard_cash_daily', 'dashboard_cash_site_state', 'gym_subscriptions', 'member_archive_events', 'member_import_drafts', 'member_import_rows', 'member_reminders', 'member_site_moves', 'membership_periods', 'membership_plans', 'memberships', 'organization_cash_settings', 'organization_message_texts', 'organization_setup_checklists', 'payment_reversals', 'payments', 'period_settlements', 'site_closure_extension_days', 'site_closure_extension_periods', 'site_closure_extensions', 'site_closures', 'staff_notifications', 'staff_roles', 'staff_role_permissions', ...businessTables].sort((a, b) => a.localeCompare(b));
 export const expectedPolicies = JSON.parse(readFileSync(new URL('./context-policies.json', import.meta.url), 'utf8'));
 export const expectedBusinessCatalog = JSON.parse(readFileSync(new URL('./business-catalog.json', import.meta.url), 'utf8'));
 // Operator-supplied authorized read-only DEV audit captured 2026-10-01.
@@ -319,6 +319,29 @@ export function verifySnapshot(phase, state, creatorContract = 'dev', expectedVe
         role: 'gymtrack_runtime', member: creator.name, grantor: creator.grantor,
         admin_option: true, inherit_option: false, set_option: false,
       }]);
+    if (history.includes('20261229160000')) {
+      assert.deepEqual(state.archiveRole, {
+        rolname: 'gymtrack_archive',
+        rolsuper: false,
+        rolbypassrls: false,
+        rolcreatedb: false,
+        rolcreaterole: false,
+        rolreplication: false,
+        rolinherit: false,
+        private_usage: true,
+        private_create: false,
+        app_usage: false,
+        lease_select: true,
+        lease_insert: true,
+        lease_update: true,
+        lease_delete: false,
+        work_select: false,
+        digests_select: false,
+        customers_select: false,
+        platform_notifications_select: false,
+        memberships: false,
+      });
+    }
     assert.equal(state.runtimeSchemaUsage, true);
     assert.equal(state.runtimeSchemaCreate, false);
     assert.equal(state.runtimePrivateUsage, false);
@@ -503,6 +526,47 @@ export async function inspectCatalog(tx, creatorContract = 'dev') {
       };
       const extras = {};
       if (runtimeRoles.length) {
+        if (history.some(row => row.version === '20261229160000')) {
+          const [archiveRole] = await tx`SELECT r.rolname, r.rolsuper, r.rolbypassrls,
+            r.rolcreatedb, r.rolcreaterole, r.rolreplication, r.rolinherit,
+            has_schema_privilege(r.oid,'private','USAGE') AS private_usage,
+            has_schema_privilege(r.oid,'private','CREATE') AS private_create,
+            has_schema_privilege(r.oid,'app','USAGE') AS app_usage,
+            has_table_privilege(r.oid,lease_table.oid,'SELECT') AS lease_select,
+            has_table_privilege(r.oid,lease_table.oid,'INSERT') AS lease_insert,
+            has_table_privilege(r.oid,lease_table.oid,'UPDATE') AS lease_update,
+            has_table_privilege(r.oid,lease_table.oid,'DELETE') AS lease_delete,
+            has_table_privilege(r.oid,work_table.oid,'SELECT') AS work_select,
+            has_table_privilege(r.oid,digests_table.oid,'SELECT') AS digests_select,
+            has_table_privilege(r.oid,customers_table.oid,'SELECT') AS customers_select,
+            has_table_privilege(r.oid,platform_notifications_table.oid,'SELECT') AS platform_notifications_select,
+            EXISTS (
+              SELECT 1 FROM pg_auth_members am
+              JOIN pg_roles granted ON granted.oid = am.roleid
+              JOIN pg_roles member ON member.oid = am.member
+              WHERE member.rolname = 'gymtrack_archive' OR (
+                granted.rolname = 'gymtrack_archive' AND NOT (
+                  member.rolname IN ('postgres', 'gymtrack_migrator')
+                  AND (to_jsonb(am)->>'admin_option')::boolean
+                  AND NOT (to_jsonb(am)->>'inherit_option')::boolean
+                  AND NOT (to_jsonb(am)->>'set_option')::boolean
+                )
+              )
+            ) AS memberships
+            FROM pg_roles r
+            LEFT JOIN pg_class lease_table ON lease_table.relname = 'member_auto_archive_lease'
+              AND lease_table.relnamespace = (SELECT oid FROM pg_namespace WHERE nspname = 'private')
+            LEFT JOIN pg_class work_table ON work_table.relname = 'member_auto_archive_work'
+              AND work_table.relnamespace = (SELECT oid FROM pg_namespace WHERE nspname = 'private')
+            LEFT JOIN pg_class digests_table ON digests_table.relname = 'member_auto_archive_digests'
+              AND digests_table.relnamespace = (SELECT oid FROM pg_namespace WHERE nspname = 'private')
+            LEFT JOIN pg_class customers_table ON customers_table.relname = 'customers'
+              AND customers_table.relnamespace = (SELECT oid FROM pg_namespace WHERE nspname = 'app')
+            LEFT JOIN pg_class platform_notifications_table ON platform_notifications_table.relname = 'platform_notifications'
+              AND platform_notifications_table.relnamespace = (SELECT oid FROM pg_namespace WHERE nspname = 'private')
+            WHERE r.rolname = 'gymtrack_archive'`;
+          extras.archiveRole = archiveRole ?? null;
+        }
         extras.roleMemberships = await tx`SELECT granted.rolname AS role,
           member.rolname AS member, grantor.rolname AS grantor,
           (to_jsonb(m)->>'admin_option')::boolean AS admin_option,
@@ -713,6 +777,30 @@ export async function inspectCatalog(tx, creatorContract = 'dev') {
             AND p.pronargs = 3 AND p.pronargdefaults = 0 AND p.proretset
             AND p.prorettype = 'record'::regtype AND NOT p.prosecdef
             AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog'])
+          AND NOT (${history.some(row => row.version === '20261227112300')}
+            AND p.proname = 'bootstrap_session_read'
+            AND pg_get_function_identity_arguments(p.oid) = 'p_auth_user_id uuid, p_session_id uuid, p_statement_timeout_ms integer, p_lock_timeout_ms integer'
+            AND p.pronargs = 4 AND p.pronargdefaults = 0 AND p.proretset
+            AND p.prorettype = 'record'::regtype AND NOT p.prosecdef
+            AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog'])
+          AND NOT (${history.some(row => row.version === '20261227112300')}
+            AND p.proname = 'session_is_active'
+            AND pg_get_function_identity_arguments(p.oid) = 'p_session_id uuid'
+            AND p.pronargs = 1 AND p.pronargdefaults = 0 AND NOT p.proretset
+            AND p.prorettype = 'boolean'::regtype AND p.prosecdef AND p.provolatile = 's'
+            AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog'])
+          AND NOT (${history.some(row => row.version === '20261227133956')}
+            AND p.proname = 'session_deadlines'
+            AND pg_get_function_identity_arguments(p.oid) = 'p_session_id uuid'
+            AND p.pronargs = 1 AND p.pronargdefaults = 0 AND p.proretset
+            AND p.prorettype = 'record'::regtype AND p.prosecdef AND p.provolatile = 's'
+            AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog'])
+          AND NOT (${history.some(row => row.version === '20261227112300')}
+            AND p.proname = 'renew_session_activity'
+            AND pg_get_function_identity_arguments(p.oid) = 'p_session_id uuid'
+            AND p.pronargs = 1 AND p.pronargdefaults = 0 AND p.proretset
+            AND p.prorettype = 'record'::regtype AND p.prosecdef AND p.provolatile = 'v'
+            AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog'])
           AND NOT (${history.some(row => row.version === '20261218193644')}
             AND p.proname IN (
               'sync_announcement_realtime_channels',
@@ -735,6 +823,204 @@ export async function inspectCatalog(tx, creatorContract = 'dev') {
             AND p.pronargs = 0 AND p.prorettype = 'trigger'::regtype
             AND p.prosecdef
             AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog'])
+          AND NOT (${history.some(row => row.version === '20261227230805')}
+            AND p.proname = 'assign_member_code'
+            AND pg_get_function_identity_arguments(p.oid) = ''
+            AND p.pronargs = 0 AND p.prorettype = 'trigger'::regtype
+            AND p.prosecdef
+            AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog'])
+          AND NOT (${history.some(row => row.version === '20261228005500')}
+            AND p.proname = 'assign_audit_member_code'
+            AND pg_get_function_identity_arguments(p.oid) = ''
+            AND p.pronargs = 0 AND p.prorettype = 'trigger'::regtype
+            AND p.prosecdef
+            AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog']
+            AND NOT has_function_privilege('gymtrack_runtime', p.oid, 'EXECUTE'))
+          AND NOT (${history.some(row => row.version === '20261228005500')}
+            AND p.proname = 'erase_member_history_values'
+            AND pg_get_function_identity_arguments(p.oid) = 'p_organization_id uuid, p_member_id uuid'
+            AND p.pronargs = 2 AND p.pronargdefaults = 0 AND NOT p.proretset
+            AND p.prorettype = 'integer'::regtype AND p.prosecdef AND p.provolatile = 'v'
+            AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog']
+            AND NOT has_function_privilege('gymtrack_runtime', p.oid, 'EXECUTE'))
+          AND NOT (${history.some(row => row.version === '20261228014000')}
+            AND (p.proname, pg_get_function_identity_arguments(p.oid)) IN (
+              ('search_words', 'value text'),
+              ('search_key', 'words text'),
+              ('member_search_words', 'first_name text, last_name text'),
+              ('member_search_key', 'first_name text, last_name text')
+            )
+            AND p.pronargdefaults = 0 AND NOT p.proretset
+            AND p.prorettype = 'text'::regtype AND NOT p.prosecdef
+            AND p.provolatile = 'i' AND p.proparallel = 's'
+            AND p.prolang = (SELECT oid FROM pg_language WHERE lanname = 'plpgsql')
+            AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog']
+            AND has_function_privilege('gymtrack_runtime', p.oid, 'EXECUTE'))
+          AND NOT (${history.some(row => row.version === '20261228024000')}
+            AND p.proname = 'move_member_site'
+            AND pg_get_function_identity_arguments(p.oid) = 'p_organization_id uuid, p_member_id uuid, p_from_site_id uuid, p_to_site_id uuid'
+            AND p.pronargs = 4 AND p.pronargdefaults = 0 AND NOT p.proretset
+            AND p.prorettype = 'jsonb'::regtype AND p.prosecdef AND p.provolatile = 'v'
+            AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog'])
+          AND NOT (${history.some(row => row.version === '20261228024000')}
+            AND p.proname = 'payment_receipt_details'
+            AND pg_get_function_identity_arguments(p.oid) = 'p_organization_id uuid, p_payment_ids uuid[]'
+            AND p.pronargs = 2 AND p.pronargdefaults = 0 AND p.proretset
+            AND p.prorettype = 'record'::regtype AND p.prosecdef AND p.provolatile = 's'
+            AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog'])
+          AND NOT (${history.some(row => row.version === '20261228190000')}
+            AND p.proname = 'enforce_owner_organization_update'
+            AND pg_get_function_identity_arguments(p.oid) = ''
+            AND p.pronargs = 0 AND p.prorettype = 'trigger'::regtype
+            AND NOT p.prosecdef
+            AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog']
+            AND has_function_privilege('gymtrack_runtime', p.oid, 'EXECUTE'))
+          AND NOT (${history.some(row => row.version === '20261228131059')}
+            AND p.proname = 'set_member_archived'
+            AND pg_get_function_identity_arguments(p.oid) = 'p_organization_id uuid, p_member_id uuid, p_archived boolean, p_confirms_running_membership boolean'
+            AND p.pronargs = 4 AND p.pronargdefaults = 0 AND NOT p.proretset
+            AND p.prorettype = 'text'::regtype AND p.prosecdef AND p.provolatile = 'v'
+            AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog'])
+          AND NOT (${history.some(row => row.version === '20261228125125')}
+            AND p.proname = 'gym_subscription'
+            AND pg_get_function_identity_arguments(p.oid) = 'p_organization_id uuid'
+            AND p.pronargs = 1 AND p.pronargdefaults = 0 AND p.proretset
+            AND p.prorettype = 'record'::regtype AND p.prosecdef AND p.provolatile = 's'
+            AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog'])
+          AND NOT (${history.some(row => row.version === '20261228140000')}
+            AND p.proname = 'admin_organization_usage_metrics'
+            AND pg_get_function_identity_arguments(p.oid) = 'p_organization_ids uuid[]'
+            AND p.pronargs = 1 AND p.pronargdefaults = 0 AND p.proretset
+            AND p.prorettype = 'record'::regtype AND p.prosecdef AND p.provolatile = 's'
+            AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog'])
+          AND NOT (${history.some(row => row.version === '20261228150000')}
+            AND p.proname = 'owner_gym_subscription'
+            AND pg_get_function_identity_arguments(p.oid) = 'p_organization_id uuid'
+            AND p.pronargs = 1 AND p.pronargdefaults = 0 AND p.proretset
+            AND p.prorettype = 'record'::regtype AND p.prosecdef AND p.provolatile = 's'
+            AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog'])
+          AND NOT (${history.some(row => row.version === '20261228150000')}
+            AND p.proname = 'sync_owner_subscription_reminder'
+            AND pg_get_function_identity_arguments(p.oid) = 'p_organization_id uuid'
+            AND p.pronargs = 1 AND p.pronargdefaults = 0 AND NOT p.proretset
+            AND p.prorettype = 'integer'::regtype AND p.prosecdef AND p.provolatile = 'v'
+            AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog'])
+          AND NOT (${history.some(row => row.version === '20261228160000')}
+            AND p.proname = 'organization_member_limit'
+            AND pg_get_function_identity_arguments(p.oid) = 'p_organization_id uuid'
+            AND p.pronargs = 1 AND p.pronargdefaults = 0 AND NOT p.proretset
+            AND p.prorettype = 'integer'::regtype AND p.prosecdef AND p.provolatile = 's'
+            AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog']
+            AND NOT has_function_privilege('gymtrack_runtime', p.oid, 'EXECUTE'))
+          AND NOT (${history.some(row => row.version === '20261228160000')}
+            AND p.proname = 'notify_owners_member_limit'
+            AND pg_get_function_identity_arguments(p.oid) = 'p_organization_id uuid, p_event_key text, p_message text'
+            AND p.pronargs = 3 AND p.pronargdefaults = 0 AND NOT p.proretset
+            AND p.prorettype = 'integer'::regtype AND p.prosecdef AND p.provolatile = 'v'
+            AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog']
+            AND NOT has_function_privilege('gymtrack_runtime', p.oid, 'EXECUTE'))
+          AND NOT (${history.some(row => row.version === '20261228160000')}
+            AND p.proname = 'sync_member_limit_after_change'
+            AND pg_get_function_identity_arguments(p.oid) = ''
+            AND p.pronargs = 0 AND p.prorettype = 'trigger'::regtype
+            AND p.prosecdef
+            AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog']
+            AND NOT has_function_privilege('gymtrack_runtime', p.oid, 'EXECUTE'))
+          AND NOT (${history.some(row => row.version === '20261228160000')}
+            AND p.proname = 'enforce_member_limit'
+            AND pg_get_function_identity_arguments(p.oid) = ''
+            AND p.pronargs = 0 AND p.prorettype = 'trigger'::regtype
+            AND p.prosecdef
+            AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog']
+            AND NOT has_function_privilege('gymtrack_runtime', p.oid, 'EXECUTE'))
+          AND NOT (${history.some(row => row.version === '20261228160000')}
+            AND p.proname = 'sync_member_limit_threshold'
+            AND pg_get_function_identity_arguments(p.oid) = 'p_organization_id uuid'
+            AND p.pronargs = 1 AND p.pronargdefaults = 0 AND NOT p.proretset
+            AND p.prorettype = 'integer'::regtype AND p.prosecdef AND p.provolatile = 'v'
+            AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog']
+            AND has_function_privilege('gymtrack_runtime', p.oid, 'EXECUTE'))
+          AND NOT (${history.some(row => row.version === '20261228160000')}
+            AND p.proname = 'notify_owner_member_limit_reached'
+            AND pg_get_function_identity_arguments(p.oid) = 'p_organization_id uuid, p_site_id uuid'
+            AND p.pronargs = 2 AND p.pronargdefaults = 0 AND NOT p.proretset
+            AND p.prorettype = 'text'::regtype AND p.prosecdef AND p.provolatile = 'v'
+            AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog']
+            AND has_function_privilege('gymtrack_runtime', p.oid, 'EXECUTE'))
+          AND NOT (${history.some(row => row.version === '20261228160000')}
+            AND p.proname = 'owner_archive_members_batch'
+            AND pg_get_function_identity_arguments(p.oid) = 'p_organization_id uuid, p_member_ids uuid[]'
+            AND p.pronargs = 2 AND p.pronargdefaults = 0 AND p.proretset
+            AND p.prorettype = 'record'::regtype AND p.prosecdef AND p.provolatile = 'v'
+            AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog']
+            AND has_function_privilege('gymtrack_runtime', p.oid, 'EXECUTE'))
+          AND NOT (${history.some(row => row.version === '20261228170000')}
+            AND p.proname = 'sync_customer_full_name'
+            AND pg_get_function_identity_arguments(p.oid) = ''
+            AND p.pronargs = 0 AND p.prorettype = 'trigger'::regtype
+            AND NOT p.prosecdef
+            AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog']
+            AND NOT has_function_privilege('gymtrack_runtime', p.oid, 'EXECUTE'))
+          AND NOT (${history.some(row => row.version === '20261228170000')}
+            AND (p.proname, pg_get_function_identity_arguments(p.oid)) IN (
+              ('member_search_words', 'full_name text, first_name text, last_name text'),
+              ('member_search_key', 'full_name text, first_name text, last_name text')
+            )
+            AND p.pronargdefaults = 0 AND NOT p.proretset
+            AND p.prorettype = 'text'::regtype AND NOT p.prosecdef
+            AND p.provolatile = 'i' AND p.proparallel = 's'
+            AND p.prolang = (SELECT oid FROM pg_language WHERE lanname = 'plpgsql')
+            AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog']
+            AND has_function_privilege('gymtrack_runtime', p.oid, 'EXECUTE'))
+          AND NOT (${history.some(row => row.version === '20261229020000')}
+            AND p.proname = 'member_duplicate_name_key'
+            AND pg_get_function_identity_arguments(p.oid) = 'value text'
+            AND p.pronargs = 1 AND p.pronargdefaults = 0 AND NOT p.proretset
+            AND p.prorettype = 'text'::regtype AND NOT p.prosecdef
+            AND p.provolatile = 'i' AND p.proparallel = 's'
+            AND p.prolang = (SELECT oid FROM pg_language WHERE lanname = 'sql')
+            AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog']
+            AND has_function_privilege('gymtrack_runtime', p.oid, 'EXECUTE'))
+          AND NOT (${history.some(row => row.version === '20261229020000')}
+            AND p.proname = 'purge_expired_member_import_drafts'
+            AND pg_get_function_identity_arguments(p.oid) = ''
+            AND p.pronargs = 0 AND p.pronargdefaults = 0 AND NOT p.proretset
+            AND p.prorettype = 'integer'::regtype AND p.prosecdef AND p.provolatile = 'v'
+            AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog']
+            AND NOT has_function_privilege('gymtrack_runtime', p.oid, 'EXECUTE'))
+          AND NOT (${history.some(row => row.version === '20261229040000')}
+            AND p.proname = 'purge_expired_member_import_rows'
+            AND pg_get_function_identity_arguments(p.oid) = ''
+            AND p.pronargs = 0 AND p.pronargdefaults = 0 AND NOT p.proretset
+            AND p.prorettype = 'integer'::regtype AND p.prosecdef AND p.provolatile = 'v'
+            AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog']
+            AND NOT has_function_privilege('gymtrack_runtime', p.oid, 'EXECUTE'))
+          AND NOT (${history.some(row => row.version === '20261228123118')}
+            AND p.proname = 'add_staff_notification'
+            AND pg_get_function_identity_arguments(p.oid) = 'p_organization_id uuid, p_staff_membership_ids uuid[], p_site_id uuid, p_event_key text, p_message text, p_link text'
+            AND p.pronargs = 6 AND p.pronargdefaults = 0 AND NOT p.proretset
+            AND p.prorettype = 'integer'::regtype AND p.prosecdef AND p.provolatile = 'v'
+            AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog'])
+          AND NOT (${history.some(row => row.version === '20261228123118')}
+            AND p.proname = 'add_platform_notification'
+            AND pg_get_function_identity_arguments(p.oid) = 'p_event_key text, p_message text, p_link text'
+            AND p.pronargs = 3 AND p.pronargdefaults = 0 AND NOT p.proretset
+            AND p.prorettype = 'integer'::regtype AND p.prosecdef AND p.provolatile = 'v'
+            AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog'])
+          AND NOT (${history.some(row => row.version === '20261228113000')}
+            AND p.proname = 'sync_membership_period_origin'
+            AND pg_get_function_identity_arguments(p.oid) = ''
+            AND p.pronargs = 0 AND p.prorettype = 'trigger'::regtype
+            AND p.prosecdef
+            AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog']
+            AND NOT has_function_privilege('gymtrack_runtime', p.oid, 'EXECUTE'))
+          AND NOT (${history.some(row => row.version === '20261228113000')}
+            AND p.proname = 'cancel_unpaid_membership'
+            AND pg_get_function_identity_arguments(p.oid) = 'p_organization_id uuid, p_membership_id uuid, p_cancel_reason text'
+            AND p.pronargs = 3 AND p.pronargdefaults = 0 AND NOT p.proretset
+            AND p.prorettype = 'jsonb'::regtype AND p.prosecdef AND p.provolatile = 'v'
+            AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog']
+            AND has_function_privilege('gymtrack_runtime', p.oid, 'EXECUTE'))
           AND NOT (${history.some(row => row.version === '20261219090000')}
             AND p.proname = 'rebuild_dashboard_cash_site'
             AND pg_get_function_identity_arguments(p.oid) = 'p_organization_id uuid, p_site_id uuid'
@@ -746,6 +1032,133 @@ export async function inspectCatalog(tx, creatorContract = 'dev') {
             AND p.pronargs = 0 AND p.prorettype = 'trigger'::regtype
             AND NOT p.prosecdef
             AND COALESCE(p.proconfig, ARRAY[]::text[]) @> ARRAY['search_path=pg_catalog'])
+          AND NOT (${history.some(row => row.version === '20261229030000')}
+            AND (p.proname, pg_get_function_identity_arguments(p.oid)) IN (
+              ('closure_actor_allowed', 'p_organization_id uuid, p_site_id uuid'),
+              ('closure_shifted_date', 'p_organization_id uuid, p_membership_id uuid, p_base_date date')
+            )
+            AND p.pronargs = CASE WHEN p.proname = 'closure_actor_allowed' THEN 2 ELSE 3 END
+            AND p.pronargdefaults = 0 AND NOT p.proretset
+            AND p.prosecdef AND p.provolatile = 's'
+            AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog']
+            AND NOT has_function_privilege('gymtrack_runtime', p.oid, 'EXECUTE'))
+          AND NOT (${history.some(row => row.version === '20261229030000')}
+            AND p.proname = 'membership_shifted_dates'
+            AND pg_get_function_identity_arguments(p.oid) = 'p_organization_id uuid, p_membership_id uuid, p_start_months integer, p_end_months integer'
+            AND p.pronargs = 4 AND p.pronargdefaults = 0 AND p.proretset
+            AND p.prorettype = 'record'::regtype AND p.prosecdef AND p.provolatile = 's'
+            AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog']
+            AND has_function_privilege('gymtrack_runtime', p.oid, 'EXECUTE'))
+          AND NOT (${history.some(row => row.version === '20261229030000')}
+            AND p.proname = 'site_closure_chain_plan'
+            AND pg_get_function_identity_arguments(p.oid) = 'p_organization_id uuid, p_closure_id uuid, p_site_id uuid, p_starts date, p_ends date, p_root_ids uuid[]'
+            AND p.pronargs = 6 AND p.pronargdefaults = 0 AND p.proretset
+            AND p.prorettype = 'record'::regtype AND p.prosecdef AND p.provolatile = 's'
+            AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog', 'enable_nestloop=on', 'jit=off']
+            AND NOT has_function_privilege('gymtrack_runtime', p.oid, 'EXECUTE'))
+          AND NOT (${history.some(row => row.version === '20261229030000')}
+            AND p.proname = 'site_closure_candidate_rows'
+            AND pg_get_function_identity_arguments(p.oid) = 'p_organization_id uuid, p_site_id uuid, p_starts date, p_ends date, p_closure_id uuid, p_limit integer, p_offset integer'
+            AND p.pronargs = 7 AND p.pronargdefaults = 0 AND p.proretset
+            AND p.prorettype = 'record'::regtype AND p.prosecdef AND p.provolatile = 's'
+            AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog', 'enable_nestloop=off', 'jit=off']
+            AND NOT has_function_privilege('gymtrack_runtime', p.oid, 'EXECUTE'))
+          AND NOT (${history.some(row => row.version === '20261229030000')}
+            AND p.proname = 'site_closure_message_check'
+            AND pg_get_function_identity_arguments(p.oid) = 'p_organization_id uuid, p_membership_id uuid'
+            AND p.pronargs = 2 AND p.pronargdefaults = 0 AND NOT p.proretset
+            AND p.prorettype = 'jsonb'::regtype AND p.prosecdef AND p.provolatile = 's'
+            AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog']
+            AND has_function_privilege('gymtrack_runtime', p.oid, 'EXECUTE'))
+          AND NOT (${history.some(row => row.version === '20261229030000')}
+            AND p.proname = 'site_closure_preview'
+            AND pg_get_function_identity_arguments(p.oid) = 'p_organization_id uuid, p_site_id uuid, p_starts date, p_ends date, p_limit integer, p_offset integer'
+            AND p.pronargs = 6 AND p.pronargdefaults = 2 AND NOT p.proretset
+            AND p.prorettype = 'jsonb'::regtype AND p.prosecdef AND p.provolatile = 's'
+            AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog']
+            AND has_function_privilege('gymtrack_runtime', p.oid, 'EXECUTE'))
+          AND NOT (${history.some(row => row.version === '20261229030000')}
+            AND p.proname = 'site_closure_detail'
+            AND pg_get_function_identity_arguments(p.oid) = 'p_organization_id uuid, p_closure_id uuid, p_limit integer, p_offset integer'
+            AND p.pronargs = 4 AND p.pronargdefaults = 2 AND NOT p.proretset
+            AND p.prorettype = 'jsonb'::regtype AND p.prosecdef AND p.provolatile = 's'
+            AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog']
+            AND has_function_privilege('gymtrack_runtime', p.oid, 'EXECUTE'))
+          AND NOT (${history.some(row => row.version === '20261229030000')}
+            AND (p.proname, pg_get_function_identity_arguments(p.oid)) IN (
+              ('create_site_closure', 'p_organization_id uuid, p_site_id uuid, p_starts date, p_ends date, p_reason text'),
+              ('extend_site_closure', 'p_organization_id uuid, p_closure_id uuid, p_membership_ids uuid[]'),
+              ('undo_site_closure', 'p_organization_id uuid, p_closure_id uuid')
+            )
+            AND p.pronargdefaults = CASE WHEN p.proname = 'extend_site_closure' THEN 1 ELSE 0 END
+            AND NOT p.proretset
+            AND p.prorettype = 'jsonb'::regtype AND p.prosecdef AND p.provolatile = 'v'
+            AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog']
+            AND has_function_privilege('gymtrack_runtime', p.oid, 'EXECUTE'))
+          AND NOT (${history.some(row => row.version === '20261229160000')}
+            AND p.proname = 'reset_member_auto_archive_on_reactivation'
+            AND pg_get_function_identity_arguments(p.oid) = ''
+            AND p.pronargs = 0 AND p.pronargdefaults = 0 AND p.prorettype = 'trigger'::regtype
+            AND p.prosecdef AND p.provolatile = 'v'
+            AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog']
+            AND NOT has_function_privilege('gymtrack_runtime', p.oid, 'EXECUTE')
+            AND NOT has_function_privilege('gymtrack_archive', p.oid, 'EXECUTE'))
+          AND NOT (${history.some(row => row.version === '20261229160000')}
+            AND p.proname = 'claim_member_auto_archive_batch'
+            AND pg_get_function_identity_arguments(p.oid) = 'p_limit integer'
+            AND p.pronargs = 1 AND p.pronargdefaults = 0 AND NOT p.proretset
+            AND p.prorettype = 'jsonb'::regtype AND p.prosecdef AND p.provolatile = 'v'
+            AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog']
+            AND NOT has_function_privilege('gymtrack_runtime', p.oid, 'EXECUTE')
+            AND has_function_privilege('gymtrack_archive', p.oid, 'EXECUTE'))
+          AND NOT (${history.some(row => row.version === '20261229160000')}
+            AND p.proname = 'write_member_auto_archive_notifications'
+            AND pg_get_function_identity_arguments(p.oid) = 'p_organization_ids uuid[], p_business_date date'
+            AND p.pronargs = 2 AND p.pronargdefaults = 0 AND NOT p.proretset
+            AND p.prorettype = 'integer'::regtype AND p.prosecdef AND p.provolatile = 'v'
+            AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog']
+            AND NOT has_function_privilege('gymtrack_runtime', p.oid, 'EXECUTE')
+            AND NOT has_function_privilege('gymtrack_archive', p.oid, 'EXECUTE'))
+          AND NOT (${history.some(row => row.version === '20261229160000')}
+            AND p.proname = 'apply_member_auto_archive_batch'
+            AND pg_get_function_identity_arguments(p.oid) = 'p_decisions jsonb'
+            AND p.pronargs = 1 AND p.pronargdefaults = 0 AND NOT p.proretset
+            AND p.prorettype = 'jsonb'::regtype AND p.prosecdef AND p.provolatile = 'v'
+            AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog']
+            AND NOT has_function_privilege('gymtrack_runtime', p.oid, 'EXECUTE')
+            AND has_function_privilege('gymtrack_archive', p.oid, 'EXECUTE'))
+          AND NOT (${history.some(row => row.version === '20261229160000')}
+            AND p.proname = 'report_member_auto_archive_alert'
+            AND pg_get_function_identity_arguments(p.oid) = 'p_kind text'
+            AND p.pronargs = 1 AND p.pronargdefaults = 0 AND NOT p.proretset
+            AND p.prorettype = 'integer'::regtype AND p.prosecdef AND p.provolatile = 'v'
+            AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog']
+            AND NOT has_function_privilege('gymtrack_runtime', p.oid, 'EXECUTE')
+            AND has_function_privilege('gymtrack_archive', p.oid, 'EXECUTE'))
+          AND NOT (${history.some(row => row.version === '20261229160000')}
+            AND p.proname = 'requeue_member_auto_archive'
+            AND pg_get_function_identity_arguments(p.oid) = 'p_organization_id uuid, p_customer_ids uuid[]'
+            AND p.pronargs = 2 AND p.pronargdefaults = 0 AND NOT p.proretset AND p.prorettype = 'integer'::regtype
+            AND p.prosecdef AND p.provolatile = 'v'
+            AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog']
+            AND has_function_privilege('gymtrack_runtime', p.oid, 'EXECUTE')
+            AND NOT has_function_privilege('gymtrack_archive', p.oid, 'EXECUTE'))
+          AND NOT (${history.some(row => row.version === '20261229160000')}
+            AND p.proname = 'keep_member_from_auto_archive'
+            AND pg_get_function_identity_arguments(p.oid) = 'p_organization_id uuid, p_customer_id uuid, p_kept_until date'
+            AND p.pronargs = 3 AND p.pronargdefaults = 0 AND NOT p.proretset
+            AND p.prorettype = 'jsonb'::regtype AND p.prosecdef AND p.provolatile = 'v'
+            AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog']
+            AND has_function_privilege('gymtrack_runtime', p.oid, 'EXECUTE')
+            AND NOT has_function_privilege('gymtrack_archive', p.oid, 'EXECUTE'))
+          AND NOT (${history.some(row => row.version === '20261229160000')}
+            AND p.proname = 'member_auto_archive_upcoming'
+            AND pg_get_function_identity_arguments(p.oid) = 'p_organization_id uuid, p_limit integer, p_after_at timestamp with time zone, p_after_id uuid'
+            AND p.pronargs = 4 AND p.pronargdefaults = 0 AND NOT p.proretset
+            AND p.prorettype = 'jsonb'::regtype AND p.prosecdef AND p.provolatile = 's'
+            AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog']
+            AND has_function_privilege('gymtrack_runtime', p.oid, 'EXECUTE')
+            AND NOT has_function_privilege('gymtrack_archive', p.oid, 'EXECUTE'))
           AND NOT (p.proname IN (
             'require_credential_gate_transition',
             'require_credential_intent_transition'
@@ -801,6 +1214,13 @@ export async function inspectCatalog(tx, creatorContract = 'dev') {
             has_schema_privilege('authenticated','realtime_auth','USAGE') AS usage,
             has_schema_privilege('authenticated','realtime_auth','CREATE') AS create`;
           extras.realtimeAuthCatalog = {
+            ...(history.some(row => row.version === '20261227133956') ? {
+              sessionFunction: await tx`SELECT pg_get_functiondef(p.oid) AS definition
+                FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+                WHERE n.nspname = 'realtime_auth' AND p.proname = 'current_session_active' AND p.pronargs = 0`,
+              sessionPolicy: await tx`SELECT permissive, roles, cmd, qual, with_check FROM pg_policies
+                WHERE schemaname='realtime' AND tablename='messages' AND policyname='session_expiry_authenticated_access'`,
+            } : {}),
             tables: await tx`SELECT c.relname AS name, pg_get_userbyid(c.relowner) AS owner,
               c.relrowsecurity AS rls, c.relforcerowsecurity AS force_rls
               FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
@@ -849,7 +1269,15 @@ export async function inspectCatalog(tx, creatorContract = 'dev') {
               FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
               WHERE n.nspname='realtime_auth' AND c.relkind NOT IN ('r','p','i','I')
               UNION ALL SELECT p.proname, 'f' FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
-              WHERE n.nspname='realtime_auth'`,
+              WHERE n.nspname='realtime_auth'
+                AND NOT (${history.some(row => row.version === '20261227133956')}
+                  AND p.proname = 'current_session_active' AND p.pronargs = 0 AND NOT p.proretset
+                  AND p.prorettype = 'boolean'::regtype AND p.prosecdef AND p.provolatile = 's'
+                  AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog']
+                  AND has_function_privilege('authenticated', p.oid, 'EXECUTE')
+                  AND NOT has_function_privilege('anon', p.oid, 'EXECUTE')
+                  AND NOT has_function_privilege('service_role', p.oid, 'EXECUTE')
+                  AND NOT has_function_privilege('gymtrack_runtime', p.oid, 'EXECUTE'))`,
           };
         }
       }

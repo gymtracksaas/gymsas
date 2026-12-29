@@ -41,6 +41,8 @@ const metadata: Readonly<Record<PermissionKey, PermissionMetadata>> =
     'members.read': { label: 'View members', group: 'members' },
     'members.create': { label: 'Add members', group: 'members' },
     'members.update': { label: 'Edit members', group: 'members' },
+    'members.move': { label: 'Move members to another site', group: 'members' },
+    'members.archive': { label: 'Archive members and bring them back', group: 'members' },
     'plans.read': { label: 'View membership plans', group: 'plans' },
     // Owner-locked actions are never storable on a custom role. They are
     // listed so the catalogue is complete, not so they can be granted.
@@ -54,6 +56,7 @@ const metadata: Readonly<Record<PermissionKey, PermissionMetadata>> =
     'payments.read': { label: 'View payments', group: 'billing' },
     'payments.collect': { label: 'Record cash payments', group: 'billing' },
     'payments.summary.read': { label: 'View payment summaries', group: 'billing' },
+    'closures.manage': { label: 'Announce closures and extend memberships', group: 'memberships' },
   });
 
 export function permissionMetadataFor(key: PermissionKey): PermissionMetadata {
@@ -107,6 +110,12 @@ const requirements: Readonly<Record<PermissionKey, PermissionRequirement>> =
     'members.read': { requires: [], limitation: null },
     'members.create': { requires: ['members.read'], limitation: null },
     'members.update': { requires: ['members.read'], limitation: null },
+    'members.move': {
+      requires: ['members.read'],
+      limitation:
+        'Access to both the current site and the new site of the member is needed.',
+    },
+    'members.archive': { requires: ['members.read'], limitation: null },
     'plans.read': { requires: [], limitation: null },
     'plans.create': { requires: [], limitation: null },
     'plans.update': { requires: [], limitation: null },
@@ -131,6 +140,7 @@ const requirements: Readonly<Record<PermissionKey, PermissionRequirement>> =
       limitation: null,
     },
     'payments.summary.read': { requires: [], limitation: null },
+    'closures.manage': { requires: [], limitation: null },
   });
 
 export function permissionRequirementFor(key: PermissionKey): PermissionRequirement {

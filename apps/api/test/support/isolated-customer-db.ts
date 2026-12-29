@@ -4,6 +4,9 @@ import { setTimeout } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import postgres from 'postgres';
 
+const { sessionPlatformFixture } = await import(
+  new URL('../../../../scripts/db/session-platform-fixture.ts', import.meta.url).href
+) as { sessionPlatformFixture: string };
 const migrationDirectory = fileURLToPath(new URL('../../../../supabase/migrations/', import.meta.url));
 const migrationFile = /^\d{14}_[a-z0-9_]+\.sql$/;
 
@@ -45,6 +48,18 @@ export async function applyCustomerMigrations(
   }
 }
 
+export async function installSessionBootstrap(admin: ReturnType<typeof postgres>) {
+  const migration = readFileSync(join(migrationDirectory, '20261227112300_session_expiry.sql'), 'utf8');
+  for (const name of ['session_is_active', 'bootstrap_session_read']) {
+    const start = migration.indexOf(`CREATE FUNCTION private.${name}(`);
+    const end = migration.indexOf('\n$$;', start);
+    if (start < 0 || end < 0) throw new Error(`Session function not found: ${name}`);
+    await admin.unsafe(migration.slice(start, end + 4));
+  }
+  await admin.unsafe(`GRANT EXECUTE ON FUNCTION private.session_is_active(uuid),
+    private.bootstrap_session_read(uuid, uuid, integer, integer) TO gymtrack_runtime`);
+}
+
 export async function prepareCustomerDatabase(admin: ReturnType<typeof postgres>, throughVersion?: string) {
   await admin.unsafe(`CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;
     CREATE SCHEMA auth; CREATE TABLE auth.users(id uuid PRIMARY KEY);
@@ -53,6 +68,8 @@ export async function prepareCustomerDatabase(admin: ReturnType<typeof postgres>
     ALTER TABLE storage.objects ENABLE ROW LEVEL SECURITY;
     CREATE SCHEMA supabase_migrations;
     CREATE TABLE supabase_migrations.schema_migrations(version text PRIMARY KEY);`);
+
+  await admin.unsafe(sessionPlatformFixture);
 
   await applyCustomerMigrations(admin, { throughVersion });
   await admin`ALTER ROLE gymtrack_runtime LOGIN`;

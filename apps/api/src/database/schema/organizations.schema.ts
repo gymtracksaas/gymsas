@@ -1,4 +1,4 @@
-import { pgSchema, timestamp, uuid, varchar } from 'drizzle-orm/pg-core';
+import { pgSchema, text, timestamp, uuid, varchar } from 'drizzle-orm/pg-core';
 
 const app = pgSchema('app');
 
@@ -8,6 +8,8 @@ export const organizations = app.table('organizations', {
   slug: varchar('slug', { length: 100 }).notNull().unique(),
   phone: varchar('phone', { length: 30 }),
   email: varchar('email', { length: 255 }),
+  address: text('address'),
+  logoVersion: uuid('logo_version'),
   currency: varchar('currency', { length: 3 }).notNull().default('MAD'),
   timezone: varchar('timezone', { length: 50 })
     .notNull()

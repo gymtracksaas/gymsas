@@ -20,15 +20,22 @@ info:
     and the restrictions on agreement corrections.
     Platform Admin alone grants no access. Suspended organizations retain reads
     according to RLS; all mutations require active organization status.
-    PostgreSQL RLS is the final guard. No physical deletion is supported.
+    PostgreSQL RLS is the final guard. No physical deletion is supported,
+    except that restoring a WhatsApp message text deletes the text saved by the gym.
     Staff directory reads used for ledger collector resolution accept an optional
     exact authUserId filter under the same Owner authority and tenant checks.
     The Staff page adds excludeOwner=true; the default keeps the Owner. The
     announcement people search also adds activeOnly=true.
     Core customer-domain list responses are {items, limit, offset, hasMore} (the
-    membership-deadlines list in docs/api-notes.md returns {items, hasMore}).
+    membership-deadlines list in docs/api/memberships.md returns {items, hasMore}).
     There is no total: hasMore is computed by fetching one extra authorized row.
-    GET /members allows only limit, offset, q, siteId, status.
+    GET /members allows only limit, offset, q, siteId, status, plus the optional
+    autoArchive=true marker for owners when automatic archive is enabled.
+    GET /members/{memberId} allows only include.
+    GET /members/auto-archive/upcoming allows only limit, after.
+    GET /members/auto-archive/archived allows only limit, after, date.
+    POST /members/{memberId}/auto-archive/keep accepts no query parameter and an
+    empty object body.
     GET /membership-plans allows only limit, offset, q, isActive.
     GET /memberships allows only limit, offset, siteId, memberId, status,
     effectiveStatus, include;
@@ -40,7 +47,8 @@ info:
     credential or an internal exception message.
     All responses, including errors, use Cache-Control private, no-store.
     Selected-workspace projection: a customer GET (Members, Membership Plans,
-    Memberships, membership deadlines, staff, custom roles and sites) may send
+    Memberships, membership deadlines, closures, staff, custom roles, sites, gym history and message
+    texts) may send
     the optional X-Gymtrack-Workspace: selected header. When the route resolved
     the requested organization's live scope in its own authorized transaction,
     the 200 body becomes {data, workspace}, where data is the documented
@@ -59,19 +67,31 @@ paths:
       - $ref: "#/components/parameters/Organization"
     get:
       operationId: listMembers
+      description: >-
+        include=membership-summary adds the last membership of each member and
+        the oldest unpaid amount. include=search needs q; it orders the results
+        for the search panel, and adds matchReason and the same summary. Without
+        memberships.read and periods.read the summary is absent.
       parameters:
         - $ref: "#/components/parameters/WorkspaceProjection"
+        - name: include
+          in: query
+          schema: { type: string, enum: [membership-summary, search] }
         - $ref: "#/components/parameters/Limit"
         - $ref: "#/components/parameters/Offset"
         - name: afterId
           in: query
-          description: Resume after a matching visible member in descending creation time and ID order. Offset is echoed for display only. A missing or out-of-scope anchor returns an empty page.
+          description: Resume after a matching visible member in the order of the list, which is descending creation time and ID, with exact matches before variants when q is a name search. Offset is echoed for display only. A missing, out-of-scope or no longer matching anchor returns an empty page.
           schema: { type: string, format: uuid }
         - $ref: "#/components/parameters/MemberSearch"
         - $ref: "#/components/parameters/SiteFilter"
         - name: status
           in: query
           schema: { $ref: "#/components/schemas/MemberStatus" }
+        - name: archived
+          in: query
+          description: true lists only archived members. Without it, or with false, archived members are left out.
+          schema: { type: boolean, default: false }
       responses:
         "200":
           description: Members in the authorized organization/site scope
@@ -83,6 +103,7 @@ paths:
               schema:
                 oneOf:
                   - $ref: "#/components/schemas/MemberPage"
+                  - $ref: "#/components/schemas/MemberSearchPage"
                   - $ref: "#/components/schemas/WorkspaceEnvelope"
         "400": &bad { $ref: "#/components/responses/Validation" }
         "401": &unauth { $ref: "#/components/responses/Unauthenticated" }
@@ -91,6 +112,20 @@ paths:
         "503": &unavailable { $ref: "#/components/responses/Unavailable" }
     post:
       operationId: createMember
+      description: |
+        Creates one member. confirmedDuplicateIds asks for the duplicate check:
+        200 lists the visible matches and creates nothing, 201 is the created
+        member. Without this field there is no check.
+
+        With an Idempotency-Key, the same key and member data return the member
+        already created, whatever confirmedDuplicateIds holds; other data
+        conflicts.
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: false
+          description: 16-200 ASCII letters, digits, underscores or hyphens; retained by the client for same-body retries.
+          schema: { type: string, pattern: '^[A-Za-z0-9_-]{16,200}$' }
       requestBody:
         required: true
         content:
@@ -105,8 +140,16 @@ paths:
                 email: "Amina@EXAMPLE.COM",
               }
       responses:
+        "200":
+          description: >-
+            Possible duplicates that confirmedDuplicateIds does not hold. Nothing
+            was created and no key was recorded.
+          headers: *cache
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PossibleDuplicates" }
         "201":
-          description: Created member
+          description: Created member, or the one already created by the same key and data
           headers: *cache
           content:
             application/json:
@@ -126,8 +169,17 @@ paths:
         schema: { $ref: "#/components/schemas/Uuid" }
     get:
       operationId: getMember
+      description: >-
+        include=reminders adds the last confirmed reminders of the member,
+        include=membership-summary adds the last membership and the oldest
+        unpaid amount, and include=profile adds both. Without include the
+        answer is the plain member. The summary is absent without
+        memberships.read and periods.read.
       parameters:
         - $ref: "#/components/parameters/WorkspaceProjection"
+        - name: include
+          in: query
+          schema: { type: string, enum: [reminders, membership-summary, profile] }
       responses:
         "200":
           description: Scoped member
@@ -137,6 +189,9 @@ paths:
               schema:
                 oneOf:
                   - $ref: "#/components/schemas/Member"
+                  - $ref: "#/components/schemas/MemberWithReminders"
+                  - $ref: "#/components/schemas/MemberWithMembershipSummary"
+                  - $ref: "#/components/schemas/MemberProfile"
                   - $ref: "#/components/schemas/WorkspaceEnvelope"
         "400": *bad
         "401": *unauth
@@ -155,6 +210,163 @@ paths:
       responses:
         "200":
           description: Updated member
+          headers: *cache
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Member" }
+        "400": *bad
+        "401": *unauth
+        "403": *forbidden
+        "404": *missing
+        "409": *conflict
+        "500": *internal
+        "503": *unavailable
+  /members/{memberId}/last-reminder:
+    parameters:
+      - $ref: "#/components/parameters/Organization"
+      - name: memberId
+        in: path
+        required: true
+        schema: { $ref: "#/components/schemas/Uuid" }
+    get:
+      operationId: getLastMemberReminder
+      description: |
+        The newest confirmed reminder of this kind for this member in the last
+        24 hours by the database clock, or null. Requires members.read and
+        memberships.read, plus periods.read for overdue.
+      parameters:
+        - $ref: "#/components/parameters/WorkspaceProjection"
+        - name: kind
+          in: query
+          required: true
+          schema: { $ref: "#/components/schemas/ReminderKind" }
+      responses:
+        "200":
+          description: The last reminder, or null
+          headers: *cache
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/LastReminder"
+                  - $ref: "#/components/schemas/WorkspaceEnvelope"
+        "400": *bad
+        "401": *unauth
+        "403": *forbidden
+        "404": *missing
+        "500": *internal
+        "503": *unavailable
+  /members/{memberId}/site:
+    parameters:
+      - $ref: "#/components/parameters/Organization"
+      - $ref: "#/components/parameters/IdempotencyKey"
+      - name: memberId
+        in: path
+        required: true
+        schema: { $ref: "#/components/schemas/Uuid" }
+    post:
+      operationId: moveMemberSite
+      description: |
+        Moves one member to another site of the same organization with the
+        memberships and periods. Codes, dates, prices, payments and receipts do
+        not change, and received cash stays at the site that collected it.
+
+        Requires the Owner, or a custom role with members.move and members.read
+        at both sites. A legacy Manager is always denied. An unknown site and a
+        site of another organization give the same 403.
+
+        fromSiteId is the site the page showed. When the member is already at
+        another site, the answer is 409, or 404 if the caller cannot see that
+        site. The same key and body never move twice: they return the member as
+        it is now, or 404 if the caller can no longer see it.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/MoveMember" }
+            example:
+              {
+                fromSiteId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+                toSiteId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+              }
+      responses:
+        "200":
+          description: The member after the move, or the current member for a replay
+          headers: *cache
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Member" }
+        "400": *bad
+        "401": *unauth
+        "403": *forbidden
+        "404": *missing
+        "409": *conflict
+        "500": *internal
+        "503": *unavailable
+  /members/{memberId}/archive:
+    parameters:
+      - $ref: "#/components/parameters/Organization"
+      - $ref: "#/components/parameters/IdempotencyKey"
+      - name: memberId
+        in: path
+        required: true
+        schema: { $ref: "#/components/schemas/Uuid" }
+    post:
+      operationId: archiveMember
+      description: |
+        Archives one member: the member leaves every daily list and search. The
+        status, memberships, periods and payments do not change.
+
+        Requires the Owner, or a custom role with members.archive and
+        members.read at the member's site. A legacy Manager is always denied.
+
+        A membership that is still running answers 409 MEMBERSHIP_STILL_RUNNING
+        and changes nothing, until confirmsRunningMembership is true. An already
+        archived member is returned unchanged. The same key never archives
+        twice: it returns the member as it is now.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ArchiveMember" }
+            example: {}
+      responses:
+        "200":
+          description: The member after the archive, or the current member for a replay
+          headers: *cache
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Member" }
+        "400": *bad
+        "401": *unauth
+        "403": *forbidden
+        "404": *missing
+        "409": *conflict
+        "500": *internal
+        "503": *unavailable
+  /members/{memberId}/return:
+    parameters:
+      - $ref: "#/components/parameters/Organization"
+      - $ref: "#/components/parameters/IdempotencyKey"
+      - name: memberId
+        in: path
+        required: true
+        schema: { $ref: "#/components/schemas/Uuid" }
+    post:
+      operationId: returnMember
+      description: |
+        Brings an archived member back with the same code, memberships, periods
+        and payments. It creates no membership, payment or amount to pay. The
+        rights and the replay rule are those of the archive.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ReturnMember" }
+            example: {}
+      responses:
+        "200":
+          description: The member after the return, or the current member for a replay
           headers: *cache
           content:
             application/json:
@@ -190,6 +402,15 @@ paths:
         a different body under the same key conflicts. An omitted startDate
         resolves to the site-local day on first execution and the stored
         agreement supplies it on replay.
+
+        With confirmedDuplicateIds, a possible duplicate answers 200 before the
+        PIN is read or counted. The field is not part of the replay comparison.
+
+        payment says whether the cash is received now or later. It needs price,
+        startDate and endDate, the terms the person saw. With later no payment
+        is written, payments.collect is not required, pin is refused and
+        receipt is null. A plan that no longer matches these terms answers 200
+        with membershipChanged and records nothing.
       requestBody:
         required: true
         content:
@@ -204,6 +425,18 @@ paths:
                 planId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
               }
       responses:
+        "200":
+          description: >-
+            Possible duplicates that confirmedDuplicateIds does not hold, or the
+            current terms of a changed plan. Nothing was created and no key was
+            recorded.
+          headers: *cache
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/PossibleDuplicates"
+                  - $ref: "#/components/schemas/MembershipChanged"
         "201":
           description: Created registration or replay of the same key and body; live scope rechecked.
           headers: *cache
@@ -367,6 +600,85 @@ paths:
                 oneOf:
                   - $ref: "#/components/schemas/AnnouncementCount"
                   - $ref: "#/components/schemas/WorkspaceEnvelope"
+        "400": *bad
+        "401": *unauth
+        "403": *forbidden
+        "409": *conflict
+        "500": *internal
+        "503": *unavailable
+  /notifications/{id}/read:
+    parameters:
+      - $ref: "#/components/parameters/Organization"
+      - name: id
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    post:
+      operationId: markNotificationRead
+      description: >-
+        Records that the caller opened one of their own items. Repeating it
+        keeps the first time. 404 covers an item that is unknown, belongs to
+        another person or gym, or is about a site the caller no longer has.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [read]
+              properties:
+                read: { type: boolean, const: true }
+      responses:
+        "200":
+          description: Notification identifier
+          headers: *cache
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [id]
+                properties:
+                  id: { type: string, format: uuid }
+        "404": *missing
+        "400": *bad
+        "401": *unauth
+        "403": *forbidden
+        "409": *conflict
+        "500": *internal
+        "503": *unavailable
+  /notifications/read-all:
+    parameters:
+      - $ref: "#/components/parameters/Organization"
+    post:
+      operationId: markAllNotificationsRead
+      description: >-
+        Marks the caller's own items and the tracked announcements they can
+        receive now as read, up to the time of the list they saw. Later ones
+        stay unread.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [until]
+              properties:
+                until: { type: string, format: date-time, description: The asOf value of the list, UTC with milliseconds ending in Z. }
+      responses:
+        "200":
+          description: Accepted time
+          headers: *cache
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [until]
+                properties:
+                  until: { type: string, format: date-time }
         "400": *bad
         "401": *unauth
         "403": *forbidden
@@ -541,6 +853,264 @@ paths:
         "401": *unauth
         "403": *forbidden
         "409": *conflict
+        "500": *internal
+        "503": *unavailable
+  /members/limit-candidates:
+    parameters:
+      - $ref: "#/components/parameters/Organization"
+    get:
+      operationId: memberLimitCandidates
+      description: >-
+        Owner-only read of the selected gym's member usage, active plan member limit,
+        and up to 50 unpaid non-archived members with their last payment date so the owner
+        can archive members at the limit. Non-owners and other gyms are refused with 403.
+      responses:
+        "200":
+          description: Current usage and unpaid candidates for the owner.
+          headers: *cache
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MemberLimitCandidatesResponse"
+        "400": *bad
+        "401": *unauth
+        "403": *forbidden
+        "500": *internal
+        "503": *unavailable
+  /members/archive-batch:
+    parameters:
+      - $ref: "#/components/parameters/Organization"
+    post:
+      operationId: archiveMembersBatch
+      description: >-
+        Owner-only batch archive of 1 to 50 members in one transaction from the
+        Limite atteinte dialog. Non-owners and other gyms are refused with 403.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ArchiveMembersBatchRequest"
+      responses:
+        "200":
+          description: Members archived and updated usage counts returned.
+          headers: *cache
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ArchiveMembersBatchResponse"
+        "400": *bad
+        "401": *unauth
+        "403": *forbidden
+        "409": *conflict
+        "500": *internal
+        "503": *unavailable
+  /members/limit-alert:
+    parameters:
+      - $ref: "#/components/parameters/Organization"
+    post:
+      operationId: notifyOwnerMemberLimitReached
+      description: >-
+        Allows staff at an authorized site to notify the gym owner once per local day
+        when the member limit blocks registration or unarchiving. Never returns member
+        names, counts, amounts, dates or other sites.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MemberLimitAlertRequest"
+      responses:
+        "200":
+          description: Owner notified (or already notified today).
+          headers: *cache
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MemberLimitAlertResponse"
+        "400": *bad
+        "401": *unauth
+        "403": *forbidden
+        "409": *conflict
+        "500": *internal
+        "503": *unavailable
+  /members/auto-archive/upcoming:
+    parameters:
+      - $ref: "#/components/parameters/Organization"
+    get:
+      operationId: memberAutoArchiveUpcoming
+      description: >-
+        Owner-only upcoming automatic archives for the selected gym. Requires
+        AUTO_ARCHIVE_ENABLED=true; otherwise 404 NOT_FOUND before any archive
+        query. Returns only members with a valid notice still eligible to be
+        archived, ordered by archiveOn then memberId. Other roles are refused
+        with 403. Suspended gyms keep this read.
+      parameters:
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 50, default: 25 }
+        - name: after
+          in: query
+          description: Opaque nextCursor value, at most 200 characters.
+          schema: { type: string, minLength: 1, maxLength: 200 }
+      responses:
+        "200":
+          description: One page of members with a valid automatic archive notice
+          headers: *cache
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MemberAutoArchiveUpcoming" }
+        "400": *bad
+        "401": *unauth
+        "403": *forbidden
+        "404": *missing
+        "500": *internal
+        "503": *unavailable
+  /members/auto-archive/archived:
+    parameters:
+      - $ref: "#/components/parameters/Organization"
+    get:
+      operationId: memberAutoArchiveArchived
+      description: >-
+        Owner-only automatic archive events of the selected gym, newest first.
+        Requires AUTO_ARCHIVE_ENABLED=true; otherwise 404 NOT_FOUND before any
+        archive query. date limits the result to one Casablanca day. Other roles
+        are refused with 403. Suspended gyms keep this read.
+      parameters:
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 50, default: 25 }
+        - name: after
+          in: query
+          description: Opaque nextCursor value, at most 200 characters.
+          schema: { type: string, minLength: 1, maxLength: 200 }
+        - name: date
+          in: query
+          description: Event day in Africa/Casablanca.
+          schema: { $ref: "#/components/schemas/Date" }
+      responses:
+        "200":
+          description: One page of automatic archive events with their current archive state
+          headers: *cache
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MemberAutoArchiveArchived" }
+        "400": *bad
+        "401": *unauth
+        "403": *forbidden
+        "404": *missing
+        "500": *internal
+        "503": *unavailable
+  /members/{memberId}/auto-archive/keep:
+    parameters:
+      - $ref: "#/components/parameters/Organization"
+      - name: memberId
+        in: path
+        required: true
+        schema: { $ref: "#/components/schemas/Uuid" }
+    post:
+      operationId: keepMemberFromAutoArchive
+      description: >-
+        Owner-only Garder for a member with a valid automatic archive notice.
+        Requires AUTO_ARCHIVE_ENABLED=true; otherwise 404 NOT_FOUND before any
+        archive query. Returns the same answer for a repeated call on the same
+        day without writing again. A member no longer eligible answers 409
+        BUSINESS_CONFLICT; an unknown or foreign member answers 404. A suspended
+        gym answers 409 ORGANIZATION_NOT_ACTIVE.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              maxProperties: 0
+            example: {}
+      responses:
+        "200":
+          description: The member is kept from automatic archive until the sixth-month anniversary
+          headers: *cache
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MemberAutoArchiveKeep" }
+        "400": *bad
+        "401": *unauth
+        "403": *forbidden
+        "404": *missing
+        "409": *conflict
+        "500": *internal
+        "503": *unavailable
+  /subscription:
+    parameters:
+      - $ref: "#/components/parameters/Organization"
+    get:
+      operationId: ownerSubscription
+      description: >-
+        Owner-only read of the selected gym's current GymTrack subscription,
+        member usage count, and expiry reminder classification in the gym's time zone.
+        Non-owner roles and other gyms are refused with 403.
+      parameters:
+        - $ref: "#/components/parameters/WorkspaceProjection"
+      responses:
+        "200":
+          description: Current GymTrack subscription for the selected gym, or null when none is configured.
+          headers: *cache
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [subscription]
+                properties:
+                  subscription:
+                    oneOf:
+                      - $ref: "#/components/schemas/OwnerSubscription"
+                      - type: "null"
+        "400": *bad
+        "401": *unauth
+        "403": *forbidden
+        "500": *internal
+        "503": *unavailable
+  /history:
+    parameters:
+      - $ref: "#/components/parameters/Organization"
+    get:
+      operationId: gymHistory
+      description: >-
+        Owner-only history of the sensitive actions done in the selected gym,
+        ordered by createdAt then id, newest first. Any other role is refused with
+        403. Unknown and repeated query parameters, afterId together with beforeId,
+        and from later than to are 400. A cursor that is not a visible line of the
+        gym returns an empty page.
+      parameters:
+        - $ref: "#/components/parameters/WorkspaceProjection"
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 50, default: 25 } }
+        - $ref: "#/components/parameters/SiteFilter"
+        - { name: actorAuthUserId, in: query, schema: { $ref: "#/components/schemas/Uuid" } }
+        - { name: category, in: query, schema: { $ref: "#/components/schemas/GymHistoryCategory" } }
+        - { name: from, in: query, description: First day in Africa/Casablanca, schema: { type: string, format: date } }
+        - { name: to, in: query, description: Last day in Africa/Casablanca (included), schema: { type: string, format: date } }
+        - name: member
+          in: query
+          description: Short member code (124) or displayed member number (GT-000255). Anything else is 400.
+          schema: { type: string, pattern: '^([1-9][0-9]{2,8}|[Gg][Tt]-[0-9]{6,19})$' }
+        - { name: afterId, in: query, description: Lines older than this one, schema: { $ref: "#/components/schemas/Uuid" } }
+        - { name: beforeId, in: query, description: Lines immediately newer than this one, schema: { $ref: "#/components/schemas/Uuid" } }
+      responses:
+        "200":
+          description: One page of the gym history
+          headers: *cache
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/GymHistory"
+                  - $ref: "#/components/schemas/WorkspaceEnvelope"
+        "400": *bad
+        "401": *unauth
+        "403": *forbidden
         "500": *internal
         "503": *unavailable
   /membership-plans:
@@ -729,6 +1299,145 @@ paths:
         "409": *conflict
         "500": *internal
         "503": *unavailable
+  /memberships/record:
+    parameters:
+      - $ref: "#/components/parameters/Organization"
+      - $ref: "#/components/parameters/IdempotencyKey"
+    post:
+      operationId: recordMembership
+      description: |
+        Creates one Membership with its period, paid in cash now or to be paid
+        later, inside a single transaction. Requires memberships.create,
+        periods.generate, memberships.read, periods.read, members.read and
+        plans.read; payment cash also requires payments.collect. The 4-digit
+        PIN is verified before any write when the payment PIN is activated,
+        the plan is paid and payment is cash.
+
+        price, startDate and endDate are the terms the person saw. A plan that
+        no longer matches them answers 200 with the current terms and records
+        nothing. A membership of the same plan on overlapping dates is a 409.
+        A zero-price plan records an exempt period and no payment. The same
+        Idempotency-Key and body return the stored result; a different body
+        under the same key conflicts.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RecordMembership" }
+            example:
+              {
+                siteId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+                memberId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+                planId: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+                startDate: "2026-12-01",
+                endDate: "2026-12-31",
+                price: "200.00",
+                payment: later,
+              }
+      responses:
+        "200":
+          description: Current terms of a changed plan. Nothing was created and no key was recorded.
+          headers: *cache
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MembershipChanged" }
+        "201":
+          description: Recorded membership or replay of the same key and body; live scope rechecked.
+          headers: *cache
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RecordedMembership" }
+        "400": *bad
+        "401": *unauth
+        "403": *forbidden
+        "404": *missing
+        "409": *conflict
+        "500": *internal
+        "503": *unavailable
+  /memberships/{membershipId}/settlement:
+    parameters:
+      - $ref: "#/components/parameters/Organization"
+      - $ref: "#/components/parameters/IdempotencyKey"
+      - name: membershipId
+        in: path
+        required: true
+        schema: { $ref: "#/components/schemas/Uuid" }
+    post:
+      operationId: settleMembership
+      description: |
+        Records the amount of an existing membership that has none yet, paid in
+        cash now or to be paid later. The amount is the price agreed when the
+        membership was created, and price must equal it. A membership that
+        already has an amount, or whose dates do not cover whole months of its
+        plan, is a 409. Requires periods.generate, periods.read,
+        memberships.read, members.read and plans.read; payment cash also
+        requires payments.collect and follows the payment PIN.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SettleMembership" }
+            example: { price: "200.00", payment: later }
+      responses:
+        "201":
+          description: Recorded amount or replay of the same key and body; live scope rechecked.
+          headers: *cache
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RecordedMembership" }
+        "400": *bad
+        "401": *unauth
+        "403": *forbidden
+        "404": *missing
+        "409": *conflict
+        "500": *internal
+        "503": *unavailable
+  /memberships/{membershipId}/cancel-unpaid:
+    parameters:
+      - $ref: "#/components/parameters/Organization"
+      - $ref: "#/components/parameters/IdempotencyKey"
+      - name: membershipId
+        in: path
+        required: true
+        schema: { $ref: "#/components/schemas/Uuid" }
+    post:
+      operationId: cancelUnpaidMembership
+      description: |
+        Owner only. Cancels a membership recorded by mistake together with its
+        unpaid amount, so the same dates can be used again. A membership with
+        any payment, even a corrected one, is a 409. Nothing is deleted; the
+        reason is kept in the gym history.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [reason]
+              properties:
+                reason: { type: string, minLength: 1, maxLength: 500 }
+            example: { reason: Mauvaise formule }
+      responses:
+        "200":
+          description: Cancelled membership or replay of the same key and body.
+          headers: *cache
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [id, status]
+                properties:
+                  id: { $ref: "#/components/schemas/Uuid" }
+                  status: { type: string, enum: [cancelled] }
+        "400": *bad
+        "401": *unauth
+        "403": *forbidden
+        "404": *missing
+        "409": *conflict
+        "500": *internal
+        "503": *unavailable
   /memberships/{membershipId}:
     parameters:
       - $ref: "#/components/parameters/Organization"
@@ -815,13 +1524,18 @@ paths:
         effective periods.read action. After credential and scope checks
         succeed, the response streams one JSON object per newline: first the
         selected workspace (the same projection as a workspace-wrapped read),
-        then upcoming, expired and overdue before summary. Unauthorized sections are omitted. A null
-        value indicates that the section query failed independently. The
-        server may terminate an open stream if the request deadline expires.
-        With entry=login and no organization header, the server resolves the
-        entry inside the same gated transaction: one ordinary workspace streams
-        exactly as above, and every other account state streams a single route
-        line and runs no scope, workspace or section query.
+        then setupChecklist for an active Owner whose checklist is visible,
+        then upcoming, expired and overdue before summary. Unauthorized
+        sections are omitted. A null value indicates that the section query
+        failed independently. The setupChecklist line is also null when that
+        section query fails; hidden checklists, non-Owner roles, suspended
+        organizations and existing gyms backfilled as hidden omit it entirely.
+        The server may terminate an open stream if the request deadline
+        expires. With entry=login and no organization header, the server
+        resolves the entry inside the same gated transaction: one ordinary
+        workspace streams exactly as above, and every other account state
+        streams a single route line and runs no scope, workspace or section
+        query.
       parameters:
         - name: entry
           in: query
@@ -856,6 +1570,38 @@ paths:
           description: Service unavailable or CREDENTIAL_STATUS_UNAVAILABLE
           headers: *cache
           content: *overviewErrors
+  /setup-checklist:
+    parameters:
+      - $ref: "#/components/parameters/Organization"
+    patch:
+      operationId: updateSetupChecklist
+      description: >-
+        Owner-only state of the dashboard setup checklist. hide and reopen
+        change visibility without changing skipped steps; skip and unskip
+        change only the optional staff step. Each action is idempotent and
+        returns the resulting state directly, never wrapped in a workspace
+        envelope. Active Owners may call it; Managers, custom roles, foreign
+        Owners and suspended organizations are refused.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SetupChecklistUpdate" }
+            example: { action: hide }
+      responses:
+        "200":
+          description: Current checklist visibility and skipped steps
+          headers: *cache
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SetupChecklistUpdateState" }
+        "400": *bad
+        "401": *unauth
+        "403": *forbidden
+        "404": *missing
+        "409": *conflict
+        "500": *internal
+        "503": *unavailable
   /membership-deadlines:
     parameters:
       - $ref: "#/components/parameters/Organization"
@@ -939,6 +1685,395 @@ paths:
                   message: { type: string }
         "500": *internal
         "503": *unavailable
+  /membership-deadlines/reminder-queue:
+    parameters:
+      - $ref: "#/components/parameters/Organization"
+    get:
+      operationId: listReminderQueue
+      description: |
+        The people to remind for one deadlines view, in the order of that list,
+        with one line per member: the first one, or a membership that ends later
+        in the list when nothing is owed on the first. Reads at most the first
+        500 rows of the list. Same rights and refusals as the deadlines list.
+      parameters:
+        - $ref: "#/components/parameters/WorkspaceProjection"
+        - *deadlineView
+        - $ref: "#/components/parameters/SiteFilter"
+      responses:
+        "200":
+          description: The people to remind
+          headers: *cache
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/ReminderQueue"
+                  - $ref: "#/components/schemas/WorkspaceEnvelope"
+        "400": *bad
+        "401": *unauth
+        "403": *forbidden
+        "500": *internal
+        "503": *unavailable
+  /membership-deadlines/{membershipId}/reminder-state:
+    parameters:
+      - $ref: "#/components/parameters/Organization"
+      - name: membershipId
+        in: path
+        required: true
+        schema: { $ref: "#/components/schemas/Uuid" }
+    get:
+      operationId: getReminderState
+      description: |
+        Whether one member still needs the reminder of a view, compared with
+        what the caller saw at the start. Requires memberships.read and
+        members.read, plus periods.read for overdue. A hidden or unknown
+        membership is a 404, also after a move to a site the caller cannot see.
+      parameters:
+        - $ref: "#/components/parameters/WorkspaceProjection"
+        - name: view
+          in: query
+          required: true
+          schema: { type: string, enum: [today, upcoming, overdue, expired] }
+        - name: siteId
+          in: query
+          required: true
+          description: The site of the member at the start. It is compared, and never gives access.
+          schema: { $ref: "#/components/schemas/Uuid" }
+        - name: periodId
+          in: query
+          required: false
+          description: Required for overdue, where it names the period to check. Not used by the other views.
+          schema: { $ref: "#/components/schemas/Uuid" }
+        - name: owed
+          in: query
+          required: true
+          description: Whether an amount was due at the start. Ignored for overdue and without periods.read.
+          schema: { type: string, enum: ["true", "false"] }
+      responses:
+        "200":
+          description: The current list row, or the reason to skip the member
+          headers: *cache
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/ReminderState"
+                  - $ref: "#/components/schemas/WorkspaceEnvelope"
+        "400": *bad
+        "401": *unauth
+        "403": *forbidden
+        "404": *missing
+        "500": *internal
+        "503": *unavailable
+  /closures:
+    parameters:
+      - $ref: "#/components/parameters/Organization"
+    get:
+      operationId: listClosures
+      description: >-
+        Site closures of the selected gym, newest first. Owners read every site;
+        a custom role needs closures.manage and reads only assigned sites.
+        Legacy Managers are refused with 403. An inaccessible siteId query is
+        refused with 403. Requires an activated closures.manage action.
+      parameters:
+        - $ref: "#/components/parameters/WorkspaceProjection"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/SiteFilter"
+      responses:
+        "200":
+          description: Page of closures
+          headers: *cache
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/ClosureList"
+                  - $ref: "#/components/schemas/WorkspaceEnvelope"
+        "400": *bad
+        "401": *unauth
+        "403": *forbidden
+        "500": *internal
+        "503": *unavailable
+    post:
+      operationId: createClosure
+      description: >-
+        Records an immutable site closure. Only dates on the closure are stored;
+        memberships are extended by POST /closures/{id}/extend. An inaccessible
+        or foreign site and an inactive organization are refused without a row.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateClosure" }
+            example:
+              {
+                siteId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+                startsOn: "2026-02-10",
+                endsOn: "2026-02-14",
+                reason: "Travaux dans la salle",
+              }
+      responses:
+        "201":
+          description: Created closure, or the one already created by the same key and body
+          headers: *cache
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ClosureDetail" }
+        "400": *bad
+        "401": *unauth
+        "403": *forbidden
+        "404": *missing
+        "409": *conflict
+        "500": *internal
+        "503": *unavailable
+  /closures/preview:
+    parameters:
+      - $ref: "#/components/parameters/Organization"
+    post:
+      operationId: previewClosure
+      description: >-
+        Computes, without writing, which active non-archived memberships at the
+        site lose days inside the inclusive closure dates and how their end
+        dates would move. Returns one page of candidates ordered by name using
+        limit (default 25, maximum 100) and offset; concernedCount is the full
+        count and hasMore says whether another page exists. Only the fields
+        needed by the preview are returned. Dates already compensated by an
+        active extension day are not counted again.
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Offset"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ClosureDates" }
+            example:
+              {
+                siteId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+                startsOn: "2026-02-10",
+                endsOn: "2026-02-14",
+              }
+      responses:
+        "200":
+          description: Closure preview page and total concerned count
+          headers: *cache
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ClosurePreview" }
+        "400": *bad
+        "401": *unauth
+        "403": *forbidden
+        "404": *missing
+        "409": *conflict
+        "500": *internal
+        "503": *unavailable
+  /closures/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Organization"
+      - name: id
+        in: path
+        required: true
+        schema: { $ref: "#/components/schemas/Uuid" }
+    get:
+      operationId: getClosure
+      description: >-
+        One closure with its extension counts and one page of candidates ordered
+        by name. concernedCount is the full count; limit and offset default to
+        25 and 0 with a maximum of 100 and 100000, and hasMore says whether
+        another page exists. A foreign or unauthorized closure is 403 or 404
+        with no data.
+      parameters:
+        - $ref: "#/components/parameters/WorkspaceProjection"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Offset"
+      responses:
+        "200":
+          description: Closure detail page
+          headers: *cache
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/ClosureDetail"
+                  - $ref: "#/components/schemas/WorkspaceEnvelope"
+        "400": *bad
+        "401": *unauth
+        "403": *forbidden
+        "404": *missing
+        "500": *internal
+        "503": *unavailable
+  /closures/{id}/extend:
+    parameters:
+      - $ref: "#/components/parameters/Organization"
+      - name: id
+        in: path
+        required: true
+        schema: { $ref: "#/components/schemas/Uuid" }
+    post:
+      operationId: extendClosure
+      description: >-
+        Extends the eligible concerned memberships by the closure days each
+        actually loses, shifting all non-cancelled periods and recording each
+        change in history in the same transaction. Omit membershipIds to extend
+        every eligible candidate, or send membershipIds to bound one request to
+        1 to 200 unique memberships, as the Web does for its displayed page.
+        Safe to repeat: a membership already extended by this closure is
+        reported in alreadyExtended and gains no days. Extending also moves later
+        non-cancelled memberships of the same customer when a renewal would overlap
+        the new end date, recording their before/after start and end dates; an unsafe
+        chain is returned in skipped without failing the rest of the batch. Payments
+        and receipts never change. The returned detail is the first page.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ExtendClosure" }
+            example: {}
+      responses:
+        "200":
+          description: Extension result and updated detail
+          headers: *cache
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ClosureExtendResult" }
+        "400": *bad
+        "401": *unauth
+        "403": *forbidden
+        "404": *missing
+        "409": *conflict
+        "500": *internal
+        "503": *unavailable
+  /closures/{id}/undo:
+    parameters:
+      - $ref: "#/components/parameters/Organization"
+      - name: id
+        in: path
+        required: true
+        schema: { $ref: "#/components/schemas/Uuid" }
+    post:
+      operationId: undoClosure
+      description: >-
+        Restores the start dates, end dates and periods changed by this closure's
+        active extensions and marks them undone in history. A customer chain is
+        skipped with reason changed or successor_site and left untouched when any
+        extended membership is no longer active, its dates or a recorded period no
+        longer match the extension, another non-cancelled period was added, a newer
+        membership of the same customer was created after the extension, or the
+        actor cannot manage an extended renewal's site. The returned detail is the
+        first page.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UndoClosure" }
+            example: {}
+      responses:
+        "200":
+          description: Undo result and updated detail
+          headers: *cache
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ClosureUndoResult" }
+        "400": *bad
+        "401": *unauth
+        "403": *forbidden
+        "404": *missing
+        "409": *conflict
+        "500": *internal
+        "503": *unavailable
+  /message-texts:
+    parameters:
+      - $ref: "#/components/parameters/Organization"
+    get:
+      operationId: listMessageTexts
+      description: |
+        The WhatsApp texts this gym changed, ordered by message then language.
+        A message and language without a line uses the text of the application.
+        Requires memberships.read and members.read. The texts belong to the
+        gym, so every site reads the same ones. By default the closure message
+        is omitted so already-deployed clients keep their known message set;
+        include=closure reads it. Any other include value is 400.
+      parameters:
+        - $ref: "#/components/parameters/WorkspaceProjection"
+        - name: include
+          in: query
+          required: false
+          description: Send closure to include the site closure message.
+          schema: { type: string, enum: [closure] }
+      responses:
+        "200":
+          description: The changed texts of the gym
+          headers: *cache
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/MessageTexts"
+                  - $ref: "#/components/schemas/WorkspaceEnvelope"
+        "400": *bad
+        "401": *unauth
+        "403": *forbidden
+        "500": *internal
+        "503": *unavailable
+  /message-texts/{message}/{language}:
+    parameters:
+      - $ref: "#/components/parameters/Organization"
+      - name: message
+        in: path
+        required: true
+        schema: { $ref: "#/components/schemas/MessageTextMessage" }
+      - name: language
+        in: path
+        required: true
+        schema: { $ref: "#/components/schemas/ReminderLanguage" }
+    put:
+      operationId: saveMessageText
+      description: |
+        Owner only. Saves the text of one message in one language and returns
+        it as stored. The last save wins. Saving the same text again changes
+        nothing and writes no history line.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SaveMessageText" }
+            example: { body: "Bonjour {prenom}, votre abonnement chez {salle} se termine le {date}.", closing: null }
+      responses:
+        "200":
+          description: The saved text
+          headers: *cache
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MessageText" }
+        "400": *bad
+        "401": *unauth
+        "403": *forbidden
+        "409": *conflict
+        "500": *internal
+        "503": *unavailable
+    delete:
+      operationId: restoreMessageText
+      description: |
+        Owner only. Deletes the saved text of one message in one language, so
+        the text of the application is used again. The answer is the same when
+        no text was saved.
+      responses:
+        "204":
+          description: The text of the application is used
+          headers: *cache
+        "400": *bad
+        "401": *unauth
+        "403": *forbidden
+        "409": *conflict
+        "500": *internal
+        "503": *unavailable
 components:
   securitySchemes:
     SupabaseBearer: { type: http, scheme: bearer, bearerFormat: JWT }
@@ -979,13 +2114,27 @@ components:
       description: >-
         Optional search term owned by GYM-40. Trimmed before validation, maximum
         100 characters after trim; blank or omitted means no search and omits the
-        filter. Search is a case-insensitive literal prefix over firstName,
-        lastName and the stored normalized phone, or an exact displayed member
-        number (GT- followed by at least six digits). An exact member number uses
-        number matching only. Both searches apply the authorized
-        organization/site predicate. Email and notes are never
-        searched, and the term is not phone-normalized. The SQL implementation
-        must treat % and _ as literal user characters by escaping LIKE wildcards
+        filter. A name is found when the term starts the full name in either
+        order, first name first or last name first. Capitals, accents, Arabic
+        short vowels, apostrophes, hyphens, dots and repeated spaces do not
+        matter. Joined words, repeated letters and a short reviewed list of usual
+        spellings also match, as variants, when the term has a letter. Exact
+        matches come first, then
+        variants, each by descending creation time and ID. A term of one
+        character returns the first page only, with hasMore false; a later page
+        is empty. Search is also a case-insensitive literal prefix over the
+        stored normalized phone. It also finds the phone when
+        the term is a full number in any format the Phone schema accepts, or when
+        it is 4 to 15 digits that end the stored phone. Spaces, dots, hyphens and
+        parentheses between these digits are ignored. An exact displayed member
+        number (GT- followed by at least six digits) uses number matching only.
+        A term of 3 to 9 digits that does not start with 0 also matches the
+        member with exactly that short code. With `include=search`, the order is
+        exact short code, old displayed number, full phone, end or beginning of
+        a phone, exact names, then name variants.
+        Every search applies the authorized organization/site predicate. Email
+        and notes are never searched. The SQL implementation
+        must treat % and _ as literal user characters
         and must use parameterized statements only. Repeated q is 400.
       schema: { $ref: "#/components/schemas/SearchTerm" }
     PlanSearch:
@@ -1025,7 +2174,9 @@ components:
       content: *errorContent
     Conflict:
       description: >-
-        409 ORGANIZATION_NOT_ACTIVE or BUSINESS_CONFLICT. BUSINESS_CONFLICT is
+        409 ORGANIZATION_NOT_ACTIVE, MEMBERSHIP_STILL_RUNNING, MEMBER_ARCHIVED,
+            MEMBER_LIMIT_REACHED or
+        BUSINESS_CONFLICT. BUSINESS_CONFLICT is
         raised only for expected foreign key (SQLSTATE 23503) and unique
         (23505) integrity failures reached after the request has already passed
         scoped lookups. Transient concurrency failures such as serialization
@@ -1053,6 +2204,146 @@ components:
       headers: *cache
       content: *gateErrorContent
   schemas:
+    GymHistoryCategory:
+      type: string
+      enum: [member, membership, payment, staff, role, plan, site, settings]
+    GymHistoryPerson:
+      type: object
+      additionalProperties: false
+      required: [authUserId, name]
+      properties:
+        authUserId: { $ref: "#/components/schemas/Uuid" }
+        name: { type: [string, "null"] }
+    GymHistoryEntry:
+      type: object
+      additionalProperties: false
+      required: [id, action, category, createdAt, siteId, actor, member, target, membershipId, amountMinor, reason, changes, erasedFields, permissions, sites, duplicateCodes, messageText, membershipTerms, importSummary, importResult]
+      properties:
+        id: { $ref: "#/components/schemas/Uuid" }
+        action: { type: string, description: Event type. Later versions may add values. }
+        category: { $ref: "#/components/schemas/GymHistoryCategory" }
+        createdAt: { type: string, format: date-time }
+        siteId:
+          oneOf:
+            - $ref: "#/components/schemas/Uuid"
+            - { type: "null" }
+        actor:
+          oneOf:
+            - $ref: "#/components/schemas/GymHistoryPerson"
+            - { type: "null" }
+        member:
+          type: [object, "null"]
+          additionalProperties: false
+          required: [id, code, name, available]
+          properties:
+            id: { $ref: "#/components/schemas/Uuid" }
+            code: { type: [string, "null"], description: "Code stored on the line, else the live code" }
+            name: { type: [string, "null"], description: "Current name, null once the member is removed" }
+            available: { type: boolean, description: The member still exists }
+        target:
+          type: object
+          additionalProperties: false
+          required: [type, id, name]
+          properties:
+            type: { type: string, enum: [member, membership, payment, membership_plan, staff_membership, staff_role, site, cash_settings, message_texts, organization, member_import] }
+            id: { $ref: "#/components/schemas/Uuid" }
+            name: { type: [string, "null"] }
+        membershipId:
+          oneOf:
+            - $ref: "#/components/schemas/Uuid"
+            - { type: "null" }
+        amountMinor: { type: [string, "null"], pattern: '^(0|[1-9][0-9]{0,18})$' }
+        reason: { type: [string, "null"] }
+        changes:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [field, from, to]
+            properties:
+              field:
+                type: string
+                enum: [fullName, firstName, lastName, phone, email, status, planName, startDate, endDate, name, description, durationMonths, price, currency, isActive, roleName, timezone, cashPinRequired]
+              from: { type: [string, "null"] }
+              to: { type: [string, "null"] }
+        erasedFields:
+          type: array
+          description: Changed personal fields whose values no longer exist.
+          items: { type: string, enum: [fullName, firstName, lastName, phone, email, reason] }
+        permissions:
+          type: [object, "null"]
+          additionalProperties: false
+          required: [added, removed]
+          properties:
+            added: { type: array, items: { type: string } }
+            removed: { type: array, items: { type: string } }
+        sites:
+          type: [object, "null"]
+          additionalProperties: false
+          required: [addedIds, removedIds]
+          properties:
+            addedIds: { type: array, items: { $ref: "#/components/schemas/Uuid" } }
+            removedIds: { type: array, items: { $ref: "#/components/schemas/Uuid" } }
+        duplicateCodes:
+          type: array
+          maxItems: 5
+          description: Codes of the similar members accepted when the member was created, empty for any other action.
+          items: { $ref: "#/components/schemas/MemberCode" }
+        messageText:
+          type: [object, "null"]
+          additionalProperties: false
+          description: The WhatsApp text that was changed or restored, null for any other action. The text itself is never recorded.
+          required: [message, language]
+          properties:
+            message: { $ref: "#/components/schemas/MessageTextMessage" }
+            language: { $ref: "#/components/schemas/ReminderLanguage" }
+        membershipTerms:
+          type: [object, "null"]
+          additionalProperties: false
+          description: Terms of a membership recorded as not paid, or cancelled while not paid. Null for any other action.
+          required: [planName, priceMinor, startDate, endDate]
+          properties:
+            planName: { type: string }
+            priceMinor: { $ref: "./payment-periods-api.yaml#/components/schemas/MinorUnits" }
+            startDate: { $ref: "#/components/schemas/Date" }
+            endDate: { $ref: "#/components/schemas/Date" }
+        importSummary:
+          type: [object, "null"]
+          additionalProperties: false
+          description: Row counts of a cancelled member import, null for any other action. No personal value is kept.
+          required: [totalRows, readyRows, duplicateRows, errorRows, skippedRows, correctedRows]
+          properties:
+            totalRows: { type: integer, minimum: 0, maximum: 100000 }
+            readyRows: { type: integer, minimum: 0, maximum: 100000 }
+            duplicateRows: { type: integer, minimum: 0, maximum: 100000 }
+            errorRows: { type: integer, minimum: 0, maximum: 100000 }
+            skippedRows: { type: integer, minimum: 0, maximum: 100000 }
+            correctedRows: { type: integer, minimum: 0, maximum: 100000 }
+        importResult:
+          type: [object, "null"]
+          additionalProperties: false
+          description: Row counts of a completed member import, null for any other action. No personal value is kept.
+          required: [imported, refused, skipped, waiting]
+          properties:
+            imported: { type: integer, minimum: 0, maximum: 100000 }
+            refused: { type: integer, minimum: 0, maximum: 100000 }
+            skipped: { type: integer, minimum: 0, maximum: 100000 }
+            waiting: { type: integer, minimum: 0, maximum: 100000 }
+    GymHistory:
+      type: object
+      additionalProperties: false
+      required: [items, hasNewer, hasOlder]
+      properties:
+        items: { type: array, maxItems: 50, items: { $ref: "#/components/schemas/GymHistoryEntry" } }
+        hasNewer: { type: boolean }
+        hasOlder: { type: boolean }
+        selectedActor:
+          description: >-
+            Present only when actorAuthUserId was sent. null when that person never
+            belonged to the gym.
+          oneOf:
+            - $ref: "#/components/schemas/GymHistoryPerson"
+            - { type: "null" }
     WorkspaceEnvelope:
       type: object
       additionalProperties: false
@@ -1135,6 +2426,10 @@ components:
       maxProperties: 1
       properties:
         workspace: { $ref: "#/components/schemas/SelectedWorkspace" }
+        setupChecklist:
+          oneOf:
+            - $ref: "#/components/schemas/SetupChecklist"
+            - { type: "null" }
         route:
           description: >-
             Only with entry=login, as the only line. start covers a platform
@@ -1159,6 +2454,53 @@ components:
           oneOf:
             - $ref: "./payment-periods-api.yaml#/components/schemas/CashSummary"
             - { type: "null" }
+    SetupChecklist:
+      type: object
+      additionalProperties: false
+      required: [steps, skippedSteps]
+      properties:
+        steps:
+          type: object
+          additionalProperties: false
+          required: [gym, plan, member, staff, payment]
+          properties:
+            gym: { type: boolean }
+            plan: { type: boolean }
+            member: { type: boolean }
+            staff: { type: boolean }
+            payment: { type: boolean }
+        skippedSteps:
+          type: array
+          uniqueItems: true
+          maxItems: 1
+          items: { type: string, enum: [staff] }
+    SetupChecklistUpdate:
+      type: object
+      additionalProperties: false
+      required: [action]
+      properties:
+        action: { type: string, enum: [hide, reopen, skip, unskip] }
+        step: { type: string, enum: [staff] }
+      oneOf:
+        - properties: { action: { const: hide } }
+          not: { required: [step] }
+        - properties: { action: { const: reopen } }
+          not: { required: [step] }
+        - properties: { action: { const: skip } }
+          required: [step]
+        - properties: { action: { const: unskip } }
+          required: [step]
+    SetupChecklistUpdateState:
+      type: object
+      additionalProperties: false
+      required: [visible, skippedSteps]
+      properties:
+        visible: { type: boolean }
+        skippedSteps:
+          type: array
+          uniqueItems: true
+          maxItems: 1
+          items: { type: string, enum: [staff] }
     CredentialGateError:
       type: object
       additionalProperties: false
@@ -1178,11 +2520,60 @@ components:
           type: array
           items: { $ref: "#/components/schemas/MembershipDeadline" }
         hasMore: { type: boolean }
+    ReminderQueue:
+      type: object
+      additionalProperties: false
+      required: [items, hasMore]
+      properties:
+        items:
+          type: array
+          maxItems: 500
+          items: { $ref: "#/components/schemas/ReminderPerson" }
+        hasMore:
+          description: The list has more than the 500 rows that were read.
+          type: boolean
+    ReminderPerson:
+      type: object
+      additionalProperties: false
+      description: Each field has the same meaning as in MembershipDeadline.
+      required: [membershipId, memberId, siteId, periodId, name, phone, amountMinor]
+      properties:
+        membershipId: { $ref: "#/components/schemas/Uuid" }
+        memberId: { $ref: "#/components/schemas/Uuid" }
+        siteId: { $ref: "#/components/schemas/Uuid" }
+        periodId:
+          anyOf:
+            - $ref: "#/components/schemas/Uuid"
+            - type: "null"
+        name: { type: string }
+        phone: { type: [string, "null"] }
+        amountMinor:
+          anyOf:
+            - $ref: "./payment-periods-api.yaml#/components/schemas/MinorUnits"
+            - type: "null"
+    ReminderState:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [result, item]
+          properties:
+            result: { type: string, const: current }
+            item: { $ref: "#/components/schemas/MembershipDeadline" }
+        - type: object
+          additionalProperties: false
+          required: [result, reason]
+          properties:
+            result: { type: string, const: skipped }
+            reason: { type: string, enum: [paid, renewed, moved, cancelled, gone] }
+    MemberCode:
+      type: string
+      description: Short code given by the database, unique inside one organization.
+      pattern: '^[1-9][0-9]{2,}$'
     MembershipDeadline:
       type: object
       additionalProperties: false
       description: The plan name is null when the caller cannot read the plan; planId is always reported.
-      required: [membershipId, periodId, name, memberNumber, phone, site, plan, planId, date, paymentState]
+      required: [membershipId, periodId, name, firstName, memberNumber, memberCode, phone, site, plan, planId, date, paymentState, memberId, siteId, amountMinor]
       properties:
         membershipId: { $ref: "#/components/schemas/Uuid" }
         periodId:
@@ -1190,13 +2581,25 @@ components:
             - $ref: "#/components/schemas/Uuid"
             - type: "null"
         name: { type: string }
+        firstName: { type: string, description: First name of the member for the messages of the gym. }
         memberNumber: { type: string, pattern: '^GT-[0-9]{6,}$' }
+        memberCode: { $ref: "#/components/schemas/MemberCode" }
         phone: { type: [string, "null"] }
         site: { type: string }
         plan: { type: [string, "null"] }
         planId: { $ref: "#/components/schemas/Uuid" }
         date: { type: string, format: date }
         paymentState: { type: string, enum: [paid, unpaid, overdue, exempt, review] }
+        memberId: { $ref: "#/components/schemas/Uuid" }
+        siteId: { $ref: "#/components/schemas/Uuid" }
+        amountMinor:
+          description: >-
+            Price of the period while it is expected and not settled. Null when it
+            is paid or exempt, when there is no period, and when the caller cannot
+            read periods.
+          anyOf:
+            - $ref: "./payment-periods-api.yaml#/components/schemas/MinorUnits"
+            - type: "null"
     Uuid:
       type: string
       format: uuid
@@ -1223,10 +2626,18 @@ components:
     Phone:
       type: [string, "null"]
       description: >-
-        Trim then remove only ASCII spaces, hyphens and parentheses. Local
-        0[5-7] plus eight digits becomes +212 plus the final nine digits.
-        Otherwise require + followed by 8-15 digits, first nonzero. Reject blank,
-        letters, extensions and unprefixed international numbers. Output normalized.
+        Trim, then ignore spaces (also non-breaking), dots, hyphens and
+        parentheses. A leading 00 means +. A 0 after the country code, with or
+        without parentheses, is dropped for 31, 32, 33, 41, 44 and 49, where it is
+        never part of the number. Other foreign numbers keep a plain 0, and are
+        rejected when it is written (0), because it can be read in two ways.
+        A Moroccan number is nine digits starting with 5, 6 or 7, alone or after
+        0, 212, +212 or 00212, with an optional 0 after 212. It becomes +212 plus
+        these nine digits. Any other number needs its country code with + or 00
+        and 8-15 digits, first nonzero, and is kept as + and digits. Reject blank,
+        letters, extensions, foreign numbers without + or 00, other +212 numbers,
+        and 00 followed directly by a nine-digit Moroccan number, because it can
+        be read in two ways. Output normalized.
         Invalid non-null input returns 400 INVALID_MEMBER_PHONE.
     Email:
       type: [string, "null"]
@@ -1259,45 +2670,180 @@ components:
         whitespace-only value means no search and normalizes to the filter being
         omitted. A longer value, a non-string value or a repeated parameter is
         400 VALIDATION_ERROR.
+    FullName:
+      type: string
+      minLength: 1
+      maxLength: 200
+      description: Member full name stored as one text value (trimmed; never split).
     CreateMember:
       type: object
       additionalProperties: false
-      required: [siteId, firstName, lastName]
+      required: [siteId]
+      description: Provide fullName (preferred) or legacy firstName and lastName.
       properties:
         siteId: { $ref: "#/components/schemas/Uuid" }
+        fullName: { $ref: "#/components/schemas/FullName" }
         firstName: { $ref: "#/components/schemas/Name" }
         lastName: { $ref: "#/components/schemas/Name" }
         phone: { $ref: "#/components/schemas/Phone" }
         email: { $ref: "#/components/schemas/Email" }
         status: { $ref: "#/components/schemas/MemberStatus" }
+        confirmedDuplicateIds: { $ref: "#/components/schemas/ConfirmedDuplicateIds" }
+    ConfirmedDuplicateIds:
+      type: array
+      maxItems: 5
+      uniqueItems: true
+      description: >-
+        Its presence asks for the duplicate check. It holds the ids of the
+        possible duplicates the person has seen and accepts, and is empty on the
+        first save. An id the person may not see is ignored without a sign.
+      items: { $ref: "#/components/schemas/Uuid" }
+    PossibleDuplicates:
+      type: object
+      additionalProperties: false
+      required: [possibleDuplicates]
+      properties:
+        possibleDuplicates:
+          type: array
+          minItems: 1
+          maxItems: 5
+          description: Members the person may see, same phone first, then the newest.
+          items: { $ref: "#/components/schemas/PossibleDuplicate" }
+    PossibleDuplicate:
+      type: object
+      additionalProperties: false
+      required: [id, memberCode, fullName, firstName, lastName, siteId, siteName, samePhone, sameName, archived]
+      properties:
+        id: { $ref: "#/components/schemas/Uuid" }
+        memberCode: { $ref: "#/components/schemas/MemberCode" }
+        fullName: { $ref: "#/components/schemas/FullName" }
+        firstName: { type: string }
+        lastName: { type: string }
+        siteId: { $ref: "#/components/schemas/Uuid" }
+        siteName: { type: string }
+        samePhone: { type: boolean }
+        sameName: { type: boolean, description: Same full name in either order, after the usual spelling variants }
+        archived: { type: boolean, description: The matching member is in the archives }
+        membershipEndDate:
+          description: >-
+            Last end date of the memberships that are not cancelled, null when
+            there is none. Absent when the person may not read memberships.
+          oneOf:
+            - $ref: "#/components/schemas/Date"
+            - { type: "null" }
     PatchMember:
       type: object
       additionalProperties: false
       minProperties: 1
       description: Omitted preserves value; null clears only phone/email. Tenant, site, id and timestamps immutable.
       properties:
+        fullName: { $ref: "#/components/schemas/FullName" }
         firstName: { $ref: "#/components/schemas/Name" }
         lastName: { $ref: "#/components/schemas/Name" }
         phone: { $ref: "#/components/schemas/Phone" }
         email: { $ref: "#/components/schemas/Email" }
         status: { $ref: "#/components/schemas/MemberStatus" }
+    ArchiveMember:
+      type: object
+      additionalProperties: false
+      properties:
+        confirmsRunningMembership:
+          type: boolean
+          default: false
+          description: The person saw that a membership is still running and archives anyway.
+    ReturnMember:
+      type: object
+      additionalProperties: false
+    MemberAutoArchiveReason:
+      type: string
+      enum: [coverage_ended, never_subscribed, returned, kept]
+    MemberAutoArchiveUpcomingItem:
+      type: object
+      additionalProperties: false
+      required: [memberId, fullName, memberCode, siteId, archiveOn, since, reason]
+      properties:
+        memberId: { $ref: "#/components/schemas/Uuid" }
+        fullName: { type: string }
+        memberCode: { type: string }
+        siteId: { $ref: "#/components/schemas/Uuid" }
+        archiveOn: { $ref: "#/components/schemas/Date" }
+        since: { $ref: "#/components/schemas/Date" }
+        reason: { $ref: "#/components/schemas/MemberAutoArchiveReason" }
+    MemberAutoArchiveUpcoming:
+      type: object
+      additionalProperties: false
+      required: [total, nextCursor, items]
+      properties:
+        total: { type: integer, minimum: 0 }
+        nextCursor: { type: [string, "null"], maxLength: 200 }
+        items:
+          type: array
+          maxItems: 50
+          items: { $ref: "#/components/schemas/MemberAutoArchiveUpcomingItem" }
+    MemberAutoArchiveArchivedItem:
+      type: object
+      additionalProperties: false
+      required: [memberId, fullName, memberCode, siteId, archivedAt, stillArchived]
+      properties:
+        memberId: { $ref: "#/components/schemas/Uuid" }
+        fullName: { type: string }
+        memberCode: { type: string }
+        siteId: { $ref: "#/components/schemas/Uuid" }
+        archivedAt: { type: string, format: date-time }
+        stillArchived: { type: boolean }
+    MemberAutoArchiveArchived:
+      type: object
+      additionalProperties: false
+      required: [nextCursor, items]
+      properties:
+        nextCursor: { type: [string, "null"], maxLength: 200 }
+        items:
+          type: array
+          maxItems: 50
+          items: { $ref: "#/components/schemas/MemberAutoArchiveArchivedItem" }
+    MemberAutoArchiveKeep:
+      type: object
+      additionalProperties: false
+      required: [memberId, keptUntil]
+      properties:
+        memberId: { $ref: "#/components/schemas/Uuid" }
+        keptUntil: { $ref: "#/components/schemas/Date" }
+    MoveMember:
+      type: object
+      additionalProperties: false
+      required: [fromSiteId, toSiteId]
+      description: The two sites must differ.
+      properties:
+        fromSiteId: { $ref: "#/components/schemas/Uuid" }
+        toSiteId: { $ref: "#/components/schemas/Uuid" }
+        reason:
+          type: [string, "null"]
+          maxLength: 500
+          description: Optional text for the history line, trimmed. An empty text counts as none.
     RegisterAndCollectInput:
       type: object
       additionalProperties: false
-      required: [siteId, firstName, lastName, planId]
+      required: [siteId, planId]
       description: >-
-        Member fields plus the plan to bill. The member is always created
-        active; there is no status key. Omitted startDate resolves to the
-        site's current local day on first execution only.
+        Member fields (fullName preferred, or legacy firstName and lastName)
+        plus the plan to bill. The member is always created active; there is no
+        status key. Omitted startDate resolves to the site's current local day
+        on first execution only. payment, price and endDate go together and
+        also need startDate.
       properties:
         siteId: { $ref: "#/components/schemas/Uuid" }
+        fullName: { $ref: "#/components/schemas/FullName" }
         firstName: { $ref: "#/components/schemas/Name" }
         lastName: { $ref: "#/components/schemas/Name" }
         phone: { $ref: "#/components/schemas/Phone" }
         email: { $ref: "#/components/schemas/Email" }
         planId: { $ref: "#/components/schemas/Uuid" }
         startDate: { type: string, format: date, pattern: "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" }
+        endDate: { $ref: "#/components/schemas/Date" }
+        price: { $ref: "#/components/schemas/Price" }
+        payment: { $ref: "#/components/schemas/PaymentChoice" }
         pin: { $ref: "./payment-periods-api.yaml#/components/schemas/CashCode" }
+        confirmedDuplicateIds: { $ref: "#/components/schemas/ConfirmedDuplicateIds" }
     RegisterAndCollectResult:
       type: object
       additionalProperties: false
@@ -1306,7 +2852,95 @@ components:
         member: { $ref: "#/components/schemas/Member" }
         membership: { $ref: "#/components/schemas/Membership" }
         periodId: { $ref: "#/components/schemas/Uuid" }
-        receipt: { $ref: "./payment-periods-api.yaml#/components/schemas/ReceiptSummary" }
+        receipt:
+          description: Null when payment is later.
+          anyOf:
+            - $ref: "./payment-periods-api.yaml#/components/schemas/ReceiptSummary"
+            - { type: "null" }
+    PaymentChoice:
+      type: string
+      enum: [cash, later]
+      description: Cash received now, or a membership to be paid later.
+    RecordMembership:
+      type: object
+      additionalProperties: false
+      required: [siteId, memberId, planId, startDate, endDate, price, payment]
+      properties:
+        siteId: { $ref: "#/components/schemas/Uuid" }
+        memberId: { $ref: "#/components/schemas/Uuid" }
+        planId: { $ref: "#/components/schemas/Uuid" }
+        startDate: { $ref: "#/components/schemas/Date" }
+        endDate: { $ref: "#/components/schemas/Date" }
+        price: { $ref: "#/components/schemas/Price" }
+        payment: { $ref: "#/components/schemas/PaymentChoice" }
+        pin: { $ref: "./payment-periods-api.yaml#/components/schemas/CashCode" }
+    SettleMembership:
+      type: object
+      additionalProperties: false
+      required: [price, payment]
+      properties:
+        price: { $ref: "#/components/schemas/Price" }
+        payment: { $ref: "#/components/schemas/PaymentChoice" }
+        pin: { $ref: "./payment-periods-api.yaml#/components/schemas/CashCode" }
+    RecordedMembership:
+      type: object
+      additionalProperties: false
+      required: [id, periodId, receipt]
+      properties:
+        id: { $ref: "#/components/schemas/Uuid" }
+        periodId: { $ref: "#/components/schemas/Uuid" }
+        receipt:
+          description: Null when payment is later.
+          anyOf:
+            - $ref: "./payment-periods-api.yaml#/components/schemas/ReceiptSummary"
+            - { type: "null" }
+    MembershipChanged:
+      type: object
+      additionalProperties: false
+      required: [membershipChanged]
+      properties:
+        membershipChanged:
+          type: object
+          additionalProperties: false
+          description: Current terms of the plan for the requested start date.
+          required: [planId, planName, price, startDate, endDate, planActive]
+          properties:
+            planId: { $ref: "#/components/schemas/Uuid" }
+            planName: { type: string }
+            price: { $ref: "#/components/schemas/Price" }
+            startDate: { $ref: "#/components/schemas/Date" }
+            endDate: { $ref: "#/components/schemas/Date" }
+            planActive: { type: boolean }
+    MembershipSummary:
+      type: object
+      additionalProperties: false
+      required: [membershipId, membershipStatus, membershipStartDate, membershipEndDate, membershipEnded, payment, dueMembershipId, duePeriodId, dueAmountMinor]
+      description: >-
+        The membership that is not cancelled with the latest end date, and the
+        oldest amount still to be paid. The membership fields are null when only
+        an unpaid amount is left; the due fields are null when nothing is owed.
+      properties:
+        membershipId: &optionalId
+          anyOf:
+            - $ref: "#/components/schemas/Uuid"
+            - { type: "null" }
+        membershipStatus: { type: [string, "null"], enum: [active, expired, suspended, null] }
+        membershipStartDate: &optionalDate
+          anyOf:
+            - $ref: "#/components/schemas/Date"
+            - { type: "null" }
+        membershipEndDate: *optionalDate
+        membershipEnded: { type: [boolean, "null"], description: The end date is before the current day of the site. }
+        payment:
+          type: string
+          enum: [paid, unpaid, free, unrecorded]
+          description: unpaid as soon as any amount is owed; unrecorded when no amount was ever recorded.
+        dueMembershipId: *optionalId
+        duePeriodId: *optionalId
+        dueAmountMinor:
+          anyOf:
+            - $ref: "./payment-periods-api.yaml#/components/schemas/MinorUnits"
+            - { type: "null" }
     CreatePlan:
       type: object
       additionalProperties: false
@@ -1360,20 +2994,25 @@ components:
           organizationId,
           siteId,
           memberNumber,
+          memberCode,
+          fullName,
           firstName,
           lastName,
           phone,
           email,
           status,
           photoVersion,
+          archivedAt,
           createdAt,
           updatedAt,
         ]
-      properties:
+      properties: &memberProperties
         siteId: { $ref: "#/components/schemas/Uuid" }
         memberNumber: { type: string, pattern: '^GT-[0-9]{6,}$' }
-        firstName: { $ref: "#/components/schemas/Name" }
-        lastName: { $ref: "#/components/schemas/Name" }
+        memberCode: { $ref: "#/components/schemas/MemberCode" }
+        fullName: { $ref: "#/components/schemas/FullName" }
+        firstName: { type: string }
+        lastName: { type: string }
         phone: { $ref: "#/components/schemas/Phone" }
         email: { $ref: "#/components/schemas/Email" }
         status: { $ref: "#/components/schemas/MemberStatus" }
@@ -1382,10 +3021,377 @@ components:
           anyOf:
             - { $ref: "#/components/schemas/Uuid" }
             - { type: "null" }
+        archivedAt:
+          description: When the member was archived, or null when the member is not in the archives.
+          type: [string, "null"]
+          format: date-time
         id: { $ref: "#/components/schemas/Uuid" }
         organizationId: { $ref: "#/components/schemas/Uuid" }
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
+    MemberWithReminders:
+      type: object
+      additionalProperties: false
+      required: [id, organizationId, siteId, memberNumber, memberCode, fullName, firstName, lastName, phone, email, status, photoVersion, archivedAt, createdAt, updatedAt, reminders]
+      properties:
+        <<: *memberProperties
+        reminders: &memberReminders
+          description: >-
+            At most 5 confirmed reminders of any age, newest first. Null without
+            memberships.read. Overdue reminders are left out without periods.read.
+          anyOf:
+            - type: array
+              maxItems: 5
+              items: { $ref: "#/components/schemas/Reminder" }
+            - { type: "null" }
+    MemberWithMembershipSummary:
+      type: object
+      additionalProperties: false
+      required: [id, organizationId, siteId, memberNumber, memberCode, fullName, firstName, lastName, phone, email, status, photoVersion, archivedAt, createdAt, updatedAt, membershipSummary]
+      properties:
+        <<: *memberProperties
+        membershipSummary: &memberSummary
+          description: Null when the member never had a membership.
+          anyOf:
+            - $ref: "#/components/schemas/MembershipSummary"
+            - { type: "null" }
+    MemberSearchItem:
+      type: object
+      additionalProperties: false
+      required: [id, organizationId, siteId, memberNumber, memberCode, fullName, firstName, lastName, phone, email, status, photoVersion, archivedAt, createdAt, updatedAt, matchReason]
+      properties:
+        <<: *memberProperties
+        matchReason:
+          description: Why the member matches. code is the short code or the old number.
+          type: string
+          enum: [code, phone, name]
+        membershipSummary: *memberSummary
+    MemberProfile:
+      type: object
+      additionalProperties: false
+      required: [id, organizationId, siteId, memberNumber, memberCode, fullName, firstName, lastName, phone, email, status, photoVersion, archivedAt, createdAt, updatedAt, reminders]
+      properties:
+        <<: *memberProperties
+        reminders: *memberReminders
+        membershipSummary: *memberSummary
+    ReminderKind:
+      type: string
+      enum: [expiring, expired, overdue]
+    ReminderLanguage:
+      type: string
+      enum: [fr, darija, en]
+    Reminder:
+      type: object
+      additionalProperties: false
+      required: [id, kind, language, subjectDate, sentAt, sentByName]
+      description: >-
+        A reminder that a staff member said they sent. It does not prove that
+        WhatsApp delivered it. It has no phone, text, user ID, email or site.
+      properties:
+        id: { $ref: "#/components/schemas/Uuid" }
+        kind: { $ref: "#/components/schemas/ReminderKind" }
+        language: { $ref: "#/components/schemas/ReminderLanguage" }
+        subjectDate:
+          type: string
+          format: date
+          description: Due date of the period for overdue, otherwise the end date of the membership, as they were then.
+        sentAt: { type: string, format: date-time }
+        sentByName:
+          type: [string, "null"]
+          maxLength: 120
+          description: Name of the sender at that moment, or null when the account had no name.
+    ClosureDates:
+      type: object
+      additionalProperties: false
+      required: [siteId, startsOn, endsOn]
+      properties:
+        siteId: { $ref: "#/components/schemas/Uuid" }
+        startsOn: { $ref: "#/components/schemas/Date" }
+        endsOn: { $ref: "#/components/schemas/Date" }
+    CreateClosure:
+      type: object
+      additionalProperties: false
+      required: [siteId, startsOn, endsOn, reason]
+      properties:
+        siteId: { $ref: "#/components/schemas/Uuid" }
+        startsOn: { $ref: "#/components/schemas/Date" }
+        endsOn: { $ref: "#/components/schemas/Date" }
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 500
+          description: Trimmed before validation; 1 to 500 characters.
+    ExtendClosure:
+      type: object
+      additionalProperties: false
+      description: Omit membershipIds to extend every eligible concerned membership.
+      properties:
+        membershipIds:
+          type: array
+          minItems: 1
+          maxItems: 200
+          uniqueItems: true
+          items: { $ref: "#/components/schemas/Uuid" }
+    UndoClosure:
+      type: object
+      additionalProperties: false
+      maxProperties: 0
+    ClosureSkipReason:
+      type: string
+      enum: [successor_site, successor_changed, already_extended, overlap]
+    ClosurePreviewCandidate:
+      type: object
+      additionalProperties: false
+      required: [membershipId, name, memberCode, currentEndDate, lostDays, newEndDate, movedCount, movedStartDate, movedEndDate, skipReason]
+      properties:
+        membershipId: { $ref: "#/components/schemas/Uuid" }
+        name: { type: string }
+        memberCode: { type: integer, minimum: 100 }
+        currentEndDate: { $ref: "#/components/schemas/Date" }
+        lostDays: { type: integer, minimum: 0 }
+        newEndDate: { $ref: "#/components/schemas/Date" }
+        movedCount: { type: integer, minimum: 0 }
+        movedStartDate:
+          oneOf:
+            - $ref: "#/components/schemas/Date"
+            - type: "null"
+        movedEndDate:
+          oneOf:
+            - $ref: "#/components/schemas/Date"
+            - type: "null"
+        skipReason:
+          oneOf:
+            - $ref: "#/components/schemas/ClosureSkipReason"
+            - type: "null"
+    ClosurePreview:
+      type: object
+      additionalProperties: false
+      required: [siteId, siteName, startsOn, endsOn, closureDays, concernedCount, limit, offset, hasMore, candidates]
+      properties:
+        siteId: { $ref: "#/components/schemas/Uuid" }
+        siteName: { type: string }
+        startsOn: { $ref: "#/components/schemas/Date" }
+        endsOn: { $ref: "#/components/schemas/Date" }
+        closureDays: { type: integer, minimum: 1 }
+        concernedCount: { type: integer, minimum: 0 }
+        limit: { type: integer, minimum: 1, maximum: 100 }
+        offset: { type: integer, minimum: 0, maximum: 100000 }
+        hasMore: { type: boolean }
+        candidates:
+          type: array
+          maxItems: 100
+          items: { $ref: "#/components/schemas/ClosurePreviewCandidate" }
+    ClosureListItem:
+      type: object
+      additionalProperties: false
+      required: [id, siteId, siteName, startsOn, endsOn, reason, closureDays, createdAt, activeExtensionCount, undoneExtensionCount]
+      properties:
+        id: { $ref: "#/components/schemas/Uuid" }
+        siteId: { $ref: "#/components/schemas/Uuid" }
+        siteName: { type: string }
+        startsOn: { $ref: "#/components/schemas/Date" }
+        endsOn: { $ref: "#/components/schemas/Date" }
+        reason: { type: string, minLength: 1, maxLength: 500 }
+        closureDays: { type: integer, minimum: 1 }
+        createdAt: { type: string, format: date-time }
+        activeExtensionCount: { type: integer, minimum: 0 }
+        undoneExtensionCount: { type: integer, minimum: 0 }
+    ClosureList:
+      type: object
+      additionalProperties: false
+      required: [items, limit, offset, hasMore]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/ClosureListItem" }
+        limit: { type: integer, minimum: 1, maximum: 100 }
+        offset: { type: integer, minimum: 0, maximum: 100000 }
+        hasMore: { type: boolean }
+    ClosureCandidate:
+      type: object
+      additionalProperties: false
+      required: [membershipId, memberId, name, firstName, phone, memberCode, currentEndDate, lostDays, newEndDate, movedCount, movedStartDate, movedEndDate, skipReason, alreadyExtended, extensionStatus, extensionId]
+      properties:
+        membershipId: { $ref: "#/components/schemas/Uuid" }
+        memberId: { $ref: "#/components/schemas/Uuid" }
+        name: { type: string }
+        firstName: { type: string }
+        phone: { type: [string, "null"] }
+        memberCode: { type: integer, minimum: 100 }
+        currentEndDate: { $ref: "#/components/schemas/Date" }
+        lostDays: { type: integer, minimum: 0 }
+        newEndDate: { $ref: "#/components/schemas/Date" }
+        movedCount: { type: integer, minimum: 0 }
+        movedStartDate:
+          oneOf:
+            - $ref: "#/components/schemas/Date"
+            - type: "null"
+        movedEndDate:
+          oneOf:
+            - $ref: "#/components/schemas/Date"
+            - type: "null"
+        skipReason:
+          oneOf:
+            - $ref: "#/components/schemas/ClosureSkipReason"
+            - type: "null"
+        alreadyExtended: { type: boolean }
+        extensionStatus: { type: [string, "null"], enum: [active, undone, null] }
+        extensionId:
+          oneOf:
+            - $ref: "#/components/schemas/Uuid"
+            - type: "null"
+    ClosureDetail:
+      type: object
+      additionalProperties: false
+      required: [closure, closureDays, concernedCount, limit, offset, hasMore, activeExtensionCount, undoneExtensionCount, candidates]
+      properties:
+        closure:
+          type: object
+          additionalProperties: false
+          required: [id, organizationId, siteId, siteName, startsOn, endsOn, reason, createdAt, createdByAuthUserId]
+          properties:
+            id: { $ref: "#/components/schemas/Uuid" }
+            organizationId: { $ref: "#/components/schemas/Uuid" }
+            siteId: { $ref: "#/components/schemas/Uuid" }
+            siteName: { type: string }
+            startsOn: { $ref: "#/components/schemas/Date" }
+            endsOn: { $ref: "#/components/schemas/Date" }
+            reason: { type: string, minLength: 1, maxLength: 500 }
+            createdAt: { type: string, format: date-time }
+            createdByAuthUserId: { $ref: "#/components/schemas/Uuid" }
+        closureDays: { type: integer, minimum: 1 }
+        concernedCount: { type: integer, minimum: 0 }
+        limit: { type: integer, minimum: 1, maximum: 100 }
+        offset: { type: integer, minimum: 0, maximum: 100000 }
+        hasMore: { type: boolean }
+        activeExtensionCount: { type: integer, minimum: 0 }
+        undoneExtensionCount: { type: integer, minimum: 0 }
+        candidates:
+          type: array
+          maxItems: 100
+          items: { $ref: "#/components/schemas/ClosureCandidate" }
+    ClosurePeriodDates:
+      type: object
+      additionalProperties: false
+      required: [startsOn, endsOnExclusive, dueDate]
+      properties:
+        startsOn: { $ref: "#/components/schemas/Date" }
+        endsOnExclusive: { $ref: "#/components/schemas/Date" }
+        dueDate: { $ref: "#/components/schemas/Date" }
+    ClosurePeriodChange:
+      type: object
+      additionalProperties: false
+      required: [periodId, before, after]
+      properties:
+        periodId: { $ref: "#/components/schemas/Uuid" }
+        before: { $ref: "#/components/schemas/ClosurePeriodDates" }
+        after: { $ref: "#/components/schemas/ClosurePeriodDates" }
+    ClosureExtensionChange:
+      type: object
+      additionalProperties: false
+      required: [membershipId, extensionId, memberId, beforeStartDate, afterStartDate, beforeEndDate, afterEndDate, lostDays, periods]
+      properties:
+        membershipId: { $ref: "#/components/schemas/Uuid" }
+        extensionId: { $ref: "#/components/schemas/Uuid" }
+        memberId: { $ref: "#/components/schemas/Uuid" }
+        name: { type: string }
+        beforeStartDate: { $ref: "#/components/schemas/Date" }
+        afterStartDate: { $ref: "#/components/schemas/Date" }
+        beforeEndDate: { $ref: "#/components/schemas/Date" }
+        afterEndDate: { $ref: "#/components/schemas/Date" }
+        lostDays: { type: integer, minimum: 0 }
+        periods:
+          type: array
+          items: { $ref: "#/components/schemas/ClosurePeriodChange" }
+    ClosureExtendSkip:
+      type: object
+      additionalProperties: false
+      required: [membershipId, memberId, reason]
+      properties:
+        membershipId: { $ref: "#/components/schemas/Uuid" }
+        memberId: { $ref: "#/components/schemas/Uuid" }
+        name: { type: string }
+        reason: { $ref: "#/components/schemas/ClosureSkipReason" }
+    ClosureExtendResult:
+      type: object
+      additionalProperties: false
+      required: [closureId, extendedCount, alreadyExtended, skippedCount, extended, skipped, detail]
+      properties:
+        closureId: { $ref: "#/components/schemas/Uuid" }
+        extendedCount: { type: integer, minimum: 0 }
+        alreadyExtended: { type: integer, minimum: 0 }
+        skippedCount: { type: integer, minimum: 0 }
+        extended:
+          type: array
+          items: { $ref: "#/components/schemas/ClosureExtensionChange" }
+        skipped:
+          type: array
+          items: { $ref: "#/components/schemas/ClosureExtendSkip" }
+        detail: { $ref: "#/components/schemas/ClosureDetail" }
+    ClosureUndoResult:
+      type: object
+      additionalProperties: false
+      required: [closureId, restoredCount, skippedCount, restored, skipped, detail]
+      properties:
+        closureId: { $ref: "#/components/schemas/Uuid" }
+        restoredCount: { type: integer, minimum: 0 }
+        skippedCount: { type: integer, minimum: 0 }
+        restored:
+          type: array
+          items: { $ref: "#/components/schemas/ClosureExtensionChange" }
+        skipped:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [membershipId, memberId, extensionId, reason]
+            properties:
+              membershipId: { $ref: "#/components/schemas/Uuid" }
+              memberId: { $ref: "#/components/schemas/Uuid" }
+              name: { type: string }
+              extensionId: { $ref: "#/components/schemas/Uuid" }
+              reason: { type: string, enum: [changed, successor_site] }
+        detail: { $ref: "#/components/schemas/ClosureDetail" }
+    MessageTextMessage:
+      type: string
+      enum: [welcome, ending, comeback, unpaid, receipt, closure]
+    MessageTexts:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items: { type: array, maxItems: 18, items: { $ref: "#/components/schemas/MessageText" } }
+    MessageText:
+      type: object
+      additionalProperties: false
+      required: [message, language, body, closing]
+      properties:
+        message: { $ref: "#/components/schemas/MessageTextMessage" }
+        language: { $ref: "#/components/schemas/ReminderLanguage" }
+        body: { type: string, minLength: 1, maxLength: 600 }
+        closing: { type: [string, "null"], minLength: 1, maxLength: 250 }
+    SaveMessageText:
+      type: object
+      additionalProperties: false
+      description: |
+        Line breaks become \n and spaces around the text are removed. Then the
+        text needs 1 to 600 characters, or 1 to 250 for each part of the
+        receipt. Other control characters are refused. Braces only surround a
+        detail of the message: {prenom}, {salle} and {code} everywhere, {date}
+        in welcome, ending, comeback and closure, {montant} in unpaid.
+      required: [body, closing]
+      properties:
+        body: { type: string }
+        closing: { type: [string, "null"], description: "Last part of the receipt, null for every other message" }
+    LastReminder:
+      type: object
+      additionalProperties: false
+      required: [lastReminder]
+      properties:
+        lastReminder:
+          anyOf:
+            - { $ref: "#/components/schemas/Reminder" }
+            - { type: "null" }
     MembershipPlan:
       type: object
       additionalProperties: false
@@ -1473,9 +3479,10 @@ components:
         member:
           type: [object, "null"]
           additionalProperties: false
-          required: [id, firstName, lastName]
+          required: [id, fullName, firstName, lastName]
           properties:
             id: { $ref: "#/components/schemas/Uuid" }
+            fullName: { type: string }
             firstName: { type: string }
             lastName: { type: string }
         plan:
@@ -1500,14 +3507,15 @@ components:
       oneOf:
         - type: object
           additionalProperties: false
-          required: [access, id, organizationId, siteId, firstName, lastName]
+          required: [access, id, organizationId, siteId, fullName, firstName, lastName]
           properties:
             access: { const: granted }
             id: { $ref: "#/components/schemas/Uuid" }
             organizationId: { $ref: "#/components/schemas/Uuid" }
             siteId: { $ref: "#/components/schemas/Uuid" }
-            firstName: { $ref: "#/components/schemas/Name" }
-            lastName: { $ref: "#/components/schemas/Name" }
+            fullName: { $ref: "#/components/schemas/FullName" }
+            firstName: { type: string }
+            lastName: { type: string }
         - type: object
           additionalProperties: false
           required: [access]
@@ -1554,6 +3562,10 @@ components:
           properties:
             member: { $ref: "#/components/schemas/MembershipMemberRelation" }
             plan: { $ref: "#/components/schemas/MembershipPlanRelation" }
+        agreedPriceMinor:
+          description: Price agreed when the membership was created. Absent without periods.read.
+          allOf:
+            - $ref: "./payment-periods-api.yaml#/components/schemas/MinorUnits"
     HasMore:
       type: boolean
       description: >-
@@ -1565,10 +3577,32 @@ components:
       additionalProperties: false
       required: [items, limit, offset, hasMore]
       properties:
-        items: { type: array, items: { $ref: "#/components/schemas/Member" } }
+        items:
+          type: array
+          items:
+            oneOf:
+              - $ref: "#/components/schemas/Member"
+              - $ref: "#/components/schemas/MemberWithMembershipSummary"
         limit: { type: integer, minimum: 1, maximum: 100 }
         offset: { type: integer, minimum: 0, maximum: 100000 }
         hasMore: { $ref: "#/components/schemas/HasMore" }
+        autoArchive:
+          type: boolean
+          const: true
+          description: Present only when automatic archive is enabled and the caller is an owner.
+    MemberSearchPage:
+      type: object
+      additionalProperties: false
+      required: [items, limit, offset, hasMore]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/MemberSearchItem" } }
+        limit: { type: integer, minimum: 1, maximum: 100 }
+        offset: { type: integer, minimum: 0, maximum: 100000 }
+        hasMore: { $ref: "#/components/schemas/HasMore" }
+        autoArchive:
+          type: boolean
+          const: true
+          description: Present only when automatic archive is enabled and the caller is an owner.
     AnnouncementHistory:
       type: object
       additionalProperties: false
@@ -1635,7 +3669,7 @@ components:
     AnnouncementCount:
       type: object
       additionalProperties: false
-      required: [total, unread, importantAnnouncement]
+      required: [total, unread, unreadNotifications, importantAnnouncement]
       properties:
         importantAnnouncement: { $ref: "#/components/schemas/ImportantAnnouncement" }
         total: { type: integer, minimum: 0 }
@@ -1643,16 +3677,42 @@ components:
           description: Active announcements the caller has not opened. Announcements without reading records are never counted.
           type: integer
           minimum: 0
+        unreadNotifications: &unreadNotifications
+          description: The caller's own unread items in this gym. Not included in unread.
+          type: integer
+          minimum: 0
         refreshAfterMs: { type: integer, minimum: 1 }
     AnnouncementFeed:
       type: object
       additionalProperties: false
-      required: [total, unread, items, importantAnnouncement]
+      required: [total, unread, unreadNotifications, items, notifications, importantAnnouncement]
       properties:
         importantAnnouncement: { $ref: "#/components/schemas/ImportantAnnouncement" }
         refreshAfterMs: { type: integer, minimum: 1 }
         total: { type: integer, minimum: 0 }
         unread: *announcementUnread
+        unreadNotifications: *unreadNotifications
+        notifications:
+          description: The caller's own 20 newest items in this gym, newest first.
+          type: object
+          additionalProperties: false
+          required: [items, hasMore, asOf]
+          properties:
+            hasMore: { type: boolean }
+            asOf: { type: string, format: date-time, description: Time of this list, sent back by read-all. }
+            items:
+              type: array
+              maxItems: 20
+              items:
+                type: object
+                additionalProperties: false
+                required: [id, message, link, createdAt, read]
+                properties:
+                  id: { type: string, format: uuid }
+                  message: { type: string, minLength: 1, maxLength: 200, description: Short French sentence. }
+                  link: { type: string, maxLength: 300, pattern: "^/dashboard", description: Path of the page to open, without the organization. That page checks access again. }
+                  createdAt: { type: string, format: date-time }
+                  read: { type: boolean }
         items:
           type: array
           maxItems: 20
@@ -1690,6 +3750,102 @@ components:
         limit: { type: integer, minimum: 1, maximum: 100 }
         offset: { type: integer, minimum: 0, maximum: 100000 }
         hasMore: { $ref: "#/components/schemas/HasMore" }
+    MemberLimitCandidate:
+      type: object
+      additionalProperties: false
+      required: [id, siteId, siteName, memberCode, firstName, lastName, lastPaymentDate, dueAmountMinor, hasRunningMembership]
+      properties:
+        id: { type: string, format: uuid }
+        siteId: { type: string, format: uuid }
+        siteName: { type: string }
+        memberCode: { type: integer, minimum: 100 }
+        firstName: { type: string }
+        lastName: { type: string }
+        lastPaymentDate: { type: [string, "null"], format: date }
+        dueAmountMinor: { type: [string, "null"] }
+        hasRunningMembership: { type: boolean }
+    MemberLimitCandidatesResponse:
+      type: object
+      additionalProperties: false
+      required: [planName, memberLimit, membersUsed, candidates]
+      properties:
+        planName: { type: [string, "null"] }
+        memberLimit: { type: [integer, "null"], minimum: 1 }
+        membersUsed: { type: integer, minimum: 0 }
+        candidates:
+          type: array
+          maxItems: 50
+          items:
+            $ref: "#/components/schemas/MemberLimitCandidate"
+    ArchiveMembersBatchRequest:
+      type: object
+      additionalProperties: false
+      required: [memberIds]
+      properties:
+        memberIds:
+          type: array
+          minItems: 1
+          maxItems: 50
+          items:
+            type: string
+            format: uuid
+    ArchiveMembersBatchResponse:
+      type: object
+      additionalProperties: false
+      required: [archivedCount, membersUsed, memberLimit]
+      properties:
+        archivedCount: { type: integer, minimum: 0 }
+        membersUsed: { type: integer, minimum: 0 }
+        memberLimit: { type: [integer, "null"], minimum: 1 }
+    MemberLimitAlertRequest:
+      type: object
+      additionalProperties: false
+      required: [siteId]
+      properties:
+        siteId: { type: string, format: uuid }
+    MemberLimitAlertResponse:
+      type: object
+      additionalProperties: false
+      required: [status]
+      properties:
+        status: { type: string, enum: [notified, already_notified] }
+    OwnerSubscription:
+      type: object
+      additionalProperties: false
+      required:
+        [
+          id,
+          planName,
+          priceMinor,
+          durationMonths,
+          memberLimit,
+          membersUsed,
+          state,
+          trial,
+          startsAt,
+          endsAt,
+          timezone,
+          localToday,
+          endsOn,
+          daysRemaining,
+          reminderKind,
+        ]
+      properties:
+        id: { type: string, format: uuid }
+        planName: { type: string, minLength: 1, maxLength: 80 }
+        priceMinor: { type: [integer, "null"], minimum: 0 }
+        durationMonths: { type: [integer, "null"], minimum: 1 }
+        memberLimit: { type: [integer, "null"], minimum: 1 }
+        membersUsed: { type: integer, minimum: 0 }
+        state: { type: string, enum: [trial, active, ending_soon, expired, scheduled] }
+        trial: { type: boolean }
+        startsAt: { type: string, format: date-time }
+        endsAt: { type: [string, "null"], format: date-time }
+        timezone: { type: string }
+        localToday: { type: string, format: date }
+        endsOn: { type: [string, "null"], format: date }
+        daysRemaining: { type: [integer, "null"] }
+        reminderKind: { type: [string, "null"], enum: [ending_soon, expired, null] }
     Error:
       type: object
       additionalProperties: false
@@ -1710,6 +3866,8 @@ components:
                 NOT_FOUND,
                 ORGANIZATION_NOT_ACTIVE,
                 BUSINESS_CONFLICT,
+                MEMBERSHIP_STILL_RUNNING,
+                MEMBER_ARCHIVED,
                 SERVICE_UNAVAILABLE,
                 INTERNAL_ERROR,
               ],

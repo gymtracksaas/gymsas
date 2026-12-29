@@ -1,20 +1,38 @@
 import { validUtcTimestamp } from "../../../lib/api/timestamp.ts";
+import { parseMemberCode } from "../../../lib/member-code.ts";
 import type { CustomerFailure, ResponseValidator } from "@/lib/api/customer-api";
 import type { MeContextOrganization } from "@/lib/api/me-context";
+import { memberMembershipSummaryField, type MembershipSummary } from "../_lib/membership-payment.ts";
+
+export const MEMBER_FULL_NAME_MAX_LENGTH = 200;
+
+export function memberFullName(member: {
+  fullName?: string | null;
+  firstName?: string | null;
+  lastName?: string | null;
+}): string {
+  const full = member.fullName?.trim();
+  if (full) return full;
+  return [member.firstName?.trim(), member.lastName?.trim()].filter(Boolean).join(" ");
+}
 
 export interface Member {
   id: string;
   organizationId: string;
   siteId: string;
+  memberCode: string | null;
   memberNumber: string | null;
+  fullName: string;
   firstName: string;
   lastName: string;
   phone: string | null;
   email: string | null;
   status: "active" | "inactive";
   photoVersion: string | null;
+  archivedAt: string | null;
   createdAt: string;
   updatedAt: string;
+  membershipSummary?: MembershipSummary | null;
 }
 
 export interface MemberPage {
@@ -22,6 +40,7 @@ export interface MemberPage {
   limit: number;
   offset: number;
   hasMore: boolean;
+  autoArchive?: true;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -29,67 +48,89 @@ const MEMBER_NUMBER = /^GT-\d{6,}$/;
 const text = (value: unknown): value is string => typeof value === "string";
 const nullableText = (value: unknown): value is string | null => value === null || text(value);
 
-export const validateMember: ResponseValidator<Member> = (value) => {
+function parseMember(value: unknown, requireMembershipSummary: boolean): Member {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Invalid member");
   const record = value as Record<string, unknown>;
   const memberNumber = record.memberNumber ?? null;
   const photoVersion = record.photoVersion ?? null;
+  const archivedAt = record.archivedAt ?? null;
   if (!text(record.id) || !UUID.test(record.id) || !text(record.organizationId) || !UUID.test(record.organizationId) ||
       !text(record.siteId) || !UUID.test(record.siteId) ||
       (memberNumber !== null && (!text(memberNumber) || !MEMBER_NUMBER.test(memberNumber))) ||
       (photoVersion !== null && (!text(photoVersion) || !UUID.test(photoVersion))) || !text(record.firstName) || !text(record.lastName) ||
       !nullableText(record.phone) || !nullableText(record.email) ||
       (record.status !== "active" && record.status !== "inactive") ||
+      (archivedAt !== null && !validUtcTimestamp(archivedAt)) ||
       !validUtcTimestamp(record.createdAt) || !validUtcTimestamp(record.updatedAt)) {
     throw new Error("Invalid member");
   }
+  const membershipSummary = memberMembershipSummaryField(record, requireMembershipSummary);
   return {
     id: record.id,
     organizationId: record.organizationId,
     siteId: record.siteId,
+    memberCode: parseMemberCode(record.memberCode),
     memberNumber,
+    fullName: text(record.fullName) && record.fullName.trim() ? record.fullName : memberFullName({ firstName: record.firstName, lastName: record.lastName }),
     firstName: record.firstName,
     lastName: record.lastName,
     phone: record.phone,
     email: record.email,
     status: record.status,
     photoVersion,
+    archivedAt,
     createdAt: record.createdAt,
     updatedAt: record.updatedAt,
+    ...(membershipSummary !== undefined ? { membershipSummary } : {}),
   } as Member;
-};
+}
 
-export const validateMemberPage: ResponseValidator<MemberPage> = (value) => {
+export const validateMember: ResponseValidator<Member> = (value) => parseMember(value, false);
+
+function parseMemberPage(value: unknown, requireMembershipSummary: boolean): MemberPage {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Invalid member page");
   const record = value as Record<string, unknown>;
   if (!Array.isArray(record.items) || typeof record.limit !== "number" || !Number.isInteger(record.limit) ||
-      typeof record.offset !== "number" || !Number.isInteger(record.offset) || typeof record.hasMore !== "boolean") {
+      typeof record.offset !== "number" || !Number.isInteger(record.offset) || typeof record.hasMore !== "boolean" ||
+      (record.autoArchive !== undefined && record.autoArchive !== true)) {
     throw new Error("Invalid member page");
   }
-  return { items: record.items.map(validateMember), limit: record.limit, offset: record.offset, hasMore: record.hasMore };
-};
+  return {
+    items: record.items.map((item) => parseMember(item, requireMembershipSummary)),
+    limit: record.limit,
+    offset: record.offset,
+    hasMore: record.hasMore,
+    ...(record.autoArchive === true ? { autoArchive: true as const } : {}),
+  };
+}
+
+export const validateMemberPage: ResponseValidator<MemberPage> = (value) => parseMemberPage(value, false);
 
 export function memberResponseValidator(
   organizationId: string,
   expectedMemberId?: string,
-  expectedSiteId?: string,
+  options: { requireMembershipSummary?: boolean } = {},
 ): ResponseValidator<Member> {
   const expectedOrganizationId = organizationId.toLowerCase();
   return (value) => {
-    const member = validateMember(value);
+    const member = parseMember(value, options.requireMembershipSummary === true);
     if (member.organizationId.toLowerCase() !== expectedOrganizationId ||
-        (expectedMemberId && member.id.toLowerCase() !== expectedMemberId.toLowerCase()) ||
-        (expectedSiteId && member.siteId.toLowerCase() !== expectedSiteId.toLowerCase())) {
+        (expectedMemberId && member.id.toLowerCase() !== expectedMemberId.toLowerCase())) {
       throw new Error("Wrong member identity or organization");
     }
     return member;
   };
 }
 
-export function memberPageResponseValidator(organizationId: string, limit: number, offset: number): ResponseValidator<MemberPage> {
+export function memberPageResponseValidator(
+  organizationId: string,
+  limit: number,
+  offset: number,
+  requireMembershipSummary = false,
+): ResponseValidator<MemberPage> {
   const expectedOrganizationId = organizationId.toLowerCase();
   return (value) => {
-    const page = validateMemberPage(value);
+    const page = parseMemberPage(value, requireMembershipSummary);
     if (page.limit !== limit || page.offset !== offset || page.items.length > limit ||
         page.items.some((member) => member.organizationId.toLowerCase() !== expectedOrganizationId)) {
       throw new Error("Invalid member page scope or bounds");
@@ -102,12 +143,20 @@ export function validUuid(value: string | undefined): value is string {
   return value !== undefined && UUID.test(value);
 }
 
+export const INVALID_MEMBER_PHONE_MESSAGE = "Saisissez un numéro marocain, comme 06 12 34 56 78 ou +212 6 12 34 56 78, ou un numéro étranger commençant par + et l’indicatif du pays. Vous pouvez aussi laisser le champ Téléphone vide.";
+
+export const MEMBER_CREATE_UNCERTAIN_MESSAGE =
+  "Nous n’avons pas pu confirmer la création du membre. Choisissez « Réessayer » : si le membre est déjà créé, vous retrouverez sa fiche, sans deuxième création. Vous pouvez aussi vérifier la liste des membres.";
+
+export const MEMBER_GONE_MESSAGE = "Ce membre n’est plus accessible depuis vos sites.";
+export const MEMBER_GONE_UNSAVED_MESSAGE = `${MEMBER_GONE_MESSAGE} Rien n’a été enregistré.`;
+
 export function memberFailureMessage(failure: CustomerFailure, code?: string): string {
   switch (failure) {
     case "unauthenticated": return "Votre session est terminée. Reconnectez-vous.";
     case "forbidden": return "Vous n’avez pas accès à cette salle ou à ce site.";
     case "validation":
-      if (code === "INVALID_MEMBER_PHONE") return "Saisissez un numéro marocain de 10 chiffres commençant par 05, 06 ou 07, ou un numéro international commençant par +. Vous pouvez aussi laisser le champ Téléphone vide.";
+      if (code === "INVALID_MEMBER_PHONE") return INVALID_MEMBER_PHONE_MESSAGE;
       if (code === "INVALID_MEMBER_EMAIL") return "Saisissez une adresse e-mail valide, par exemple nom@exemple.com, ou laissez le champ E-mail vide.";
       return "Vérifiez les informations du membre, puis réessayez.";
     case "not-found": return "Ce membre n’est pas disponible dans la salle sélectionnée.";
@@ -144,10 +193,11 @@ export function memberSiteName(organization: MeContextOrganization, siteId: stri
 }
 
 export function memberDetailHref(
-  memberId: string, organizationId: string, filters: MemberListFilters = {}, membershipOffset?: number,
+  memberId: string, organizationId: string, filters: MemberListFilters = {}, membershipOffset?: number, periodOffset?: number,
 ): string {
   const query = memberNavigationQuery(organizationId, filters);
   if (membershipOffset !== undefined) query.set("membershipOffset", String(membershipOffset));
+  if (periodOffset !== undefined) query.set("periodOffset", String(periodOffset));
   return `/dashboard/members/${encodeURIComponent(memberId)}?${query}`;
 }
 
@@ -177,7 +227,7 @@ export function customGrantedPermissions(
  */
 export function customRoleAllows(
   organization: MeContextOrganization,
-  permission: "members.create" | "members.update",
+  permission: "members.create" | "members.update" | "members.move" | "members.archive",
 ): boolean {
   // Mirror of the API co-grant rule: a write needs its action grant plus the
   // read co-grant the contracted echo requires. Runtime context permissions
@@ -242,6 +292,18 @@ export function canEditMemberSite(
   return (
     organization.role !== "custom" || customRoleAllows(organization, "members.update")
   );
+}
+
+export function canMoveMember(organization: MeContextOrganization, siteId: string): boolean {
+  if (organization.status !== "active" || organization.sites.length < 2) return false;
+  if (organization.role === "owner") return true;
+  return organization.role === "custom" && siteAssigned(organization, siteId) && customRoleAllows(organization, "members.move");
+}
+
+export function canArchiveMember(organization: MeContextOrganization, siteId: string): boolean {
+  if (organization.status !== "active") return false;
+  if (organization.role === "owner") return true;
+  return organization.role === "custom" && siteAssigned(organization, siteId) && customRoleAllows(organization, "members.archive");
 }
 
 /**

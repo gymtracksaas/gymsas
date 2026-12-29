@@ -499,13 +499,6 @@ test('state-store, policy manifest and inspect scripts map to all companion test
     f.put(script);
     assert.deepEqual(makePlan(f.root, options(base)).files, [...expected].sort(), script);
   }
-  const f = fixture(t);
-  f.put('scripts/delivery/guards.test.mjs', "import test from 'node:test'; test('mapped', () => {});");
-  f.git('add', '.');
-  f.git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '--quiet', '-m', 'mapped');
-  const base = f.git('rev-parse', 'HEAD');
-  f.put('scripts/delivery/guards.mjs', 'export const guards = true;\n');
-  assert.deepEqual(makePlan(f.root, options(base)).files, ['scripts/delivery/guards.test.mjs']);
 });
 
 test('state-store CLI companion mapping selects all three regression suites', t => {

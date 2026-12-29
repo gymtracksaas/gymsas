@@ -1,3 +1,4 @@
+import { openSessionSql, sessionPlatformFixture } from '../db/session-platform-fixture.ts';
 import { execFileSync, spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
@@ -87,13 +88,13 @@ try {
   const apiPidFile = join(clusterDirectory, 'api.pid');
 
   const admin = postgres({
-    host: '127.0.0.1', port: databasePort, database: 'postgres', user: 'postgres', max: 1, onnotice: () => {},
+    host: '127.0.0.1', port: databasePort, database: 'postgres', user: 'postgres', max: 1, idle_timeout: 5, onnotice: () => {},
   });
   await admin.unsafe(
     `CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;
      CREATE SCHEMA storage; CREATE TABLE storage.objects (id uuid PRIMARY KEY, bucket_id text NOT NULL);
      ALTER TABLE storage.objects ENABLE ROW LEVEL SECURITY;
-     CREATE SCHEMA auth; CREATE TABLE auth.users(id uuid PRIMARY KEY);
+     CREATE SCHEMA auth; CREATE TABLE auth.users(id uuid PRIMARY KEY); ${sessionPlatformFixture}
      CREATE SCHEMA supabase_migrations;
      CREATE TABLE supabase_migrations.schema_migrations(version text PRIMARY KEY);`,
   );
@@ -109,12 +110,12 @@ try {
       await admin`INSERT INTO private.platform_admins(auth_user_id) VALUES (${identity.subject})`;
     }
   }
-  await admin.end({ timeout: 5 });
 
   // 2. The local Auth provider.
   stack.trackProvider(
     await startLocalAuthProvider(
       identities.map(({ subject, email }) => ({ subject, email })),
+      async (subject, sessionId) => { await admin.unsafe(openSessionSql(subject, sessionId)); },
     ),
   );
 
@@ -181,6 +182,7 @@ try {
   process.exitCode = await new Promise((resolve) => {
     journey.once('exit', (value) => resolve(value ?? 1));
   });
+  await admin.end({ timeout: 5 });
 } catch (error) {
   // The stack helper keeps the original failure and attaches the cleanup
   // failures to it.

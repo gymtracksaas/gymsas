@@ -27,16 +27,17 @@ const bucket = { count: 1, netAmountMinor: "30000", reversedCount: 0, reversedAm
 const empty = { items: [], hasMore: false };
 
 const lateRow = (n, overrides = {}) => ({
-  membershipId: id(70), periodId: id(80 + n), name: "Late Member", memberNumber: "GT-000123", phone: "+212600000001",
+  membershipId: id(70), memberId: id(72), siteId: id(2), amountMinor: "30000", periodId: id(80 + n), name: "Late Member", memberCode: "124", memberNumber: "GT-000123", phone: "+212600000001",
   site: "Centre", plan: "Quarterly", date: `2026-11-${10 + n}`, paymentState: "overdue", ...overrides,
 });
 
-async function dashboard(organization, workspace = {}, overdue = empty) {
+async function dashboard(organization, workspace = {}, overdue = empty, setupChecklist) {
   const paths = [];
   globalThis.fetch = async (url) => {
     paths.push(new URL(String(url)).pathname);
     return new Response([
       { workspace: { user, organization, organizationCount: 1, platformAdmin: false, ...workspace } },
+      ...(setupChecklist === undefined ? [] : [{ setupChecklist }]),
       { upcoming: empty },
       { expired: empty },
       { overdue },
@@ -62,10 +63,10 @@ function assertOrder(html, landmarks) {
   }
 }
 
-test("an Owner starts with the member search and ends with the account details, in one request", async () => {
+test("an Owner starts with the registration and ends with the account details, in one request", async () => {
   const { html, paths } = await dashboard(owner, { organizationCount: 2 });
   assertOrder(html, [
-    'id="dashboard-heading"', "Nouveau membre et encaissement", 'id="dashboard-member-search"', 'id="cash-overview-heading"', 'id="overdue-deadlines-heading"', 'id="expiring-deadlines-heading"',
+    'id="dashboard-heading"', "Nouveau membre et encaissement", 'id="cash-overview-heading"', 'id="overdue-deadlines-heading"', 'id="expiring-deadlines-heading"',
     'id="expired-deadlines-heading"', 'id="cash-details-heading"', 'aria-label="Accès rapide"', "<details", 'id="sites-heading"',
     'id="role-heading"', 'id="lifecycle-heading"', 'id="access-heading"', 'href="/select-organization"',
   ]);
@@ -76,37 +77,65 @@ test("an Owner starts with the member search and ends with the account details, 
   assert.deepEqual(paths, ["/dashboard-overview"]);
 });
 
-test("a cashier without a cash code reads the message above the search", async () => {
+test("a new gym shows the setup checklist with zero steps done and opens gym details first", async () => {
+  const checklist = { steps: { gym: false, plan: false, member: false, staff: false, payment: false }, skippedSteps: [] };
+  const { html, paths } = await dashboard(owner, {}, empty, checklist);
+  assert.match(html, /id="setup-checklist-heading"/);
+  assert.match(html, /Bien démarrer votre salle/);
+  assert.match(html, /0 sur 5 étapes terminées/);
+  assert.match(html, />Français</);
+  assert.match(html, />Darija</);
+  const gym = html.indexOf(`href="/dashboard/gym?organization=${owner.id}"`);
+  const plans = html.indexOf(`href="/dashboard/plans?organization=${owner.id}"`);
+  assert.ok(gym >= 0 && plans > gym, "the gym details step is the first action");
+  assert.match(html, /Ignorer cette étape/);
+  assert.deepEqual(paths, ["/dashboard-overview"]);
+});
+
+test("a skipped staff step stays out of the remaining setup count and can be shown again", async () => {
+  const checklist = {
+    steps: { gym: true, plan: true, member: false, staff: false, payment: false },
+    skippedSteps: ["staff"],
+  };
+  const { html } = await dashboard(owner, {}, empty, checklist);
+  assert.match(html, /2 sur 4 étapes terminées/);
+  assert.match(html, /Étape facultative ignorée\./);
+  assert.match(html, /Réafficher l’étape/);
+  assert.doesNotMatch(html, /Ignorer cette étape/);
+  const list = html.match(/<section aria-labelledby="setup-checklist-heading".*?<\/section>/)?.[0] ?? "";
+  assert.match(list, /Équipe et rôles/);
+  assert.doesNotMatch(list, /\/dashboard\/staff\?organization=/);
+});
+
+test("a cashier without a cash code reads the message above the lists", async () => {
   const { html } = await dashboard({ ...cashier, cashPinRequired: true });
-  assertOrder(html, ["Nouveau membre et encaissement", 'id="cash-setup-heading"', 'id="dashboard-member-search"', 'id="overdue-deadlines-heading"', 'id="expiring-deadlines-heading"']);
+  assertOrder(html, ["Nouveau membre et encaissement", 'id="cash-setup-heading"', 'id="overdue-deadlines-heading"', 'id="expiring-deadlines-heading"']);
   assert.deepEqual(shortcuts(html), ["members", "memberships", "plans"]);
   assert.doesNotMatch(html, /id="cash-(?:overview|details)-heading"/);
 });
 
-test("a suspended gym shows its status above the search and offers no registration", async () => {
+test("a suspended gym shows its status first and offers no registration", async () => {
   const { html } = await dashboard({ ...owner, status: "suspended" });
-  assertOrder(html, ['id="dashboard-heading"', 'id="workspace-state-heading"', 'id="dashboard-member-search"', "<details"]);
+  assertOrder(html, ['id="dashboard-heading"', 'id="workspace-state-heading"', "<details"]);
   assert.doesNotMatch(html, /Nouveau membre et encaissement/);
 });
 
-test("a role that only reads cash totals gets the totals and the access details, with no search or shortcuts", async () => {
+test("a role that only reads cash totals gets the totals and the access details, with no shortcuts", async () => {
   const { html } = await dashboard(custom(["payments.summary.read"]));
   assertOrder(html, ['id="dashboard-heading"', 'id="cash-overview-heading"', 'id="cash-details-heading"', "<details"]);
-  assert.doesNotMatch(html, /dashboard-member-search|Accès rapide|Nouveau membre et encaissement|deadlines-heading/);
+  assert.doesNotMatch(html, /Accès rapide|Nouveau membre et encaissement|deadlines-heading/);
 });
 
 test("a role with one page gets one shortcut", async () => {
   assert.deepEqual(shortcuts((await dashboard(custom(["plans.read"]))).html), ["plans"]);
 });
 
-test("staff keep their page tiles on wide screens, and the access details open when there is nothing else to show", async () => {
+test("the access details open when there is nothing else to show", async () => {
   const tiles = (html) => html.match(/<nav aria-label="Accès rapide"[^>]*>/)?.[0] ?? "";
   const accessOpen = (html) => /<details[^>]*\sopen=""/.test(html);
   const coach = (await dashboard(custom(["members.read"]))).html;
-  assert.doesNotMatch(tiles(coach), /lg:hidden/);
   assert.equal(accessOpen(coach), true);
   assert.doesNotMatch(coach, /Votre rôle n’ouvre encore aucune page/);
-  assert.match(tiles((await dashboard(owner)).html), /lg:hidden/);
   assert.equal(accessOpen((await dashboard(owner)).html), false);
   assert.equal(accessOpen((await dashboard(cashier)).html), false);
   const noPages = (await dashboard(custom([]))).html;
@@ -117,13 +146,14 @@ test("staff keep their page tiles on wide screens, and the access details open w
 const overdueSection = (html) => html.match(/<section aria-labelledby="overdue-deadlines-heading".*?<\/section>/)?.[0];
 
 test("the overdue list shows one card per unpaid period with its due date and opens the same list in Échéances", async () => {
-  const { html, paths } = await dashboard(owner, {}, { items: [lateRow(1), lateRow(2)], hasMore: true });
+  const { html, paths } = await dashboard(owner, {}, { items: [lateRow(1), lateRow(2, { memberCode: undefined })], hasMore: true });
   const section = overdueSection(html);
   assert.equal(section.match(/<li/g).length, 2);
   assert.ok(section.indexOf('dateTime="2026-11-11"') < section.indexOf('dateTime="2026-11-12"'));
   assert.match(section, /Paiement dû le/);
   assert.match(section, /Late Member/);
-  assert.match(section.replaceAll("<!-- -->", ""), /GT-000123 · Centre · Quarterly · En retard/);
+  assert.match(section.replaceAll("<!-- -->", ""), />124 · Centre · Quarterly · Non payé/);
+  assert.match(section.replaceAll("<!-- -->", ""), />GT-000123 · Centre · Quarterly · Non payé/, "the previous API sends no code");
   assert.match(section, new RegExp(`aria-label="Voir tout : paiements en retard"[^>]*href="/dashboard/deadlines\\?organization=${owner.id}&amp;view=overdue"`));
   assert.match(section, new RegExp(`href="/dashboard/memberships/${id(70)}\\?organization=${owner.id}"`));
   assert.doesNotMatch(section, /Renouveler|Encaisser/);

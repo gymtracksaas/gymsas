@@ -1,6 +1,9 @@
-import { Injectable } from '@nestjs/common';
-import { and, eq, sql } from 'drizzle-orm';
+import { Injectable, Optional } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 
+import { recordAuditEvent } from '../admin-provisioning/admin-audit.service.js';
+import { historyChanges } from '../admin-provisioning/history-changes.js';
 import type { AuthenticatedUser } from '../auth/auth-user.js';
 import { RbacRolloutState } from '../authorization/rbac-rollout.js';
 import type {
@@ -30,6 +33,7 @@ import {
   DatabaseService,
   type DatabaseTransaction,
 } from '../database/database.service.js';
+import { requeueMembersForAutoArchive } from '../member-auto-archive/requeue.js';
 import {
   customers,
   membershipPlans,
@@ -63,10 +67,15 @@ export async function activeMembershipMember(tx: DatabaseTransaction, scope: Cus
       id: customers.id,
       siteId: customers.siteId,
       status: customers.status,
+      archivedAt: customers.archivedAt,
+      fullName: customers.fullName,
       firstName: customers.firstName,
       lastName: customers.lastName,
       phone: customers.phone,
       memberNumber: customers.memberNumber,
+      memberCode: customers.memberCode,
+      siteName: sql<string>`(SELECT s.name FROM app.sites s
+        WHERE s.organization_id = customers.organization_id AND s.id = customers.site_id)`,
     })
     .from(customers)
     .where(
@@ -83,6 +92,8 @@ export async function activeMembershipMember(tx: DatabaseTransaction, scope: Cus
   if (member.siteId !== input.siteId) {
     throw new CustomerDomainError('BUSINESS_CONFLICT');
   }
+
+  if (member.archivedAt) throw new CustomerDomainError('MEMBER_ARCHIVED');
 
   if (member.status !== 'active') {
     throw new CustomerDomainError('BUSINESS_CONFLICT');
@@ -218,6 +229,7 @@ export class MembershipsWriteService {
   constructor(
     private readonly database: DatabaseService,
     private readonly rbacRollout: RbacRolloutState = RbacRolloutState.disabled(),
+    @Optional() private readonly config?: ConfigService,
   ) {}
 
   async create(
@@ -280,9 +292,12 @@ export class MembershipsWriteService {
           const [locked] = await tx
             .select({
               id: memberships.id,
+              siteId: memberships.siteId,
+              customerId: memberships.customerId,
               membershipPlanId: memberships.membershipPlanId,
               startDate: memberships.startDate,
               endDate: memberships.endDate,
+              status: memberships.status,
             })
             .from(memberships)
             .where(
@@ -317,6 +332,7 @@ export class MembershipsWriteService {
             patch,
           );
 
+          let planNames: { from: string | null; to: string } | undefined;
           if (patch.planId !== undefined) {
             // The request names a Plan, so the caller must be allowed to read
             // Plans. Without the grant the scoped lookup below would answer
@@ -327,18 +343,20 @@ export class MembershipsWriteService {
               this.rbacRollout,
             );
 
-            const [plan] = await tx
+            const plans = await tx
               .select({
                 id: membershipPlans.id,
+                name: membershipPlans.name,
                 isActive: membershipPlans.isActive,
               })
               .from(membershipPlans)
               .where(
                 and(
                   customerPredicate(scope, membershipPlans),
-                  eq(membershipPlans.id, patch.planId),
+                  inArray(membershipPlans.id, [...new Set([planId, patch.planId])]),
                 ),
               );
+            const plan = plans.find((candidate) => candidate.id === patch.planId);
 
             if (!plan) {
               throw new CustomerDomainError('NOT_FOUND');
@@ -346,6 +364,13 @@ export class MembershipsWriteService {
 
             if (!plan.isActive) {
               throw new CustomerDomainError('BUSINESS_CONFLICT');
+            }
+
+            if (plan.id !== planId) {
+              planNames = {
+                from: plans.find((candidate) => candidate.id === planId)?.name ?? null,
+                to: plan.name,
+              };
             }
           }
 
@@ -370,6 +395,28 @@ export class MembershipsWriteService {
 
           if (!updated) {
             throw new CustomerDomainError('NOT_FOUND');
+          }
+
+          const changes = {
+            ...(planNames ? { planName: planNames } : {}),
+            ...historyChanges(
+              { startDate, endDate, status: locked.status },
+              { startDate: updated.startDate, endDate: updated.endDate, status: updated.status },
+            ),
+          };
+          if (Object.keys(changes).length > 0) {
+            await recordAuditEvent(tx, {
+              actorAuthUserId: user.id,
+              eventType: 'membership.updated',
+              organizationId: scope.organizationId,
+              resourceType: 'membership',
+              resourceId: updated.id,
+              metadata: { membershipId: updated.id, changes },
+              history: { category: 'membership', siteId: locked.siteId, memberId: locked.customerId },
+            });
+          }
+          if (updated.endDate < locked.endDate || updated.status !== locked.status) {
+            await requeueMembersForAutoArchive(tx, this.config, scope.organizationId, [locked.customerId]);
           }
 
           return toMembership(updated);

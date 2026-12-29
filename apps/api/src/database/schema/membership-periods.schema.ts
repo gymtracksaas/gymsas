@@ -39,6 +39,13 @@ export const membershipPeriods = pgSchema('app').table(
     createdAt: timestamp('created_at', { withTimezone: true })
       .notNull()
       .defaultNow(),
+    origin: text('origin')
+      .$type<'collected' | 'unpaid' | 'free'>()
+      .notNull()
+      .default('unpaid'),
+    cancelledAt: timestamp('cancelled_at', { withTimezone: true }),
+    cancelledByAuthUserId: uuid('cancelled_by_auth_user_id'),
+    cancelReason: text('cancel_reason'),
   },
   (t) => [
     foreignKey({
@@ -50,7 +57,9 @@ export const membershipPeriods = pgSchema('app').table(
         memberships.customerId,
         memberships.id,
       ],
-    }).onDelete('restrict'),
+    })
+      .onDelete('restrict')
+      .onUpdate('cascade'),
     uniqueIndex('membership_periods_org_id_key').on(t.organizationId, t.id),
     index('membership_periods_membership_idx').on(
       t.organizationId,
@@ -81,6 +90,14 @@ export const membershipPeriods = pgSchema('app').table(
     check(
       'membership_periods_expected_price_check',
       sql`${t.status} <> 'expected' OR ${t.priceMinor} > 0`,
+    ),
+    check(
+      'membership_periods_origin_check',
+      sql`${t.origin} IN ('collected', 'unpaid', 'free')`,
+    ),
+    check(
+      'membership_periods_cancel_check',
+      sql`(${t.status} = 'cancelled' AND ((${t.cancelledAt} IS NULL AND ${t.cancelledByAuthUserId} IS NULL AND ${t.cancelReason} IS NULL) OR (${t.cancelledAt} IS NOT NULL AND ${t.cancelledByAuthUserId} IS NOT NULL AND ${t.cancelReason} IS NOT NULL AND length(btrim(${t.cancelReason})) > 0))) OR (${t.status} <> 'cancelled' AND ${t.cancelledAt} IS NULL AND ${t.cancelledByAuthUserId} IS NULL AND ${t.cancelReason} IS NULL)`,
     ),
     // NOTE: The PostgreSQL EXCLUDE constraint membership_periods_no_overlap
     // using gist/daterange cannot be represented accurately in this version of Drizzle.

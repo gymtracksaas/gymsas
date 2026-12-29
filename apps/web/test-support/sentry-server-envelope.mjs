@@ -16,7 +16,7 @@ Sentry.withScope((scope) => {
   scope.setUser({ id: appId, email: secret, ip_address: "203.0.113.7" });
   scope.setContext("member", { name: secret, phone: "+212612345678" });
   scope.setTag("organization", appId);
-  scope.setExtra("pin", "4321");
+  scope.setExtra("pin", "PIN-4321");
   scope.addBreadcrumb({ message: secret });
   Sentry.captureRequestError(
     error,

@@ -1,5 +1,7 @@
 import type { StaffRole, WorkspaceAnnouncement, WorkspaceAnnouncementSummary } from "@/lib/api/me-context";
 import type { WorkspacePageKey } from "../_lib/page-access";
+import type { CheckoutCapabilities } from "../deadlines/checkout-capabilities";
+import type { MessageScope } from "./member-message/message-scope";
 
 export type DashboardNavKey =
   | "dashboard"
@@ -11,7 +13,12 @@ export type DashboardNavKey =
   | "sites"
   | "staff"
   | "announcements"
-  | "roles";
+  | "closures"
+  | "roles"
+  | "messages"
+  | "gym"
+  | "subscription"
+  | "history";
 
 export interface DashboardNavItem {
   readonly key: DashboardNavKey;
@@ -35,6 +42,7 @@ export interface WorkspaceProjection {
   readonly sessionRevision?: string | null;
   readonly organizationId: string;
   readonly organizationName: string;
+  readonly organizationLogoVersion?: string;
   readonly role: StaffRole;
   readonly customRoleName?: string;
   readonly signedInEmail: string | null;
@@ -44,6 +52,8 @@ export interface WorkspaceProjection {
   readonly announcementSummary?: WorkspaceAnnouncementSummary | null;
   readonly accessFingerprint?: string;
   readonly allowedPages?: readonly WorkspacePageKey[];
+  readonly checkoutCapabilities?: CheckoutCapabilities;
+  readonly messageScope?: MessageScope;
 }
 
 const ANNOUNCEMENT_EXPIRY_TOLERANCE_MS = 1_000;
@@ -97,6 +107,7 @@ function sameAnnouncementSummary(
   if (!previous || !next) return previous === next;
   return previous.total === next.total
     && previous.unread === next.unread
+    && (previous.unreadNotifications ?? 0) === (next.unreadNotifications ?? 0)
     && sameImportantAnnouncement(previous.important, next.important)
     && (isReceivedAnnouncementSummary(previous) && isReceivedAnnouncementSummary(next)
       ? sameExpiry(previous.expiresAt, next.expiresAt)
@@ -122,6 +133,7 @@ export function sameWorkspaceProjection(
     && previous.sessionRevision === next.sessionRevision
     && previous.organizationId === next.organizationId
     && previous.organizationName === next.organizationName
+    && previous.organizationLogoVersion === next.organizationLogoVersion
     && previous.role === next.role
     && previous.customRoleName === next.customRoleName
     && previous.signedInEmail === next.signedInEmail
@@ -130,6 +142,8 @@ export function sameWorkspaceProjection(
     && previous.showSwitchOrganization === next.showSwitchOrganization
     && previous.accessFingerprint === next.accessFingerprint
     && sameAllowedPages(previous.allowedPages, next.allowedPages)
+    && JSON.stringify(previous.checkoutCapabilities) === JSON.stringify(next.checkoutCapabilities)
+    && JSON.stringify(previous.messageScope) === JSON.stringify(next.messageScope)
     && sameAnnouncementSummary(previous.announcementSummary, next.announcementSummary);
 }
 
@@ -169,6 +183,7 @@ export function dashboardNavigation({
   const manage: DashboardNavItem[] = [
     { key: "memberships" as const, label: "Abonnements", href: href("/dashboard/memberships") },
     { key: "plans" as const, label: "Formules", href: href("/dashboard/plans") },
+    { key: "closures" as const, label: "Fermetures", href: href("/dashboard/closures") },
   ].filter((item) => allowed.has(item.key));
   const administration: DashboardNavItem[] = owner
     ? [
@@ -176,6 +191,10 @@ export function dashboardNavigation({
         { key: "roles" as const, label: "Rôles", href: href("/dashboard/roles") },
         { key: "sites" as const, label: "Sites", href: href("/dashboard/sites") },
         { key: "announcements" as const, label: "Annonces", href: href("/dashboard/announcements") },
+        { key: "messages" as const, label: "Messages WhatsApp", href: href("/dashboard/messages") },
+        { key: "gym" as const, label: "Ma salle", href: href("/dashboard/gym") },
+        { key: "subscription" as const, label: "Mon abonnement", href: href("/dashboard/subscription") },
+        { key: "history" as const, label: "Historique", href: href("/dashboard/history") },
       ].filter((item) => allowed.has(item.key))
     : [];
 
@@ -186,6 +205,25 @@ export function dashboardNavigation({
       { id: "administration" as const, label: "Administration", items: administration },
     ].filter((group) => group.items.length > 0),
   };
+}
+
+export function activeKeyFor(pathname: string): DashboardNavKey {
+  if (pathname === "/dashboard") return "dashboard";
+  if (pathname.startsWith("/dashboard/memberships")) return "memberships";
+  if (pathname.startsWith("/dashboard/members")) return "members";
+  if (pathname.startsWith("/dashboard/plans")) return "plans";
+  if (pathname.startsWith("/dashboard/deadlines")) return "deadlines";
+  if (pathname.startsWith("/dashboard/payments")) return "payments";
+  if (pathname.startsWith("/dashboard/sites")) return "sites";
+  if (pathname.startsWith("/dashboard/staff")) return "staff";
+  if (pathname.startsWith("/dashboard/announcements")) return "announcements";
+  if (pathname.startsWith("/dashboard/closures")) return "closures";
+  if (pathname.startsWith("/dashboard/roles")) return "roles";
+  if (pathname.startsWith("/dashboard/messages")) return "messages";
+  if (pathname.startsWith("/dashboard/gym")) return "gym";
+  if (pathname.startsWith("/dashboard/subscription")) return "subscription";
+  if (pathname.startsWith("/dashboard/history")) return "history";
+  return "dashboard";
 }
 
 export function quickNavigation({ groups }: DashboardNavigation): readonly DashboardNavItem[] {

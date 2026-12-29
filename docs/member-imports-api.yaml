@@ -1,0 +1,781 @@
+openapi: 3.1.0
+info:
+  title: Gymtrack member import drafts API
+  version: 1.0.0
+  description: >-
+    Owner-only preview drafts and confirmed imports of members. A draft is
+    private to the owner who created it, expires after 24 hours, and expires
+    after 7 days when saved on purpose. Confirming a draft turns it into one
+    import that processes waiting rows in file order in groups of at most 200;
+    confirmed rows are deleted 7 days after confirmation while counts stay
+    available. All operations require a verified Supabase JWT and the
+    X-Organization-Id header.
+security:
+  - bearerAuth: []
+paths:
+  /member-imports/template:
+    parameters:
+      - $ref: '#/components/parameters/Organization'
+    get:
+      operationId: downloadMemberImportTemplate
+      description: Downloads the example import workbook or CSV template.
+      parameters:
+        - $ref: '#/components/parameters/TemplateFormat'
+      responses:
+        '200': { $ref: '#/components/responses/TemplateFile' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
+  /member-imports/inspect:
+    parameters:
+      - $ref: '#/components/parameters/Organization'
+    post:
+      operationId: inspectMemberImportFile
+      description: Reads the first rows and suggests a column mapping without storing a draft.
+      parameters:
+        - $ref: '#/components/parameters/SiteId'
+        - $ref: '#/components/parameters/Sheet'
+      requestBody: { $ref: '#/components/requestBodies/ImportFile' }
+      responses:
+        '200': { $ref: '#/components/responses/InspectResult' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '408': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '413': { $ref: '#/components/responses/Error' }
+        '500': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
+  /member-imports/drafts:
+    parameters:
+      - $ref: '#/components/parameters/Organization'
+    post:
+      operationId: createMemberImportDraft
+      description: >-
+        Checks every row of the file in groups, stores the private draft and its
+        rows, and returns the counts, free places and whether every ready row was
+        selected. Ready rows are never cut silently to fit the member limit.
+      parameters:
+        - $ref: '#/components/parameters/SiteId'
+        - $ref: '#/components/parameters/Sheet'
+        - $ref: '#/components/parameters/Mapping'
+      requestBody: { $ref: '#/components/requestBodies/ImportFile' }
+      responses:
+        '201': { $ref: '#/components/responses/DraftCreated' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '408': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '413': { $ref: '#/components/responses/Error' }
+        '500': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
+    get:
+      operationId: listMemberImportDrafts
+      description: >-
+        Lists the caller's active drafts for the organization without deleting
+        expired drafts.
+      parameters:
+        - $ref: '#/components/parameters/ListPage'
+        - $ref: '#/components/parameters/ListPageSize'
+      responses:
+        '200': { $ref: '#/components/responses/DraftList' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '500': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
+  /member-imports/drafts/{draftId}:
+    parameters:
+      - $ref: '#/components/parameters/Organization'
+      - $ref: '#/components/parameters/DraftId'
+    get:
+      operationId: getMemberImportDraft
+      description: >-
+        Opens one draft with its counts, free places and one page of rows. A
+        read never deletes an expired draft; an expired draft answers 410.
+      parameters:
+        - $ref: '#/components/parameters/RowStatus'
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200': { $ref: '#/components/responses/DraftDetail' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '410': { $ref: '#/components/responses/Error' }
+        '500': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
+  /member-imports/drafts/{draftId}/rows/{rowNumber}:
+    parameters:
+      - $ref: '#/components/parameters/Organization'
+      - $ref: '#/components/parameters/DraftId'
+      - $ref: '#/components/parameters/RowNumber'
+    patch:
+      operationId: patchMemberImportRow
+      description: >-
+        Corrects the supplied fields only, skips or restores one row. Untouched
+        errors and unreadable originals stay until their field is corrected or
+        explicitly cleared with null. The row and every row that had or now has
+        the same phone or a close name are checked again.
+      requestBody: { $ref: '#/components/requestBodies/RowPatch' }
+      responses:
+        '200': { $ref: '#/components/responses/RowPatchResult' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '410': { $ref: '#/components/responses/Error' }
+        '500': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
+  /member-imports/drafts/{draftId}/selection:
+    parameters:
+      - $ref: '#/components/parameters/Organization'
+      - $ref: '#/components/parameters/DraftId'
+    patch:
+      operationId: updateMemberImportSelection
+      description: >-
+        Replaces the selection with ready rows, or selects the first free-place
+        count of ready rows in file order with {action: selectFirstReady}.
+        Refuses more rows than free places.
+      requestBody: { $ref: '#/components/requestBodies/Selection' }
+      responses:
+        '200': { $ref: '#/components/responses/SelectionResult' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '410': { $ref: '#/components/responses/Error' }
+        '500': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
+  /member-imports/drafts/{draftId}/save:
+    parameters:
+      - $ref: '#/components/parameters/Organization'
+      - $ref: '#/components/parameters/DraftId'
+    post:
+      operationId: saveMemberImportDraft
+      description: Keeps the draft for 7 days from the first call. Later calls do not move the date.
+      responses:
+        '200': { $ref: '#/components/responses/DraftSaved' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '410': { $ref: '#/components/responses/Error' }
+        '500': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
+  /member-imports/drafts/{draftId}/cancel:
+    parameters:
+      - $ref: '#/components/parameters/Organization'
+      - $ref: '#/components/parameters/DraftId'
+    post:
+      operationId: cancelMemberImportDraft
+      description: >-
+        Deletes the draft and all its rows. The history line keeps row counts
+        only. If a confirmation already claimed the draft, answers 409.
+      responses:
+        '200': { $ref: '#/components/responses/DraftCancelled' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '410': { $ref: '#/components/responses/Error' }
+        '500': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
+  /member-imports/drafts/{draftId}/import:
+    parameters:
+      - $ref: '#/components/parameters/Organization'
+      - $ref: '#/components/parameters/DraftId'
+    post:
+      operationId: confirmMemberImport
+      description: >-
+        Confirms the selected ready rows once. Selected rows become waiting,
+        unselected rows become skipped, the selection counts are frozen as
+        previewCounts and waiting rows are processed in file order in groups of
+        at most 200. A later confirmation returns the same import's current
+        result without importing or notifying again. Confirming a draft with no
+        selected row answers 400 IMPORT_SELECTION_EMPTY.
+      responses:
+        '200': { $ref: '#/components/responses/ImportResult' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '410': { $ref: '#/components/responses/Error' }
+        '500': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
+  /member-imports/drafts/{draftId}/continue:
+    parameters:
+      - $ref: '#/components/parameters/Organization'
+      - $ref: '#/components/parameters/DraftId'
+    post:
+      operationId: continueMemberImport
+      description: >-
+        Processes the waiting rows of a confirmed import in file order in
+        groups of at most 200, after the owner has reacted to a blocked reason
+        such as the member limit. Returns the current result without starting
+        another run while a lease is active or after the import completed.
+      responses:
+        '200': { $ref: '#/components/responses/ImportResult' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '500': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
+  /member-imports/drafts/{draftId}/result:
+    parameters:
+      - $ref: '#/components/parameters/Organization'
+      - $ref: '#/components/parameters/DraftId'
+    get:
+      operationId: getMemberImportResult
+      description: >-
+        Reads the confirmed import's status, frozen previewCounts, live counts,
+        free places, fixed expiry and any blocked reason. An expired confirmed
+        import returns its kept counts and expiresAt, reports expired and
+        blockedReason IMPORT_EXPIRED, and deletes its remaining rows when no run
+        lease is active. Reads never start or resume an import.
+      responses:
+        '200': { $ref: '#/components/responses/ImportResult' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '500': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
+  /member-imports/drafts/{draftId}/refused.csv:
+    parameters:
+      - $ref: '#/components/parameters/Organization'
+      - $ref: '#/components/parameters/DraftId'
+    get:
+      operationId: downloadMemberImportRefusedRowsCsv
+      description: >-
+        Streams refused rows as a UTF-8 CSV with BOM and semicolon delimiter.
+        Columns are Ligne, Nom complet, Téléphone, Email, Formule, Date de fin
+        and Motif. Cells that could start a spreadsheet formula are prefixed
+        with one apostrophe; importing the corrected file again removes that
+        apostrophe only when the rest of the cell is such a formula. Answers
+        404 when no row was refused and 410 when the import expired.
+      responses:
+        '200': { $ref: '#/components/responses/RefusedCsv' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '410': { $ref: '#/components/responses/Error' }
+        '500': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
+components:
+  securitySchemes:
+    bearerAuth: { type: http, scheme: bearer, bearerFormat: JWT }
+  parameters:
+    Organization:
+      name: X-Organization-Id
+      in: header
+      required: true
+      description: Requested organization scope; it grants no permission.
+      schema: { type: string, format: uuid }
+    SiteId:
+      name: siteId
+      in: query
+      required: true
+      schema: { type: string, format: uuid }
+    Sheet:
+      name: sheet
+      in: query
+      required: false
+      schema: { type: string, maxLength: 120 }
+    Mapping:
+      name: mapping
+      in: query
+      required: false
+      description: JSON array or comma-separated target field names, one per column.
+      schema: { type: string }
+    TemplateFormat:
+      name: format
+      in: query
+      required: false
+      schema: { type: string, enum: [xlsx, csv], default: xlsx }
+    ListPage:
+      name: page
+      in: query
+      required: false
+      schema: { type: integer, minimum: 1, maximum: 100000, default: 1 }
+    ListPageSize:
+      name: pageSize
+      in: query
+      required: false
+      schema: { type: integer, minimum: 1, maximum: 50, default: 25 }
+    Page:
+      name: page
+      in: query
+      required: false
+      schema: { type: integer, minimum: 1, maximum: 100000, default: 1 }
+    PageSize:
+      name: pageSize
+      in: query
+      required: false
+      schema: { type: integer, minimum: 1, maximum: 100, default: 25 }
+    RowStatus:
+      name: status
+      in: query
+      required: false
+      schema: { type: string, enum: [ready, duplicate, error, skipped] }
+    DraftId:
+      name: draftId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    RowNumber:
+      name: rowNumber
+      in: path
+      required: true
+      schema: { type: integer, minimum: 2, maximum: 100000 }
+  requestBodies:
+    ImportFile:
+      required: true
+      description: Raw CSV, XLSX or XLS bytes, at most 5 MiB and 2,000 data rows. X-Import-Filename may name the file.
+      content:
+        text/csv: { schema: { type: string, format: binary } }
+        application/vnd.openxmlformats-officedocument.spreadsheetml.sheet: { schema: { type: string, format: binary } }
+        application/vnd.ms-excel: { schema: { type: string, format: binary } }
+        application/octet-stream: { schema: { type: string, format: binary } }
+    RowPatch:
+      required: true
+      description: Either {skipped} alone, or one or more corrected fields.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/RowPatch' }
+    Selection:
+      required: true
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Selection' }
+  responses:
+    TemplateFile:
+      description: Template file
+      headers:
+        Cache-Control: { schema: { type: string, const: 'private, no-store' } }
+        X-Content-Type-Options: { schema: { type: string, const: nosniff } }
+        Content-Disposition: { schema: { type: string } }
+      content:
+        text/csv: { schema: { type: string, format: binary } }
+        application/vnd.openxmlformats-officedocument.spreadsheetml.sheet: { schema: { type: string, format: binary } }
+    InspectResult:
+      description: Preview of the first rows and suggested mapping
+      headers: { $ref: '#/components/headers/PrivateNoStore' }
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/InspectResult' }
+    DraftCreated:
+      description: Draft created with counts and free places
+      headers: { $ref: '#/components/headers/PrivateNoStore' }
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/DraftCreated' }
+    DraftList:
+      description: Active drafts
+      headers: { $ref: '#/components/headers/PrivateNoStore' }
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/DraftList' }
+    DraftDetail:
+      description: Draft summary and one page of rows
+      headers: { $ref: '#/components/headers/PrivateNoStore' }
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/DraftDetail' }
+    RowPatchResult:
+      description: Updated row, every rechecked row and updated counts
+      headers: { $ref: '#/components/headers/PrivateNoStore' }
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/RowPatchResult' }
+    SelectionResult:
+      description: Updated counts and free places
+      headers: { $ref: '#/components/headers/PrivateNoStore' }
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/SelectionResult' }
+    DraftSaved:
+      description: Saved draft summary and free places
+      headers: { $ref: '#/components/headers/PrivateNoStore' }
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/DraftSaved' }
+    DraftCancelled:
+      description: Cancelled draft identifier and counts
+      headers: { $ref: '#/components/headers/PrivateNoStore' }
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/DraftCancelled' }
+    ImportResult:
+      description: Confirmed import result, counts, free places and fixed expiry
+      headers: { $ref: '#/components/headers/PrivateNoStore' }
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/MemberImportResult' }
+    RefusedCsv:
+      description: Refused rows CSV for correction and upload again
+      headers:
+        Cache-Control: { schema: { type: string, const: 'private, no-store' } }
+        X-Content-Type-Options: { schema: { type: string, const: nosniff } }
+        Content-Disposition: { schema: { type: string } }
+      content:
+        text/csv: { schema: { type: string, format: binary } }
+    Error:
+      description: Static customer-domain error payload
+      headers: { $ref: '#/components/headers/PrivateNoStore' }
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+  headers:
+    PrivateNoStore:
+      description: Protected response cache headers
+      schema: { type: string, const: 'private, no-store' }
+  schemas:
+    Error:
+      type: object
+      additionalProperties: false
+      required: [statusCode, error, code, message]
+      properties:
+        statusCode: { type: integer }
+        error: { type: string }
+        code:
+          type: string
+          enum:
+            - VALIDATION_ERROR
+            - INVALID_MEMBER_PHONE
+            - INVALID_MEMBER_EMAIL
+            - UNAUTHENTICATED
+            - FORBIDDEN
+            - NOT_FOUND
+            - ORGANIZATION_NOT_ACTIVE
+            - BUSINESS_CONFLICT
+            - IMPORT_FILE_TOO_LARGE
+            - IMPORT_FILE_EMPTY
+            - IMPORT_FILE_UNSUPPORTED_TYPE
+            - IMPORT_FILE_DAMAGED
+            - IMPORT_FILE_PASSWORD_PROTECTED
+            - IMPORT_FILE_UNPACKED_TOO_LARGE
+            - IMPORT_FILE_TOO_MANY_ROWS
+            - IMPORT_FILE_TIMEOUT
+            - IMPORT_DRAFT_EXPIRED
+            - IMPORT_DRAFT_CANCELLED
+            - IMPORT_DRAFT_NOT_EDITABLE
+            - IMPORT_SELECTION_EMPTY
+            - IMPORT_SELECTION_LIMIT_REACHED
+            - SERVICE_UNAVAILABLE
+            - INTERNAL_ERROR
+        message: { type: string }
+    TargetField:
+      type: string
+      enum: [fullName, firstName, lastName, phone, email, planName, endDate]
+    RowError:
+      type: object
+      additionalProperties: false
+      required: [field, code]
+      properties:
+        field: { $ref: '#/components/schemas/TargetField' }
+        code:
+          type: string
+          enum: [NAME_TOO_LONG, INVALID_PHONE, INVALID_EMAIL, UNCLEAR_DATE, NAME_REQUIRED, PLAN_NAME_TOO_LONG]
+    MemberMatch:
+      type: object
+      additionalProperties: false
+      required: [kind, id, memberCode, fullName, firstName, lastName, siteId, siteName, samePhone, sameName, archived, membershipEndDate]
+      properties:
+        kind: { type: string, const: member }
+        id: { type: string, format: uuid }
+        memberCode: { type: string }
+        fullName: { type: string }
+        firstName: { type: string }
+        lastName: { type: string }
+        siteId: { type: string, format: uuid }
+        siteName: { type: string }
+        samePhone: { type: boolean }
+        sameName: { type: boolean }
+        archived: { type: boolean }
+        membershipEndDate: { type: [string, 'null'] }
+    RowMatch:
+      type: object
+      additionalProperties: false
+      required: [kind, rowNumber, fullName, phone, samePhone, sameName]
+      properties:
+        kind: { type: string, const: row }
+        rowNumber: { type: integer }
+        fullName: { type: [string, 'null'] }
+        phone: { type: [string, 'null'] }
+        samePhone: { type: boolean }
+        sameName: { type: boolean }
+    DraftRow:
+      type: object
+      additionalProperties: false
+      required: [rowNumber, fullName, phone, unreadablePhone, email, unreadableEmail, planName, endDate, unreadableEndDate, state, errorCodes, duplicateMatches, selected, wasCorrected]
+      properties:
+        rowNumber: { type: integer }
+        fullName: { type: [string, 'null'] }
+        phone: { type: [string, 'null'] }
+        unreadablePhone: { type: [string, 'null'], maxLength: 1000 }
+        email: { type: [string, 'null'] }
+        unreadableEmail: { type: [string, 'null'], maxLength: 1000 }
+        planName: { type: [string, 'null'] }
+        endDate: { type: [string, 'null'] }
+        unreadableEndDate: { type: [string, 'null'], maxLength: 1000 }
+        state: { type: string, enum: [ready, duplicate, error, skipped] }
+        errorCodes:
+          type: array
+          items: { $ref: '#/components/schemas/RowError' }
+        duplicateMatches:
+          type: array
+          items:
+            oneOf:
+              - { $ref: '#/components/schemas/MemberMatch' }
+              - { $ref: '#/components/schemas/RowMatch' }
+        selected: { type: boolean }
+        wasCorrected: { type: boolean }
+    Counts:
+      type: object
+      additionalProperties: false
+      required: [total, ready, duplicate, error, skipped, corrected, selected]
+      properties:
+        total: { type: integer }
+        ready: { type: integer }
+        duplicate: { type: integer }
+        error: { type: integer }
+        skipped: { type: integer }
+        corrected: { type: integer }
+        selected: { type: integer }
+    FreePlaces:
+      type: object
+      additionalProperties: false
+      required: [memberLimit, membersUsed, freePlaces]
+      properties:
+        memberLimit: { type: [integer, 'null'] }
+        membersUsed: { type: integer }
+        freePlaces: { type: [integer, 'null'] }
+    DraftSummary:
+      type: object
+      additionalProperties: false
+      required: [id, siteId, siteName, status, totalRows, counts, savedOnPurpose, expiresAt, createdAt, updatedAt]
+      properties:
+        id: { type: string, format: uuid }
+        siteId: { type: string, format: uuid }
+        siteName: { type: string }
+        status: { type: string, enum: [draft, importing, imported, cancelled, expired] }
+        totalRows: { type: integer }
+        counts: { $ref: '#/components/schemas/Counts' }
+        savedOnPurpose: { type: boolean }
+        expiresAt: { type: string, format: date-time }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    DraftCreated:
+      allOf:
+        - { $ref: '#/components/schemas/DraftSummary' }
+        - type: object
+          additionalProperties: false
+          required: [freePlaces, allReadySelected]
+          properties:
+            freePlaces: { $ref: '#/components/schemas/FreePlaces' }
+            allReadySelected: { type: boolean }
+    DraftList:
+      type: object
+      additionalProperties: false
+      required: [items, page, pageSize, total, hasMore]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/DraftSummary' }
+        page: { type: integer }
+        pageSize: { type: integer }
+        total: { type: integer }
+        hasMore: { type: boolean }
+    DraftPage:
+      type: object
+      additionalProperties: false
+      required: [items, page, pageSize, totalFiltered, totalPages, hasMore]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/DraftRow' }
+        page: { type: integer }
+        pageSize: { type: integer }
+        totalFiltered: { type: integer }
+        totalPages: { type: integer }
+        hasMore: { type: boolean }
+    DraftDetail:
+      allOf:
+        - { $ref: '#/components/schemas/DraftSummary' }
+        - type: object
+          additionalProperties: false
+          required: [freePlaces, selectedRowNumbers, rows]
+          properties:
+            freePlaces: { $ref: '#/components/schemas/FreePlaces' }
+            selectedRowNumbers:
+              type: array
+              maxItems: 2000
+              items: { type: integer, minimum: 2, maximum: 100000 }
+            rows: { $ref: '#/components/schemas/DraftPage' }
+    RowPatch:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        fullName: { type: [string, 'null'], maxLength: 200 }
+        phone: { type: [string, 'null'], maxLength: 30 }
+        email: { type: [string, 'null'], maxLength: 255 }
+        planName: { type: [string, 'null'], maxLength: 150 }
+        endDate: { type: [string, 'null'] }
+        skipped: { type: boolean }
+    RowPatchResult:
+      type: object
+      additionalProperties: false
+      required: [row, affected, counts, freePlaces, newlyReadyUnselected]
+      properties:
+        row: { $ref: '#/components/schemas/DraftRow' }
+        affected:
+          type: array
+          items: { $ref: '#/components/schemas/DraftRow' }
+        counts: { $ref: '#/components/schemas/Counts' }
+        freePlaces: { $ref: '#/components/schemas/FreePlaces' }
+        newlyReadyUnselected:
+          type: array
+          items: { type: integer, minimum: 2, maximum: 100000 }
+    Selection:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [selectedRowNumbers]
+          properties:
+            selectedRowNumbers:
+              type: array
+              maxItems: 2000
+              items: { type: integer, minimum: 2, maximum: 100000 }
+        - type: object
+          additionalProperties: false
+          required: [action]
+          properties:
+            action: { type: string, const: selectFirstReady }
+    SelectionResult:
+      type: object
+      additionalProperties: false
+      required: [counts, freePlaces, selectedRowNumbers]
+      properties:
+        counts: { $ref: '#/components/schemas/Counts' }
+        freePlaces: { $ref: '#/components/schemas/FreePlaces' }
+        selectedRowNumbers:
+          type: array
+          items: { type: integer, minimum: 2, maximum: 100000 }
+    DraftSaved:
+      allOf:
+        - { $ref: '#/components/schemas/DraftSummary' }
+        - type: object
+          additionalProperties: false
+          required: [freePlaces]
+          properties:
+            freePlaces: { $ref: '#/components/schemas/FreePlaces' }
+    DraftCancelled:
+      type: object
+      additionalProperties: false
+      required: [draftId, counts]
+      properties:
+        draftId: { type: string, format: uuid }
+        counts: { $ref: '#/components/schemas/Counts' }
+    MemberImportResultCounts:
+      type: object
+      additionalProperties: false
+      required: [imported, refused, skipped, waiting]
+      properties:
+        imported: { type: integer, minimum: 0, maximum: 2000 }
+        refused: { type: integer, minimum: 0, maximum: 2000 }
+        skipped: { type: integer, minimum: 0, maximum: 2000 }
+        waiting: { type: integer, minimum: 0, maximum: 2000 }
+    MemberImportResult:
+      type: object
+      additionalProperties: false
+      required: [draftId, siteId, siteName, status, running, canContinue, blockedReason, confirmedAt, expiresAt, expired, previewCounts, counts, freePlaces, refusedCsvAvailable]
+      properties:
+        draftId: { type: string, format: uuid }
+        siteId: { type: string, format: uuid }
+        siteName: { type: string }
+        status: { type: string, enum: [importing, imported] }
+        running: { type: boolean }
+        canContinue: { type: boolean }
+        blockedReason:
+          type: [string, 'null']
+          enum: [ORGANIZATION_NOT_ACTIVE, MEMBER_LIMIT_REACHED, IMPORT_EXPIRED, null]
+        confirmedAt: { type: string, format: date-time }
+        expiresAt: { type: string, format: date-time, description: confirmedAt plus 7 fixed days }
+        expired: { type: boolean }
+        previewCounts: { $ref: '#/components/schemas/Counts' }
+        counts: { $ref: '#/components/schemas/MemberImportResultCounts' }
+        freePlaces: { $ref: '#/components/schemas/FreePlaces' }
+        refusedCsvAvailable: { type: boolean }
+    InspectRow:
+      type: object
+      additionalProperties: false
+      required: [rowNumber, cells, normalized, errors, hasFormula]
+      properties:
+        rowNumber: { type: integer }
+        cells:
+          type: array
+          items: { type: string }
+        normalized:
+          type: object
+          additionalProperties: false
+          required: [fullName, phone, email, planName, endDate]
+          properties:
+            fullName: { type: [string, 'null'] }
+            phone: { type: [string, 'null'] }
+            email: { type: [string, 'null'] }
+            planName: { type: [string, 'null'] }
+            endDate: { type: [string, 'null'] }
+        errors:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [field, code]
+            properties:
+              field: { $ref: '#/components/schemas/TargetField' }
+              code: { type: string, enum: [NAME_TOO_LONG, INVALID_PHONE, INVALID_EMAIL, UNCLEAR_DATE] }
+        hasFormula: { type: boolean }
+    InspectResult:
+      type: object
+      additionalProperties: false
+      required: [siteId, fileType, sheets, selectedSheet, headers, suggestedMapping, totalRows, skippedEmptyRows, formulaCellCount, previewRows]
+      properties:
+        siteId: { type: string, format: uuid }
+        fileType: { type: string, enum: [csv, xlsx, xls] }
+        sheets:
+          type: array
+          items: { type: string }
+        selectedSheet: { type: string }
+        headers:
+          type: array
+          items: { type: string }
+        suggestedMapping:
+          type: array
+          items:
+            oneOf:
+              - { $ref: '#/components/schemas/TargetField' }
+              - { type: 'null' }
+        totalRows: { type: integer }
+        skippedEmptyRows: { type: integer }
+        formulaCellCount: { type: integer }
+        previewRows:
+          type: array
+          items: { $ref: '#/components/schemas/InspectRow' }

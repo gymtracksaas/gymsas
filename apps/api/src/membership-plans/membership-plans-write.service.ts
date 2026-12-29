@@ -1,7 +1,9 @@
 import { Injectable } from '@nestjs/common';
 import { and, eq, sql } from 'drizzle-orm';
+import { recordAuditEvent } from '../admin-provisioning/admin-audit.service.js';
+import { historyChanges, type HistoryChange } from '../admin-provisioning/history-changes.js';
 import type { AuthenticatedUser } from '../auth/auth-user.js';
-import { DatabaseService } from '../database/database.service.js';
+import { DatabaseService, type DatabaseTransaction } from '../database/database.service.js';
 import { membershipPlans } from '../database/schema/membership-plans.schema.js';
 import type { CreateMembershipPlan } from '../customer-domain/contracts/requests.js';
 import { type MembershipPlan, toMembershipPlan } from '../customer-domain/contracts/resources.js';
@@ -11,6 +13,40 @@ import { membershipPlanInsert, membershipPlanUpdate } from '../customer-domain/p
 import { customerPredicate, deferredInput, withCustomerWrite } from '../customer-domain/scope/customer-scope.js';
 import { createPlan, patchPlan } from '../customer-domain/validation/resources.js';
 import { uuid } from '../customer-domain/validation/scalars.js';
+
+const recordedPlanFields = {
+  name: membershipPlans.name,
+  description: membershipPlans.description,
+  durationMonths: membershipPlans.durationMonths,
+  price: membershipPlans.price,
+  currency: membershipPlans.currency,
+  isActive: membershipPlans.isActive,
+};
+
+type RecordedPlan = Pick<typeof membershipPlans.$inferSelect, keyof typeof recordedPlanFields>;
+
+function recordedPlan({ name, description, durationMonths, price, currency, isActive }: RecordedPlan) {
+  return { name, description, durationMonths, price, currency, isActive };
+}
+
+async function recordPlanChange(
+  tx: DatabaseTransaction,
+  user: AuthenticatedUser,
+  eventType: 'membership_plan.created' | 'membership_plan.updated',
+  plan: { id: string; organizationId: string; name: string },
+  changes: Record<string, HistoryChange>,
+): Promise<void> {
+  if (Object.keys(changes).length === 0) return;
+  await recordAuditEvent(tx, {
+    actorAuthUserId: user.id,
+    eventType,
+    organizationId: plan.organizationId,
+    resourceType: 'membership_plan',
+    resourceId: plan.id,
+    metadata: { name: plan.name, changes },
+    history: { category: 'plan' },
+  });
+}
 
 @Injectable()
 export class MembershipPlansWriteService {
@@ -45,6 +81,7 @@ export class MembershipPlansWriteService {
             updated_at AS "updatedAt"
         `);
         if (!row) throw new CustomerDomainError('INTERNAL_ERROR');
+        await recordPlanChange(tx, user, 'membership_plan.created', row, historyChanges(null, recordedPlan(row)));
         return toMembershipPlan({
           ...row,
           createdAt: new Date(row.createdAt),
@@ -63,10 +100,14 @@ export class MembershipPlansWriteService {
         organizationHeader, resource: 'membership-plans',
       }, async (tx, scope) => {
         const { planId, patch } = deferred.value();
+        const [previous] = await tx.select(recordedPlanFields).from(membershipPlans)
+          .where(and(customerPredicate(scope, membershipPlans), eq(membershipPlans.id, planId)));
+        if (!previous) throw new CustomerDomainError('NOT_FOUND');
         const [row] = await tx.update(membershipPlans).set(membershipPlanUpdate(patch, new Date()))
           .where(and(customerPredicate(scope, membershipPlans), eq(membershipPlans.id, planId)))
           .returning();
         if (!row) throw new CustomerDomainError('NOT_FOUND');
+        await recordPlanChange(tx, user, 'membership_plan.updated', row, historyChanges(recordedPlan(previous), recordedPlan(row)));
         return toMembershipPlan(row);
       }, deferred.validate);
     } catch (error) {

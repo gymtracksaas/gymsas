@@ -166,23 +166,23 @@ describe('deadline preview pagination', () => {
             ((now() AT TIME ZONE 'Africa/Casablanca')::date - 10),
             ((now() AT TIME ZONE 'Africa/Casablanca')::date + 20), 'active')`;
         await tx`UPDATE app.memberships SET start_date =
-            ((now() AT TIME ZONE 'Africa/Casablanca')::date + 2 - interval '1 month' + interval '1 day')::date
+            ((now() AT TIME ZONE 'Africa/Casablanca')::date + 3 - interval '48 months')::date
           WHERE id = ${upcoming[0]!}`;
         await tx`UPDATE app.memberships SET start_date =
-            ((now() AT TIME ZONE 'Africa/Casablanca')::date - 1 - interval '1 month' + interval '1 day')::date
+            ((now() AT TIME ZONE 'Africa/Casablanca')::date - interval '48 months')::date
           WHERE id = ${expired[0]!}`;
         await tx`INSERT INTO app.membership_periods(id, organization_id, site_id, customer_id, membership_id,
             starts_on, ends_on_exclusive, due_date, price_minor, status)
           VALUES
             (${upcomingPeriod}, ${atlas}, ${atlasOne}, ${customerIds[0]!}, ${upcoming[0]!},
-              ((now() AT TIME ZONE 'Africa/Casablanca')::date + 2 - interval '1 month' + interval '1 day')::date,
+              ((now() AT TIME ZONE 'Africa/Casablanca')::date + 3 - interval '48 months' + interval '47 months')::date,
               ((now() AT TIME ZONE 'Africa/Casablanca')::date + 3),
-              ((now() AT TIME ZONE 'Africa/Casablanca')::date + 2 - interval '1 month' + interval '1 day')::date,
+              ((now() AT TIME ZONE 'Africa/Casablanca')::date + 3 - interval '48 months' + interval '47 months')::date,
               25000, 'expected'),
             (${expiredPeriod}, ${atlas}, ${atlasOne}, ${customerIds[upcoming.length]!}, ${expired[0]!},
-              ((now() AT TIME ZONE 'Africa/Casablanca')::date - 1 - interval '1 month' + interval '1 day')::date,
+              ((now() AT TIME ZONE 'Africa/Casablanca')::date - interval '48 months' + interval '47 months')::date,
               ((now() AT TIME ZONE 'Africa/Casablanca')::date),
-              ((now() AT TIME ZONE 'Africa/Casablanca')::date - 1 - interval '1 month' + interval '1 day')::date,
+              ((now() AT TIME ZONE 'Africa/Casablanca')::date - interval '48 months' + interval '47 months')::date,
               25000, 'expected')`;
       });
 
@@ -223,7 +223,7 @@ describe('deadline preview pagination', () => {
           expect(second.hasMore).toBe(false);
           for (const item of [...first.items, ...second.items]) {
             expect(Object.keys(item).sort()).toEqual([
-              'date', 'memberNumber', 'membershipId', 'name', 'paymentState', 'periodId', 'phone', 'plan', 'planId', 'site',
+              'amountMinor', 'date', 'firstName', 'memberCode', 'memberId', 'memberNumber', 'membershipId', 'name', 'paymentState', 'periodId', 'phone', 'plan', 'planId', 'site', 'siteId',
             ]);
             expect(typeof item.membershipId).toBe('string');
             expect(typeof item.date).toBe('string');
@@ -233,6 +233,7 @@ describe('deadline preview pagination', () => {
             if (!actor.periods) {
               expect(item.periodId).toBeNull();
               expect(item.paymentState).toBe('review');
+              expect(item.amountMinor).toBeNull();
             }
           }
           if (actor.periods) {
@@ -407,7 +408,7 @@ describe('dashboard overdue preview', () => {
     const six = (await readLate(ownerUser)).overdue;
     expect(periodsOf(six)).toEqual(ordered);
     expect(six.hasMore).toBe(false);
-    expect(six.items[0]).toMatchObject({ plan: 'Overdue Monthly', paymentState: 'overdue', site: 'Early Site' });
+    expect(six.items[0]).toMatchObject({ plan: 'Overdue Monthly', paymentState: 'overdue', site: 'Early Site', amountMinor: '25000' });
 
     const oldest = await addPeriod(50);
     const seven = (await readLate(ownerUser)).overdue;
@@ -803,14 +804,14 @@ describe('dashboard deadline previews', () => {
           const delta = offsets[index]!;
           await tx`INSERT INTO app.memberships(id, organization_id, site_id, customer_id, membership_plan_id, start_date, end_date, status)
             VALUES (${upcoming[index]!}, ${org}, ${site}, ${customerIds[index]!}, ${index === 3 ? zeroPlanId : planId},
-              ((now() AT TIME ZONE 'Africa/Casablanca')::date + ${delta}::int - interval '1 month' + interval '1 day')::date,
+              ((now() AT TIME ZONE 'Africa/Casablanca')::date + ${delta}::int + 1 - interval '48 months')::date,
               ((now() AT TIME ZONE 'Africa/Casablanca')::date + ${delta}::int), 'active')`;
         }
         for (let index = 0; index < expired.length; index += 1) {
           const delta = -offsets[index]!;
           await tx`INSERT INTO app.memberships(id, organization_id, site_id, customer_id, membership_plan_id, start_date, end_date, status)
             VALUES (${expired[index]!}, ${org}, ${site}, ${customerIds[upcoming.length + index]!}, ${planId},
-              ((now() AT TIME ZONE 'Africa/Casablanca')::date + ${delta}::int - interval '1 month' + interval '1 day')::date,
+              ((now() AT TIME ZONE 'Africa/Casablanca')::date + ${delta}::int + 1 - interval '48 months')::date,
               ((now() AT TIME ZONE 'Africa/Casablanca')::date + ${delta}::int), 'active')`;
         }
         await tx`INSERT INTO app.memberships(id, organization_id, site_id, customer_id, membership_plan_id, start_date, end_date, status)
@@ -825,10 +826,11 @@ describe('dashboard deadline previews', () => {
         ) => {
           await tx`INSERT INTO app.membership_periods(id, organization_id, site_id, customer_id, membership_id,
               starts_on, ends_on_exclusive, due_date, price_minor, status, exempt_reason)
-            SELECT ${periodId}, m.organization_id, m.site_id, m.customer_id, m.id, m.start_date,
-              (m.start_date + make_interval(months => m.interval_months))::date, m.start_date, m.price_minor,
-              ${status}, ${exemptReason}
-            FROM app.memberships m WHERE m.id = ${membershipId}`;
+            SELECT ${periodId}, m.organization_id, m.site_id, m.customer_id, m.id, last_month.starts_on,
+              m.end_date + 1, last_month.starts_on, m.price_minor, ${status}, ${exemptReason}
+            FROM app.memberships m,
+              LATERAL (SELECT (m.start_date + interval '47 months')::date AS starts_on) AS last_month
+            WHERE m.id = ${membershipId}`;
         };
         await insertPeriod(periodUpcomingOverdue, upcoming[0]!, 'expected');
         await insertPeriod(periodUpcomingPaid, upcoming[1]!, 'expected');
@@ -884,15 +886,19 @@ describe('dashboard deadline previews', () => {
         const result = await readAll(actor.userId);
         for (const item of [...result.paired.upcoming.items, ...result.paired.expired.items]) {
           expect(Object.keys(item).sort()).toEqual([
-            'date', 'memberNumber', 'membershipId', 'name', 'paymentState', 'periodId', 'phone', 'plan', 'planId', 'site',
+            'amountMinor', 'date', 'firstName', 'memberCode', 'memberId', 'memberNumber', 'membershipId', 'name', 'paymentState', 'periodId', 'phone', 'plan', 'planId', 'site', 'siteId',
           ]);
           expect(item.memberNumber).toMatch(/^GT-\d{6,}$/);
+          expect(item.memberCode).toMatch(/^[1-9]\d{2,}$/);
           if (!actor.plans) expect(item.plan).toBeNull();
           else expect(typeof item.plan).toBe('string');
           if (!actor.periods) {
             expect(item.periodId).toBeNull();
             expect(item.paymentState).toBe('review');
+            expect(item.amountMinor).toBeNull();
           }
+          expect(item.siteId).toBe(site);
+          expect(customerIds).toContain(item.memberId);
         }
         const previewSql = result.sqlText;
         if (actor.plans) expect(previewSql).toContain('membership_plans');
@@ -908,15 +914,15 @@ describe('dashboard deadline previews', () => {
         expect(result.paired.expired.hasMore).toBe(true);
         if (actor.periods) {
           expect(result.paired.upcoming.items.find((item) => item.membershipId === upcoming[0]))
-            .toMatchObject({ periodId: periodUpcomingOverdue, paymentState: 'overdue' });
+            .toMatchObject({ periodId: periodUpcomingOverdue, paymentState: 'overdue', amountMinor: '25000' });
           expect(result.paired.upcoming.items.find((item) => item.membershipId === upcoming[1]))
-            .toMatchObject({ periodId: periodUpcomingPaid, paymentState: 'paid' });
+            .toMatchObject({ periodId: periodUpcomingPaid, paymentState: 'paid', amountMinor: null });
           expect(result.paired.upcoming.items.find((item) => item.membershipId === upcoming[3]))
-            .toMatchObject({ periodId: periodUpcomingExempt, paymentState: 'exempt' });
+            .toMatchObject({ periodId: periodUpcomingExempt, paymentState: 'exempt', amountMinor: null });
           expect(result.paired.upcoming.items.find((item) => item.membershipId === upcoming[4]))
             .toMatchObject({ periodId: null, paymentState: 'review' });
           expect(result.paired.expired.items.find((item) => item.membershipId === expired[0]))
-            .toMatchObject({ periodId: periodExpiredOverdue, paymentState: 'overdue' });
+            .toMatchObject({ periodId: periodExpiredOverdue, paymentState: 'overdue', amountMinor: '25000' });
           expect(result.paired.expired.items.find((item) => item.membershipId === expired[3]))
             .toMatchObject({ periodId: null, paymentState: 'review' });
           expect(result.paired.expired.items.map((item) => item.membershipId)).not.toContain(expired[1]);

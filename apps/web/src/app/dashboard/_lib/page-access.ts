@@ -10,7 +10,12 @@ export const WORKSPACE_PAGE_KEYS = [
   "sites",
   "staff",
   "announcements",
+  "closures",
   "roles",
+  "messages",
+  "gym",
+  "subscription",
+  "history",
 ] as const;
 
 export type WorkspacePageKey = (typeof WORKSPACE_PAGE_KEYS)[number];
@@ -25,7 +30,12 @@ const WORKSPACE_PAGE_LABELS: Record<WorkspacePageKey, string> = {
   sites: "Sites",
   staff: "Équipe",
   announcements: "Annonces",
+  closures: "Fermetures",
   roles: "Rôles",
+  messages: "Messages WhatsApp",
+  gym: "Ma salle",
+  subscription: "Mon abonnement",
+  history: "Historique",
 };
 
 const UUID_PATTERN =
@@ -52,6 +62,12 @@ export function canReadPlans(organization: MeContextOrganization): boolean {
   return organization.role !== "custom" || customRoleHoldsAll(organization, ["plans.read"]);
 }
 
+export function canViewClosures(organization: MeContextOrganization): boolean {
+  if (organization.role === "owner") return true;
+  if (organization.status !== "active") return false;
+  return customRoleHoldsAll(organization, ["closures.manage"]);
+}
+
 export function canViewDeadlines(organization: MeContextOrganization): boolean {
   if (organization.role === "owner") return true;
   if (organization.status !== "active") return false;
@@ -76,11 +92,17 @@ export function canOpenWorkspacePage(
       return canReadPlans(organization);
     case "deadlines":
       return canViewDeadlines(organization);
+    case "closures":
+      return canViewClosures(organization);
     case "payments":
     case "sites":
     case "staff":
     case "announcements":
     case "roles":
+    case "messages":
+    case "gym":
+    case "subscription":
+    case "history":
       return organization.role === "owner";
   }
 }

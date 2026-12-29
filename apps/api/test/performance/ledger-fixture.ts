@@ -172,7 +172,7 @@ export type LedgerFilter = {
 
 export type ExpectedLedgerItem = {
   id: string;
-  membershipId: string;
+  membershipId: string | null;
   siteId: string;
   amountMinor: string;
   receivedAt: string | null;
@@ -194,15 +194,14 @@ export function expectedLedgerPage(
   filter: LedgerFilter,
   limit: number,
   offset: number,
-  visiblePeriodSiteIds: readonly string[] | null = null,
+  visibleSiteIds: readonly string[] | null = null,
 ): ExpectedLedgerPage {
   const matching = payments
     .filter((payment) => {
       const collectionSite = siteTimeZone.get(payment.collectedSiteId);
-      const resolvedPeriodSite = periodSite.get(payment.periodId) ?? payment.periodSiteId;
       if (!collectionSite) throw new Error(`Unknown collection site ${payment.collectedSiteId}`);
-      if (filter.siteId !== undefined && resolvedPeriodSite !== filter.siteId) return false;
-      if (visiblePeriodSiteIds !== null && (!visiblePeriodSiteIds.includes(resolvedPeriodSite) || !visiblePeriodSiteIds.includes(payment.collectedSiteId))) return false;
+      if (filter.siteId !== undefined && payment.collectedSiteId !== filter.siteId) return false;
+      if (visibleSiteIds !== null && !visibleSiteIds.includes(payment.collectedSiteId)) return false;
       if (filter.recordedByAuthUserId !== undefined && payment.recordedByAuthUserId !== filter.recordedByAuthUserId) return false;
       const day = payment.collectionLocalDate ?? siteLocalDate(payment.receivedAt!, collectionSite);
       if (filter.receivedFrom !== undefined && day < filter.receivedFrom) return false;
@@ -218,8 +217,10 @@ export function expectedLedgerPage(
   return {
     items: page.map((payment) => ({
       id: payment.id,
-      membershipId: payment.membershipId,
-      siteId: periodSite.get(payment.periodId) ?? payment.periodSiteId,
+      membershipId: visibleSiteIds === null || visibleSiteIds.includes(periodSite.get(payment.periodId) ?? payment.periodSiteId)
+        ? payment.membershipId
+        : null,
+      siteId: payment.collectedSiteId,
       amountMinor: payment.amountMinor,
       receivedAt: payment.receivedAtExpected ?? payment.receivedAt,
       recordedAt: payment.recordedAt,
@@ -362,10 +363,12 @@ export async function seedLedgerFixtures(admin: CustomerPostgresHarness['admin']
       (${incidentOtherOwnerMembershipId}, ${incidentOtherOrganizationId}, ${incidentOtherOwnerId}, 'owner', NULL, 'Autre Owner', 'caisse.other@incident.test', NULL)`;
     await sql`INSERT INTO app.site_assignments(id, organization_id, staff_membership_id, site_id) VALUES
       (${incidentStaffAssignmentId}, ${incidentOrganizationId}, ${incidentStaffMembershipId}, ${incidentSiteCasablancaId})`;
+    await sql`SET LOCAL session_replication_role = origin`;
     await sql`INSERT INTO app.customers(id, organization_id, site_id, first_name, last_name, phone, status) VALUES
       (${incidentCasablancaCustomerId}, ${incidentOrganizationId}, ${incidentSiteCasablancaId}, 'Caisse', 'Casa', '+212610000501', 'active'),
       (${incidentTokyoCustomerId}, ${incidentOrganizationId}, ${incidentSiteTokyoId}, 'Caisse', 'Tokyo', '+212610000502', 'active'),
       (${incidentOtherCustomerId}, ${incidentOtherOrganizationId}, ${incidentOtherSiteId}, 'Caisse', 'Autre', '+212610000503', 'active')`;
+    await sql`SET LOCAL session_replication_role = replica`;
     await sql`INSERT INTO app.membership_plans(id, organization_id, name, duration_months, price) VALUES
       (${incidentPlanId}, ${incidentOrganizationId}, 'Caisse Monthly', 1, 250),
       (${incidentOtherPlanId}, ${incidentOtherOrganizationId}, 'Caisse Other Monthly', 1, 250)`;

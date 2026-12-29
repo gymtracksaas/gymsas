@@ -1,12 +1,7 @@
 import type { DemoRequestField } from "../demo-requests/validation.ts";
 
-/**
- * French view copy for the public "Demander une démo" journey.
- *
- * The approved D5 meaning is a request for review: no scheduled appointment,
- * no calendar slot, no approval and no email delivery is promised anywhere in
- * this copy.
- */
+export const TRIAL_REQUEST_PATH = "/free-trial";
+export const TRIAL_REQUEST_LABEL = "Commencer l’essai gratuit de 14 jours";
 
 export interface DemoRequestFieldSpec {
   readonly id: string;
@@ -59,9 +54,9 @@ export const DEMO_REQUEST_FIELD_SPECS: readonly DemoRequestFieldSpec[] = [
 
 export const DEMO_REQUEST_PAGE_COPY = {
   eyebrow: "Gymtrack",
-  title: "Demander une démo",
-  lead: "Présentez votre salle à l’équipe Gymtrack. Nous examinerons votre demande et vous recontacterons.",
-  note: "Cette demande ne crée pas de compte ni d’accès à Gymtrack, et aucun rendez-vous n’est confirmé automatiquement.",
+  title: "Essai gratuit de 14 jours",
+  lead: "Indiquez vos coordonnées et le nom de votre salle. Une personne de notre équipe vérifie chaque demande.",
+  note: "Si votre demande est acceptée, vous recevez votre accès par e-mail.",
   requiredNote: "Tous les champs sont obligatoires.",
 } as const;
 
@@ -69,7 +64,7 @@ export const DEMO_REQUEST_SUCCESS_COPY = {
   status: "Demande envoyée",
   title: "Nous avons bien reçu votre demande",
   description:
-    "Notre équipe examinera votre demande et vous recontactera. Aucun rendez-vous n’est confirmé à ce stade.",
+    "Une personne de notre équipe va la vérifier. Si elle est acceptée, vous recevrez votre accès à l’adresse e-mail indiquée.",
 } as const;
 
 export function submitButtonLabel(pending: boolean): string {

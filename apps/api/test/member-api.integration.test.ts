@@ -366,7 +366,7 @@ describe('Member HTTP API through real restricted-role PostgreSQL', () => {
     expect(ownerIds).toContain(id(51));
     expect(ownerIds).not.toContain(id(52));
     expect(Object.keys(owner.body.items[0]).sort()).toEqual([
-      'createdAt', 'email', 'firstName', 'id', 'lastName', 'memberNumber', 'organizationId',
+      'archivedAt', 'createdAt', 'email', 'firstName', 'fullName', 'id', 'lastName', 'memberCode', 'memberNumber', 'organizationId',
       'phone', 'photoVersion', 'siteId', 'status', 'updatedAt',
     ]);
 
@@ -379,7 +379,7 @@ describe('Member HTTP API through real restricted-role PostgreSQL', () => {
   it('returns the same generic 404 for foreign-site, foreign-organization, and missing detail IDs', async () => {
     const detail = await api().get('/members/' + id(50)).expect(200);
     expect(Object.keys(detail.body).sort()).toEqual([
-      'createdAt', 'email', 'firstName', 'id', 'lastName', 'memberNumber', 'organizationId',
+      'archivedAt', 'createdAt', 'email', 'firstName', 'fullName', 'id', 'lastName', 'memberCode', 'memberNumber', 'organizationId',
       'phone', 'photoVersion', 'siteId', 'status', 'updatedAt',
     ]);
     const foreignSite = await api('manager', id(1)).get('/members/' + id(51)).expect(404);
@@ -425,9 +425,7 @@ describe('Member HTTP API through real restricted-role PostgreSQL', () => {
     expect(underscore.body.items.map((item: { id: string }) => item.id)).toEqual([id(56)]);
     const storedPhone = await api().get('/members?q=%2B212600000001').expect(200);
     expect(storedPhone.body.items.map((item: { id: string }) => item.id)).toContain(id(50));
-    const unnormalizedPhone = await api().get('/members?q=0600000001').expect(200);
-    expect(unnormalizedPhone.body.items).toEqual([]);
-    for (const term of ['tlas', 'teral', '600000001', '%25', '%5F']) {
+    for (const term of ['tlas', 'teral', '001', '%25', '%5F', '%250001', '%2B0001']) {
       const middleOfField = await api().get('/members?q=' + term).expect(200);
       expect(middleOfField.body.items).toEqual([]);
     }
@@ -439,6 +437,38 @@ describe('Member HTTP API through real restricted-role PostgreSQL', () => {
       .toEqual(unfiltered.body.items.map((item: { id: string }) => item.id));
     const emailOnly = await api().get('/members?q=member-only-search%40example.test').expect(200);
     expect(emailOnly.body.items).toEqual([]);
+  });
+
+  it('finds a member by any phone format or last digits, only inside the authorized scope', async () => {
+    const search = async (q: string, token = 'owner', organizationId = id(1)): Promise<string[]> => {
+      const response = await api(token, organizationId).get('/members').query({ q }).expect(200);
+      return response.body.items.map((item: { id: string }) => item.id).sort();
+    };
+    for (const q of [
+      '0600000001', '06 00 00 00 01', '06-00-00-00-01', '06.00.00.00.01', '600000001',
+      '+212600000001', '+212 (0)6 00 00 00 01', '00212600000001', '212600000001',
+    ]) {
+      expect(await search(q), q).toEqual([id(50)]);
+      expect(await search(q, 'manager', id(2)), q).toEqual([]);
+    }
+    expect(await search('0600000002', 'manager')).toEqual([]);
+    expect(await search('0600000003')).toEqual([]);
+
+    await admin`INSERT INTO app.customers(id,organization_id,site_id,first_name,last_name,phone,status) VALUES
+      (${id(58)},${id(1)},${id(21)},'Shared','Digits','+212712340001','active'),
+      (${id(59)},${id(2)},${id(22)},'Foreign','Digits','+212512340001','active')`;
+    try {
+      for (const q of ['0001', '00 01']) {
+        expect(await search(q), q).toEqual([id(50), id(58)]);
+        expect(await search(q, 'manager'), q).toEqual([id(50)]);
+        expect(await search(q, 'manager', id(2)), q).toEqual([id(59)]);
+        expect(await search(q, 'zeroSiteManager'), q).toEqual([]);
+      }
+      await api('platformOnly').get('/members').query({ q: '0001' }).expect(403);
+      await api('noStaff').get('/members').query({ q: '0001' }).expect(403);
+    } finally {
+      await admin`DELETE FROM app.customers WHERE id IN (${id(58)}, ${id(59)})`;
+    }
   });
 
   it('finds an exact displayed member number within the authorized organization and site', async () => {
@@ -460,6 +490,27 @@ describe('Member HTTP API through real restricted-role PostgreSQL', () => {
     expect((await api().get('/members').query({ q: memberNumber(id(52)) }).expect(200)).body.items).toEqual([]);
     const inactive = await api().get('/members').query({ q: memberNumber(id(54)), status: 'inactive' }).expect(200);
     expect(inactive.body.items.map((member: { id: string }) => member.id)).toEqual([id(54)]);
+  });
+
+  it('finds a member by short code only inside the authorized organization and site', async () => {
+    const rows = await admin`SELECT id, member_code::text AS code FROM app.customers
+      WHERE id IN (${id(50)}, ${id(51)}, ${id(52)})`;
+    const code = (memberId: string) => String(rows.find((row) => row.id === memberId)?.code);
+    expect(code(id(52))).toBe(code(id(50)));
+    expect(code(id(51))).not.toBe(code(id(50)));
+    const search = async (q: string, token = 'owner', organizationId = id(1)) => {
+      const response = await api(token, organizationId).get('/members').query({ q }).expect(200);
+      return response.body.items.map((item: { id: string; memberCode: string }) => [item.id, item.memberCode]);
+    };
+    expect(await search(` ${code(id(50))} `)).toEqual([[id(50), code(id(50))]]);
+    expect(await search(code(id(50)), 'manager', id(2))).toEqual([[id(52), code(id(52))]]);
+    expect(await search(code(id(51)))).toEqual([[id(51), code(id(51))]]);
+    expect(await search(code(id(51)), 'manager')).toEqual([]);
+    expect(await search(code(id(51)), 'manager', id(2))).toEqual([]);
+    expect(await search(code(id(50)), 'zeroSiteManager')).toEqual([]);
+    expect(await search(code(id(50)).slice(0, 2))).toEqual([]);
+    await api('platformOnly').get('/members').query({ q: code(id(50)) }).expect(403);
+    await api('noStaff').get('/members').query({ q: code(id(50)) }).expect(403);
   });
 
   it('applies status and site filters under scope and returns limit+1 hasMore without total', async () => {
@@ -499,17 +550,19 @@ describe('Member HTTP API through real restricted-role PostgreSQL', () => {
       phone: '+212612345678', email: 'Member@example.test', status: 'active',
     });
     expect(Object.keys(first.body).sort()).toEqual([
-      'createdAt', 'email', 'firstName', 'id', 'lastName', 'memberNumber', 'organizationId',
+      'archivedAt', 'createdAt', 'email', 'firstName', 'fullName', 'id', 'lastName', 'memberCode', 'memberNumber', 'organizationId',
       'phone', 'photoVersion', 'siteId', 'status', 'updatedAt',
     ]);
     expect(typeof first.body.createdAt).toBe('string');
     expect(first.body.memberNumber).toMatch(/^GT-\d{6,}$/);
+    expect(first.body.memberCode).toMatch(/^[1-9]\d{2,}$/);
     const second = await api().post('/members').send({
       siteId: id(20), firstName: '  Same  ', lastName: ' Member ', phone: '0612345678',
       email: ' Member@Example.TEST ',
     }).expect(201);
     expect(second.body.siteId).toBe(id(20));
     expect(second.body.id).not.toBe(first.body.id);
+    expect(Number(second.body.memberCode)).toBe(Number(first.body.memberCode) + 1);
   });
 
   it('allows Owner creation at both organization sites and Manager creation at assigned sites', async () => {
@@ -580,10 +633,11 @@ describe('Member HTTP API through real restricted-role PostgreSQL', () => {
     expect(updated.body.email).toBeNull();
     expect(updated.body.status).toBe('inactive');
     expect(Object.keys(updated.body).sort()).toEqual([
-      'createdAt', 'email', 'firstName', 'id', 'lastName', 'memberNumber', 'organizationId',
+      'archivedAt', 'createdAt', 'email', 'firstName', 'fullName', 'id', 'lastName', 'memberCode', 'memberNumber', 'organizationId',
       'phone', 'photoVersion', 'siteId', 'status', 'updatedAt',
     ]);
     expect(updated.body.memberNumber).toBe(before.body.memberNumber);
+    expect(updated.body.memberCode).toBe(before.body.memberCode);
     expect(updated.body.createdAt).toBe(before.body.createdAt);
     expect(Date.parse(updated.body.updatedAt)).toBeGreaterThan(Date.parse('2020-01-01T00:00:00Z'));
     const ownerUpdate = await api().patch('/members/' + id(50)).send({ lastName: 'Owner Updated' }).expect(200);
@@ -604,6 +658,31 @@ describe('Member HTTP API through real restricted-role PostgreSQL', () => {
     const foreign = await api().patch('/members/' + id(52)).send({ status: 'inactive' }).expect(404);
     const absent = await api().patch('/members/' + id(999)).send({ status: 'inactive' }).expect(404);
     expect(foreign.body).toEqual(absent.body);
+  });
+
+  it('saves, edits, and searches single-word, multi-word, and Arabic fullName members while keeping legacy compatibility', async () => {
+    const single = await api().post('/members').send({ siteId: id(20), fullName: 'Hamza' }).expect(201);
+    expect(single.body).toMatchObject({ fullName: 'Hamza', firstName: 'Hamza', lastName: '' });
+
+    const multi = await api().post('/members').send({ siteId: id(20), fullName: 'Fatima Zahra El Alami' }).expect(201);
+    expect(multi.body).toMatchObject({ fullName: 'Fatima Zahra El Alami', firstName: 'Fatima Zahra El Alami', lastName: '' });
+
+    const arabic = await api().post('/members').send({ siteId: id(20), fullName: 'فاطمة الزهراء العلوي' }).expect(201);
+    expect(arabic.body).toMatchObject({ fullName: 'فاطمة الزهراء العلوي', firstName: 'فاطمة الزهراء العلوي', lastName: '' });
+
+    await api().post('/members').send({ siteId: id(20), fullName: '   ' }).expect(400);
+
+    const searchByWord = await api().get('/members?q=El+Alami').expect(200);
+    expect(searchByWord.body.items.map((item: { id: string }) => item.id)).toContain(multi.body.id);
+
+    const searchArabic = await api().get('/members?q=' + encodeURIComponent('العلوي')).expect(200);
+    expect(searchArabic.body.items.map((item: { id: string }) => item.id)).toContain(arabic.body.id);
+
+    const edited = await api().patch(`/members/${single.body.id}`).send({ fullName: 'Hamza Benjelloun' }).expect(200);
+    expect(edited.body).toMatchObject({ fullName: 'Hamza Benjelloun', firstName: 'Hamza Benjelloun', lastName: '' });
+
+    const searchEdited = await api().get('/members?q=Benjelloun').expect(200);
+    expect(searchEdited.body.items.map((item: { id: string }) => item.id)).toContain(single.body.id);
   });
 
   it('rolls back an insert failure and returns no internal diagnostic', async () => {
@@ -671,4 +750,5 @@ describe('Member HTTP API through real restricted-role PostgreSQL', () => {
     const rows = await admin.unsafe("SELECT count(*)::int AS count FROM app.customers WHERE first_name = 'Race'");
     expect(rows[0]?.count).toBe(0);
   });
+
 });

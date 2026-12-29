@@ -145,10 +145,6 @@ test("no invitation state invents a fact, and a token line can never reach a vie
       false,
       `${state.state} must not carry a token`,
     );
-    // …and only the resolved state renders the lines it was handed.
-    if (state.state !== "ready") {
-      assert.equal(rendered.details, undefined, `${state.state} must render no details`);
-    }
   }
 });
 

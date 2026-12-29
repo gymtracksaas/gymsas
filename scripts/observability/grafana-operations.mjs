@@ -11,7 +11,7 @@ const dashboard = JSON.parse(readFileSync(dashboardFile, 'utf8'));
 const environmentVariable = dashboard.spec.templating.list.find(({ name }) => name === 'environment');
 const environments = [
   { name: 'DEV', value: 'development', databaseRef: 'hlycqcypnlycidpgkkyb', receiver: 'gymtrack-dev-email' },
-  { name: 'PROD', value: 'production', databaseRef: 'jxjdgoleefgdqlfpjsji', receiver: 'gymtrack-prod-email' },
+  { name: 'PROD', value: 'production', databaseRef: 'jxjdgoleefgdqlfpjsji' },
 ];
 const environmentOptions = environments.map(({ name, value }, index) => ({
   text: name,
@@ -30,8 +30,26 @@ const serviceSelector = (environment) => `service_name="gymtrack-api",deployment
 const dashboardSelector = serviceSelector('$environment');
 const completionEvents = (environment) => `{${serviceSelector(environment)}} |= \`"event":"http.server.request.completed"\``;
 const responseEvents = (environment) => `${completionEvents(environment)} != \`"status_class":"aborted"\` != \`"status_class":"unknown"\``;
-const completed = completionEvents('$environment');
-const responses = responseEvents('$environment');
+const excludedApplicationRoutes = [
+  '/health',
+  '/health/',
+  '/health/database',
+  '/health/database/',
+  '/v1/health',
+  '/v1/health/',
+  '/v1/health/database',
+  '/v1/health/database/',
+  'unmatched',
+];
+const excludedProbeSelectors = '!= `"probe":"auth-api"`';
+const excludedRouteSelectors = excludedApplicationRoutes.map((route) => `!= \`"route":"${route}"\``).join(' ');
+const applicationEvents = (events) => `${events} ${excludedRouteSelectors} ${excludedProbeSelectors}`;
+const applicationExclusions = 'health probes, unmatched routes and the synthetic auth probe';
+const allCompleted = completionEvents('$environment');
+const completed = applicationEvents(allCompleted);
+const responses = applicationEvents(responseEvents('$environment'));
+const applicationCompleted = completed;
+const applicationResponses = responses;
 const errors = `${completed} |= \`"status_class":"5xx"\``;
 const durations = `${responses} | json duration_seconds="duration_seconds" | unwrap duration_seconds | __error__=""`;
 const routeEvents = `${completed} | json route="route" | __error__="" | route!=""`;
@@ -39,7 +57,7 @@ const routeResponses = `${responses} | json route="route" | __error__="" | route
 const routeDurations = `${responses} | json route="route", duration_seconds="duration_seconds" | route!="" | unwrap duration_seconds | __error__=""`;
 const repeatedDatabaseWork = `${completed} | json route="route", method="method", db_repeated_transactions="db_repeated_transactions" | route!="" | db_repeated_transactions > 0 | __error__=""`;
 const routeField = (field) => `${completed} | json route="route", ${field}="${field}" | route!="" | unwrap ${field} | __error__=""`;
-const firstRequests = `${completed} |= \`"instance_first_request":true\``;
+const firstRequests = `${allCompleted} |= \`"instance_first_request":true\``;
 const browserJob = '{job="gymtrack-${environment}-members"}';
 const percentiles = [0.5, 0.95];
 const lokiTarget = (expr, queryType, refId = 'A', legendFormat) => ({
@@ -55,16 +73,16 @@ const prometheusRange = { datasource: prometheus, editorMode: 'code', format: 't
 const updateApiPanel = (id, description, targets) => {
   Object.assign(panels.find((panel) => panel.id === id), { datasource: loki, description, targets });
 };
-updateApiPanel(1, 'Share of completed requests that returned a response other than 5xx in the selected range.', [
+updateApiPanel(1, 'Share of completed application requests that returned a response other than 5xx in the selected range, excluding health probes, unmatched routes and the synthetic auth probe.', [
   lokiTarget(`100 - (${errorPercentage('$__range')})`, 'instant'),
 ]);
-updateApiPanel(5, 'Observed request completions and connection closes per second by response class over a rolling five-minute window.', [
-  lokiTarget(`sum by (status_class) (rate(${completed} | json status_class="status_class" | __error__="" | status_class!=""[5m]))`, 'range'),
+updateApiPanel(5, 'Observed application request completions and connection closes per second by response class over a rolling five-minute window, excluding health probes, unmatched routes and the synthetic auth probe.', [
+  lokiTarget(`sum by (status_class) (rate(${applicationCompleted} | json status_class="status_class" | __error__="" | status_class!=""[5m]))`, 'range'),
 ]);
-updateApiPanel(6, 'Share of completed requests that returned 5xx over a rolling five-minute window.', [
+updateApiPanel(6, 'Share of completed application requests that returned 5xx over a rolling five-minute window, excluding health probes, unmatched routes and the synthetic auth probe.', [
   lokiTarget(errorPercentage('5m'), 'range', 'A', '5xx'),
 ]);
-updateApiPanel(7, 'p50 is the median. p95 is the time within which 95% of requests completed. Each point uses completed requests from the prior five minutes.', percentiles.map((quantile, index) =>
+updateApiPanel(7, 'p50 is the median. p95 is the time within which 95% of application requests completed. Each point uses completed application requests from the prior five minutes, excluding health probes, unmatched routes and the synthetic auth probe.', percentiles.map((quantile, index) =>
   lokiTarget(`quantile_over_time(${quantile}, ${durations}[5m]) by ()`, 'range', index === 0 ? 'A' : 'B', `p${quantile * 100}`),
 ));
 updateApiPanel(9, 'p95 over the selected range, ranked for routes with at least five completed requests.', [
@@ -96,7 +114,7 @@ const additions = [
   {
     id: 11,
     title: 'API 5xx responses by route',
-    description: 'Completed 5xx responses by route over a rolling 15-minute window. An empty chart can mean no errors or no telemetry.',
+    description: 'Completed application 5xx responses by route over a rolling 15-minute window, excluding health probes, unmatched routes and the synthetic auth probe. An empty chart can mean no errors or no telemetry.',
     expr: `sum by (route) (count_over_time(${errors} | json route="route" | __error__="" | route!=""[15m]))`,
     datasource: loki,
     unit: 'short',
@@ -146,63 +164,63 @@ const performancePanels = [
   {
     id: 14,
     title: 'Most called API routes',
-    description: 'Completed requests by route over the selected time range. Use volume with latency to choose what to investigate first.',
+    description: 'Completed application requests by route over the selected time range, excluding health probes, unmatched routes and the synthetic auth probe. Use volume with latency to choose what to investigate first.',
     expr: `topk(10, sum by (route) (count_over_time(${routeEvents}[$__range])))`,
     unit: 'short',
   },
   {
     id: 15,
     title: 'API time spent by route',
-    description: 'Total elapsed response time by route over the selected range. High values can come from slow calls, frequent calls, or both.',
+    description: 'Total elapsed application response time by route over the selected range, excluding health probes, unmatched routes and the synthetic auth probe. High values can come from slow calls, frequent calls, or both.',
     expr: `topk(10, sum by (route) (sum_over_time(${routeDurations}[$__range])))`,
     unit: 's',
   },
   {
     id: 16,
     title: 'Requests with repeated DB operations',
-    description: 'Counts requests that entered the same observed database transaction type more than once. The repetition is a candidate for investigation and can be intentional.',
+    description: 'Counts application requests that entered the same observed database transaction type more than once, excluding health probes, unmatched routes and the synthetic auth probe. The repetition is a candidate for investigation and can be intentional.',
     expr: `topk(10, sum by (route, method) (count_over_time(${repeatedDatabaseWork}[$__range])))`,
     unit: 'short',
   },
   {
     id: 18,
     title: 'Slow completed API requests',
-    description: 'Individual requests taking at least one second, including successful ones. Expand an event for transaction counts and copy a sampled trace ID to Tempo Explore.',
+    description: 'Individual application requests taking at least one second, including successful ones and excluding health probes, unmatched routes and the synthetic auth probe. Expand an event for transaction counts and copy a sampled trace ID to Tempo Explore.',
     expr: `${completed} | json duration_seconds="duration_seconds" | duration_seconds >= 1 | __error__=""`,
     type: 'logs',
   },
   {
     id: 19,
     title: 'SQL statements per request p95 by route',
-    description: 'p95 of application SQL statements per completed request over the selected range, excluding transaction control and savepoints. Compare with transaction counts to find redundant exchanges.',
+    description: 'p95 of application SQL statements per completed application request over the selected range, excluding health probes, unmatched routes, the synthetic auth probe, transaction control and savepoints. Compare with transaction counts to find redundant exchanges.',
     expr: `topk(10, quantile_over_time(0.95, ${routeField('db_statements')}[$__range]) by (route))`,
     unit: 'short',
   },
   {
     id: 20,
     title: 'DB read admission p95 by route',
-    description: 'p95 milliseconds per completed request spent waiting for a bounded read-admission permit only: the queue wait before the transaction starts. This excludes pool checkout, BEGIN and SQL. An expired or rejected queue entry contributes its real wait and increments the rejection counter, so failures no longer look free.',
+    description: 'p95 milliseconds per completed application request spent waiting for a bounded read-admission permit only: the queue wait before the transaction starts. This excludes health probes, unmatched routes, the synthetic auth probe, pool checkout, BEGIN and SQL. An expired or rejected queue entry contributes its real wait and increments the rejection counter, so failures no longer look free.',
     expr: `topk(10, quantile_over_time(0.95, ${routeField('db_admission_ms')}[$__range]) by (route))`,
     unit: 'ms',
   },
   {
     id: 21,
     title: 'DB acquisition p95 by route',
-    description: 'p95 milliseconds per completed request from call start to the transaction callback: admission queue wait plus pool checkout plus BEGIN. It already contains the admission panel, so never add the two. On a failed attempt it is the elapsed time to that failure.',
+    description: 'p95 milliseconds per completed application request from call start to the transaction callback: admission queue wait plus pool checkout plus BEGIN. This excludes health probes, unmatched routes and the synthetic auth probe. It already contains the admission panel, so never add the two. On a failed attempt it is the elapsed time to that failure.',
     expr: `topk(10, quantile_over_time(0.95, ${routeField('db_acquire_ms')}[$__range]) by (route))`,
     unit: 'ms',
   },
   {
     id: 22,
     title: 'Requests with a rejected read admission',
-    description: 'Completed requests whose read admission never produced a transaction, for example a full queue, an acquisition deadline or an abort. Distinct from a transaction that acquired a connection and then failed.',
+    description: 'Completed application requests whose read admission never produced a transaction, for example a full queue, an acquisition deadline or an abort, excluding health probes, unmatched routes and the synthetic auth probe. Distinct from a transaction that acquired a connection and then failed.',
     expr: `topk(10, sum by (route) (count_over_time(${completed} | json route="route", db_admission_rejections="db_admission_rejections" | route!="" | db_admission_rejections > 0 | __error__="" [$__range])))`,
     unit: 'short',
   },
   {
     id: 23,
     title: 'DB TCP connect p95 by route',
-    description: 'p95 milliseconds per completed request spent opening TCP sockets during database checkout. Excludes TLS and PostgreSQL authentication.',
+    description: 'p95 milliseconds per completed application request spent opening TCP sockets during database checkout, excluding health probes, unmatched routes and the synthetic auth probe. Excludes TLS and PostgreSQL authentication.',
     expr: `topk(10, quantile_over_time(0.95, ${routeField('db_connect_ms')}[$__range]) by (route))`,
     unit: 'ms',
   },
@@ -295,14 +313,14 @@ for (const [index, definition] of hostPanels.entries()) {
 
 const authFailureEvents = `${responses} | json auth_failure="auth_failure" | auth_failure!="" | __error__=""`;
 const dependencyFailures = 'jwks_unavailable|verification_unavailable|credential_gate_unavailable|read_deadline_exceeded|read_timeout';
-const authenticationRejections = 'invalid_token|expired_token';
+const authenticationRejections = 'missing_bearer|malformed_bearer|invalid_token|expired_token';
 const authorizationDenials = 'credential_gate_denied|organization_denied|permission_denied|site_denied|platform_admin_denied';
 const authFailuresMatching = (events, categories) => `${events} | json auth_failure="auth_failure" | auth_failure=~"${categories}" | __error__=""`;
 const authPanels = [
   {
     id: 25,
     title: 'Auth failures & authorization denials by category',
-    description: 'Completed API responses classified by auth_failure category over a rolling five-minute window for the selected environment.',
+    description: 'Completed API responses classified by auth_failure category over a rolling five-minute window for the selected environment. Excludes health probes, unmatched routes and the synthetic auth probe.',
     targets: [
       lokiTarget(`sum by (auth_failure) (count_over_time(${authFailureEvents}[5m]))`, 'range', 'A', '{{auth_failure}}'),
     ],
@@ -312,7 +330,7 @@ const authPanels = [
   {
     id: 26,
     title: 'Auth dependency outages vs client denials',
-    description: 'Separates operational auth and credential dependency failures from authentication failures and expected authorization denials.',
+    description: 'Separates operational auth and credential dependency failures from authentication failures and expected authorization denials. Excludes health probes, unmatched routes and the synthetic auth probe.',
     targets: [
       lokiTarget(
         `sum(count_over_time(${authFailuresMatching(responses, dependencyFailures)} [5m]))`,
@@ -321,7 +339,7 @@ const authPanels = [
         'auth_dependency_outage',
       ),
       lokiTarget(
-        `sum(count_over_time(${authFailuresMatching(responses, `missing_bearer|malformed_bearer|${authenticationRejections}`)} [5m]))`,
+        `sum(count_over_time(${authFailuresMatching(responses, authenticationRejections)} [5m]))`,
         'range',
         'B',
         'authentication_failure',
@@ -339,7 +357,7 @@ const authPanels = [
   {
     id: 27,
     title: 'Top routes with auth rejections by release',
-    description: 'Completed requests with an auth_failure category over the selected range, grouped by category, bounded route template, and release SHA.',
+    description: 'Completed requests with an auth_failure category over the selected range, grouped by category, bounded route template, and release SHA. Excludes health probes, unmatched routes and the synthetic auth probe.',
     targets: [
       lokiTarget(
         `topk(10, sum by (auth_failure, route, release) (count_over_time(${responses} | json auth_failure="auth_failure", route="route", release="release" | auth_failure!="" | route!="" | __error__="" [$__range])))`,
@@ -352,7 +370,7 @@ const authPanels = [
   {
     id: 28,
     title: 'Recent auth & authorization failure events',
-    description: 'Sanitized completion events with an auth_failure category, HTTP status, bounded route template, release SHA, and sampled trace ID.',
+    description: 'Sanitized completion events with an auth_failure category, HTTP status, bounded route template, release SHA, and sampled trace ID. Excludes health probes, unmatched routes and the synthetic auth probe.',
     targets: [
       lokiTarget(
         `${responses} | json auth_failure="auth_failure", status="status", route="route", release="release" | auth_failure!="" | __error__=""`,
@@ -377,6 +395,82 @@ for (const [index, { id, title, description, targets: panelTargets, unit, type }
     gridPos: { x: (index % 2) * 12, y: 85 + Math.floor(index / 2) * 8, h: 8, w: 12 },
     ...(unit ? { fieldConfig: { defaults: { noValue: 'No data', unit }, overrides: [] } } : {}),
     targets: panelTargets,
+  };
+  const priorIndex = panels.findIndex((existing) => existing.id === id);
+  if (priorIndex === -1) panels.push(panel);
+  else panels[priorIndex] = panel;
+}
+
+const applicationPanels = [
+  {
+    id: 31,
+    title: 'Application requests by caller',
+    description: 'Completed application requests grouped by the signed web read or action caller template, such as web.members, web.members.register, web.deadlines.renew, web.payments.collect or web.staff.create. Health probes, unmatched routes, the synthetic auth probe and unattributed requests are absent. Requires GYMTRACK_TRACE_SIGNING_KEY on both web and API.',
+    expr: `topk(10, sum by (caller) (count_over_time(${applicationCompleted} | json caller="caller" | caller!="" [$__range])))`,
+    unit: 'short',
+    type: 'bargauge',
+  },
+  {
+    id: 32,
+    title: 'Trace coverage of application requests (%)',
+    description: 'Share of completed application requests whose completion event includes a sampled trace ID over the selected range, excluding health probes, unmatched routes and the synthetic auth probe. Zero percent means requests exist but none carry a sampled trace ID; No application requests means the denominator is empty.',
+    expr: `(100 * (sum(count_over_time(${applicationCompleted} | json sampled_trace="trace_id" | sampled_trace!="" [$__range])) or vector(0))) / sum(count_over_time(${applicationCompleted} [$__range]))`,
+    unit: 'percent',
+    type: 'stat',
+  },
+  {
+    id: 33,
+    title: 'Application requests by route',
+    description: 'Completed application requests by route over the selected range, excluding health probes, unmatched routes and the synthetic auth probe. Use with API p95 by release to spot volume and regressions together.',
+    expr: `topk(10, sum by (route) (count_over_time(${applicationCompleted} | json route="route" | __error__="" | route!="" [$__range])))`,
+    unit: 'short',
+    type: 'bargauge',
+  },
+  {
+    id: 34,
+    title: 'Application p95 latency by release',
+    description: 'p95 response duration of completed application responses grouped by release SHA over the selected range, excluding health probes, unmatched routes and the synthetic auth probe. Useful for comparing a deployment with its predecessor.',
+    expr: `topk(10, (quantile_over_time(0.95, ${applicationResponses} | json route="route", release="release", duration_seconds="duration_seconds" | route!="" | __error__="" | unwrap duration_seconds | __error__="" [$__range]) by (release)))`,
+    unit: 's',
+    type: 'bargauge',
+  },
+  {
+    id: 35,
+    title: 'Application throughput by status class',
+    description: 'Completed application requests per second by response status class over a rolling five-minute window, excluding health probes, unmatched routes and the synthetic auth probe.',
+    expr: `sum by (status_class) (rate(${applicationCompleted} | json status_class="status_class" | __error__="" | status_class!="" [5m]))`,
+    unit: 'short',
+    type: 'timeseries',
+  },
+];
+for (const [index, { id, title, description, expr, unit, type }] of applicationPanels.entries()) {
+  const template = type === 'stat'
+    ? panels.find((panel) => panel.id === 1)
+    : type === 'timeseries'
+      ? panels.find((panel) => panel.id === 5)
+      : slowestRoutes;
+  const panel = {
+    ...template,
+    id,
+    type,
+    title,
+    description,
+    datasource: loki,
+    gridPos: { x: (index % 2) * 12, y: 109 + Math.floor(index / 2) * 8, h: 8, w: 12 },
+    fieldConfig: {
+      defaults: {
+        noValue: type === 'stat' ? 'No application requests' : 'No data',
+        unit,
+        ...(type === 'stat' ? {
+          thresholds: {
+            mode: 'absolute',
+            steps: [{ color: 'red' }, { color: 'yellow', value: 50 }, { color: 'green', value: 90 }],
+          },
+        } : {}),
+      },
+      overrides: [],
+    },
+    targets: [lokiTarget(expr, type === 'timeseries' ? 'range' : 'instant')],
   };
   const priorIndex = panels.findIndex((existing) => existing.id === id);
   if (priorIndex === -1) panels.push(panel);
@@ -442,7 +536,7 @@ const majorFaultLimit = 500;
 function apiRules(environment) {
   const hostPressure = (metric, signal, limit) =>
     `label_replace(rate(${metric}{supabase_project_ref="${environment.databaseRef}"}[5m]) / ${limit}, "signal", "${signal}", "", "")`;
-  const completed = responseEvents(environment.value);
+  const completed = applicationEvents(responseEvents(environment.value));
   const total = `sum(count_over_time(${completed}[10m]))`;
   const errors = `sum(count_over_time(${completed} |= \`"status_class":"5xx"\`[10m]))`;
   const latency = `quantile_over_time(0.95, ${completed} | json duration_seconds="duration_seconds" | unwrap duration_seconds | __error__="" [10m]) by ()`;
@@ -456,7 +550,16 @@ function apiRules(environment) {
       datasource: loki,
       threshold: 5,
       panelId: 6,
-      summary: 'More than 5% of completed API requests returned 5xx for 5 minutes, with at least 20 completed requests per 10-minute window.',
+      summary: `More than 5% of completed application API requests returned 5xx for 5 minutes, with at least 20 completed application requests per 10-minute window. Excludes ${applicationExclusions}.`,
+    }),
+    alertRule(environment, {
+      key: 'api-5xx-low-volume',
+      title: 'API server error in low traffic',
+      expression: `(${errors}) and on() (${total} < 20)`,
+      datasource: loki,
+      threshold: 0,
+      panelId: 11,
+      summary: `At least 1 completed application API request returned 5xx in 10 minutes for 5 minutes, only when fewer than 20 completed application requests are in the 10-minute window. Low-traffic companion to api-5xx. Excludes ${applicationExclusions}.`,
     }),
     alertRule(environment, {
       key: 'api-latency',
@@ -465,7 +568,16 @@ function apiRules(environment) {
       datasource: loki,
       threshold: 1,
       panelId: 7,
-      summary: 'API p95 exceeded 1 second for 5 minutes, with at least 20 completed requests per 10-minute window.',
+      summary: `Application API p95 exceeded 1 second for 5 minutes, with at least 20 completed application requests per 10-minute window. Excludes ${applicationExclusions}.`,
+    }),
+    alertRule(environment, {
+      key: 'api-latency-low-volume',
+      title: 'API p95 latency above 1 second in low traffic',
+      expression: `${latency} and on() (${total} < 20)`,
+      datasource: loki,
+      threshold: 1,
+      panelId: 7,
+      summary: `Application API p95 exceeded 1 second over 10 minutes for 5 minutes, only when fewer than 20 completed application requests are in the 10-minute window. Low-traffic companion to api-latency. Excludes ${applicationExclusions}.`,
     }),
     alertRule(environment, {
       key: 'auth-dependency-outage',
@@ -474,7 +586,7 @@ function apiRules(environment) {
       datasource: loki,
       threshold: 2,
       panelId: 26,
-      summary: `At least 3 operational auth/credential dependency failures (${dependencyFailures.replaceAll('|', ', ')}) in 10 minutes for 5 minutes. Excludes ordinary 401/403 denials. Runbook: docs/observability/runtime-monitoring.md#diagnose-api-authentication-failures`,
+      summary: `At least 3 operational auth/credential dependency failures (${dependencyFailures.replaceAll('|', ', ')}) in 10 minutes for 5 minutes among application requests. Excludes ordinary 401/403 denials, ${applicationExclusions}. Runbook: docs/observability/runtime-monitoring.md#diagnose-api-authentication-failures`,
     }),
     alertRule(environment, {
       key: 'auth-rejection-spike',
@@ -483,7 +595,7 @@ function apiRules(environment) {
       datasource: loki,
       threshold: 25,
       panelId: 25,
-      summary: 'More than 25% of completed API requests were rejected for token or authorization failures (excluding missing/malformed bearer probes) for 5 minutes, with at least 20 completed requests per 10-minute window. Runbook: docs/observability/runtime-monitoring.md#diagnose-api-authentication-failures',
+      summary: `More than 25% of completed application API requests were rejected for authentication or authorization failures (including missing/malformed bearer, invalid or expired tokens and authorization denials; ${applicationExclusions} are excluded) for 5 minutes, with at least 20 completed application requests per 10-minute window. Runbook: docs/observability/runtime-monitoring.md#diagnose-api-authentication-failures`,
     }),
     alertRule(environment, {
       key: 'db-swap-pressure',

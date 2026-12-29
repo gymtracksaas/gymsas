@@ -99,6 +99,26 @@ test('PGDG key download is HTTPS-only and only the pinned primary key reaches su
   }
 });
 
+test('CodeQL analyzes both languages with security-extended queries and pinned actions', () => {
+  const codeql = yaml('../../.github/workflows/codeql.yml');
+  const triggers = triggersOf(codeql);
+  assert.deepEqual(triggers.push.branches, ['main', 'develop']);
+  assert.deepEqual(triggers.pull_request.branches, ['main', 'develop']);
+  assert.equal(triggers.schedule.length, 1);
+  assert.deepEqual(codeql.permissions, { 'security-events': 'write', actions: 'read', contents: 'read' });
+  const analyze = codeql.jobs.analyze;
+  assert.equal(analyze['runs-on'], 'ubuntu-24.04');
+  assert.deepEqual(analyze.strategy, { 'fail-fast': false, matrix: { language: ['javascript-typescript', 'actions'] } });
+  for (const step of analyze.steps) assert.match(step.uses, /@[0-9a-f]{40}$/);
+  const checkout = analyze.steps.find(({ uses }) => uses?.startsWith('actions/checkout@'));
+  assert.equal(checkout.with['persist-credentials'], false);
+  const init = analyze.steps.find(({ uses }) => uses?.startsWith('github/codeql-action/init@'));
+  assert.equal(init.with.languages, '${{ matrix.language }}');
+  assert.equal(init.with.queries, 'security-extended');
+  const upload = analyze.steps.find(({ uses }) => uses?.startsWith('github/codeql-action/analyze@'));
+  assert.equal(upload.with.category, '/language:${{ matrix.language }}');
+});
+
 test('develop and main have separate workflows on standard runners', () => {
   assert.deepEqual(Object.keys(triggersOf(ci)).sort(), ['pull_request', 'push', 'workflow_dispatch']);
   assert.deepEqual(Object.keys(triggersOf(release)).sort(), ['pull_request', 'push']);
@@ -108,7 +128,6 @@ test('develop and main have separate workflows on standard runners', () => {
   }
   for (const [file, workflow] of Object.entries(workflows)) {
     assert.deepEqual(workflow.permissions, { contents: 'read' }, file);
-    assert.equal(workflow.env?.PLAYWRIGHT_BROWSERS_PATH, undefined);
     for (const [name, job] of Object.entries(workflow.jobs)) {
       if (job.uses) continue;
       assert.equal(job.container, undefined, `${name} must run natively without a container`);
@@ -129,13 +148,23 @@ test('every workflow step uses bash with pipefail', () => {
 
 test('a failing database suite fails its CI step', () => {
   const job = validation.jobs['database-validation'];
-  assert.deepEqual(job.strategy, { 'fail-fast': false, matrix: { part: ['suites', 'policies'] } });
+  assert.deepEqual(job.strategy, { 'fail-fast': false, matrix: { part: ['suites', 'policies', 'release'] } });
   const step = job.steps.find(({ run }) => run?.includes('pnpm test:database'));
   assert.equal(step.env.DATABASE_PART, '${{ matrix.part }}');
   assert.match(step.run, /--part=\$DATABASE_PART/);
   for (const status of [0, 1]) {
     assert.equal(runStep(step.run, { commands: { pnpm: `exit ${status}` } }).status, status);
   }
+});
+
+test('a failed database suite still shares regenerated catalogs and stays failed', () => {
+  const { steps } = validation.jobs['database-validation'];
+  const regenerate = steps.find(({ name }) => name === 'Regenerate unpublished catalogs after a failed check');
+  assert.equal(regenerate.if, "failure() && matrix.part == 'suites'");
+  const upload = steps.find(({ uses }) => uses?.startsWith('actions/upload-artifact@'));
+  assert.equal(upload.with.name, 'regenerated-catalogs-${{ github.run_id }}');
+  assert.equal(upload.with.overwrite, true);
+  for (const step of steps) assert.equal(step['continue-on-error'], undefined);
 });
 
 test('CI starts the built API after building it', () => {

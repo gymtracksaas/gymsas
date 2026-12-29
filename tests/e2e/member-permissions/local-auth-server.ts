@@ -8,6 +8,11 @@ export type FixtureIdentity = {
   email: string;
 };
 
+export type SessionStore = {
+  open: (userId: string, sessionId: string) => void;
+  close: (sessionIds: string[]) => void;
+};
+
 export type LocalAuthServer = {
   url: string;
   storage: LocalStorage;
@@ -24,6 +29,7 @@ const KEY_ID = 'gymtrack-local-fixture-key';
 export const LOCAL_PUBLISHABLE_KEY = 'local-fixture-publishable-key';
 export const LOCAL_ADMIN_KEY = 'local-fixture-admin-key';
 export const FIXTURE_PASSWORD = 'local-fixture-password';
+const FIXTURE_SESSION_MS = 30 * 60_000;
 
 type StoredUser = {
   userId: string;
@@ -74,6 +80,7 @@ async function readJson(request: IncomingMessage): Promise<{ ok: true; body: unk
 export async function startLocalAuthServer(
   identities: ReadonlyMap<string, string>,
   onCreateUser?: (identity: FixtureIdentity) => void,
+  sessionStore?: SessionStore,
 ): Promise<LocalAuthServer> {
   const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
   const jwk = publicKey.export({ format: 'jwk' });
@@ -107,10 +114,40 @@ export async function startLocalAuthServer(
   });
 
   const revokedSessions = new Set<string>();
+  const openSessions = new Map<string, string>();
+  const fixtureSessions = new Map<string, { id: string; openedAt: number }>();
+
+  const openSession = (userId: string, sessionId: string): void => {
+    if (openSessions.has(sessionId)) return;
+    sessionStore?.open(userId, sessionId);
+    openSessions.set(sessionId, userId);
+  };
+
+  const closeSessions = (matches: (userId: string, sessionId: string) => boolean): void => {
+    const closing = [...openSessions].filter(([sessionId, userId]) => matches(userId, sessionId)).map(([sessionId]) => sessionId);
+    if (closing.length === 0) return;
+    sessionStore?.close(closing);
+    for (const sessionId of closing) openSessions.delete(sessionId);
+  };
+
+  const revokeUserSessions = (user: StoredUser): void => {
+    user.sessionEpoch += 1;
+    closeSessions((userId) => userId === user.userId);
+  };
+
+  const fixtureSession = (userId: string): string => {
+    const known = fixtureSessions.get(userId);
+    if (known && Date.now() - known.openedAt < FIXTURE_SESSION_MS) return known.id;
+    const created = { id: randomUUID(), openedAt: Date.now() };
+    fixtureSessions.set(userId, created);
+    return created.id;
+  };
+
   const recoveryTokens = new Map<string, string>();
   const recoverySessions = new Set<string>();
 
-  const sign = (user: StoredUser, expiresIn = 3600, sessionId = 'local-fixture-session'): string => {
+  const sign = (user: StoredUser, expiresIn = 3600, sessionId = fixtureSession(user.userId)): string => {
+    openSession(user.userId, sessionId);
     const header = base64Url(JSON.stringify({ alg: 'RS256', typ: 'JWT', kid: KEY_ID }));
     const body = base64Url(
       JSON.stringify({
@@ -352,8 +389,12 @@ export async function startLocalAuthServer(
         jsonResponse(response, 401, { error: 'unauthorized' });
         return;
       }
-      if (url.searchParams.get('scope') === 'local') revokedSessions.add(session.sessionId);
-      else session.user.sessionEpoch += 1;
+      if (url.searchParams.get('scope') === 'local') {
+        revokedSessions.add(session.sessionId);
+        closeSessions((_userId, sessionId) => sessionId === session.sessionId);
+      } else {
+        revokeUserSessions(session.user);
+      }
       jsonResponse(response, 200, {});
       return;
     }
@@ -436,7 +477,7 @@ export async function startLocalAuthServer(
               return;
             }
             user.password = parsed.body['password'];
-            user.sessionEpoch += 1;
+            revokeUserSessions(user);
           }
           if (parsed.body['email_confirm'] === true) user.confirmed = true;
           if (isRecord(parsed.body['app_metadata'])) {
@@ -469,7 +510,7 @@ export async function startLocalAuthServer(
     revokeSessions: (identity) => {
       const user = users.get(identity.userId);
       if (!user) throw new Error('Unknown fixture identity');
-      user.sessionEpoch += 1;
+      revokeUserSessions(user);
     },
     tokenFor: (identity, expiresIn) => {
       const known = identity.userId ? users.get(identity.userId) : undefined;

@@ -49,14 +49,88 @@ const allowedCallers = new Set([
   'web.context',
   'web.dashboard',
   'web.members',
+  'web.members.register',
+  'web.members.create',
+  'web.members.update',
+  'web.members.move',
+  'web.members.archive',
+  'web.members.restore',
+  'web.members.archivebatch',
+  'web.members.limitalert',
+  'web.memberimports',
+  'web.memberimports.inspect',
+  'web.memberimports.createdraft',
+  'web.memberimports.save',
+  'web.memberimports.cancel',
+  'web.memberimports.confirm',
+  'web.memberimports.continue',
+  'web.memberimports.patchrow',
+  'web.memberimports.select',
   'web.memberships',
+  'web.memberships.record',
+  'web.memberships.update',
+  'web.memberships.settle',
+  'web.memberships.cancelunpaid',
   'web.plans',
+  'web.plans.create',
+  'web.plans.update',
   'web.deadlines',
+  'web.deadlines.renew',
+  'web.deadlines.remind',
+  'web.deadlines.messagecheck',
   'web.payments',
+  'web.payments.collect',
+  'web.payments.reverse',
+  'web.payments.setcode',
+  'web.payments.pinpolicy',
   'web.staff',
+  'web.staff.create',
+  'web.staff.deactivate',
+  'web.staff.assignmentpreview',
+  'web.staff.assignmentupdate',
+  'web.staff.cashpinreset',
   'web.roles',
+  'web.roles.create',
+  'web.roles.preview',
+  'web.roles.update',
   'web.sites',
+  'web.sites.create',
+  'web.sites.update',
   'web.admin',
+  'web.admin.write',
+  'web.announcements',
+  'web.announcements.create',
+  'web.announcements.withdraw',
+  'web.announcements.read',
+  'web.accesscheck',
+  'web.closures',
+  'web.closures.preview',
+  'web.closures.create',
+  'web.closures.extend',
+  'web.closures.undo',
+  'web.gymdetails',
+  'web.gymdetails.update',
+  'web.history',
+  'web.messagetexts',
+  'web.messagetexts.update',
+  'web.messagetexts.delete',
+  'web.notifications',
+  'web.notifications.read',
+  'web.notifications.readall',
+  'web.owneronboarding',
+  'web.owneronboarding.create',
+  'web.profilephotos',
+  'web.profilephotos.save',
+  'web.profilephotos.delete',
+  'web.session',
+  'web.session.activity',
+  'web.setupchecklist',
+  'web.setupchecklist.update',
+  'web.subscription',
+  'web.invitations',
+  'web.invitations.resolve',
+  'web.invitations.accept',
+  'web.credentials.change',
   'web.action',
   'probe.synthetic',
 ]);
@@ -103,6 +177,43 @@ export function trustedWebTrace(headers: RequestRouteShape['headers'], key: stri
   const expected = createHmac('sha256', key).update(`${match[1]}.${caller}.${parent}`).digest();
   if (!timingSafeEqual(expected, Buffer.from(match[2], 'hex'))) return undefined;
   return { caller, remoteParent };
+}
+
+const healthProbePath = /^\/(?:v1\/)?health(?:\/database)?\/?(?:\?.*)?$/;
+
+export type RequestKind = 'health' | 'application';
+
+export function requestKindFor(path: unknown): RequestKind {
+  return typeof path === 'string' && healthProbePath.test(path) ? 'health' : 'application';
+}
+
+const authProbeRoute = '/v1/me/context';
+const authProbeSecretHeader = 'x-gymtrack-auth-probe';
+const minimumAuthProbeSecretLength = 32;
+
+function authProbeSecretMatches(headers: RequestRouteShape['headers'], expected: string | undefined): boolean {
+  if (!headers || !expected || expected.length < minimumAuthProbeSecretLength) return false;
+  const candidate = headers[authProbeSecretHeader];
+  if (typeof candidate !== 'string') return false;
+  const candidateBytes = Buffer.from(candidate, 'utf8');
+  const expectedBytes = Buffer.from(expected, 'utf8');
+  if (candidateBytes.length !== expectedBytes.length) return false;
+  return timingSafeEqual(candidateBytes, expectedBytes);
+}
+
+export function isAuthProbeCompletion(input: {
+  method: string;
+  route: string;
+  status: number | undefined;
+  authFailure: AuthenticationFailure | undefined;
+  headers?: RequestRouteShape['headers'];
+  secret?: string;
+}): boolean {
+  return input.method === 'GET' &&
+    input.route === authProbeRoute &&
+    input.status === 401 &&
+    input.authFailure === 'missing_bearer' &&
+    authProbeSecretMatches(input.headers, input.secret);
 }
 
 export function routeTemplateFor(request: RequestRouteShape): string {

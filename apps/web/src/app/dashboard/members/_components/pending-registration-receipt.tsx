@@ -8,6 +8,7 @@ import { MOROCCO_TIME_ZONE } from "@/lib/format";
 import type { ReceiptSummary } from "../../deadlines/receipt";
 import { lookupRegistrationReceiptAction } from "../actions";
 import { memberDetailHref } from "../contracts";
+import { REGISTRATION_INACCESSIBLE_MESSAGE } from "../register-contract";
 import { acknowledgeRegistrationAttempt, readRegistrationAttempt } from "../register-attempt";
 import { useDialogDismiss } from "../../_components/dashboard-form-dialog";
 import { RegistrationReceipt, formatRegisteredMemberLabel, RegistrationReceiptDialog } from "./registration-receipt-dialog";
@@ -50,7 +51,9 @@ export function PendingRegistrationReceipt({ attemptScope, organizationId, sites
     if (!receipt) return;
     try {
       if (acknowledgeRegistrationAttempt(window.sessionStorage, attemptScope, attemptKey)) {
-        router.push(memberDetailHref(receipt.member.id, organizationId));
+        const href = memberDetailHref(receipt.member.id, organizationId);
+        if (dismiss) router.replace(href, { scroll: false });
+        else window.location.assign(href);
         return;
       }
     } catch {
@@ -109,6 +112,7 @@ export function PendingRegistrationReceipt({ attemptScope, organizationId, sites
           </>
         )}
         {result?.status === "unconfirmed" ? <p role="status">Aucun reçu n’est encore confirmé. La tentative reste protégée. Vérifiez de nouveau avant d’encaisser.</p> : null}
+        {result?.status === "inaccessible" ? <p role="alert">{REGISTRATION_INACCESSIBLE_MESSAGE}</p> : null}
         {result?.status === "unavailable" ? <p role="alert">Le reçu n’a pas pu être vérifié. Rien n’a été effacé. Réessayez.</p> : null}
         {acknowledgeError}
       </section>

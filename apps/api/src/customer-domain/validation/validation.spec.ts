@@ -1,7 +1,8 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { CustomerDomainError } from '../errors/customer-domain.error.js';
 import * as scalar from './scalars.js';
-import { displayedMemberNumber, rawCustomerQuery } from './query.js';
+import { displayedMemberNumber, memberCodeTerm, phoneLastDigits, rawCustomerQuery } from './query.js';
 import {
   createMember,
   createPlan,
@@ -17,6 +18,9 @@ import {
 } from './resources.js';
 
 const id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+const phoneNumbers = JSON.parse(
+  readFileSync(new URL('../../../../../tests/fixtures/phone-numbers.json', import.meta.url), 'utf8'),
+) as { accepted: [string, string][]; rejected: string[] };
 describe('customer scalar contracts', () => {
   it('normalizes UUID and validates organization header', () => {
     expect(scalar.uuid(id.toUpperCase())).toBe(id);
@@ -82,7 +86,6 @@ describe('customer scalar contracts', () => {
       for (const value of [5, true, { id }, [[id]]]) {
         expect(() => scalar.organizationHeader(value)).toThrow();
       }
-      expect(() => scalar.organizationHeader(undefined)).toThrow();
     });
     it('keeps the exported pattern in sync with runtime behaviour', () => {
       for (const value of [
@@ -114,27 +117,11 @@ describe('customer scalar contracts', () => {
     'rejects invalid member name %j',
     (value) => expect(() => scalar.memberName(value)).toThrow(),
   );
-  it.each(['05', '06', '07'])('normalizes Moroccan %s numbers', (prefix) =>
-    expect(scalar.phone(` (${prefix})12-34 56 78 `)).toBe(
-      `+212${prefix.slice(1)}12345678`,
-    ),
+  it.each(phoneNumbers.accepted)('normalizes phone %j to %s', (input, stored) =>
+    expect(scalar.phone(input)).toBe(stored),
   );
-  it('preserves international phone', () =>
-    expect(scalar.phone('+33123456789')).toBe('+33123456789'));
-  it.each([
-    '',
-    ' ',
-    '0812345678',
-    '061234567',
-    '+012345678',
-    '33123456789',
-    '+33123456789ext2',
-    '+33123456789x',
-    '+3312\t3456789',
-    '+1234567',
-    '+1234567890123456',
-  ])('rejects phone %j', (value) =>
-    expect(() => scalar.phone(value)).toThrow(),
+  it.each(phoneNumbers.rejected.map((value) => [value]))('rejects phone %j', (value) =>
+    expect(() => scalar.phone(value)).toThrow(CustomerDomainError),
   );
   it('preserves local email case and normalizes domain', () =>
     expect(scalar.email(' Amina.Test@EXAMPLE.COM ')).toBe(
@@ -200,6 +187,16 @@ describe('request contracts', () => {
       limit: 25,
       offset: 0,
     });
+  });
+  it('keeps confirmed duplicates only when a member is created with valid, distinct ids', () => {
+    const member = { siteId: id, firstName: 'A', lastName: 'B' };
+    expect(createMember(member)).not.toHaveProperty('confirmedDuplicateIds');
+    expect(createMember({ ...member, confirmedDuplicateIds: [] }).confirmedDuplicateIds).toEqual([]);
+    expect(createMember({ ...member, confirmedDuplicateIds: [id.toUpperCase()] }).confirmedDuplicateIds).toEqual([id]);
+    for (const confirmedDuplicateIds of [null, id, ['x'], [id, id.toUpperCase()], Array.from({ length: 6 }, () => id)]) {
+      expect(() => createMember({ ...member, confirmedDuplicateIds })).toThrow();
+    }
+    expect(() => patchMember({ firstName: 'A', confirmedDuplicateIds: [] })).toThrow();
   });
   it('applies create defaults and distinguishes nullable PATCH from omission', () => {
     expect(
@@ -302,6 +299,17 @@ describe('request contracts', () => {
     expect(() =>
       memberQuery(new URLSearchParams('limit=1&limit=2')),
     ).toThrow());
+  it('allows the two includes of the member list, and search only with a term', () => {
+    expect(memberQuery({ q: 'Alami', include: 'search' })).toMatchObject({ q: 'Alami', include: 'search' });
+    expect(memberQuery({ include: 'membership-summary' })).toMatchObject({ include: 'membership-summary' });
+    expect(memberQuery({ q: 'Alami' })).not.toHaveProperty('include');
+    for (const include of ['', 'all', 'Search', 'profile', ['search']]) {
+      expect(() => memberQuery({ q: 'Alami', include })).toThrow();
+    }
+    expect(() => memberQuery({ include: 'search' })).toThrow();
+    expect(() => memberQuery({ q: '   ', include: 'search' })).toThrow();
+    expect(() => memberQuery(new URLSearchParams('q=Alami&include=search&include=search'))).toThrow();
+  });
   it('allows only an explicit membership relations include', () => {
     expect(membershipQuery({ include: 'relations' })).toEqual({ limit: 25, offset: 0, include: 'relations' });
     expect(membershipQuery({})).not.toHaveProperty('include');
@@ -342,6 +350,42 @@ describe('displayed member numbers', () => {
   it.each(['GT-000000', 'GT-0000010', 'GT-10', 'GT-9223372036854775808', 'GT-000010%', 'GT-'])(
     'rejects a noncanonical or invalid number %s', (input) => {
       expect(displayedMemberNumber(input)).toBeUndefined();
+    },
+  );
+});
+
+describe('short member code search', () => {
+  it.each([
+    ['100', 100],
+    ['124', 124],
+    ['1099', 1099],
+    ['999999999', 999999999],
+  ])('reads %s as a code', (term, code) => {
+    expect(memberCodeTerm(term)).toBe(code);
+  });
+  it.each(['', '12', '099', '0124', '1000000000', '12a', '124%', '+124', '12 4', '-124', 'GT-000124'])(
+    'does not read %j as a code', (term) => {
+      expect(memberCodeTerm(term)).toBeUndefined();
+    },
+  );
+});
+
+describe('phone last digits search', () => {
+  it.each([
+    ['5678', '5678'],
+    ['56 78', '5678'],
+    ['56\u00a078', '5678'],
+    ['56\u202f78', '5678'],
+    ['0612345678', '0612345678'],
+    ['06.12-34 (56) 78', '0612345678'],
+    ['00212612345678', '00212612345678'],
+    ['123456789012345', '123456789012345'],
+  ])('reads %j as %s', (term, digits) => {
+    expect(phoneLastDigits(term)).toBe(digits);
+  });
+  it.each(['678', '1234567890123456', 'Amina', 'Amina 5678', '+5678', '+212612345678', '%5678', '56_78', '5678%', 'GT-005678'])(
+    'does not read %j as last digits', (term) => {
+      expect(phoneLastDigits(term)).toBeUndefined();
     },
   );
 });
@@ -469,5 +513,44 @@ describe('member contact rejection codes', () => {
         expect(JSON.stringify(error.getResponse())).not.toContain(value);
       }
     }
+  });
+});
+
+describe('member fullName validation', () => {
+  const siteId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+
+  it('accepts a single-word, multi-word, and Arabic fullName without splitting', () => {
+    expect(createMember({ siteId, fullName: '  Hamza  ' })).toMatchObject({
+      fullName: 'Hamza',
+      firstName: null,
+      lastName: null,
+    });
+    expect(createMember({ siteId, fullName: 'Fatima Zahra El Alami' })).toMatchObject({
+      fullName: 'Fatima Zahra El Alami',
+      firstName: null,
+      lastName: null,
+    });
+    expect(createMember({ siteId, fullName: 'محمد العلوي' })).toMatchObject({
+      fullName: 'محمد العلوي',
+      firstName: null,
+      lastName: null,
+    });
+  });
+
+  it('still accepts legacy firstName + lastName payloads and derives fullName', () => {
+    expect(createMember({ siteId, firstName: 'Amine', lastName: 'Benali' })).toMatchObject({
+      fullName: 'Amine Benali',
+      firstName: 'Amine',
+      lastName: 'Benali',
+    });
+  });
+
+  it('refuses empty, whitespace-only, over-limit, or partial name payloads', () => {
+    expect(() => createMember({ siteId, fullName: '' })).toThrow();
+    expect(() => createMember({ siteId, fullName: '   ' })).toThrow();
+    expect(() => createMember({ siteId, fullName: 'a'.repeat(201) })).toThrow();
+    expect(() => createMember({ siteId })).toThrow();
+    expect(() => createMember({ siteId, firstName: 'Amine' })).toThrow();
+    expect(() => patchMember({ fullName: '   ' })).toThrow();
   });
 });

@@ -6,6 +6,7 @@ import { PersonalProfileDialog } from "@/components/personal-profile-dialog";
 import { ProfileSessionBoundary } from "@/components/profile-session-boundary";
 
 import { AdminNavigation } from "./admin-navigation";
+import { AdminNotificationBell } from "./admin-notification-bell";
 import {
   ADMIN_LANDING_PATH,
   LOGOUT_PATH,
@@ -44,7 +45,12 @@ function AdminLogoutForm() {
   );
 }
 
-function AdminWorkspaceHeader({ profile }: { profile?: { email: string; photoVersion?: string } }) {
+type AdminHeaderProps = {
+  profile?: { email: string; photoVersion?: string | null };
+  unreadNotifications: number;
+};
+
+function AdminWorkspaceHeader({ profile, unreadNotifications }: AdminHeaderProps) {
   return (
     <header className="border-b border-border bg-background">
       <div className="mx-auto flex w-full max-w-7xl flex-col gap-4 px-4 py-4 sm:px-6 lg:flex-row lg:items-center lg:justify-between lg:gap-8">
@@ -59,6 +65,7 @@ function AdminWorkspaceHeader({ profile }: { profile?: { email: string; photoVer
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <AdminNotificationBell initialUnread={unreadNotifications} />
           <ThemeSwitch locale="en" />
           <Link href={SWITCH_WORKSPACE_PATH} className={secondaryControlClass} prefetch={false}>
             Switch workspace
@@ -86,7 +93,7 @@ function AdminMark() {
 }
 
 /** The authorized Admin workspace: banner, section nav, and one main landmark. */
-export function AdminShell({ children, profile }: { children: ReactNode; profile?: { email: string; photoVersion?: string } }) {
+export function AdminShell({ children, profile, unreadNotifications = 0 }: { children: ReactNode } & Partial<AdminHeaderProps>) {
   return (
     <div className="flex min-h-screen flex-col bg-background text-foreground" lang="en">
       <a
@@ -95,7 +102,7 @@ export function AdminShell({ children, profile }: { children: ReactNode; profile
       >
         Skip to main content
       </a>
-      <AdminWorkspaceHeader profile={profile} />
+      <AdminWorkspaceHeader profile={profile} unreadNotifications={unreadNotifications} />
       <div className="mx-auto grid w-full max-w-7xl flex-1 grid-cols-1 gap-6 px-4 py-6 sm:px-6 lg:grid-cols-[14rem_minmax(0,1fr)] lg:gap-10 lg:py-10">
         <AdminNavigation />
         <main id="admin-content" className="min-w-0">

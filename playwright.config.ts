@@ -54,24 +54,24 @@ export default defineConfig({
     {
       name: "chromium-member-permissions",
       timeout: 180_000,
-      testMatch: /(?:perf-baseline|owner-journey|authenticated-interactions|admin-directory|member-list|cash-checkout|session-scope|screen-requests)\.spec\.ts/,
+      testMatch: /(?:perf-baseline|owner-journey|authenticated-interactions|admin-directory|member-list|cash-checkout|session-scope|screen-requests|member-import|member-import-requests)\.spec\.ts/,
       use: { ...devices["Desktop Chrome"] },
     },
     {
       name: "chromium-journey-mobile",
       timeout: 180_000,
-      testMatch: /(?:perf-baseline|owner-journey|authenticated-interactions|admin-directory|member-list|cash-checkout)\.spec\.ts/,
+      testMatch: /(?:perf-baseline|owner-journey|authenticated-interactions|admin-directory|member-list|cash-checkout|member-import|member-import-requests)\.spec\.ts/,
       use: { ...devices["Pixel 7"], defaultBrowserType: "chromium" },
     },
   ] : [
     {
       name: "chromium-desktop",
-      testMatch: /(?:authentication|legacy-regression|book-demo|admin-applications)\.spec\.ts/,
+      testMatch: /(?:authentication|legacy-regression|free-trial|admin-applications)\.spec\.ts/,
       use: { ...devices["Desktop Chrome"] },
     },
     {
       name: "chromium-mobile",
-      testMatch: /(?:authentication|legacy-regression|book-demo)\.spec\.ts/,
+      testMatch: /(?:authentication|legacy-regression|free-trial)\.spec\.ts/,
       use: { ...devices["Pixel 7"], defaultBrowserType: "chromium" },
     },
     { name: "api", testMatch: /authorization\.spec\.ts/ },
@@ -83,12 +83,12 @@ export default defineConfig({
     {
       name: "chromium-member-permissions",
       testMatch:
-        /(?:member-(?:permissions|rollout|lifecycle|list)|member-picker|plan-(?:permissions|lifecycle)|owner-journey|cash-checkout|membership-(?:journey|permissions|validity|recovery|deadlines)|session-scope|validation-layers|admin-(?:directory|onboarding)|roles-staff|site-management|authenticated-interactions|theme|frontend-screens|screen-requests|password-recovery|profile-photo)\.spec\.ts/,
+        /(?:member-(?:permissions|rollout|lifecycle|list|auto-archive)|member-picker|plan-(?:permissions|lifecycle)|owner-journey|setup-checklist|cash-checkout|membership-(?:journey|permissions|validity|recovery|deadlines)|session-scope|validation-layers|admin-(?:directory|onboarding)|roles-staff|site-management|authenticated-interactions|theme|frontend-screens|screen-requests|member-import|member-import-requests|password-recovery|profile-photo)\.spec\.ts/,
       use: { ...devices["Desktop Chrome"], ...journeyEvidence },
     },
     {
       name: "chromium-journey-mobile",
-      testMatch: /(?:owner-journey|authenticated-interactions|admin-directory|frontend-screens|screen-requests|cash-checkout|roles-staff|member-list)\.spec\.ts/,
+      testMatch: /(?:owner-journey|authenticated-interactions|admin-directory|frontend-screens|screen-requests|member-import|member-import-requests|cash-checkout|roles-staff|member-list|member-auto-archive)\.spec\.ts/,
       use: { ...devices["Pixel 7"], defaultBrowserType: "chromium", ...journeyEvidence },
     },
     ...(["Firefox", "Safari"] as const).map((device) => ({

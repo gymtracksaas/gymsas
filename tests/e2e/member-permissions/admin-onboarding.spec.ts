@@ -85,7 +85,7 @@ async function submitDemoRequest(page: Page, applicant: Applicant, acceptance: M
   await test.step("reset the disposable relay quota for this independent submission", async () => {
     acceptance.harness.adminSql("DELETE FROM private.demo_request_rate_limits");
   });
-  await page.goto("/book-demo");
+  await page.goto("/free-trial");
   await page.getByLabel("Nom complet").fill(applicant.fullName);
   await page.getByLabel("Adresse e-mail").fill(applicant.email);
   await page.getByLabel("Téléphone").fill(applicant.phone);
@@ -200,8 +200,8 @@ async function chooseTimeZone(page: Page, zone: Locator, query: string, option: 
   await page.getByRole("option", { name: option }).click();
 }
 
-test.describe("admin onboarding from public demo request to owner workspace", () => {
-  test("a public demo submission reaches the admin queue as pending", async ({
+test.describe("admin onboarding from public trial request to owner workspace", () => {
+  test("a public trial request reaches the admin queue as pending", async ({
     acceptance,
     page,
   }) => {
@@ -790,6 +790,7 @@ test.describe("admin onboarding from public demo request to owner workspace", ()
       try {
         const ownerPage = await ownerContext.newPage();
         await signIn(ownerPage, owner.email, FIXTURE_PASSWORD);
+        await expect(ownerPage.getByRole("heading", { level: 1, name: "Choisissez une organisation", exact: true }), "sign-in settles on the organization chooser").toBeVisible();
         await ownerPage.goto(`/dashboard?organization=${organizationId}`);
         await expect(ownerPage.locator("#dashboard-heading")).toContainText(renamed);
       } finally {

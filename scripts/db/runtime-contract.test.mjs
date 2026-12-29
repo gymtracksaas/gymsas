@@ -206,6 +206,101 @@ selectedColumns['20261224072227'] = {
 };
 selectedColumns['20261225100557'] = selectedColumns['20261224072227'];
 selectedColumns['20261226113119'] = selectedColumns['20261225100557'];
+selectedColumns['20261227112300'] = selectedColumns['20261226113119'];
+selectedColumns['20261227133956'] = selectedColumns['20261227112300'];
+selectedColumns['20261227230805'] = selectedColumns['20261227133956'];
+selectedColumns['20261228005500'] = {
+  ...selectedColumns['20261227230805'],
+  'private.audit_events': [
+    'id', 'event_type', 'actor_auth_user_id', 'organization_id', 'resource_type', 'resource_id',
+    'metadata', 'created_at', 'history_category', 'site_id', 'member_id', 'member_code',
+  ],
+  'private.audit_event_personal_values': ['event_id', 'organization_id', 'member_id', 'personal_values'],
+};
+selectedColumns['20261228014000'] = selectedColumns['20261228005500'];
+selectedColumns['20261228024000'] = selectedColumns['20261228014000'];
+selectedColumns['20261228064000'] = {
+  ...selectedColumns['20261228024000'],
+  'app.member_reminders': [
+    'id', 'organization_id', 'customer_id', 'kind', 'language', 'subject_date', 'sent_at', 'sent_by_name',
+  ],
+};
+selectedColumns['20261228073000'] = {
+  ...selectedColumns['20261228064000'],
+  'app.organization_message_texts': ['organization_id', 'message', 'language', 'body', 'closing'],
+};
+selectedColumns['20261228113000'] = selectedColumns['20261228073000'];
+selectedColumns['20261228123118'] = {
+  ...selectedColumns['20261228113000'],
+  'app.staff_notifications': [
+    'id', 'organization_id', 'staff_membership_id', 'site_id', 'message', 'link', 'created_at', 'read_at',
+  ],
+  'private.platform_notifications': ['id', 'auth_user_id', 'message', 'link', 'created_at', 'read_at'],
+};
+selectedColumns['20261228125125'] = {
+  ...selectedColumns['20261228123118'],
+  'app.gym_subscriptions': [
+    'id', 'organization_id', 'plan_id', 'plan_name', 'price_minor', 'duration_months', 'member_limit', 'is_trial',
+    'starts_at', 'ends_at', 'cancelled_at', 'created_by_auth_user_id', 'created_at',
+  ],
+  'private.gymtrack_plans': [
+    'id', 'name', 'price_minor', 'duration_months', 'member_limit', 'is_active', 'created_at', 'updated_at',
+  ],
+};
+selectedColumns['20261228131059'] = selectedColumns['20261228125125'];
+selectedColumns['20261228140000'] = {
+  ...selectedColumns['20261228131059'],
+  'app.gym_subscriptions': [
+    ...selectedColumns['20261228131059']['app.gym_subscriptions'],
+    'base_ends_at',
+  ],
+  'private.gym_subscription_payments': [
+    'id', 'organization_id', 'subscription_id', 'amount_minor', 'paid_on', 'method_note',
+    'period_starts_on', 'new_ends_on', 'duration_months', 'duration_days', 'started_from',
+    'recorded_by_auth_user_id', 'recorded_by_label', 'recorded_at',
+    'cancelled_at', 'cancelled_by_auth_user_id', 'cancelled_by_label', 'cancellation_reason',
+  ],
+  'private.gym_subscription_extensions': [
+    'id', 'organization_id', 'subscription_id', 'days', 'reason',
+    'created_by_auth_user_id', 'created_by_label', 'created_at',
+  ],
+};
+selectedColumns['20261228150000'] = selectedColumns['20261228140000'];
+selectedColumns['20261228160000'] = selectedColumns['20261228150000'];
+selectedColumns['20261228170000'] = selectedColumns['20261228150000'];
+selectedColumns['20261228190000'] = selectedColumns['20261228150000'];
+selectedColumns['20261229020000'] = {
+  ...selectedColumns['20261228190000'],
+  'app.member_import_drafts': [
+    'id', 'organization_id', 'site_id', 'created_by_auth_user_id', 'status', 'total_rows',
+    'saved_on_purpose', 'expires_at', 'created_at', 'updated_at',
+  ],
+  'app.member_import_rows': [
+    'id', 'organization_id', 'draft_id', 'row_number', 'full_name', 'phone', 'unreadable_phone',
+    'email', 'unreadable_email', 'plan_name', 'end_date', 'unreadable_end_date', 'state',
+    'error_codes', 'duplicate_matches', 'selected', 'was_corrected', 'name_key', 'created_at',
+    'updated_at',
+  ],
+};
+selectedColumns['20261229030000'] = selectedColumns['20261229020000'];
+selectedColumns['20261229040000'] = {
+  ...selectedColumns['20261229030000'],
+  'app.member_import_drafts': [
+    ...selectedColumns['20261229030000']['app.member_import_drafts'],
+    'confirmed_at', 'preview_counts', 'run_token', 'run_lease_until', 'imported_count',
+    'refused_count', 'skipped_count', 'waiting_count',
+  ],
+  'app.member_import_rows': [
+    ...selectedColumns['20261229030000']['app.member_import_rows'],
+    'outcome', 'refusal_reason', 'customer_id',
+  ],
+};
+selectedColumns['20261229050000'] = {
+  ...selectedColumns['20261229040000'],
+  'app.organization_setup_checklists': ['organization_id', 'hidden', 'skipped_staff'],
+};
+selectedColumns['20261229102208'] = selectedColumns['20261229050000'];
+selectedColumns['20261229160000'] = selectedColumns['20261229102208'];
 
 test('financial indexes and policy changes retain all reviewed column grants', () => {
   const before = reviewedSelectColumnsFor('20261212095226');
@@ -277,10 +372,6 @@ test('accepts the exact canonical Admin Lite runtime privilege matrix', () => {
   assert.equal(verifyRuntimeProof(proof()), true);
 });
 
-test('accepts only the reviewed column-scoped SELECT grants at 170000', () => {
-  assert.equal(verifyRuntimeProof(proof(restrictedVersion), restrictedVersion), true);
-});
-
 test('rejects additional SELECT columns on the restricted demo-request tables', () => {
   for (const [name, column] of [['demo_requests', 'full_name'], ['demo_request_receipts', 'created_at']]) {
     const state = proof(restrictedVersion);
@@ -301,11 +392,11 @@ test('rejects table-wide SELECT on restricted demo-request tables', () => {
   }
 });
 
-test('latest registered catalog adds only status-column update to organizations', () => {
+test('latest registered catalog keeps organizations update scoped to reviewed columns', () => {
   const organizations = runtime.grants.find((row) => row.name === 'organizations');
   assert.equal(organizations?.update, false);
   assert.deepEqual(organizations?.updateColumns, [
-    'name', 'phone', 'email', 'currency', 'timezone', 'updated_at', 'status',
+    'name', 'phone', 'email', 'currency', 'timezone', 'updated_at', 'status', 'address', 'logo_version',
   ]);
   const state = proof();
   mutateTable(state, 'app', 'organizations', { update: true });

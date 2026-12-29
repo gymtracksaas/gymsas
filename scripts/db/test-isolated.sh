@@ -4,8 +4,8 @@ part=all
 if [[ "${1:-}" == --part=* ]]; then
   part="${1#--part=}"
   shift
-  if [[ "$part" != suites && "$part" != policies ]] || (( $# > 0 )); then
-    printf '%s\n' 'Usage: test-isolated.sh [--part=suites|--part=policies | <test files and Vitest options>]' >&2
+  if [[ "$part" != suites && "$part" != policies && "$part" != release ]] || (( $# > 0 )); then
+    printf '%s\n' 'Usage: test-isolated.sh [--part=suites|--part=policies|--part=release | <test files and Vitest options>]' >&2
     exit 1
   fi
 fi
@@ -185,10 +185,10 @@ if [[ "$part" == suites ]]; then suite_excludes+=(--exclude "**/$policy_comparis
 if (( $# == 0 )); then
   if [[ "$part" == policies ]]; then
     run_phase template "test/$policy_comparison_file"
-  else
+  elif [[ "$part" != release ]]; then
     run_phase template
   fi
-  if [[ "$part" != suites ]]; then
+  if [[ "$part" == all || "$part" == release ]]; then
     run_phase security "test/$security_file"
     GYMTRACK_CUSTOMER_TEST_PG_BIN="$pg_bin" node --test scripts/db/customer-database.test.mjs
     GYMTRACK_CUSTOMER_TEST_PG_BIN="$pg_bin" node --test scripts/db/cutover-apply.test.mjs

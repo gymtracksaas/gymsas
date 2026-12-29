@@ -4,6 +4,7 @@ import { cookies } from "next/headers";
 import { cache } from "react";
 
 import { coalescedJwksFetch } from "./jwks-fetch.ts";
+import { cookiesUnchanged, withSignedTokenExpiry } from "./token-expiry-fetch.ts";
 
 export interface VerifiedAuth {
   userId: string;
@@ -50,6 +51,7 @@ export async function createServerSupabaseClient(adapter?: SupabaseCookieAdapter
       return cookieStore.getAll();
     },
     setAll(cookiesToSet) {
+      if (cookiesUnchanged(cookieStore.getAll(), cookiesToSet)) return;
       try {
         cookiesToSet.forEach(({ name, value, options }) => {
           cookieStore.set(name, value, options);
@@ -60,11 +62,15 @@ export async function createServerSupabaseClient(adapter?: SupabaseCookieAdapter
       }
     },
   };
-  return createServerClient(url, publishableKey, { cookies: cookiesAdapter, global: { fetch: coalescedJwksFetch } });
+  return createServerClient(url, publishableKey, {
+    cookies: cookiesAdapter,
+    global: { fetch: withSignedTokenExpiry(coalescedJwksFetch, () => cookiesAdapter.getAll()) },
+  });
 }
 
-function isMissingOrInvalidSession(error: { name: string; code?: string }): boolean {
-  return error.name === "AuthSessionMissingError" ||
+function isMissingOrInvalidSession(error: { name: string; code?: string; status?: number }): boolean {
+  return error.status === 401 ||
+    error.name === "AuthSessionMissingError" ||
     error.name === "AuthInvalidJwtError" ||
     error.code === "bad_jwt" ||
     error.code === "refresh_token_not_found" ||

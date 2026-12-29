@@ -4,6 +4,8 @@ import { sql } from 'drizzle-orm';
 import type { AuthenticatedUser } from '../auth/auth-user.js';
 import type { PermissionKey } from '../authorization/permission-catalog.js';
 import { RbacRolloutState } from '../authorization/rbac-rollout.js';
+import { recordAuditEvent } from '../admin-provisioning/admin-audit.service.js';
+import { historyChanges } from '../admin-provisioning/history-changes.js';
 import { CustomerDomainError, invalidRequest } from '../customer-domain/errors/customer-domain.error.js';
 import {
   deferredInput,
@@ -18,7 +20,7 @@ import { uuid, trimmedText } from '../customer-domain/validation/scalars.js';
 import { DatabaseService, type DatabaseTransaction } from '../database/database.service.js';
 import { cashPin, newVerifier, recordCashPayment, withCashGate } from './cash-code.js';
 import { readPayment, readPeriod } from './financial-read.service.js';
-import { recordCommand, replay, type CommandIdentity } from './idempotency.js';
+import { recordCommand, recordCommands, replay, type CommandIdentity } from './idempotency.js';
 import { idempotencyKey, moneyMinor } from './validation.js';
 import { conflict } from './calendar.js';
 
@@ -104,14 +106,30 @@ export class CashCommandService {
     });
     return this.authorize(user, ownerScope(organizationHeader), async (tx, scope) => {
       const { cashPinRequired } = deferred.value();
-      await tx.execute(sql`
+      const [saved] = await tx.execute<{ previouslyRequired: boolean }>(sql`
         INSERT INTO app.organization_cash_settings (organization_id, cash_pin_required, updated_by_auth_user_id)
         VALUES (${scope.organizationId}, ${cashPinRequired}, ${user.id})
         ON CONFLICT (organization_id) DO UPDATE SET
           cash_pin_required = excluded.cash_pin_required,
           updated_at = now(),
           updated_by_auth_user_id = excluded.updated_by_auth_user_id
+        RETURNING COALESCE((
+          SELECT previous.cash_pin_required FROM app.organization_cash_settings AS previous
+          WHERE previous.organization_id = ${scope.organizationId}
+        ), false) AS "previouslyRequired"
       `);
+      if (!saved) throw new CustomerDomainError('INTERNAL_ERROR');
+      if (saved.previouslyRequired !== cashPinRequired) {
+        await recordAuditEvent(tx, {
+          actorAuthUserId: user.id,
+          eventType: 'settings.cash_pin_policy_updated',
+          organizationId: scope.organizationId,
+          resourceType: 'cash_settings',
+          resourceId: scope.organizationId,
+          metadata: { changes: historyChanges({ cashPinRequired: saved.previouslyRequired }, { cashPinRequired }) },
+          history: { category: 'settings' },
+        });
+      }
       return { cashPinRequired };
     }, undefined, deferred.validate);
   }
@@ -156,9 +174,22 @@ export class CashCommandService {
       const receipt = await readPayment(tx, scope, id);
       if (previous.resourceId) return receipt;
       if (receipt.reversal) conflict();
+      if (receipt.memberId === null) throw new CustomerDomainError('NOT_FOUND');
       await tx.execute(sql`INSERT INTO app.payment_reversals (organization_id,payment_id,reversed_by_auth_user_id,reason)
         VALUES (${scope.organizationId},${id},${user.id},${payload.reason})`);
-      await recordCommand(tx, cmd, previous.hash, 'payment', id);
+      await recordCommands(tx, [{
+        command: cmd,
+        hash: previous.hash,
+        resourceType: 'payment',
+        resourceId: id,
+        metadata: { amountMinor: receipt.amountMinor, membershipId: receipt.membershipId },
+        history: {
+          category: 'payment',
+          siteId: receipt.collectedSiteId,
+          memberId: receipt.memberId,
+          personal: { reason: payload.reason },
+        },
+      }]);
       return readPayment(tx, scope, id);
     }, () => deferred.value().pin, deferred.validate);
   }

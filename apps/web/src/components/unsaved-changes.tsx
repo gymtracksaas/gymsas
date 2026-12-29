@@ -158,9 +158,8 @@ function createUnsavedChanges(
     track,
     isChanged,
     keep,
-    run(leave: () => void) {
+    run(leave: () => void, changed = isChanged()) {
       if (pendingLeave) return;
-      const changed = findChanged();
       if (!changed) {
         leave();
         return;
@@ -273,10 +272,12 @@ export function UnsavedChangesProvider({ guard, children }: { guard: UnsavedChan
 
 export function WorkspaceLink({
   href,
+  fullPage,
   onNavigate,
   ...props
 }: Omit<ComponentProps<typeof Link>, "href" | "onNavigate"> & {
   href: string;
+  fullPage?: boolean;
   onNavigate?: () => void;
 }) {
   const guard = useSurroundingUnsavedChanges();
@@ -288,9 +289,14 @@ export function WorkspaceLink({
       href={href}
       onNavigate={(event) => {
         onNavigate?.();
-        if (guard && !isSamePageNavigation(href, window.location.href) && guard.isChanged()) {
+        if (fullPage) {
           event.preventDefault();
-          guard.run(() => router.push(href));
+          const leave = () => window.location.assign(href);
+          if (guard) guard.run(leave);
+          else leave();
+        } else if (guard && !isSamePageNavigation(href, window.location.href) && guard.isChanged()) {
+          event.preventDefault();
+          guard.run(() => router.push(href, { scroll: props.scroll }));
         }
       }}
     />

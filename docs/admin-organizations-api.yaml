@@ -7,6 +7,118 @@ servers:
 security:
   - bearerAuth: []
 paths:
+  /admin/notifications:
+    get:
+      operationId: listAdminNotifications
+      description: >
+        Platform Admin only. The caller's own 20 newest items, in English,
+        newest first.
+      responses:
+        '200':
+          description: Own items
+          headers:
+            Cache-Control:
+              schema: {type: string, const: 'private, no-store'}
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [unread, hasMore, asOf, items]
+                properties:
+                  unread: {type: integer, minimum: 0}
+                  hasMore: {type: boolean}
+                  asOf: {type: string, format: date-time}
+                  items:
+                    type: array
+                    maxItems: 20
+                    items:
+                      type: object
+                      additionalProperties: false
+                      required: [id, message, link, createdAt, read]
+                      properties:
+                        id: {type: string, format: uuid}
+                        message: {type: string, minLength: 1, maxLength: 200}
+                        link: {type: string, maxLength: 300, pattern: '^/admin'}
+                        createdAt: {type: string, format: date-time}
+                        read: {type: boolean}
+        '401':
+          description: Missing or invalid bearer identity or session invalidated by the credential gate
+        '403':
+          description: Credential gate or live Platform Admin eligibility denied access
+        '503':
+          description: Token verification or credential status unavailable
+  /admin/notifications/read-all:
+    post:
+      operationId: markAllAdminNotificationsRead
+      description: >
+        Platform Admin only. Marks the caller's own items up to the asOf time
+        of the list they saw.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [until]
+              properties:
+                until: {type: string, format: date-time}
+      responses:
+        '200':
+          description: Accepted time
+          headers:
+            Cache-Control:
+              schema: {type: string, const: 'private, no-store'}
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [until]
+                properties:
+                  until: {type: string, format: date-time}
+        '400':
+          description: Invalid request
+        '401':
+          description: Missing or invalid bearer identity or session invalidated by the credential gate
+        '403':
+          description: Credential gate or live Platform Admin eligibility denied access
+        '503':
+          description: Token verification or credential status unavailable
+  /admin/notifications/{id}/read:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+    post:
+      operationId: markAdminNotificationRead
+      description: Platform Admin only. Repeating it keeps the first time.
+      responses:
+        '200':
+          description: Notification identifier
+          headers:
+            Cache-Control:
+              schema: {type: string, const: 'private, no-store'}
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [id]
+                properties:
+                  id: {type: string, format: uuid}
+        '400':
+          description: Invalid request
+        '401':
+          description: Missing or invalid bearer identity or session invalidated by the credential gate
+        '403':
+          description: Credential gate or live Platform Admin eligibility denied access
+        '404':
+          description: Unknown item, or an item of another admin
+        '503':
+          description: Token verification or credential status unavailable
   /admin/organizations:
     get:
       operationId: listAdminOrganizations
@@ -167,6 +279,344 @@ paths:
         '401': {description: Authentication required}
         '403': {description: Platform Admin access required}
         '404': {description: Organization or site not found}
+  /admin/organizations/{organizationId}/workspace:
+    get:
+      operationId: getAdminOrganizationWorkspace
+      description: >
+        Platform Admin only. One read for the whole gym page. The organization,
+        sites, readiness and pending invitations come with the GymTrack
+        subscription section.
+      parameters:
+        - *organizationIdParameter
+      responses:
+        '200':
+          description: Gym page
+          headers:
+            Cache-Control:
+              schema: {type: string, const: 'private, no-store'}
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [organization, sites, readiness, invitations, subscription]
+                properties:
+                  organization: {$ref: '#/components/schemas/Organization'}
+                  sites:
+                    type: array
+                    items: {$ref: '#/components/schemas/Site'}
+                  readiness: {type: object}
+                  invitations:
+                    type: array
+                    items: {type: object}
+                  subscription: {$ref: '#/components/schemas/GymSubscriptionSection'}
+        '401': {description: Authentication required}
+        '403': {description: Platform Admin access required}
+        '404': {description: Organization not found}
+  /admin/organizations/{organizationId}/subscriptions:
+    post:
+      operationId: assignGymSubscription
+      description: >
+        Platform Admin only. Gives a gym one GymTrack plan and copies its name,
+        price, duration and member limit. Dates are days in the gym's time zone. A
+        subscription that starts today begins now. A missing endsOn uses the plan
+        duration, null means no end, and a given endsOn is the first day without
+        the subscription. The caller creates the id. Sending the same id and plan
+        again returns the saved subscription without a second one.
+      parameters:
+        - *organizationIdParameter
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [id, planId, startsOn]
+              properties:
+                id: {type: string, format: uuid}
+                planId: {type: string, format: uuid}
+                startsOn: {type: string, format: date}
+                endsOn: {type: [string, 'null'], format: date}
+                trial:
+                  type: boolean
+                  default: false
+                  description: A trial cannot have endsOn null.
+                replacesCurrent:
+                  type: boolean
+                  default: false
+                  description: Ends the subscription that runs on the start date at that moment.
+      responses:
+        '200': &gymSubscriptionSection
+          description: The subscription section after the change
+          headers:
+            Cache-Control:
+              schema: {type: string, const: 'private, no-store'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/GymSubscriptionSection'}
+        '400': &invalidSubscription
+          description: Invalid request, or SUBSCRIPTION_DATES_INVALID when the end is not after the start
+        '401': {description: Authentication required}
+        '403': {description: Platform Admin access required}
+        '404': {description: Organization or GymTrack plan not found}
+        '409': {description: 'SUBSCRIPTION_OVERLAP, GYMTRACK_PLAN_INACTIVE or SUBSCRIPTION_ID_REUSED'}
+  /admin/organizations/{organizationId}/subscriptions/{subscriptionId}:
+    patch:
+      operationId: changeGymSubscriptionEnd
+      description: Platform Admin only. Changes the end of one subscription. Null means no end.
+      parameters:
+        - *organizationIdParameter
+        - &subscriptionIdParameter
+          name: subscriptionId
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [endsOn]
+              properties:
+                endsOn: {type: [string, 'null'], format: date}
+      responses:
+        '200': *gymSubscriptionSection
+        '400': *invalidSubscription
+        '401': {description: Authentication required}
+        '403': {description: Platform Admin access required}
+        '404': {description: Organization or subscription not found}
+        '409': {description: SUBSCRIPTION_OVERLAP}
+  /admin/organizations/{organizationId}/subscriptions/{subscriptionId}/cancel:
+    post:
+      operationId: cancelGymSubscription
+      description: >
+        Platform Admin only. Removes a subscription that has not started. It stays
+        in the list with cancelledAt. Repeating the call changes nothing.
+      parameters:
+        - *organizationIdParameter
+        - *subscriptionIdParameter
+      responses:
+        '200': *gymSubscriptionSection
+        '400': {description: Invalid identifier}
+        '401': {description: Authentication required}
+        '403': {description: Platform Admin access required}
+        '404': {description: Organization or subscription not found}
+        '409': {description: SUBSCRIPTION_STARTED}
+  /admin/gymtrack-plans:
+    get:
+      operationId: listGymtrackPlans
+      description: Platform Admin only. All GymTrack plans, offered ones first.
+      responses:
+        '200':
+          description: GymTrack plans
+          headers:
+            Cache-Control:
+              schema: {type: string, const: 'private, no-store'}
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: {$ref: '#/components/schemas/GymtrackPlan'}
+        '401': {description: Authentication required}
+        '403': {description: Platform Admin access required}
+    post:
+      operationId: createGymtrackPlan
+      description: Platform Admin only.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [name, priceMinor, durationMonths, memberLimit]
+              properties:
+                name: {type: string, minLength: 1, maxLength: 80}
+                priceMinor: {type: integer, minimum: 0, maximum: 100000000}
+                durationMonths: {type: integer, minimum: 1, maximum: 60}
+                memberLimit: {type: integer, minimum: 1, maximum: 1000000}
+      responses:
+        '201': &gymtrackPlan
+          description: Saved plan
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/GymtrackPlan'}
+        '400': {description: Invalid request}
+        '401': {description: Authentication required}
+        '403': {description: Platform Admin access required}
+        '409': {description: GYMTRACK_PLAN_NAME_TAKEN}
+  /admin/gymtrack-plans/{planId}:
+    patch:
+      operationId: updateGymtrackPlan
+      description: >
+        Platform Admin only. Send at least one field. Subscriptions that gyms
+        already have keep their copied terms.
+      parameters:
+        - name: planId
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              minProperties: 1
+              properties:
+                name: {type: string, minLength: 1, maxLength: 80}
+                priceMinor: {type: integer, minimum: 0, maximum: 100000000}
+                durationMonths: {type: integer, minimum: 1, maximum: 60}
+                memberLimit: {type: integer, minimum: 1, maximum: 1000000}
+                active: {type: boolean}
+      responses:
+        '200': *gymtrackPlan
+        '400': {description: Invalid request}
+        '401': {description: Authentication required}
+        '403': {description: Platform Admin access required}
+        '404': {description: GymTrack plan not found}
+        '409': {description: GYMTRACK_PLAN_NAME_TAKEN}
+  /admin/organizations/{organizationId}/subscriptions/{subscriptionId}/payments:
+    parameters:
+      - name: organizationId
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+      - name: subscriptionId
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+    post:
+      operationId: recordAdminGymSubscriptionPayment
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [id, amountMinor, paidOn, methodNote]
+              properties:
+                id: {type: string, format: uuid}
+                amountMinor: {type: integer, minimum: 0, maximum: 100000000}
+                paidOn: {type: string, format: date}
+                methodNote: {type: string, minLength: 1, maxLength: 200}
+                newEndsOn: {type: string, format: date}
+                durationMonths: {type: integer, minimum: 1, maximum: 60}
+      responses:
+        '200':
+          description: Updated subscription section with payment history
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/GymSubscriptionSection'}
+        '400': {description: Invalid payment request}
+        '401': {description: Authentication required}
+        '403': {description: Platform Admin access required}
+        '404': {description: Organization or subscription not found}
+        '409': {description: PAYMENT_ID_REUSED or SUBSCRIPTION_CANCELLED}
+  /admin/organizations/{organizationId}/subscriptions/payments/{paymentId}/cancel-preview:
+    parameters:
+      - name: organizationId
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+      - name: paymentId
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+    get:
+      operationId: previewCancelAdminGymSubscriptionPayment
+      responses:
+        '200':
+          description: Recalculated end-date preview for cancelling a gym payment
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [paymentId, alreadyCancelled, hasLaterEvents, currentEndsOn, proposedEndsOn, timelineVersion]
+                properties:
+                  paymentId: {type: string, format: uuid}
+                  alreadyCancelled: {type: boolean}
+                  hasLaterEvents: {type: boolean}
+                  currentEndsOn: {type: [string, 'null'], format: date}
+                  proposedEndsOn: {type: [string, 'null'], format: date}
+                  timelineVersion: {type: string}
+        '401': {description: Authentication required}
+        '403': {description: Platform Admin access required}
+        '404': {description: Organization or payment not found}
+  /admin/organizations/{organizationId}/subscriptions/payments/{paymentId}/cancel:
+    parameters:
+      - name: organizationId
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+      - name: paymentId
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+    post:
+      operationId: cancelAdminGymSubscriptionPayment
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [reason]
+              properties:
+                reason: {type: string, minLength: 1, maxLength: 300}
+                expectedTimelineVersion: {type: string, minLength: 1, maxLength: 64}
+                confirmedEndsOn: {type: [string, 'null'], format: date}
+                correctionReason: {type: string, minLength: 1, maxLength: 300}
+      responses:
+        '200':
+          description: Updated subscription section after payment cancellation
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/GymSubscriptionSection'}
+        '400': {description: Invalid cancellation request}
+        '401': {description: Authentication required}
+        '403': {description: Platform Admin access required}
+        '404': {description: Organization or payment not found}
+        '409': {description: PAYMENT_CANCEL_RECALCULATION_REQUIRED}
+  /admin/organizations/{organizationId}/subscriptions/whatsapp-check:
+    parameters:
+      - name: organizationId
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+    post:
+      operationId: checkAdminGymWhatsappTarget
+      responses:
+        '200':
+          description: Verified admin access and live gym/owner phone and subscription facts
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [organizationId, organizationName, ownerName, phone, timezone, planName, subscriptionState, endsAt]
+                properties:
+                  organizationId: {type: string, format: uuid}
+                  organizationName: {type: string}
+                  ownerName: {type: [string, 'null']}
+                  phone: {type: [string, 'null']}
+                  timezone: {type: string}
+                  planName: {type: [string, 'null']}
+                  subscriptionState:
+                    type: [string, 'null']
+                    enum: [trial, active, ending_soon, expired, scheduled, null]
+                  endsAt: {type: [string, 'null'], format: date-time}
+        '401': {description: Authentication required}
+        '403': {description: Platform Admin access required}
+        '404': {description: Organization not found}
   /admin/organizations/{organizationId}/first-owner:
     servers: [{url: /}]
     parameters: &firstOwnerParameters
@@ -246,6 +696,62 @@ components:
               message: {type: string}
               code: {type: string, const: INVALID_TIMEZONE}
   schemas:
+    GymtrackPlan:
+      type: object
+      description: What a gym pays Gymtrack for, not a plan that a gym sells to its members.
+      required: [id, name, priceMinor, durationMonths, memberLimit, active]
+      properties:
+        id: {type: string, format: uuid}
+        name: {type: string}
+        priceMinor: {type: integer, description: Price in centimes of MAD}
+        durationMonths: {type: integer}
+        memberLimit: {type: integer}
+        active: {type: boolean, description: Whether the plan can be given to a gym}
+    GymSubscriptionSection:
+      type: object
+      required: [current, items, plans]
+      properties:
+        current:
+          description: >
+            The subscription that counts now. Without one it is the last that ended,
+            else the next one. Null when the gym never had one. A later subscription
+            with more places raises memberLimit at once.
+          oneOf:
+            - type: 'null'
+            - type: object
+              required: [id, planName, state, trial, memberLimit, startsAt, endsAt]
+              properties:
+                id: {type: string, format: uuid}
+                planName: {type: string}
+                state:
+                  type: string
+                  enum: [trial, active, ending_soon, expired, scheduled]
+                  description: Ending soon means five days or less without a following subscription.
+                trial: {type: boolean}
+                memberLimit: {type: [integer, 'null'], description: Null means no limit}
+                startsAt: {type: string, format: date-time}
+                endsAt: {type: [string, 'null'], format: date-time}
+        items:
+          type: array
+          maxItems: 50
+          description: The 50 latest subscriptions, newest start first
+          items:
+            type: object
+            required: [id, planName, priceMinor, durationMonths, memberLimit, trial, startsAt, endsAt, cancelledAt]
+            properties:
+              id: {type: string, format: uuid}
+              planName: {type: string}
+              priceMinor: {type: [integer, 'null']}
+              durationMonths: {type: [integer, 'null']}
+              memberLimit: {type: [integer, 'null']}
+              trial: {type: boolean}
+              startsAt: {type: string, format: date-time}
+              endsAt: {type: [string, 'null'], format: date-time}
+              cancelledAt: {type: [string, 'null'], format: date-time}
+        plans:
+          type: array
+          description: The plans that can be given now
+          items: {$ref: '#/components/schemas/GymtrackPlan'}
     TimeZoneName:
       type: string
       maxLength: 50

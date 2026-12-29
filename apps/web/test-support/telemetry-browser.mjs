@@ -4,6 +4,7 @@ import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { gunzipSync } from "node:zlib";
 import { createRequire } from "node:module";
+import ts from "../../../scripts/dev/ts-api.mjs";
 import { chromium } from "@playwright/test";
 import { hasExactHostname, isExactOrigin } from "./url-match.mjs";
 
@@ -19,7 +20,6 @@ function isPostHogResponse(response, status) {
 }
 
 const require = createRequire(new URL("../package.json", import.meta.url));
-const ts = require("typescript");
 
 const environment = process.env.TEST_TELEMETRY_ENVIRONMENT ?? "preproduction";
 

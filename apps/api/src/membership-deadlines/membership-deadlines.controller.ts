@@ -1,14 +1,17 @@
 import { Readable } from 'node:stream';
-import { Body, Controller, Get, Headers, Param, Post, Req, Res, StreamableFile } from '@nestjs/common';
+import { Body, Controller, Get, Headers, HttpCode, Param, Post, Req, Res, StreamableFile } from '@nestjs/common';
 import { organizationHeader } from '../customer-domain/validation/scalars.js';
 import { RenewalService } from './renewal.service.js';
 import type { Request, Response } from 'express';
 import type { AuthenticatedUser } from '../auth/auth-user.js';
 import { CurrentUser } from '../auth/current-user.decorator.js';
-import { CredentialGateExempt, CredentialGateInTransaction } from '../auth/auth.module.js';
+import { CredentialGateInService, CredentialGateInTransaction } from '../auth/auth.module.js';
 import { CustomerDomainHttp, invalidRequest, pagination, queryRecord, rawCustomerQuery, uuid } from '../customer-domain/index.js';
 import { boundedRead, EXPORT_READ_LIMITS } from '../database/read-budget.js';
+import { isMembershipChanged } from '../memberships/membership-creation.js';
 import { MembershipDeadlinesService, type DeadlineFilters } from './membership-deadlines.service.js';
+import { messageCheckInput } from './message-check.js';
+import { REMINDER_STATE_QUERY, reminderStateInput } from './reminder-queue.js';
 
 function deadlineFilters(query: Record<string, string>): DeadlineFilters {
   const view = query.view ?? 'today';
@@ -21,8 +24,34 @@ function deadlineFilters(query: Record<string, string>): DeadlineFilters {
 export class MembershipDeadlinesController {
   constructor(private readonly deadlines: MembershipDeadlinesService, private readonly renewals: RenewalService) {}
 
+  @Get('reminder-queue')
+  @CredentialGateInService()
+  reminderQueue(@CurrentUser() user: AuthenticatedUser, @Headers('x-organization-id') organization: unknown, @Req() request: Request,
+    @Res({ passthrough: true }) response: Response) {
+    return boundedRead(response, (budget) => this.deadlines.reminderQueueForRequest(user, () => {
+      const filters = deadlineFilters(queryRecord(rawCustomerQuery(request.originalUrl), ['view', 'siteId']));
+      return { organizationId: organizationHeader(organization), filters };
+    }, budget));
+  }
+
+  @Get(':id/reminder-state')
+  @CredentialGateInService()
+  reminderState(
+    @CurrentUser() user: AuthenticatedUser,
+    @Headers('x-organization-id') organization: unknown,
+    @Param('id') id: unknown,
+    @Req() request: Request,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    return boundedRead(response, (budget) => this.deadlines.reminderStateForRequest(user, () => ({
+      organizationId: organizationHeader(organization),
+      id: uuid(id),
+      subject: reminderStateInput(queryRecord(rawCustomerQuery(request.originalUrl), REMINDER_STATE_QUERY)),
+    }), budget));
+  }
+
   @Get(':id/renewal')
-  @CredentialGateExempt()
+  @CredentialGateInService()
   options(
     @CurrentUser() user: AuthenticatedUser,
     @Headers('x-organization-id') org: unknown,
@@ -37,13 +66,39 @@ export class MembershipDeadlinesController {
 
   @CredentialGateInTransaction()
   @Post(':id/renewal')
-  renew(@CurrentUser() user: AuthenticatedUser, @Headers('x-organization-id') org: unknown, @Param('id') id: unknown,
+  async renew(@CurrentUser() user: AuthenticatedUser, @Headers('x-organization-id') org: unknown, @Param('id') id: unknown,
+    @Headers('idempotency-key') key: unknown, @Body() body: unknown, @Res({ passthrough: true }) response: Response) {
+    const answer = await this.renewals.renew(user, org, id, body, key);
+    if (isMembershipChanged(answer)) response.status(200);
+    return answer;
+  }
+
+  @CredentialGateInTransaction()
+  @Post(':id/reminders')
+  confirmReminder(@CurrentUser() user: AuthenticatedUser, @Headers('x-organization-id') org: unknown, @Param('id') id: unknown,
     @Headers('idempotency-key') key: unknown, @Body() body: unknown) {
-    return this.renewals.renew(user, org, id, body, key);
+    return this.deadlines.confirmReminder(user, org, id, key, body);
+  }
+
+  @Post(':id/message-check')
+  @HttpCode(200)
+  @CredentialGateInService()
+  checkMessage(
+    @CurrentUser() user: AuthenticatedUser,
+    @Headers('x-organization-id') org: unknown,
+    @Param('id') id: unknown,
+    @Body() body: unknown,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    return boundedRead(response, (budget) => this.deadlines.checkMessageForRequest(user, () => ({
+      organizationId: organizationHeader(org),
+      id: uuid(id),
+      check: messageCheckInput(body),
+    }), budget));
   }
 
   @Get()
-  @CredentialGateExempt()
+  @CredentialGateInService()
   list(@CurrentUser() user: AuthenticatedUser, @Headers('x-organization-id') organization: unknown, @Req() request: Request,
     @Res({ passthrough: true }) response: Response) {
     return boundedRead(response, (budget) => this.deadlines.listForRequest(user, () => {
@@ -55,7 +110,7 @@ export class MembershipDeadlinesController {
   }
 
   @Get('export')
-  @CredentialGateExempt()
+  @CredentialGateInService()
   async export(
     @CurrentUser() user: AuthenticatedUser,
     @Headers('x-organization-id') organization: unknown,

@@ -35,4 +35,5 @@ export type MembershipRelationsRead = {
 };
 export type MembershipDetailRead = MembershipRead & {
   relations: MembershipRelationsRead;
+  agreedPriceMinor?: string;
 };

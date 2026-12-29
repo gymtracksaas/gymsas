@@ -2,8 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import { createCustomerApiRequester } from "../../../lib/api/customer-api.ts";
-import { createMembership, updateMembership } from "./mutations.ts";
-import { membershipFormFields, membershipWriteRefusalMessage } from "./contracts.ts";
+import { recordMembership, updateMembership } from "./mutations.ts";
+import { membershipFormFields } from "./contracts.ts";
 
 const id = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const organizationId = id(1);
@@ -27,8 +27,6 @@ const custom = (permissions) => ({
   role: "custom",
   customRole: { id: id(9), name: "Membership role", permissions },
 });
-const creator = custom(["memberships.create", "memberships.read", "members.read", "plans.read"]);
-const createOnly = custom(["memberships.create"]);
 const editor = custom(["memberships.read", "memberships.update"]);
 
 /**
@@ -41,15 +39,12 @@ const editor = custom(["memberships.read", "memberships.update"]);
  * what tells a refusal the web decided itself from one the API sent after the
  * request left the browser.
  */
-function requester({ organization = owner, refusal = null, contextUnavailable = false, response = null } = {}) {
+function requester({ organization = owner, refusal = null, response = null } = {}) {
   const calls = [];
   const request = async (input) => {
     const method = input.method ?? "GET";
     const mutation = method === "POST" || method === "PATCH";
     calls.push({ path: input.path, method, body: input.body });
-    if (contextUnavailable) {
-      return { ok: false, failure: "forbidden", ...(mutation ? { mutationOutcome: "not-dispatched" } : {}) };
-    }
     if (input.authorizeOrganization && !input.authorizeOrganization(organization)) {
       // The rule refused: the request never left the browser.
       return { ok: false, failure: "forbidden", ...(mutation ? { mutationOutcome: "not-dispatched" } : {}) };
@@ -73,8 +68,6 @@ async function mutate(request, input) {
   const { organization: _organization, ...result } = await request(input);
   return result;
 }
-
-const fields = { planId, startDate: membership.startDate, endDate: membership.endDate, status: "active" };
 
 const savedCalls = [
   `GET ${API_URL}/memberships/${membershipId}`,
@@ -118,119 +111,40 @@ async function withApiEnv(fn) {
   }
 }
 
-test("a custom role refused by the API is told what it cannot do, not that it has no access", async () => {
-  // A role that holds the create action but not the co-grants the API
-  // requires: the rule refuses it before dispatch, and the message names the
-  // missing capability instead of the organization.
-  const withoutCoGrants = requester({ organization: createOnly });
-  const refused = await createMembership(withoutCoGrants.request, {
-    organizationId, siteId, memberId, fields,
-  });
-  assert.equal(refused.ok, false);
-  assert.equal(refused.message, "Votre rôle ne permet pas de créer des abonnements dans cette salle.");
-  assert.equal(withoutCoGrants.calls.length, 1, "one attempt is recorded; the fake requester records the attempt before the rule refuses it");
+const recorded = { memberId, planId, startDate: membership.startDate, endDate: membership.endDate, price: "200.00", payment: "later", pin: null };
+const idempotencyKey = id(20);
+const record = (request, changes = {}) =>
+  recordMembership(request, { organizationId, siteId, idempotencyKey, fields: { ...recorded, ...changes } });
 
-  // A role that holds every grant but is not assigned the site: the rule
-  // refuses before dispatch, and the site is the reason.
-  const elsewhere = requester({
-    organization: { ...creator, sites: [{ id: "00000000-0000-4000-8000-000000000008", name: "Other", timezone: "Africa/Casablanca" }] },
+test("an unpaid membership is saved with one request that carries the price, the dates and the choice", async () => {
+  const { request, calls } = requester({ response: { id: membershipId, periodId: id(6), receipt: null } });
+  assert.deepEqual(await record(request), {
+    ok: true, kind: "saved", id: membershipId, periodId: id(6), receipt: null, organizationId, memberId,
   });
-  const siteScoped = await createMembership(elsewhere.request, {
-    organizationId, siteId, memberId, fields,
-  });
-  assert.equal(siteScoped.ok, false);
-  assert.equal(siteScoped.message, "Votre rôle ne permet pas de créer un abonnement sur ce site.");
+  const body = { ...recorded, siteId };
+  delete body.pin;
+  assert.deepEqual(calls, [{ path: "/memberships/record", method: "POST", body }]);
 
-  // A role that holds every grant the creation needs and is still refused by
-  // the API: the request WAS dispatched, so the context does not explain the
-  // refusal and the web must not blame the site. It says the access changed.
-  const refusedByApi = requester({ organization: creator, refusal: { failure: "forbidden" } });
-  const dispatched = await createMembership(refusedByApi.request, {
-    organizationId, siteId, memberId, fields,
-  });
-  assert.equal(dispatched.ok, false);
-  assert.match(dispatched.message, /accès aux abonnements a changé/);
-  assert.doesNotMatch(dispatched.message, /sur ce site/);
-
-  // A legacy role is refused the same way when the request was dispatched.
-  const legacy = requester({ organization: owner, refusal: { failure: "forbidden" } });
-  const legacyRefusal = await createMembership(legacy.request, {
-    organizationId, siteId, memberId, fields,
-  });
-  assert.equal(legacyRefusal.ok, false);
-  assert.match(legacyRefusal.message, /accès aux abonnements a changé/);
-
-  // A refusal whose context could not be read keeps the generic wording: the
-  // web never invents an authorization conclusion it cannot prove.
-  const unreadable = requester({ contextUnavailable: true });
-  const generic = await createMembership(unreadable.request, {
-    organizationId, siteId, memberId, fields,
-  });
-  assert.equal(generic.ok, false);
-  assert.equal(generic.message, "Vous n’avez pas accès à cette salle ou à ce site.");
+  const withPin = requester({ response: { id: membershipId, periodId: id(6), receipt: null } });
+  await record(withPin.request, { payment: "cash", pin: "1234" });
+  assert.equal(withPin.calls[0].body.pin, "1234");
 });
 
-test("a refused create never leaves the browser", async () => {
-  // The real adapter, not the fake one: the feature rule runs on the fresh
-  // context, and a rule that refuses stops the request before the transport
-  // is reached. The transport therefore sees the context read and nothing
-  // else.
-  await withApiEnv(async () => {
-    const calls = [];
-    const fetcher = async (url, init) => {
-      calls.push(`${init.method ?? "GET"} ${url}`);
-      if (url.endsWith("/v1/me/context")) {
-        return Response.json({
-          user: { id: userId, email: "staff@example.test" },
-          organizations: [createOnly],
-          platformAdmin: false,
-        });
-      }
-      return Response.json(membership);
-    };
-    const request = createCustomerApiRequester({
-      resolveAuth: async () => ({ user: { id: userId, email: "staff@example.test" }, accessToken: "verified-token" }),
-      fetcher,
-    });
-    const refused = await createMembership(request, { organizationId, siteId, memberId, fields });
-    assert.equal(refused.ok, false);
-    assert.equal(refused.message, "Votre rôle ne permet pas de créer des abonnements dans cette salle.");
-    assert.deepEqual(calls, [`GET ${API_URL}/v1/me/context`], "the write is never dispatched");
-  });
+test("a plan that changed while the form was open comes back with its new terms", async () => {
+  const membershipChanged = {
+    planId, planName: "Mensuel", price: "250.00", startDate: recorded.startDate, endDate: recorded.endDate, planActive: true,
+  };
+  const { request } = requester({ response: { membershipChanged } });
+  assert.deepEqual(await record(request), { ok: true, kind: "changed", membershipChanged });
 });
 
-test("a create refused for a non-active organization names the organization", async () => {
-  // The organization is read-only, so the refusal is about the organization
-  // and not about the site or about the role's grants: the role holds every
-  // grant the creation needs.
-  const inactive = requester({ organization: { ...creator, status: "suspended" } });
-  const refused = await createMembership(inactive.request, {
-    organizationId, siteId, memberId, fields,
-  });
-  assert.equal(refused.ok, false);
-  assert.equal(refused.message, "Cette salle est en lecture seule tant qu’elle n’est pas active.");
-
-  // The same holds for a legacy role: a non-active organization refuses
-  // every write, for every role.
-  const legacy = requester({ organization: { ...owner, status: "suspended" } });
-  const legacyRefused = await createMembership(legacy.request, {
-    organizationId, siteId, memberId, fields,
-  });
-  assert.equal(legacyRefused.ok, false);
-  assert.equal(legacyRefused.message, "Cette salle est en lecture seule tant qu’elle n’est pas active.");
-});
-
-test("a create refused in a non-active organization names the missing grant first", async () => {
-  // The API checks the role's grants before the organization state, so a role
-  // that lacks one of the four create grants is told which capability it
-  // lacks. The organization state alone would not be the reason it was
-  // refused, so it must not be the reason it is told.
-  const inactive = requester({ organization: { ...createOnly, status: "suspended" } });
-  const refused = await createMembership(inactive.request, {
-    organizationId, siteId, memberId, fields,
-  });
-  assert.equal(refused.ok, false);
-  assert.equal(refused.message, "Votre rôle ne permet pas de créer des abonnements dans cette salle.");
+test("a refused or uncertain membership tells staff what to do", async () => {
+  const refusal = async (failure) => record(requester({ refusal: { failure } }).request);
+  assert.match((await refusal("forbidden")).message, /accès aux abonnements a changé/);
+  assert.match((await refusal("conflict")).message, /existe déjà/);
+  const lost = await refusal("uncertain-mutation");
+  assert.equal(lost.ok, false);
+  assert.equal(lost.outcomeUnknown, true);
 });
 
 test("an update refusal names the reason the API would answer", async () => {
@@ -277,24 +191,6 @@ test("an update refusal names the reason the API would answer", async () => {
   });
   assert.equal(siteRefused.ok, false);
   assert.equal(siteRefused.message, "Vous ne pouvez pas modifier les abonnements de ce site.");
-});
-
-test("a created membership is confirmed against the submitted agreement", async () => {
-  const { request, calls } = requester({ organization: creator });
-  const created = await createMembership(request, { organizationId, siteId, memberId, fields });
-  assert.equal(created.ok, true);
-  assert.equal(calls.length, 1);
-  assert.equal(calls[0].method, "POST");
-  assert.deepEqual(calls[0].body, { siteId, memberId, ...fields });
-
-  // A response that does not match the submitted agreement is never reported
-  // as a success: the write stays uncertain.
-  const mismatched = requester({ organization: creator, response: membership });
-  const wrong = await createMembership(mismatched.request, {
-    organizationId, siteId, memberId, fields: { ...fields, status: "suspended" },
-  });
-  assert.equal(wrong.ok, false);
-  assert.equal(wrong.outcomeUnknown, true);
 });
 
 test("the agreement-locked form submits the recorded agreement, so the update is a status-only change", async () => {
@@ -386,7 +282,7 @@ test("a PATCH the API refuses is described by what the requester can account for
 
 test("a membership save is one read-back and one PATCH, and a lost answer is never sent twice", async () => {
   await withApiEnv(async () => {
-    const submitted = { ...fields, status: "suspended" };
+    const submitted = { planId, startDate: membership.startDate, endDate: membership.endDate, status: "suspended" };
     const saved = adapter(editor, () => Response.json({ ...membership, status: "suspended" }));
     const outcome = await updateMembership(saved.request, { organizationId, membershipId, fields: submitted });
     assert.equal(outcome.ok, true);
@@ -399,70 +295,4 @@ test("a membership save is one read-back and one PATCH, and a lost answer is nev
     assert.match(unknown.message, /pas pu confirmer/);
     assert.deepEqual(lost.calls, savedCalls);
   });
-});
-
-/**
- * The create path's PREVIOUS decision, kept as a witness.
- *
- * It attributed every 403 to the cached context, including one the API sent
- * after the request had left the browser, so a revoked permission was
- * explained as a site problem.
- */
-function previousCreateMessage(organization, failure) {
-  if (failure !== "forbidden" || organization === undefined) return "not-applicable";
-  return membershipWriteRefusalMessage(organization, "create");
-}
-
-test("a create the API refuses after the context was resolved is described as a change in access", async () => {
-  // The real adapter, not the fake one. The context says the role may create
-  // at that site, so the request IS dispatched; the API then answers 403,
-  // which is what a permission revoked between the context being resolved and
-  // the request arriving looks like. The cached context cannot explain that
-  // refusal, so the web must not blame the site: it says the access changed.
-  await withApiEnv(async () => {
-    const calls = [];
-    const fetcher = async (url, init) => {
-      calls.push(`${init.method ?? "GET"} ${url}`);
-      if (url.endsWith("/v1/me/context")) {
-        return Response.json({
-          user: { id: userId, email: "staff@example.test" },
-          organizations: [creator],
-          platformAdmin: false,
-        });
-      }
-      return Response.json(
-        { statusCode: 403, error: "Forbidden", code: "FORBIDDEN", message: "Access denied" },
-        { status: 403 },
-      );
-    };
-    const request = createCustomerApiRequester({
-      resolveAuth: async () => ({ user: { id: userId, email: "staff@example.test" }, accessToken: "verified-token" }),
-      fetcher,
-    });
-    const refused = await createMembership(request, { organizationId, siteId, memberId, fields });
-    assert.equal(refused.ok, false);
-    assert.match(refused.message, /accès aux abonnements a changé/);
-    assert.doesNotMatch(refused.message, /pas de créer un abonnement sur ce site/);
-    assert.doesNotMatch(refused.message, /pas de créer des abonnements dans cette salle/);
-    assert.deepEqual(
-      calls.filter((call) => call.startsWith("POST")),
-      [`POST ${API_URL}/memberships`],
-      "the write is attempted exactly once and never resubmitted",
-    );
-
-    // The previous decision blamed the site for exactly this refusal, even
-    // though the request was dispatched and the context cannot explain it.
-    assert.equal(
-      previousCreateMessage(creator, "forbidden"),
-      "Votre rôle ne permet pas de créer un abonnement sur ce site.",
-    );
-  });
-});
-
-test("an uncertain write blocks the form instead of reporting a success", async () => {
-  const { request } = requester({ organization: creator, refusal: { failure: "uncertain-mutation" } });
-  const outcome = await createMembership(request, { organizationId, siteId, memberId, fields });
-  assert.equal(outcome.ok, false);
-  assert.equal(outcome.outcomeUnknown, true);
-  assert.match(outcome.message, /pas pu confirmer/);
 });

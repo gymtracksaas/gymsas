@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { Frame, Page, Request, TestInfo } from "@playwright/test";
 
 import { test as journeyTest, expect } from "./journey-fixtures.ts";
-import { signIn, signOut } from "./browser-steps.ts";
+import { choosePayment, signIn, signOut } from "./browser-steps.ts";
 import { FIXTURE_PASSWORD, LOCAL_ADMIN_KEY, LOCAL_AUTH_URL } from "./local-auth-server.ts";
 import { JOURNEY_FIXTURES, JOURNEY_SITES, LOCAL_API_URL, LOCAL_WEB_URL } from "./local-harness.ts";
 import { BudgetReport, REQUEST_BUDGETS, RequestRecorder, budgetViolations, evaluateBudgets } from "./request-budget.ts";
@@ -145,7 +145,7 @@ test("each staff screen stays inside its request budget", async ({ page, accepta
 
   const screens: { path: string; heading: string | RegExp; budget: string[]; bell?: 0 }[] = [
     { path: "/dashboard/members", heading: "Membres", budget: ["GET /members"] },
-    { path: `/dashboard/members/${memberId}`, heading: `Budget${stamp} Member`, budget: ["GET /members/:id", "GET /memberships"] },
+    { path: `/dashboard/members/${memberId}`, heading: `Budget${stamp} Member`, budget: ["GET /members/:id", "GET /memberships", "GET /membership-periods"] },
     { path: `/dashboard/members/${memberId}/edit`, heading: "Modifier le membre", budget: ["GET /members/:id"] },
     { path: "/dashboard/members/register", heading: "Nouveau membre et encaissement", budget: ["GET /membership-plans"] },
     { path: "/dashboard/plans", heading: "Formules", budget: ["GET /membership-plans"], bell: 0 },
@@ -157,10 +157,14 @@ test("each staff screen stays inside its request budget", async ({ page, accepta
     { path: `/dashboard/payments?recordedByAuthUserId=${owner.userId}`, heading: "Caisse", budget: ["GET /payments/ledger-stream"], bell: 0 },
     { path: `/dashboard/payments?recordedByAuthUserId=${owner.userId}&receivedFrom=2099-01-01`, heading: "Caisse", budget: ["GET /payments/ledger-stream"], bell: 0 },
     { path: "/dashboard/deadlines", heading: "Échéances", budget: ["GET /membership-deadlines"], bell: 0 },
+    { path: "/dashboard/closures", heading: "Fermetures", budget: ["GET /closures"], bell: 0 },
     { path: "/dashboard/staff", heading: "Équipe", budget: ["GET /staff"], bell: 0 },
     { path: "/dashboard/roles", heading: "Rôles", budget: ["GET /staff-roles"] },
     { path: "/dashboard/roles/new", heading: "Créer un rôle", budget: ["GET /staff-roles/permissions"] },
     { path: "/dashboard/sites", heading: "Sites", budget: ["GET /sites"], bell: 0 },
+    { path: "/dashboard/messages", heading: "Messages WhatsApp", budget: ["GET /message-texts"], bell: 0 },
+    { path: "/dashboard/history", heading: "Historique", budget: ["GET /history"], bell: 0 },
+    { path: `/dashboard/history?actorAuthUserId=${owner.userId}`, heading: "Historique", budget: ["GET /history"], bell: 0 },
   ];
 
   const measurements: Measurement[] = [];
@@ -402,7 +406,7 @@ test("a member edit is one scoped PATCH with no pre-write read", async ({ page, 
   const { memberId } = seed(acceptance);
   await signIn(page, owner);
   await open(page, `/dashboard/members/${memberId}/edit`, "Modifier le membre");
-  await page.getByLabel("Nom", { exact: true }).fill("Edited");
+  await page.getByLabel("Nom complet", { exact: true }).fill("Edited");
 
   const calls = await record(completions, async () => {
     await page.getByRole("button", { name: "Enregistrer le membre", exact: true }).click();
@@ -415,6 +419,136 @@ test("a member edit is one scoped PATCH with no pre-write read", async ({ page, 
   expect(calls.filter(({ method }) => method === "PATCH")).toHaveLength(1);
 });
 
+test("the member popup costs the page reads, one payment read on demand and nothing when it closes", async ({ page, acceptance, completions }) => {
+  const { memberId, membershipId, stamp } = seed(acceptance);
+  const periodId = randomUUID();
+  const paymentId = randomUUID();
+  acceptance.harness.adminSql(`
+    INSERT INTO app.membership_periods (id, organization_id, site_id, customer_id, membership_id, starts_on, ends_on_exclusive, due_date, price_minor)
+    SELECT '${periodId}', organization_id, site_id, customer_id, id, start_date, (start_date + interval '1 month')::date, start_date, 10000
+    FROM app.memberships WHERE id = '${membershipId}';
+    INSERT INTO app.payments (id, organization_id, membership_period_id, amount_minor, received_at, recorded_by_auth_user_id, collected_site_id)
+    VALUES ('${paymentId}', '${owner.organizationId}', '${periodId}', 10000, now(), '${owner.userId}', '${site.id}');
+    INSERT INTO app.period_settlements (organization_id, membership_period_id, payment_id)
+    VALUES ('${owner.organizationId}', '${periodId}', '${paymentId}');
+  `);
+  await signIn(page, owner);
+  await open(page, `/dashboard/members?q=Budget${stamp}`, "Membres");
+  const labels = (calls: Completion[]) => calls.map(({ method, path }) => `${method} ${pathOnly(path)}`).sort();
+  const popup = page.getByRole("dialog", { name: "Fiche du membre", exact: true });
+
+  const opening = await record(completions, async () => {
+    await page.getByRole("link", { name: "Voir le membre", exact: true }).click();
+    await expect(popup.getByRole("heading", { level: 1, name: `Budget${stamp} Member`, exact: true })).toBeVisible();
+    await expect(popup.getByRole("link", { name: new RegExp(`^Voir l’abonnement : Budget ${stamp}`) })).toBeVisible();
+    await expect(popup.getByRole("button", { name: "Voir les paiements", exact: true })).toBeVisible();
+  });
+  expect(labels(opening), "the popup makes the same reads as the page").toEqual(["GET /members/:id", "GET /membership-periods", "GET /memberships"]);
+  expect(opening.filter(({ path }) => pathOnly(path) !== "/members/:id").every(({ path }) => path.includes(`memberId=${memberId}`))).toBe(true);
+
+  const payments = await record(completions, async () => {
+    await popup.getByRole("button", { name: "Voir les paiements", exact: true }).click();
+    await expect.poll(() => completions.some(({ path }) => pathOnly(path) === "/payments")).toBe(true);
+  });
+  expect(labels(payments), "past payments take one read").toEqual(["GET /payments"]);
+  const query = new URLSearchParams(payments[0]!.path.split("?")[1]);
+  expect(query.get("memberId")).toBe(memberId);
+  expect(query.get("limit")).toBe("25");
+
+  const closing = await record(completions, async () => {
+    await popup.getByRole("button", { name: "Fermer la fenêtre", exact: true }).click();
+    await expect(popup).toHaveCount(0);
+    await expect(page.getByRole("heading", { level: 1, name: "Membres", exact: true })).toBeVisible();
+  });
+  expect(labels(closing), "closing an unchanged profile reads nothing").toEqual([]);
+});
+
+test("several reminders read the gym texts once, add one read for the whole list, then read each shown member once", async ({ page, acceptance, completions }) => {
+  const first = seed(acceptance);
+  const second = seed(acceptance);
+  acceptance.harness.adminSql(`
+    UPDATE app.customers SET phone = '+212600000794' WHERE id IN ('${first.memberId}', '${second.memberId}');
+    UPDATE app.memberships SET start_date = CURRENT_DATE - 40, end_date = CURRENT_DATE - 5 WHERE id IN ('${first.membershipId}', '${second.membershipId}');
+  `);
+  await signIn(page, owner);
+  await open(page, `/dashboard/deadlines?view=expired`, "Échéances");
+  const labels = (calls: Completion[]) => calls.map(({ method, path }) => `${method} ${pathOnly(path)}`).sort();
+  const shown = ["GET /members/:id/last-reminder", "GET /membership-deadlines/:id/reminder-state"];
+  const dialog = page.getByRole("dialog", { name: "Préparer les rappels" });
+  const message = dialog.getByLabel("Message", { exact: true });
+
+  const selecting = await record(completions, async () => {
+    for (const { stamp } of [first, second]) {
+      await page.getByRole("row").filter({ hasText: `Budget${stamp}` }).getByRole("checkbox").check();
+    }
+    await expect(page.getByRole("status").filter({ hasText: "2 membres sélectionnés" })).toBeVisible();
+  });
+  expect(labels(selecting), "selecting reads nothing").toEqual([]);
+
+  const starting = await record(completions, async () => {
+    await page.getByRole("button", { name: "Préparer les rappels (2)", exact: true }).click();
+    await expect(dialog.getByRole("heading", { name: / · 1 sur 2$/ })).toBeVisible();
+    await expect(message).toBeVisible();
+  });
+  expect(labels(starting), "a selection starts with the first member and one read of the gym texts").toEqual([...shown, "GET /message-texts"].sort());
+
+  const following = await record(completions, async () => {
+    await dialog.getByRole("button", { name: "Suivant", exact: true }).click();
+    await expect(dialog.getByRole("heading", { name: / · 2 sur 2$/ })).toBeVisible();
+    await expect(message).toBeVisible();
+  });
+  expect(labels(following)).toEqual(shown);
+
+  const ending = await record(completions, async () => {
+    await dialog.getByRole("button", { name: "Suivant", exact: true }).click();
+    await expect(dialog.getByRole("heading", { name: "Résumé", exact: true })).toBeVisible();
+    await dialog.getByRole("button", { name: "Fermer", exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+    await page.getByRole("button", { name: "Effacer la sélection", exact: true }).click();
+  });
+  expect(labels(ending), "the summary and closing read nothing").toEqual([]);
+
+  const whole = await record(completions, async () => {
+    await page.getByRole("button", { name: "Préparer les rappels", exact: true }).click();
+    await expect(dialog).toBeVisible();
+    await expect(message).toBeVisible();
+  });
+  expect(labels(whole), "the whole list adds one read").toEqual([...shown, "GET /membership-deadlines/reminder-queue", "GET /message-texts"].sort());
+});
+
+test("a WhatsApp reminder reads the last one and the gym texts when it opens, makes one check per click and one write per confirmation", async ({ page, acceptance, completions }) => {
+  const { memberId, membershipId, stamp } = seed(acceptance);
+  acceptance.harness.adminSql(`
+    UPDATE app.customers SET phone = '+212600000792' WHERE id = '${memberId}';
+    UPDATE app.memberships SET start_date = CURRENT_DATE - 40, end_date = CURRENT_DATE - 5 WHERE id = '${membershipId}';
+  `);
+  await page.context().route("https://wa.me/**", (route) => route.fulfill({ contentType: "text/html", body: "<title>WhatsApp</title>" }));
+  await signIn(page, owner);
+  await open(page, `/dashboard/deadlines?view=expired`, "Échéances");
+  const row = page.getByRole("row").filter({ hasText: `Budget${stamp}` });
+  const dialog = page.getByRole("dialog", { name: "Message WhatsApp" });
+  const opening = await record(completions, async () => {
+    await row.getByRole("button", { name: "Rappel WhatsApp", exact: true }).click();
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByLabel("Message", { exact: true })).toBeVisible();
+    await expect.poll(() => completions.some(({ path }) => pathOnly(path) === "/members/:id/last-reminder")).toBe(true);
+  });
+  expect(opening.map(({ method, path }) => `${method} ${pathOnly(path)}`).sort()).toEqual(["GET /members/:id/last-reminder", "GET /message-texts"]);
+  const checking = await record(completions, async () => {
+    const opened = page.context().waitForEvent("page");
+    await dialog.getByRole("button", { name: "Ouvrir WhatsApp", exact: true }).click();
+    const whatsapp = await opened;
+    await whatsapp.waitForURL(/^https:\/\/wa\.me\/212600000792\?/);
+    await whatsapp.close();
+  });
+  expect(checking.map(({ method, path }) => `${method} ${pathOnly(path)}`)).toEqual(["POST /membership-deadlines/:id/message-check"]);
+  const confirming = await record(completions, async () => {
+    await dialog.getByRole("button", { name: "Message envoyé", exact: true }).dblclick();
+    await expect(dialog.getByRole("status").filter({ hasText: "Rappel enregistré." })).toBeVisible();
+  });
+  expect(confirming.map(({ method, path }) => `${method} ${pathOnly(path)}`)).toEqual(["POST /membership-deadlines/:id/reminders"]);
+});
+
 test("each staff save is authorized by its own write without a context read", async ({ page, acceptance, completions }) => {
   const { memberId, planId, membershipId, stamp } = seed(acceptance);
   await signIn(page, owner);
@@ -424,8 +558,7 @@ test("each staff save is authorized by its own write without a context read", as
       saved: `Saved${stamp} Member`,
       fill: async () => {
         await page.getByLabel("Site", { exact: true }).selectOption(site.id);
-        await page.getByLabel("Prénom", { exact: true }).fill(`Saved${stamp}`);
-        await page.getByLabel("Nom", { exact: true }).fill("Member");
+        await page.getByLabel("Nom complet", { exact: true }).fill(`Saved${stamp} Member`);
       },
     },
     {
@@ -463,7 +596,7 @@ test("each staff save is authorized by its own write without a context read", as
     expect(calls.filter(({ method }) => method !== "GET"), `${submit} writes once`).toHaveLength(1);
     expect(calls.filter(({ path: called }) => pathOnly(called) === CONTEXT), `${submit} reads no context`).toHaveLength(0);
   }
-  expect(acceptance.harness.queryRows(`SELECT id FROM app.customers WHERE first_name = 'Saved${stamp}'`), "one member is created").toHaveLength(1);
+  expect(acceptance.harness.queryRows(`SELECT id FROM app.customers WHERE full_name = 'Saved${stamp} Member'`), "one member is created").toHaveLength(1);
   expect(acceptance.harness.queryRows(`SELECT id FROM app.membership_plans WHERE name = 'Saved ${stamp}'`), "one plan is created").toHaveLength(1);
   expect(acceptance.harness.queryRows(`SELECT status::text AS status FROM app.memberships WHERE id = '${membershipId}'`), "the membership is updated").toEqual([{ status: "suspended" }]);
   expect(acceptance.harness.queryRows(`SELECT id FROM app.customers WHERE id = '${memberId}'`)).toHaveLength(1);
@@ -764,9 +897,9 @@ budgetTest("sidebar dashboard entry, two registrations and logout stay inside th
     if (lastName === "Second") await page.getByRole("button", { name: "Inscrire un autre membre" }).click();
     await page.getByLabel("Site", { exact: true }).selectOption(site.id);
     await page.getByLabel("Formule", { exact: true }).selectOption(planId);
-    await page.getByLabel("Prénom", { exact: true }).fill(`Budget${stamp}`);
-    await page.getByLabel("Nom", { exact: true }).fill(lastName);
-    await page.getByRole("button", { name: "Confirmer l’encaissement" }).click();
+    await page.getByLabel("Nom complet", { exact: true }).fill(`Budget${stamp} ${lastName}`);
+    await choosePayment(page, "Encaisser");
+    await page.getByRole("button", { name: "Encaisser · 100,00 MAD", exact: true }).click();
     await expect(page.getByRole("link", { name: "Voir le membre" }), `${lastName} registration is confirmed`).toBeVisible();
     await recorder.settle();
   }
@@ -775,7 +908,7 @@ budgetTest("sidebar dashboard entry, two registrations and logout stay inside th
   await recorder.settle();
   report.record("registration.twice", registration);
   expect(acceptance.harness.queryRows(`SELECT id FROM app.customers
-    WHERE organization_id = '${owner.organizationId}' AND first_name = 'Budget${stamp}'`), "each registration creates one distinct member").toHaveLength(2);
+    WHERE organization_id = '${owner.organizationId}' AND full_name LIKE 'Budget${stamp} %'`), "each registration creates one distinct member").toHaveLength(2);
 
   const logout = recorder.mark();
   await signOut(page);
@@ -783,6 +916,135 @@ budgetTest("sidebar dashboard entry, two registrations and logout stay inside th
   await recorder.settle();
   report.record("logout", logout);
   report.assertWithinBudgets();
+});
+
+budgetTest("a closure journey previews pages, extends in bounded pages, opens WhatsApp and undoes inside its request budget", async ({ page, acceptance, budget: { recorder, report } }) => {
+  const stamp = randomUUID().slice(0, 8);
+  const closureSite = randomUUID();
+  const planId = randomUUID();
+  const closureSiteName = `Fermeture ${stamp}`;
+  acceptance.harness.adminSql(`
+    INSERT INTO app.sites(id, organization_id, name, timezone)
+    VALUES ('${closureSite}', '${owner.organizationId}', '${closureSiteName}', 'Africa/Casablanca');
+    INSERT INTO app.membership_plans(id, organization_id, name, duration_months, price)
+    VALUES ('${planId}', '${owner.organizationId}', 'Closure ${stamp}', 1, 100);
+    INSERT INTO app.customers(id, organization_id, site_id, first_name, last_name, phone, status)
+    SELECT gen_random_uuid(), '${owner.organizationId}', '${closureSite}', 'Closure${stamp}',
+      lpad(g::text, 2, '0'), '+2126' || lpad((10000000 + g)::text, 8, '0'), 'active'
+    FROM generate_series(1, 27) AS g;
+    INSERT INTO app.memberships(id, organization_id, site_id, customer_id, membership_plan_id, start_date, end_date, status)
+    SELECT gen_random_uuid(), '${owner.organizationId}', c.site_id, c.id, '${planId}',
+      '2026-02-01', '2026-04-30', 'active'
+    FROM app.customers c
+    WHERE c.organization_id = '${owner.organizationId}' AND c.site_id = '${closureSite}';
+    INSERT INTO app.membership_periods(
+      id, organization_id, site_id, customer_id, membership_id,
+      starts_on, ends_on_exclusive, due_date, price_minor, status
+    )
+    SELECT gen_random_uuid(), m.organization_id, m.site_id, m.customer_id, m.id,
+      ('2026-02-01'::date + make_interval(months => p.month))::date,
+      ('2026-02-01'::date + make_interval(months => p.month + 1))::date,
+      ('2026-02-01'::date + make_interval(months => p.month))::date,
+      10000, 'expected'
+    FROM app.memberships m
+    CROSS JOIN generate_series(0, 2) AS p(month)
+    WHERE m.organization_id = '${owner.organizationId}' AND m.site_id = '${closureSite}';
+  `);
+  await page.context().route("https://wa.me/**", (route) => route.fulfill({ contentType: "text/html", body: "<title>WhatsApp</title>" }));
+  await page.setViewportSize({ width: 390, height: 844 });
+  await signIn(page, owner);
+  await recorder.settle();
+
+  const journey = recorder.mark();
+  await open(page, "/dashboard/closures", "Fermetures");
+  await page.getByLabel("Site", { exact: true }).selectOption(closureSite);
+  await page.getByLabel("Motif", { exact: true }).fill("Travaux");
+  await page.getByLabel("Du", { exact: true }).fill("2026-02-10");
+  await page.getByLabel("Au", { exact: true }).fill("2026-02-14");
+  await page.getByRole("button", { name: "Afficher l’aperçu", exact: true }).click();
+  await expect(page.getByText("Abonnements 1 à 25 sur 27", { exact: true })).toBeVisible();
+  await expect(page.getByText("27 abonnements concernés", { exact: true }).first()).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth), "the closure form fits 390 px").toBeLessThanOrEqual(390);
+  await recorder.settle();
+
+  await page.getByRole("button", { name: "Suivants", exact: true }).press("Enter");
+  await expect(page.getByText("Abonnements 26 à 27 sur 27", { exact: true })).toBeVisible();
+  await recorder.settle();
+
+  await page.getByRole("button", { name: "Créer la fermeture", exact: true }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Fermeture enregistrée." })).toBeVisible();
+  await expect(page.getByText("Abonnements 1 à 25 sur 27", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Étendre 25 abonnements", exact: true })).toBeVisible();
+  await expect(page.getByText("L’extension porte sur les 25 abonnements affichés sur cette page.", { exact: true })).toBeVisible();
+  await recorder.settle();
+
+  await page.getByRole("button", { name: "Étendre 25 abonnements", exact: true }).click();
+  await expect(page.getByRole("status").filter({ hasText: "25 abonnements étendus." })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Étendre 25 abonnements", exact: true })).toHaveCount(0);
+  await recorder.settle();
+
+  await page.getByRole("button", { name: "Suivants", exact: true }).click();
+  await expect(page.getByText("Abonnements 26 à 27 sur 27", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Étendre 2 abonnements", exact: true })).toBeVisible();
+  await recorder.settle();
+
+  await page.getByRole("button", { name: "Étendre 2 abonnements", exact: true }).click();
+  await expect(page.getByRole("status").filter({ hasText: "2 abonnements étendus." })).toBeVisible();
+  await expect(page.getByText("Abonnements 1 à 25 sur 27", { exact: true })).toBeVisible();
+  await expect(page.getByText("27 étendus · 27 abonnements concernés", { exact: true }).first()).toBeVisible();
+  await recorder.settle();
+
+  const dialog = page.getByRole("dialog", { name: "Message WhatsApp" });
+  await page.getByRole("button", { name: /^Envoyer un message WhatsApp à / }).first().click();
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByLabel("Message", { exact: true })).toHaveValue(/prolongé jusqu’au 05\/05\/2026/);
+  await recorder.settle();
+  const opened = page.context().waitForEvent("page");
+  await dialog.getByRole("button", { name: "Ouvrir WhatsApp", exact: true }).click();
+  const whatsapp = await opened;
+  await whatsapp.waitForURL(/^https:\/\/wa\.me\/212610000001\?/);
+  await whatsapp.close();
+  await expect(dialog.getByRole("status").filter({ hasText: "WhatsApp est ouvert dans une autre fenêtre." })).toBeVisible();
+  await recorder.settle();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Annuler l’extension", exact: true }).click();
+  await expect(page.getByRole("group", { name: "Confirmer l’annulation de l’extension" })).toBeVisible();
+  await page.getByRole("button", { name: "Confirmer l’annulation", exact: true }).click();
+  await expect(page.getByRole("status").filter({ hasText: "27 abonnements restaurés." })).toBeVisible();
+  await expect(page.getByText("0 étendu · 27 annulés · 27 abonnements concernés", { exact: true }).first()).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth), "the extended detail fits 390 px").toBeLessThanOrEqual(390);
+  await recorder.settle();
+  report.record("closure.journey", journey);
+  report.assertWithinBudgets();
+
+  const rows = acceptance.harness.queryRows(`
+    SELECT m.end_date::text AS end_date,
+      (SELECT count(*)::int FROM app.site_closure_extensions e
+        WHERE e.membership_id = m.id AND e.status = 'undone')::int AS undone
+    FROM app.memberships m
+    WHERE m.organization_id = '${owner.organizationId}' AND m.site_id = '${closureSite}'
+  `);
+  expect(rows, "the undo restores every membership once").toHaveLength(27);
+  expect(rows.every(row => row.end_date === "2026-04-30" && row.undone === 1)).toBe(true);
+  const closureRows = acceptance.harness.queryRows(`
+    SELECT id::text AS id FROM app.site_closures
+    WHERE organization_id = '${owner.organizationId}' AND site_id = '${closureSite}'
+  `);
+  expect(closureRows, "one closure is recorded at the fresh site").toHaveLength(1);
+  const closureId = String(closureRows[0]!.id);
+  const history = acceptance.harness.queryRows(`
+    SELECT event_type::text AS event_type, count(*)::int AS count
+    FROM private.audit_events
+    WHERE organization_id = '${owner.organizationId}' AND resource_type = 'membership'
+      AND metadata->>'closureId' = '${closureId}'
+    GROUP BY event_type ORDER BY event_type
+  `);
+  expect(history, "every extension and every undo is written to history").toEqual([
+    { event_type: "closure.membership_extended", count: 27 },
+    { event_type: "closure.membership_undo", count: 27 },
+  ]);
 });
 
 async function hiddenFor(page: Page, ms: number): Promise<{ stale: string | null; contentShown: boolean }> {
@@ -869,9 +1131,9 @@ test("a slow access check explains the wait and gives back the open dialog, type
   await page.goto(scoped("/dashboard/members"));
   await page.getByRole("button", { name: "Ajouter un membre" }).first().click();
   const dialog = page.getByRole("dialog", { name: "Ajouter un membre" });
-  const firstName = dialog.getByLabel("Prénom", { exact: true });
-  await firstName.fill("Typed before the switch");
-  await expect(firstName).toBeFocused();
+  const fullName = dialog.getByLabel("Nom complet", { exact: true });
+  await fullName.fill("Typed before the switch");
+  await expect(fullName).toBeFocused();
   await settled(completions);
   const from = events.length;
   const checking = page.getByRole("status").filter({ hasText: "Vérification de votre accès…" });
@@ -893,8 +1155,8 @@ test("a slow access check explains the wait and gives back the open dialog, type
   }
   await expect(dialog).toBeVisible();
   await expect(checking).toHaveCount(0);
-  await expect(firstName).toHaveValue("Typed before the switch");
-  await expect(firstName).toBeFocused();
+  await expect(fullName).toHaveValue("Typed before the switch");
+  await expect(fullName).toBeFocused();
   await settled(completions);
   expect(apiStarts(events, from).filter(path => path === "/access-check"), "a retry during a check that succeeds adds no request").toHaveLength(1);
 });
@@ -1060,7 +1322,7 @@ test("notification bell reads active announcements once per opening", async ({ p
     expect(completions.slice(start).filter(({ path }) => pathOnly(path) === "/announcements")).toHaveLength(2);
     await page.reload();
     await page.getByRole("button", { name: "Notifications", exact: true }).click();
-    await expect(page.getByText("Aucune annonce active.")).toBeVisible();
+    await expect(page.getByText("Aucune notification.")).toBeVisible();
   } finally {
     acceptance.harness.adminSql(`DELETE FROM app.announcements WHERE organization_id = '${org}' AND title IN ('First ${stamp}', 'Second ${stamp}')`);
   }
@@ -1199,7 +1461,7 @@ outageTest("notification bell can retry without blocking the dashboard", async (
   await page.getByRole("button", { name: "Notifications", exact: true }).click();
   await expect(page.getByText("Notifications indisponibles.")).toBeVisible();
   await page.getByRole("button", { name: "Réessayer" }).click();
-  await expect(page.getByText("Aucune annonce active.")).toBeVisible();
+  await expect(page.getByText("Aucune notification.")).toBeVisible();
 });
 
 test("a cashier's bell and banner carry only their own site's announcements", async ({ page, acceptance, completions, holds, faults }) => {
@@ -1252,7 +1514,7 @@ test("a cashier's bell and banner carry only their own site's announcements", as
     await expect(emptyBell).toBeVisible();
     await expect(banner).toHaveCount(0);
     await emptyBell.click();
-    await expect(panel.getByText("Aucune annonce active.")).toBeVisible();
+    await expect(panel.getByText("Aucune notification.")).toBeVisible();
     await expect(panel).not.toContainText(other);
     await page.keyboard.press("Escape");
 
@@ -1261,7 +1523,7 @@ test("a cashier's bell and banner carry only their own site's announcements", as
     await emptyBell.click();
     await expect(panel.getByText("Notifications indisponibles.")).toBeVisible();
     await panel.getByRole("button", { name: "Réessayer" }).click();
-    await expect(panel.getByText("Aucune annonce active.")).toBeVisible();
+    await expect(panel.getByText("Aucune notification.")).toBeVisible();
     await page.keyboard.press("Escape");
 
     publish(later, site.id);
@@ -1421,7 +1683,7 @@ publicationTest("owner publishes an announcement for staff and preserves withdra
     try {
       moveManager(JOURNEY_SITES.secondary.id);
       await staff.getByRole("button", { name: /^Notifications/ }).click();
-      await expect(staff.getByText("Aucune annonce active.")).toBeVisible();
+      await expect(staff.getByText("Aucune notification.")).toBeVisible();
       await expect(staff.getByText(title)).toHaveCount(0);
       await expect(staff.getByRole("region", { name: "Annonce importante" })).toHaveCount(0);
       await expect(staff.getByRole("button", { name: "Notifications", exact: true })).toBeVisible();
@@ -1446,7 +1708,7 @@ publicationTest("owner publishes an announcement for staff and preserves withdra
     await expect(page.getByRole("button", { name: "Notifications", exact: true })).toBeVisible();
     await staff.goto(scoped("/dashboard"));
     await staff.getByRole("button", { name: "Notifications", exact: true }).click();
-    await expect(staff.getByText("Aucune annonce active.")).toBeVisible();
+    await expect(staff.getByText("Aucune notification.")).toBeVisible();
   } finally {
     await staff.close();
     acceptance.harness.adminSql(`DELETE FROM app.announcement_sites WHERE announcement_id IN

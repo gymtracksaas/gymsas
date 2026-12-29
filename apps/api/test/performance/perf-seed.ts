@@ -28,11 +28,16 @@ export async function seedPayments(
         || '-a' || substr(h, 18, 3) || '-' || substr(h, 21, 12))::uuid
       FROM (SELECT md5(seed) AS h) hashed
     $$`;
-    await sql`INSERT INTO app.customers(id, organization_id, site_id, first_name, last_name, status)
+    await sql`INSERT INTO app.customers(id, organization_id, site_id, full_name, first_name, last_name, status, member_code)
       SELECT pg_temp.perf_uuid('perf-customer:' || n), ${atlas},
         CASE WHEN n % 2 = 0 THEN ${atlasOne}::uuid ELSE ${atlasTwo}::uuid END,
-        'Perf', 'Member ' || n, 'active'
+        'Perf Member ' || n, 'Perf', 'Member ' || n, 'active',
+        n + (SELECT coalesce(max(member_code), 99) FROM app.customers WHERE organization_id = ${atlas})
       FROM generate_series(1, ${scale.members}) n`;
+    await sql`INSERT INTO private.member_code_counters(organization_id, last_code)
+      SELECT organization_id, max(member_code) FROM app.customers
+      WHERE organization_id = ${atlas} GROUP BY organization_id
+      ON CONFLICT (organization_id) DO UPDATE SET last_code = EXCLUDED.last_code`;
     await sql`INSERT INTO app.memberships(id, organization_id, site_id, customer_id, membership_plan_id,
         start_date, end_date, status, price_minor, interval_months, currency, calendar_rule_id)
       SELECT pg_temp.perf_uuid('perf-membership:' || c.id::text), c.organization_id, c.site_id, c.id, ${id(60)}::uuid,

@@ -1,12 +1,17 @@
 import {
+  BadgeCheck,
   Banknote,
   Building2,
   CalendarClock,
+  CalendarX,
   CreditCard,
+  History,
   IdCard,
   LayoutDashboard,
   Megaphone,
+  MessageCircle,
   ShieldCheck,
+  Store,
   UserRound,
   Users,
   type LucideIcon,
@@ -34,7 +39,12 @@ const NAV_ICONS: Record<DashboardNavKey, LucideIcon> = {
   sites: Building2,
   staff: UserRound,
   announcements: Megaphone,
+  closures: CalendarX,
   roles: ShieldCheck,
+  messages: MessageCircle,
+  gym: Store,
+  subscription: BadgeCheck,
+  history: History,
 };
 
 export function DashboardNavIcon({

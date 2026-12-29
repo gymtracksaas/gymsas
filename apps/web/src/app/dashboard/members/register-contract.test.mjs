@@ -14,6 +14,7 @@ const member = {
   id: MEMBER_ID,
   organizationId: ORGANIZATION_ID,
   siteId: SITE_ID,
+  fullName: "Amina Idrissi",
   firstName: "Amina",
   lastName: "Idrissi",
   phone: "+212612345678",
@@ -37,9 +38,10 @@ const membership = {
 };
 
 const receipt = {
+  membershipId: membership.id,
   paymentId: id(21),
   exempt: false,
-  member: { id: MEMBER_ID, firstName: "Amina", lastName: "Idrissi", phone: "0612345678", memberNumber: "GT-000123" },
+  member: { id: MEMBER_ID, fullName: "Amina Idrissi", firstName: "Amina", lastName: "Idrissi", phone: "0612345678", memberCode: "124", memberNumber: "GT-000123" },
   site: { id: SITE_ID, name: "Downtown" },
   plan: { id: id(12), name: "Mensuel", durationMonths: 1 },
   startDate: "2026-11-01",
@@ -52,19 +54,27 @@ const receipt = {
 
 const payload = () => ({ member, membership, periodId: id(31), receipt });
 
-test("a registration response parses when it belongs to the requested organization and site", () => {
-  const parsed = registerCollectValidator(ORGANIZATION_ID, SITE_ID)(payload());
+test("a registration response parses when it belongs to the requested organization", () => {
+  const parsed = registerCollectValidator(ORGANIZATION_ID)(payload());
   assert.equal(parsed.member.id, MEMBER_ID);
   assert.equal(parsed.membership.status, "active");
   assert.equal(parsed.receipt.amountMinor, "30000");
 });
 
-test("a registration answer from another organization or site is a contract error", () => {
-  assert.throws(() => registerCollectValidator(id(99), SITE_ID)(payload()));
-  assert.throws(() => registerCollectValidator(ORGANIZATION_ID, id(99))(payload()));
+test("a registration answer from another organization is a contract error", () => {
+  assert.throws(() => registerCollectValidator(id(99))(payload()));
   for (const bad of [null, [], { ...payload(), receipt: { ...receipt, exempt: "no" } }, { member, membership, periodId: "x", receipt }]) {
-    assert.throws(() => registerCollectValidator(ORGANIZATION_ID, SITE_ID)(bad), JSON.stringify(bad)?.slice(0, 60));
+    assert.throws(() => registerCollectValidator(ORGANIZATION_ID)(bad), JSON.stringify(bad)?.slice(0, 60));
   }
+});
+
+test("an unpaid registration has no receipt and changed terms are read only when they were sent", () => {
+  assert.equal(registerCollectValidator(ORGANIZATION_ID, "later")({ ...payload(), receipt: null }).receipt, null);
+  assert.throws(() => registerCollectValidator(ORGANIZATION_ID, "later")(payload()));
+  assert.throws(() => registerCollectValidator(ORGANIZATION_ID, "cash")({ ...payload(), receipt: null }));
+  const membershipChanged = { planId: id(12), planName: "Mensuel", price: "350.00", startDate: "2026-11-01", endDate: "2026-11-30", planActive: true };
+  assert.deepEqual(registerCollectValidator(ORGANIZATION_ID, "cash")({ membershipChanged }), { kind: "changed", membershipChanged });
+  assert.throws(() => registerCollectValidator(ORGANIZATION_ID)({ membershipChanged }));
 });
 
 function form(overrides = {}) {
@@ -72,8 +82,7 @@ function form(overrides = {}) {
   data.set("organizationId", ORGANIZATION_ID);
   data.set("siteId", SITE_ID);
   data.set("idempotencyKey", id(44));
-  data.set("firstName", "  Amina ");
-  data.set("lastName", "Idrissi");
+  data.set("fullName", "  Amina Idrissi ");
   data.set("planId", id(12));
   data.set("startDate", "2026-11-01");
   for (const [key, entry] of Object.entries(overrides)) {
@@ -89,18 +98,18 @@ test("complete form fields are trimmed with contacts and dates optional", () => 
     organizationId: ORGANIZATION_ID,
     siteId: SITE_ID,
     idempotencyKey: id(44),
-    firstName: "Amina",
-    lastName: "Idrissi",
+    fullName: "Amina Idrissi",
     planId: id(12),
     phone: "0612345678",
     email: "amina@example.test",
     startDate: "2026-11-01",
+    endDate: null,
+    price: null,
+    payment: null,
     pin: "5614",
+    confirmedDuplicateIds: [],
   });
   const minimal = registerCollectFields(form({ phone: undefined, email: undefined, pin: undefined, startDate: undefined }));
-  assert.deepEqual({ ...minimal, phone: null, email: null, startDate: null, pin: null }, {
-    ...minimal, phone: null, email: null, startDate: null, pin: null,
-  });
   assert.equal(minimal.phone, null);
   assert.equal(minimal.pin, null);
   assert.equal(minimal.startDate, null);
@@ -110,48 +119,60 @@ test("an incomplete or tampered form is refused before any request", () => {
   for (const bad of [
     form({ organizationId: "nope" }),
     form({ idempotencyKey: "short" }),
-    form({ firstName: "" }),
+    form({ fullName: "   " }),
     form({ planId: undefined }),
     form({ startDate: "2026-11-1" }),
     form({ pin: "56145" }),
     form({ pin: "561a" }),
+    form({ confirmedDuplicateIds: "124" }),
+    form({ endDate: "2026-11-30", price: "300.00" }),
+    form({ payment: "card", endDate: "2026-11-30", price: "300.00" }),
+    form({ payment: "later", endDate: "2026-11-30" }),
+    form({ payment: "later", endDate: "2026-10-30", price: "300.00" }),
+    form({ payment: "later", endDate: "2026-11-30", price: "300.00", pin: "5614" }),
   ]) {
     assert.equal(registerCollectFields(bad), null, String(bad.get("idempotencyKey")));
   }
+});
+
+test("the request body carries the price and dates of the chosen payment", () => {
+  const body = registerCollectBody(registerCollectFields(form({ payment: "later", endDate: "2026-11-30", price: "300.00" })));
+  assert.equal(body.payment, "later");
+  assert.deepEqual([body.price, body.startDate, body.endDate, "pin" in body], ["300.00", "2026-11-01", "2026-11-30", false]);
 });
 
 test("the request body carries only the provided fields", () => {
   const full = registerCollectBody(registerCollectFields(form({ phone: "0612345678", pin: "5614" })));
   assert.deepEqual(full, {
     siteId: SITE_ID,
-    firstName: "Amina",
-    lastName: "Idrissi",
+    fullName: "Amina Idrissi",
     planId: id(12),
     phone: "0612345678",
     startDate: "2026-11-01",
     pin: "5614",
+    confirmedDuplicateIds: [],
   });
   const minimal = registerCollectBody(registerCollectFields(form({ phone: undefined, email: undefined, pin: undefined, startDate: undefined })));
-  assert.deepEqual(minimal, { siteId: SITE_ID, firstName: "Amina", lastName: "Idrissi", planId: id(12) });
+  assert.deepEqual(minimal, { siteId: SITE_ID, fullName: "Amina Idrissi", planId: id(12), confirmedDuplicateIds: [] });
 });
 
 test("the retry snapshot preserves every string field of the submitted body", () => {
-  const submitted = form({ phone: "06 12 34 56 78", pin: "5614" });
+  const submitted = form({ phone: "06 12 34 56 78", pin: "5614", confirmedDuplicateIds: `${id(51)},${id(52)}` });
   const snapshot = replayableRegistration(submitted);
   assert.deepEqual(registerCollectFields(snapshot), registerCollectFields(submitted),
     "a disabled form cannot contribute fields, so the snapshot alone must satisfy the contract");
   assert.deepEqual(registerCollectBody(registerCollectFields(snapshot)), {
     siteId: SITE_ID,
-    firstName: "Amina",
-    lastName: "Idrissi",
+    fullName: "Amina Idrissi",
     planId: id(12),
     phone: "06 12 34 56 78",
     startDate: "2026-11-01",
     pin: "5614",
+    confirmedDuplicateIds: [id(51), id(52)],
   });
 
-  submitted.set("firstName", "Changed");
-  assert.equal(snapshot.get("firstName"), "  Amina ", "the snapshot is independent of later edits");
+  submitted.set("fullName", "Changed");
+  assert.equal(snapshot.get("fullName"), "  Amina Idrissi ", "the snapshot is independent of later edits");
 
   const binary = new FormData();
   binary.set("organizationId", ORGANIZATION_ID);
@@ -204,6 +225,13 @@ test("a selected site or plan survives only while it is still authorized", () =>
   assert.equal(authorizedChoice(id(21), options), id(21));
   assert.equal(authorizedChoice(id(22), options), "", "a revoked plan or site is cleared");
   assert.equal(authorizedChoice("", options), "");
+});
+
+test("a refused phone keeps every other value typed in the registration form", () => {
+  const form = readFileSync(new URL("./_components/register-collect-form.tsx", import.meta.url), "utf8");
+  for (const field of ["fullName", "phone", "email", "startDate"]) {
+    assert.ok(form.includes(`value={draft.${field}}`), field);
+  }
 });
 
 test("a rejected cash code keeps the registration choices and always clears the code", () => {
@@ -260,16 +288,23 @@ test("confirmed registration receipt opens in a dialog outside the form and repl
   assert.match(dialog, /DialogDescription/, "popup announces the registered member");
   assert.match(dialog, /DialogClose/, "popup offers a visible close button");
   assert.match(dialog, /onCloseAutoFocus/, "closing the popup returns focus instead of dropping to body");
-  assert.match(dialog, /ReceiptSummaryCard/, "popup reuses ReceiptSummaryCard");
   assert.match(dialog, /size="icon-operational"/, "close control meets 44 px touch target");
 
   assert.match(form, /<RegistrationReceiptDialog/, "registration form opens the shared receipt popup");
-  assert.match(form, /Membre inscrit :/, "closed popup shows who was registered on the page");
-  assert.match(form, /Voir le reçu/, "closed popup offers to reopen the receipt without extra requests");
   assert.match(form, /Annuler/, "Cancel lives inside the unsaved form so it disappears once saved");
   assert.doesNotMatch(page, />\s*Annuler\s*<\/Link>/, "register page does not leave a stale Cancel link outside the form");
 
   assert.match(pending, /<RegistrationReceiptDialog/, "pending recovery opens the same receipt popup");
-  assert.match(pending, /Voir le reçu/, "pending recovery lets the user reopen the receipt popup");
   assert.match(pending, /Voir le membre/, "pending recovery keeps the acknowledge action");
+});
+
+test("registerCollectFields preserves multi-word, single-word, and Arabic fullName and rejects >200 chars", () => {
+  const arabic = registerCollectFields(form({ fullName: "  يوسف بن علي العلوي  " }));
+  assert.equal(arabic?.fullName, "يوسف بن علي العلوي");
+
+  const single = registerCollectFields(form({ fullName: "Youssef" }));
+  assert.equal(single?.fullName, "Youssef");
+
+  const tooLong = registerCollectFields(form({ fullName: "a".repeat(201) }));
+  assert.equal(tooLong, null);
 });

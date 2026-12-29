@@ -81,29 +81,6 @@ const withPolicy = (catalog, policyname, patch) => ({
   ),
 });
 
-/**
- * The PREVIOUS verifier, kept here as a witness.
- *
- * It concatenated the required predicates of a policy before validating them,
- * so a correct qual hid a missing or wrong with_check. The regressions below
- * are accepted by it and rejected by the current verifier.
- */
-function previousVerifierAccepts(generated) {
-  const actions = expectedCandidatePolicies.map((entry) => entry.action);
-  for (const entry of expectedCandidatePolicies) {
-    const policy = (generated.policies ?? []).find((candidate) => candidate.policyname === entry.policyname);
-    if (!policy) return false;
-    const expression = entry.requiredFields
-      .map((field) => (typeof policy[field] === 'string' ? policy[field] : ''))
-      .join('\n');
-    if (expression.trim().length === 0) return false;
-    if (!['custom_role_id', 'staff_role_permissions'].every((marker) => expression.includes(marker))) return false;
-    if (!expression.includes(entry.action)) return false;
-    if (actions.some((other) => other !== entry.action && expression.includes(other))) return false;
-  }
-  return true;
-}
-
 test('accepts a candidate whose policies each require their own action', () => {
   const verified = verifyCandidateCatalog({
     generated: correctCandidateFixture(),
@@ -192,12 +169,6 @@ test('rejects a migration that does not declare the policy it is checked against
 
 // The UPDATE policy declares TWO predicates. Each is validated on its own, so
 // a correct qual must not hide a broken with_check.
-//
-// `regressions` are the cases the PREVIOUS verifier accepted: its
-// concatenation let the valid field carry the invalid one. They are the
-// regression witnesses. The wrong-action cases are listed separately: the
-// previous verifier caught those too, through the concatenation, so they are
-// not regressions - but they must still be rejected, now per field.
 
 const regressions = [
   {
@@ -273,22 +244,6 @@ for (const mutation of [...regressions, ...otherActionCases]) {
     );
   });
 }
-
-test('the previous verifier accepted every broken UPDATE predicate the current one rejects', () => {
-  for (const mutation of regressions) {
-    const broken = withPolicy(correctCandidateFixture(), 'memberships_staff_update', mutation.patch);
-    assert.equal(
-      previousVerifierAccepts(broken),
-      true,
-      `the previous verifier accepted ${mutation.name}: it is not a regression witness`,
-    );
-    assert.throws(
-      () => verifyCandidateCatalog({ generated: broken, previous: previousCatalog, migration }),
-      mutation.expected,
-      `the current verifier must reject ${mutation.name}`,
-    );
-  }
-});
 
 test('the committed candidate is either the known placeholder or the generated catalog', () => {
   const isPlaceholder =

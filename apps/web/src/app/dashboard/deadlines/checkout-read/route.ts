@@ -1,18 +1,83 @@
 import { createCustomerApiRequester } from "@/lib/api/customer-api";
-import { checkoutPeriod, invalid, message, linkedReceipt, record, safeId, withReceivedAtText } from "../checkout-response";
-import { canCollectCash, canReadCashReceipts, canRenewWithCollect } from "../contracts";
+import type { MeContextOrganization } from "@/lib/api/me-context";
+import { checkoutPeriod, invalid, message, linkedReceipt, record, safeId } from "../checkout-response";
+import { grantedReceiptMembership } from "../collection-receipt.ts";
+import { canCollectCash, canReadCashReceipts, canRenewWithoutCollect, canSettleMembershipWithoutCollect } from "../contracts";
 import { parseRenewalOptions } from "../renewal-contract";
+import { validateMembershipDetailRead } from "../../memberships/validity";
+import { memberResponseValidator } from "../../members/contracts";
+import { priceFromMinor } from "../../_lib/membership-payment";
+
+async function memberSummary(
+  request: ReturnType<typeof createCustomerApiRequester>,
+  organizationId: string,
+  memberId: string,
+  signal: AbortSignal,
+  authorize: (organization: MeContextOrganization) => boolean,
+) {
+  return request({
+    path: `/members/${memberId}?include=membership-summary`,
+    organizationId,
+    signal,
+    authorizeOrganization: authorize,
+    validateResponse: memberResponseValidator(organizationId, memberId, { requireMembershipSummary: true }),
+  });
+}
 
 async function readCheckout(input: unknown, signal: AbortSignal) {
   if (!input || typeof input !== "object") return invalid;
-  const { organizationId, id, kind } = record(input);
+  const { organizationId, id, kind, memberId } = record(input);
   if (typeof organizationId !== "string" || !safeId(organizationId) || typeof id !== "string" || !safeId(id)) return invalid;
 
   const request = createCustomerApiRequester();
   if (kind === "renew") {
-    const result = await request({ organizationId, signal, authorizeOrganization: canRenewWithCollect,
-      path: "/membership-deadlines/" + id + "/renewal", validateResponse: parseRenewalOptions });
-    return result.ok ? { ok: true as const, kind, options: result.data } : message(result);
+    if (typeof memberId !== "string" || !safeId(memberId)) return invalid;
+    const [result, summary] = await Promise.all([
+      request({ organizationId, signal, authorizeOrganization: canRenewWithoutCollect,
+        path: "/membership-deadlines/" + id + "/renewal", validateResponse: parseRenewalOptions }),
+      memberSummary(request, organizationId, memberId, signal, canRenewWithoutCollect),
+    ]);
+    if (!result.ok) return message(result);
+    if (!summary.ok) return message(summary);
+    return { ok: true as const, kind, options: result.data, membershipSummary: summary.data.membershipSummary };
+  }
+  if (kind === "settle") {
+    const membership = await request({
+      organizationId,
+      signal,
+      authorizeOrganization: canSettleMembershipWithoutCollect,
+      path: `/memberships/${id}?include=relations`,
+      validateResponse: validateMembershipDetailRead,
+    });
+    if (!membership.ok) return message(membership);
+    if (membership.data.id.toLowerCase() !== id.toLowerCase() ||
+        membership.data.organizationId.toLowerCase() !== organizationId.toLowerCase()) {
+      return message({ ok: false, failure: "contract-error" });
+    }
+    if (membership.data.agreedPriceMinor === null) return message({ ok: false, failure: "contract-error" });
+    const summary = await memberSummary(request, organizationId, membership.data.memberId, signal, canSettleMembershipWithoutCollect);
+    if (!summary.ok) return message(summary);
+    return {
+      ok: true as const,
+      kind,
+      membership: {
+        id: membership.data.id,
+        memberId: membership.data.memberId,
+        siteId: membership.data.siteId,
+        planId: membership.data.planId,
+        startDate: membership.data.startDate,
+        endDate: membership.data.endDate,
+        price: priceFromMinor(membership.data.agreedPriceMinor),
+      },
+      membershipSummary: summary.data.membershipSummary,
+    };
+  }
+  if (kind === "receipt") {
+    const result = await request({ organizationId, signal, authorizeOrganization: canCollectCash,
+      path: "/memberships/" + id + "?include=relations", validateResponse: value => ({ membership: grantedReceiptMembership(value, id) }) });
+    if (!result.ok) return message(result);
+    const { membership } = result.data;
+    return membership ? { ok: true as const, kind, membership } : message({ ok: false, failure: "forbidden" });
   }
   if (kind !== "cash") return invalid;
 
@@ -37,7 +102,7 @@ async function readCheckout(input: unknown, signal: AbortSignal) {
       saved = { ok: false as const, message: "Reçu indisponible. Rouvrez la fiche pour réessayer." };
     } else {
       try {
-        saved = { ok: true as const, data: withReceivedAtText(linkedReceipt(period.data.receipt, paymentId), period.data.period.timeZone) };
+        saved = { ok: true as const, data: linkedReceipt(period.data.receipt, paymentId, period.data.period.timeZone) };
       } catch {
         saved = message({ ok: false, failure: "contract-error" });
       }

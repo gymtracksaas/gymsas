@@ -1,7 +1,7 @@
 "use client";
 
 import { X } from "lucide-react";
-import type { ComponentProps, ReactNode } from "react";
+import { createContext, useContext, useId, useLayoutEffect, useState, useSyncExternalStore, type ComponentProps, type ReactNode } from "react";
 import { Dialog as Primitive } from "radix-ui";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -9,7 +9,54 @@ import { cn } from "@/lib/utils";
 export const overlayClass = "fixed inset-0 z-40 bg-black/50 transition-none motion-safe:animate-in motion-safe:fade-in-0 motion-safe:duration-150";
 export const dialogClass = "fixed inset-x-0 bottom-0 z-50 transition-none max-h-[calc(100dvh-1rem)] scroll-pt-24 overflow-y-auto overscroll-contain rounded-t-3xl border border-border bg-card p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] text-foreground shadow-2xl sm:inset-auto sm:top-1/2 sm:left-1/2 sm:max-h-[calc(100dvh-2rem)] sm:w-[calc(100%-2rem)] sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-3xl sm:p-6 motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-bottom-3 motion-safe:duration-150 motion-safe:ease-out sm:motion-safe:slide-in-from-bottom-0 sm:motion-safe:zoom-in-98";
 
-export const Dialog = Primitive.Root;
+const openDialogs: string[] = [];
+const dialogListeners = new Set<() => void>();
+const DialogIdContext = createContext<string | null>(null);
+
+function emitDialogChange() {
+  for (const listener of dialogListeners) listener();
+}
+
+function subscribeDialogs(listener: () => void) {
+  dialogListeners.add(listener);
+  return () => { dialogListeners.delete(listener); };
+}
+
+function registerOpenDialog(id: string) {
+  if (openDialogs.includes(id)) return;
+  openDialogs.push(id);
+  emitDialogChange();
+}
+
+function unregisterOpenDialog(id: string) {
+  const index = openDialogs.indexOf(id);
+  if (index === -1) return;
+  openDialogs.splice(index, 1);
+  emitDialogChange();
+}
+
+export function Dialog({ open: openProp, defaultOpen, onOpenChange, ...props }: ComponentProps<typeof Primitive.Root>) {
+  const id = useId();
+  const [uncontrolledOpen, setUncontrolledOpen] = useState(defaultOpen ?? false);
+  const open = openProp ?? uncontrolledOpen;
+  useLayoutEffect(() => {
+    if (!open) return;
+    registerOpenDialog(id);
+    return () => unregisterOpenDialog(id);
+  }, [id, open]);
+  return (
+    <DialogIdContext.Provider value={id}>
+      <Primitive.Root
+        {...props}
+        open={open}
+        onOpenChange={(next) => {
+          if (openProp === undefined) setUncontrolledOpen(next);
+          onOpenChange?.(next);
+        }}
+      />
+    </DialogIdContext.Provider>
+  );
+}
 export const DialogTrigger = Primitive.Trigger;
 export const DialogClose = Primitive.Close;
 export const DialogTitle = Primitive.Title;
@@ -26,18 +73,49 @@ export function focusFirstField(event: Event) {
   field.focus();
 }
 
-export function DialogContent({ className, size = "default", onEscapeKeyDown, ...props }: ComponentProps<typeof Primitive.Content> & {
+export function focusWhenEnabled(element: HTMLElement | null) {
+  if (!element) return () => {};
+  if (!element.closest("[inert]")) {
+    element.focus();
+    return () => {};
+  }
+  let frame = requestAnimationFrame(function focus() {
+    if (!element.isConnected) return;
+    if (element.closest("[inert]")) {
+      frame = requestAnimationFrame(focus);
+      return;
+    }
+    element.focus();
+  });
+  return () => cancelAnimationFrame(frame);
+}
+
+export function DialogContent({ className, size = "default", nested = false, onEscapeKeyDown, ...props }: ComponentProps<typeof Primitive.Content> & {
   size?: "default" | "wide";
+  nested?: boolean;
 }) {
+  const id = useContext(DialogIdContext);
+  const topmost = useSyncExternalStore(
+    subscribeDialogs,
+    () => id === null || openDialogs[openDialogs.length - 1] === id,
+    () => true,
+  );
   return (
     <Primitive.Portal>
-      <Primitive.Overlay className={overlayClass} />
+      <Primitive.Overlay
+        aria-hidden={!topmost || undefined}
+        className={cn(nested ? cn(overlayClass, "z-50") : overlayClass, !topmost && "invisible")}
+      />
       <Primitive.Content
+        {...props}
+        aria-hidden={topmost ? props["aria-hidden"] : true}
         className={cn(
           dialogClass,
           size === "wide" ? "sm:max-w-3xl" : "sm:max-w-lg",
+          !topmost && "invisible",
           className,
         )}
+        inert={topmost ? undefined : true}
         onEscapeKeyDown={(event) => {
           if (document.querySelector('[role="combobox"][aria-expanded="true"]')) {
             event.preventDefault();
@@ -45,7 +123,6 @@ export function DialogContent({ className, size = "default", onEscapeKeyDown, ..
           }
           onEscapeKeyDown?.(event);
         }}
-        {...props}
       />
     </Primitive.Portal>
   );

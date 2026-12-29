@@ -29,6 +29,7 @@ import { staffRoleLabel } from "@/lib/ui/presentation";
 import { DiscardChangesDialog, UnsavedChangesProvider, useUnsavedChanges } from "@/components/unsaved-changes";
 import { DashboardFrame } from "./dashboard-frame";
 import {
+  activeKeyFor,
   matchesWorkspaceSelection,
   receivedAnnouncementSummary,
   sameWorkspaceProjection,
@@ -37,7 +38,6 @@ import {
 import { TelemetryScreen } from "@/app/_components/telemetry-screen";
 import {
   dashboardNavigation,
-  type DashboardNavKey,
   type DashboardNavigation,
 } from "./dashboard-navigation";
 import type { WorkspaceHeaderState } from "./workspace-header-model";
@@ -498,8 +498,11 @@ const WorkspaceFrame = memo(function WorkspaceFrame({
       activeKey={activeKey}
       navigation={navigation}
       headerState={headerState}
-      memberSearch={pathname !== "/dashboard" && pathname !== "/dashboard/members"}
+      checkoutCapabilities={projection?.checkoutCapabilities}
+      messageScope={projection?.messageScope}
       siteSummary={projection?.siteSummary ?? null}
+      organizationId={projection?.organizationId}
+      organizationLogoVersion={projection?.organizationLogoVersion}
       organizationName={projection?.organizationName ?? ""}
       roleLabel={projection ? staffRoleLabel(projection.role, projection.customRoleName) : ""}
       signedInEmail={projection?.signedInEmail ?? null}
@@ -510,20 +513,6 @@ const WorkspaceFrame = memo(function WorkspaceFrame({
   );
 });
 
-function activeKeyFor(pathname: string): DashboardNavKey {
-  if (pathname === "/dashboard") return "dashboard";
-  if (pathname.startsWith("/dashboard/memberships")) return "memberships";
-  if (pathname.startsWith("/dashboard/members")) return "members";
-  if (pathname.startsWith("/dashboard/plans")) return "plans";
-  if (pathname.startsWith("/dashboard/deadlines")) return "deadlines";
-  if (pathname.startsWith("/dashboard/payments")) return "payments";
-  if (pathname.startsWith("/dashboard/sites")) return "sites";
-  if (pathname.startsWith("/dashboard/staff")) return "staff";
-  if (pathname.startsWith("/dashboard/announcements")) return "announcements";
-  if (pathname.startsWith("/dashboard/roles")) return "roles";
-  return "dashboard";
-}
-
 /**
  * Registers the page's already-verified, serializable sidebar projection with
  * the persistent shell. Cleanup is token-guarded so an older page cannot clear
@@ -533,10 +522,13 @@ export function WorkspaceScope({
   accessFingerprint,
   allowedPages,
   announcementSummary,
+  checkoutCapabilities,
   children,
   customRoleName,
+  messageScope,
   organizationCount,
   organizationId,
+  organizationLogoVersion,
   organizationName,
   role,
   showSwitchOrganization,
@@ -563,6 +555,7 @@ export function WorkspaceScope({
     registration.register(
       {
         organizationId,
+        organizationLogoVersion,
         organizationName,
         role,
         customRoleName,
@@ -576,6 +569,8 @@ export function WorkspaceScope({
         announcementSummary: receivedAnnouncementSummary(announcementSummary, Date.now()),
         accessFingerprint,
         allowedPages,
+        checkoutCapabilities,
+        messageScope,
       },
       token,
     );
@@ -586,6 +581,7 @@ export function WorkspaceScope({
     siteScope,
     siteSummary,
     organizationId,
+    organizationLogoVersion,
     organizationName,
     role,
     customRoleName,
@@ -596,6 +592,8 @@ export function WorkspaceScope({
     announcementSummary,
     accessFingerprint,
     allowedPages,
+    checkoutCapabilities,
+    messageScope,
   ]);
 
   return (

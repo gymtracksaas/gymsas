@@ -7,3 +7,5 @@ export function formatMemberNumber(value: bigint | number | string): string {
 }
 
 export const memberNumberSql = sql<string>`'GT-' || lpad(${customers.memberNumber}::text, greatest(6, length(${customers.memberNumber}::text)), '0')`;
+
+export const memberCodeSql = sql<string>`${customers.memberCode}::text`;

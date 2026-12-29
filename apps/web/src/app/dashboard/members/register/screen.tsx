@@ -10,7 +10,7 @@ import { Card } from "@/components/ui/card";
 import { createCustomerApiRequester } from "@/lib/api/customer-api";
 import { SESSION_REVISION_COOKIE } from "@/lib/auth/session-revision";
 import { validatePlanPage } from "../../memberships/contracts";
-import { canCollectCash, canRegisterAndCollect } from "../../deadlines/contracts";
+import { canCollectCash, canRegisterWithoutCollect } from "../../deadlines/contracts";
 import { checkoutCapabilities } from "../../deadlines/checkout-capabilities";
 import { CheckoutWorkspace } from "../../deadlines/checkout-workspace";
 import { RegisterCollectWorkspace } from "../_components/register-collect-workspace";
@@ -18,6 +18,7 @@ import { PendingRegistrationReceipt } from "../_components/pending-registration-
 import { MemberFailure } from "../_components/member-state";
 import { MembersWorkspace } from "../_components/members-workspace";
 import { selectedOrganization } from "@/app/dashboard/_lib/selected-organization";
+import { prefillFromParams, type MemberPrefillParams } from "@/app/dashboard/_lib/member-prefill";
 import { dashboardReturnHref } from "@/app/dashboard/_lib/page-access";
 
 import { FormDialogBody } from "../../_components/dashboard-form-dialog";
@@ -25,7 +26,7 @@ import { FormDialogBody } from "../../_components/dashboard-form-dialog";
 const PLAN_LIMIT = 100;
 const PATH = "/dashboard/members/register";
 
-export async function RegisterCollectScreen({ searchParams, inDialog }: { inDialog?: boolean; searchParams: Promise<{ organization?: string | string[] }> }) {
+export async function RegisterCollectScreen({ searchParams, inDialog }: { inDialog?: boolean; searchParams: Promise<MemberPrefillParams & { organization?: string | string[] }> }) {
   const Workspace = inDialog ? FormDialogBody : MembersWorkspace;
   const params = await searchParams;
   const requester = createCustomerApiRequester();
@@ -68,14 +69,12 @@ export async function RegisterCollectScreen({ searchParams, inDialog }: { inDial
 
   const listHref = `/dashboard/members?organization=${encodeURIComponent(organization.id)}`;
 
-  if (!canRegisterAndCollect(organization)) {
+  if (!canRegisterWithoutCollect(organization)) {
     const reason = organization.status !== "active"
       ? "Cette salle est en lecture seule tant qu’elle n’est pas active."
-      : !canCollectCash(organization)
-        ? "Votre rôle ne permet pas d’encaisser. Demandez au propriétaire de la salle de vérifier les droits de votre rôle."
-        : organization.role === "custom"
-          ? "Ce rôle ne permet pas d’inscrire un membre avec encaissement. Demandez au propriétaire de la salle de vérifier les droits de votre rôle."
-          : "Aucun site actif autorisé n’est disponible pour l’inscription. Demandez au propriétaire de la salle de vérifier votre accès aux sites.";
+      : organization.role === "custom"
+        ? "Ce rôle ne permet pas d’inscrire un membre avec un abonnement. Demandez au propriétaire de la salle de vérifier les droits de votre rôle."
+        : "Aucun site actif autorisé n’est disponible pour l’inscription. Demandez au propriétaire de la salle de vérifier votre accès aux sites.";
     return (
       <Workspace organization={organization} workspace={workspace}>
         <section aria-labelledby="register-state-heading" className="flex flex-col gap-3">
@@ -144,11 +143,14 @@ export async function RegisterCollectScreen({ searchParams, inDialog }: { inDial
             key={attemptScope}
             attemptScope={attemptScope}
             cashPinRequired={organization.cashPinRequired}
+            isOwner={organization.role === "owner"}
             hasCashPin={organization.hasCashPin}
+            canCollect={canCollectCash(organization)}
             listHref={listHref}
             organizationId={organization.id}
             plans={plansResult.data.items.map(({ id, name, price, durationMonths }) => ({ id, name, price, durationMonths }))}
             plansFetchedAt={plansFetchedAt}
+            prefill={prefillFromParams(params)}
             sessionRevision={(await cookies()).get(SESSION_REVISION_COOKIE)?.value ?? null}
             sites={organization.sites.map(({ id, name, timezone }) => ({ id, name, timezone }))}
           />

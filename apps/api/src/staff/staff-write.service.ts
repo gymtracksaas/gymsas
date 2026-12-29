@@ -11,7 +11,6 @@ import {
   DatabaseService,
   type DatabaseTransaction,
 } from '../database/database.service.js';
-import { auditEvents } from '../database/schema/audit-events.schema.js';
 import { staffMemberships } from '../database/schema/staff-memberships.schema.js';
 import { staffProvisioningOperations } from '../database/schema/staff-provisioning-operations.schema.js';
 import { staffRolePermissions, staffRoles } from '../database/schema/staff-roles.schema.js';
@@ -22,7 +21,7 @@ import { staffAssignmentEditIntents } from '../database/schema/staff-assignment-
 import { credentialGates } from '../database/schema/credential-gates.schema.js';
 import { credentialDeliveryIntents } from '../database/schema/credential-delivery-intents.schema.js';
 import { AuthAdminService } from '../auth-admin/auth-admin.service.js';
-import { AdminAuditService } from '../admin-provisioning/admin-audit.service.js';
+import { AdminAuditService, recordAuditEvent } from '../admin-provisioning/admin-audit.service.js';
 import { ResendCredentialMailService } from '../mail/resend-credential-mail.service.js';
 import { generateTemporaryPassword } from '../credentials/temporary-password.js';
 import { CustomerDomainError, invalidRequest } from '../customer-domain/errors/customer-domain.error.js';
@@ -145,7 +144,7 @@ export class StaffWriteService {
         )) as unknown as Array<{ name: string }>;
         await this.assertAssignmentSites(tx, scope.organizationId, input.siteIds);
         const roleId = input.customRoleId;
-        if (roleId) await this.assertStaffRoleExists(tx, scope.organizationId, roleId);
+        if (roleId) await this.staffRoleName(tx, scope.organizationId, roleId);
         const [priorEmail] = (await tx.execute(
           sql`SELECT private.staff_email_has_membership(${input.email}) AS present`,
         )) as unknown as Array<{ present: boolean }>;
@@ -429,13 +428,15 @@ export class StaffWriteService {
             deliveryIntentId: null,
           };
         }
+        let toRoleName: string | null;
         if (input.rolePreset === 'cashier') {
           const role = await this.loadAssignmentRole(tx, scope.organizationId, current.customRoleId);
           if (!role || !matchesCashierRole(role.storedKeys) ||
             !matchesCashierRole(role.effectivePermissions))
             throw new CustomerDomainError('BUSINESS_CONFLICT');
+          toRoleName = role.name;
         } else {
-          await this.assertStaffRoleExists(tx, scope.organizationId, current.customRoleId);
+          toRoleName = await this.staffRoleName(tx, scope.organizationId, current.customRoleId);
         }
         const [org] = (await tx.execute(
           sql`SELECT name FROM app.organizations WHERE id = ${scope.organizationId} AND status = 'active'`,
@@ -497,7 +498,10 @@ export class StaffWriteService {
           metadata: {
             operationId: current.id,
             siteCount: current.siteIds.length,
+            toRoleName,
+            addedSiteIds: current.siteIds,
           },
+          history: { category: 'staff' },
         });
         return {
           membershipId: membership.id,
@@ -722,11 +726,22 @@ export class StaffWriteService {
             ),
           );
         if (!member) throw new CustomerDomainError('NOT_FOUND');
-        await tx.execute(
+        const removed = await tx.execute(
           sql`DELETE FROM private.staff_cash_pins
             WHERE organization_id = ${scope.organizationId}
-              AND auth_user_id = ${member.authUserId}`,
+              AND auth_user_id = ${member.authUserId}
+            RETURNING auth_user_id`,
         );
+        if (removed.length > 0) {
+          await recordAuditEvent(tx, {
+            actorAuthUserId: user.id,
+            eventType: 'staff.cash_pin_reset',
+            organizationId: scope.organizationId,
+            resourceType: 'staff_membership',
+            resourceId: staffMembershipId,
+            history: { category: 'staff' },
+          });
+        }
         return { reset: true };
       },
       deferred.validate,
@@ -819,13 +834,14 @@ export class StaffWriteService {
           };
         }
 
-        await tx.insert(auditEvents).values({
+        await recordAuditEvent(tx, {
           actorAuthUserId: user.id,
           eventType: 'staff_membership.deactivated',
           organizationId: scope.organizationId,
           resourceType: 'staff_membership',
           resourceId: updated.id,
           metadata: { role: updated.role },
+          history: { category: 'staff' },
         });
 
         return {
@@ -1076,7 +1092,7 @@ export class StaffWriteService {
           .update(staffAssignmentEditIntents)
           .set({ consumedAt: now })
           .where(eq(staffAssignmentEditIntents.id, reviewed.id));
-        await this.audit?.record(tx, {
+        await recordAuditEvent(tx, {
           actorAuthUserId: user.id,
           eventType: 'staff.assignment_changed',
           organizationId: scope.organizationId,
@@ -1085,11 +1101,14 @@ export class StaffWriteService {
           metadata: {
             fromRoleId: membership.customRoleId,
             toRoleId: proposed.id,
+            fromRoleName: currentRole.name,
+            toRoleName: proposed.name,
             addedSiteIds,
             removedSiteIds,
             sourceRevision: reviewed.source_revision,
             assignmentRevision: membership.assignmentRevision + 1,
           },
+          history: { category: 'staff' },
         });
         return {
           staff: await this.materialize(tx, scope.organizationId, updated),
@@ -1127,15 +1146,16 @@ export class StaffWriteService {
     `);
   }
 
-  private async assertStaffRoleExists(
+  private async staffRoleName(
     tx: DatabaseTransaction,
     organizationId: string,
     roleId: string,
-  ): Promise<void> {
-    const [role] = await tx.select({ id: staffRoles.id }).from(staffRoles)
+  ): Promise<string> {
+    const [role] = await tx.select({ name: staffRoles.name }).from(staffRoles)
       .where(and(eq(staffRoles.organizationId, organizationId), eq(staffRoles.id, roleId)))
       .limit(1);
     if (!role) throw new CustomerDomainError('NOT_FOUND');
+    return role.name;
   }
 
   private async resolveCashierRole(

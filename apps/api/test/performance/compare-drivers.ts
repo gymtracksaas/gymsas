@@ -194,6 +194,7 @@ function services(database: DatabaseService, base: Databases, close: () => Promi
         const member = await members.create(owner, atlas, {
           siteId: atlasOne, firstName: 'Perf', lastName: 'Driver', phone: null, email: null, status: 'active',
         });
+        if ('possibleDuplicates' in member) throw new Error('Expected a created member');
         return { firstName: member.firstName, lastName: member.lastName, status: member.status, siteId: member.siteId };
       }
       const sections: object[] = [];

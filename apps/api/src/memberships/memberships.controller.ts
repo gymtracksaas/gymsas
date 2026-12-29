@@ -16,7 +16,7 @@ import { boundedRead } from '../database/read-budget.js';
 
 import type { AuthenticatedUser } from '../auth/auth-user.js';
 import { CurrentUser } from '../auth/current-user.decorator.js';
-import { CredentialGateExempt, CredentialGateInTransaction } from '../auth/auth.module.js';
+import { CredentialGateInService, CredentialGateInTransaction } from '../auth/auth.module.js';
 import {
   CustomerDomainHttp,
   membershipDetailQuery,
@@ -29,6 +29,8 @@ import type {
   MembershipDetailQuery,
   MembershipQuery,
 } from '../customer-domain/index.js';
+import { isMembershipChanged } from './membership-creation.js';
+import { MembershipPaymentService } from './membership-payment.service.js';
 import { MembershipsReadService } from './memberships-read.service.js';
 import { MembershipsWriteService } from './memberships-write.service.js';
 
@@ -38,6 +40,7 @@ export class MembershipsController {
   constructor(
     private readonly reads: MembershipsReadService,
     private readonly writes: MembershipsWriteService,
+    private readonly payments: MembershipPaymentService,
   ) {}
 
   private organizationId(rawOrganizationId: unknown): string {
@@ -57,7 +60,7 @@ export class MembershipsController {
   }
 
   @Get()
-  @CredentialGateExempt()
+  @CredentialGateInService()
   list(
     @CurrentUser() user: AuthenticatedUser,
     @Headers('x-organization-id') rawOrganizationId: unknown,
@@ -71,7 +74,7 @@ export class MembershipsController {
   }
 
   @Get(':membershipId')
-  @CredentialGateExempt()
+  @CredentialGateInService()
   get(
     @CurrentUser() user: AuthenticatedUser,
     @Headers('x-organization-id') rawOrganizationId: unknown,
@@ -95,6 +98,47 @@ export class MembershipsController {
     @Body() body: unknown,
   ) {
     return this.writes.create(user, rawOrganizationId, body);
+  }
+
+  @CredentialGateInTransaction()
+  @Post('record')
+  @HttpCode(HttpStatus.CREATED)
+  async record(
+    @CurrentUser() user: AuthenticatedUser,
+    @Headers('x-organization-id') rawOrganizationId: unknown,
+    @Headers('idempotency-key') key: unknown,
+    @Body() body: unknown,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    const answer = await this.payments.record(user, rawOrganizationId, key, body);
+    if (isMembershipChanged(answer)) response.status(HttpStatus.OK);
+    return answer;
+  }
+
+  @CredentialGateInTransaction()
+  @Post(':membershipId/settlement')
+  @HttpCode(HttpStatus.CREATED)
+  settle(
+    @CurrentUser() user: AuthenticatedUser,
+    @Headers('x-organization-id') organizationHeader: unknown,
+    @Param('membershipId') membershipId: unknown,
+    @Headers('idempotency-key') key: unknown,
+    @Body() body: unknown,
+  ) {
+    return this.payments.settle(user, { organizationHeader, membershipId, key, body });
+  }
+
+  @CredentialGateInTransaction()
+  @Post(':membershipId/cancel-unpaid')
+  @HttpCode(HttpStatus.OK)
+  cancelUnpaid(
+    @CurrentUser() user: AuthenticatedUser,
+    @Headers('x-organization-id') organizationHeader: unknown,
+    @Param('membershipId') membershipId: unknown,
+    @Headers('idempotency-key') key: unknown,
+    @Body() body: unknown,
+  ) {
+    return this.payments.cancelUnpaid(user, { organizationHeader, membershipId, key, body });
   }
 
   @CredentialGateInTransaction()

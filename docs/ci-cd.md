@@ -38,7 +38,9 @@ and `main` with read-only tokens.
 
 [CodeQL](../.github/workflows/codeql.yml) runs the `security-extended` suite on pull requests and pushes to
 `develop` and `main`, and every Monday from `main`. Two parallel jobs scan `javascript-typescript` and `actions`
-(workflow files) and upload separate results. It does not scan SQL: the PostgreSQL policy suites cover RLS and
+(workflow files) and upload separate results. That describes the file on `develop`: a push or schedule run uses
+the file on its own branch, so `main` still runs the previous single-language default scan until a release
+carries this file there (stage 3 below). It does not scan SQL: the PostgreSQL policy suites cover RLS and
 migrations. **Today it is advisory: no rule requires its results.**
 
 Handle every new alert: fix it, or dismiss it on GitHub with a written reason. Never disable a query to get a
@@ -77,7 +79,9 @@ and check that the `develop` revision below equals the merged SHA. If the run fa
 curl -s 'https://sonarcloud.io/api/project_branches/list?project=gymtracksaas_gymsas'
 ```
 
-## GitHub cutover
+## Checks and merge gate
+
+<a id="github-cutover"></a>
 
 Two workflows validate PR merge commits and pushes on standard GitHub-hosted `ubuntu-24.04` runners without
 containers: [GymTrack CI](../.github/workflows/ci.yml) for develop and
@@ -88,8 +92,8 @@ command in a pipeline fails its step.
 | Job | Checks | Runs for |
 |---|---|---|
 | `validation / app-validation` | Web and API lint, types, unit tests and builds, then a start of the built API | develop and main |
-| `validation / delivery-validation` | Diff standards, unused code, API contracts, script tests, migration history, E2E lint and types, API HTTP tests | develop and main |
-| `validation / database-validation` | PostgreSQL 17 acceptance on two runners: `suites` (most files and the SQL catalogs) and `policies` (policy comparison, security and the [release rehearsal](production/database-release.md#2-rehearse-the-migration-before-touching-prod)) | develop and main |
+| `validation / delivery-validation` | Diff standards, documentation links and metadata, unused code, API contracts, script tests, migration history, E2E lint and types, API HTTP tests | develop and main |
+| `validation / database-validation` | PostgreSQL 17 acceptance on three runners: `suites` (most files and the SQL catalogs), `policies` (policy comparison) and `release` (database security and the [release rehearsal](production/database-release.md#2-rehearse-the-migration-before-touching-prod)) | develop and main |
 | `candidate` | main receives a merge commit of develop, with exactly the files of that develop commit | main |
 | `browser-tests` | Four browser shards plus the sign-in and access smoke test | main |
 | `previous-app` | The app that main serves today passes its own browser journeys on a database with the new migrations | main |
@@ -98,11 +102,31 @@ command in a pipeline fails its step.
 
 ### Required checks
 
-Require `validation-gate` on develop and `release-gate` on main. A pull request from develop to main has the
-same head commit as the last push to develop, and GitHub matches a required check by name only. That push has
-already reported `validation-gate` without browser tests, so on main this name proves nothing. The release
-workflow still reports it, so that main accepts merges until its rule names `release-gate`. The `production`
-job needs `release-gate` whatever the rule says. [How to check it](production/main-release-gate.md) before a release.
+**Policy:** `validation-gate` on develop and `release-gate` on main, for the exact head and base. GitHub enforces less on main. A pull request from develop to main has the same head commit as the last push to develop, and GitHub matches a required check by name only. That push has already reported `validation-gate` without browser tests, so on main this name proves nothing. The release workflow still reports it, so that main accepts merges until its rule names `release-gate`. The `production` job needs `release-gate` whatever the rule says. [How to check it](production/main-release-gate.md) before a release.
+
+### Policy and GitHub enforcement
+
+A green merge button is not permission, and it does not prove the policy. The middle column was read on 2026-12-27; read it again before you rely on it.
+
+| Topic | GitHub enforces, on develop and main unless named | Policy, which you must check |
+|---|---|---|
+| CI | `validation-gate` from GitHub Actions. Nobody can bypass it | develop: `validation-gate`. main: `release-gate`. Both on the current head and base |
+| Current base | Not enforced: an outdated base can merge | `pnpm pr:status` says PASSED, so CI tested the current head with the current base |
+| Review | develop: no approval. main: one approval, and a new push dismisses it. A repository admin can bypass this rule on a pull request | develop: the author's self-review. main: independent review of the final SHA, or the [owner's explicit OK](#record-review-or-an-owner-exception) |
+| Review threads | All resolved. The same admin bypass skips this too | Each one is fixed or answered before the merge, also when a bypass is authorized |
+| CodeQL and Sonar | Nothing | Every finding on the final SHA has a [recorded decision](../REVIEW.md#automated-findings) |
+| Merge method | Merge, squash and rebase are all allowed | main: a merge commit only, because `candidate` fails for the others after the merge. develop: a merge commit too, because the release pull request lists only those |
+| DEV SQL | Nothing links a merge to the DEV database | Applied and verified on DEV [before the merge](database-migrations.md#author-and-apply) |
+| Production | The `production` environment accepts only `main`. It asks nobody for approval | The owner's [authority for that release](../AGENTS.md#standing-authorization), before the merge |
+| `prod-v*` tags | Cannot be moved or deleted. Anyone with write access can create one | Only an authorized release creates one |
+
+```bash
+gh api repos/gymtracksaas/gymsas/rules/branches/develop   # or main
+gh api repos/gymtracksaas/gymsas/rulesets                 # then /rulesets/<id> for bypass_actors
+gh api repos/gymtracksaas/gymsas/environments/production --jq .protection_rules
+```
+
+Changing a rule is an owner decision and never part of a merge or a release.
 
 ### Browser tests
 
@@ -121,6 +145,10 @@ affected journey locally. GitHub reads the schedule only from the default branch
 scheduled run hours late. To start a full daily run on time from elsewhere, run
 `gh workflow run daily-browser-tests.yml --ref develop -f daily=true`. It reports failures and prepares the
 release like the scheduled run.
+
+### Issue status
+
+[Issue status](../.github/workflows/issue-status.yml) runs [issue-status.mjs](../scripts/ci/issue-status.mjs) when a pull request into `develop` opens, becomes ready or draft, or closes. It reads the issue number from the branch name and keeps the [status label](agents/workflow.md#claim-the-issue-first) correct. It can write issues only, skips forks and Dependabot, and no rule requires it.
 
 ### Release pull request
 
@@ -152,7 +180,7 @@ After rollout, verify that a new feature revision creates no failing web or API
 Vercel deployment check and that both projects deploy the resulting merged
 `develop` SHA. The policy is versioned configuration, not proof of hosted behavior.
 To restore the prior branch policy, revert the configuration change on both
-projects through a reviewed MR; retain `main` Git suppression, because only the
+projects through a reviewed pull request; retain `main` Git suppression, because only the
 [automated release](production/rollout.md#automated-release) may deploy `main`. See [Vercel Git configuration](https://vercel.com/docs/project-configuration/git-configuration).
 
 ## Full GitHub validation
@@ -178,8 +206,23 @@ develop and cannot substitute for the pull request check.
 
 ## Record review or an owner exception
 
-Record reviewer, commit, evidence and any explicit owner exception in the PR.
-A merge exception grants no production deployment or database authority.
+**`develop`: no approval is needed.** The owner removed that rule on 2026-12-27 so finished work merges faster. [Standing authorization](../AGENTS.md#standing-authorization) lets an agent merge its own pull request. Before the merge:
+
+1. `pnpm pr:status <number>` says PASSED for the current head and base, and the fail-closed self-review passed on that head.
+2. Every review thread and automated finding is settled, and required DEV SQL is applied and verified.
+3. The review field of the pull request names the reviewer and commit, or says "no human review". Never present an agent review as a human approval.
+4. Merge with `gh pr merge <number> --merge --match-head-commit <tested-sha>`. Never add `--admin` on `develop`: it also skips the thread rule.
+
+After the merge, verify `validation-gate` of the push run on the merge commit. A failure is reported and fixed forward before you call the change merged and verified.
+
+**`main`: one approval, or the owner's explicit OK.** The owner gives it in the conversation, for example "OK, you can handle the work". It covers the release pull request that ships this work, and an agent may then merge it with `--admin` in place of the missing approval. Before that merge:
+
+1. `release-gate` passed for the exact head and base. No OK replaces it, and GitHub does not check it for you.
+2. Every review thread is answered, because `--admin` skips that rule too.
+3. You told the owner what the release contains. It ships everything on `develop`, including other people's merged work.
+4. The pull request records who gave the OK, its scope and the exact SHA, with "no human review" when that is true.
+
+The OK does not carry over to other work or another release. It grants no manual SQL, provider or setting change. The release follows the [automated release](production/rollout.md#automated-release).
 
 ## One-time production setup
 
@@ -188,7 +231,7 @@ Set these up once. Read their live values before each release, and change them o
 | Setting | Expected | Where to look |
 |---|---|---|
 | `production` environment | Accepts only `main` and holds the secrets below | GitHub **Settings → Environments** |
-| `main` branch rules | Require `release-gate` and one review. If the rule names another check, follow the [gate policy](production/main-release-gate.md#1-policy-and-the-github-rule) and report it | GitHub **Settings → Rules** |
+| `main` branch rules | Target: require `release-gate` and one review. The rule still named `validation-gate` on 2026-12-27 ([enforcement](#policy-and-github-enforcement)). While it does, follow the [gate policy](production/main-release-gate.md#1-policy-and-the-github-rule) and report it | GitHub **Settings → Rules** |
 | Vercel projects | Automatic production domains are OFF and there are no deploy hooks, for web and API | The [readiness check](production/rollout.md#readiness-check) tests both |
 | Other triggers | Nothing else deploys `main`: `git.deploymentEnabled` in both `vercel.json` files turns it off | [Vercel Git deployments](#vercel-git-deployments) |
 | `PRODUCTION_ENABLED` | `true`. Set it last when you set up a new repository. Turning it off stops future releases, not a running one | `gh variable get PRODUCTION_ENABLED` |

@@ -17,6 +17,7 @@
     "lint:web:changed": "pnpm --filter web lint:changed",
     "lint:standards": "node scripts/dev/check-diff-standards.mjs",
     "lint:tests": "node scripts/dev/check-test-hygiene.mjs",
+    "docs:check": "node scripts/dev/check-docs.mjs",
     "test:delta": "node scripts/test-delta.cjs",
     "knip": "knip",
     "typecheck:web": "pnpm --filter web typecheck",
@@ -33,12 +34,13 @@
     "doctor": "node scripts/dev/doctor.mjs",
     "sonar:pr": "node scripts/ci/sonar-pr-status.mjs",
     "review:coderabbit": "node scripts/dev/coderabbit-review.mjs",
+    "issue:start": "node scripts/dev/issue-start.mjs",
     "pr:status": "node scripts/ci/pr-status.mjs",
     "ci:status": "gh run list --repo gymtracksaas/gymsas",
     "ci:logs": "gh run view --repo gymtracksaas/gymsas --log-failed",
     "ci:evidence": "gh run view --repo gymtracksaas/gymsas",
     "ci:run": "gh workflow run ci.yml --repo gymtracksaas/gymsas --ref develop",
-    "check:contract": "python3 scripts/ci/validate-customer-openapi.py docs/customer-domain-api-contract.yaml docs/payment-periods-api.yaml docs/demo-requests-api.yaml docs/admin-organizations-api.yaml docs/password-recovery-api.yaml docs/profile-photos-api.yaml",
+    "check:contract": "python3 scripts/ci/validate-customer-openapi.py docs/customer-domain-api-contract.yaml docs/payment-periods-api.yaml docs/demo-requests-api.yaml docs/admin-organizations-api.yaml docs/password-recovery-api.yaml docs/profile-photos-api.yaml docs/member-imports-api.yaml",
     "test:delivery": "node scripts/dev/require-test-files.mjs \"scripts/tests/*.test.mjs\" \"scripts/db/*.test.mjs\" \"scripts/delivery/*.test.mjs\" \"scripts/ci/*.test.mjs\" \"scripts/dev/*.test.mjs\" && node scripts/dev/run-node-tests.mjs \"scripts/tests/*.test.mjs\" \"scripts/db/*.test.mjs\" \"scripts/delivery/*.test.mjs\" \"scripts/ci/*.test.mjs\" \"scripts/dev/*.test.mjs\"",
     "check:web": "pnpm run lint:web && pnpm run typecheck:web && pnpm run test:web && pnpm run build:web",
     "check:api": "pnpm run lint:api && pnpm run typecheck:api && pnpm run test:api && pnpm run test:e2e:api && pnpm run build:api",
@@ -65,6 +67,6 @@
   },
   "devDependencies": {
     "@playwright/test": "1.66.1",
-    "knip": "^6.56.2"
+    "knip": "^6.58.0"
   }
 }

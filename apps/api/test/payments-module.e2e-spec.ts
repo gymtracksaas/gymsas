@@ -9,7 +9,6 @@ import { allowAllCredentialGateFor } from './support/credential-gate-test-double
 import { SupabaseJwtService } from '../src/auth/supabase-jwt.service.js';
 import { RbacRolloutState } from '../src/authorization/rbac-rollout.js';
 import { DatabaseModule } from '../src/database/database.module.js';
-import { DatabaseService } from '../src/database/database.service.js';
 import {
   MembershipPeriodsController,
   PaymentsController,
@@ -301,26 +300,6 @@ describe('PaymentsModule wiring (GYM-93)', () => {
       await app.close();
     }
   });
-
-  it('boots with an unreachable database URL, because the runtime client connects lazily', async () => {
-    const module = await Test.createTestingModule({
-      imports: [
-        ConfigModule.forRoot({ isGlobal: true, ignoreEnvFile: true }),
-        DatabaseModule,
-        PaymentsModule,
-      ],
-    }).compile();
-    const app = module.createNestApplication();
-    await app.init();
-
-    try {
-      expect(app.get(DatabaseService)).toBeInstanceOf(DatabaseService);
-      expect(app.get(FinancialReadService)).toBeInstanceOf(FinancialReadService);
-      expect(app.get(FinancialWriteService)).toBeInstanceOf(FinancialWriteService);
-    } finally {
-      await app.close();
-    }
-  });
 });
 
 describe('financial route contract over HTTP (GYM-93)', () => {
@@ -387,6 +366,7 @@ describe('financial route contract over HTTP (GYM-93)', () => {
         memberId,
         membershipId,
         state: 'paid',
+        memberCode: 124,
         recordedByEmail: 'collector@example.test',
         reversal: {
           id: reversalId,
@@ -421,7 +401,9 @@ describe('financial route contract over HTTP (GYM-93)', () => {
           siteId,
           memberId,
           membershipId,
+          memberCode: '124',
           periodState: 'paid',
+          receiptDetails: null,
           recordedBy: {
             id: authUserId,
             email: 'collector@example.test',
@@ -891,20 +873,27 @@ describe('cash summary and receipt filters over HTTP (issue 62)', () => {
 });
 
 describe('cash route contract over HTTP (issue 60)', () => {
-  it('toggles the payment PIN for an Owner and reports the stored state', async () => {
+  it('toggles the payment PIN for an Owner and records only a real change', async () => {
     const { app, harness } = await financialApp({ fixture: legacyFixture('owner') });
-    try {
-      await request(app.getHttpServer())
+    const requirePin = () =>
+      request(app.getHttpServer())
         .patch('/payments/cash-pin-policy')
         .set('Authorization', 'Bearer synthetic')
         .set('X-Organization-Id', organizationId)
         .send({ cashPinRequired: true })
         .expect(200)
         .expect({ cashPinRequired: true });
-      expect(harness.writes).toHaveLength(1);
-      expect(harness.writes[0]?.sql).toMatch(
-        /INSERT INTO app\.organization_cash_settings/,
-      );
+    const writtenTables = () =>
+      harness.writes.map(({ sql }) => /INSERT INTO ([a-z_.]+)/.exec(sql ?? '')?.[1]);
+    try {
+      await requirePin();
+      expect(writtenTables()).toEqual(['app.organization_cash_settings', 'private.audit_events']);
+      await requirePin();
+      expect(writtenTables()).toEqual([
+        'app.organization_cash_settings',
+        'private.audit_events',
+        'app.organization_cash_settings',
+      ]);
     } finally {
       await app.close();
     }

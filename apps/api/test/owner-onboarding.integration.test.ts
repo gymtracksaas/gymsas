@@ -128,6 +128,11 @@ describe('restricted-runtime Owner first-site command', () => {
         'payments',
         'period_settlements',
         'payment_reversals',
+        'member_site_moves',
+        'member_archive_events',
+        'member_reminders',
+        'staff_notifications',
+        'organization_message_texts',
         'staff_roles',
         'staff_role_permissions',
       ];

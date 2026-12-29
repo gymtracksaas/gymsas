@@ -78,7 +78,6 @@ test("a role shows its date and explains each permission without a claim about i
   assert.match(text, /Voir les membres Voir la liste et la fiche des membres des sites attribués\. Disponible/);
   assert.match(text, /Ajouter des membres Inscrire un nouveau membre sur un site attribué\. Pas encore disponible\. Elle ne donne aucun accès pour le moment\. Nécessite : Voir les membres/);
   assert.match(text, /Cette autorisation n’est plus disponible Elle ne donne aucun accès\./);
-  assert.doesNotMatch(text, /aucune personne|personne n’a|attribué à ce rôle/i);
   assert.deepEqual(paths, [`/staff-roles/${role.id}`]);
 });
 

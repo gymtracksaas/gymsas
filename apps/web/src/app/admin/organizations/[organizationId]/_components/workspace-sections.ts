@@ -22,6 +22,7 @@ export interface WorkspaceSection {
 export const WORKSPACE_SECTIONS = {
   overview: { id: "overview", label: "Overview", headingId: "org-details-heading" },
   sites: { id: "sites", label: "Sites", headingId: "sites-heading" },
+  subscription: { id: "subscription", label: "Subscription", headingId: "subscription-heading" },
   readiness: {
     id: "readiness",
     label: "Readiness & lifecycle",
@@ -53,6 +54,7 @@ export const WORKSPACE_SECTIONS = {
 export const WORKSPACE_SECTION_LIST: readonly WorkspaceSection[] = [
   WORKSPACE_SECTIONS.overview,
   WORKSPACE_SECTIONS.sites,
+  WORKSPACE_SECTIONS.subscription,
   WORKSPACE_SECTIONS.readiness,
   WORKSPACE_SECTIONS.ownerInvitation,
 ];

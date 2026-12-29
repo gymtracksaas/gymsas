@@ -20,7 +20,7 @@ function streamOf(text) {
 }
 
 function requestWith(body, headers = {}, { streamed = true } = {}) {
-  return new Request("http://localhost/book-demo/submit", {
+  return new Request("http://localhost/free-trial/submit", {
     method: "POST",
     ...(body === undefined
       ? {}

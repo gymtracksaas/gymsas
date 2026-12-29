@@ -20,8 +20,9 @@
 
 /** Where every successful authentication lands. */
 export const AUTH_ENTRY_PATH = "/start";
+export const REAUTHENTICATE_PATH = "/login?reauth=1";
 
-export const CALLBACK_PATH = "/auth/callback";
+const CALLBACK_PATH = "/auth/callback";
 const INVITE_PATH = "/invite";
 
 /**

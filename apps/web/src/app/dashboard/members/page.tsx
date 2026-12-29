@@ -1,4 +1,4 @@
-import { PRIMARY_ACTION_CLASS } from "@/components/actions";
+import { PRIMARY_ACTION_CLASS, SECONDARY_ACTION_CLASS } from "@/components/actions";
 import { Pagination } from "@/components/pagination";
 import { workspaceLinkClass } from "@/components/ui/link-styles";
 import { NativeSelect } from "@/components/ui/select";
@@ -11,6 +11,7 @@ import { StatusPill } from "@/components/status";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { createCustomerApiRequester } from "@/lib/api/customer-api";
+import { memberReference } from "@/lib/member-code";
 import { createMemberAction } from "./actions";
 import { AddMemberDialog } from "./_components/add-member-dialog";
 import { MemberForm } from "./_components/member-form";
@@ -18,13 +19,19 @@ import { MemberFailure } from "./_components/member-state";
 import { WorkspaceRefusal, resolveRefusedWorkspace } from "../_components/workspace-refusal";
 import { canReadMembers, pageRefusalMessage } from "../_lib/page-access";
 import { hasAppliedFilter } from "../_lib/applied-filters";
-import { filterBarClass, InitialsMark, RecordLink, recordListClass, recordRowClass } from "../_components/record-ui";
+import { filterBarClass, InitialsMark, recordInnerLinkClass, RecordLink, recordListClass, recordRowClass } from "../_components/record-ui";
+import { MemberPaymentActions } from "./_components/member-membership-summary";
 import { MembersWorkspace } from "./_components/members-workspace";
-import { canRegisterAndCollect } from "../deadlines/contracts";
+import { canRegisterWithoutCollect } from "../deadlines/contracts";
+import { canCreateMembership } from "../memberships/contracts";
+import { CodeButton } from "../deadlines/checkout-triggers";
+import { membershipDateText, membershipPaymentText } from "../_lib/membership-payment";
+import { workspaceHref } from "../_lib/workspace-href";
 import { checkoutCapabilities } from "../deadlines/checkout-capabilities";
 import { CheckoutWorkspace } from "../deadlines/checkout-workspace";
-import { CodeButton } from "../deadlines/checkout-triggers";
-import { canCreateMember, canFilterBySite, memberDetailHref, memberListHref, memberPageResponseValidator, memberSiteName, validUuid, type MemberListFilters, type MemberPage } from "./contracts";
+import { canCreateMember, canFilterBySite, memberDetailHref, memberFullName, memberListHref, memberPageResponseValidator, memberSiteName, validUuid, type MemberListFilters, type MemberPage } from "./contracts";
+import { autoArchiveHref } from "./auto-archive/contracts";
+import { archivedOn } from "./member-archive";
 import { REGISTER_COLLECT_LABEL } from "./register-contract";
 import type { MeContextOrganization } from "@/lib/api/me-context";
 import { selectedOrganization } from "@/app/dashboard/_lib/selected-organization";
@@ -53,7 +60,7 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
   const offset = /^\d+$/.test(offsetRaw) ? Number(offsetRaw) : -1;
   if ((params.q !== undefined && typeof params.q !== "string") || (params.siteId !== undefined && typeof params.siteId !== "string") ||
       (params.status !== undefined && typeof params.status !== "string") || (params.offset !== undefined && typeof params.offset !== "string") ||
-      q.length > 100 || (siteId && !validUuid(siteId)) || (status && status !== "active" && status !== "inactive") ||
+      q.length > 100 || (siteId && !validUuid(siteId)) || (status && status !== "active" && status !== "inactive" && status !== "archived") ||
       (params.afterId !== undefined && (typeof params.afterId !== "string" || !validUuid(params.afterId))) ||
       !Number.isSafeInteger(offset) || offset < 0 || offset > MAX_OFFSET) {
     return <MemberFailure clearHref={clearHref} failure="validation" />;
@@ -63,8 +70,10 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
   if (params.afterId) query.set("afterId", params.afterId);
   if (q) query.set("q", q);
   if (siteId) query.set("siteId", siteId.toLowerCase());
-  if (status) query.set("status", status);
+  if (status === "archived") query.set("archived", "true");
+  else if (status) query.set("status", status);
   const selectedId = selection.organizationId.toLowerCase();
+  query.set("include", "membership-summary");
   const result = await request<MemberPage>({
     path: `/members?${query}`,
     organizationId: selectedId,
@@ -88,8 +97,11 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
   // Presentation only: a custom role sees Add member only with the live
   // members.create grant; the API enforces it again on dispatch.
   const canCreate = canCreateMember(organization);
-  const registerHref = canRegisterAndCollect(organization)
+  const registerHref = canRegisterWithoutCollect(organization)
     ? `/dashboard/members/register?organization=${encodeURIComponent(organizationId)}`
+    : null;
+  const importHref = organization.role === "owner" && !readOnly
+    ? `/dashboard/members/import?organization=${encodeURIComponent(organizationId)}`
     : null;
   const filters = { q: q || undefined, siteId: siteId || undefined, status: status || undefined };
   return (
@@ -99,6 +111,16 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
         actions={
           <>
             <CodeButton />
+            {result.data.autoArchive === true ? (
+              <Link className={SECONDARY_ACTION_CLASS} href={autoArchiveHref(organizationId)} prefetch={false}>
+                Archivage automatique
+              </Link>
+            ) : null}
+            {importHref ? (
+              <Link className={SECONDARY_ACTION_CLASS} href={importHref} prefetch={false}>
+                Importer
+              </Link>
+            ) : null}
             {registerHref ? (
               <Link aria-haspopup="dialog" scroll={false} className={PRIMARY_ACTION_CLASS} href={registerHref} prefetch={false}>
                 {REGISTER_COLLECT_LABEL}
@@ -109,6 +131,7 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
                 <MemberForm
                   action={createMemberAction}
                   organizationId={organizationId}
+                  isOwner={organization.role === "owner"}
                   sites={sites.map(({ id, name }) => ({ id, name }))}
                 />
               </AddMemberDialog>
@@ -148,7 +171,7 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
               id="member-search"
               maxLength={100}
               name="q"
-              placeholder="Nom, téléphone ou matricule"
+              placeholder="Nom, téléphone ou code"
             />
           </div>
           {canFilterBySite(organization) ? (
@@ -175,6 +198,7 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
               <option value="">Tous les statuts</option>
               <option value="active">Actif</option>
               <option value="inactive">Inactif</option>
+              <option value="archived">Archivés</option>
             </NativeSelect>
           </div>
           {clearHref ? (
@@ -218,28 +242,43 @@ function MemberRows({ page, organization, canCreate, filters, offset }: { page: 
       <ul className={recordListClass}>
         {page.items.map((member) => (
           <li className={recordRowClass} key={member.id}>
-            <InitialsMark name={`${member.firstName} ${member.lastName}`} />
-            <div className="min-w-0 flex-1 lg:flex lg:items-center lg:gap-6">
-              <p className="min-w-0 break-words lg:flex-1">
-                <span className="font-medium">
-                  {member.firstName} {member.lastName}
-                </span>
-                {member.memberNumber ? (
-                  <>
-                    {" "}
-                    <span className="text-sm whitespace-nowrap text-muted-foreground tabular-nums">{member.memberNumber}</span>
-                  </>
-                ) : null}
-              </p>
-              <p className="mt-0.5 min-w-0 text-sm break-words text-muted-foreground tabular-nums lg:mt-0 lg:flex-1">
-                {member.phone ?? "Sans téléphone"} · {memberSiteName(organization, member.siteId)}
-              </p>
+            <InitialsMark name={memberFullName(member)} />
+            <div className="min-w-0 flex-1">
+              <div className="lg:flex lg:items-center lg:gap-6">
+                <p className="min-w-0 break-words lg:flex-1">
+                  <span className="font-medium">
+                    {memberFullName(member)}
+                  </span>
+                  {memberReference(member) ? (
+                    <>
+                      {" "}
+                      <span className="text-sm whitespace-nowrap text-muted-foreground tabular-nums">{memberReference(member)}</span>
+                    </>
+                  ) : null}
+                </p>
+                <p className="mt-0.5 min-w-0 text-sm break-words text-muted-foreground tabular-nums lg:mt-0 lg:flex-1">
+                  {member.phone ?? "Sans téléphone"} · {memberSiteName(organization, member.siteId)}
+                </p>
+              </div>
+              <MemberSummaryFacts
+                canCreateMembership={canCreateMembership(organization) && member.status === "active" && !member.archivedAt}
+                member={member}
+                organizationId={organizationId}
+                siteName={memberSiteName(organization, member.siteId)}
+              />
             </div>
-            <StatusPill
-              label={member.status === "active" ? "Actif" : "Inactif"}
-              tone={member.status === "active" ? "positive" : "neutral"}
-            />
-            <RecordLink href={memberDetailHref(member.id, organizationId, profileFilters)}>Voir le membre</RecordLink>
+            {member.archivedAt ? (
+              <StatusPill
+                label={`Archivé le ${archivedOn(member.archivedAt, organization.sites.find(({ id }) => id.toLowerCase() === member.siteId.toLowerCase())?.timezone)}`}
+                tone="neutral"
+              />
+            ) : (
+              <StatusPill
+                label={member.status === "active" ? "Actif" : "Inactif"}
+                tone={member.status === "active" ? "positive" : "neutral"}
+              />
+            )}
+            <RecordLink href={memberDetailHref(member.id, organizationId, profileFilters)} scroll={false}>Voir le membre</RecordLink>
           </li>
         ))}
       </ul>
@@ -249,4 +288,24 @@ function MemberRows({ page, organization, canCreate, filters, offset }: { page: 
       Résultats {offset + (page.items.length ? 1 : 0)}–{offset + page.items.length}
     </Pagination>
   </>;
+}
+
+function MemberSummaryFacts({ canCreateMembership, member, organizationId, siteName }: {
+  canCreateMembership: boolean;
+  member: MemberPage["items"][number];
+  organizationId: string;
+  siteName: string;
+}) {
+  const summary = member.membershipSummary;
+  if (summary === undefined) return null;
+  return <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
+    {summary === null ? <>
+      <p>Sans abonnement</p>
+      {canCreateMembership ? <Link className={recordInnerLinkClass} href={workspaceHref("/dashboard/memberships/new", organizationId, { memberId: member.id })} scroll={false} prefetch={false}>Ajouter un abonnement</Link> : null}
+    </> : <>
+      <p className="font-medium">{membershipPaymentText(summary)}</p>
+      <p className="text-muted-foreground tabular-nums">{membershipDateText(summary)}</p>
+      <div className="relative z-10"><MemberPaymentActions member={member} siteName={siteName} summary={summary} /></div>
+    </>}
+  </div>;
 }

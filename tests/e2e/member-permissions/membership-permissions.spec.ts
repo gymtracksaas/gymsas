@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { test, expect } from "./journey-fixtures.ts";
-import { signIn, chooseMembershipMember } from "./browser-steps.ts";
+import { signIn, chooseMembershipMember, choosePayment, oneMonthEnd } from "./browser-steps.ts";
 import {
   JOURNEY_FIXTURES,
   JOURNEY_SITES,
@@ -76,8 +76,9 @@ test("custom role with all membership co-grants creates a membership", async ({ 
   const planId = randomUUID();
   const memberName = `Grant${stamp} Member`;
   const planName = `Grant Plan ${stamp}`;
-  const { start, end } = dates();
-  const grants = ["memberships.create", "memberships.read", "members.read", "plans.read"];
+  const { start } = dates();
+  const end = oneMonthEnd(start);
+  const grants = ["memberships.create", "memberships.read", "members.read", "plans.read", "periods.generate", "periods.read"];
 
   try {
     await test.step("arrange an active member and plan", async () => {
@@ -98,8 +99,9 @@ test("custom role with all membership co-grants creates a membership", async ({ 
         await chooseMembershipMember(page, `Grant${stamp}`, memberName);
         await page.getByLabel("Formule", { exact: true }).selectOption({ label: `${planName} · 120,00 MAD` });
         await page.getByLabel("Date de début", { exact: true }).fill(start);
-        await page.getByLabel("Date de fin", { exact: true }).fill(end);
-        await page.getByRole("button", { name: "Créer un abonnement", exact: true }).click();
+        await expect(page.getByRole("radio", { name: "Encaisser", exact: true }), "a role without collection only records an unpaid membership").toHaveCount(0);
+        await choosePayment(page, "Non payé");
+        await page.getByRole("button", { name: "Enregistrer non payé · 120,00 MAD", exact: true }).click();
         await page.getByRole("dialog", { name: "Abonnement créé" }).getByRole("link", { name: "Voir l’abonnement" }).click();
         await expect(page, "creation lands on its membership detail").toHaveURL(/\/dashboard\/memberships\/[0-9a-f-]{36}/, { timeout: 30_000 });
       });

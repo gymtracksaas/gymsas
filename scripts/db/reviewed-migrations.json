@@ -12,5 +12,66 @@
       "data rewrite"
     ],
     "reason": "Fills only empty Owner names and emails, from the one application that created the same membership. Never overwrites a value, and a second run changes nothing."
+  },
+  "20261227230805_member_codes.sql": {
+    "checksum": "a935c0f3a31a798eb5f95c1b0fb536e0d74bd973893417aa51a9a12a6163e907",
+    "risks": [
+      "data rewrite"
+    ],
+    "reason": "Fills only the new member_code column of app.customers, once, from 100 in creation order inside each organization. No existing value changes, and the previous API keeps registering members because a trigger assigns the code."
+  },
+  "20261228005500_gym_history.sql": {
+    "checksum": "590ee501aa3ba1b615302fdb327a197da02e72f0a4f7ba961d4fb8a2441147f8",
+    "risks": [
+      "data rewrite"
+    ],
+    "reason": "Marks existing payment reversals and staff, role and Owner site actions as visible to the gym Owner. Fills only the new columns of private.audit_events and adds the amount, membership and field name to reversal metadata. No row is removed, no existing value is replaced, and unclear lines stay private."
+  },
+  "20261228024000_member_site_moves.sql": {
+    "checksum": "dfdc1a4865cbcfb7eb7bf257ac46d0392e3270f9fe83397cd1fd941927636e6e",
+    "risks": [
+      "DROP",
+      "ALTER TABLE DROP"
+    ],
+    "reason": "Replaces two foreign keys under the same names in the same transaction so that memberships and periods follow the site of their member, and extends the permission key check with members.move. No row, column or table is removed, and the previous API keeps working."
+  },
+  "20261228113000_unpaid_memberships.sql": {
+    "checksum": "cfbefa21dc68ff79d8bad3c298e8a6bab854c31b58c8124ee503e61825f3fec3",
+    "risks": [
+      "data rewrite"
+    ],
+    "reason": "Fills only the new origin column of app.membership_periods, once, from the price, the exemption and the first payment of each period. No row is removed and no existing value changes. The previous API keeps working because it never updates a period and a trigger sets the origin of each new one."
+  },
+  "20261228131059_member_archive.sql": {
+    "checksum": "1dbe1bac659ee92e030fee3880c9c323b8d52526d72288631fae298a2ca4602d",
+    "risks": [
+      "DROP",
+      "ALTER TABLE DROP"
+    ],
+    "reason": "Extends the permission key check of staff roles with members.archive by replacing the constraint under the same name in the same transaction. Adds one empty column, one partial index, one append-only table and one controlled function. No row, column or table is removed, and the previous API keeps working because it never reads the new column."
+  },
+  "20261228140000_gym_subscription_payments.sql": {
+    "checksum": "e5b3e1503d8f1fc7824b44a01bd21127163e3d79764fc429679083667015fd5f",
+    "risks": [
+      "data rewrite"
+    ],
+    "reason": "Fills only the new base_ends_at column of app.gym_subscriptions from the existing ends_at where ends_at is set. No row is removed, no existing column value changes, and the previous API keeps working."
+  },
+  "20261228170000_member_full_name.sql": {
+    "checksum": "ef02b24fc430bd25a8bf1e0dae580071ad68c7c2038c31f3cfb2f746c18c274e",
+    "risks": [
+      "DROP",
+      "ALTER TABLE DROP",
+      "data rewrite"
+    ],
+    "reason": "Adds full_name to app.customers, backfills only the new full_name column from existing first_name and last_name without altering existing values, relaxes first_name/last_name checks to allow NULL when a member is saved with full_name only, updates generated search columns to cover full_name, adds a BEFORE INSERT OR UPDATE trigger so the previous API keeps working when writing first_name/last_name, and replaces private.payment_receipt_details in the same transaction to also expose full_name while preserving non-null first_name/last_name columns."
+  },
+  "20261229030000_gym_closures.sql": {
+    "checksum": "b8320065bc363c14697a0e126b03825cde456e35e40a9bc557641278786f8c8e",
+    "risks": [
+      "DROP",
+      "ALTER TABLE DROP"
+    ],
+    "reason": "Replaces the message-text and staff-permission CHECK constraints under the same names in the same transaction to add closure, replaces private.payment_receipt_details to expose the original period dates, and replaces two membership triggers to allow only closure-ledger date moves of memberships and moved renewal chains. Adds empty closure tables, indexes, RLS policies and set-based functions with paginated preview/detail (default 25, max 100), renewal-chain moves recorded in the extension ledger, and per-chain undo that skips changed or unmanageable renewal chains; no row, column or table is removed, and payments, receipts and the previous API keep working."
   }
 }

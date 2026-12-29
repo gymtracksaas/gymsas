@@ -15,6 +15,7 @@ import {
   type RegistrationPlanOption,
 } from "../register-options";
 import { RegisterCollectForm, type RegisterAnotherStatus, type RegisterSite } from "./register-collect-form";
+import { EMPTY_MEMBER_PREFILL, type MemberPrefill } from "../../_lib/member-prefill";
 
 export function RegisterCollectWorkspace({
   attemptScope,
@@ -24,8 +25,11 @@ export function RegisterCollectWorkspace({
   plansFetchedAt,
   cashPinRequired,
   hasCashPin,
+  canCollect,
+  isOwner = false,
   sessionRevision,
   listHref,
+  prefill = EMPTY_MEMBER_PREFILL,
 }: {
   attemptScope: string;
   organizationId: string;
@@ -34,8 +38,11 @@ export function RegisterCollectWorkspace({
   plansFetchedAt: number;
   cashPinRequired: boolean;
   hasCashPin: boolean;
+  canCollect: boolean;
+  isOwner?: boolean;
   sessionRevision: string | null;
   listHref: string;
+  prefill?: MemberPrefill;
 }) {
   const { read, invalidate, scopeOrganizationId } = useViewData();
   const [plans, setPlans] = useState(initialPlans);
@@ -74,9 +81,10 @@ export function RegisterCollectWorkspace({
     if (receiptContradictsPlanOptions(plans, receipt)) invalidate("plan-changed");
   }, [plans, invalidate]);
 
+  const [keptSiteId, setKeptSiteId] = useState("");
   const [pinRequiredByServer, setPinRequiredByServer] = useState(false);
 
-  function registerAnother(pinDemanded: boolean) {
+  function registerAnother(pinDemanded: boolean, siteId: string) {
     if (status === "loading") return;
     request.current?.abort();
     const controller = new AbortController();
@@ -98,6 +106,7 @@ export function RegisterCollectWorkspace({
       if (controller.signal.aborted) return;
       setPlans(data);
       if (pinDemanded) setPinRequiredByServer(true);
+      setKeptSiteId(siteId);
       setRound((current) => current + 1);
       setStatus("idle");
     }, (error: unknown) => {
@@ -126,11 +135,15 @@ export function RegisterCollectWorkspace({
       attemptScope={attemptScope}
       cashPinRequired={cashPinRequired || pinRequiredByServer}
       hasCashPin={hasCashPin}
+      canCollect={canCollect}
+      isOwner={isOwner}
+      keptSiteId={keptSiteId}
       listHref={listHref}
       onReceipt={checkReceipt}
       onRegisterAnother={registerAnother}
       organizationId={organizationId}
       plans={plans}
+      prefill={round === 0 ? prefill : EMPTY_MEMBER_PREFILL}
       restarted={round > 0}
       sites={sites}
     />

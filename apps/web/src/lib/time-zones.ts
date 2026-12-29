@@ -5,7 +5,7 @@ export interface TimeZoneOption {
 }
 
 export const DEFAULT_TIME_ZONE = "Africa/Casablanca";
-export const TIME_ZONE_PAGE_SIZE = 50;
+const TIME_ZONE_PAGE_SIZE = 50;
 
 const TIME_ZONE_ALIASES: Readonly<Record<string, readonly string[]>> = {
   "Africa/Casablanca": ["morocco", "maroc"],

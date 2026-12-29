@@ -63,7 +63,7 @@ export type CustomerApiResult<T> =
 export interface CustomerApiRequest<T = unknown> {
   path: string;
   organizationId: string | string[] | undefined;
-  method?: "GET" | "POST" | "PATCH";
+  method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
   body?: unknown;
   idempotencyKey?: string;
   validateResponse: ResponseValidator<T>;
@@ -86,7 +86,7 @@ export type CustomerApiMutationResult<T> =
 
 export type CustomerApiMutationRequest<T> =
   Omit<CustomerApiRequest<T>, "authorizeOrganization" | "deadlineCsvSignal" | "workspace" | "method"> &
-  { method: "POST" | "PATCH" };
+  { method: "POST" | "PUT" | "PATCH" | "DELETE" };
 
 export type CustomerApiLookupRequest<T> =
   Omit<CustomerApiRequest<T>, "authorizeOrganization" | "deadlineCsvSignal" | "workspace" | "method" | "body" | "idempotencyKey" | "path"> &
@@ -144,7 +144,7 @@ function isCustomerPath(path: string): boolean {
   }
   const queryStart = path.indexOf("?");
   const rawPath = queryStart < 0 ? path : path.slice(0, queryStart);
-  if (!/^\/(?:access-check|announcements|members|membership-plans|memberships|staff-roles|staff|sites|membership-deadlines|payments|membership-periods)(?:\/[A-Za-z0-9_-]+)*$/.test(rawPath)) {
+  if (!/^\/(?:access-check|announcements|notifications|members|membership-plans|memberships|staff-roles|staff|sites|membership-deadlines|payments|membership-periods|history|message-texts|gym-details|setup-checklist|closures)(?:\/[A-Za-z0-9_-]+)*$|^\/subscription$/.test(rawPath)) {
     return false;
   }
   try {
@@ -229,7 +229,7 @@ export function createCustomerApiRequester(
     authoritative = false,
   ): Promise<CustomerApiResult<T>> {
     const method = request.method ?? "GET";
-    const mutation = method === "POST" || method === "PATCH";
+    const mutation = method !== "GET";
     const callerSignal = request.signal;
     const preDispatchFailure = (
       reason: CustomerFailure,

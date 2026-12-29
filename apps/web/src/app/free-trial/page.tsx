@@ -1,0 +1,100 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+
+import { DEMO_REQUEST_PAGE_COPY } from "@/lib/ui/demo-request.ts";
+import TrialRequestForm from "./trial-request-form";
+
+export const metadata: Metadata = {
+  title: "Essai gratuit de 14 jours · Gymtrack",
+  description:
+    "Demandez un essai gratuit de Gymtrack pour votre salle de sport. Une personne vérifie chaque demande.",
+};
+
+const FOCUS =
+  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background";
+
+const NAV_LINK = `inline-flex min-h-11 items-center rounded-full px-3 text-sm font-medium text-foreground transition hover:bg-foreground/5 ${FOCUS}`;
+
+export default function TrialRequestPage() {
+  return (
+    <div
+      className="flex min-h-screen flex-col bg-sidebar text-foreground"
+      id="top"
+      lang="fr"
+    >
+      <a
+        className={`sr-only focus:not-sr-only focus:absolute focus:top-4 focus:left-4 focus:z-50 focus:inline-flex focus:min-h-11 focus:items-center focus:rounded-full focus:bg-primary focus:px-5 focus:text-sm focus:font-semibold focus:text-primary-foreground ${FOCUS}`}
+        href="#contenu"
+      >
+        Aller au contenu
+      </a>
+
+      <header className="border-b border-border">
+        <div className="mx-auto flex w-full max-w-2xl flex-wrap items-center justify-between gap-3 px-4 py-4 sm:px-6">
+          <Link
+            className={`inline-flex items-baseline rounded-lg text-xl font-semibold tracking-tight ${FOCUS}`}
+            href="/"
+            aria-label="Gymtrack, accueil"
+          >
+            Gymtrack<span className="text-primary" aria-hidden="true">.</span>
+          </Link>
+          <nav className="flex items-center gap-1" aria-label="Navigation">
+            <Link className={NAV_LINK} href="/">
+              Accueil
+            </Link>
+            <Link className={NAV_LINK} href="/login" prefetch={false}>
+              Se connecter
+            </Link>
+          </nav>
+        </div>
+      </header>
+
+      <main className="flex-1 px-4 py-10 sm:px-6 sm:py-14" id="contenu">
+        <div className="mx-auto w-full max-w-2xl">
+          <section aria-labelledby="trial-title">
+            <div className="flex items-center gap-3">
+              <p className="text-sm font-medium text-muted-foreground">
+                {DEMO_REQUEST_PAGE_COPY.eyebrow}
+              </p>
+            </div>
+            <h1
+              className="mt-4 text-balance text-3xl font-semibold tracking-tight break-words sm:text-4xl"
+              id="trial-title"
+            >
+              {DEMO_REQUEST_PAGE_COPY.title}
+            </h1>
+            <p className="mt-3 max-w-xl text-[15px] leading-relaxed text-muted-foreground sm:text-base">
+              {DEMO_REQUEST_PAGE_COPY.lead}
+            </p>
+            <p className="mt-2 max-w-xl text-sm leading-relaxed text-muted-foreground">
+              {DEMO_REQUEST_PAGE_COPY.note}
+            </p>
+          </section>
+
+          <section
+            aria-label="Formulaire de demande d’essai gratuit"
+            className="mt-8 rounded-3xl bg-card p-5 text-card-foreground sm:p-7"
+          >
+            <TrialRequestForm />
+          </section>
+        </div>
+      </main>
+
+      <footer className="border-t border-border">
+        <div className="mx-auto flex w-full max-w-2xl flex-wrap items-center justify-between gap-3 px-4 py-6 sm:px-6">
+          <p className="text-sm text-muted-foreground">
+            Gestion de salles de sport au Maroc.
+          </p>
+          <div className="flex flex-wrap items-center gap-1">
+            <Link className={NAV_LINK} href="/">
+              Retour à l’accueil
+            </Link>
+            <Link className={NAV_LINK} href="/login" prefetch={false}>
+              Se connecter
+            </Link>
+          </div>
+        </div>
+      </footer>
+    </div>
+  );
+}

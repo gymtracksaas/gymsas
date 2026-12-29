@@ -27,15 +27,15 @@ const SITES = [
 ];
 
 const INITIAL_MEMBERS: readonly DemoMember[] = [
-  { id: "m1", siteId: "atlas", name: "Hamza R.", code: "GT-001042", plan: "Mensuel", due: "il y a 5 jours", amountMad: 300, status: "En retard", tone: "retard" },
-  { id: "m2", siteId: "atlas", name: "Anas T.", code: "GT-001089", plan: "Mensuel", due: "demain", amountMad: 300, status: "À renouveler", tone: "renouv" },
-  { id: "m3", siteId: "atlas", name: "Salma E.", code: "GT-001104", plan: "Trimestriel", due: "dans 3 jours", amountMad: 800, status: "À renouveler", tone: "renouv" },
-  { id: "m4", siteId: "atlas", name: "Youssef B.", code: "GT-001118", plan: "Mensuel", due: "dans 24 jours", amountMad: 300, status: "Actif", tone: "actif" },
-  { id: "m5", siteId: "atlas", name: "Imane K.", code: "GT-001135", plan: "Annuel", due: "dans 4 mois", amountMad: 2400, status: "Actif", tone: "actif" },
-  { id: "m6", siteId: "ocean", name: "Mehdi A.", code: "GT-002014", plan: "Mensuel", due: "il y a 2 jours", amountMad: 350, status: "En retard", tone: "retard" },
-  { id: "m7", siteId: "ocean", name: "Kenza M.", code: "GT-002029", plan: "Trimestriel", due: "dans 4 jours", amountMad: 900, status: "À renouveler", tone: "renouv" },
-  { id: "m8", siteId: "ocean", name: "Othmane L.", code: "GT-002041", plan: "Mensuel", due: "dans 19 jours", amountMad: 350, status: "Actif", tone: "actif" },
-  { id: "m9", siteId: "ocean", name: "Nadia S.", code: "GT-002058", plan: "Semestriel", due: "dans 3 mois", amountMad: 1600, status: "Actif", tone: "actif" },
+  { id: "m1", siteId: "atlas", name: "Hamza R.", code: "142", plan: "Mensuel", due: "il y a 5 jours", amountMad: 300, status: "En retard", tone: "retard" },
+  { id: "m2", siteId: "atlas", name: "Anas T.", code: "189", plan: "Mensuel", due: "demain", amountMad: 300, status: "À renouveler", tone: "renouv" },
+  { id: "m3", siteId: "atlas", name: "Salma E.", code: "204", plan: "Trimestriel", due: "dans 3 jours", amountMad: 800, status: "À renouveler", tone: "renouv" },
+  { id: "m4", siteId: "atlas", name: "Youssef B.", code: "218", plan: "Mensuel", due: "dans 24 jours", amountMad: 300, status: "Actif", tone: "actif" },
+  { id: "m5", siteId: "atlas", name: "Imane K.", code: "235", plan: "Annuel", due: "dans 4 mois", amountMad: 2400, status: "Actif", tone: "actif" },
+  { id: "m6", siteId: "ocean", name: "Mehdi A.", code: "314", plan: "Mensuel", due: "il y a 2 jours", amountMad: 350, status: "En retard", tone: "retard" },
+  { id: "m7", siteId: "ocean", name: "Kenza M.", code: "329", plan: "Trimestriel", due: "dans 4 jours", amountMad: 900, status: "À renouveler", tone: "renouv" },
+  { id: "m8", siteId: "ocean", name: "Othmane L.", code: "341", plan: "Mensuel", due: "dans 19 jours", amountMad: 350, status: "Actif", tone: "actif" },
+  { id: "m9", siteId: "ocean", name: "Nadia S.", code: "358", plan: "Semestriel", due: "dans 3 mois", amountMad: 1600, status: "Actif", tone: "actif" },
 ];
 
 export function HomePreviewBoard() {
@@ -103,7 +103,7 @@ export function HomePreviewBoard() {
               Réinitialiser
             </Button>
           ) : null}
-          <span className={styles.fake}>Démo interactive · fictif</span>
+          <span className={styles.fake}>Exemple interactif · fictif</span>
         </div>
       </div>
 

@@ -1,10 +1,8 @@
-import { createRequire } from 'node:module';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-const require = createRequire(new URL('../../apps/api/package.json', import.meta.url));
-const ts = require('typescript');
+import ts from '../dev/ts-api.mjs';
 export function violations(source, name = 'journey.ts') {
   const file = ts.createSourceFile(name, source, ts.ScriptTarget.Latest, true);
   const failures = [];

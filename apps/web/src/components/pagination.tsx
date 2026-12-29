@@ -5,6 +5,14 @@ import { Button } from "@/components/ui/button";
 
 import { outlinedLinkClass } from "@/components/ui/link-styles";
 
+export type PaginationNavigation = "push" | "replace" | "document";
+
+const linkModes = {
+  push: {},
+  replace: { replace: true, scroll: false },
+  document: { target: "_top" },
+} as const;
+
 export function Pagination({
   label,
   previous,
@@ -12,6 +20,9 @@ export function Pagination({
   children,
   appearance = "range",
   linkClassName = outlinedLinkClass,
+  navigation = "push",
+  previousLabel = "Page précédente",
+  nextLabel = "Page suivante",
 }: {
   label: string;
   previous?: string | null;
@@ -19,20 +30,24 @@ export function Pagination({
   children?: ReactNode;
   appearance?: "range" | "operational";
   linkClassName?: string;
+  navigation?: PaginationNavigation;
+  previousLabel?: string;
+  nextLabel?: string;
 }) {
+  const mode = linkModes[navigation];
   if (appearance === "operational") {
     return (
       <nav aria-label={label} className="flex flex-wrap gap-3">
-        {previous && <Button asChild size="operational" variant="outline"><Link href={previous} prefetch={false}>Page précédente</Link></Button>}
-        {next && <Button asChild size="operational" variant="outline"><Link href={next} prefetch={false}>Page suivante</Link></Button>}
+        {previous && <Button asChild size="operational" variant="outline"><Link {...mode} href={previous} prefetch={false}>{previousLabel}</Link></Button>}
+        {next && <Button asChild size="operational" variant="outline"><Link {...mode} href={next} prefetch={false}>{nextLabel}</Link></Button>}
       </nav>
     );
   }
   return (
     <nav aria-label={label} className="flex flex-wrap items-center justify-between gap-3">
-      {previous ? <Link className={linkClassName} href={previous} prefetch={false}>Page précédente</Link> : <span />}
+      {previous ? <Link {...mode} className={linkClassName} href={previous} prefetch={false}>{previousLabel}</Link> : <span />}
       <span className="text-sm text-muted-foreground tabular-nums">{children}</span>
-      {next && <Link className={linkClassName} href={next} prefetch={false}>Page suivante</Link>}
+      {next && <Link {...mode} className={linkClassName} href={next} prefetch={false}>{nextLabel}</Link>}
     </nav>
   );
 }

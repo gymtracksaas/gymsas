@@ -39,6 +39,9 @@ const migrationDir = new URL('../../../supabase/migrations/', import.meta.url);
 const { inspectCatalog, verifySnapshot, verifyLocalMigrations } = await import(
   new URL('../../../scripts/db/verify-state.mjs', import.meta.url).href
 );
+const { sessionPlatformFixture } = await import(
+  new URL('../../../scripts/db/session-platform-fixture.ts', import.meta.url).href
+) as { sessionPlatformFixture: string };
 const { pg17CreatorFixture } = await import(new URL('../../../scripts/db/verify-state.mjs', import.meta.url).href);
 const id = (n: number) =>
   `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
@@ -73,7 +76,7 @@ let migrationClient: ReturnType<typeof postgres>;
 
 beforeAll(async () => {
   await admin.unsafe(`CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;
-    CREATE SCHEMA auth; CREATE TABLE auth.users (id uuid PRIMARY KEY);
+    CREATE SCHEMA auth; CREATE TABLE auth.users (id uuid PRIMARY KEY); ${sessionPlatformFixture}
     CREATE SCHEMA storage;
     CREATE TABLE storage.objects (id uuid PRIMARY KEY, bucket_id text NOT NULL);
     ALTER TABLE storage.objects ENABLE ROW LEVEL SECURITY;
@@ -211,7 +214,11 @@ beforeAll(async () => {
       organizations: Record<string, unknown>[];
       memberships: Record<string, unknown>[];
     };
-    for (const organization of clone.organizations) delete organization['status'];
+    for (const organization of clone.organizations) {
+      delete organization['status'];
+      delete organization['address'];
+      delete organization['logo_version'];
+    }
     for (const membership of clone.memberships) {
       delete membership['custom_role_id'];
       delete membership['display_name'];
@@ -323,6 +330,7 @@ it('uses the actual restricted login role and has effective RLS on every busines
     roleEditSchemaReady: true,
     staffCreationSchemaReady: true,
     assignmentEditSchemaReady: true,
+    sessionExpirySchemaReady: true,
   });
 });
 
@@ -333,7 +341,8 @@ it('keeps active and expired credential-gated identities outside every business 
   const businessTables = [
     'organizations', 'sites', 'site_assignments', 'staff_memberships', 'customers',
     'announcement_people', 'announcement_reads', 'announcement_roles', 'announcement_sites', 'announcements', 'membership_plans', 'memberships', 'membership_periods', 'payments',
-    'period_settlements', 'payment_reversals', 'staff_roles', 'staff_role_permissions',
+    'period_settlements', 'payment_reversals', 'staff_roles', 'staff_role_permissions', 'member_site_moves', 'member_archive_events', 'member_reminders', 'staff_notifications',
+    'organization_message_texts',
   ];
   try {
     await admin`INSERT INTO private.credential_gates
@@ -637,7 +646,22 @@ it('returns the organization workspace with exact detail-read parity in one snap
     adminLifecycle.getReadiness({ id: platformAdmin }, atlas),
     ownerInvitations.listPending({ id: platformAdmin }, atlas),
   ]);
-  expect(workspace).toEqual({ organization, sites, readiness, invitations });
+  const existingAccess = {
+    id: expect.any(String), planName: 'Existing access', trial: false, memberLimit: null,
+    startsAt: organization.createdAt.toISOString(), endsAt: null,
+  };
+  expect(workspace).toEqual({
+    organization, sites, readiness, invitations,
+    subscription: {
+      current: { ...existingAccess, state: 'active' },
+      items: [{ ...existingAccess, priceMinor: null, durationMonths: null, cancelledAt: null }],
+      plans: [],
+      payments: [],
+      extensions: [],
+      memberCount: 0,
+      lastActivityAt: null,
+    },
+  });
 });
 
 it('rejects malformed and unknown workspace identifiers without leaking organization presence', async () => {
@@ -959,10 +983,6 @@ it('counts active Owners for readiness and commits lifecycle status with audit a
     slug: 'lifecycle-readiness',
   });
   const noSite = await adminLifecycle.getReadiness({ id: platformAdmin }, organization.id);
-  await database.withIdentity(platformAdmin, async (tx) => {
-    expect(await tx.execute(sql`SELECT id FROM app.staff_memberships WHERE organization_id = ${organization.id}`))
-      .toHaveLength(0);
-  });
   await database.withIdentity(platformAdmin, async (tx) => {
     expect(await tx.execute(sql`SELECT id FROM app.staff_memberships WHERE organization_id = ${organization.id}`))
       .toHaveLength(0);
@@ -1618,15 +1638,12 @@ describe('Admin Lite reconciliation paths', () => {
     if (!name) throw new Error(`Missing migration ${prefix}`);
     return readFileSync(new URL(name, migrationDir), 'utf8');
   };
-  // The role is created once per cluster by the top-level suite; reuse it when
-  // building additional databases in the same cluster.
-  const guardRuntimeRole = (sqlText: string) =>
+  const guardClusterRoles = (sqlText: string) =>
     sqlText.replace(
-      /CREATE ROLE gymtrack_runtime[\s\S]*?NOINHERIT;/,
-      () => `DO $$ BEGIN
-        IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'gymtrack_runtime') THEN
-          CREATE ROLE gymtrack_runtime NOLOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB
-            NOCREATEROLE NOREPLICATION NOINHERIT;
+      /CREATE ROLE (gymtrack_(?:runtime|archive))[\s\S]*?NOINHERIT;/,
+      (statement: string, role: string) => `DO $$ BEGIN
+        IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '${role}') THEN
+          ${statement}
         END IF;
       END $$;`,
     );
@@ -1652,7 +1669,7 @@ describe('Admin Lite reconciliation paths', () => {
       max: 1,
       onnotice: () => {},
     });
-    await transitional.unsafe(`CREATE SCHEMA auth; CREATE TABLE auth.users (id uuid PRIMARY KEY);
+    await transitional.unsafe(`CREATE SCHEMA auth; CREATE TABLE auth.users (id uuid PRIMARY KEY); ${sessionPlatformFixture}
       CREATE SCHEMA storage;
       CREATE TABLE storage.objects (id uuid PRIMARY KEY, bucket_id text NOT NULL);
       ALTER TABLE storage.objects ENABLE ROW LEVEL SECURITY;
@@ -1666,7 +1683,7 @@ describe('Admin Lite reconciliation paths', () => {
     }
     // Migration 4 with a guarded role creation, then the documented partial
     // Admin Lite footprint without a history entry and without the six policies.
-    await transitional.unsafe(guardRuntimeRole(readMigration('20261001100914')));
+    await transitional.unsafe(guardClusterRoles(readMigration('20261001100914')));
     await transitional`INSERT INTO supabase_migrations.schema_migrations VALUES ('20261001100914')`;
     await transitional.unsafe(
       readFileSync(
@@ -1828,12 +1845,10 @@ describe('Admin Lite reconciliation paths', () => {
     for (const name of readdirSync(migrationDir)
       .filter((entry) => entry.endsWith('.sql') && entry.slice(0, 14) > '20261002182000')
       .sort()) {
-      await transitional.unsafe(readFileSync(new URL(name, migrationDir), 'utf8'));
+      await transitional.unsafe(guardClusterRoles(readFileSync(new URL(name, migrationDir), 'utf8')));
       await transitional`INSERT INTO supabase_migrations.schema_migrations VALUES (${name.slice(0, 14)})`;
       await expect(verifyBefore()).resolves.toMatchObject({ runtimeApplied: true });
     }
-    await expect(verifyAfter()).resolves.toMatchObject({ runtimeApplied: true });
-
     await expect(verifyAfter()).resolves.toMatchObject({ runtimeApplied: true });
     const adminsAfter = await transitional`SELECT auth_user_id FROM private.platform_admins`;
     expect(adminsAfter.map((row) => row['auth_user_id'])).toEqual([platformAdmin]);

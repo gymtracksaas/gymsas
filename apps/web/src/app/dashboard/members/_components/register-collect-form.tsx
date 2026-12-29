@@ -2,6 +2,7 @@
 
 import { operationalFieldClass } from "@/components/ui/field";
 import { Button } from "@/components/ui/button";
+import { focusWhenEnabled } from "@/components/ui/dialog";
 import { NativeSelect } from "@/components/ui/select";
 import { startTransition, useActionState, useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore, useTransition, type FormEvent } from "react";
 import Link from "next/link";
@@ -14,15 +15,21 @@ import { currentSessionRevision } from "@/lib/auth/session-revision";
 import { markDashboardDataChanged } from "@/lib/view-data/route-freshness";
 import { acknowledgeRegistrationAttempt, clearRejectedRegistrationAttempt, readRegistrationAttempt, saveRegistrationAttempt } from "../register-attempt";
 import { memberDetailHref, memberListHref } from "../contracts";
-import { authorizedChoice, cashCodeSetupResolved, registerPinRequired, replayableRegistration, retryBlocked } from "../register-contract";
+import { EMPTY_MEMBER_PREFILL, type MemberPrefill } from "../../_lib/member-prefill";
+import { authorizedChoice, cashCodeSetupResolved, REGISTRATION_INACCESSIBLE_MESSAGE, registerPinRequired, replayableRegistration, retryBlocked } from "../register-contract";
+import { setConfirmedDuplicates } from "../possible-duplicates";
 import { cashCodeCopy } from "../../deadlines/cash-code-copy";
 import { CodeButton } from "../../deadlines/checkout-triggers";
 import { useCheckoutWorkspace } from "../../deadlines/checkout-workspace";
 import { formatPrice, formatSiteDate, MOROCCO_TIME_ZONE } from "@/lib/format";
 import { membershipWindow, receiptLabels, siteToday } from "../../deadlines/receipt";
+import { PaymentChoiceField } from "../../_components/payment-choice";
+import { freePlanPaymentChoice, paymentSubmitLabel, type PaymentChoice } from "../../_lib/membership-payment";
 import type { ReceiptSummary } from "../../deadlines/receipt";
 import { useDialogDismiss } from "../../_components/dashboard-form-dialog";
-import { RegistrationReceipt, formatRegisteredMemberLabel, RegistrationReceiptDialog } from "./registration-receipt-dialog";
+import { DuplicateWarningPanel, useDuplicateWarning } from "./duplicate-warning";
+import { RegistrationReceipt, formatRegisteredMemberLabel, RegistrationReceiptDialog, UnpaidRegistration } from "./registration-receipt-dialog";
+import { MemberLimitDialog } from "./member-limit-dialog";
 
 const LABEL = "block text-sm font-medium text-foreground";
 const HINT = "mt-1 text-sm text-muted-foreground";
@@ -41,10 +48,14 @@ export function RegisterCollectForm({
   plans,
   cashPinRequired,
   hasCashPin,
+  canCollect,
+  isOwner = false,
   anotherStatus,
   restarted,
+  keptSiteId,
   onReceipt,
   onRegisterAnother,
+  prefill = EMPTY_MEMBER_PREFILL,
 }: {
   attemptScope: string;
   organizationId: string;
@@ -53,17 +64,22 @@ export function RegisterCollectForm({
   plans: RegisterPlan[];
   cashPinRequired: boolean;
   hasCashPin: boolean;
+  canCollect: boolean;
+  isOwner?: boolean;
   anotherStatus: RegisterAnotherStatus;
   restarted: boolean;
+  keptSiteId: string;
   onReceipt: (receipt: ReceiptSummary) => void;
-  onRegisterAnother: (pinDemanded: boolean) => void;
+  onRegisterAnother: (pinDemanded: boolean, siteId: string) => void;
+  prefill?: MemberPrefill;
 }) {
   const router = useRouter();
   const surrounding = useSurroundingUnsavedChanges();
   const own = useUnsavedChanges();
   const guard = surrounding ?? own;
   const { track, saved } = guard;
-  const [freshKey] = useState(() => crypto.randomUUID());
+  const [freshKey, setFreshKey] = useState(() => crypto.randomUUID());
+  const [limitDialogOpen, setLimitDialogOpen] = useState(false);
   const [storageFault, setStorageFault] = useState(false);
   const [acknowledgementFailed, setAcknowledgementFailed] = useState(false);
   const inFlight = useRef(false);
@@ -90,24 +106,32 @@ export function RegisterCollectForm({
     }
     setAcknowledgementFailed(true);
   }
+  const [attempt, setAttempt] = useState<FormData | null>(null);
   const [state, formAction, pending] = useActionState<RegisterCollectFormState, FormData>(async (previous, data) => {
     const next = await registerAndCollectAction(previous, data);
     const dataKey = data.get("idempotencyKey");
     const key = typeof dataKey === "string" && dataKey ? dataKey : submittedKey.current ?? attemptKey;
-    if (next.receipt) {
+    if (next.receipt || next.unpaid) {
       clearConfirmedAttempt(key);
       markDashboardDataChanged({ sessionRevision: currentSessionRevision(), organizationId });
     }
+    if (next.possibleDuplicates || next.membershipChanged || next.limitReached) setAttempt(null);
+    if (next.limitReached) {
+      setLimitDialogOpen(true);
+      setFreshKey(crypto.randomUUID());
+    }
     return next;
   }, { message: null });
-  const [uncertainKey, setUncertainKey] = useState<string>();
-  if (state.outcomeUnknown && uncertainKey !== attemptKey) setUncertainKey(attemptKey);
-  const recovering = typeof recovery.key === "string" || uncertainKey === attemptKey || state.outcomeUnknown === true;
+  const warning = useDuplicateWarning(state);
+  const [lastOutcome, setLastOutcome] = useState<"unknown" | "not-saved">();
+  const outcome = state.outcomeUnknown ? "unknown" : state.possibleDuplicates || state.membershipChanged ? "not-saved" : lastOutcome;
+  if (outcome !== lastOutcome) setLastOutcome(outcome);
+  const recovering = outcome === "unknown" || (outcome === undefined && typeof recovery.key === "string");
   const storageReady = recovery.ready && recovery.key !== undefined && !storageFault;
 
   useEffect(() => {
     inFlight.current = false;
-    if (!state.message || state.receipt || state.outcomeUnknown) return;
+    if ((!state.message && !state.possibleDuplicates && !state.membershipChanged && !state.limitReached) || state.receipt || state.outcomeUnknown) return;
     try {
       clearRejectedRegistrationAttempt(window.sessionStorage, attemptScope, submittedKey.current ?? attemptKey, {
         priorOutcomeUnknown: recovering,
@@ -115,33 +139,42 @@ export function RegisterCollectForm({
     } catch {
     }
   }, [state, attemptScope, attemptKey, recovering]);
-  const [attempt, setAttempt] = useState<FormData | null>(null);
   const [retryPending, startRetry] = useTransition();
   const [lookupPending, startLookup] = useTransition();
   const [lookup, setLookup] = useState<{ key: string; result: Awaited<ReturnType<typeof lookupRegistrationReceiptAction>> }>();
 
+  const initialSite = sites.length === 1 ? sites[0] : sites.find((site) => site.id === keptSiteId);
+  const startsWithSite = initialSite !== undefined;
   const [draft, setDraft] = useState(() => ({
-    siteId: sites.length === 1 ? sites[0]?.id ?? "" : "",
-    firstName: "",
-    lastName: "",
-    phone: "",
+    siteId: initialSite?.id ?? "",
+    fullName: prefill.fullName,
+    phone: prefill.phone,
     email: "",
     planId: "",
-    startDate: sites.length === 1 ? siteToday(sites[0]?.timezone ?? "") : "",
+    startDate: initialSite ? siteToday(initialSite.timezone) : "",
   }));
-  const update = (key: keyof typeof draft) => (event: { target: { value: string } }) =>
+  const update = (key: keyof typeof draft) => (event: { target: { value: string } }) => {
+    if (key === "fullName" || key === "phone") warning.forget();
     setDraft((current) => ({ ...current, [key]: event.target.value }));
+  };
   const updateSite = (event: { target: { value: string } }) => {
+    warning.forget();
     const site = sites.find((item) => item.id === event.target.value);
     setDraft((current) => ({ ...current, siteId: event.target.value, startDate: siteToday(site?.timezone ?? "") }));
   };
+  const [payment, setPayment] = useState<PaymentChoice | null>(null);
 
   const siteId = authorizedChoice(draft.siteId, sites);
   const planId = authorizedChoice(draft.planId, plans);
   const plan = plans.find((item) => item.id === planId);
-  const free = plan?.price === "0.00";
+  const planChange = state.membershipChanged?.planId.toLowerCase() === planId.toLowerCase() ? state.membershipChanged : null;
+  const changed = planChange?.startDate === draft.startDate ? planChange : null;
+  const displayPrice = planChange?.price ?? plan?.price ?? "";
+  const free = displayPrice === "0.00";
+  const effectivePayment = free ? freePlanPaymentChoice(canCollect) : payment;
   const selectedSite = sites.find((item) => item.id === siteId);
   const preview = plan && draft.startDate ? membershipWindow(draft.startDate, plan.durationMonths) : null;
+  const displayEnd = changed?.endDate ?? preview?.endDate ?? "";
   const previewToday = siteToday(selectedSite?.timezone ?? MOROCCO_TIME_ZONE);
   const previewRenewalFrom = preview && preview.renewalFrom && previewToday && preview.renewalFrom >= previewToday ? preview.renewalFrom : "";
   const workspace = useCheckoutWorkspace();
@@ -161,7 +194,13 @@ export function RegisterCollectForm({
   if (!pinDemanded && (state.code === "CASH_CODE_REQUIRED" || state.code === "CASH_CODE_INVALID" || state.code === "CASH_CODE_LOCKED")) {
     setPinDemanded(true);
   }
-  const pinRequired = registerPinRequired({ cashPinRequired: cashPinRequired || pinDemanded, recoveryCode: state.code, recovery: activeRecovery, planPrice: plan?.price ?? null });
+  const pinRequired = effectivePayment === "cash" && registerPinRequired({
+    cashPinRequired: cashPinRequired || pinDemanded,
+    recoveryCode: state.code,
+    recovery: activeRecovery,
+    planPrice: displayPrice || null,
+    payment: effectivePayment,
+  });
   const setupNeeded = pinRequired && (!effectiveHasCashPin || activeRecovery === "required");
   const submittedAt = useRef<number | null>(null);
   useEffect(() => {
@@ -179,14 +218,16 @@ export function RegisterCollectForm({
   }, [state.receipt]);
   const pinRef = useRef<HTMLInputElement>(null);
   useEffect(() => {
-    if (activeRecovery === "invalid" || setupResolved) pinRef.current?.focus();
+    if (activeRecovery !== "invalid" && !setupResolved) return;
+    return focusWhenEnabled(pinRef.current);
   }, [activeRecovery, setupResolved]);
   const retryDisabled = retryBlocked({ pending, retryPending, attemptCaptured: attempt !== null });
   const lookupResult = lookup?.key === attemptKey ? lookup.result : undefined;
   const receipt = state.receipt ?? (lookupResult?.status === "found" ? lookupResult.receipt : undefined);
-  const done = Boolean(receipt);
+  const unpaid = receipt ? undefined : state.unpaid;
+  const done = Boolean(receipt || unpaid);
   const unresolved = !done && Boolean(state.outcomeUnknown);
-  const memberId = receipt?.member.id;
+  const memberId = receipt?.member.id ?? state.memberId;
 
   const dismiss = useDialogDismiss();
   const [openedForReceipt, setOpenedForReceipt] = useState<ReceiptSummary | null>(null);
@@ -201,14 +242,14 @@ export function RegisterCollectForm({
   }, [anotherStatus]);
 
   useEffect(() => {
-    if (restarted) document.getElementById(sites.length === 1 ? "register-firstName" : "register-site")?.focus();
-  }, [restarted, sites.length]);
+    if (restarted) document.getElementById(startsWithSite ? "register-fullName" : "register-site")?.focus();
+  }, [restarted, startsWithSite]);
   const reportReceipt = useEffectEvent(onReceipt);
   useEffect(() => {
-    if (!receipt) return;
+    if (!receipt && !state.unpaid) return;
     saved();
-    reportReceipt(receipt);
-  }, [receipt, saved]);
+    if (receipt) reportReceipt(receipt);
+  }, [receipt, saved, state.unpaid]);
 
   function acknowledgeReceipt(): boolean {
     try {
@@ -224,7 +265,7 @@ export function RegisterCollectForm({
   function handleRegisterAnother() {
     if (!acknowledgeReceipt()) return;
     restartingRef.current = true;
-    onRegisterAnother(pinDemanded);
+    onRegisterAnother(pinDemanded, receipt?.site.id ?? state.unpaid?.membership.siteId ?? siteId);
   }
 
   function checkPreviousRegistration() {
@@ -259,21 +300,25 @@ export function RegisterCollectForm({
     return false;
   }
 
-  const submit = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
+  function send(form: HTMLFormElement, confirmedIds: readonly string[]) {
     if (pending || retryPending || lookupPending || unresolved || done || !claimAttempt(attemptKey)) return;
-    const data = new FormData(event.currentTarget);
+    const data = new FormData(form);
     data.set("idempotencyKey", attemptKey);
+    setConfirmedDuplicates(data, confirmedIds);
     submittedKey.current = attemptKey;
     if (pinRef.current) pinRef.current.value = "";
     submittedAt.current = performance.now();
     setAttempt(replayableRegistration(data));
     startTransition(() => formAction(data));
+  }
+
+  const submit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (warning.duplicates) return;
+    send(event.currentTarget, warning.confirmedIds);
   };
 
-  if (done && receipt) {
-    const memberLabel = formatRegisteredMemberLabel(receipt);
-    const timeZone = sites.find((site) => site.id === receipt.site.id)?.timezone ?? MOROCCO_TIME_ZONE;
+  if (done) {
     const registerAnotherButton = (
       <Button disabled={anotherStatus === "loading"} onClick={handleRegisterAnother} size="operational" type="button" variant="outline">
         {anotherStatus === "loading" ? "Préparation…" : "Inscrire un autre membre"}
@@ -287,7 +332,14 @@ export function RegisterCollectForm({
             if (event.button !== 0 || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
             if (!acknowledgeReceipt()) event.preventDefault();
           }}
+          onNavigate={(event) => {
+            if (dismiss) return;
+            event.preventDefault();
+            window.location.assign(memberDetailHref(memberId, organizationId));
+          }}
           prefetch={false}
+          replace={dismiss !== null}
+          scroll={false}
         >
           Voir le membre
         </Link>
@@ -297,58 +349,93 @@ export function RegisterCollectForm({
       <>
         {anotherStatus === "failed" ? <p className="text-sm text-danger-foreground" role="alert">Les formules n’ont pas pu être actualisées. Réessayez.</p> : null}
         {anotherStatus === "denied" ? <p className="text-sm text-danger-foreground" role="alert">Votre accès ne permet plus l’inscription. Rechargez la page.</p> : null}
-        {acknowledgementFailed ? <p className="text-sm text-danger-foreground" role="alert">Le reçu est confirmé, mais la reprise enregistrée sur cet appareil n’a pas pu être effacée. Réessayez.</p> : null}
+        {acknowledgementFailed ? <p className="text-sm text-danger-foreground" role="alert">L’inscription est confirmée, mais la reprise enregistrée sur cet appareil n’a pas pu être effacée. Réessayez.</p> : null}
       </>
     ) : null;
 
-    if (dismiss) {
-      return <RegistrationReceipt
-        receipt={receipt}
-        timeZone={timeZone}
-        alerts={confirmationAlerts}
+    if (unpaid) {
+      return <UnpaidRegistration
         actions={<>
-          <Button onClick={dismiss} size="operational" type="button">Fermer</Button>
+          {dismiss ? <Button onClick={dismiss} size="operational" type="button">Fermer</Button> : null}
           {registerAnotherButton}
           {memberRecordLink}
         </>}
+        alerts={confirmationAlerts}
+        endDate={unpaid.membership.endDate}
+        memberName={draft.fullName.trim()}
+        planName={changed?.planName ?? plan?.name ?? ""}
+        price={unpaid.price}
+        siteName={sites.find((site) => site.id === unpaid.membership.siteId)?.name ?? ""}
+        startDate={unpaid.membership.startDate}
       />;
     }
 
-    return (
-      <>
-        <section aria-label="Inscription confirmée" className="space-y-4">
-          <p className="text-base font-semibold text-foreground break-words" role="status">
-            Membre inscrit : {memberLabel}
-          </p>
-          <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
-            <Button onClick={() => setReceiptOpen(true)} ref={viewReceiptRef} size="operational" type="button">
-              Voir le reçu
-            </Button>
-            {registerAnotherButton}
-            {memberRecordLink}
-          </div>
-          {confirmationAlerts ? <div className="space-y-2">{confirmationAlerts}</div> : null}
-        </section>
+    if (receipt) {
+      const memberLabel = formatRegisteredMemberLabel(receipt);
+      const timeZone = sites.find((site) => site.id === receipt.site.id)?.timezone ?? MOROCCO_TIME_ZONE;
 
-        <RegistrationReceiptDialog
-          actions={(
-            <>
-              {registerAnotherButton}
-              {memberRecordLink}
-            </>
-          )}
-          alerts={confirmationAlerts}
-          onOpenChange={setReceiptOpen}
-          onReturnFocus={() => {
-            if (!restartingRef.current) viewReceiptRef.current?.focus();
-          }}
-          open={receiptOpen}
+      if (dismiss) {
+        return <RegistrationReceipt
           receipt={receipt}
           timeZone={timeZone}
-        />
-      </>
-    );
+          alerts={confirmationAlerts}
+          actions={<>
+            <Button onClick={dismiss} size="operational" type="button">Fermer</Button>
+            {registerAnotherButton}
+            {memberRecordLink}
+          </>}
+        />;
+      }
+
+      return (
+        <>
+          <section aria-label="Inscription confirmée" className="space-y-4">
+            <p className="text-base font-semibold text-foreground break-words" role="status">
+              Membre inscrit : {memberLabel}
+            </p>
+            <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
+              <Button onClick={() => setReceiptOpen(true)} ref={viewReceiptRef} size="operational" type="button">
+                Voir le reçu
+              </Button>
+              {registerAnotherButton}
+              {memberRecordLink}
+            </div>
+            {confirmationAlerts ? <div className="space-y-2">{confirmationAlerts}</div> : null}
+          </section>
+
+          <RegistrationReceiptDialog
+            actions={(
+              <>
+                {registerAnotherButton}
+                {memberRecordLink}
+              </>
+            )}
+            alerts={confirmationAlerts}
+            onOpenChange={setReceiptOpen}
+            onReturnFocus={() => {
+              if (!restartingRef.current) viewReceiptRef.current?.focus();
+            }}
+            open={receiptOpen}
+            receipt={receipt}
+            timeZone={timeZone}
+          />
+        </>
+      );
+    }
   }
+
+  const pinField = pinRequired ? (
+    <div>
+      <label className={LABEL} htmlFor="register-pin">Code de caisse (4 chiffres)</label>
+      <p className={HINT} id="register-pin-hint">
+        {effectiveHasCashPin && activeRecovery !== "required"
+          ? "Votre code de caisse personnel confirme cet encaissement."
+          : `L’encaissement d’une formule payante demande votre code de caisse personnel. Choisissez « ${cashCodeCopy.title} » avant de confirmer.`}
+      </p>
+      {setupNeeded ? <CodeButton /> : null}
+      <input aria-describedby="register-pin-hint" autoComplete="off" className={`mt-1.5 ${operationalFieldClass}`} id="register-pin" inputMode="numeric" maxLength={4} minLength={4} name="pin" pattern="[0-9]{4}" ref={pinRef} required type="password" />
+    </div>
+  ) : null;
 
   return (
     <>
@@ -386,6 +473,7 @@ export function RegisterCollectForm({
             {lookupPending ? "Vérification…" : "Vérifier l’inscription"}
           </Button>
           {lookupResult?.status === "unconfirmed" ? <p role="status">Aucun reçu n’est encore confirmé. N’encaissez pas de nouveau tant que cette tentative n’est pas confirmée.</p> : null}
+          {lookupResult?.status === "inaccessible" ? <p role="alert">{REGISTRATION_INACCESSIBLE_MESSAGE}</p> : null}
           {lookupResult?.status === "unavailable" ? <p role="alert">Le reçu n’a pas pu être vérifié. Rien n’a été effacé. Réessayez.</p> : null}
         </div>
       ) : null}
@@ -402,20 +490,14 @@ export function RegisterCollectForm({
             {sites.map((site) => <option key={site.id} value={site.id}>{site.name}</option>)}
           </NativeSelect>
         </div>}
-        <div className="grid gap-4 sm:grid-cols-2">
         <div>
-          <label className={LABEL} htmlFor="register-firstName">Prénom</label>
-          <input autoComplete="given-name" className={`mt-1.5 ${operationalFieldClass}`} id="register-firstName" maxLength={100} name="firstName" onChange={update("firstName")} required value={draft.firstName} />
-        </div>
-        <div>
-          <label className={LABEL} htmlFor="register-lastName">Nom</label>
-          <input autoComplete="family-name" className={`mt-1.5 ${operationalFieldClass}`} id="register-lastName" maxLength={100} name="lastName" onChange={update("lastName")} required value={draft.lastName} />
-        </div>
+          <label className={LABEL} htmlFor="register-fullName">Nom complet</label>
+          <input autoComplete="name" className={`mt-1.5 ${operationalFieldClass}`} id="register-fullName" maxLength={200} name="fullName" onChange={update("fullName")} required value={draft.fullName} />
         </div>
         <div className="grid gap-4 sm:grid-cols-2">
         <div>
           <label className={LABEL} htmlFor="register-phone">Téléphone</label>
-          <p className={HINT} id="register-phone-hint">Facultatif · WhatsApp au Maroc</p>
+          <p className={HINT} id="register-phone-hint">Facultatif · Maroc, ou + et l’indicatif du pays</p>
           <input aria-describedby="register-phone-hint" autoComplete="tel" className={`mt-1.5 ${operationalFieldClass}`} id="register-phone" inputMode="tel" placeholder="0612345678" name="phone" onChange={update("phone")} type="tel" value={draft.phone} />
         </div>
         <div>
@@ -437,25 +519,33 @@ export function RegisterCollectForm({
           <input className={`mt-1.5 ${operationalFieldClass}`} id="register-startDate" name="startDate" onChange={update("startDate")} required type="date" value={draft.startDate} />
         </div>
         </div>
-        {preview?.endDate ? (
+        <input name="price" type="hidden" value={displayPrice} />
+        <input name="endDate" type="hidden" value={displayEnd} />
+        {displayEnd ? (
           <div aria-live="polite" className="rounded-xl border border-border bg-background px-4 py-3 text-sm tabular-nums" data-testid="register-preview">
-            <p>{receiptLabels.membershipEnds} : <strong>{formatSiteDate(preview.endDate)}</strong></p>
-            {previewRenewalFrom ? <p>{receiptLabels.renewalFrom} : <strong>{formatSiteDate(previewRenewalFrom)}</strong></p> : null}
-            <p>Montant : <strong>{plan ? formatPrice(plan.price) : ""}{free ? " (Formule gratuite)" : ""}</strong></p>
+            <p>{receiptLabels.membershipEnds} : <strong>{formatSiteDate(displayEnd)}</strong></p>
+            {previewRenewalFrom && !changed ? <p>{receiptLabels.renewalFrom} : <strong>{formatSiteDate(previewRenewalFrom)}</strong></p> : null}
+            <p>Montant : <strong>{displayPrice ? formatPrice(displayPrice) : ""}{free ? " (Formule gratuite)" : ""}</strong></p>
           </div>
         ) : null}
-        {pinRequired ? (
-          <div>
-            <label className={LABEL} htmlFor="register-pin">Code de caisse (4 chiffres)</label>
-            <p className={HINT} id="register-pin-hint">
-              {effectiveHasCashPin && activeRecovery !== "required"
-                ? "Votre code de caisse personnel confirme cet encaissement."
-                : `L’encaissement d’une formule payante demande votre code de caisse personnel. Choisissez « ${cashCodeCopy.title} » avant de confirmer.`}
-            </p>
-            {setupNeeded ? <CodeButton /> : null}
-            <input aria-describedby="register-pin-hint" autoComplete="off" className={`mt-1.5 ${operationalFieldClass}`} id="register-pin" inputMode="numeric" maxLength={4} minLength={4} name="pin" pattern="[0-9]{4}" ref={pinRef} required type="password" />
+        {changed ? (
+          <div aria-live="polite" className="rounded-lg border border-warning-border bg-warning/40 px-4 py-3 text-sm text-warning-foreground" role="status">
+            La formule a changé pendant la saisie. Rien n’a été enregistré. Prix actuel : <strong>{formatPrice(changed.price)}</strong> · Fin : <strong>{formatSiteDate(changed.endDate)}</strong>.{changed.planActive ? " Confirmez de nouveau." : " Cette formule est inactive : choisissez une autre formule."}
           </div>
         ) : null}
+        {plan ? <PaymentChoiceField canCollect={canCollect} disabled={pending || lookupPending || unresolved} free={free} onChange={setPayment} value={effectivePayment} /> : null}
+        {warning.duplicates ? (
+          <DuplicateWarningPanel
+            duplicates={warning.duplicates}
+            onCreate={(form) => send(form, warning.confirm())}
+            onEdit={warning.forget}
+            onOpenProfile={(href) => guard.run(() => window.location.assign(href))}
+            organizationId={organizationId}
+            pending={pending}
+          >
+            {pinField}
+          </DuplicateWarningPanel>
+        ) : pinField}
         {state.message && !unresolved && !setupResolved ? (
           <p aria-live="polite" className="rounded-lg border border-danger-border bg-danger/50 px-4 py-3 text-sm text-danger-foreground" role="alert">{state.message}</p>
         ) : null}
@@ -478,10 +568,9 @@ export function RegisterCollectForm({
           Annuler
         </Link>
 
-        <Button variant="unstyled" className={FORM_SUBMIT_CLASS + " sm:w-auto"} disabled={!hydrated || !storageReady || pending || retryPending || lookupPending || unresolved} type="submit">
-          {pending ? "Enregistrement…" : recovering ? "Reprendre l’inscription précédente" : free ? "Confirmer la formule gratuite" : "Confirmer l’encaissement"}
-          {plan && !pending && !recovering && !free ? <span aria-hidden="true" className="ml-1 tabular-nums"> · {formatPrice(plan.price)}</span> : null}
-        </Button>
+        {warning.duplicates ? null : <Button variant="unstyled" className={FORM_SUBMIT_CLASS + " sm:w-auto"} disabled={!hydrated || !storageReady || pending || retryPending || lookupPending || unresolved || !plan || !effectivePayment || planChange?.planActive === false} type="submit">
+          {pending ? "Enregistrement…" : recovering ? "Reprendre l’inscription précédente" : effectivePayment && displayPrice ? paymentSubmitLabel(effectivePayment, displayPrice, free) : "Choisir le paiement"}
+        </Button>}
       </div>
       {unresolved && attempt ? (
         <div className="flex flex-wrap gap-3">
@@ -493,7 +582,7 @@ export function RegisterCollectForm({
             submittedKey.current = retryKey;
             submittedAt.current = performance.now();
             startRetry(() => formAction(attempt));
-          }} type="button">Réessayer le même encaissement</Button>
+          }} type="button">{attempt.get("payment") === "later" ? "Réessayer la même inscription" : "Réessayer le même encaissement"}</Button>
           <Link
             className="inline-flex min-h-11 items-center text-sm font-semibold text-primary underline"
             href={memberListHref(organizationId)}
@@ -510,6 +599,13 @@ export function RegisterCollectForm({
         </div>
       ) : null}
     </form>
+    <MemberLimitDialog
+      open={limitDialogOpen}
+      organizationId={organizationId}
+      siteId={draft.siteId || undefined}
+      isOwner={isOwner}
+      onClose={() => setLimitDialogOpen(false)}
+    />
     {surrounding ? null : <DiscardChangesDialog guard={own} />}
     </>
   );

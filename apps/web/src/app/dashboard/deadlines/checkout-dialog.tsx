@@ -10,36 +10,48 @@ import { operationalFieldClass } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { cashCodeCopy } from "./cash-code-copy";
 import { cashRecovery, cashRecoveryNext, checkoutRetryNotice, type CashRecovery } from "./checkout-recovery";
-import { collectCash, configureCode, renew, reverseCash } from "./checkout-actions";
+import { collectCash, configureCode, renew, reverseCash, settleMembership } from "./checkout-actions";
 import type { CheckoutCapabilities, CheckoutTask } from "./checkout-capabilities";
 import { parseCheckoutRead, type CheckoutReadResult } from "./checkout-response";
 import { checkoutMutationFields, checkoutOperation, type CheckoutMutationFields } from "./checkout-flow";
 import { captureRenewalAttempt, type RenewalAttempt } from "./renewal-attempt";
 import { formatMad, formatPrice, formatSiteDate, formatSiteDateTime, MOROCCO_TIME_ZONE } from "@/lib/format";
+import { memberReference } from "@/lib/member-code";
 import { membershipWindow } from "./receipt";
+import { collectionReceipt } from "./collection-receipt";
+import { PrepareReceipt } from "./prepare-receipt";
 import { ReceiptSummaryCard } from "./receipt-summary";
 import { currentSessionRevision } from "@/lib/auth/session-revision";
 import { markDashboardDataChanged } from "@/lib/view-data/route-freshness";
+import { PaymentChoiceField } from "../_components/payment-choice";
+import { freePlanPaymentChoice, membershipDebtNotice, paymentSubmitLabel, type MembershipSummary, type PaymentChoice } from "../_lib/membership-payment";
+import type { MembershipChanged } from "../_lib/membership-creation";
 
 type Loaded<F extends (...args: never[]) => Promise<unknown>> =
   Extract<Awaited<ReturnType<F>>, { ok: true }> extends { data: infer T } ? T : never;
 type CashRead = Extract<CheckoutReadResult, { kind: "cash" }>;
+type SettleRead = Extract<CheckoutReadResult, { kind: "settle" }>;
 type Receipt = Loaded<typeof collectCash>;
-type RenewalReceipt = Loaded<typeof renew>["receipt"];
+type RenewalReceipt = Extract<Loaded<typeof renew>, { kind: "saved" }>["receipt"];
 const homeLinkClass = "inline-flex min-h-11 items-center text-sm font-semibold text-primary underline-offset-4 hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none";
-export default function CheckoutDialog({ capabilities, task, dismiss, onCloseAutoFocus, onCodeSaved }: {
+export default function CheckoutDialog({ capabilities, task, dismiss, onCloseAutoFocus, onCodeSaved, onRecorded }: {
   capabilities: CheckoutCapabilities;
   task: CheckoutTask;
   dismiss: () => void;
   onCloseAutoFocus: (event: Event) => void;
   onCodeSaved?: () => void;
+  onRecorded?: () => void;
 }) {
   const router = useRouter();
   const { organizationId: org, cashPinRequired, hasCashPin } = capabilities;
   const [period, setPeriod] = useState<CashRead["period"]>();
   const [options, setOptions] = useState<Extract<CheckoutReadResult, { kind: "renew" }>["options"]>();
+  const [settlement, setSettlement] = useState<SettleRead["membership"]>();
+  const [debtSummary, setDebtSummary] = useState<MembershipSummary | null | undefined>();
   const [receipt, setReceipt] = useState<Receipt>();
   const [summary, setSummary] = useState<RenewalReceipt>();
+  const [payment, setPayment] = useState<PaymentChoice | null>(null);
+  const [changed, setChanged] = useState<MembershipChanged | null>(null);
   const [correction, setCorrection] = useState(false);
   const [pinFallback, setPinFallback] = useState(false);
   const [notice, setNotice] = useState("");
@@ -57,19 +69,33 @@ export default function CheckoutDialog({ capabilities, task, dismiss, onCloseAut
   const [recovery, setRecovery] = useState<CashRecovery | null>(null);
   const pinRef = useRef<HTMLInputElement>(null);
   const maybeRecorded = useRef(false);
+  const accessRefused = useRef(false);
+  const [memberGone, setMemberGone] = useState(false);
   const plan = options?.plans.find(item => item.id === planId);
-  const free = plan?.price === "0.00";
-  const end = plan && start ? membershipWindow(start, plan.months).endDate : "";
+  const planChange = changed?.planId.toLowerCase() === planId.toLowerCase() ? changed : null;
+  const changedMatch = planChange?.startDate === start ? planChange : null;
+  const displayPrice = planChange?.price ?? plan?.price ?? "";
+  const free = displayPrice === "0.00";
+  const end = changedMatch ? changedMatch.endDate : plan && start ? membershipWindow(start, plan.months).endDate : "";
+  const settlePrice = settlement?.price ?? "";
+  const settleFree = settlePrice === "0.00";
+  const effectivePayment = task.kind === "renew"
+    ? (free ? freePlanPaymentChoice(capabilities.canRenewWithCollect) : payment)
+    : task.kind === "settle"
+      ? (settleFree ? freePlanPaymentChoice(capabilities.canSettleWithCollect) : payment)
+      : null;
+  const debtNotice = membershipDebtNotice(debtSummary);
   const showCode = task.kind === "code" || codeMode;
   const permissionDenied = recovery === "permission";
   const pinShown = !showCode && (
     (task.kind === "cash" && (cashPinRequired || pinFallback)) ||
-    (task.kind === "renew" && !!plan && !free && (cashPinRequired || pinFallback)));
-  const frozen = pending || (attempt !== undefined && !done);
+    (task.kind === "renew" && !!plan && !free && effectivePayment === "cash" && (cashPinRequired || pinFallback)) ||
+    (task.kind === "settle" && !!settlement && !settleFree && effectivePayment === "cash" && (cashPinRequired || pinFallback)));
+  const frozen = pending || (attempt !== undefined && !done) || !!lockedFields;
 
   useEffect(() => {
     if (task.kind === "code") return;
-    const id = task.kind === "renew" ? task.row.membershipId : task.row.periodId;
+    const id = task.kind === "cash" ? task.row.periodId : task.row.membershipId;
     if (!id) return;
 
     const controller = new AbortController();
@@ -78,22 +104,33 @@ export default function CheckoutDialog({ capabilities, task, dismiss, onCloseAut
         method: "POST",
         cache: "no-store",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ organizationId: org, kind: task.kind, id }),
+        body: JSON.stringify({ organizationId: org, kind: task.kind, id,
+          ...(task.kind === "renew" ? { memberId: task.row.memberId } : {}) }),
         signal: controller.signal,
       });
       if (!response.ok) throw Error("Checkout read failed");
       const payload: unknown = await response.json();
       const result = parseCheckoutRead(payload);
       if (controller.signal.aborted) return;
-      if (!result.ok) return setNotice(result.message);
+      if (!result.ok) {
+        accessRefused.current = result.failure === "forbidden" || result.failure === "not-found";
+        return setNotice(result.message);
+      }
       if (result.kind === "renew") {
         setOptions(result.options);
         setStart(result.options.start);
         setPlan(result.options.plans.some(plan => plan.id === result.options.planId) ? result.options.planId : "");
-      } else {
+        setDebtSummary(result.membershipSummary);
+      } else if (result.kind === "settle") {
+        setSettlement(result.membership);
+        setDebtSummary(result.membershipSummary);
+      } else if (result.kind === "cash") {
         setPeriod(result.period);
         if (result.receipt?.ok) setReceipt(result.receipt.data);
-        else if (result.receipt) setNotice(result.receipt.message);
+        else if (result.receipt) {
+          accessRefused.current = result.receipt.failure === "forbidden";
+          setNotice(result.receipt.message);
+        }
       }
     }
     load().catch(() => {
@@ -101,6 +138,11 @@ export default function CheckoutDialog({ capabilities, task, dismiss, onCloseAut
     });
     return () => controller.abort();
   }, [org, task]);
+
+  function close() {
+    dismiss();
+    if (accessRefused.current) router.refresh();
+  }
 
   function openCode() {
     setRecovery(null);
@@ -118,6 +160,8 @@ export default function CheckoutDialog({ capabilities, task, dismiss, onCloseAut
     setLockedFields(null);
     const kind = cashRecovery(result);
     setRecovery(kind);
+    if (kind === "permission" || result.failure === "not-found") accessRefused.current = true;
+    if (result.failure === "not-found" && !maybeRecorded.current) setMemberGone(true);
     setNotice(checkoutRetryNotice(result, maybeRecorded.current));
     if (!kind) return;
     const next = cashRecoveryNext(kind);
@@ -175,7 +219,11 @@ export default function CheckoutDialog({ capabilities, task, dismiss, onCloseAut
           setCorrection(false);
           setNotice(result.data.reversed ? "Correction enregistrée." : "Paiement enregistré.");
         } else if (operation === "renewal" && task.kind === "renew" && plan && end) {
-          const active = attempt ?? captureRenewalAttempt(plan, start);
+          const chosenPayment = effectivePayment;
+          if (!chosenPayment) return;
+          const active = attempt ?? (changedMatch
+            ? { planId: changedMatch.planId, startDate: changedMatch.startDate, endDate: changedMatch.endDate, price: changedMatch.price, payment: chosenPayment }
+            : captureRenewalAttempt({ ...plan, price: displayPrice }, start, chosenPayment));
           if (!active) return;
           if (attempt === undefined) setAttempt(active);
           const result = await renew(org, key, task.row.membershipId, active, pin);
@@ -183,12 +231,34 @@ export default function CheckoutDialog({ capabilities, task, dismiss, onCloseAut
             handleFailure(fields, result);
             return;
           }
+          if (result.data.kind === "changed") {
+            const change = result.data.membershipChanged;
+            setAttempt(undefined);
+            setLockedFields(null);
+            setChanged(change);
+            setNotice("");
+            return;
+          }
           setSummary(result.data.receipt);
-          if (result.data.receipt.paymentId) {
+          if (result.data.receipt?.paymentId) {
             setReceipt({ id: result.data.receipt.paymentId, amount: result.data.receipt.amountMinor,
               receivedAt: result.data.receipt.recordedAt, receivedAtText: result.data.receipt.recordedAtText, reversed: false });
           }
-          setNotice("Abonnement renouvelé du " + formatSiteDate(active.startDate) + " au " + formatSiteDate(active.endDate) + ".");
+          setNotice(result.data.receipt === null
+            ? "Abonnement renouvelé non payé du " + formatSiteDate(active.startDate) + " au " + formatSiteDate(active.endDate) + "."
+            : "Abonnement renouvelé du " + formatSiteDate(active.startDate) + " au " + formatSiteDate(active.endDate) + ".");
+        } else if (operation === "settlement" && task.kind === "settle" && settlement) {
+          const chosenPayment = effectivePayment;
+          if (!chosenPayment) return;
+          const result = await settleMembership(org, key, task.row.membershipId, { price: settlement.price, payment: chosenPayment }, pin);
+          if (!result.ok) {
+            handleFailure(fields, result);
+            return;
+          }
+          setSummary(result.data.receipt);
+          setNotice(result.data.receipt === null
+            ? "Abonnement enregistré non payé du " + formatSiteDate(settlement.startDate) + " au " + formatSiteDate(settlement.endDate) + "."
+            : "Paiement enregistré pour l’abonnement du " + formatSiteDate(settlement.startDate) + " au " + formatSiteDate(settlement.endDate) + ".");
         } else if (operation === "collection" && task.kind === "cash" && task.row.periodId && period) {
           const result = await collectCash(org, key, task.row.periodId, period.amount, pin);
           if (!result.ok) {
@@ -204,6 +274,7 @@ export default function CheckoutDialog({ capabilities, task, dismiss, onCloseAut
         setDone(true);
         markDashboardDataChanged({ sessionRevision: currentSessionRevision(), organizationId: org });
         router.refresh();
+        onRecorded?.();
       } catch {
         maybeRecorded.current = true;
         setLockedFields(fields);
@@ -213,22 +284,43 @@ export default function CheckoutDialog({ capabilities, task, dismiss, onCloseAut
   }
 
   const timeZone = period?.timeZone ?? (summary ? capabilities.siteTimeZones[summary.site.id.toLowerCase()] : undefined) ?? MOROCCO_TIME_ZONE;
-  const canCollect = capabilities.canCollect && period && !receipt && !period.paymentId && ["unpaid", "overdue"].includes(period.state);
-  const ready = !done && (showCode || !!canCollect || correction || (task.kind === "renew" && !!plan && !!end));
+  const canCollectPeriod = capabilities.canCollect && period && !receipt && !period.paymentId && ["unpaid", "overdue"].includes(period.state);
+  const ready = !done && !memberGone && (showCode || !!canCollectPeriod || correction ||
+    (task.kind === "renew" && !!plan && !!end && !!effectivePayment && (planChange === null || planChange.planActive)) ||
+    (task.kind === "settle" && !!settlement && !!effectivePayment));
+  const choiceReady = task.kind === "renew" ? !!plan && !!end : task.kind === "settle" ? !!settlement : false;
+  const target = task.kind === "cash" ? task.row : null;
+  const sendable = done && !correction && receipt && !receipt.reversed && !summary && period &&
+    target?.membershipId && target.memberNumber && target.phone !== undefined
+    ? { membershipId: target.membershipId, phone: target.phone, memberCode: target.memberCode, memberNumber: target.memberNumber, site: target.site, payment: receipt, period }
+    : null;
   const title = showCode ? cashCodeCopy.title : task.kind === "renew" ? "Renouveler l’abonnement" :
+    task.kind === "settle" ? "Enregistrer le règlement" :
     correction ? "Corriger l’encaissement" : receipt ? "Reçu d’encaissement" : "Confirmer l’encaissement";
-  return <Dialog open onOpenChange={open => { if (!open && !pending && !lockedFields) dismiss(); }}>
+  const submitLabel = showCode ? cashCodeCopy.save : lockedFields ? "Vérifier le résultat" : correction ? "Confirmer la correction" :
+    task.kind === "renew" || task.kind === "settle"
+      ? (effectivePayment && displayPrice && task.kind === "renew" ? paymentSubmitLabel(effectivePayment, displayPrice, free)
+        : effectivePayment && settlePrice && task.kind === "settle" ? paymentSubmitLabel(effectivePayment, settlePrice, settleFree)
+          : "Choisir le paiement")
+      : "Confirmer les " + formatMad(period?.amount ?? "0");
+  return <Dialog open onOpenChange={open => { if (!open && !pending && !lockedFields) close(); }}>
     <DialogContent onCloseAutoFocus={onCloseAutoFocus} lang="fr-MA" className="sm:max-w-md">
       <DialogHeader
         closeLabel={null}
         description={showCode ? cashCodeCopy.description :
-          task.row.name + (task.row.memberNumber ? " · " + task.row.memberNumber : "") + " · " + task.row.site}
+          [task.row.name, memberReference(task.row), receipt?.site?.name ?? task.row.site].filter(Boolean).join(" · ")}
         title={title}
       />
       {!showCode && task.kind === "cash" && period && <p className="mt-1 rounded-xl bg-muted px-4 py-3 text-sm text-muted-foreground tabular-nums">Espèces · <strong className="text-lg font-semibold text-foreground">{formatMad(period.amount)}</strong><br/>
         Du {formatSiteDate(period.from)} au {formatSiteDate(new Date(Date.parse(period.until + "T00:00:00Z") - 86400000).toISOString().slice(0,10))}</p>}
+      {!showCode && task.kind === "settle" && settlement && <p className="mt-1 rounded-xl bg-muted px-4 py-3 text-sm text-muted-foreground tabular-nums">
+        {formatPrice(settlement.price)} · du {formatSiteDate(settlement.startDate)} au {formatSiteDate(settlement.endDate)}
+      </p>}
       {!showCode && summary && <ReceiptSummaryCard className="my-3" operation={task.kind === "renew" ? "renewal" : "late-payment"} receipt={summary} timeZone={timeZone} />}
       {!showCode && receipt && !summary && <p className="my-3 break-all text-sm tabular-nums">Reçu {receipt.id}<br/>{receipt.receivedAtText || formatSiteDateTime(receipt.receivedAt, timeZone)}</p>}
+      {!showCode && sendable && <PrepareReceipt organizationId={org} membershipId={sendable.membershipId}
+        onReady={membership => setSummary(collectionReceipt({ membership, target: sendable, payment: sendable.payment, period: sendable.period }))}
+        onRefused={() => { accessRefused.current = true; }} />}
       {!showCode && capabilities.canReverse && receipt && !receipt.reversed && !correction && <Button type="button" variant="outline" onClick={() => {
         setCorrection(true); setDone(false); setNotice("");
       }}>Corriger ce règlement</Button>}
@@ -253,25 +345,31 @@ export default function CheckoutDialog({ capabilities, task, dismiss, onCloseAut
             </Button>
           </div>}
           <label className="block space-y-1.5 text-sm font-medium"><span className="block">Formule</span><NativeSelect required value={planId} disabled={frozen} onChange={e => setPlan(e.target.value)}>
-            <option value="">Choisir une formule</option>{options.plans.map(p => <option key={p.id} value={p.id}>{p.name} · {formatPrice(p.price)}</option>)}</NativeSelect></label>
+            <option value="">Choisir une formule</option>{options.plans.map(p => <option key={p.id} value={p.id}>{p.name} · {formatPrice(p.id.toLowerCase() === planId.toLowerCase() && planChange ? planChange.price : p.price)}</option>)}</NativeSelect></label>
           <label className="block space-y-1.5 text-sm font-medium"><span className="block">Date de début</span><Input className={operationalFieldClass} type="date" min={options.contiguousStart} required value={start} disabled={frozen} onChange={e=>setStart(e.target.value)} /></label>
-          {end && <p>Fin de validité le <strong>{formatSiteDate(end)}</strong></p>}
+          {end && <p>Montant : <strong>{formatPrice(displayPrice)}</strong> · Fin de validité le <strong>{formatSiteDate(end)}</strong></p>}
         </>}
+        {!showCode && task.kind === "renew" && options && !done && !correction && plan && <PaymentChoiceField canCollect={capabilities.canRenewWithCollect}
+          disabled={frozen || (planChange !== null && !planChange.planActive)} free={free} onChange={setPayment} value={effectivePayment} />}
+        {!showCode && task.kind === "settle" && settlement && !done && <PaymentChoiceField canCollect={capabilities.canSettleWithCollect}
+          disabled={frozen} free={settleFree} onChange={setPayment} value={effectivePayment} />}
+        {!showCode && choiceReady && debtNotice && !done && <p className="rounded-lg border border-warning-border bg-warning/40 px-3 py-2 text-sm text-warning-foreground" role="status">{debtNotice}</p>}
+        {!showCode && task.kind === "renew" && changedMatch && !done && <div aria-live="polite" className="rounded-lg border border-warning-border bg-warning/40 px-3 py-2 text-sm text-warning-foreground" role="status">
+          La formule a changé pendant la saisie. Rien n’a été enregistré. Prix actuel : <strong>{formatPrice(changedMatch.price)}</strong> · Fin : <strong>{formatSiteDate(changedMatch.endDate)}</strong>.{changedMatch.planActive ? " Confirmez de nouveau." : " Cette formule est inactive : choisissez une autre formule."}
+        </div>}
         {!showCode && correction && <label className="block space-y-1.5 text-sm font-medium"><span className="block">Motif de correction</span><Input className={operationalFieldClass} name="reason" required maxLength={500} readOnly={pending || !!lockedFields} value={reason} onChange={event => setReason(event.target.value)} /></label>}
         {!showCode && ready && pinShown && !lockedFields && !permissionDenied && <label className="block space-y-1.5 text-sm font-medium"><span className="block">Code de caisse</span>
           <Input className={operationalFieldClass} ref={pinRef} name="pin" type="password" inputMode="numeric" pattern="[0-9]{4}" minLength={4} maxLength={4} autoComplete="off" required /></label>}
         {!showCode && ready && pinShown && !lockedFields && !hasCashPin && !codeSaved && !permissionDenied &&
           <p className="text-sm text-muted-foreground">Aucun code de caisse n’est encore enregistré pour votre compte.</p>}
-        <p className="text-sm empty:sr-only" role="status" aria-live="polite">{pending ? cashCodeCopy.saving : notice || (!showCode && !options && !period ? "Chargement…" : "")}</p>
+        <p className="text-sm empty:sr-only" role="status" aria-live="polite">{pending ? cashCodeCopy.saving : notice || (!showCode && !options && !period && !settlement ? "Chargement…" : "")}</p>
         <DialogActions>
           {codeMode && !done && <Button type="button" size="operational" variant="outline" disabled={pending} onClick={() => {
             setCodeMode(false); setRecovery(null); setNotice("");
           }}>{cashCodeCopy.cancel}</Button>}
-          {!codeMode && <Button type="button" size="operational" variant="outline" disabled={pending || !!lockedFields} onClick={dismiss}>{done || receipt && !correction ? cashCodeCopy.close : cashCodeCopy.cancel}</Button>}
-          {ready && !permissionDenied && <Button type="submit" size="operational" disabled={pending}>{showCode ? cashCodeCopy.save :
-            lockedFields ? "Vérifier le résultat" : correction ? "Confirmer la correction" :
-              task.kind === "renew" ? free ? "Confirmer la formule gratuite" : "Confirmer le renouvellement" :
-                "Confirmer les " + formatMad(period!.amount)}</Button>}
+          {!codeMode && <Button type="button" size="operational" variant="outline" disabled={pending || !!lockedFields} onClick={close}>{done || receipt && !correction ? cashCodeCopy.close : cashCodeCopy.cancel}</Button>}
+          {!permissionDenied && (ready || showCode || ((task.kind === "renew" && options) || (task.kind === "settle" && settlement))) && !done &&
+            <Button type="submit" size="operational" disabled={pending || !ready}>{submitLabel}</Button>}
         </DialogActions>
       </form>
     </DialogContent>

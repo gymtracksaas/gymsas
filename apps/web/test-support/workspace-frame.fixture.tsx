@@ -9,12 +9,31 @@ import { MobileNavSheet } from "@/app/dashboard/_components/mobile-nav-sheet";
 import { SidebarPanel } from "@/app/dashboard/_components/sidebar-panel";
 import { WorkspaceHeader } from "@/app/dashboard/_components/workspace-header";
 import { WORKSPACE_PAGE_KEYS } from "@/app/dashboard/_lib/page-access";
+import type { MemberSearchWorkspace } from "@/app/dashboard/_components/member-search/member-search-results";
 
 const events: string[] = [];
 Object.assign(window, { workspaceEvents: events });
 
 const params = new URLSearchParams(window.location.search);
-const navigation = dashboardNavigation({ organizationId: "00000000-0000-4000-8000-000000000001", role: "owner", allowedPages: WORKSPACE_PAGE_KEYS });
+const ORGANIZATION = "00000000-0000-4000-8000-000000000001";
+const memberSearch: MemberSearchWorkspace = {
+  checkout: {
+    organizationId: ORGANIZATION,
+    canCollect: false,
+    canViewReceipts: false,
+    canRenew: false,
+    canRenewWithCollect: false,
+    canSettle: false,
+    canSettleWithCollect: false,
+    canReverse: false,
+    canCancelUnpaid: false,
+    cashPinRequired: false,
+    hasCashPin: false,
+    siteTimeZones: {},
+  },
+  messages: { organizationId: ORGANIZATION, organizationName: "Atlas Gym", editableSiteIds: [] },
+};
+const navigation = dashboardNavigation({ organizationId: ORGANIZATION, role: "owner", allowedPages: WORKSPACE_PAGE_KEYS });
 const router = {
   push: (href: string) => events.push(`push ${href}`),
   replace: (href: string) => events.push(`replace ${href}`),
@@ -58,7 +77,7 @@ function Frame() {
             />
           </aside>
           <WorkspaceHeader
-            membersHref={state === "verified" ? "/dashboard/members?organization=gym" : null}
+            memberSearch={state === "verified" ? memberSearch : null}
             onToggleSidebar={() => setCollapsed((value) => !value)}
             sidebarCollapsed={collapsed}
             organizationCount={2}

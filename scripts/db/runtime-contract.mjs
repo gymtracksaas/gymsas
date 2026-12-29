@@ -194,6 +194,101 @@ reviewedSelectColumns['20261224072227'] = {
 };
 reviewedSelectColumns['20261225100557'] = reviewedSelectColumns['20261224072227'];
 reviewedSelectColumns['20261226113119'] = reviewedSelectColumns['20261225100557'];
+reviewedSelectColumns['20261227112300'] = reviewedSelectColumns['20261226113119'];
+reviewedSelectColumns['20261227133956'] = reviewedSelectColumns['20261227112300'];
+reviewedSelectColumns['20261227230805'] = reviewedSelectColumns['20261227133956'];
+reviewedSelectColumns['20261228005500'] = {
+  ...reviewedSelectColumns['20261227230805'],
+  'private.audit_events': [
+    'id', 'event_type', 'actor_auth_user_id', 'organization_id', 'resource_type', 'resource_id',
+    'metadata', 'created_at', 'history_category', 'site_id', 'member_id', 'member_code',
+  ],
+  'private.audit_event_personal_values': ['event_id', 'organization_id', 'member_id', 'personal_values'],
+};
+reviewedSelectColumns['20261228014000'] = reviewedSelectColumns['20261228005500'];
+reviewedSelectColumns['20261228024000'] = reviewedSelectColumns['20261228014000'];
+reviewedSelectColumns['20261228064000'] = {
+  ...reviewedSelectColumns['20261228024000'],
+  'app.member_reminders': [
+    'id', 'organization_id', 'customer_id', 'kind', 'language', 'subject_date', 'sent_at', 'sent_by_name',
+  ],
+};
+reviewedSelectColumns['20261228073000'] = {
+  ...reviewedSelectColumns['20261228064000'],
+  'app.organization_message_texts': ['organization_id', 'message', 'language', 'body', 'closing'],
+};
+reviewedSelectColumns['20261228113000'] = reviewedSelectColumns['20261228073000'];
+reviewedSelectColumns['20261228123118'] = {
+  ...reviewedSelectColumns['20261228113000'],
+  'app.staff_notifications': [
+    'id', 'organization_id', 'staff_membership_id', 'site_id', 'message', 'link', 'created_at', 'read_at',
+  ],
+  'private.platform_notifications': ['id', 'auth_user_id', 'message', 'link', 'created_at', 'read_at'],
+};
+reviewedSelectColumns['20261228125125'] = {
+  ...reviewedSelectColumns['20261228123118'],
+  'app.gym_subscriptions': [
+    'id', 'organization_id', 'plan_id', 'plan_name', 'price_minor', 'duration_months', 'member_limit', 'is_trial',
+    'starts_at', 'ends_at', 'cancelled_at', 'created_by_auth_user_id', 'created_at',
+  ],
+  'private.gymtrack_plans': [
+    'id', 'name', 'price_minor', 'duration_months', 'member_limit', 'is_active', 'created_at', 'updated_at',
+  ],
+};
+reviewedSelectColumns['20261228131059'] = reviewedSelectColumns['20261228125125'];
+reviewedSelectColumns['20261228140000'] = {
+  ...reviewedSelectColumns['20261228131059'],
+  'app.gym_subscriptions': [
+    ...reviewedSelectColumns['20261228125125']['app.gym_subscriptions'],
+    'base_ends_at',
+  ],
+  'private.gym_subscription_payments': [
+    'id', 'organization_id', 'subscription_id', 'amount_minor', 'paid_on', 'method_note',
+    'period_starts_on', 'new_ends_on', 'duration_months', 'duration_days', 'started_from',
+    'recorded_by_auth_user_id', 'recorded_by_label', 'recorded_at',
+    'cancelled_at', 'cancelled_by_auth_user_id', 'cancelled_by_label', 'cancellation_reason',
+  ],
+  'private.gym_subscription_extensions': [
+    'id', 'organization_id', 'subscription_id', 'days', 'reason',
+    'created_by_auth_user_id', 'created_by_label', 'created_at',
+  ],
+};
+reviewedSelectColumns['20261228150000'] = reviewedSelectColumns['20261228140000'];
+reviewedSelectColumns['20261228160000'] = reviewedSelectColumns['20261228150000'];
+reviewedSelectColumns['20261228170000'] = reviewedSelectColumns['20261228150000'];
+reviewedSelectColumns['20261228190000'] = reviewedSelectColumns['20261228150000'];
+reviewedSelectColumns['20261229020000'] = {
+  ...reviewedSelectColumns['20261228190000'],
+  'app.member_import_drafts': [
+    'id', 'organization_id', 'site_id', 'created_by_auth_user_id', 'status', 'total_rows',
+    'saved_on_purpose', 'expires_at', 'created_at', 'updated_at',
+  ],
+  'app.member_import_rows': [
+    'id', 'organization_id', 'draft_id', 'row_number', 'full_name', 'phone', 'unreadable_phone',
+    'email', 'unreadable_email', 'plan_name', 'end_date', 'unreadable_end_date', 'state',
+    'error_codes', 'duplicate_matches', 'selected', 'was_corrected', 'name_key', 'created_at',
+    'updated_at',
+  ],
+};
+reviewedSelectColumns['20261229030000'] = reviewedSelectColumns['20261229020000'];
+reviewedSelectColumns['20261229040000'] = {
+  ...reviewedSelectColumns['20261229030000'],
+  'app.member_import_drafts': [
+    ...reviewedSelectColumns['20261229030000']['app.member_import_drafts'],
+    'confirmed_at', 'preview_counts', 'run_token', 'run_lease_until', 'imported_count',
+    'refused_count', 'skipped_count', 'waiting_count',
+  ],
+  'app.member_import_rows': [
+    ...reviewedSelectColumns['20261229030000']['app.member_import_rows'],
+    'outcome', 'refusal_reason', 'customer_id',
+  ],
+};
+reviewedSelectColumns['20261229050000'] = {
+  ...reviewedSelectColumns['20261229040000'],
+  'app.organization_setup_checklists': ['organization_id', 'hidden', 'skipped_staff'],
+};
+reviewedSelectColumns['20261229102208'] = reviewedSelectColumns['20261229050000'];
+reviewedSelectColumns['20261229160000'] = reviewedSelectColumns['20261229102208'];
 
 /**
  * The reviewed column-scoped SELECT pins of one catalog version.

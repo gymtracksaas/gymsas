@@ -1,4 +1,4 @@
-import { CredentialGateExempt, CredentialGateInTransaction } from '../auth/auth.module.js';
+import { CredentialGateInService, CredentialGateInTransaction } from '../auth/auth.module.js';
 import { BadRequestException, Body, Controller, Get, Headers, Param, Patch, Post, Req, Res } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { boundedRead } from '../database/read-budget.js';
@@ -24,7 +24,7 @@ function siteInput(body: unknown) {
 export class SitesController {
   constructor(private readonly sites: SitesService) {}
 
-  @CredentialGateExempt()
+  @CredentialGateInService()
   @Get()
   list(
     @CurrentUser() user: AuthenticatedUser,

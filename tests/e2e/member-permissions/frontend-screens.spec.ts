@@ -2,12 +2,13 @@ import { createHash, randomUUID } from "node:crypto";
 import type { Locator, Page } from "@playwright/test";
 
 import { test, expect } from "./journey-fixtures.ts";
-import { expectContainedViewport, membershipMemberPicker, signIn } from "./browser-steps.ts";
+import { expectContainedViewport, memberSearchEntry, membersUrl, membershipMemberPicker, signIn } from "./browser-steps.ts";
 import {
   JOURNEY_FIXTURES,
   JOURNEY_ORGANIZATIONS,
   JOURNEY_SITES,
   LOCAL_WEB_URL,
+  MEMBER_FIXTURES,
 } from "./local-harness.ts";
 
 // quarantine: #109 existing multi-step journey timeout override
@@ -135,7 +136,7 @@ test("every staff page renders for an Owner with its own heading and control", a
       {
         path: "/dashboard",
         heading: JOURNEY_ORGANIZATIONS.primary.name,
-        probe: (p) => p.getByRole("searchbox", { name: "Rechercher un membre", exact: true }),
+        probe: memberSearchEntry,
       },
       {
         path: "/dashboard/members",
@@ -226,6 +227,16 @@ test("every staff page renders for an Owner with its own heading and control", a
         path: "/dashboard/sites",
         heading: "Sites",
         probe: (p) => p.getByRole("button", { name: "Ajouter un site", exact: true }),
+      },
+      {
+        path: "/dashboard/messages",
+        heading: "Messages WhatsApp",
+        probe: (p) => p.getByRole("button", { name: "Enregistrer", exact: true }),
+      },
+      {
+        path: "/dashboard/history",
+        heading: "Historique",
+        probe: (p) => p.getByRole("combobox", { name: "Type d’action", exact: true }),
       },
       {
         path: "/dashboard/deadlines",
@@ -350,11 +361,11 @@ test("public screens render without an authenticated workspace", async ({ page }
       path: "/",
       heading: /Votre salle, sous contrôle\./,
       organizationScoped: false,
-      probe: (p) => p.getByRole("link", { name: "Demander une démo" }).first(),
+      probe: (p) => p.getByRole("link", { name: "Commencer l’essai gratuit de 14 jours" }).first(),
     },
     {
-      path: "/book-demo",
-      heading: "Demander une démo",
+      path: "/free-trial",
+      heading: "Essai gratuit de 14 jours",
       organizationScoped: false,
       probe: (p) => p.getByRole("button", { name: "Envoyer ma demande", exact: true }),
     },
@@ -374,7 +385,7 @@ test("public screens render without an authenticated workspace", async ({ page }
 
   for (const width of [360, 375, 390, 1280]) {
     await page.setViewportSize({ width, height: width <= 390 ? 844 : 800 });
-    for (const path of ["/", "/book-demo", "/login"]) {
+    for (const path of ["/", "/free-trial", "/login"]) {
       await page.goto(`${LOCAL_WEB_URL}${path}`);
       await expect
         .poll(() =>
@@ -540,6 +551,8 @@ test("staff routes do not overflow the document at mobile and desktop widths", a
     "/dashboard/sites",
     "/dashboard/deadlines",
     "/dashboard/payments",
+    "/dashboard/messages",
+    "/dashboard/history",
   ];
   for (const width of [360, 375, 390, 1280]) {
     await page.setViewportSize({ width, height: width <= 390 ? 844 : 800 });
@@ -640,6 +653,8 @@ test("daily gym screens show no English text and stay inside narrow screens", as
     "/dashboard/deadlines",
     "/dashboard/payments",
     "/dashboard/announcements",
+    "/dashboard/messages",
+    "/dashboard/history",
   ];
 
   try {
@@ -832,6 +847,8 @@ test("intercepted member edit keeps the record, restores focus and falls back to
   const stamp = randomUUID().slice(0, 8);
   const memberId = randomUUID();
   const firstName = `Intercept${stamp}`;
+  const initialName = `${firstName} Dialog`;
+  const savedName = `Saved${stamp} Dialog`;
 
   acceptance.harness.adminSql(`
     INSERT INTO app.customers (id, organization_id, site_id, first_name, last_name, status)
@@ -840,39 +857,44 @@ test("intercepted member edit keeps the record, restores focus and falls back to
 
   try {
     await signIn(page, owner);
-    await page.goto(dashboard(`/dashboard/members?q=${encodeURIComponent(firstName)}`));
-    await page.getByRole("link", { name: "Voir le membre", exact: true }).first().click();
+    await page.goto(dashboard(`/dashboard/members/${memberId}`));
     const edit = page.getByRole("link", { name: "Modifier le membre", exact: true });
     await edit.click();
 
     const dialog = page.getByRole("dialog", { name: "Modifier le membre", exact: true });
     await expect(dialog).toBeVisible();
-    const firstNameField = dialog.getByLabel("Prénom", { exact: true });
-    await expect(firstNameField).toHaveValue(firstName);
+    const fullNameField = dialog.getByLabel("Nom complet", { exact: true });
+    await expect(fullNameField).toHaveValue(initialName);
     await expect(page.locator("main"), "the background detail stays mounted").toBeVisible();
 
-    await firstNameField.fill(`Changed${stamp}`);
+    await fullNameField.fill(`Changed${stamp}`);
     await page.keyboard.press("Escape");
     await discardQuestion(page).discard.click();
     await expect(dialog).toBeHidden();
     await expect(page).toHaveURL((url) => url.pathname === `/dashboard/members/${memberId}`);
     await expect(edit).toBeFocused();
     expect(
-      acceptance.harness.queryRows(`SELECT first_name FROM app.customers WHERE id = '${memberId}'`),
+      acceptance.harness.queryRows(`SELECT full_name FROM app.customers WHERE id = '${memberId}'`),
       "cancelling leaves the record unchanged",
-    ).toEqual([{ first_name: firstName }]);
+    ).toEqual([{ full_name: initialName }]);
 
     await edit.click();
     const reopened = page.getByRole("dialog", { name: "Modifier le membre", exact: true });
     await expect(reopened).toBeVisible();
-    await reopened.getByLabel("Prénom", { exact: true }).fill(`Saved${stamp}`);
+    await reopened.getByLabel("Nom complet", { exact: true }).fill(savedName);
+    const pageLoads: string[] = [];
+    page.on("request", (request) => {
+      if (request.isNavigationRequest()) pageLoads.push(new URL(request.url()).pathname);
+    });
     await reopened.getByRole("button", { name: "Enregistrer le membre", exact: true }).click();
     await expect(dialog).toBeHidden({ timeout: 30_000 });
-    await expect(page.getByRole("heading", { level: 1, name: `Saved${stamp} Dialog`, exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: savedName, exact: true })).toBeVisible();
+    await expect(page).toHaveURL((url) => url.pathname === `/dashboard/members/${memberId}`);
+    expect(pageLoads, "saving in the popup never loads a full page").toEqual([]);
     expect(
-      acceptance.harness.queryRows(`SELECT first_name FROM app.customers WHERE id = '${memberId}'`),
+      acceptance.harness.queryRows(`SELECT full_name FROM app.customers WHERE id = '${memberId}'`),
       "saving the intercepted edit persists",
-    ).toEqual([{ first_name: `Saved${stamp}` }]);
+    ).toEqual([{ full_name: savedName }]);
 
     await page.goto(dashboard(`/dashboard/members/${memberId}/edit`));
     await expect(page.getByRole("heading", { level: 1, name: "Modifier le membre", exact: true })).toBeVisible();
@@ -901,8 +923,8 @@ test("dialog forms and their full pages ask before discarding typed values", asy
   `);
 
   const forms: DiscardCase[] = [
-    { title: "Ajouter un membre", from: "/dashboard/members", opener: "button", openerName: "Ajouter un membre", field: "Prénom", typed: "Typed", closeName: "Fermer la fenêtre d’ajout de membre", cancelRole: "button" },
-    { title: "Modifier le membre", from: `/dashboard/members/${memberId}`, opener: "link", openerName: "Modifier le membre", field: "Prénom", typed: "Typed", fullPage: `/dashboard/members/${memberId}/edit` },
+    { title: "Ajouter un membre", from: "/dashboard/members", opener: "button", openerName: "Ajouter un membre", field: "Nom complet", typed: "Typed", closeName: "Fermer la fenêtre d’ajout de membre", cancelRole: "button" },
+    { title: "Modifier le membre", from: `/dashboard/members/${memberId}`, opener: "link", openerName: "Modifier le membre", field: "Nom complet", typed: "Typed", fullPage: `/dashboard/members/${memberId}/edit` },
     { title: "Ajouter une formule", from: "/dashboard/plans", opener: "link", openerName: "Ajouter une formule", field: "Nom de la formule", typed: "Typed", fullPage: "/dashboard/plans/new" },
     { title: "Modifier la formule", from: `/dashboard/plans/${planId}`, opener: "link", openerName: "Modifier la formule", field: "Nom de la formule", typed: "Typed", fullPage: `/dashboard/plans/${planId}/edit` },
     { title: "Créer un abonnement", from: "/dashboard/memberships", opener: "link", openerName: "Créer un abonnement", field: "Date de début", typed: "2031-01-05", cancelName: "Retour aux abonnements", fullPage: "/dashboard/memberships/new", chooseSite: true },
@@ -1061,6 +1083,186 @@ test("dialog forms and their full pages ask before discarding typed values", asy
     expect(acceptance.harness.queryRows(records), "discarding saved nothing").toEqual(stored);
   } finally {
     acceptance.harness.adminSql(`
+      DELETE FROM app.memberships WHERE id = '${membershipId}';
+      DELETE FROM app.customers WHERE id = '${memberId}';
+      DELETE FROM app.membership_plans WHERE id = '${planId}';
+    `);
+  }
+});
+
+test("a member opens in a popup over the same list, asks before losing an edit and refreshes as a page", async ({ page, acceptance }) => {
+  const stamp = randomUUID().slice(0, 8);
+  const firstName = `Popup${stamp}`;
+  const memberIds = Array.from({ length: 25 }, () => randomUUID());
+  const memberId = memberIds[0]!;
+  const planId = randomUUID();
+  const membershipId = randomUUID();
+  const planName = `Popup ${stamp}`;
+
+  acceptance.harness.adminSql(`
+    INSERT INTO app.customers (id, organization_id, site_id, first_name, last_name, phone, status, created_at)
+    VALUES ${memberIds.map((id, index) => `('${id}', '${owner.organizationId}', '${site.id}', '${firstName}', 'Member${index}', '+212600000791', 'active', now() + ${index} * interval '1 second')`).join(",")};
+    INSERT INTO app.membership_plans (id, organization_id, name, duration_months, price, currency, is_active)
+    VALUES ('${planId}', '${owner.organizationId}', '${planName}', 1, 300, 'MAD', true);
+    INSERT INTO app.memberships (id, organization_id, site_id, customer_id, membership_plan_id, start_date, end_date, status)
+    VALUES ('${membershipId}', '${owner.organizationId}', '${site.id}', '${memberId}', '${planId}', '2020-01-01', '2020-01-31', 'active');
+    INSERT INTO app.membership_periods (organization_id, site_id, customer_id, membership_id, starts_on, ends_on_exclusive, due_date, price_minor)
+    VALUES ('${owner.organizationId}', '${site.id}', '${memberId}', '${membershipId}', '2020-01-01', '2020-02-01', '2020-01-01', 30000);
+  `);
+
+  try {
+    await signIn(page, owner);
+    const listUrl = dashboard(`/dashboard/members?q=${firstName}&status=active`);
+    await page.goto(listUrl);
+    const links = page.getByRole("link", { name: "Voir le membre", exact: true });
+    await expect(links).toHaveCount(25);
+    const opener = links.last();
+    const popup = page.getByRole("dialog", { name: "Fiche du membre", exact: true });
+    const heading = (scope: Page | Locator) => scope.getByRole("heading", { level: 1, name: `${firstName} Member0`, exact: true });
+    const isProfile = (url: URL) => url.pathname === `/dashboard/members/${memberId}`;
+
+    const openProfile = async () => {
+      await opener.click();
+      await expect(heading(popup)).toBeVisible();
+      await expect(page).toHaveURL(isProfile);
+    };
+    const facts = async (scope: Locator) => {
+      await expect(scope.getByRole("link", { name: `Voir l’abonnement : ${planName}, 01/01/2020`, exact: true })).toBeVisible();
+      await expect(scope.getByText("300,00 MAD").first()).toBeVisible();
+      for (const name of ["Abonnements", "Règlements", "Paiements"]) {
+        await expect(scope.getByRole("heading", { name, exact: true })).toBeVisible();
+      }
+      await expect(scope.getByRole("button", { name: "Voir les paiements", exact: true })).toBeVisible();
+      return scope.getByRole("definition").allInnerTexts();
+    };
+
+    await test.step("each way to close returns to the same place in the same list", async () => {
+      await opener.click({ trial: true });
+      await expect(links.first(), "the list is scrolled down").not.toBeInViewport();
+      const position = async () => Math.round((await opener.boundingBox())?.y ?? Number.NaN);
+      const before = await position();
+      for (const [way, close] of [
+        ["Escape", () => page.keyboard.press("Escape")],
+        ["the close button", () => popup.getByRole("button", { name: "Fermer la fenêtre", exact: true }).click()],
+        ["browser Back", () => page.goBack()],
+      ] as const) {
+        await openProfile();
+        await close();
+        await expect(popup, `${way} closes the profile`).toHaveCount(0);
+        await expect(page, `${way} keeps the filters and search`).toHaveURL(listUrl);
+        await expect(page.getByLabel("Rechercher des membres", { exact: true })).toHaveValue(firstName);
+        await expect(links).toHaveCount(25);
+        await expect.poll(position, { message: `${way} keeps the scroll position` }).toBe(before);
+        if (way !== "browser Back") await expect(opener, `${way} returns the focus to the row`).toBeFocused();
+      }
+    });
+
+    await test.step("a renewal takes the place of the profile and gives it back", async () => {
+      await openProfile();
+      await popup.getByRole("button", { name: "Renouveler", exact: true }).click();
+      const renewal = page.getByRole("dialog", { name: "Renouveler l’abonnement", exact: true });
+      await expect(renewal).toBeVisible();
+      await expect(page.locator('[role="dialog"]').filter({ visible: true }), "one popup at a time").toHaveCount(1);
+      await expect(renewal.getByText("Chargement…", { exact: true })).toHaveCount(0);
+      await page.keyboard.press("Escape");
+      await expect(renewal).toHaveCount(0);
+      await expect(heading(popup)).toBeVisible();
+    });
+
+    await test.step("an unfinished edit asks before each way to close", async () => {
+      const { question, keep, discard } = discardQuestion(page);
+      const edit = page.getByRole("dialog", { name: "Modifier le membre", exact: true });
+      const field = edit.getByLabel("Nom complet", { exact: true });
+      await popup.getByRole("link", { name: "Modifier le membre", exact: true }).click();
+      await field.fill(`Changed${stamp}`);
+      await expect(page.locator('[role="dialog"]').filter({ visible: true }), "one popup at a time").toHaveCount(1);
+      for (const leave of [
+        () => page.keyboard.press("Escape"),
+        () => edit.getByRole("button", { name: "Fermer la fenêtre", exact: true }).click(),
+        () => page.goBack(),
+      ]) {
+        await leave();
+        await expect(question).toBeVisible();
+        await keep.click();
+        await expect(question).toHaveCount(0);
+        await expect(field, "the typed value is kept").toHaveValue(`Changed${stamp}`);
+        await expect(page).toHaveURL((url) => url.pathname === `/dashboard/members/${memberId}/edit`);
+      }
+      await page.goBack();
+      await discard.click();
+      await expect(edit).toHaveCount(0);
+      await expect(heading(popup)).toBeVisible();
+      await expect(page).toHaveURL(isProfile);
+      expect(acceptance.harness.queryRows(`SELECT first_name FROM app.customers WHERE id = '${memberId}'`)).toEqual([{ first_name: firstName }]);
+    });
+
+    await test.step("a refresh opens the full page with the same information", async () => {
+      const inPopup = await facts(popup);
+      expect(inPopup.length).toBeGreaterThan(0);
+      await page.reload();
+      const main = page.getByRole("main");
+      await expect(heading(main)).toBeVisible();
+      await expect(page.getByRole("dialog")).toHaveCount(0);
+      expect(await facts(main), "the popup and the page show the same information").toEqual(inPopup);
+      await expect(main.getByRole("link", { name: "Retour aux membres", exact: true })).toBeVisible();
+    });
+  } finally {
+    acceptance.harness.adminSql(`
+      DELETE FROM app.membership_periods WHERE membership_id = '${membershipId}';
+      DELETE FROM app.memberships WHERE id = '${membershipId}';
+      DELETE FROM app.customers WHERE id IN (${memberIds.map((id) => `'${id}'`).join(",")});
+      DELETE FROM app.membership_plans WHERE id = '${planId}';
+    `);
+  }
+});
+
+test("a role that only reads members gets no action, membership or amount in the popup and on the page", async ({ page, acceptance }) => {
+  const reader = MEMBER_FIXTURES.readOnly;
+  const stamp = randomUUID().slice(0, 8);
+  const memberId = randomUUID();
+  const planId = randomUUID();
+  const membershipId = randomUUID();
+  const planName = `Hidden ${stamp}`;
+
+  acceptance.harness.adminSql(`
+    INSERT INTO app.customers (id, organization_id, site_id, first_name, last_name, phone, status)
+    VALUES ('${memberId}', '${reader.organizationId}', '${reader.siteId}', 'Reader${stamp}', 'Member', '+212600000791', 'active');
+    INSERT INTO app.membership_plans (id, organization_id, name, duration_months, price, currency, is_active)
+    VALUES ('${planId}', '${reader.organizationId}', '${planName}', 1, 300, 'MAD', true);
+    INSERT INTO app.memberships (id, organization_id, site_id, customer_id, membership_plan_id, start_date, end_date, status)
+    VALUES ('${membershipId}', '${reader.organizationId}', '${reader.siteId}', '${memberId}', '${planId}', '2020-01-01', '2020-01-31', 'active');
+    INSERT INTO app.membership_periods (organization_id, site_id, customer_id, membership_id, starts_on, ends_on_exclusive, due_date, price_minor)
+    VALUES ('${reader.organizationId}', '${reader.siteId}', '${memberId}', '${membershipId}', '2020-01-01', '2020-02-01', '2020-01-01', 30000);
+  `);
+
+  const expectMemberOnly = async (scope: Locator) => {
+    await expect(scope.getByRole("heading", { level: 1, name: `Reader${stamp} Member`, exact: true })).toBeVisible();
+    for (const text of [
+      "Votre rôle ne permet pas de voir les abonnements de cette salle.",
+      "Votre rôle ne permet pas de voir les règlements.",
+      "Votre rôle ne permet pas de voir les paiements.",
+    ]) await expect(scope.getByText(text, { exact: true })).toBeVisible();
+    for (const name of ["Modifier le membre", "Créer un abonnement", "Renouveler", "Encaisser", "Voir le reçu", "Voir les paiements", "Rappel WhatsApp"]) {
+      await expect(scope.getByRole("button", { name, exact: true }), `${name} is not offered`).toHaveCount(0);
+      await expect(scope.getByRole("link", { name, exact: true }), `${name} is not offered`).toHaveCount(0);
+    }
+    await expect(scope.getByText(/MAD/)).toHaveCount(0);
+    const document = await page.content();
+    expect(document.includes(planName), "the plan never reaches the browser").toBe(false);
+    expect(document.includes(membershipId), "the membership never reaches the browser").toBe(false);
+  };
+
+  try {
+    await signIn(page, reader);
+    await page.goto(`${membersUrl(reader.organizationId)}&q=Reader${stamp}`);
+    await page.getByRole("link", { name: "Voir le membre", exact: true }).click();
+    await expectMemberOnly(page.getByRole("dialog", { name: "Fiche du membre", exact: true }));
+    await page.reload();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expectMemberOnly(page.getByRole("main"));
+  } finally {
+    acceptance.harness.adminSql(`
+      DELETE FROM app.membership_periods WHERE membership_id = '${membershipId}';
       DELETE FROM app.memberships WHERE id = '${membershipId}';
       DELETE FROM app.customers WHERE id = '${memberId}';
       DELETE FROM app.membership_plans WHERE id = '${planId}';

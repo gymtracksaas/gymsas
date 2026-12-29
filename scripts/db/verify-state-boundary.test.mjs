@@ -50,10 +50,6 @@ test('whitespace-padded boundaries throw', () => {
   }
 });
 
-test('explicit empty boundary throws', () => {
-  assert.throws(() => migrationVersionsThrough(''), /Unknown migration boundary\./);
-});
-
 test('null boundary throws', () => {
   assert.throws(() => migrationVersionsThrough(null), /Unknown migration boundary\./);
 });

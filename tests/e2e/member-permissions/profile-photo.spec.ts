@@ -3,7 +3,7 @@ import type { Page } from '@playwright/test';
 
 import { captureProofScreenshot } from '../proof-screenshot.ts';
 import { ownerFunctionalTest as test, expect } from './journey-fixtures.ts';
-import { memberUrl } from './browser-steps.ts';
+import { memberUrl, signIn } from './browser-steps.ts';
 import { JOURNEY_FIXTURES, JOURNEY_SITES, LOCAL_WEB_URL } from './local-harness.ts';
 
 const owner = JOURNEY_FIXTURES.owner;
@@ -128,7 +128,7 @@ test('an operator crops, saves, reuses and removes a large member photo', async 
   setVersion('NULL');
   await page.getByRole('link', { name: 'Modifier le membre' }).click();
   const edit = page.getByRole('dialog', { name: 'Modifier le membre' });
-  await edit.getByLabel('Nom', { exact: true }).fill('Edited');
+  await edit.getByLabel('Nom complet', { exact: true }).fill('Photo Edited');
   await edit.getByRole('button', { name: 'Enregistrer le membre' }).click();
   await expect(edit).toBeHidden();
   await expect(page.getByRole('img', { name: 'Aucune photo de profil' })).toBeVisible();
@@ -213,4 +213,101 @@ test('an account photo appears in the account menu and on the staff page on a ph
   await expect(staffPhoto).toBeVisible();
   await expect.poll(() => staffPhoto.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBe(256);
   await captureProofScreenshot(page, testInfo, 'profile-photo-staff-mobile');
+});
+
+test('the owner saves, replaces and removes the gym logo, and nobody else can', async ({ page, browser, acceptance }) => {
+  const { harness } = acceptance;
+  const { storage } = acceptance.auth;
+  const { organizationId, organizationName } = owner;
+  const otherGym = JOURNEY_FIXTURES.multiOrganization.secondaryOrganizationId;
+  const gym = `${LOCAL_WEB_URL}/dashboard/gym?organization=${organizationId}`;
+  const home = `${LOCAL_WEB_URL}/dashboard?organization=${organizationId}`;
+  const logoUrl = `${LOCAL_WEB_URL}/api/profile-photos/organization?organization=${organizationId}`;
+  const logo = `Logo de ${organizationName}`;
+  const card = page.getByRole('main').getByRole('img', { name: logo, exact: true });
+  const sidebar = page.getByRole('complementary', { name: 'Menu latéral' }).getByRole('img', { name: logo, exact: true });
+  const dialog = page.getByRole('dialog', { name: 'Ajuster la photo' });
+  const expectLogo = async () => {
+    for (const image of [card, sidebar]) {
+      await expect(image).toBeVisible();
+      await expect.poll(() => image.evaluate((element: HTMLImageElement) => element.naturalWidth)).toBe(256);
+    }
+  };
+  const saveLogo = async () => {
+    await choose(page, await phonePhoto(page));
+    await dialog.getByRole('slider', { name: 'Zoom' }).press('ArrowRight');
+    await dialog.getByRole('button', { name: 'Enregistrer' }).click();
+    await expect(dialog).toBeHidden({ timeout: 20_000 });
+    await expect(page.getByRole('status').filter({ hasText: 'Logo enregistré.' })).toBeVisible();
+  };
+  const storedLogos = () => [...storage.objects.keys()].filter((name) => name.includes(organizationId) && !/^(?:members|staff)\//.test(name));
+  const [before] = harness.queryRows(`SELECT phone, address FROM app.organizations WHERE id = '${organizationId}'`);
+  const literal = (value: unknown) => typeof value === 'string' ? `'${value.replaceAll("'", "''")}'` : 'NULL';
+  harness.adminSql(`
+    UPDATE app.organizations SET phone = NULL, address = NULL WHERE id = '${organizationId}';
+    UPDATE app.organizations SET logo_version = gen_random_uuid() WHERE id = '${otherGym}';
+    UPDATE app.organization_setup_checklists SET hidden = false WHERE organization_id = '${organizationId}';
+  `);
+  try {
+    await page.goto(gym);
+    await saveLogo();
+    await test.step('the logo shows in Ma salle and in the menu, also after a reload', async () => {
+      await expectLogo();
+      await page.reload();
+      await expectLogo();
+    });
+
+    const step = page.getByRole('region', { name: 'Bien démarrer votre salle' }).getByRole('listitem').filter({ hasText: 'Informations de la salle' });
+    await test.step('the logo and a phone number complete the setup step', async () => {
+      await page.goto(home);
+      await expect(step.getByText('À faire', { exact: true })).toBeVisible();
+      await page.goto(gym);
+      await page.getByLabel('Téléphone (facultatif)', { exact: true }).fill('06 12 34 56 78');
+      await page.getByRole('main').getByRole('button', { name: 'Enregistrer', exact: true }).click();
+      await expect.poll(() => harness.queryRows(`SELECT phone FROM app.organizations WHERE id = '${organizationId}'`)).toEqual([{ phone: '+212612345678' }]);
+      await page.goto(home);
+      await expect(step.getByText('Terminé', { exact: true })).toBeVisible();
+    });
+
+    await test.step('replacing the logo keeps one stored file', async () => {
+      await page.goto(gym);
+      const [first] = storedLogos();
+      await saveLogo();
+      await expectLogo();
+      expect(storedLogos()).toHaveLength(1);
+      expect(storedLogos()).not.toContain(first);
+    });
+
+    await test.step('staff read the logo but cannot change it, and another gym cannot read it', async () => {
+      const staff = await (await browser.newContext({ storageState: { cookies: [], origins: [] } })).newPage();
+      await signIn(staff, JOURNEY_FIXTURES.manager);
+      const send = (method: string, url: string) => staff.evaluate(async ([verb, target]) => (await fetch(target!, {
+        method: verb,
+        ...(verb === 'PUT' ? { body: new Uint8Array([1]), headers: { 'Content-Type': 'image/png' } } : {}),
+      })).status, [method, url]);
+      expect(await send('GET', logoUrl)).toBe(200);
+      expect(await send('PUT', logoUrl)).toBe(403);
+      expect(await send('DELETE', logoUrl)).toBe(403);
+      expect(await send('GET', `${LOCAL_WEB_URL}/api/profile-photos/organization?organization=${otherGym}`)).toBe(403);
+      await staff.goto(gym);
+      await expect(staff.getByRole('heading', { name: 'Ma salle indisponible' })).toBeVisible();
+      await expect(staff.getByRole('button', { name: /logo/ })).toHaveCount(0);
+      await staff.context().close();
+      expect(storedLogos()).toHaveLength(1);
+    });
+
+    await page.getByRole('button', { name: 'Supprimer le logo', exact: true }).click();
+    await expect(page.getByRole('status').filter({ hasText: 'Logo supprimé.' })).toBeVisible();
+    await expect(page.getByRole('img', { name: logo, exact: true })).toHaveCount(0);
+    await page.reload();
+    await expect(page.getByRole('button', { name: 'Ajouter un logo', exact: true })).toBeVisible();
+    await expect(page.getByRole('img', { name: logo, exact: true })).toHaveCount(0);
+    expect(storedLogos()).toEqual([]);
+  } finally {
+    harness.adminSql(`
+      UPDATE app.organizations SET phone = ${literal(before?.phone)}, address = ${literal(before?.address)}, logo_version = NULL WHERE id = '${organizationId}';
+      UPDATE app.organizations SET logo_version = NULL WHERE id = '${otherGym}';
+      UPDATE app.organization_setup_checklists SET hidden = true WHERE organization_id = '${organizationId}';
+    `);
+  }
 });

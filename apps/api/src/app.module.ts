@@ -1,5 +1,6 @@
 import { OwnerOnboardingModule } from './owner-onboarding/owner-onboarding.module.js';
 import { ProfilePhotosModule } from './profile-photos/profile-photos.module.js';
+import { MemberAutoArchiveModule } from './member-auto-archive/member-auto-archive.module.js';
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { APP_FILTER } from '@nestjs/core';
@@ -14,12 +15,20 @@ import { AdminProvisioningModule } from './admin-provisioning/admin-provisioning
 import { AdminLifecycleModule } from './admin-lifecycle/admin-lifecycle.module.js';
 import { OwnerInvitationsModule } from './owner-invitations/owner-invitations.module.js';
 import { MembersModule } from './members/members.module.js';
+import { MemberImportsModule } from './member-imports/member-imports.module.js';
 import { AnnouncementsModule } from './announcements/announcements.module.js';
+import { GymSubscriptionsModule } from './gym-subscriptions/gym-subscriptions.module.js';
+import { NotificationsModule } from './notifications/notifications.module.js';
 import { MembershipPlansModule } from './membership-plans/membership-plans.module.js';
 import { MembershipDeadlinesModule } from './membership-deadlines/membership-deadlines.module.js';
 import { MembershipsModule } from './memberships/memberships.module.js';
 import { DashboardOverviewModule } from './dashboard-overview/dashboard-overview.module.js';
 import { PaymentsModule } from './payments/payments.module.js';
+import { GymDetailsModule } from './gym-details/gym-details.module.js';
+import { SetupChecklistModule } from './setup-checklist/setup-checklist.module.js';
+import { GymHistoryModule } from './gym-history/gym-history.module.js';
+import { MessageTextsModule } from './message-texts/message-texts.module.js';
+import { ClosuresModule } from './closures/closures.module.js';
 import { SitesModule } from './sites/sites.module.js';
 import { StaffModule } from './staff/staff.module.js';
 import { StaffRolesModule } from './staff-roles/staff-roles.module.js';
@@ -40,7 +49,10 @@ import { DemoRequestScopedExceptionFilter } from './demo-requests/demo-requests.
     AdminLifecycleModule,
     OwnerInvitationsModule,
     MembersModule,
+    MemberImportsModule,
     AnnouncementsModule,
+    GymSubscriptionsModule,
+    NotificationsModule,
     MembershipPlansModule,
     MembershipsModule,
     MembershipDeadlinesModule,
@@ -48,6 +60,11 @@ import { DemoRequestScopedExceptionFilter } from './demo-requests/demo-requests.
     DashboardOverviewModule,
     StaffModule,
     SitesModule,
+    GymDetailsModule,
+    SetupChecklistModule,
+    GymHistoryModule,
+    MessageTextsModule,
+    ClosuresModule,
     StaffRolesModule,
     DemoRequestsModule,
     PasswordRecoveryModule,
@@ -56,6 +73,7 @@ import { DemoRequestScopedExceptionFilter } from './demo-requests/demo-requests.
     CredentialsModule,
     OwnerOnboardingModule,
     ProfilePhotosModule,
+    MemberAutoArchiveModule,
   ],
   controllers: [AppController],
   providers: [

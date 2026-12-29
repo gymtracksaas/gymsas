@@ -13,7 +13,7 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import type { Request, Response } from 'express';
-import { CredentialGateExempt, CredentialGateInTransaction } from '../auth/auth.module.js';
+import { CredentialGateInService, CredentialGateInTransaction } from '../auth/auth.module.js';
 import { CredentialGateService } from '../auth/credential-gate.service.js';
 import { CurrentUser } from '../auth/current-user.decorator.js';
 import type { AuthenticatedUser } from '../auth/auth-user.js';
@@ -105,7 +105,7 @@ export class StaffController {
   }
 
   @Get()
-  @CredentialGateExempt()
+  @CredentialGateInService()
   list(
     @CurrentUser() user: AuthenticatedUser,
     @Headers('x-organization-id') rawOrganizationId: unknown,
@@ -119,7 +119,7 @@ export class StaffController {
   }
 
   @Get(':staffMembershipId')
-  @CredentialGateExempt()
+  @CredentialGateInService()
   get(
     @CurrentUser() user: AuthenticatedUser,
     @Headers('x-organization-id') rawOrganizationId: unknown,

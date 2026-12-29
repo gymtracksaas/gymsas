@@ -1,4 +1,5 @@
 import type { OrganizationStatus } from "@/lib/api/admin";
+import type { GymSubscriptionDirectoryFilter, GymSubscriptionState } from "@/lib/api/admin-subscriptions";
 
 /** Route prefix of the Admin-owned detail page. Its page is owned separately. */
 export const ORGANIZATION_DETAIL_PATH_PREFIX = "/admin/organizations";
@@ -32,7 +33,14 @@ export interface OrganizationDirectoryRow {
     readonly ready: boolean;
     readonly requirements: readonly string[];
   } | null;
-  /** Safe note that part of this row could not be loaded. */
+  readonly plan?: {
+    readonly name: string;
+    readonly state: GymSubscriptionState;
+    readonly trial: boolean;
+  } | null;
+  readonly membersUsed?: string | null;
+  readonly lastActivity?: string | null;
+  readonly endDate?: string | null;
   readonly detailIssue: string | null;
 }
 
@@ -44,10 +52,12 @@ export const DIRECTORY_CELL_UNAVAILABLE = "Unavailable";
 // ---------------------------------------------------------------------------
 
 export type LifecycleStatusFilter = "all" | OrganizationStatus;
+export type SubscriptionDirectoryFilter = "all" | GymSubscriptionDirectoryFilter;
 
 export interface OrganizationDirectoryFilters {
   readonly query: string;
   readonly status: LifecycleStatusFilter;
+  readonly subscription?: SubscriptionDirectoryFilter;
 }
 
 export const EMPTY_ORGANIZATION_DIRECTORY_FILTERS: OrganizationDirectoryFilters = {
@@ -61,10 +71,14 @@ export type OrganizationDirectoryRequest = OrganizationDirectoryFilters & {
   readonly page: number;
 };
 
+const VALID_SUBSCRIPTION_FILTERS = new Set<string>([
+  "all", "trial", "active", "ending_soon", "expired", "suspended",
+]);
+
 export function parseOrganizationDirectoryRequest(
   params: Record<string, string | string[] | undefined>,
 ): OrganizationDirectoryRequest | null {
-  const { page: rawPage, query = "", status = "all" } = params;
+  const { page: rawPage, query = "", status = "all", subscription = "all" } = params;
   const page = rawPage === undefined
     ? 1
     : typeof rawPage === "string" && /^[1-9][0-9]*$/.test(rawPage)
@@ -77,19 +91,28 @@ export function parseOrganizationDirectoryRequest(
   if (status !== "all" && status !== "provisioning" && status !== "active" && status !== "suspended") {
     return null;
   }
-  return { page, query: query.trim(), status };
+  if (typeof subscription !== "string" || !VALID_SUBSCRIPTION_FILTERS.has(subscription)) {
+    return null;
+  }
+  return {
+    page,
+    query: query.trim(),
+    status,
+    ...(subscription !== "all" ? { subscription: subscription as SubscriptionDirectoryFilter } : {}),
+  };
 }
 
-export function organizationDirectoryHref({ page, query, status }: OrganizationDirectoryRequest): string {
+export function organizationDirectoryHref({ page, query, status, subscription = "all" }: OrganizationDirectoryRequest): string {
   const params = new URLSearchParams();
   if (page > 1) params.set("page", String(page));
   if (query) params.set("query", query);
   if (status !== "all") params.set("status", status);
+  if (subscription !== "all") params.set("subscription", subscription);
   return params.size ? `${ORGANIZATION_DETAIL_PATH_PREFIX}?${params}` : ORGANIZATION_DETAIL_PATH_PREFIX;
 }
 
-export function hasActiveDirectoryFilters({ query, status }: OrganizationDirectoryFilters): boolean {
-  return query.length > 0 || status !== "all";
+export function hasActiveDirectoryFilters({ query, status, subscription = "all" }: OrganizationDirectoryFilters): boolean {
+  return query.length > 0 || status !== "all" || subscription !== "all";
 }
 
 // ---------------------------------------------------------------------------

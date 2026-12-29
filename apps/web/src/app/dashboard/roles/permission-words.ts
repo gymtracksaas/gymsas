@@ -17,6 +17,15 @@ const PERMISSIONS: Readonly<Record<string, PermissionWords>> = {
     label: "Modifier les membres",
     explanation: "Corriger la fiche d’un membre d’un site attribué.",
   },
+  "members.move": {
+    label: "Changer un membre de site",
+    explanation: "Déplacer un membre vers un autre site de la salle.",
+    limitation: "Le rôle doit avoir accès à l’ancien et au nouveau site.",
+  },
+  "members.archive": {
+    label: "Archiver et réactiver des membres",
+    explanation: "Retirer un membre d’un site attribué des listes, puis le faire revenir avec sa fiche.",
+  },
   "plans.read": {
     label: "Voir les formules",
     explanation: "Voir les formules de toute la salle et leurs prix.",
@@ -62,6 +71,10 @@ const PERMISSIONS: Readonly<Record<string, PermissionWords>> = {
   "payments.summary.read": {
     label: "Voir les totaux des encaissements",
     explanation: "Voir les totaux encaissés sur les sites attribués.",
+  },
+  "closures.manage": {
+    label: "Gérer les fermetures",
+    explanation: "Annoncer une fermeture d’un site attribué, étendre les abonnements concernés, annuler l’extension et envoyer les messages de fermeture.",
   },
 };
 

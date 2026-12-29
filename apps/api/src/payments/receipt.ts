@@ -1,8 +1,10 @@
-import { and, asc, eq } from 'drizzle-orm';
+import { and, asc, eq, sql } from 'drizzle-orm';
 import { conflict } from './calendar.js';
+import { readReceiptDetails } from './receipt-details.js';
 import type { DatabaseTransaction } from '../database/database.service.js';
 import {
   customers,
+  memberSiteMoves,
   membershipPeriods,
   membershipPlans,
   memberships,
@@ -10,18 +12,33 @@ import {
   sites,
 } from '../database/schema/index.js';
 import { formatMemberNumber } from '../customer-domain/contracts/member-number.js';
+import { publicMemberNames } from '../customer-domain/contracts/resources.js';
 import { CustomerDomainError } from '../customer-domain/errors/customer-domain.error.js';
 import { customerPredicate, type CustomerScope } from '../customer-domain/scope/customer-scope.js';
 
+function receiptSiteId() {
+  return sql<string>`CASE WHEN ${payments.id} IS NOT NULL THEN ${payments.collectedSiteId}
+    ELSE COALESCE((
+      SELECT ${memberSiteMoves.fromSiteId} FROM ${memberSiteMoves}
+      WHERE ${memberSiteMoves.organizationId} = ${memberships.organizationId}
+        AND ${memberSiteMoves.customerId} = ${memberships.customerId}
+        AND ${memberSiteMoves.movedAt} > ${membershipPeriods.createdAt}
+      ORDER BY ${memberSiteMoves.id} LIMIT 1
+    ), ${memberships.siteId}) END`;
+}
+
 export type CashReceipt = {
+  membershipId: string;
   paymentId: string | null;
   exempt: boolean;
   member: {
     id: string;
+    fullName: string;
     firstName: string;
     lastName: string;
     phone: string | null;
     memberNumber: string;
+    memberCode: string;
   };
   site: { id: string; name: string };
   plan: { id: string; name: string; durationMonths: number };
@@ -36,27 +53,30 @@ export type CashReceipt = {
 export function buildImmediateCashReceipt(input: {
   member: {
     id: string;
-    firstName: string;
-    lastName: string;
+    fullName: string;
+    firstName: string | null;
+    lastName: string | null;
     phone: string | null;
     memberNumber: bigint | number | string;
+    memberCode: number;
   };
   site: { id: string; name: string };
   plan: { id: string; name: string; durationMonths: number };
-  membership: { startDate: string; endDate: string };
+  membership: { id: string; startDate: string; endDate: string };
   period: { status: string; createdAt: Date };
   payment: { id: string; amountMinor: string | bigint; recordedAt: Date } | null;
 }): CashReceipt {
   const exempt = input.period.status === 'exempt';
   return {
+    membershipId: input.membership.id,
     paymentId: exempt ? null : input.payment?.id ?? null,
     exempt,
     member: {
       id: input.member.id,
-      firstName: input.member.firstName,
-      lastName: input.member.lastName,
+      ...publicMemberNames(input.member),
       phone: input.member.phone,
       memberNumber: formatMemberNumber(input.member.memberNumber),
+      memberCode: String(input.member.memberCode),
     },
     site: { id: input.site.id, name: input.site.name },
     plan: {
@@ -78,34 +98,39 @@ export async function readCashResult(tx: DatabaseTransaction, scope: CustomerSco
   const [row] = await tx.select({
     membership: memberships,
     member: customers,
-    site: { id: sites.id, name: sites.name },
+    site: { id: receiptSiteId(), name: sql<string | null>`${sites.name}` },
     plan: { id: membershipPlans.id, name: membershipPlans.name, durationMonths: membershipPlans.durationMonths },
     period: { id: membershipPeriods.id, status: membershipPeriods.status, createdAt: membershipPeriods.createdAt },
     payment: { id: payments.id, amountMinor: payments.amountMinor, recordedAt: payments.recordedAt },
   }).from(memberships)
     .innerJoin(customers, and(customerPredicate(scope, customers), eq(customers.id, memberships.customerId)))
-    .innerJoin(sites, and(eq(sites.organizationId, memberships.organizationId), eq(sites.id, memberships.siteId)))
     .innerJoin(membershipPlans, and(eq(membershipPlans.organizationId, memberships.organizationId),
       eq(membershipPlans.id, memberships.membershipPlanId)))
     .leftJoin(membershipPeriods, and(customerPredicate(scope, membershipPeriods),
       eq(membershipPeriods.membershipId, memberships.id)))
     .leftJoin(payments, and(eq(payments.organizationId, memberships.organizationId),
       eq(payments.membershipPeriodId, membershipPeriods.id)))
+    .leftJoin(sites, and(eq(sites.organizationId, memberships.organizationId), eq(sites.id, receiptSiteId())))
     .where(and(customerPredicate(scope, memberships), eq(memberships.id, membershipId)))
     .orderBy(asc(membershipPeriods.startsOn), asc(payments.recordedAt), asc(payments.id))
     .limit(1);
   if (!row) throw new CustomerDomainError('NOT_FOUND');
   const { membership, member, site, plan, period, payment } = row;
   if (!period) conflict();
+  const siteName = site.name
+    ?? (payment ? (await readReceiptDetails(tx, scope.organizationId, [payment.id])).get(payment.id)?.siteName : undefined);
+  if (siteName === undefined) throw new CustomerDomainError('NOT_FOUND');
   const exempt = period.status === 'exempt';
   const receipt: CashReceipt = {
+    membershipId: membership.id,
     paymentId: exempt ? null : payment?.id ?? null,
     exempt,
     member: {
-      id: member.id, firstName: member.firstName, lastName: member.lastName,
+      id: member.id, ...publicMemberNames(member),
       phone: member.phone, memberNumber: formatMemberNumber(member.memberNumber),
+      memberCode: String(member.memberCode),
     },
-    site: { id: site.id, name: site.name },
+    site: { id: site.id, name: siteName },
     plan: { id: plan.id, name: plan.name, durationMonths: plan.durationMonths },
     startDate: membership.startDate,
     endDate: membership.endDate,

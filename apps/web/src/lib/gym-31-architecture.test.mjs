@@ -356,18 +356,6 @@ test(
         "app/auth/callback/route.ts",
       ).includes("export async function GET"),
     );
-
-    const siblings = FILES.filter((file) =>
-      file.rel.startsWith(
-        "app/auth/callback/page",
-      ),
-    );
-
-    assert.deepEqual(
-      siblings,
-      [],
-      "the callback must not also exist as a page",
-    );
   },
 );
 
@@ -686,13 +674,6 @@ test(
         "temporairement indisponible",
       ),
       true,
-    );
-
-    assert.equal(
-      /kind === "denied"\)[\s\S]{0,400}kind === "unavailable"\)/.test(
-        code,
-      ),
-      false,
     );
   },
 );

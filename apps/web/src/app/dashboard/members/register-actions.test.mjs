@@ -78,6 +78,7 @@ const member = {
   id: MEMBER_ID,
   organizationId: ORGANIZATION_ID,
   siteId: SITE_ID,
+  fullName: "Amina Idrissi",
   firstName: "Amina",
   lastName: "Idrissi",
   phone: "+212612345678",
@@ -101,9 +102,10 @@ const membership = {
 };
 
 const receipt = {
+  membershipId: membership.id,
   paymentId: id(21),
   exempt: false,
-  member: { id: MEMBER_ID, firstName: "Amina", lastName: "Idrissi", phone: "0612345678", memberNumber: "GT-000123" },
+  member: { id: MEMBER_ID, fullName: "Amina Idrissi", firstName: "Amina", lastName: "Idrissi", phone: "0612345678", memberCode: "124", memberNumber: "GT-000123" },
   site: { id: SITE_ID, name: "Downtown" },
   plan: { id: PLAN_ID, name: "Mensuel", durationMonths: 1 },
   startDate: "2026-11-01",
@@ -174,8 +176,7 @@ function registrationForm(overrides = {}) {
   form.set("organizationId", ORGANIZATION_ID);
   form.set("siteId", SITE_ID);
   form.set("idempotencyKey", ATTEMPT_KEY);
-  form.set("firstName", "Amina");
-  form.set("lastName", "Idrissi");
+  form.set("fullName", "Amina Idrissi");
   form.set("planId", PLAN_ID);
   form.set("startDate", "2026-11-01");
   form.set("phone", "0612345678");
@@ -198,16 +199,17 @@ test("a paid registration dispatches one idempotent POST and shows the receipt s
   assert.equal(dispatched[0].headers["idempotency-key"], ATTEMPT_KEY);
   assert.deepEqual(JSON.parse(dispatched[0].body), {
     siteId: SITE_ID,
-    firstName: "Amina",
-    lastName: "Idrissi",
+    fullName: "Amina Idrissi",
     planId: PLAN_ID,
     phone: "0612345678",
     startDate: "2026-11-01",
     pin: "5614",
+    confirmedDuplicateIds: [],
   });
   assert.equal(state.outcomeUnknown, undefined);
   assert.equal(state.memberId, MEMBER_ID);
   assert.equal(state.receipt.amountMinor, "30000");
+  assert.equal(state.receipt.member.memberCode, "124");
   assert.equal(state.receipt.member.memberNumber, "GT-000123");
   assert.deepEqual(probe.redirects, []);
   assert.deepEqual(probe.revalidated, [], "a confirmed registration never re-renders the register page or reloads its plans");
@@ -255,6 +257,20 @@ test("a retry after an unknown outcome reuses the same idempotency key and verif
   assert.deepEqual(probe.revalidated, []);
 });
 
+test("a possible duplicate stops the registration as a certain answer and the confirmed one keeps the key", async () => {
+  const possibleDuplicates = [{ id: id(51), memberCode: "124", fullName: "Karim Idrissi", firstName: "Karim", lastName: "Idrissi", siteId: SITE_ID, siteName: "Centre", samePhone: true, sameName: false }];
+  respond = () => Response.json({ possibleDuplicates });
+  const warned = await registerAndCollectAction({ message: null }, registrationForm());
+  assert.deepEqual(warned, { message: null, possibleDuplicates });
+
+  respond = () => Response.json({ member, membership, periodId: id(31), receipt }, { status: 201 });
+  const created = await registerAndCollectAction(warned, registrationForm({ confirmedDuplicateIds: id(51) }));
+  assert.equal(created.memberId, MEMBER_ID);
+  assert.equal(created.possibleDuplicates, undefined);
+  assert.deepEqual(registerCalls().map((call) => JSON.parse(call.body).confirmedDuplicateIds), [[], [id(51)]]);
+  assert.deepEqual(registerCalls().map((call) => call.headers["idempotency-key"]), [ATTEMPT_KEY, ATTEMPT_KEY]);
+});
+
 test("a definite refusal keeps its guidance and never revalidates", async () => {
   respond = ({ method, url }) => {
     if (url.endsWith("/v1/me/context")) return contextResponse();
@@ -264,7 +280,7 @@ test("a definite refusal keeps its guidance and never revalidates", async () => 
 
   const refused = await registerAndCollectAction({ message: null }, registrationForm());
   assert.equal(refused.outcomeUnknown, undefined);
-  assert.match(refused.message, /10 chiffres commençant par 05, 06 ou 07/);
+  assert.match(refused.message, /06 12 34 56 78 ou \+212 6 12 34 56 78, ou un numéro étranger/);
   assert.equal(registerCalls().length, 1);
   assert.deepEqual(probe.revalidated, []);
 
@@ -384,4 +400,23 @@ test("a receipt lookup denied by the API never confirms the payment", async () =
     ? contextResponse()
     : Response.json({ code: "FORBIDDEN" }, { status: 403 });
   assert.deepEqual(await lookupRegistrationReceiptAction(ORGANIZATION_ID, ATTEMPT_KEY), { status: "unavailable" });
+});
+
+test("a registration whose member left the sites is never shown as not registered", async () => {
+  respond = () => clientError(404, "NOT_FOUND");
+  assert.deepEqual(await lookupRegistrationReceiptAction(ORGANIZATION_ID, ATTEMPT_KEY), { status: "inaccessible" });
+});
+
+test("a repeated registration whose member left the sites says that it exists and must not be collected again", async () => {
+  respond = ({ url }) => url.endsWith("/v1/me/context") ? contextResponse() : clientError(404, "NOT_FOUND");
+  const state = await registerAndCollectAction({ message: null, outcomeUnknown: true }, registrationForm());
+  assert.match(state.message, /inscription existe déjà.*plus accessible depuis vos sites\. N’encaissez pas de nouveau/);
+  assert.equal(registerCalls()[0].headers["idempotency-key"], ATTEMPT_KEY);
+});
+
+test("a replayed registration stays confirmed after the member moved", async () => {
+  respond = () => Response.json({ member: { ...member, siteId: id(8) }, membership: { ...membership, siteId: id(8) }, periodId: id(31), receipt });
+  const state = await registerAndCollectAction({ message: null, outcomeUnknown: true }, registrationForm());
+  assert.equal(state.outcomeUnknown, undefined);
+  assert.equal(state.receipt.site.id, SITE_ID);
 });

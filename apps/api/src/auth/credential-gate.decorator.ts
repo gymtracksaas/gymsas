@@ -15,10 +15,18 @@ export const CREDENTIAL_GATE_EXEMPT = 'credential_gate_exempt';
 export const CredentialGateExempt = () =>
   SetMetadata(CREDENTIAL_GATE_EXEMPT, true);
 
+export const CREDENTIAL_GATE_IN_SERVICE = 'credential_gate_in_service';
+
+export const CredentialGateInService = () =>
+  applyDecorators(
+    SetMetadata(CREDENTIAL_GATE_EXEMPT, true),
+    SetMetadata(CREDENTIAL_GATE_IN_SERVICE, true),
+  );
+
 export const CREDENTIAL_GATE_IN_TRANSACTION = 'credential_gate_in_transaction';
 
 export const CredentialGateInTransaction = () =>
   applyDecorators(
-    SetMetadata(CREDENTIAL_GATE_EXEMPT, true),
+    CredentialGateInService(),
     SetMetadata(CREDENTIAL_GATE_IN_TRANSACTION, true),
   );

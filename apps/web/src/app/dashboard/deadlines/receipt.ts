@@ -1,16 +1,22 @@
 import { formatMad, formatSiteDate, formatSiteDateTime, MOROCCO_TIME_ZONE } from "../../../lib/format.ts";
+import { memberReference, parseMemberCode } from "../../../lib/member-code.ts";
+import { memberFullName } from "../members/contracts.ts";
+import { receiptWords, type MessageLanguage } from "../_components/member-message/texts.ts";
 import type { ResponseValidator } from "@/lib/api/customer-api";
 
 import { createResponseReaders, DATE, UUID } from "./response-fields.ts";
 
 export interface ReceiptSummary {
+  membershipId: string;
+  gymName?: string;
   paymentId: string | null;
   exempt: boolean;
-  member: { id: string; firstName: string; lastName: string; phone: string | null; memberNumber: string };
+  member: { id: string; fullName: string; firstName: string; lastName: string; phone: string | null; memberCode: string | null; memberNumber: string };
   site: { id: string; name: string };
   plan: { id: string; name: string; durationMonths: number };
   startDate: string;
   endDate: string;
+  paidPeriod?: { startDate: string; endDate: string };
   nextPaymentDate: string;
   amountMinor: string;
   currency: "MAD";
@@ -49,14 +55,19 @@ export const parseReceiptSummary: ResponseValidator<ReceiptSummary> = (value) =>
     typeof plan.durationMonths !== "number" || !Number.isSafeInteger(plan.durationMonths) || plan.durationMonths < 1) {
     throw new Error("Invalid receipt summary");
   }
+  const gymName = typeof row.gymName === "string" && row.gymName.trim() !== "" ? row.gymName.trim() : undefined;
   return {
+    membershipId: uuid(row.membershipId),
+    ...(gymName ? { gymName } : {}),
     paymentId: paymentId === null ? null : uuid(paymentId),
     exempt: row.exempt,
     member: {
       id: uuid(member.id),
+      fullName: typeof member.fullName === "string" && member.fullName.trim() ? member.fullName : memberFullName({ firstName: string(member.firstName), lastName: string(member.lastName) }),
       firstName: string(member.firstName),
       lastName: string(member.lastName),
       phone: member.phone,
+      memberCode: parseMemberCode(member.memberCode),
       memberNumber,
     },
     site: { id: uuid(site.id), name: string(site.name) },
@@ -69,25 +80,6 @@ export const parseReceiptSummary: ResponseValidator<ReceiptSummary> = (value) =>
     recordedAt: string(row.recordedAt),
   };
 };
-
-export function whatsappDigits(raw: unknown): string | null {
-  if (typeof raw !== "string") return null;
-  const cleaned = raw.replace(/[\s().-]/g, "");
-  if (!/^\+?[0-9]+$/.test(cleaned)) return null;
-  const international = cleaned.startsWith("+") || cleaned.startsWith("00");
-  let digits = cleaned.startsWith("+") ? cleaned.slice(1) : cleaned;
-  if (digits.startsWith("00")) digits = digits.slice(2);
-  if (/^0[5-7][0-9]{8}$/.test(digits)) digits = "212" + digits.slice(1);
-  if (/^[5-7][0-9]{8}$/.test(digits)) digits = "212" + digits;
-  if (/^212/.test(digits)) return /^212[5-7][0-9]{8}$/.test(digits) ? digits : null;
-  return international && /^\+[1-9][0-9]{7,14}$/.test(cleaned) ? digits : null;
-}
-
-export function whatsappHref(phone: string, message: string): string {
-  const digits = whatsappDigits(phone);
-  if (!digits) return "";
-  return "https://wa.me/" + digits + "?text=" + encodeURIComponent(message);
-}
 
 export function dayAfter(isoDate: string): string {
   if (!DATE.test(isoDate)) return "";
@@ -141,30 +133,24 @@ export function receiptRenewalFrom(
 }
 
 export const receiptLabels = {
-  title: "Reçu d’encaissement",
-  freeTitle: "Reçu d’inscription",
-  member: "Membre",
+  ...receiptWords.fr,
   site: "Site",
-  plan: "Formule",
-  period: "Période",
-  membershipEnds: "Fin d'abonnement",
-  renewalFrom: "Renouvellement à partir du",
-  amount: "Montant",
-  receipt: "Reçu",
-  free: "Formule gratuite",
   cash: "Espèces",
   whatsapp: "Envoyer le reçu WhatsApp",
+  welcome: "Envoyer la bienvenue",
   copy: "Copier le reçu",
   copied: "Reçu copié.",
   copyFailed: "Copie impossible. Sélectionnez le texte du reçu.",
-  recorded: "Encaissé le",
-  recordedFree: "Enregistré le",
-  exempt: "Exonéré",
 } as const;
 
-export function receiptAmountLine(receipt: ReceiptSummary): string {
+export function receiptPeriodLine(receipt: ReceiptSummary): string {
+  const { startDate, endDate } = receipt.paidPeriod ?? receipt;
+  return `${formatSiteDate(startDate)} – ${formatSiteDate(endDate)}`;
+}
+
+export function receiptAmountLine(receipt: ReceiptSummary, language: MessageLanguage = "fr"): string {
   const amount = formatMad(receipt.amountMinor);
-  return receipt.exempt ? `${amount} (${receiptLabels.free})` : amount;
+  return receipt.exempt ? `${amount} (${receiptWords[language].free})` : amount;
 }
 
 function formatRecordedAt(receipt: ReceiptSummary, timeZone: string): string {
@@ -184,26 +170,25 @@ export function receiptText(
   receipt: ReceiptSummary,
   timeZone = MOROCCO_TIME_ZONE,
   operation: ReceiptOperation = "registration",
+  { language = "fr", cancelled = false, gymName }: { language?: MessageLanguage; cancelled?: boolean; gymName?: string } = {},
 ): string {
-  const copy = receiptLabels;
-  const member = `${receipt.member.firstName} ${receipt.member.lastName} (${receipt.member.memberNumber})`;
-  const plan = `${receipt.plan.name} · ${receipt.plan.durationMonths} mois`;
-  const period = `${formatSiteDate(receipt.startDate)} – ${formatSiteDate(receipt.endDate)}`;
-  const renewalFrom = receiptRenewalFrom(receipt, operation, timeZone);
-  const recorded = receiptRecordedAt(receipt, timeZone);
+  const copy = receiptWords[language];
+  const line = (label: string, value: string) => `${label}${copy.separator}${value}`;
+  const renewalFrom = cancelled ? undefined : receiptRenewalFrom(receipt, operation, timeZone);
   const title = receipt.exempt ? copy.freeTitle : copy.title;
   const recordedLabel = receipt.exempt ? copy.recordedFree : copy.recorded;
   const reference = receipt.paymentId
     ? `${copy.receipt} ${receipt.paymentId}`
-    : `${copy.exempt} · ${receipt.exempt ? copy.free : copy.cash}`;
+    : `${copy.exempt} · ${receipt.exempt ? copy.free : receiptLabels.cash}`;
   return [
-    `${title} — ${receipt.site.name}`,
-    `${copy.member} : ${member}`,
-    `${copy.plan} : ${plan}`,
-    `${copy.period} : ${period}`,
-    `${copy.membershipEnds} : ${formatSiteDate(receipt.endDate)}`,
-    ...(renewalFrom ? [`${copy.renewalFrom} : ${formatSiteDate(renewalFrom)}`] : []),
-    `${copy.amount} : ${receiptAmountLine(receipt)}`,
-    `${reference} · ${recordedLabel} ${recorded}`,
+    `${title} — ${(() => { const gym = (gymName ?? receipt.gymName)?.trim(); return gym && gym !== receipt.site.name ? `${gym} · ${receipt.site.name}` : gym || receipt.site.name; })()}`,
+    ...(cancelled ? [copy.cancelled] : []),
+    line(copy.member, `${memberFullName(receipt.member)} (${memberReference(receipt.member)})`),
+    line(copy.plan, `${receipt.plan.name} · ${receipt.plan.durationMonths} ${copy.months(receipt.plan.durationMonths)}`),
+    line(copy.period, receiptPeriodLine(receipt)),
+    line(copy.membershipEnds, formatSiteDate(receipt.endDate)),
+    ...(renewalFrom ? [line(copy.renewalFrom, formatSiteDate(renewalFrom))] : []),
+    line(copy.amount, receiptAmountLine(receipt, language)),
+    `${reference} · ${recordedLabel} ${receiptRecordedAt(receipt, timeZone)}`,
   ].join("\n");
 }

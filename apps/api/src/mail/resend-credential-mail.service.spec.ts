@@ -205,4 +205,61 @@ describe('the application credential mail adapter', () => {
     expect(long.subject).toBe(`Votre espace Gymtrack pour Atlas ${'x'.repeat(53)}… est prêt`);
     expect(long.text).toContain(`Atlas ${'x'.repeat(140)}`);
   });
+
+  it('names the configured GymTrack WhatsApp contact in the owner first sign-in email only', () => {
+    const ownerMail = buildCredentialMailContent({
+      recipient: 'owner',
+      gymName: 'Atlas Gym',
+      temporaryPassword: PASSWORD,
+      loginUrl: 'https://app.example.ma/login',
+      supportWhatsapp: '+212612345678',
+    });
+    expect(ownerMail.text).toContain(
+      'Besoin d’aide ? Contactez GymTrack sur WhatsApp : +212 6 12 34 56 78',
+    );
+    expect(ownerMail.html).toContain(
+      '<p>Besoin d’aide ? Contactez GymTrack sur WhatsApp : <a href="https://wa.me/212612345678">+212 6 12 34 56 78</a></p>',
+    );
+
+    const staffMail = buildCredentialMailContent({
+      recipient: 'staff',
+      gymName: 'Atlas Gym',
+      temporaryPassword: PASSWORD,
+      loginUrl: 'https://app.example.ma/login',
+      supportWhatsapp: '+212612345678',
+    });
+    expect(staffMail.text).not.toContain('WhatsApp');
+    expect(staffMail.html).not.toContain('wa.me');
+
+    const invalidContact = buildCredentialMailContent({
+      recipient: 'owner',
+      gymName: 'Atlas Gym',
+      temporaryPassword: PASSWORD,
+      loginUrl: 'https://app.example.ma/login',
+      supportWhatsapp: 'not-a-phone',
+    });
+    expect(invalidContact.text).not.toContain('WhatsApp');
+  });
+
+  it('forwards GYMTRACK_WHATSAPP_PHONE from ConfigService when sending an owner credential email', async () => {
+    const fetchMock = vi.fn(async () => new Response('{"id":"email-2"}', { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+    const service = configured({ GYMTRACK_WHATSAPP_PHONE: '0612345678' });
+
+    await expect(
+      service.sendCredential({
+        recipient: 'owner',
+        to: 'owner@example.ma',
+        gymName: 'Atlas Gym',
+        temporaryPassword: PASSWORD,
+        authUserId: 'user-whatsapp',
+        generation: 1,
+      }),
+    ).resolves.toEqual({ kind: 'sent' });
+
+    const [, init] = fetchMock.mock.calls[0] as unknown as [URL, RequestInit];
+    const body = JSON.parse(init.body as string) as Record<string, string>;
+    expect(body['text']).toContain('+212 6 12 34 56 78');
+    expect(body['html']).toContain('href="https://wa.me/212612345678"');
+  });
 });

@@ -1,0 +1,256 @@
+import { Injectable, Optional } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { and, eq, sql } from 'drizzle-orm';
+import type { AuthenticatedUser } from '../auth/auth-user.js';
+import { RbacRolloutState } from '../authorization/rbac-rollout.js';
+import { CustomerDomainError, type CustomerErrorCode } from '../customer-domain/errors/customer-domain.error.js';
+import { translateCustomerDatabaseError } from '../customer-domain/errors/database-errors.js';
+import {
+  customerPredicate,
+  deferredInput,
+  withCustomerWrite,
+  type CustomerOperation,
+  type CustomerPermissionCoGrant,
+  type CustomerScope,
+} from '../customer-domain/scope/customer-scope.js';
+import { bodyRecord, required } from '../customer-domain/validation/body.js';
+import { date, trimmedText, uuid } from '../customer-domain/validation/scalars.js';
+import { DatabaseService, type DatabaseTransaction } from '../database/database.service.js';
+import { customers, membershipPlans, memberships } from '../database/schema/index.js';
+import { conflict } from '../payments/calendar.js';
+import { cashGatePlan, recordCashPayment, withCashGate } from '../payments/cash-code.js';
+import { recordCommands, replay } from '../payments/idempotency.js';
+import { createInitialPeriod } from '../payments/period-command.js';
+import { buildImmediateCashReceipt } from '../payments/receipt.js';
+import { idempotencyKey } from '../payments/validation.js';
+import {
+  changedMembership,
+  collectCoGrant,
+  FREE_PLAN_REASON,
+  FREE_PRICE,
+  membershipCreationOperation,
+  membershipEndDate,
+  membershipTerms,
+  paymentChoice,
+  readPlan,
+  recordedMembership,
+  recordUnpaidMembership,
+  refuseOverlap,
+  type MembershipChanged,
+  type RecordedMembership,
+} from './membership-creation.js';
+import { requeueMembersForAutoArchive } from '../member-auto-archive/requeue.js';
+import { activeMembershipMember, insertScopedMembership } from './memberships-write.service.js';
+
+const settlementCoGrants: readonly CustomerPermissionCoGrant[] = [
+  { resource: 'memberships', permission: 'memberships.read' },
+  { resource: 'members', permission: 'members.read' },
+  { resource: 'membership-plans', permission: 'plans.read' },
+];
+
+const cancellationErrors = {
+  denied: 'FORBIDDEN',
+  inactive: 'ORGANIZATION_NOT_ACTIVE',
+  not_found: 'NOT_FOUND',
+  conflict: 'BUSINESS_CONFLICT',
+} as const satisfies Record<string, CustomerErrorCode>;
+
+type CancellationResult = { state: 'cancelled' } | { state: keyof typeof cancellationErrors };
+
+type MembershipRequest = { organizationHeader: unknown; membershipId: unknown; key: unknown; body: unknown };
+
+function recordInput(value: unknown) {
+  const body = bodyRecord(value, ['memberId', 'siteId', 'planId', 'startDate', 'endDate', 'price', 'payment', 'pin']);
+  required(body, ['memberId', 'siteId', 'planId', 'startDate', 'endDate', 'price', 'payment']);
+  const { pin, ...paid } = paymentChoice(body);
+  const payload = {
+    memberId: uuid(body.memberId),
+    siteId: uuid(body.siteId),
+    planId: uuid(body.planId),
+    startDate: date(body.startDate),
+    endDate: date(body.endDate),
+    ...paid,
+  };
+  return { payload, pin };
+}
+
+function settlementInput(value: unknown) {
+  const body = bodyRecord(value, ['price', 'payment', 'pin']);
+  required(body, ['price', 'payment']);
+  return paymentChoice(body);
+}
+
+async function agreement(tx: DatabaseTransaction, scope: CustomerScope, membershipId: string) {
+  const [row] = await tx.select({
+    membership: memberships,
+    memberStatus: customers.status,
+    archivedAt: customers.archivedAt,
+    planName: membershipPlans.name,
+    hasAmount: sql<boolean>`EXISTS (
+      SELECT 1 FROM app.membership_periods AS period
+      WHERE period.organization_id = ${memberships.organizationId}
+        AND period.membership_id = ${memberships.id}
+        AND period.status <> 'cancelled'
+    )`,
+  }).from(memberships)
+    .innerJoin(customers, and(
+      eq(customers.organizationId, memberships.organizationId), eq(customers.id, memberships.customerId),
+    ))
+    .innerJoin(membershipPlans, and(
+      eq(membershipPlans.organizationId, memberships.organizationId), eq(membershipPlans.id, memberships.membershipPlanId),
+    ))
+    .where(and(customerPredicate(scope, memberships), eq(memberships.id, membershipId)));
+  if (!row) throw new CustomerDomainError('NOT_FOUND');
+  return row;
+}
+
+@Injectable()
+export class MembershipPaymentService {
+  constructor(
+    private readonly database: DatabaseService,
+    private readonly rbacRollout: RbacRolloutState = RbacRolloutState.disabled(),
+    @Optional() private readonly config?: ConfigService,
+  ) {}
+
+  async record(user: AuthenticatedUser, organizationHeader: unknown, rawKey: unknown, input: unknown):
+    Promise<RecordedMembership | MembershipChanged> {
+    const deferred = deferredInput(() => ({ key: idempotencyKey(rawKey), ...recordInput(input) }));
+    const operation: CustomerOperation = {
+      ...membershipCreationOperation(organizationHeader, () => deferred.value().payload.payment === 'cash', this.rbacRollout),
+      resolveSiteId: () => deferred.value().payload.siteId,
+    };
+    try {
+      return await withCashGate(this.database, user, operation, () => deferred.value().pin,
+        (tx) => cashGatePlan(tx, uuid(organizationHeader), deferred.value().payload.planId),
+        async (tx, scope, gatePlan) => {
+          const { key, payload } = deferred.value();
+          const { memberId, siteId, planId, startDate, endDate, payment } = payload;
+          const command = {
+            organizationId: scope.organizationId, actorAuthUserId: user.id, operation: 'membership.record', key,
+          };
+          const { resourceId, hash } = await replay(tx, command, payload);
+          if (resourceId !== undefined) return recordedMembership(tx, scope, resourceId, payment);
+
+          const asked = { memberId, siteId, planId, startDate, endDate, status: 'active' } as const;
+          const member = await activeMembershipMember(tx, scope, asked);
+          const plan = gatePlan ?? await readPlan(tx, scope, planId);
+          if (!plan) throw new CustomerDomainError('NOT_FOUND');
+          const changed = changedMembership(plan, payload);
+          if (changed) return changed;
+          await refuseOverlap(tx, scope, payload);
+
+          const membership = await insertScopedMembership(tx, scope, asked);
+          const free = plan.price === FREE_PRICE;
+          const period = await createInitialPeriod(tx, scope, command, membership, member.status,
+            free ? FREE_PLAN_REASON : null,
+            [{ command, hash, resourceType: 'membership', resourceId: membership.id }]);
+          if (payment === 'later') {
+            if (!free) await recordUnpaidMembership(tx, user.id, plan.name, membership);
+            return { id: membership.id, periodId: period.id, receipt: null };
+          }
+          const paid = free ? null : await recordCashPayment(
+            tx, scope.organizationId, period.id, period.priceMinor, user.id, siteId, period.createdAt,
+          );
+          const receipt = buildImmediateCashReceipt({
+            member, site: { id: siteId, name: member.siteName }, plan, membership, period, payment: paid,
+          });
+          return { id: membership.id, periodId: period.id, receipt };
+        }, deferred.validate);
+    } catch (error) {
+      throw translateCustomerDatabaseError(error);
+    }
+  }
+
+  async settle(user: AuthenticatedUser, request: MembershipRequest): Promise<RecordedMembership> {
+    const deferred = deferredInput(() => ({
+      membershipId: uuid(request.membershipId),
+      key: idempotencyKey(request.key),
+      ...settlementInput(request.body),
+    }));
+    const operation: CustomerOperation = {
+      organizationHeader: request.organizationHeader,
+      resource: 'memberships',
+      permission: 'periods.generate',
+      alsoRequire: 'periods.read',
+      alsoRequireAcross: () => deferred.value().payment === 'cash'
+        ? [...settlementCoGrants, collectCoGrant]
+        : [...settlementCoGrants],
+      rbacRollout: this.rbacRollout,
+    };
+    try {
+      return await withCashGate(this.database, user, operation, () => deferred.value().pin,
+        async () => ({ applies: deferred.value().price !== FREE_PRICE }),
+        async (tx, scope) => {
+          const { membershipId, key, price, payment } = deferred.value();
+          const command = {
+            organizationId: scope.organizationId, actorAuthUserId: user.id, operation: 'membership.settle', key,
+          };
+          const { resourceId, hash } = await replay(tx, command, { membershipId, price, payment });
+          if (resourceId !== undefined) return recordedMembership(tx, scope, resourceId, payment);
+
+          const { membership, memberStatus, archivedAt, planName, hasAmount } = await agreement(tx, scope, membershipId);
+          if (archivedAt) throw new CustomerDomainError('MEMBER_ARCHIVED');
+          if (hasAmount || membership.priceMinor !== BigInt(price.replace('.', '')) ||
+            membership.endDate !== membershipEndDate(membership.startDate, membership.intervalMonths)) conflict();
+          const free = membership.priceMinor === 0n;
+          const period = await createInitialPeriod(tx, scope, command, membership, memberStatus,
+            free ? FREE_PLAN_REASON : null,
+            [{ command, hash, resourceType: 'membership', resourceId: membership.id }]);
+          if (payment === 'later') {
+            if (!free) await recordUnpaidMembership(tx, user.id, planName, membership);
+          } else if (!free) {
+            await recordCashPayment(
+              tx, scope.organizationId, period.id, period.priceMinor, user.id, membership.siteId, period.createdAt,
+            );
+          }
+          return recordedMembership(tx, scope, membership.id, payment);
+        }, deferred.validate);
+    } catch (error) {
+      throw translateCustomerDatabaseError(error);
+    }
+  }
+
+  async cancelUnpaid(user: AuthenticatedUser, request: MembershipRequest): Promise<{ id: string; status: 'cancelled' }> {
+    const deferred = deferredInput(() => {
+      const body = bodyRecord(request.body, ['reason']);
+      required(body, ['reason']);
+      return {
+        key: idempotencyKey(request.key),
+        payload: { membershipId: uuid(request.membershipId), reason: trimmedText(body.reason, 500) },
+      };
+    });
+    try {
+      return await withCustomerWrite(this.database, user, {
+        organizationHeader: request.organizationHeader, resource: 'membership-deadlines',
+      }, async (tx, scope) => {
+        const { key, payload } = deferred.value();
+        const { membershipId, reason } = payload;
+        const command = {
+          organizationId: scope.organizationId, actorAuthUserId: user.id, operation: 'membership.unpaid_cancelled', key,
+        };
+        const { resourceId, hash } = await replay(tx, command, payload);
+        if (resourceId === undefined) {
+          const { membership, planName } = await agreement(tx, scope, membershipId);
+          const [row] = await tx.execute<{ result: CancellationResult }>(sql`
+            SELECT private.cancel_unpaid_membership(
+              ${scope.organizationId}::uuid, ${membershipId}::uuid, ${reason}::text
+            ) AS result
+          `);
+          if (!row?.result) throw new CustomerDomainError('INTERNAL_ERROR');
+          if (row.result.state !== 'cancelled') throw new CustomerDomainError(cancellationErrors[row.result.state]);
+          await recordCommands(tx, [{
+            command, hash, resourceType: 'membership', resourceId: membershipId,
+            metadata: membershipTerms(planName, membership),
+            history: {
+              category: 'membership', siteId: membership.siteId, memberId: membership.customerId, personal: { reason },
+            },
+          }]);
+          await requeueMembersForAutoArchive(tx, this.config, scope.organizationId, [membership.customerId]);
+        }
+        return { id: membershipId, status: 'cancelled' as const };
+      }, deferred.validate);
+    } catch (error) {
+      throw translateCustomerDatabaseError(error);
+    }
+  }
+}

@@ -17,11 +17,13 @@ Defaults match Moroccan gym operations: `MAD` currency and `Africa/Casablanca` t
 
 ## Audience
 
-- **Gym Owner (Primary):** Runs the organization across its sites. Reads, creates, and updates sites (up to two self-service sites including first-site onboarding), members, plans, customer memberships, deadlines, custom staff roles, cash collection/receipts, and Owner-only reasoned payment reversals with a personal cash code.
-- **Gym Manager (Primary):** Handles day-to-day reception and member operations at explicitly assigned sites. Reads, creates, and updates members and customer memberships only at unrevoked assigned sites, reads organization plans without write access, and can view deadlines, collect cash, read receipts, renew with collection, and register & collect cash at assigned sites. Payment reversals remain Owner-only.
-- **Custom-Role Staff (Primary, rollout-gated):** Holds an organization-defined role with explicit catalogue permissions (including member, plan-read, membership, deadline, receipt, and cash-collection actions when granted). Access is deny-by-default and active only for actions explicitly enabled in the deployment (`RBAC_CUSTOM_ROLE_ACTIONS`); once custom roles are enabled, reading announcements needs no permission. Plan writes, payment reversals, and staff/role administration are never grantable.
-- **Platform Administrator (Internal Operator):** Reviews public demo requests and provisions organizations, initial owners, and additional sites. Platform admin capability grants zero implicit customer-business access.
-- **Member (Domain Record, Not a User):** A gym customer (`app.customers`) belonging to one site. A member does not need a login or Supabase Auth identity.
+[CONTEXT.md](CONTEXT.md#people-and-scopes) defines each person and the [access table](CONTEXT.md#initial-customer-business-access-contract).
+
+- **Gym Owner (Primary):** Runs the organization across its sites: sites, members, plans, memberships, deadlines, staff, custom roles, announcements, cash and receipts. Only the Owner reverses a payment, reads the Caisse ledger and exports deadlines.
+- **Gym Manager (Primary):** Runs reception at assigned sites: members, memberships, deadlines, renewals, cash collection and receipts. Reads plans without write access.
+- **Custom-Role Staff (Primary, rollout-gated):** Holds an organization-defined role, such as the **Caissier** preset. Has only the actions the role grants and the deployment enables. Plan writes, payment reversals and staff or role administration are never grantable.
+- **Platform Administrator (Internal Operator):** Reviews public free trial requests and provisions organizations, first Owners and additional sites. Has no implicit customer-business access.
+- **Member (Domain Record, Not a User):** A gym customer belonging to one site. A member needs no login.
 
 ## Brand Personality & Voice
 
@@ -35,35 +37,37 @@ Defaults match Moroccan gym operations: `MAD` currency and `Africa/Casablanca` t
 
 ## Core Capabilities
 
-- **Internal notifications:** Owners can preview, publish and withdraw plain-text announcements for the whole team, selected sites, selected custom roles or selected people in their own organization, optionally set a Casablanca expiration time and consult their history; only Owners can do these. Every active staff member, including cashiers and custom roles, can open the dashboard bell to read active announcements: announcements for the whole team reach everyone, and the others reach Owners and, once each, the staff who currently have one of the chosen sites or roles or who were chosen by name. Before publishing, Owners see how many people receive it. Normal priority is the default. The dashboard home highlights the latest authorized active important message with expandable text. The bell and banner refresh together every minute in visible tabs and on return. The badge counts the announcements a person has not read; opening the full text marks that one as read for this person on every device. Owners see how many recipients have read each announcement and who, and staff are told so. Announcements published before readings existed are not tracked. There is no reminder and no "mark all as read".
-- **Organizations & Sites:** Multi-tenant organization isolation with site-scoped operational data, site switching, and Owner site creation/editing.
-- **Member Directory:** Live search (first name, last name, phone), authorized site and status filters, newest-first pagination (25 per page), and permission-gated creation, profile updates and private profile photos.
-- **Personal profile:** Every signed-in account can manage its own photo on Mon profil. Staff detail shows that account photo to an authorized Owner.
-- **Membership Plans:** Organization-scoped offers with exact decimal prices and active/inactive lifecycle.
-- **Customer Memberships & Agreement Snapshots:** Site-scoped commercial agreements linking a member and a plan. Each agreement captures its price, interval, calendar rule, and currency at creation; future periods never drift when a plan is edited later.
-- **Payment Periods & Front-Desk Cash:** Calendar period generation, full cash payment recording, reasoned payment reversals (protected by personal cash code), and financial read histories using exact integer minor units.
-- **Membership Deadlines & Export:** Site-date views of agreements ending today or within seven days and overdue payment periods, with direct renewal checkout and CSV export.
-- **Role-Based Access Control:** Live server-side authorization and PostgreSQL RLS enforcing Owner, Manager, custom-role, revoked-staff, and suspended-organization boundaries.
-- **Demo Acquisition & Onboarding:** Public French landing page and `Demander une démo` intake (`POST /demo-requests`), Platform Admin approval and organization provisioning, temporary credential delivery with mandatory password change, and Owner first-site setup.
+- **Organizations & Sites:** Isolated organizations with site-scoped data and site switching. Owners create and edit up to two sites, including the first one.
+- **Member Directory:** Live search by first name, last name, phone or member number, site and status filters, newest-first pages of 25, and permission-gated creation, profile updates and private profile photos.
+- **Registration with collection:** One form creates the member, the membership and its first period, records the full cash payment and shows the receipt.
+- **Membership Plans:** Organization-scoped offers with exact decimal prices and an active/inactive state.
+- **Customer Memberships & Agreement Snapshots:** Site-scoped agreements linking a member and a plan. Each agreement keeps the price, interval, calendar rule and currency of its creation, so later plan edits never change it.
+- **Payment Periods & Front-Desk Cash:** Calendar periods, full cash payments, immutable receipts and reasoned Owner-only reversals, with exact integer amounts. An Owner can require each person's personal cash code.
+- **Caisse & Cash Summary:** An Owner ledger with site, date, collector and reversal filters. The Dashboard shows net cash for today, this week and this month, by site and collector, to Owners and to custom roles allowed to see it.
+- **Membership Deadlines & Renewal:** Site-date views of memberships ending today or within seven days, expired memberships and overdue payments, with renewal and collection. Only the Owner can export them to CSV.
+- **WhatsApp Reminders & Receipts:** Staff open a prepared French message in WhatsApp, from a deadline or a receipt, and send it themselves. Gymtrack sends nothing automatically and does not record whether it was sent. The text can also be copied.
+- **Internal Announcements:** Owners preview, publish and withdraw plain-text announcements for the whole team, sites, roles or people, with an optional expiry in Casablanca time, and see who has read them. Active staff read theirs in the dashboard bell, and the home page highlights the latest important one. The bell refreshes every 5 minutes in a visible tab, and one minute after a failed read. There is no reminder and no "mark all as read".
+- **Team & Access:** Owners create staff accounts, assign roles and sites, reset cash codes and deactivate access. Every action is checked live by the server and PostgreSQL RLS.
+- **Accounts & Sessions:** New Owners and staff receive a temporary password by email, valid for 72 hours, and must change it. People with an active account can reset a forgotten password by email. A session ends one hour after the last recorded activity, and after 8 hours in any case; a warning appears two minutes before. Everyone manages their own photo on **Mon profil**.
+- **Free Trial Requests & Onboarding:** Public French landing page and free trial request form, Platform Admin approval and provisioning, then Owner first-site setup.
 
 ## Product Constraints
 
-- **Tenant and site authority:** Organization is the tenant boundary; every member and membership belongs to one site. UI selectors express intent only; API and PostgreSQL RLS remain authoritative.
-- **Suspended organizations:** Retain permitted historical reads; all writes are denied.
-- **Revoked staff and unassigned managers:** Revoked staff have no business access. Active managers without assigned operational sites can enter the workspace and see honest no-site states; hiding a site filter never widens access.
+- **Access:** The server decides access; a selector or hidden button never does. Suspended organizations keep permitted reads and refuse writes. Revoked staff have no access. An active Manager without a site can enter and sees honest no-site states.
 - **Privacy minimization:** Display only the member fields needed for identification and the current task. Keep search queries scoped and out of unnecessary surfaces.
 - **Explicit non-goals for UI passes:** Do not invent rules for customer login linking, physical deletion/retention, partial payments, refunds, or alternative billing calendars. Those require dedicated product and domain specifications.
 
 ## Pricing & Offer
 
-- **Model:** Demo-led B2B onboarding for gym operators.
-- **Acquisition:** Operators request access via the public `Demander une démo` form; Platform Administrators review and provision approved organizations.
+- **Model:** B2B onboarding for gym operators, starting with a reviewed 14-day free trial request.
+- **Acquisition:** Operators request access via the public free trial request form; Platform Administrators review and provision approved organizations.
 - **Public Tiers:** Self-serve pricing tiers are not published in this repository.
 
 ## Source of Truth
 
 - [CONTEXT.md](CONTEXT.md) — Detailed domain vocabulary, access matrix, and open domain decisions.
-- [DESIGN.md](DESIGN.md) — Visual tokens, typography, component styling, layout, and UI guardrails.
+- [DESIGN.md](DESIGN.md) — Visual tokens, typography, component styling and layout.
 - [AGENTS.md](AGENTS.md) — Engineering workflow, verification commands, and security boundaries.
-- [docs/UI-UX.md](docs/UI-UX.md) — Web component architecture and shadcn/UI rules.
+- [docs/UI-UX.md](docs/UI-UX.md) — Screen behaviour, dialogs, copy and component rules.
+- [docs/api-notes.md](docs/api-notes.md) — Server rules by domain and API contracts.
 - [supabase/migrations/](supabase/migrations/) — Authoritative database schema, constraints, and RLS policies.

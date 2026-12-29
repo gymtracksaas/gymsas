@@ -331,11 +331,10 @@ test('invalid UTF-8 bodies fail closed', async () => {
   await expectCode(client.get('/x'), 'EVIDENCE_HTTP_INVALID_JSON');
 });
 
-test('raw JSON rejects duplicate decoded keys, unsafe integers and invalid UTF-8', async () => {
+test('raw JSON rejects duplicate decoded keys and unsafe integers', async () => {
   for (const text of ['{"id":1,"id":2}', '{"id":1,"\\u0069d":2}', '{"a":{"x":1,"x":2}}', '{"id":9007199254740993}']) {
     await expectCode(makeClient(async () => new Response(text)).get('/x'), 'EVIDENCE_HTTP_INVALID_JSON');
   }
-  await expectCode(makeClient(async () => new Response(new Uint8Array([0xff]))).get('/x'), 'EVIDENCE_HTTP_INVALID_JSON');
   const body = { a: [1, { x: 'escaped " , }', y: 0.5 }], b: null };
   assert.deepEqual((await makeClient(async () => jsonResponse(200, body)).get('/x')).body, body);
 });

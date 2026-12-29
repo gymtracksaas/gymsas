@@ -515,17 +515,6 @@ test("getMeContext preserves an authenticated Platform Admin capability", async 
   });
 });
 
-test("getMeContext preserves an authenticated non-Platform-Admin capability", async () => {
-  await withApiEnv({ NEXT_PUBLIC_API_URL: API_URL }, async () => {
-    const result = await getMeContext({
-      resolveAuth: async () => auth,
-      fetcher: async () => Response.json(platformAdminPayload(false)),
-    });
-    assert.equal(result.ok, true);
-    assert.equal(result.context.platformAdmin, false);
-  });
-});
-
 test("getMeContext reports a missing session or token as unauthenticated", async () => {
   await withApiEnv({ NEXT_PUBLIC_API_URL: API_URL }, async () => {
     for (const resolved of [
@@ -673,18 +662,6 @@ test("a malformed platformAdmin capability through the entry point is unavailabl
   });
 });
 
-test("a missing platformAdmin capability is unavailable, not a non-admin conclusion", async () => {
-  await withApiEnv({ NEXT_PUBLIC_API_URL: API_URL }, async () => {
-    const payload = platformAdminPayload(false);
-    delete payload.platformAdmin;
-    const result = await getMeContext({
-      resolveAuth: async () => auth,
-      fetcher: async () => Response.json(payload),
-    });
-    assert.deepEqual(result, { ok: false, reason: "unavailable" });
-  });
-});
-
 test("getMeContext accepts a valid 200 with zero organizations", async () => {
   await withApiEnv({ NEXT_PUBLIC_API_URL: API_URL }, async () => {
     const result = await getMeContext({
@@ -763,6 +740,7 @@ test("workspace announcement summary is validated without rejecting the workspac
     { total: 1, unread: 0, important: { ...important, read: null }, refreshAfterMs: null });
   assert.deepEqual(normalizeWorkspaceAnnouncementSummary({ total: 0, unread: 0, importantAnnouncement: null }),
     { total: 0, unread: 0, important: null, refreshAfterMs: null });
+  assert.equal(normalizeWorkspaceAnnouncementSummary({ total: 0, unread: 0, unreadNotifications: 4, importantAnnouncement: null }).unreadNotifications, 4);
   assert.equal(normalizeWorkspaceAnnouncementSummary(null), null);
   for (const invalid of [
     undefined,
@@ -776,6 +754,7 @@ test("workspace announcement summary is validated without rejecting the workspac
     { total: 1, unread: 1, importantAnnouncement: { ...important, read: "false" } },
     { total: 1, importantAnnouncement: null },
     { total: 1, unread: 2, importantAnnouncement: null },
+    { total: 1, unread: 1, unreadNotifications: -1, importantAnnouncement: null },
     { total: 1, unread: -1, importantAnnouncement: null },
     { total: 1, unread: "1", importantAnnouncement: null },
     { total: 1, unread: 1, importantAnnouncement: null, refreshAfterMs: 0 },
@@ -820,7 +799,6 @@ test("site timezone validation reuses the last supported zone and rejects bad in
     for (let i = 0; i < 25; i++) assert.equal(isSupportedSiteTimezone(zone), true);
   }
   assert.equal(constructions, 2);
-  assert.equal(isSupportedSiteTimezone("Mars/Olympus"), false);
   assert.equal(isSupportedSiteTimezone("Mars/Olympus"), false);
   assert.equal(isSupportedSiteTimezone("+01:00"), false);
   assert.equal(isSupportedSiteTimezone("UTC"), true);

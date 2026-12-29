@@ -91,7 +91,7 @@ describe('onboarding cutover schema and API readiness compatibility', () => {
   it('becomes ready only after the complete onboarding and announcement schema is applied in order', async () => {
     const directory = new URL('../../../supabase/migrations/', import.meta.url);
     const versions = readdirSync(directory).filter(name => name.endsWith('.sql')
-      && name.slice(0, 14) > '20261019220000' && name.slice(0, 14) <= '20261214085834').sort();
+      && name.slice(0, 14) > '20261019220000' && name.slice(0, 14) <= '20261227133956').sort();
     for (const name of versions) {
       const migration = readFileSync(
         new URL(name, directory),
@@ -100,7 +100,7 @@ describe('onboarding cutover schema and API readiness compatibility', () => {
       await database().admin.unsafe(migration);
       await database()
         .admin`INSERT INTO supabase_migrations.schema_migrations VALUES (${name.slice(0, 14)})`;
-      if (!name.startsWith('20261214085834')) {
+      if (!name.startsWith('20261227133956')) {
         await request(server())
           .get('/health/database')
           .expect(503)
@@ -116,6 +116,7 @@ describe('onboarding cutover schema and API readiness compatibility', () => {
       credentialGateSchemaReady: true,
       roleEditSchemaReady: true,
       assignmentEditSchemaReady: true,
+      sessionExpirySchemaReady: true,
     });
     await request(server())
       .get('/readiness-test/protected')

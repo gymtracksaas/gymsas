@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { Check } from "lucide-react";
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
@@ -8,7 +9,9 @@ import { DialogActions, DialogClose, DialogHeader, firstField } from "@/componen
 import { useSurroundingUnsavedChanges } from "@/components/unsaved-changes";
 
 type Creation = { title: string; another: string; view: string; href: string };
-const Complete = createContext<((result: Creation | string) => void) | null>(null);
+const Complete = createContext<((result: Creation | string, siteId: string, refreshOnClose: boolean) => void | Promise<void>) | null>(null);
+const KeptSite = createContext("");
+const CloseForRecord = createContext<(() => void) | undefined>(undefined);
 const Notify = createContext<(message: string) => void>(() => undefined);
 
 export function SaveFeedback({ children }: { children: ReactNode }) {
@@ -30,7 +33,15 @@ export function useSaveFeedback() {
   return useContext(Notify);
 }
 
-export function useDialogAction<State extends { savedHref?: string; message: string | null }>(
+export function useKeptSite() {
+  return useContext(KeptSite);
+}
+
+export function useCloseForRecord() {
+  return useContext(CloseForRecord);
+}
+
+export function useDialogAction<State extends { savedHref?: string; refreshOnClose?: boolean; message: string | null }>(
   action: (state: State, data: FormData) => Promise<State>,
   outcome: Omit<Creation, "href"> | string,
 ) {
@@ -39,25 +50,38 @@ export function useDialogAction<State extends { savedHref?: string; message: str
   return async (state: State, data: FormData) => {
     data.set("inDialog", "true");
     const result = await action(state, data);
-    if (result.savedHref) complete(typeof outcome === "string" ? outcome : { ...outcome, href: result.savedHref });
+    const siteId = data.get("siteId");
+    if (result.savedHref) await complete(typeof outcome === "string" ? outcome : { ...outcome, href: result.savedHref }, typeof siteId === "string" ? siteId : "", result.refreshOnClose === true);
     return result;
   };
 }
 
-export function FormOutcome({ children, dismiss }: { children: (confirmation: ReactNode) => ReactNode; dismiss: () => void }) {
+export function FormOutcome({ children, dismiss, onView }: { children: (confirmation: ReactNode) => ReactNode; dismiss: () => void; onView?: () => void }) {
+  const [keptSite, setKeptSite] = useState("");
   const [created, setCreated] = useState<Creation | null>(null);
   const guard = useSurroundingUnsavedChanges();
   const notify = useSaveFeedback();
   const heading = useRef<HTMLDivElement>(null);
+  const router = useRouter();
+  const refreshPending = useRef(false);
 
-  function complete(result: Creation | string) {
-    guard?.saved();
+  useEffect(() => () => {
+    if (!refreshPending.current) return;
+    refreshPending.current = false;
+    router.refresh();
+  }, [router]);
+
+  async function complete(result: Creation | string, siteId: string, refreshOnClose: boolean) {
+    if (refreshOnClose) refreshPending.current = true;
     if (typeof result === "string") {
+      void guard?.saved();
       notify(result);
       dismiss();
-    } else {
-      setCreated(result);
+      return;
     }
+    await guard?.saved();
+    setKeptSite(siteId);
+    setCreated(result);
   }
 
   useEffect(() => {
@@ -73,7 +97,7 @@ export function FormOutcome({ children, dismiss }: { children: (confirmation: Re
       <DialogHeader icon={<Check />} title={created.title} />
       <DialogActions>
         <DialogClose asChild><Button variant="ghost" type="button">Fermer</Button></DialogClose>
-        <Button asChild variant="outline"><Link href={created.href} prefetch={false}>{created.view}</Link></Button>
+        <Button asChild variant="outline"><Link href={created.href} onNavigate={onView} prefetch={false} scroll={onView ? false : undefined}>{created.view}</Link></Button>
         <Button type="button" onClick={() => {
           const dialog = heading.current?.closest('[role="dialog"]');
           setCreated(null);
@@ -83,5 +107,5 @@ export function FormOutcome({ children, dismiss }: { children: (confirmation: Re
     </div>
   ) : null;
 
-  return <Complete.Provider value={complete}>{children(confirmation)}</Complete.Provider>;
+  return <Complete.Provider value={complete}><KeptSite.Provider value={keptSite}><CloseForRecord.Provider value={onView}>{children(confirmation)}</CloseForRecord.Provider></KeptSite.Provider></Complete.Provider>;
 }

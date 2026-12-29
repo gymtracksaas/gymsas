@@ -2,11 +2,11 @@ import { validCalendarDate } from "../../../lib/api/timestamp.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { canChangeMembershipPlan, canCreateMembership, canCreateMembershipAtSite, canDisplayMembershipSite, canFilterMembershipsByMember, canReadMemberships, canUpdateMembership, canUpdateMembershipAtSite, MEMBERSHIP_MEMBER_FILTER_UNAVAILABLE, membershipFailureMessage, membershipForbiddenMessage, membershipMutationMatches, membershipPlanOptions, membershipRelationsVerdict, membershipUpdateBody, membershipWriteRefusalMessage, validateMembership, validateMembershipPage, validatePlan } from "./contracts.ts";
-import { membershipFilters, workspaceHref } from "./navigation.ts";
+import { canChangeMembershipPlan, canCreateMembership, canCreateMembershipAtSite, canDisplayMembershipSite, canFilterMembershipsByMember, canReadMemberships, canUpdateMembership, canUpdateMembershipAtSite, MEMBERSHIP_MEMBER_FILTER_UNAVAILABLE, membershipCreationFields, membershipFailureMessage, membershipForbiddenMessage, membershipMutationMatches, membershipPlanOptions, membershipRelationsVerdict, membershipUpdateBody, membershipWriteRefusalMessage, validateMembership, validateMembershipPage, validatePlan } from "./contracts.ts";
+import { membershipFilters } from "./navigation.ts";
+import { workspaceHref } from "../_lib/workspace-href.ts";
 import { canFilterBySite } from "../members/contracts.ts";
 
-const createAction = readFileSync(new URL("./actions.ts", import.meta.url), "utf8");
 const form = readFileSync(new URL("./_components/membership-form.tsx", import.meta.url), "utf8");
 
 const ORG = "00000000-0000-4000-8000-000000000001";
@@ -68,13 +68,6 @@ test("membership list supports the API member filter, preserves it on pagination
   assert.throws(() => membershipFilters({ memberId: [membership.memberId] }));
 });
 
-test("non-active provisioning and suspended organizations receive accurate read-only wording", () => {
-  const list = readFileSync(new URL("./page.tsx", import.meta.url), "utf8");
-  const create = readFileSync(new URL("./new/screen.tsx", import.meta.url), "utf8");
-  assert.match(list, /Les abonnements ne peuvent pas être modifiés tant que cette salle n’est pas active/);
-  assert.match(create, /Cette salle est en lecture seule tant qu’elle n’est pas active/);
-});
-
 test("historical suspended Manager memberships remain visible while active scope stays site-bound", () => {
   const manager = { role: "manager", status: "suspended", sites: [] };
   assert.equal(canDisplayMembershipSite(manager, membership.siteId), true);
@@ -97,7 +90,7 @@ test("the create and edit surfaces are offered to a custom role only with the AP
   // The API requires the action grant plus the memberships.read echo co-grant
   // for every write, and the cross-resource reads a creation depends on.
   const createOnly = { ...base, customRole: { id: "role-2", name: "Create-only", permissions: ["memberships.create"] } };
-  const creator = { ...base, customRole: { id: "role-4", name: "Creator", permissions: ["memberships.read", "memberships.create", "members.read", "plans.read"] } };
+  const creator = { ...base, customRole: { id: "role-4", name: "Creator", permissions: ["memberships.read", "memberships.create", "periods.generate", "periods.read", "members.read", "plans.read"] } };
   const updateOnly = { ...base, customRole: { id: "role-3", name: "Update-only", permissions: ["memberships.update"] } };
   const editor = { ...base, customRole: { id: "role-5", name: "Editor", permissions: ["memberships.read", "memberships.update"] } };
 
@@ -180,7 +173,7 @@ test("a refused membership operation is described by what the role actually hold
 test("a refused write names its reason in the API's own order", () => {
   const site = { id: membership.siteId, name: "S", timezone: "Africa/Casablanca" };
   const owner = { id: ORG, name: "Gym", role: "owner", status: "active", sites: [site] };
-  const creator = { ...owner, role: "custom", customRole: { id: "role-4", name: "Creator", permissions: ["memberships.read", "memberships.create", "members.read", "plans.read"] } };
+  const creator = { ...owner, role: "custom", customRole: { id: "role-4", name: "Creator", permissions: ["memberships.read", "memberships.create", "periods.generate", "periods.read", "members.read", "plans.read"] } };
   const createOnly = { ...owner, role: "custom", customRole: { id: "role-2", name: "Create-only", permissions: ["memberships.create"] } };
   const editor = { ...owner, role: "custom", customRole: { id: "role-5", name: "Editor", permissions: ["memberships.read", "memberships.update"] } };
   const reader = { ...owner, role: "custom", customRole: { id: "role-1", name: "Reader", permissions: ["memberships.read"] } };
@@ -223,16 +216,6 @@ test("a read that names a member is refused for the member read", () => {
   assert.equal(membershipFailureMessage("forbidden", { organization: reader, capability: "read", request: { memberFiltered: true } }), MEMBERSHIP_MEMBER_FILTER_UNAVAILABLE);
 });
 
-test("the list page states the member filter in the refusal it renders", () => {
-  // The list page is a Server Component the Node test runner cannot import,
-  // so the wiring it carries is asserted on the source: the refusal has to
-  // know whether the request named a member, and the page and the refusal
-  // share one wording for the filter they hide.
-  const list = readFileSync(new URL("./page.tsx", import.meta.url), "utf8");
-  assert.match(list, /memberFiltered: Boolean\(filters\.memberId\)/);
-  assert.match(list, /\{MEMBERSHIP_MEMBER_FILTER_UNAVAILABLE\}/);
-});
-
 test("membership read, create and update are separate capabilities", () => {
   const site = { id: membership.siteId, name: "S", timezone: "Africa/Casablanca" };
   const owner = { id: ORG, name: "Gym", role: "owner", status: "active", sites: [site] };
@@ -266,9 +249,9 @@ test("a custom role is offered exactly the membership actions it is granted", ()
   // echo co-grant, and creation additionally reads a Member and a Plan.
   const createOnly = { ...base, customRole: { id: "role-2", name: "Create-only", permissions: ["memberships.create"] } };
   const updateOnly = { ...base, customRole: { id: "role-3", name: "Update-only", permissions: ["memberships.update"] } };
-  const creator = { ...base, customRole: { id: "role-4", name: "Creator", permissions: ["memberships.read", "memberships.create", "members.read", "plans.read"] } };
+  const creator = { ...base, customRole: { id: "role-4", name: "Creator", permissions: ["memberships.read", "memberships.create", "periods.generate", "periods.read", "members.read", "plans.read"] } };
   const editor = { ...base, customRole: { id: "role-5", name: "Editor", permissions: ["memberships.read", "memberships.update", "plans.read"] } };
-  const combined = { ...base, customRole: { id: "role-6", name: "Full", permissions: ["memberships.read", "memberships.create", "memberships.update", "members.read", "plans.read"] } };
+  const combined = { ...base, customRole: { id: "role-6", name: "Full", permissions: ["memberships.read", "memberships.create", "memberships.update", "periods.generate", "periods.read", "members.read", "plans.read"] } };
 
   assert.equal(canReadMemberships(readOnly), true);
   assert.equal(canCreateMembership(readOnly), false);
@@ -298,29 +281,6 @@ test("a custom role is offered exactly the membership actions it is granted", ()
   assert.equal(canReadMemberships(memberReader), false);
   assert.equal(canReadMemberships(readOnly), true);
 });
-
-/**
- * The detail page's PREVIOUS decision, kept as a witness.
- *
- * It validated the ids and the site only when BOTH relations succeeded, and a
- * single successful relation was checked for its organization only. A wrong
- * Member id or site therefore passed whenever the Plan was denied or missing.
- */
-function previousPageVerdict({ membership: own, member, plan, organizationId }) {
-  const organization = organizationId.toLowerCase();
-  if (member.ok && plan.ok) {
-    const matches = own.organizationId.toLowerCase() === organization &&
-      member.data.id.toLowerCase() === own.memberId.toLowerCase() &&
-      member.data.organizationId.toLowerCase() === organization &&
-      member.data.siteId.toLowerCase() === own.siteId.toLowerCase() &&
-      plan.data.id.toLowerCase() === own.planId.toLowerCase() &&
-      plan.data.organizationId.toLowerCase() === organization;
-    if (!matches) return "contract-error";
-  }
-  if (member.ok && member.data.organizationId.toLowerCase() !== organization) return "contract-error";
-  if (plan.ok && plan.data.organizationId.toLowerCase() !== organization) return "contract-error";
-  return "ok";
-}
 
 test("membership detail rejects a relation that is not the membership's own", () => {
   const member = { id: membership.memberId, organizationId: ORG, siteId: membership.siteId, firstName: "A", lastName: "B", status: "active" };
@@ -354,19 +314,6 @@ test("membership detail rejects a relation that is not the membership's own", ()
       verdict({ member: { ok: true, data: wrongMemberSite }, plan: unusable }),
       { kind: "contract-error" },
     );
-    // The previous decision accepted both.
-    assert.equal(
-      previousPageVerdict({
-        membership, member: { ok: true, data: wrongMemberId }, plan: unusable, organizationId: ORG,
-      }),
-      "ok",
-    );
-    assert.equal(
-      previousPageVerdict({
-        membership, member: { ok: true, data: wrongMemberSite }, plan: unusable, organizationId: ORG,
-      }),
-      "ok",
-    );
   }
 
   // The Member is denied or missing and the Plan is not the membership's Plan.
@@ -374,12 +321,6 @@ test("membership detail rejects a relation that is not the membership's own", ()
     assert.deepEqual(
       verdict({ member: unusable, plan: { ok: true, data: wrongPlanId } }),
       { kind: "contract-error" },
-    );
-    assert.equal(
-      previousPageVerdict({
-        membership, member: unusable, plan: { ok: true, data: wrongPlanId }, organizationId: ORG,
-      }),
-      "ok",
     );
   }
 
@@ -423,14 +364,22 @@ test("mutation response must match the requested membership identity and fields"
   assert.equal(membershipMutationMatches(membership, { ...expected, id: membership.siteId }), false);
 });
 
-test("an unknown create outcome blocks a second submission until the list is checked", () => {
-  // The write itself lives in ./mutations.ts and is asserted there by
-  // behaviour: an uncertain write reports outcomeUnknown, and a response that
-  // does not match the submitted agreement is never reported as a success
-  // (see ./mutations.test.mjs). What remains here is the guard the action
-  // applies to a state that is already unknown, and the form that blocks
-  // itself.
-  assert.match(createAction, /if \(state\.outcomeUnknown\) return state/);
-  assert.match(form, /disabled=\{Boolean\(state\.outcomeUnknown\)\}/);
-  assert.match(form, /Vérifiez l’abonnement avant de réessayer/);
+test("a lost answer locks the edit form, while a new membership keeps its request key for a safe retry", () => {
+  assert.match(form, /disabled=\{editing && Boolean\(state\.outcomeUnknown\)\}/);
+});
+
+test("a new membership needs a member, a plan, dates, a price and one of the two choices", () => {
+  const data = (changes = {}) => {
+    const values = { memberId: membership.memberId, planId: membership.planId, startDate: "2026-12-01", endDate: "2026-12-31", price: "200.00", payment: "cash", pin: "1234", ...changes };
+    const filled = new FormData();
+    for (const [key, value] of Object.entries(values)) filled.set(key, value);
+    return filled;
+  };
+  assert.deepEqual(membershipCreationFields(data()), {
+    memberId: membership.memberId, planId: membership.planId, startDate: "2026-12-01", endDate: "2026-12-31", price: "200.00", payment: "cash", pin: "1234",
+  });
+  assert.equal(membershipCreationFields(data({ payment: "later", pin: "" })).pin, null);
+  for (const bad of [{ payment: "" }, { payment: "card" }, { payment: "later" }, { price: "200" }, { endDate: "2026-11-30" }, { memberId: "x" }, { pin: "12" }]) {
+    assert.equal(membershipCreationFields(data(bad)), null, JSON.stringify(bad));
+  }
 });

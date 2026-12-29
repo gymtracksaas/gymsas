@@ -103,8 +103,8 @@ function setup(fixture: FinancialFixture, rollout = RbacRolloutState.disabled())
 
 function newMemberRow() {
   return {
-    id: newMemberId, organizationId, siteId, firstName: 'Nouvelle', lastName: 'Personne',
-    phone: '+212600000009', email: null, status: 'active' as const, memberNumber: '1',
+    id: newMemberId, organizationId, siteId, fullName: 'Nouvelle Personne', firstName: 'Nouvelle', lastName: 'Personne',
+    phone: '+212600000009', email: null, status: 'active' as const, memberNumber: '1', memberCode: 100,
     createdAt: new Date('2026-01-15T10:00:00.000Z'), updatedAt: new Date('2026-01-15T10:00:00.000Z'),
   };
 }
@@ -218,16 +218,17 @@ describe('register-and-collect PIN gate', () => {
 
     const result = await register(body({ pin: '1234' })) as Record<string, unknown>;
     expect(result.member).toMatchObject({
-      id: newMemberId, firstName: 'Nouvelle', phone: '+212600000009', memberNumber: 'GT-000001',
+      id: newMemberId, firstName: 'Nouvelle', phone: '+212600000009', memberNumber: 'GT-000001', memberCode: '100',
     });
     expect(result.membership).toMatchObject({ id: membershipId, memberId: newMemberId, planId });
     expect(result.periodId).toBe(periodId);
     expect(result.receipt).toEqual({
+      membershipId,
       paymentId: expect.stringMatching(/^[0-9a-f-]{36}$/i),
       exempt: false,
       member: {
-        id: newMemberId, firstName: 'Nouvelle', lastName: 'Personne',
-        phone: '+212600000009', memberNumber: 'GT-000001',
+        id: newMemberId, fullName: 'Nouvelle Personne', firstName: 'Nouvelle', lastName: 'Personne',
+        phone: '+212600000009', memberNumber: 'GT-000001', memberCode: '100',
       },
       site: { id: siteId, name: 'Atlas One' },
       plan: { id: planId, name: 'Mensuel', durationMonths: 1 },
@@ -250,7 +251,7 @@ describe('register-and-collect PIN gate', () => {
 
   it('replays the stored receipt without a second write', async () => {
     const payload = {
-      siteId, firstName: 'Nouvelle', lastName: 'Personne', phone: '+212600000009',
+      siteId, fullName: 'Nouvelle Personne', firstName: 'Nouvelle', lastName: 'Personne', phone: '+212600000009',
       email: null, planId, startDate: '2026-01-15',
     };
     const { register, writes, selects } = setup(baseFixture({
@@ -283,7 +284,7 @@ describe('register-and-collect PIN gate', () => {
 
   it('replays an omitted start date across a site-local midnight', async () => {
     const intent = {
-      siteId, firstName: 'Nouvelle', lastName: 'Personne', phone: '+212600000009',
+      siteId, fullName: 'Nouvelle Personne', firstName: 'Nouvelle', lastName: 'Personne', phone: '+212600000009',
       email: null, planId, startDate: null,
     };
     const { register, writes } = setup(baseFixture({
@@ -305,6 +306,44 @@ describe('register-and-collect PIN gate', () => {
   });
 });
 
+describe('register-and-collect possible duplicates', () => {
+  const duplicate = {
+    id: otherSiteId, memberCode: '124', fullName: 'Karim Tazi', firstName: 'Karim', lastName: 'Tazi', siteId, siteName: 'Atlas One',
+    samePhone: true, sameName: false, archived: false, membershipEndDate: '2026-12-31', shown: true,
+  };
+  const paidFixture = async () => baseFixture({
+    cashPinRequired: true,
+    staffCashPin: { verifier: await newVerifier('1234'), failures: 0, blockedUntil: null },
+    insertedMembership: createdMembership(25000n),
+    insertedPeriod: createdPeriod(25000n),
+    insertedCustomerId: newMemberId,
+    duplicates: [duplicate],
+  });
+
+  it('answers with the matches before it reads the PIN and writes nothing', async () => {
+    const { register, writes, statements } = setup(await paidFixture());
+    const { shown: _shown, ...expected } = duplicate;
+    expect(await register(body({ pin: '9999', confirmedDuplicateIds: [] }))).toEqual({ possibleDuplicates: [expected] });
+    expect(writes).toEqual([]);
+    expect(statements.some((statement) => statement.includes('staff_cash_pin'))).toBe(false);
+  });
+
+  it('checks the PIN again once the matches are confirmed and records the line', async () => {
+    const { register, writes } = setup(await paidFixture());
+    const confirmed = { confirmedDuplicateIds: [duplicate.id] };
+    await expect(register(body({ pin: '9999', ...confirmed }))).rejects.toMatchObject({ response: { code: 'CASH_CODE_INVALID' } });
+    expect(await register(body({ pin: '1234', ...confirmed }))).toMatchObject({ member: { id: newMemberId } });
+    expect(writes.filter(({ sql }) => sql?.includes('INSERT INTO private.audit_events'))).toHaveLength(1);
+  });
+
+  it.each([['text'], [[duplicate.id, duplicate.id]], [[1]], [null], [Array.from({ length: 6 }, () => duplicate.id)]])(
+    'rejects the confirmed ids %j', async (confirmedDuplicateIds) => {
+      const { register, selects } = setup(await paidFixture());
+      await expect(register(body({ confirmedDuplicateIds }))).rejects.toMatchObject({ response: { code: 'VALIDATION_ERROR' } });
+      expect(selects).toEqual([]);
+    });
+});
+
 describe('register-and-collect free plans', () => {
   it('exempts a free plan with no payment row and skips the PIN gate', async () => {
     const { register, writes, selects } = setup(baseFixture({
@@ -322,5 +361,26 @@ describe('register-and-collect free plans', () => {
     expect(sqlWrites.some((text) => text.includes('INSERT INTO app.payments'))).toBe(false);
     expect(sqlWrites.some((text) => text.includes('INSERT INTO app.membership_periods'))).toBe(true);
     expect(sqlWrites.some((text) => text.includes('staff_cash_pins'))).toBe(false);
+  });
+});
+
+describe('register-and-collect fullName support', () => {
+  it('registers a member with a single fullName (including Arabic) without splitting', async () => {
+    const { register } = setup(baseFixture({
+      insertedMembership: createdMembership(25000n),
+      insertedPeriod: createdPeriod(25000n),
+      insertedCustomerId: newMemberId,
+    }));
+    const result = await register({
+      siteId,
+      fullName: 'فاطمة الزهراء العلوي',
+      planId,
+      startDate: '2026-01-15',
+      phone: '+212600000009',
+    }) as { member: { fullName: string; firstName: string; lastName: string }; receipt: { member: { fullName: string; firstName: string; lastName: string } } };
+    expect(result.member.fullName).toBe('فاطمة الزهراء العلوي');
+    expect(result.member.firstName).toBe('فاطمة الزهراء العلوي');
+    expect(result.member.lastName).toBe('');
+    expect(result.receipt.member.fullName).toBe('فاطمة الزهراء العلوي');
   });
 });

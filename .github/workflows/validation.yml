@@ -73,6 +73,8 @@ jobs:
             sudo apt-get install -y python3-yaml
           fi
       - run: pnpm lint:standards && pnpm lint:tests
+      - name: Check documentation links and metadata
+        run: pnpm docs:check
       - name: Check for unused code and exports
         run: pnpm knip
       - name: Validate delivery scripts and migration history
@@ -91,7 +93,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [suites, policies]
+        part: [suites, policies, release]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -100,7 +102,7 @@ jobs:
       - uses: ./.github/actions/setup
       - uses: ./.github/actions/postgres
       - name: Report the migrations waiting for main
-        if: matrix.part == 'policies'
+        if: matrix.part == 'release'
         run: node scripts/db/release-migrations.mjs
       - name: Validate disposable PostgreSQL
         env:
@@ -156,3 +158,24 @@ jobs:
             cmp "/tmp/first-candidate-catalog/$(basename "$file")" "$file"
           done
           printf 'Two generations produced identical bytes for every catalog.\n'
+      - name: Regenerate unpublished catalogs after a failed check
+        if: failure() && matrix.part == 'suites'
+        run: node scripts/db/regenerate-candidate-catalogs.mjs
+      - name: Collect unpublished catalogs that changed
+        id: catalogs
+        if: always() && matrix.part == 'suites'
+        run: |
+          mkdir -p /tmp/regenerated-catalogs
+          git ls-files --modified --others --exclude-standard -- scripts/db/catalogs \
+            | xargs -r cp -t /tmp/regenerated-catalogs
+          if [ -n "$(ls -A /tmp/regenerated-catalogs)" ]; then
+            echo 'changed=true' >> "$GITHUB_OUTPUT"
+          fi
+      - name: Share the regenerated catalogs
+        if: always() && steps.catalogs.outputs.changed == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: regenerated-catalogs-${{ github.run_id }}
+          path: /tmp/regenerated-catalogs/
+          retention-days: 1
+          overwrite: true

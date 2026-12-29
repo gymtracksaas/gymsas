@@ -49,7 +49,8 @@ export class AppController {
       checks.credentialGateSchemaReady !== true ||
       checks.roleEditSchemaReady !== true ||
       checks.staffCreationSchemaReady !== true ||
-      checks.assignmentEditSchemaReady !== true
+      checks.assignmentEditSchemaReady !== true ||
+      checks.sessionExpirySchemaReady !== true
     ) {
       throw new ServiceUnavailableException('Database is not ready');
     }

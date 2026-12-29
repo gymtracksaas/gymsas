@@ -3,7 +3,7 @@ import { once } from 'node:events';
 import type { Request, Response } from 'express';
 
 import type { AuthenticatedUser } from '../auth/auth-user.js';
-import { CurrentUser, CredentialGateExempt } from '../auth/auth.module.js';
+import { CurrentUser, CredentialGateInService } from '../auth/auth.module.js';
 import { CustomerDomainError } from '../customer-domain/errors/customer-domain.error.js';
 import { CustomerDomainHttp } from '../customer-domain/index.js';
 import { StreamWorkspaceProjection } from '../me/selected-workspace.js';
@@ -17,7 +17,7 @@ export class DashboardOverviewController {
 
   @Get()
   @StreamWorkspaceProjection()
-  @CredentialGateExempt()
+  @CredentialGateInService()
   async get(
     @CurrentUser() user: AuthenticatedUser,
     @Headers('x-organization-id') organization: unknown,

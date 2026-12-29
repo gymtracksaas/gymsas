@@ -6,6 +6,8 @@
  * create credentials or write any database row.
  */
 
+import { normalizePhone } from "../phone.ts";
+
 export const DEMO_REQUEST_FIELDS = ["fullName", "email", "phone", "gymName"] as const;
 export type DemoRequestField = (typeof DEMO_REQUEST_FIELDS)[number];
 
@@ -58,11 +60,6 @@ export function normalizeDemoValues(values: DemoRequestValues): DemoRequestValue
   };
 }
 
-function validPhone(value: string): boolean {
-  const compact = value.replace(/[ ()-]/g, "");
-  return /^0[5-7][0-9]{8}$/.test(compact) || /^\+[1-9][0-9]{7,14}$/.test(compact);
-}
-
 function validEmail(value: string): boolean {
   if (value.length === 0 || value.length > DEMO_REQUEST_LIMITS.email) return false;
   const parts = value.split("@");
@@ -104,7 +101,7 @@ export function validateDemoValues(values: DemoRequestValues): {
   } else if (values.phone.length > DEMO_REQUEST_LIMITS.phoneInput) {
     // The raw bound applies before trimming, matching the API and the relay.
     errors.phone = "Le numéro de téléphone est trop long.";
-  } else if (!validPhone(normalized.phone)) {
+  } else if (normalizePhone(normalized.phone) === null) {
     errors.phone = "Saisissez un numéro de téléphone valide, par exemple 06 12 34 56 78.";
   }
 

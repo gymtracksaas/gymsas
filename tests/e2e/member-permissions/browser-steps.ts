@@ -1,4 +1,4 @@
-import { expect, type Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 
 import { FIXTURE_PASSWORD } from "./local-auth-server.ts";
 import { LOCAL_WEB_URL, type MemberFixture } from "./local-harness.ts";
@@ -43,6 +43,42 @@ export async function expectSignedInAs(page: Page, email: string, previousEmail:
   await expect(page.getByText(previousEmail, { exact: true })).toHaveCount(0);
   await page.keyboard.press("Escape");
   await expect(page.getByRole("menu")).toHaveCount(0);
+}
+
+const MEMBER_SEARCH_NAME = "Rechercher un membre";
+export const MEMBER_SEARCH_SELECTOR = `header [aria-label="${MEMBER_SEARCH_NAME}"]`;
+
+export function memberSearchEntry(page: Page): Locator {
+  return page.locator(MEMBER_SEARCH_SELECTOR).filter({ visible: true });
+}
+
+export async function openMemberSearch(page: Page): Promise<Locator> {
+  const phoneButton = page.getByRole("button", { name: MEMBER_SEARCH_NAME, exact: true });
+  await expect(memberSearchEntry(page)).toBeVisible();
+  if (!await phoneButton.isVisible()) return page.locator("header").getByRole("search");
+  await phoneButton.click();
+  return page.getByRole("dialog", { name: MEMBER_SEARCH_NAME, exact: true });
+}
+
+export async function searchMember(page: Page, text: string): Promise<Locator> {
+  const area = await openMemberSearch(page);
+  await area.getByRole("searchbox", { name: MEMBER_SEARCH_NAME, exact: true }).fill(text);
+  return area;
+}
+
+export async function typeInMemberSearch(page: Page, text: string): Promise<() => Promise<void>> {
+  const entry = memberSearchEntry(page);
+  await expect(entry).toBeVisible();
+  await entry.focus();
+  const isField = await entry.evaluate((element) => element instanceof HTMLInputElement);
+  const keepsTyping = async () => {
+    await expect(entry).toBeFocused();
+    if (isField) await expect(entry).toHaveValue(text);
+  };
+  await expect(entry).toBeFocused();
+  await page.keyboard.type(text);
+  await keepsTyping();
+  return keepsTyping;
 }
 
 /** The Members list for an organization. */
@@ -144,4 +180,17 @@ export function newMemberUrl(organizationId: string): string {
 /** One member's edit page. */
 export function editMemberUrl(memberId: string, organizationId: string): string {
   return `${LOCAL_WEB_URL}/dashboard/members/${memberId}/edit?organization=${organizationId}`;
+}
+
+export async function choosePayment(scope: Page | Locator, choice: "Encaisser" | "Non payé"): Promise<void> {
+  await scope.getByRole("radio", { name: choice, exact: true }).check();
+}
+
+export function oneMonthEnd(start: string): string {
+  const date = new Date(`${start}T00:00:00Z`);
+  const day = date.getUTCDate();
+  date.setUTCDate(1);
+  date.setUTCMonth(date.getUTCMonth() + 2, 0);
+  date.setUTCDate(Math.min(day, date.getUTCDate()) - 1);
+  return date.toISOString().slice(0, 10);
 }

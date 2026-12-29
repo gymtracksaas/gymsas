@@ -3,8 +3,9 @@ import { CustomerDomainError } from '../customer-domain/errors/customer-domain.e
 import { boundedDeadlineExport, DEADLINE_EXPORT_MAX_ROWS, type DeadlineRow } from './membership-deadlines.service.js';
 
 const row: DeadlineRow = {
-  membershipId: 'membership', periodId: null, name: 'Name', memberNumber: 'GT-000001',
+  membershipId: 'membership', periodId: null, name: 'Name', firstName: 'Name', memberNumber: 'GT-000001', memberCode: '100',
   phone: null, site: 'Site', plan: null, planId: 'plan', date: '2026-12-03', paymentState: 'review',
+  memberId: 'member', siteId: 'site', amountMinor: null,
 };
 
 describe('deadline export row limit', () => {

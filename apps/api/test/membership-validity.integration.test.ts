@@ -8,6 +8,7 @@ import { realCredentialGateProvider } from './support/credential-gate-test-doubl
 import { MembershipsController } from '../src/memberships/memberships.controller.js';
 import { MembershipsReadService } from '../src/memberships/memberships-read.service.js';
 import { MembershipsWriteService } from '../src/memberships/memberships-write.service.js';
+import { MembershipPaymentService } from '../src/memberships/membership-payment.service.js';
 import { customerFixture, id, startCustomerPostgres, type CustomerPostgresHarness } from './support/customer-postgres-harness.js';
 import { customerApiClient, verifySyntheticCustomerJwt } from './support/customer-http-test.js';
 
@@ -28,7 +29,7 @@ beforeAll(async () => {
       // module is built by hand, so it has to provide it: the deployed
       // default, with nothing activated, is what this suite asserts against.
       { provide: RbacRolloutState, useValue: RbacRolloutState.disabled() },
-      MembershipsReadService, MembershipsWriteService],
+      MembershipsReadService, MembershipsWriteService, MembershipPaymentService],
   }).compile();
   app = module.createNestApplication();
   await app.init();

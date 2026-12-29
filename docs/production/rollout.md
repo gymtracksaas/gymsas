@@ -5,13 +5,13 @@ How a reviewed Gymtrack revision reaches production: `www.gymtrack.space`, `api.
 | Path | Use it when | Who deploys |
 |---|---|---|
 | [Automated release](#automated-release) | Always, unless the owner asks for the other one | GitHub Actions, after a merge into `main` |
-| [Manual release](#manual-release) | The owner explicitly authorizes a manual release and `PRODUCTION_ENABLED` is off | An authorized operator |
+| [Emergency recovery and manual release](emergency-recovery.md) | The owner asks for a manual release by name, or authorizes one SQL step by hand | An authorized operator |
 
-Never run a manual step while an automated release is running or unfinished. The manual path tags before it deploys. The automated path tags last.
+Never run a manual step while an automated release is running or unfinished. The one exception is a [separately authorized SQL step](emergency-recovery.md#apply-waiting-sql-to-a-live-build) for a stopped release. The manual path tags before it deploys. The automated path tags last.
 
 ## Automated release
 
-**A merge into `main` can deploy production on its own.** It does so when `release-gate` passes and `PRODUCTION_ENABLED` is `true`. Nobody approves again after the merge, even though the generated pull request checklist mentions an approval. You verify, merge, follow the run and prove the result. The `production` job builds, migrates, promotes, checks and tags.
+**A merge into `main` can deploy production on its own.** It does so when `release-gate` passes and `PRODUCTION_ENABLED` is `true`. Obtain owner authorization before merging. There is no second approval after the merge. You verify, merge, follow the run and prove the result. The `production` job builds, migrates, promotes, checks and tags.
 
 ### Start or resume here
 
@@ -21,17 +21,28 @@ Never run a manual step while an automated release is running or unfinished. The
 |---|---|---|
 | Assess, or resume without current authority | Read, and report what you could not verify | Write anything remote: pull request, comment, label, rerun, setting or record |
 | Prepare | Assemble the candidate and the pull request text. Open or change a draft only if the request includes it, because an open one runs the full CI | Turn on production, merge or deploy |
-| Ship or resume, with the owner's current authority for the named pull request or SHA ([rules](../../AGENTS.md#standing-authorization)) | Every step below for that target, reruns, comments and the release record included, without asking again | Move on to a newer SHA, or skip a review without an exception for this pull request |
+| Ship or resume, with the owner's explicit OK for this work or its release pull request ([rules](../../AGENTS.md#standing-authorization)) | Every step below for that target, reruns, comments and the release record included, without asking again | Move on to a newer SHA without checking that the OK still covers it, or bypass a CI gate |
 
 **Where is it?** Read the state with the [read-only commands](#read-only-commands): `main`, the runs of the target and their attempts, what each domain serves, the ledger, the tag and the GitHub Release. Do this even when the newest tag already points to `main`. If the target is merged, tagged or already serving, go to [resume](#resume-an-interrupted-release). For a new release:
 
-1. **Prepare the candidate.** Use the open [release pull request](../ci-cd.md#release-pull-request) and the handover comments on it. Take the version from the [repository helper](#read-only-commands) and compare it with the title. A title is neither a version check nor an authorization.
+1. **Prepare the candidate.** Use the open [release pull request](../ci-cd.md#release-pull-request) and the handover comments on it. Take the version from the [repository helper](#read-only-commands) and compare it with the title. A title is neither a version check nor an authorization. List the [steps outside the job](#steps-outside-the-job).
 2. **Check production.** Run the [readiness check](#readiness-check) from the candidate, and confirm that both domains serve the `main` SHA that the candidate replaces. If the ledger, the waiting migrations or the served revision differ from the pull request, or you cannot read them, the merge pauses: [compare with the live version](main-release-gate.md#compare-with-the-live-version).
 3. **Prove the candidate.** `GymTrack release` must pass for this exact head and base, `release-gate` included ([what counts](main-release-gate.md#2-exact-pr-ci)). A green `validation-gate` alone proves nothing here.
-4. **Merge, with authority.** Fetch again. If `develop` or `main` moved, start over and confirm that the authority covers the new SHA. A missing review blocks unless an exception names this pull request and GitHub permits it. Note both live build IDs, mark a draft as ready and confirm that `PRODUCTION_ENABLED` is `true`, or turn it on now. Use a merge commit: a squash or rebase fails after the merge.
+4. **Merge, with authority.** If you must ask, ask once, when the gate is green: name the pull request, the SHA, the waiting migrations, the steps outside the job, and the [limits](#what-each-step-does). The owner's explicit OK to handle this work is authority. A scheduled message or an OK for other work or an earlier release is not. Fetch again. If `develop` or `main` moved, start over and confirm that the authority covers the new SHA. With that OK, add `--admin` when only the approval is missing ([rules](../ci-cd.md#record-review-or-an-owner-exception)). Note both live build IDs, mark a draft as ready and confirm that `PRODUCTION_ENABLED` is `true`, or turn it on now. Use a merge commit: a squash or rebase fails after the merge.
    `gh pr merge <pr> --repo gymtracksaas/gymsas --merge --match-head-commit <tested-sha>`
 5. **Follow the `main` run** to its end: the full gate again, then `check` → `stage` → `migrate` → `promote` (API, then web) → `test-live` → `publish`. Merge nothing else into `main` meanwhile. If it stops, go to [resume](#resume-an-interrupted-release).
 6. **Prove it is live** with the [completion checklist](#completion-checklist). A closed pull request or a green run is not enough.
+
+### Steps outside the job
+
+The job applies SQL and moves both apps in one run. It creates no storage bucket and changes no hosted Auth setting, and no check reads them. Compare the waiting migrations with this table before the merge:
+
+| If the release contains | Do this | When |
+|---|---|---|
+| `20261225100557_profile_photos.sql` | Create the private photo bucket with [profile photo storage](../database-migrations.md#profile-photo-storage), steps 2 and 3. Until then photo writes answer 503 and nothing else is affected | After `migrate` passed, so once the release is live |
+| `20261227133956_session_deadline_recovery.sql` | Enable the Auth hook with the [session-expiry order](../database-migrations.md#session-expiry-migration-and-hook), step 3. Until then the API still enforces both limits, but refresh keeps issuing tokens that it refuses | Last, once both apps are live. Never before the migrations: Auth would refuse every token |
+
+Each step changes a provider, so the owner must authorize it by name for PROD. Authority for the merge does not include it. Record each step in the release record as done with its proof, or as open.
 
 ### Resume an interrupted release
 
@@ -51,7 +62,7 @@ Find the row that matches the live state, not the step that printed the error. T
 | `promote` failed, both domains serve the previous builds | Confirm auto-assign is OFF on both projects, then [rerun](#before-any-rerun) | Assume that nothing moved |
 | Only one domain moved | [Bring back the previous pair](#bring-back-the-previous-pair), then [rerun](#before-any-rerun). `check` refuses a mixed pair | Promote the second app by hand |
 | Both domains serve the new builds, but `promote` or `test-live` failed | Users have the new version. The step may have stopped before it turned auto-assign OFF, and without printing the promoted IDs. Read each domain and both projects separately. If they are healthy, turn auto-assign OFF where it is ON and pass the [already-live check](#already-live-check). Then [rerun](#before-any-rerun): it only checks and publishes. If anything is unhealthy or unclear, follow [failure and containment](#failure-and-containment) | Publish or tag by hand to get past it, or accept a build because its SHA matches |
-| Both domains serve this SHA, but a migration is waiting, or the ledger, schema, runtime role or clock is wrong or unread | Report "serving, not fully verified" and pause publication. A rerun cannot apply SQL any more, because `check` skips `migrate` for a live SHA. Follow [failure and containment](#failure-and-containment) and [recover safely](database-release.md#5-recover-safely). Applying SQL by hand needs the owner's explicit authorization for that step | Rerun, publish, replay SQL or deploy again, even if the readiness check is green |
+| Both domains serve this SHA, but a migration is waiting, or the ledger, schema, runtime role or clock is wrong or unread | Report "serving, not fully verified" and pause publication. A rerun cannot apply SQL any more, because `check` skips `migrate` for a live SHA. Follow [failure and containment](#failure-and-containment) and [recover safely](database-release.md#5-recover-safely). Applying SQL by hand needs the owner's explicit authorization for that step, whatever authority the release already has ([procedure](emergency-recovery.md#apply-waiting-sql-to-a-live-build)) | Rerun, publish, replay SQL or deploy again, even if the readiness check is green |
 | Both domains live, tag or GitHub Release missing | Pass the [already-live check](#already-live-check), also after a green or expired run. Then publish for this same SHA, with no new version and no deployment: see [publish only](#before-any-rerun) | Move or delete a tag, or deploy again |
 | The expected tag points to another commit | Stop. The job treats that number as used and would continue with the next one. Tell the owner that the version would change | Move, delete or reuse the tag |
 | Everything matches the checklist | Report LIVE | Repeat any step |
@@ -102,9 +113,10 @@ If you cannot match both IDs, the completion checklist stays open.
 | `https://api.gymtrack.space/v1/me/context`, no login | `401` |
 | Hosted Node.js | [Versions in the start-up logs](#clock-data-checks) |
 | Tag | The remote `prod-v*` tag points to the `main` SHA |
+| Steps outside the job | Each [one that applies](#steps-outside-the-job) is done and proven, or recorded as open with its effect |
 | Record | The GitHub Release is published, [correct](release-record.md#automated-release) and linked from the pull request |
 
-**Serving is not the same as complete.** If the domains serve the new version but a row is open, say "serving, not fully verified" and name the row. Report LIVE only when every row is proven. These checks do not sign in, record a payment or send an email: say so, and ask the owner to try the areas the release changed.
+**Serving is not the same as complete.** If the domains serve the new version but a row is open, say "serving, not fully verified" and name the row. Report LIVE only when every row is proven. If only a recorded step outside the job is open, say "live, `<step>` pending". These checks do not sign in, record a payment or send an email: say so, and ask the owner to try the areas the release changed.
 
 ### Read-only commands
 
@@ -204,6 +216,8 @@ This changes production and needs authority for this release. First establish th
 - **Which builds:** take the IDs from the `check` step of the first attempt, before any domain moved, or from the previous GitHub Release. A later attempt can list the new builds as its baseline.
 - **Do they still work:** both must be ready, come from one commit that served production, and work with the current schema. `previous-app` proves the schema part only when that commit is the `main` SHA that this release replaced. Without that proof, keep writes contained and ask the owner.
 
+**Undo hosted settings first.** If this release's Auth hook is ON, turn it OFF before either app goes back, with the owner's authority for that change ([session-expiry rollback](../database-migrations.md#session-expiry-migration-and-hook)). The previous API cannot renew the activity that the hook enforces.
+
 Then, in Vercel, open each project, then **Deployments**, find that ID and select **Promote** (or run `vercel promote <id>` for each project). Web first, then API. In a project where the Promote action is missing, use [Instant Rollback](https://vercel.com/docs/instant-rollback). Then:
 
 1. Check that both domains serve the two previous IDs. Turn auto-assign OFF on both projects if it is ON.
@@ -224,7 +238,12 @@ Green does not mean that nothing is waiting. Before a merge, reviewed migrations
 | Database and migrations | TLS is verified, the schema matches its reviewed version, waiting migrations are known and all risky SQL is reviewed |
 | API database role and clock | The API connects with its limited role, and the database uses current Morocco time |
 
-To run it by hand, put the same names as the [GitHub secrets](../ci-cd.md#github-production-environment-secrets) in a private env file: `node --env-file="$READINESS_ENV_FILE" scripts/delivery/release-readiness.mjs`.
+To run it by hand, put the same names as the [GitHub secrets](../ci-cd.md#github-production-environment-secrets) in a private env file. `VERCEL_ORG_ID` is the team ID from the Vercel team settings, and an app env file may not hold it. Install the packages of this checkout first:
+
+```bash
+pnpm install --frozen-lockfile --filter gymsas --filter api...
+node --env-file="$READINESS_ENV_FILE" scripts/delivery/release-readiness.mjs
+```
 
 ## Hard gates and operating policy
 
@@ -237,20 +256,22 @@ To run it by hand, put the same names as the [GitHub secrets](../ci-cd.md#github
 | Runtime privilege contract | **Hard gate, both paths.** `verify-api-runtime.mjs --catalog-version=<boundary>` passes after the SQL |
 | Staged web → staged API | **Hard gate, manual only.** Prove that the staged web build talks to the staged API build. The automated release checks both build IDs and their commit instead |
 | Live checks | **Hard gate for completion, both paths.** Both served deployment IDs plus the public health and access checks. A manual release also runs one signed-in synthetic member journey |
-| Release sign-off | **Operating policy.** The owner's explicit authorization in the conversation is the release sign-off. Record it, and never invent a human reviewer. It does not replace a review that GitHub requires |
+| Release sign-off | **Operating policy.** The owner's explicit authorization in the conversation is the release sign-off. Record it, and never invent a human reviewer. With it, an admin merge may stand in for the missing approval, never for `release-gate` |
 | Backup | **Operating policy.** PROD runs on the Supabase Free Tier without managed PITR. The automated release takes no backup ([limits](#what-each-step-does)). A manual release takes a local `pg_dump` to a private operator directory before destructive, locking or high-risk SQL |
 | Public custom domains | **Operating policy.** `www.gymtrack.space` and `api.gymtrack.space` are public on purpose. Staged URLs stay protected |
 
 ## Failure and containment
 
-Applies to both paths. For an automated release, start with [resume](#resume-an-interrupted-release). Stop further mutation on any unexpected result:
+Applies to both paths, and it is where the job's failure message sends you. **For an automated release, find the matching row of the [resume table](#resume-an-interrupted-release) first.** Stop further mutation on any unexpected result.
+
+To stop a new merge or rerun from starting while you investigate, set `PRODUCTION_ENABLED` to `false`. This changes a setting, so it needs authority, and it does not stop a running job. Neither path moves a domain back by itself.
+
 
 | Failure | Required action |
 |---|---|
 | CI, build, or staged smoke fails | Stop before promotion. Confirm both live domains still serve their baseline IDs. If SQL already ran, confirm the still-served API works against the new schema. |
-| Only one domain moved or live smoke fails | Pause immediately. Record which deployment IDs actually serve traffic. Roll back only through Vercel ([instant rollback](https://vercel.com/docs/instant-rollback) or `vercel promote` to a prior deployment ID) to a prior pair whose baked config and code remain compatible with the current schema and credentials; Vercel rollback does **not** undo SQL or reverse Supabase migrations. After any rollback, recheck that auto-assign stayed OFF on both projects, confirm `/health/database` and `verify-api-runtime.mjs` still match the live ledger, and record the decision in the GitHub Release. |
-| SQL fails before execution | Baseline is unchanged. Fix the cause, re-read baseline, and retry the reviewed candidate. |
-| Uncertain SQL history recording | **Never replay SQL blindly.** Inspect live ledger, schema, and last committed step. Reconcile before marking history or authoring a forward fix. |
+| Only one domain moved or live smoke fails | Pause immediately. Record which deployment IDs actually serve traffic. Roll back only through Vercel ([instant rollback](https://vercel.com/docs/instant-rollback) or `vercel promote` to a prior deployment ID, in the order of [bring back the previous pair](#bring-back-the-previous-pair)) to a prior pair that served production and whose baked config and code remain compatible with the current schema and credentials; Vercel rollback does **not** undo SQL or reverse Supabase migrations. After any rollback, recheck that auto-assign stayed OFF on both projects, confirm `/health/database` and `verify-api-runtime.mjs` still match the live ledger, and record the decision in the GitHub Release. |
+| SQL failed, or its result is unknown | **Never replay SQL blindly.** Follow [recover safely](database-release.md#5-recover-safely). |
 | Data corruption or tenant isolation failure | Restrict access, stop writes, preserve evidence, and escalate to the owner before any repair or restore. |
 
 ## Clock data checks
@@ -261,7 +282,7 @@ Run both checks during each release, and after a DEV deployment or database upgr
   - In `check`, before the builds. A blocking failure means that this attempt built and changed nothing.
   - In `migrate`, after the SQL. A blocking failure stops the release before promotion, but both builds exist and SQL may be applied: follow the `migrate` row of the [resume table](#resume-an-interrupted-release).
 
-  A readiness check that you run by hand hides the line. Before 17.11 its `OK` does not prove the clock, so run `verify-api-runtime.mjs` itself, as in [Phase 3](#phase-3--prod-sql-migrations-before-promotion), step 5.
+  A readiness check that you run by hand hides the line. Before 17.11 its `OK` does not prove the clock, so run `verify-api-runtime.mjs` itself, as in [Phase 3](emergency-recovery.md#phase-3--prod-sql-migrations-before-promotion), step 5.
 - **Hosted Node.js:** each web and API server logs its versions once at start-up, as `gymtrack.web.runtime.versions` and `gymtrack.api.runtime.versions` in the Vercel runtime logs. Require `node` 24.20.0 or later and `tz` 2026c or later on both, and record them in the release record. Nothing is exposed on a public address. No script reads these logs, so this is an operator check:
   - Manual release: read the staged deployments' logs after the staged smoke and do not promote an older version.
   - Automated release: the [automated release](#automated-release) promotes without pausing. Read the logs right after deployment and, on an older version, roll back as in [bring back the previous pair](#bring-back-the-previous-pair). That restores the previous release; it does not correct its times.
@@ -269,94 +290,14 @@ Run both checks during each release, and after a DEV deployment or database upgr
 
 ## Manual release
 
-Only for a release that the owner explicitly authorizes as manual. Turn `PRODUCTION_ENABLED` off before the merge, or the merge starts the automated release as well. An authorized operator then works through every phase in order without asking again, reads the PROD env file as data (never sources, prints, logs or commits it), and stops on a failure, an unexplained state or a change to the approved candidate, config or SQL.
+<a id="phase-0--state-first-reconciliation-mandatory-before-any-write"></a><a id="phase-1--pre-merge-gate-and-merge-develop--main"></a><a id="phase-2--post-merge-main-ci-and-protected-tag"></a><a id="phase-3--prod-sql-migrations-before-promotion"></a><a id="phase-4--stage-and-verify-the-webapi-pair"></a><a id="phase-5--promote-and-run-live-smoke"></a><a id="phase-6--github-only-release-record"></a>
 
-### Phase 0 — State-first reconciliation (mandatory before any write)
-
-Before mutating Git, SQL, or Vercel, observe and record the live state:
-
-1. **Git refs & CI:** Record live `origin/develop` SHA, `origin/main` SHA, latest `prod-v*` tag, and the `develop` → `main` release PR state.
-2. **Vercel state:** Query both Vercel projects (web and API) to confirm:
-   - Automatic production domain assignment is **OFF** on `main`.
-   - Currently serving deployment IDs on `www.gymtrack.space` and `api.gymtrack.space` (these are the rollback baseline).
-3. **Live PROD SQL baseline:** Read the live migration ledger on PROD and diff it against the candidate's `supabase/migrations/manifest.json`. **Always compute pending SQL from the live PROD ledger vs. the tagged manifest — never from the latest MR diff alone.**
-4. **Select the entry path:**
-   - **Path A (Normal release):** `develop` is ahead of `main` and domains serve the previous release → proceed from Phase 1.
-   - **Path B (Already merged on `main`, no automated release running):** `main` already has the approved SHA and domains still serve the previous release → skip Phase 1 and start at Phase 2.
-   - **Path C (Incomplete / partial rollout):** One or both domains already serve the new SHA while SQL is pending, or only one domain moved → **do not run blind retries**. If SQL is pending for an already-serving build, immediately complete Phase 3 (SQL apply + runtime verification), then verify both domains and complete Phase 5 (live smoke) and Phase 6 (release record). If only one domain moved, follow [failure and containment](#failure-and-containment) before promoting the second.
-
-### Phase 1 — Pre-merge gate and merge (`develop` → `main`)
-
-1. Use the [prepared release pull request](../ci-cd.md#release-pull-request) from `develop` to `main` and verify that unskipped full GitHub Actions validation succeeded on it for the exact `develop` source SHA (`release-gate`), including `browser-tests`, confirming attempt 1. Only the `production` job may be skipped.
-2. Confirm Vercel auto-assign is OFF on both web and API projects and no competing deploy hook or branch trigger will auto-publish `main`.
-3. Record in the release PR the source SHA, config SHA (pending [Phase 5 config-repo migration](../../AGENTS.md) on `trackgym101/-gymsas-config`), and pending SQL list, and merge into `main`.
-4. Confirm both production domains still serve their recorded baseline deployment IDs after the merge.
-
-### Phase 2 — Post-merge `main` CI and protected tag
-
-1. Verify the completed GitHub Actions `release-gate` and its required jobs for the **exact merged `main` SHA** using the [main release gate](main-release-gate.md#3-merged-main-ci). With the switch off, the `production` job stays skipped.
-2. Confirm the `prod-v*` protected tag rule is active on GitHub and triggers no CI or Vercel deployment.
-3. If a tag for this release exists, verify that it points to the exact merged `main` SHA. Otherwise create and push the next immutable annotated tag (`prod-vX.Y.Z`) on that SHA.
-
-### Phase 3 — PROD SQL migrations (before promotion)
-
-Skip apply only when the live PROD ledger already equals the tagged manifest head (still run the read-only runtime contract check below).
-
-1. Re-read the live PROD migration ledger immediately before writing; if it drifted from Phase 0, pause and reconcile.
-2. For destructive or locking SQL, take a local `pg_dump` backup to a private operator directory before applying.
-3. From a clean checkout of the tagged `main` SHA, run the supervised migration command using the local PROD env file as data:
-   ```bash
-   node --env-file="$MIGRATION_ENV_FILE" scripts/db/manual-prod.mjs \
-     --release "$RELEASE_TAG" --sha "$RELEASE_SHA" \
-     --from "$APPROVED_BASELINE" --through "$APPROVED_BOUNDARY"
-   ```
-   Wait for completion and capture the secret-free receipt summary (applied versions, checksums, boundary, completion timestamp).
-4. Run a fresh read-only plan to confirm ledger head equals `$APPROVED_BOUNDARY` with zero pending migrations.
-5. Verify the restricted API runtime role against the exact applied catalog version:
-   ```bash
-   node --env-file="$RUNTIME_ENV_FILE" scripts/db/verify-api-runtime.mjs \
-     --catalog-version="$APPROVED_BOUNDARY"
-   ```
-   Confirm non-superuser, no `BYPASSRLS`, forced/effective RLS across all business/private tables, and exact column-scoped `SELECT` contract. The same command reports the [database clock data](#clock-data-checks).
-
-### Phase 4 — Stage and verify the web/API pair
-
-1. Stage both Vercel Production builds from the exact tagged `main` SHA with domains unassigned (`vercel --prod --skip-domain` for API and web). Record both Vercel project IDs and staged deployment IDs, the app SHA, config revision, PROD Supabase identity and verified migration state.
-2. In a fresh browser without a Vercel session, verify both staged candidate URLs require Vercel protection (unauthenticated requests are denied).
-3. Verify the staged API responds `200` on `GET /health` and `GET /health/database`, and `401` on unauthenticated `GET /v1/me/context`.
-4. Verify the **exact staged web build reaches the exact staged API build** (not the previous live API) using its release configuration (`NEXT_PUBLIC_API_URL` and server-only bypass): correlate the synthetic browser action with a request in the intended API deployment's logs without collecting credentials or request bodies.
-5. Run one synthetic owner sign-in and member create/reload check on the staged pair using owned test fixtures; inspect web and API logs for errors.
-
-For every staged and live smoke in a manual release: confirm the signed-in Owner sees the expected organization and site, use a unique synthetic label with no real personal or financial data, never trigger a real settlement or outbound customer communication, keep provider credentials and app tokens out of evidence, and record deployment IDs, fixture IDs and pass/fail results in the GitHub Release description. Stop on an unexpected target, access failure, missing or duplicate write, wrong organization or unexplained service error.
-
-### Phase 5 — Promote and run live smoke
-
-1. Re-verify that both production domains still serve the recorded baseline deployment IDs immediately before promotion.
-2. Promote the recorded staged deployment IDs separately (`vercel promote <deployment-id>`):
-   - Promote **API first** when the currently served web works with the new API; otherwise use the maintenance path.
-   - Verify `api.gymtrack.space` serves the exact approved API deployment ID, then promote **web** and verify `www.gymtrack.space` serves the exact approved web deployment ID.
-3. Run live **public** checks on the official domains:
-   - `https://www.gymtrack.space/` → `200`
-   - `https://www.gymtrack.space/dashboard/members` (signed out) → `307` redirect to `/login`
-   - `https://api.gymtrack.space/health` → `200`
-   - `https://api.gymtrack.space/health/database` → `200`
-   - `https://api.gymtrack.space/v1/me/context` (no bearer) → `401`
-4. Run live **authenticated** smoke on `https://www.gymtrack.space/`:
-   - Sign in with the pre-provisioned team test Owner account.
-   - Create one synthetic member (distinct label from staged smoke), reload the detail page, confirm persistence, and confirm it appears in the list.
-   - If the release changed memberships or payments, smoke the affected path with owned test fixtures.
-   - Inspect web and API runtime logs for unexpected errors, then verify both served deployment IDs again.
-
-### Phase 6 — GitHub-only release record
-
-Write one secret-free release record per release directly into the **GitHub Release description** on the `prod-v*` tag (using the [release record template](release-record.md#manual-release-template)) and post a link to it on the release PR.
-
-- **GitHub only:** Do not create or maintain a parallel `.factory/` rollout ledger or commit operational receipts into the repository.
-- Include: owner authorization note, release PR link, source `develop` SHA + CI link, merged `main` SHA + protected CI link, `prod-v*` tag, config SHA, starting and ending SQL versions with checksums and receipt timestamp, before/after web & API deployment IDs, staged smoke result, live public + authenticated smoke results, and any stop/recovery actions.
+Moved to [emergency recovery and manual release](emergency-recovery.md#manual-release), with every phase. Only for a release that the owner asks for as manual, by name.
 
 ## Detailed companion guides
 
+- [Emergency recovery and manual release](emergency-recovery.md) — SQL by hand for a stopped release, and the manual phases
 - [Main release gate](main-release-gate.md) — CI workflow and tag rules
-- [Database release](database-release.md) — credential separation, target/creator guards, and SQL recovery
-- [Vercel controls](vercel-controls.md) — project settings, staging, and rollback semantics
-- [Release record template](release-record.md) — fillable template for the GitHub Release description
+- [Database release](database-release.md) — rehearsal, risky SQL review, credential separation and SQL recovery
+- [Vercel controls](vercel-controls.md) — project identity, settings and access
+- [Release record](release-record.md) — corrections to the generated record, and the manual template

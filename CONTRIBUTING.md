@@ -1,6 +1,6 @@
 # Contributing to Gymtrack
 
-Thanks for contributing. This guide is a short overview; the full engineering rules live in [AGENTS.md](AGENTS.md), [docs/agents/workflow.md](docs/agents/workflow.md), [REVIEW.md](REVIEW.md), and [docs/ci-cd.md](docs/ci-cd.md).
+Start with [local setup](README.md#develop-locally) and the [documentation map](docs/README.md).
 
 ## Before you start
 
@@ -9,7 +9,7 @@ Thanks for contributing. This guide is a short overview; the full engineering ru
 
 ## Branching
 
-- Start new work from an updated `develop` branch.
+- Claim the issue with `pnpm issue:start <number>`. It assigns you and opens a worktree from the latest `develop` ([details](docs/agents/workflow.md#claim-the-issue-first)). If someone else has the issue, pick another one.
 - Name the branch `<type>/<issue-number>-<short_description>`, for example `fix/229-web_proxy_hardening`, using the real issue number.
 - Open pull requests against `develop`. `main` is reserved for production releases.
 
@@ -25,22 +25,19 @@ Run from the repository root with the Node and pnpm versions declared in `packag
 ```bash
 pnpm install --frozen-lockfile  # only for absent or stale dependencies
 pnpm verify:smart --plan
-pnpm verify:smart --quick       # while editing
-pnpm verify:smart --final       # once before handoff
 ```
 
-Complete applicable boundary checks. Leave full suites to CI unless diagnosing a wider failure. See the command table in [AGENTS.md](AGENTS.md).
+The plan only lists checks. Run the static checks and focused unit tests that fit your change. Contributors can also run `pnpm verify:smart --quick` while editing and `--final` before handoff; both can start runtime checks such as builds, databases or browsers.
 
-To run the apps, use Infisical if you have access, or the local env files you already have. See [Develop locally](README.md#develop-locally).
+Agents follow [local verification](AGENTS.md#local-verification): code quality and performance checks only, unless the owner explicitly requests a runtime activity. List checks you did not run in the pull request. Leave full suites to CI unless diagnosing a wider failure. See the [verification guide](docs/agents/testing.md).
 
 ## Pull requests, review, and CI
 
-- Fill in [.github/pull_request_template.md](.github/pull_request_template.md), including the acceptance evidence table, docs impact, final source SHA, and checks run.
-- Every PR must pass the required GitHub Actions checks on its current head commit.
-- Every PR needs an independent review of the exact final SHA, or an explicit owner exception recorded for that PR and SHA.
-- Do not merge or release without authorization. Hosted acceptance stays with the owner.
-- Database changes follow [docs/database-migrations.md](docs/database-migrations.md).
+- Use the [PR template](.github/pull_request_template.md) to record the issue, changes, evidence and remaining gaps. Check the [documentation impact map](docs/agents/workflow.md#docs-impact-trigger-map).
+- Follow the [review criteria](REVIEW.md) and [CI gates](docs/ci-cd.md) for the final commit. Record any applicable owner exception explicitly.
+- `develop` needs green CI and no approval. `main` needs an approval or the owner's explicit OK ([rules](docs/ci-cd.md#record-review-or-an-owner-exception)).
+- Follow the [migration procedure](docs/database-migrations.md) for database changes.
 
 ## Security
 
-Report suspected vulnerabilities privately as described in [SECURITY.md](SECURITY.md), or through [private vulnerability reporting](https://github.com/gymtracksaas/gymsas/security/advisories/new). Do not open a public issue for security problems.
+Report vulnerabilities [privately](SECURITY.md). Do not include sensitive details in public issues.

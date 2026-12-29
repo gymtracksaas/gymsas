@@ -7,6 +7,7 @@ import {
   isSessionInvalidated,
   SESSION_INVALIDATED_REAUTH_PATH,
 } from "@/lib/api/workspace-bootstrap";
+import { AdminSessionGuard } from "./_components/admin-session-guard";
 import { AdminShell, AdminUnavailableState } from "./_components/admin-shell";
 import { adminShellState } from "./_components/admin-shell-model";
 
@@ -71,10 +72,13 @@ export default async function AdminLayout({ children }: LayoutProps<"/admin">) {
 
   if (state.kind === "redirect") redirect(state.href);
 
-  if (state.kind === "unavailable") return <AdminUnavailableState />;
-  const profile = bootstrap.kind === "ready" ? {
-    email: bootstrap.context.user.email ?? "Compte Gymtrack",
-    photoVersion: bootstrap.context.user.photoVersion,
-  } : undefined;
-  return <AdminShell profile={profile}>{children}</AdminShell>;
+  if (state.kind === "unavailable" || bootstrap.kind !== "ready") return <AdminUnavailableState />;
+
+  const { user, unreadPlatformNotifications } = bootstrap.context;
+  const profile = { email: user.email ?? "Compte Gymtrack", photoVersion: user.photoVersion };
+  return (
+    <AdminSessionGuard>
+      <AdminShell profile={profile} unreadNotifications={unreadPlatformNotifications}>{children}</AdminShell>
+    </AdminSessionGuard>
+  );
 }

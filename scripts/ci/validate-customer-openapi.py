@@ -25,6 +25,7 @@ TRACKED = {
     "demo-requests-api.yaml",
     "password-recovery-api.yaml",
     "profile-photos-api.yaml",
+    "member-imports-api.yaml",
 }
 HTTP_METHODS = {"get", "post", "patch", "put", "delete", "head", "options", "trace"}
 
@@ -215,12 +216,20 @@ def validate_customer():
     # --- exact path set, no /v1 -------------------------------------------------
     paths = sorted(doc["paths"])
     expected = sorted([
-        "/staff", "/members", "/members/{memberId}", "/members/register-and-collect",
+        "/staff", "/members", "/members/{memberId}", "/members/{memberId}/last-reminder", "/members/{memberId}/site", "/members/{memberId}/archive", "/members/{memberId}/return", "/members/register-and-collect",
         "/announcements", "/announcements/count", "/announcements/history", "/announcements/recipients",
         "/announcements/{id}/withdraw", "/announcements/{id}/read", "/announcements/{id}/readers",
         "/membership-plans", "/membership-plans/{planId}",
-        "/memberships", "/memberships/{membershipId}",
-        "/dashboard-overview", "/membership-deadlines", "/membership-deadlines/export",
+        "/memberships", "/memberships/{membershipId}", "/memberships/record",
+        "/memberships/{membershipId}/settlement", "/memberships/{membershipId}/cancel-unpaid",
+        "/dashboard-overview", "/setup-checklist", "/membership-deadlines", "/membership-deadlines/export", "/membership-deadlines/reminder-queue",
+        "/membership-deadlines/{membershipId}/reminder-state", "/history",
+        "/message-texts", "/message-texts/{message}/{language}",
+        "/closures", "/closures/preview", "/closures/{id}", "/closures/{id}/extend", "/closures/{id}/undo",
+        "/notifications/{id}/read", "/notifications/read-all",
+        "/subscription",
+        "/members/limit-candidates", "/members/archive-batch", "/members/limit-alert",
+        "/members/auto-archive/upcoming", "/members/auto-archive/archived", "/members/{memberId}/auto-archive/keep",
     ])
     check(paths == expected, f"path set mismatch: {paths}")
     check(not any(p.startswith("/v1") for p in paths), "/v1 prefix found")
@@ -242,20 +251,24 @@ def validate_customer():
                     cache == {"schema": {"type": "string", "const": "private, no-store"}},
                     f"{label} {code}: missing private, no-store header",
                 )
-                check("$ref" in response or "content" in response,
-                      f"{label} {code}: no content schema")
+                if code == "204":
+                    check("content" not in response, f"{label} 204: unexpected content")
+                else:
+                    check("$ref" in response or "content" in response,
+                          f"{label} {code}: no content schema")
             for required in ("400", "401", "403", "500", "503"):
                 check(required in responses, f"{label}: missing {required}")
             if method == "post":
-                success_code = "200" if path in ("/staff", "/announcements/{id}/withdraw", "/announcements/{id}/read") else "201"
+                success_code = "200" if path in ("/staff", "/members/{memberId}/site", "/members/{memberId}/archive", "/members/{memberId}/return", "/members/{memberId}/auto-archive/keep", "/members/archive-batch", "/members/limit-alert", "/memberships/{membershipId}/cancel-unpaid", "/announcements/{id}/withdraw", "/announcements/{id}/read", "/notifications/{id}/read", "/notifications/read-all", "/closures/preview", "/closures/{id}/extend", "/closures/{id}/undo") else "201"
                 check(success_code in responses, f"{label}: missing {success_code}")
             if method == "patch" or (method == "get" and "{" in path):
                 check("404" in responses, f"{label}: missing 404")
-            if method in ("post", "patch"):
+            if method in ("post", "patch", "put", "delete"):
                 check("409" in responses, f"{label}: missing 409")
+            if method in ("post", "patch", "put"):
                 check(op["requestBody"]["required"] is True,
                       f"{label}: requestBody not required")
-    check(ops == 25, f"expected 25 operations, found {ops}")
+    check(ops == 54, f"expected 54 operations, found {ops}")
 
     # --- query allowlists --------------------------------------------------------
     def params(path, method, location="query"):
@@ -265,18 +278,43 @@ def validate_customer():
             if resolve(p)["in"] == location
         )
 
-    for projected in ("/announcements", "/announcements/count", "/announcements/history", "/members", "/membership-plans", "/memberships", "/membership-deadlines"):
+    for projected in ("/announcements", "/announcements/count", "/announcements/history", "/members", "/membership-plans", "/memberships", "/membership-deadlines", "/closures", "/history", "/message-texts", "/subscription"):
         check("X-Gymtrack-Workspace" in params(projected, "get", "header"),
               f"{projected} list must accept the workspace projection header")
 
     check(params("/announcements/recipients", "get") == ["ids", "kind"], "recipient count query keys")
     check(params("/announcements/{id}/readers", "get") == ["limit", "offset"], "announcement reader query keys")
-    check(params("/members", "get") == ["afterId", "limit", "offset", "q", "siteId", "status"],
+    check(params("/history", "get") == ["actorAuthUserId", "afterId", "beforeId", "category", "from", "limit", "member", "siteId", "to"],
+          "history query keys")
+    check(params("/members", "get") == ["afterId", "archived", "include", "limit", "offset", "q", "siteId", "status"],
           f"member list query keys: {params('/members', 'get')}")
+    check(params("/members/auto-archive/upcoming", "get") == ["after", "limit"],
+          "auto archive upcoming query keys")
+    check(params("/members/auto-archive/archived", "get") == ["after", "date", "limit"],
+          "auto archive archived query keys")
+    check(params("/members/{memberId}/auto-archive/keep", "post") == [],
+          "auto archive keep accepts no query parameters")
+    for auto_path, auto_method in (("/members/auto-archive/upcoming", "get"),
+                                   ("/members/auto-archive/archived", "get"),
+                                   ("/members/{memberId}/auto-archive/keep", "post")):
+        check({"200", "400", "401", "403", "404", "500", "503"}
+              <= set(doc["paths"][auto_path][auto_method]["responses"]),
+              f"{auto_method.upper()} {auto_path}: incomplete responses")
+    check("409" in doc["paths"]["/members/{memberId}/auto-archive/keep"]["post"]["responses"],
+          "auto archive keep conflict response")
+    check(params("/members/{memberId}", "get") == ["include"], "member query keys")
+    check(params("/members/{memberId}/last-reminder", "get") == ["kind"], "last reminder query keys")
     check(params("/membership-plans", "get") == ["isActive", "limit", "offset", "q"],
           f"plan list query keys: {params('/membership-plans', 'get')}")
     check(params("/memberships", "get") == ["effectiveStatus", "include", "limit", "memberId", "offset", "siteId", "status"],
           f"membership list query keys: {params('/memberships', 'get')}")
+    check(params("/setup-checklist", "patch") == [], "setup checklist update accepts no query parameters")
+    setup_update = resolve(doc["paths"]["/setup-checklist"]["patch"]["requestBody"]["content"]["application/json"]["schema"])
+    check(set(setup_update["properties"]) == {"action", "step"} and setup_update["additionalProperties"] is False,
+          "setup checklist update body is strict")
+    setup_response = doc["paths"]["/setup-checklist"]["patch"]["responses"]["200"]["content"]["application/json"]["schema"]
+    check(setup_response == {"$ref": "#/components/schemas/SetupChecklistUpdateState"},
+          "setup checklist update returns the state without a workspace envelope")
     check(params("/dashboard-overview", "get") == ["entry"], "overview accepts only the login entry mode")
     overview_entry = next(resolve(p) for p in doc["paths"]["/dashboard-overview"]["get"]["parameters"] if resolve(p)["name"] == "entry")
     check(overview_entry["schema"] == {"type": "string", "enum": ["login"]}, "overview entry mode is login only")
@@ -285,19 +323,38 @@ def validate_customer():
     overview = resolve(media["application/x-ndjson"]["x-ndjson-line-schema"])
     check(overview["minProperties"] == overview["maxProperties"] == 1,
           "each overview line carries exactly one section")
-    check(set(overview["properties"]) == {"workspace", "route", "upcoming", "expired", "overdue", "summary"},
+    check(set(overview["properties"]) == {"workspace", "route", "setupChecklist", "upcoming", "expired", "overdue", "summary"},
           "overview section names")
     check(overview["properties"]["route"]["enum"] == ["start", "admin", "choose", "no-access"],
           "overview entry routes are allowlisted")
     check(overview["properties"]["workspace"] == {"$ref": "#/components/schemas/SelectedWorkspace"},
           "overview workspace frame is the selected-workspace projection")
+    check(overview["properties"]["setupChecklist"]["oneOf"] == [
+        {"$ref": "#/components/schemas/SetupChecklist"},
+        {"type": "null"},
+    ], "overview setup checklist is optional and nullable")
     check(not overview.get("required") and all(
-        {"type": "null"} in overview["properties"][name]["oneOf"] for name in ("upcoming", "expired", "overdue", "summary")
+        {"type": "null"} in overview["properties"][name]["oneOf"]
+        for name in ("setupChecklist", "upcoming", "expired", "overdue", "summary")
     ), "overview sections support omission and null")
     check(params("/membership-deadlines", "get") == ["limit", "offset", "siteId", "view"],
           "deadline list query keys")
+    check(params("/closures", "get") == ["limit", "offset", "siteId"], "closure list query keys")
+    check(params("/message-texts", "get") == ["include"], "message text query keys")
+    message_include = next(
+        resolve(p) for p in doc["paths"]["/message-texts"]["get"]["parameters"]
+        if resolve(p)["name"] == "include"
+    )
+    check(message_include["schema"] == {"type": "string", "enum": ["closure"]},
+          "message text include must only opt into closure")
+    check(doc["components"]["schemas"]["MessageTexts"]["properties"]["items"]["maxItems"] == 18,
+          "message texts bound covers six messages and three languages")
     check(params("/membership-deadlines/export", "get") == ["siteId", "view"],
           "deadline export query keys")
+    check(params("/membership-deadlines/reminder-queue", "get") == ["siteId", "view"],
+          "reminder queue query keys")
+    check(params("/membership-deadlines/{membershipId}/reminder-state", "get") == ["owed", "periodId", "siteId", "view"],
+          "reminder state query keys")
     export_response = doc["paths"]["/membership-deadlines/export"]["get"]["responses"]["200"]
     check(export_response["content"] == {"text/csv": {"schema": {"type": "string"}}},
           "deadline export must return CSV")
@@ -319,6 +376,28 @@ def validate_customer():
     check("validity" not in schemas["Membership"]["properties"], "mutation response must retain stored status only")
     for mutation in ("CreateMembership", "PatchMembership"):
         check("validity" not in schemas[mutation]["properties"], f"{mutation} cannot accept derived validity")
+
+    member, with_reminders = schemas["Member"], schemas["MemberWithReminders"]
+    check("reminders" not in member["properties"], "default member contract must remain unchanged")
+    check(with_reminders["required"] == [*member["required"], "reminders"]
+          and {**member["properties"], "reminders": with_reminders["properties"]["reminders"]} == with_reminders["properties"],
+          "a member with reminders is the member plus reminders")
+    check(set(schemas["Reminder"]["properties"]) == {"id", "kind", "language", "subjectDate", "sentAt", "sentByName"},
+          "a reminder never carries a phone, a text, a user ID, an email or a site")
+
+    check(set(schemas["MessageText"]["properties"]) == {"message", "language", "body", "closing"},
+          "a message text names only its message, language and parts")
+    check(set(schemas["GymHistoryEntry"]["properties"]["messageText"]["properties"]) == {"message", "language"},
+          "the gym history never carries a message text")
+
+    duplicate = schemas["PossibleDuplicate"]
+    check(set(duplicate["properties"]) - set(duplicate["required"]) == {"membershipEndDate"},
+          "a possible duplicate makes only the membership end date optional")
+    check(not {"phone", "email", "status", "plan", "paymentState", "amountMinor"} & set(duplicate["properties"]),
+          "a possible duplicate never carries contact, plan or payment data")
+    for path in ("/members", "/members/register-and-collect"):
+        check({"200", "201"} <= set(doc["paths"][path]["post"]["responses"]),
+              f"POST {path}: needs the duplicate warning and the created answer")
 
     # --- defaults and bounds ----------------------------------------------------
     p = doc["components"]["parameters"]
@@ -344,6 +423,12 @@ def validate_customer():
             check(item.get("additionalProperties") is False, f"{name} allows extra keys")
     check(doc["components"]["schemas"]["HasMore"].get("type") == "boolean",
           "HasMore must be a boolean")
+    for name in ("MemberPage", "MemberSearchPage"):
+        auto_archive = doc["components"]["schemas"][name]["properties"].get("autoArchive", {})
+        check(auto_archive.get("type") == "boolean" and auto_archive.get("const") is True,
+              f"{name} autoArchive marker")
+        check("autoArchive" not in doc["components"]["schemas"][name].get("required", []),
+              f"{name} autoArchive must stay optional")
 
     # --- UUID schema matches runtime --------------------------------------------
     compiled = re.compile(doc["components"]["schemas"]["Uuid"]["pattern"])

@@ -1,0 +1,125 @@
+import { randomUUID } from "node:crypto";
+import { noCustomActionsTest as test, expect } from "./journey-fixtures.ts";
+import { signIn } from "./browser-steps.ts";
+import { JOURNEY_FIXTURES, LOCAL_WEB_URL } from "./local-harness.ts";
+
+test("Owner setup checklist starts empty, follows real data, hides, reopens and offers French and Darija guides", async ({ page, acceptance }) => {
+  const owner = JOURNEY_FIXTURES.owner;
+  const freshOrganizationId = randomUUID();
+  const freshSiteId = randomUUID();
+  const freshMembershipId = randomUUID();
+  const planName = `Setup ${randomUUID()}`;
+  const primaryOrganizationUrl = `${LOCAL_WEB_URL}/dashboard?organization=${owner.organizationId}`;
+
+  try {
+    await test.step("a new gym shows zero completed steps and opens gym details from the first step", async () => {
+      await signIn(page, owner);
+      acceptance.harness.adminSql(`
+        INSERT INTO app.organizations(id, name, slug, status)
+          VALUES ('${freshOrganizationId}', 'Journey Setup', 'journey-setup-${freshOrganizationId}', 'active');
+        INSERT INTO app.sites(id, organization_id, name)
+          VALUES ('${freshSiteId}', '${freshOrganizationId}', 'Setup Site');
+        INSERT INTO app.staff_memberships(id, organization_id, auth_user_id, role)
+          VALUES ('${freshMembershipId}', '${freshOrganizationId}', '${owner.userId}', 'owner');
+      `);
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.goto(`${LOCAL_WEB_URL}/dashboard?organization=${freshOrganizationId}`);
+      const checklist = page.getByRole("region", { name: "Bien démarrer votre salle" });
+      await expect(checklist).toBeVisible();
+      await expect(checklist.getByRole("status").filter({ hasText: "0 sur 5 étapes terminées" })).toBeVisible();
+      const steps = checklist.getByRole("listitem");
+      await expect(steps).toHaveCount(5);
+      await expect(steps.first()).toContainText("Informations de la salle");
+      await expect(steps.first().getByRole("link", { name: "Ouvrir Ma salle", exact: true }))
+        .toHaveAttribute("href", `/dashboard/gym?organization=${freshOrganizationId}`);
+      await steps.first().getByRole("link", { name: "Ouvrir Ma salle", exact: true }).click();
+      await expect(page.getByRole("heading", { name: "Ma salle", exact: true })).toBeVisible();
+      await expect(page).toHaveURL(`${LOCAL_WEB_URL}/dashboard/gym?organization=${freshOrganizationId}`);
+      expect(acceptance.harness.queryRows(`SELECT hidden FROM app.organization_setup_checklists WHERE organization_id = '${freshOrganizationId}'`))
+        .toEqual([]);
+    });
+
+    await test.step("the guide switches to Darija and back with the keyboard at 390px", async () => {
+      await page.goto(`${LOCAL_WEB_URL}/dashboard?organization=${freshOrganizationId}`);
+      const darija = page.getByRole("button", { name: "Darija", exact: true });
+      await darija.focus();
+      await page.keyboard.press("Enter");
+      await expect(darija).toHaveAttribute("aria-pressed", "true");
+      await expect(page.getByRole("heading", { name: "Bda mzyan m3a salle dyalek", exact: true })).toBeVisible();
+      await expect(page.getByRole("heading", { name: "Ma3loumat dyal salle", exact: true })).toBeVisible();
+      const french = page.getByRole("button", { name: "Français", exact: true });
+      await french.focus();
+      await page.keyboard.press("Enter");
+      await expect(french).toHaveAttribute("aria-pressed", "true");
+      await expect(page.getByRole("heading", { name: "Bien démarrer votre salle", exact: true })).toBeVisible();
+    });
+
+    await test.step("reopening from gym settings restores the hidden fixture checklist and creating a plan marks its step done", async () => {
+      await page.goto(`${LOCAL_WEB_URL}/dashboard/gym?organization=${owner.organizationId}`);
+      await expect(page.getByRole("heading", { name: "Configuration de la salle", exact: true })).toBeVisible();
+      await page.getByRole("button", { name: "Réafficher la liste de démarrage", exact: true }).click();
+      await expect(page.getByRole("link", { name: "Ouvrir le tableau de bord", exact: true })).toBeVisible();
+      expect(acceptance.harness.queryRows(`SELECT hidden, skipped_staff FROM app.organization_setup_checklists WHERE organization_id = '${owner.organizationId}'`))
+        .toEqual([{ hidden: false, skipped_staff: false }]);
+      await page.getByRole("link", { name: "Ouvrir le tableau de bord", exact: true }).click();
+      await expect(page).toHaveURL(primaryOrganizationUrl);
+      const checklist = page.getByRole("region", { name: "Bien démarrer votre salle" });
+      const planItem = checklist.getByRole("listitem").filter({ hasText: "Première formule" });
+      await expect(planItem).toBeVisible();
+      await expect(planItem.getByText("À faire", { exact: true })).toBeVisible();
+      await planItem.getByRole("link", { name: "Ouvrir les formules", exact: true }).click();
+      await expect(page.getByRole("heading", { name: "Formules", exact: true })).toBeVisible();
+      await page.getByRole("link", { name: "Ajouter une formule", exact: true }).click();
+      await page.getByLabel("Nom de la formule", { exact: true }).fill(planName);
+      await page.getByLabel("Durée (mois)", { exact: true }).fill("1");
+      await page.getByLabel("Prix", { exact: true }).fill("250");
+      await page.getByRole("button", { name: "Ajouter la formule", exact: true }).click();
+      await expect(page.getByRole("dialog", { name: "Formule ajoutée", exact: true })).toBeVisible();
+      expect(acceptance.harness.queryRows(`SELECT name FROM app.membership_plans WHERE organization_id = '${owner.organizationId}' AND name = '${planName}'`))
+        .toEqual([{ name: planName }]);
+      await page.goto(primaryOrganizationUrl);
+      const completedPlanItem = page.getByRole("region", { name: "Bien démarrer votre salle" })
+        .getByRole("listitem").filter({ hasText: "Première formule" });
+      await expect(completedPlanItem.getByText("Terminé", { exact: true })).toBeVisible();
+      await expect(completedPlanItem.getByRole("link", { name: "Ouvrir les formules", exact: true })).toHaveCount(0);
+      const staffedItem = page.getByRole("region", { name: "Bien démarrer votre salle" })
+        .getByRole("listitem").filter({ hasText: "Équipe et rôles" });
+      await expect(staffedItem.getByText("Terminé", { exact: true })).toBeVisible();
+      await expect(staffedItem.getByRole("button", { name: "Ignorer cette étape", exact: true })).toHaveCount(0);
+    });
+
+    await test.step("skipping the optional staff step survives reload and hiding the list keeps it hidden", async () => {
+      await page.goto(`${LOCAL_WEB_URL}/dashboard?organization=${freshOrganizationId}`);
+      const checklist = page.getByRole("region", { name: "Bien démarrer votre salle" });
+      const staffItem = checklist.getByRole("listitem").filter({ hasText: "Équipe et rôles" });
+      const skip = staffItem.getByRole("button", { name: "Ignorer cette étape", exact: true });
+      await skip.focus();
+      await page.keyboard.press("Enter");
+      await expect(staffItem.getByText("Étape facultative ignorée.", { exact: true })).toBeVisible();
+      await expect(staffItem.getByRole("button", { name: "Réafficher l’étape", exact: true })).toBeVisible();
+      await page.reload();
+      const reloadedStaff = page.getByRole("region", { name: "Bien démarrer votre salle" })
+        .getByRole("listitem").filter({ hasText: "Équipe et rôles" });
+      await expect(reloadedStaff.getByRole("button", { name: "Réafficher l’étape", exact: true })).toBeVisible();
+      expect(acceptance.harness.queryRows(`SELECT hidden, skipped_staff FROM app.organization_setup_checklists WHERE organization_id = '${freshOrganizationId}'`))
+        .toEqual([{ hidden: false, skipped_staff: true }]);
+      const hide = page.getByRole("button", { name: "Masquer la liste", exact: true });
+      await hide.focus();
+      await page.keyboard.press("Enter");
+      await expect(page.getByRole("region", { name: "Bien démarrer votre salle" })).toHaveCount(0);
+      await page.reload();
+      await expect(page.getByRole("region", { name: "Bien démarrer votre salle" })).toHaveCount(0);
+      expect(acceptance.harness.queryRows(`SELECT hidden, skipped_staff FROM app.organization_setup_checklists WHERE organization_id = '${freshOrganizationId}'`))
+        .toEqual([{ hidden: true, skipped_staff: true }]);
+    });
+  } finally {
+    acceptance.harness.adminSql(`
+      DELETE FROM app.membership_plans WHERE organization_id = '${owner.organizationId}' AND name = '${planName}';
+      DELETE FROM app.organization_setup_checklists WHERE organization_id = '${freshOrganizationId}';
+      DELETE FROM app.sites WHERE organization_id = '${freshOrganizationId}';
+      DELETE FROM app.staff_memberships WHERE organization_id = '${freshOrganizationId}';
+      DELETE FROM app.organizations WHERE id = '${freshOrganizationId}';
+      UPDATE app.organization_setup_checklists SET hidden = true, skipped_staff = false WHERE organization_id = '${owner.organizationId}';
+    `);
+  }
+});

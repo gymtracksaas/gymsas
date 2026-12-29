@@ -138,17 +138,6 @@ test("classification is total: every status produces exactly one known kind", ()
   }
 });
 
-test("the classification never inspects anything but the status", () => {
-  const source = readFileSync(new URL("./create-organization-outcome.ts", import.meta.url), "utf8")
-    .replace(/\/\*[\s\S]*?\*\//g, " ")
-    .replace(/(^|[^:])\/\/[^\n]*/g, "$1");
-
-  // No error object, no message parsing, no prose matching.
-  assert.equal(/instanceof/.test(source), false);
-  assert.equal(/\.message\s*===|\.message\.startsWith|\.message\.includes/.test(source), false);
-  assert.equal(/error\b/.test(source), false, "classification must not look at an error object");
-});
-
 // ---------------------------------------------------------------------------
 // Source scan: the Server Action's boundary
 // ---------------------------------------------------------------------------

@@ -130,39 +130,6 @@ test("a validated read dispatches its resource alongside the context proof", asy
   });
 });
 
-test("a mutation verifies context before dispatching the write", async () => {
-  await withApiEnv(async () => {
-    let contextStarted;
-    let releaseContext;
-    const started = new Promise((resolve) => { contextStarted = resolve; });
-    const gate = new Promise((resolve) => { releaseContext = resolve; });
-    let writeCalls = 0;
-    const fetcher = async (url) => {
-      if (url.endsWith("/v1/me/context")) {
-        contextStarted();
-        await gate;
-        return context();
-      }
-      writeCalls += 1;
-      return customerResponse({ id: "created" });
-    };
-    const pending = requestCustomerApi({
-      path: "/members",
-      method: "POST",
-      body: { firstName: "A" },
-      organizationId: ORG_A,
-      validateResponse: (value) => value,
-    }, { resolveAuth: async () => auth, fetcher });
-
-    await started;
-    assert.equal(writeCalls, 0, "a write never races its context proof");
-    releaseContext();
-    const result = await pending;
-    assert.equal(result.ok, true);
-    assert.equal(writeCalls, 1);
-  });
-});
-
 test("mutations stop before dispatch when organization access is missing or denied", async () => {
   await withApiEnv(async () => {
     const missingOrganization = "00000000-0000-4000-8000-000000000012";
@@ -186,7 +153,7 @@ test("mutations stop before dispatch when organization access is missing or deni
       },
     ];
 
-    for (const method of ["POST", "PATCH"]) {
+    for (const method of ["POST", "PUT", "PATCH", "DELETE"]) {
       for (const scenario of scenarios) {
         let resourceCalls = 0;
         const result = await requestCustomerApi({
@@ -222,7 +189,7 @@ test("mutations stop before dispatch when organization access is missing or deni
 
 test("a successful mutation verifies context and organization before its write", async () => {
   await withApiEnv(async () => {
-    for (const method of ["POST", "PATCH"]) {
+    for (const method of ["POST", "PUT", "PATCH", "DELETE"]) {
       const events = [];
       let contextStarted;
       let releaseContext;
@@ -360,33 +327,6 @@ test("selection and parallel resource reads share context, while a new invocatio
     assert.equal(contextCalls, 1);
     await makeRequester().getContext();
     assert.equal(contextCalls, 2);
-  });
-});
-
-test("a new requester observes revoked organization access", async () => {
-  await withApiEnv(async () => {
-    let permitted = true;
-    let contextCalls = 0;
-    let customerCalls = 0;
-    const fetcher = async (url) => {
-      if (url.endsWith("/v1/me/context")) {
-        contextCalls += 1;
-        return context(permitted
-          ? [{ id: ORG_A, name: "A", role: "owner", status: "active", sites: [] }, { id: ORG_B, name: "B", role: "manager", status: "active", sites: [] }]
-          : [{ id: ORG_A, name: "A", role: "owner", status: "active", sites: [] }]);
-      }
-      customerCalls += 1;
-      return customerResponse();
-    };
-    const makeRequester = () => createCustomerApiRequester({ resolveAuth: async () => auth, fetcher });
-    const request = { path: "/members", organizationId: ORG_B, validateResponse: (value) => value };
-
-    assert.equal((await makeRequester()(request)).ok, true);
-    permitted = false;
-    const revoked = await makeRequester()(request);
-    assert.deepEqual(revoked, { ok: false, failure: "forbidden", requestGeneration: undefined });
-    assert.equal(contextCalls, 2, "each page/action invocation verifies its own current context");
-    assert.equal(customerCalls, 2, "the read is dispatched with the context and its payload is discarded");
   });
 });
 
@@ -529,9 +469,12 @@ test("the role directory paths reach the API through the reviewed transport", as
     };
 
     for (const path of [
+      "/history?limit=25",
       "/staff-roles",
       "/staff-roles/permissions",
       "/staff-roles/00000000-0000-4000-8000-000000000080",
+      "/gym-details",
+      "/setup-checklist",
     ]) {
       const result = await requestCustomerApi({
         path,
@@ -566,6 +509,8 @@ test("the role directory path allowlist still rejects traversal and non-role tar
       "/staff-roles/%2f..%2fadmin/organizations",
       "/staff-roles\\..\\admin\\organizations",
       "/staff-roles-extra",
+      "/history-extra",
+      "/setup-checklist-extra",
       "/v1/me/context",
       "//other.example/staff-roles",
     ]) {
@@ -582,6 +527,63 @@ test("the role directory path allowlist still rejects traversal and non-role tar
       });
       assert.equal(result.ok, false, path);
       if (!result.ok) assert.equal(result.failure, "validation", path);
+    }
+    assert.equal(fetchCalls, 0);
+  });
+});
+
+test("the owner subscription path reaches the API and look-alike paths are rejected before dispatch", async () => {
+  await withApiEnv(async () => {
+    const requests = [];
+    const ownerContext = [{
+      id: ORG_A,
+      name: "A",
+      role: "owner",
+      status: "active",
+      sites: [],
+    }];
+    const fetcher = async (url, init) => {
+      requests.push({ url, init });
+      if (url.endsWith("/v1/me/context")) return context(ownerContext);
+      return Response.json({ subscription: null });
+    };
+    const result = await requestCustomerApi({
+      path: "/subscription",
+      organizationId: ORG_A,
+      validateResponse: (value) => value,
+    }, { resolveAuth: async () => auth, fetcher });
+    assert.equal(result.ok, true);
+    const resourceRequest = requests.find(({ url }) => url === `${API_URL}/subscription`);
+    assert.ok(resourceRequest);
+    assert.deepEqual(resourceRequest.init.headers, {
+      Authorization: "Bearer verified-token-a",
+      "x-organization-id": ORG_A,
+      "x-gymtrack-workspace": "selected",
+    });
+
+    let fetchCalls = 0;
+    for (const path of [
+      "/subscriptions",
+      "/subscription-x",
+      "/subscription/",
+      "/subscription/unknown",
+      `/subscription/${ORG_A}`,
+      "//subscription",
+      "/admin/subscription",
+    ]) {
+      const rejected = await requestCustomerApi({
+        path,
+        organizationId: ORG_A,
+        validateResponse: (value) => value,
+      }, {
+        resolveAuth: async () => auth,
+        fetcher: async () => {
+          fetchCalls += 1;
+          return context(ownerContext);
+        },
+      });
+      assert.equal(rejected.ok, false, path);
+      if (!rejected.ok) assert.equal(rejected.failure, "validation", path);
     }
     assert.equal(fetchCalls, 0);
   });

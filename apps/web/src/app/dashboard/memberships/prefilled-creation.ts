@@ -22,8 +22,8 @@ export async function loadPrefilledCreation(
   const query = new URLSearchParams({ limit: "100", offset: "0", isActive: "true" });
   if (input.planQ) query.set("q", input.planQ);
   const memberRead = request({
-    path: `/members/${input.memberId}`, organizationId: input.organizationId,
-    validateResponse: memberResponseValidator(input.organizationId, input.memberId),
+    path: `/members/${input.memberId}?include=membership-summary`, organizationId: input.organizationId,
+    validateResponse: memberResponseValidator(input.organizationId, input.memberId, { requireMembershipSummary: true }),
   });
   const planRead = request({
     path: `/membership-plans?${query}`, organizationId: input.organizationId,

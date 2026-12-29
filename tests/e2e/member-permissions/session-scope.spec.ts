@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { Page } from "@playwright/test";
+import { captureProofScreenshot } from "../proof-screenshot.ts";
 import { expect, test } from "./journey-fixtures.ts";
 
 import {
@@ -54,8 +55,7 @@ async function createMemberAtSite(
   await addMemberControl(page).click();
   const dialog = page.getByRole("dialog", { name: "Ajouter un membre" });
   await dialog.getByLabel("Site", { exact: true }).selectOption(siteId);
-  await dialog.getByLabel("Prénom", { exact: true }).fill(firstName);
-  await dialog.getByLabel("Nom", { exact: true }).fill("Scope");
+  await dialog.getByLabel("Nom complet", { exact: true }).fill(`${firstName} Scope`);
   await dialog.getByRole("button", { name: "Ajouter le membre" }).click();
   await page.getByRole("dialog", { name: "Membre ajouté" }).getByRole("link", { name: "Voir le membre" }).click();
   await expect(
@@ -203,10 +203,10 @@ test.describe("session scope isolation", () => {
       });
     } finally {
       acceptance.harness.adminSql(
-        `DELETE FROM app.customers WHERE organization_id = '${primary.id}' AND first_name = '${primaryFirst}';`,
+        `DELETE FROM app.customers WHERE organization_id = '${primary.id}' AND full_name = '${primaryFirst} Scope';`,
       );
       acceptance.harness.adminSql(
-        `DELETE FROM app.customers WHERE organization_id = '${secondary.id}' AND first_name = '${secondaryFirst}';`,
+        `DELETE FROM app.customers WHERE organization_id = '${secondary.id}' AND full_name = '${secondaryFirst} Scope';`,
       );
     }
   });
@@ -276,7 +276,7 @@ test.describe("session scope isolation", () => {
       });
     } finally {
       acceptance.harness.adminSql(
-        `DELETE FROM app.customers WHERE organization_id = '${primary.id}' AND first_name IN ('${primaryFirst}', '${secondaryFirst}');`,
+        `DELETE FROM app.customers WHERE organization_id = '${primary.id}' AND full_name IN ('${primaryFirst} Scope', '${secondaryFirst} Scope');`,
       );
     }
   });
@@ -524,7 +524,7 @@ test.describe("session scope isolation", () => {
           page.getByRole("button", { name: "Enregistrer le membre" }),
           "the edit form is writable before revocation",
         ).toBeVisible();
-        await page.getByLabel("Prénom", { exact: true }).fill(changedName);
+        await page.getByLabel("Nom complet", { exact: true }).fill(changedName);
       });
       acceptance.harness.adminSql(
         `DELETE FROM app.site_assignments WHERE staff_membership_id = '${manager.staffMembershipId}' AND revoked_at IS NULL;`,
@@ -534,7 +534,7 @@ test.describe("session scope isolation", () => {
         await expect(
           page.getByRole("main").getByRole("alert"),
           "the live site check denies the dispatched write",
-        ).toHaveText("Ce membre n’est pas disponible dans la salle sélectionnée.", { timeout: 30_000 });
+        ).toHaveText("Ce membre n’est plus accessible depuis vos sites. Rien n’a été enregistré.", { timeout: 30_000 });
         await expect(
           page.getByRole("button", { name: "Enregistrer le membre" }),
           "the denied form stays open for recovery",
@@ -556,8 +556,74 @@ test.describe("session scope isolation", () => {
         `INSERT INTO app.site_assignments(id, organization_id, staff_membership_id, site_id) VALUES ${restoreValues} ON CONFLICT (id) DO NOTHING;`,
       );
       acceptance.harness.adminSql(
-        `DELETE FROM app.customers WHERE organization_id = '${organizationId}' AND first_name IN ('${firstName}', '${changedName}');`,
+        `DELETE FROM app.customers WHERE organization_id = '${organizationId}' AND full_name IN ('${firstName} Scope', '${changedName}');`,
       );
+    }
+  });
+});
+
+test.describe("session expiry", () => {
+  test("an idle session warns in every tab, extends once and then signs every tab out", async ({ page, context, acceptance }, testInfo) => {
+    const owner = JOURNEY_FIXTURES.owner;
+    const renewals: string[] = [];
+    context.on("request", (request) => {
+      if (new URL(request.url()).pathname === "/api/session/activity") renewals.push(request.method());
+    });
+    await context.clock.install();
+    await signIn(page, owner);
+    const second = await context.newPage();
+    const warnings = [page, second].map((tab) => tab.getByRole("alertdialog", { name: "Êtes-vous toujours là ?" }));
+    for (const tab of [page, second]) {
+      await tab.goto(membersUrl(owner.organizationId));
+      await expect(tab.getByRole("heading", { name: "Membres", exact: true })).toBeVisible();
+    }
+
+    await context.clock.fastForward("58:30");
+    for (const warning of warnings) await expect(warning).toBeVisible();
+    expect(renewals, "an idle page sends no activity").toEqual([]);
+    await captureProofScreenshot(page, testInfo, "session expiry warning", { fullPage: false });
+
+    await page.getByRole("button", { name: "Rester connecté", exact: true }).click();
+    for (const warning of warnings) await expect(warning).toBeHidden();
+    expect(renewals).toEqual(["POST"]);
+    expect(acceptance.harness.queryRows(
+      `SELECT auth_user_id::text AS id FROM realtime_auth.session_activity WHERE auth_user_id = '${owner.userId}'`,
+    )).toContainEqual({ id: owner.userId });
+
+    await context.clock.fastForward("01:01:00");
+    for (const tab of [page, second]) {
+      await expect(tab).toHaveURL((url) => url.pathname === "/" || url.pathname === "/login");
+      await expect(tab.getByRole("heading", { name: "Membres", exact: true })).toHaveCount(0);
+    }
+    expect((await context.cookies()).filter(({ name }) => name.startsWith("sb-"))).toEqual([]);
+    expect(renewals, "expiry sends no activity").toEqual(["POST"]);
+    await second.close();
+  });
+
+  test("the server refuses a session at its eight hour limit in the browser and for a copied token", async ({ page, acceptance, request }) => {
+    const owner = JOURNEY_FIXTURES.owner;
+    const headers = { Authorization: `Bearer ${acceptance.auth.tokenFor(owner)}`, "X-Organization-Id": owner.organizationId };
+    await signIn(page, owner);
+    await page.goto(membersUrl(owner.organizationId));
+    await expect(page.getByRole("heading", { name: "Membres", exact: true })).toBeVisible();
+    expect((await request.get(`${LOCAL_API_URL}/members`, { headers })).status()).toBe(200);
+    try {
+      acceptance.harness.adminSql(`UPDATE auth.sessions SET created_at = now() - interval '8 hours' WHERE user_id = '${owner.userId}'`);
+      for (const refused of [
+        await request.get(`${LOCAL_API_URL}/members`, { headers }),
+        await request.post(`${LOCAL_API_URL}/session/activity`, { headers }),
+      ]) {
+        expect(refused.status()).toBe(401);
+        expect(await refused.json()).toMatchObject({ code: "SESSION_INVALIDATED" });
+      }
+      await page.reload();
+      await expect(page.getByText("Votre session est terminée. Reconnectez-vous.", { exact: true })).toBeVisible();
+      await expect(page.getByRole("heading", { name: "Membres", exact: true })).toHaveCount(0);
+      await page.getByRole("link", { name: "Se connecter", exact: true }).click();
+      await expect(page).toHaveURL((url) => url.pathname === "/login");
+      await expect(page.getByRole("button", { name: "Se connecter", exact: true })).toBeVisible();
+    } finally {
+      acceptance.harness.adminSql(`UPDATE auth.sessions SET created_at = now() WHERE user_id = '${owner.userId}'`);
     }
   });
 });

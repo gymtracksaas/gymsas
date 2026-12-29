@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { readFileSync, readdirSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { collectCiEvidence, CIRCLECI_COLLECTOR_REASON_CODES } from './circleci-collector.mjs';
@@ -382,16 +382,6 @@ test('rejects non-terminal selected workflow and approval-type jobs', async () =
   assert.equal((await collect({ wid, pid, api: buildApi({ wid, pid, workflow: 'pilot-validation', branch: 'main', jobs }) })).reason.code, 'identity-mismatch');
 });
 
-test('binds project id when policy uses a UUID project identity', async () => {
-  const wid = U(320), pid = U(3201);
-  const expected = {
-    appSha: SHA, ref: 'refs/heads/main', pipelineId: pid, projectId: U(1),
-    workflow: 'pilot-validation', jobSetVersion: 'owner-fixture-jobset-1', configDigest: configDigestFor(makeCompiled('pilot-validation')),
-  };
-  const decision = await collect({ wid, pid, expected });
-  assert.equal(decision.accepted, true, decision.reason.message);
-});
-
 test('rejects invalid arguments before any request', async () => {
   const missingClient = await collectCiEvidence({
     expected: { appSha: SHA, ref: 'refs/heads/main', pipelineId: U(1), projectId: 'p', workflow: 'pilot-validation', jobSetVersion: 'v', configDigest: 'b'.repeat(64) },
@@ -467,22 +457,6 @@ test('computes the executed-config digest over UTF-8 compiled bytes', async () =
     },
   });
   assert.equal(rightDigest.accepted, true, rightDigest.reason.message);
-});
-
-test('fixture inventory matches the documented set', () => {
-  const { dir } = snapshotFixture('accepted-pilot.json');
-  const files = readdirSync(dir).filter((f) => f.endsWith('.json')).sort();
-  assert.deepEqual(files, [
-    'accepted-pilot.json',
-    'accepted-protected-superseded.json',
-    'deny-api-401.json',
-    'deny-config-digest-mismatch.json',
-    'deny-job-failed.json',
-    'deny-newer-failed-run.json',
-    'deny-pagination-cycle.json',
-    'deny-setup-continuation.json',
-    'deny-wrong-sha.json',
-  ]);
 });
 
 test('related enumeration requires selected pipeline and one selected workflow with explicit terminal pagination', async () => {

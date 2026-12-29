@@ -155,13 +155,15 @@ export function pairProofScreenshots(baseAttempts = [], headAttempts = [], proof
 
 const knownShardWeights = {
   'screen-requests.spec.ts': 59,
+  'member-import-requests.spec.ts': 12,
+  'member-import.spec.ts': 8,
   'frontend-screens.spec.ts': 38,
   'cash-checkout.spec.ts': 36,
   'roles-staff.spec.ts': 28,
   'authenticated-interactions.spec.ts': 25,
   'member-list.spec.ts': 19,
   'admin-onboarding.spec.ts': 18,
-  'session-scope.spec.ts': 17,
+  'session-scope.spec.ts': 19,
   'member-permissions.spec.ts': 17,
   'membership-journey.spec.ts': 15,
   'member-picker.spec.ts': 13,

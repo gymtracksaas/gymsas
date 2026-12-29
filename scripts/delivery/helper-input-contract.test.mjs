@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { readFileSync, mkdtempSync, mkdirSync, writeFileSync, symlinkSync, rmSync } from 'node:fs';
+import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
@@ -102,4 +104,50 @@ test('private output rejects entries the manifest cannot see, including empty di
   rmSync(join(s.roots.privateOutputRoot, 'pre-created'), { recursive: true });
   mkdirSync(join(s.roots.privateOutputRoot, 'nested', 'deeper'), { recursive: true });
   assert.throws(() => verifyRootsOffline({ ...s, rootsHashes: s.rootsHashes() }), /start empty/);
+});
+function expectUnexpectedInputInChild(s, timeout = 5000) {
+  const contract = new URL('./helper-input-contract.mjs', import.meta.url).href;
+  const source = `
+    import { verifyRootsOffline } from ${JSON.stringify(contract)};
+    const roots = ${JSON.stringify(s.roots)};
+    const rootsHashes = ${JSON.stringify(s.rootsHashes())};
+    const files = ${JSON.stringify(s.files)};
+    try {
+      verifyRootsOffline({ roots, rootsHashes, files });
+      process.stderr.write('verification unexpectedly passed');
+      process.exitCode = 1;
+    } catch (error) {
+      const message = String(error?.message ?? error);
+      process.stderr.write(message);
+      process.exitCode = /Unexpected input file/.test(message) ? 0 : 1;
+    }
+  `;
+  const result = spawnSync(process.execPath, ['--input-type=module', '-e', source], {
+    encoding: 'utf8',
+    timeout,
+    killSignal: 'SIGKILL',
+  });
+  assert.equal(result.error, undefined, result.error?.message);
+  assert.equal(result.signal, null);
+  assert.equal(result.status, 0, `status ${result.status}: ${result.stderr}`);
+  assert.match(result.stderr, /Unexpected input file/);
+}
+test('named pipes in input roots deny immediately without blocking', t => {
+  const s = snapshot(t);
+  execFileSync('mkfifo', [join(s.roots.candidateDataRoot, 'pipe')]);
+  expectUnexpectedInputInChild(s);
+});
+test('unix sockets in input roots deny as unexpected input', async t => {
+  const s = snapshot(t);
+  const socketPath = join(s.roots.candidateDataRoot, 'socket');
+  const server = createServer();
+  await new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(socketPath, resolve);
+  });
+  try {
+    expectUnexpectedInputInChild(s);
+  } finally {
+    await new Promise(resolve => server.close(resolve));
+  }
 });

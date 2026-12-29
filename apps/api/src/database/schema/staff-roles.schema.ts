@@ -71,6 +71,8 @@ export const staffRolePermissionKeys = [
   'members.read',
   'members.create',
   'members.update',
+  'members.move',
+  'members.archive',
   'plans.read',
   'memberships.read',
   'memberships.create',
@@ -80,6 +82,7 @@ export const staffRolePermissionKeys = [
   'payments.read',
   'payments.collect',
   'payments.summary.read',
+  'closures.manage',
 ] as const;
 
 export type StaffRolePermissionKey = (typeof staffRolePermissionKeys)[number];

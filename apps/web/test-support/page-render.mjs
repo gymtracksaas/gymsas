@@ -2,13 +2,14 @@ import { existsSync, readFileSync } from "node:fs";
 import module from "node:module";
 import { fileURLToPath } from "node:url";
 import { renderToReadableStream } from "react-dom/server";
-import ts from "typescript";
+import ts from "../../../scripts/dev/ts-api.mjs";
 
 const WEB_SRC = new URL("../src/", import.meta.url);
 const DASHBOARD = new URL("app/dashboard/", WEB_SRC);
 
 const stubs = new Map([
   ["next/navigation", `export { redirect } from ${JSON.stringify(import.meta.resolve("next/dist/client/components/redirect.js"))};
+    export function notFound() { const error = new Error("NEXT_NOT_FOUND"); error.digest = "NEXT_HTTP_ERROR_FALLBACK;404"; throw error; }
     export const useRouter = () => ({}); export const usePathname = () => "/dashboard"; export const useSearchParams = () => new URLSearchParams();
     export const unstable_rethrow = () => undefined; export const unstable_isUnrecognizedActionError = () => false;`],
   ["next/headers", "export const cookies = async () => ({ get: () => undefined }); export const headers = async () => new Headers();"],

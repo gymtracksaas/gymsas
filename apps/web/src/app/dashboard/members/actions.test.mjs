@@ -90,7 +90,7 @@ module.registerHooks({
   },
 });
 
-const { createMemberAction, updateMemberAction } = await import("./actions.ts");
+const { confirmReminderAction, createMemberAction, moveMemberAction, setMemberArchivedAction, updateMemberAction, updateMemberPhoneAction } = await import("./actions.ts");
 
 const API_URL = "https://api.example.test";
 process.env.NEXT_PUBLIC_API_URL = API_URL;
@@ -104,6 +104,7 @@ const member = {
   id: MEMBER_ID,
   organizationId: ORGANIZATION_ID,
   siteId: SITE_ID,
+  fullName: "Ranya Idrissi",
   firstName: "Ranya",
   lastName: "Idrissi",
   phone: null,
@@ -123,7 +124,7 @@ const realFetch = globalThis.fetch;
 globalThis.fetch = async (url, init = {}) => {
   const method = (init.method ?? "GET").toUpperCase();
   const target = String(url);
-  calls.push({ method, url: target, body: init.body });
+  calls.push({ method, url: target, body: init.body, headers: init.headers });
   return respond({ method, url: target, body: init.body });
 };
 
@@ -157,8 +158,7 @@ function createForm(overrides = {}) {
   const form = new FormData();
   form.set("organizationId", ORGANIZATION_ID);
   form.set("siteId", SITE_ID);
-  form.set("firstName", "Ranya");
-  form.set("lastName", "Idrissi");
+  form.set("fullName", "Ranya Idrissi");
   form.set("status", "active");
   for (const [key, value] of Object.entries(overrides)) form.set(key, value);
   return form;
@@ -238,7 +238,7 @@ test("a rejected creation can be corrected and submitted again", async () => {
   assert.deepEqual(probe.redirects, []);
 
   const destination = await captureRedirect(() =>
-    createMemberAction(rejected, createForm({ firstName: "Rania" })),
+    createMemberAction(rejected, createForm({ fullName: "Rania Idrissi" })),
   );
   assert.equal(destination, `/dashboard/members/${MEMBER_ID}?organization=${ORGANIZATION_ID}`);
   assert.equal(writes("POST").length, 2, "a definite rejection may be corrected and submitted again");
@@ -271,7 +271,7 @@ for (const [method, action, form] of [
   test(`${method} is one scoped write whose API refusals stay definite and correctable`, async () => {
     for (const [status, code, message] of [
       [403, "FORBIDDEN", "Vous n’avez pas accès à cette salle ou à ce site."],
-      [404, "NOT_FOUND", "Ce membre n’est pas disponible dans la salle sélectionnée."],
+      [404, "NOT_FOUND", method === "PATCH" ? "Ce membre n’est plus accessible depuis vos sites. Rien n’a été enregistré." : "Ce membre n’est pas disponible dans la salle sélectionnée."],
       [409, "ORGANIZATION_NOT_ACTIVE", "Cette salle est en lecture seule tant qu’elle n’est pas active."],
       [401, "UNAUTHENTICATED", "Votre session est terminée. Reconnectez-vous."],
     ]) {
@@ -306,13 +306,13 @@ test("a forged member or organization id is refused before dispatch", async () =
 });
 
 test("an incomplete form dispatches no write at all", async () => {
-  const create = await createMemberAction({ message: null }, createForm({ firstName: "" }));
-  assert.equal(create.message, "Saisissez un prénom et un nom, puis choisissez un site.");
+  const create = await createMemberAction({ message: null }, createForm({ fullName: "   " }));
+  assert.equal(create.message, "Saisissez un nom complet, puis choisissez un site.");
   assert.equal(writes("POST").length, 0);
   assert.equal(calls.length, 0, "not even the context is read");
 
-  const update = await updateMemberAction({ message: null }, updateForm({ lastName: "" }));
-  assert.equal(update.message, "Saisissez des informations de membre valides.");
+  const update = await updateMemberAction({ message: null }, updateForm({ fullName: "   " }));
+  assert.equal(update.message, "Saisissez un nom complet valide.");
   assert.equal(writes("PATCH").length, 0);
   assert.equal(calls.length, 0, "not even the context is read");
 
@@ -362,6 +362,50 @@ test("a confirmed creation keeps the scoped redirect and revalidation", async ()
   );
 });
 
+const ATTEMPT_KEY = id(44);
+const duplicate = { id: id(51), memberCode: "124", fullName: "Karim Idrissi", firstName: "Karim", lastName: "Idrissi", siteId: SITE_ID, siteName: "Centre", samePhone: true, sameName: false };
+
+test("a possible duplicate is shown before any creation and the confirmed save keeps the key", async () => {
+  respond = () => Response.json({ possibleDuplicates: [duplicate] });
+  const warned = await createMemberAction({ message: null }, createForm({ idempotencyKey: ATTEMPT_KEY }));
+  assert.deepEqual(warned, { message: null, possibleDuplicates: [duplicate] });
+  assert.deepEqual(probe.revalidated, []);
+  assert.deepEqual(probe.redirects, []);
+
+  respond = () => Response.json(member, { status: 201 });
+  await captureRedirect(() => createMemberAction(warned, createForm({ idempotencyKey: ATTEMPT_KEY, confirmedDuplicateIds: duplicate.id })));
+  assert.deepEqual(writes("POST").map((call) => JSON.parse(call.body).confirmedDuplicateIds), [[], [duplicate.id]]);
+  assert.deepEqual(writes("POST").map((call) => call.headers["idempotency-key"]), [ATTEMPT_KEY, ATTEMPT_KEY]);
+});
+
+test("a retry after a lost answer sends the same key and opens the member already created", async () => {
+  respond = serverError;
+  const form = createForm({ idempotencyKey: ATTEMPT_KEY });
+  const lost = await createMemberAction({ message: null }, form);
+  assert.equal(lost.outcomeUnknown, true);
+
+  respond = () => clientError(403, "FORBIDDEN");
+  const refused = await createMemberAction(lost, form);
+  assert.equal(refused.outcomeUnknown, true, "a refused retry does not prove that nothing was saved");
+  assert.match(refused.message, /pas accès.*pas pu confirmer/);
+
+  respond = () => Response.json(member);
+  assert.match(await captureRedirect(() => createMemberAction(refused, form)), new RegExp(MEMBER_ID));
+  const [first, ...retries] = writes("POST");
+  assert.equal(retries.length, 2);
+  for (const retry of retries) {
+    assert.equal(retry.body, first.body);
+    assert.equal(retry.headers["idempotency-key"], ATTEMPT_KEY);
+  }
+});
+
+test("a malformed key or confirmation never reaches the API", async () => {
+  for (const bad of [{ idempotencyKey: "short" }, { confirmedDuplicateIds: "124" }]) {
+    assert.notEqual((await createMemberAction({ message: null }, createForm(bad))).message, null);
+  }
+  assert.equal(calls.length, 0);
+});
+
 test("a confirmed update keeps the scoped redirect and revalidation", async () => {
   respond = () => Response.json(member);
 
@@ -374,12 +418,22 @@ test("a confirmed update keeps the scoped redirect and revalidation", async () =
   );
 });
 
+test("a confirmed popup update leaves the refresh to the page behind the popup", async () => {
+  respond = () => Response.json(member);
+  assert.deepEqual(await updateMemberAction({ message: null }, updateForm({ inDialog: "true" })), {
+    message: null,
+    savedHref: `/dashboard/members/${MEMBER_ID}?organization=${ORGANIZATION_ID}`,
+  });
+  assert.equal(writes("PATCH").length, 1);
+  assert.deepEqual(probe.revalidated, []);
+});
+
 after(() => {
   globalThis.fetch = realFetch;
 });
 
 for (const [code, guidance] of [
-  ["INVALID_MEMBER_PHONE", /10 chiffres commençant par 05, 06 ou 07/],
+  ["INVALID_MEMBER_PHONE", /06 12 34 56 78 ou \+212 6 12 34 56 78, ou un numéro étranger/],
   ["INVALID_MEMBER_EMAIL", /adresse e-mail valide/],
 ]) {
   for (const [method, action, form] of [
@@ -405,3 +459,187 @@ for (const [code, guidance] of [
     });
   }
 }
+
+test("adding a phone from the message popup saves only the phone, once", async () => {
+  respond = () => Response.json({ ...member, phone: "+212612345678" });
+  assert.deepEqual(await updateMemberPhoneAction(ORGANIZATION_ID, MEMBER_ID, " 06 12 34 56 78 "), { ok: true, phone: "+212612345678" });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].method, "PATCH");
+  assert.ok(calls[0].url.endsWith(`/members/${MEMBER_ID}`));
+  assert.deepEqual(JSON.parse(calls[0].body), { phone: "06 12 34 56 78" });
+  assert.deepEqual(probe.revalidated.map((entry) => entry.path), ["/dashboard", "/dashboard/deadlines", "/dashboard/members", `/dashboard/members/${MEMBER_ID}`]);
+  assert.deepEqual(probe.redirects, []);
+});
+
+test("a phone that cannot be used never reaches the API", async () => {
+  for (const phone of ["", "123", null]) {
+    const result = await updateMemberPhoneAction(ORGANIZATION_ID, MEMBER_ID, phone);
+    assert.equal(result.ok, false);
+    assert.match(result.message, /06 12 34 56 78/);
+  }
+  assert.equal((await updateMemberPhoneAction(ORGANIZATION_ID, "../staff", "0612345678")).ok, false);
+  assert.equal(calls.length, 0);
+});
+
+test("a refused or unconfirmed phone is reported without a second write", async () => {
+  respond = () => clientError(403, "FORBIDDEN");
+  const refused = await updateMemberPhoneAction(ORGANIZATION_ID, MEMBER_ID, "0612345678");
+  assert.deepEqual([refused.ok, refused.outcomeUnknown], [false, undefined]);
+  respond = serverError;
+  const uncertain = await updateMemberPhoneAction(ORGANIZATION_ID, MEMBER_ID, "0612345678");
+  assert.deepEqual([uncertain.ok, uncertain.outcomeUnknown], [false, true]);
+  assert.equal(writes("PATCH").length, 2);
+  assert.deepEqual(probe.revalidated, []);
+});
+
+test("a phone correction for a member who left the sites says that nothing was saved", async () => {
+  respond = () => clientError(404, "NOT_FOUND");
+  assert.deepEqual(await updateMemberPhoneAction(ORGANIZATION_ID, MEMBER_ID, "0612345678"), {
+    ok: false, message: "Ce membre n’est plus accessible depuis vos sites. Rien n’a été enregistré.",
+  });
+});
+
+test("a creation confirmed after the member moved is a success, not an unknown outcome", async () => {
+  respond = () => Response.json({ ...member, siteId: id(8) });
+  await captureRedirect(() => createMemberAction({ message: null, outcomeUnknown: true }, createForm({ idempotencyKey: ATTEMPT_KEY })));
+  assert.equal(writes("POST").length, 1);
+});
+
+const NEW_SITE_ID = id(8);
+const move = { fromSiteId: SITE_ID, toSiteId: NEW_SITE_ID, reason: "" };
+
+test("a move is one write with its key and both sites, and refreshes the profile", async () => {
+  respond = () => Response.json({ ...member, siteId: NEW_SITE_ID });
+  assert.deepEqual(await moveMemberAction(ORGANIZATION_ID, MEMBER_ID, ATTEMPT_KEY, { ...move, reason: " Déménagement " }), { ok: true, siteId: NEW_SITE_ID });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].method, "POST");
+  assert.ok(calls[0].url.endsWith(`/members/${MEMBER_ID}/site`));
+  assert.equal(calls[0].headers["idempotency-key"], ATTEMPT_KEY);
+  assert.deepEqual(JSON.parse(calls[0].body), { fromSiteId: SITE_ID, toSiteId: NEW_SITE_ID, reason: "Déménagement" });
+  assert.ok(probe.revalidated.some(({ path: revalidated }) => revalidated === `/dashboard/members/${MEMBER_ID}`));
+
+  await moveMemberAction(ORGANIZATION_ID, MEMBER_ID, ATTEMPT_KEY, move);
+  assert.equal(JSON.parse(calls[1].body).reason, null);
+});
+
+test("each refused move has its own text and changes nothing on screen", async () => {
+  for (const [status, code, expected] of [
+    [403, "FORBIDDEN", "Vous n’avez pas le droit de changer ce membre de site."],
+    [404, "NOT_FOUND", "Ce membre n’est plus accessible depuis vos sites."],
+    [409, "BUSINESS_CONFLICT", "Ce membre a déjà changé de site. Rouvrez sa fiche."],
+    [409, "ORGANIZATION_NOT_ACTIVE", "Cette salle est en lecture seule tant qu’elle n’est pas active."],
+    [401, "UNAUTHENTICATED", "Votre session est terminée. Reconnectez-vous."],
+  ]) {
+    respond = () => clientError(status, code);
+    assert.deepEqual(await moveMemberAction(ORGANIZATION_ID, MEMBER_ID, ATTEMPT_KEY, move), { ok: false, message: expected }, code);
+  }
+  assert.deepEqual(probe.revalidated, []);
+});
+
+test("a move without a readable answer stays uncertain", async () => {
+  for (const answer of [serverError, () => Response.json({ ...member, id: id(77) }), () => { throw new TypeError("fetch failed"); }]) {
+    respond = answer;
+    const result = await moveMemberAction(ORGANIZATION_ID, MEMBER_ID, ATTEMPT_KEY, move);
+    assert.deepEqual([result.ok, result.outcomeUnknown], [false, true]);
+  }
+  assert.deepEqual(probe.revalidated, []);
+});
+
+test("archiving and bringing back are one write each and refresh the profile and the list", async () => {
+  const archivedAt = "2026-12-28T13:00:00.000Z";
+  respond = ({ url }) => Response.json({ ...member, archivedAt: url.endsWith("/archive") ? archivedAt : null });
+  for (const [change, path, body] of [
+    [{ archived: true, confirmsRunningMembership: false }, "archive", { confirmsRunningMembership: false }],
+    [{ archived: true, confirmsRunningMembership: true }, "archive", { confirmsRunningMembership: true }],
+    [{ archived: false }, "return", {}],
+  ]) {
+    calls.length = 0;
+    probe.revalidated.length = 0;
+    assert.deepEqual(await setMemberArchivedAction(ORGANIZATION_ID, MEMBER_ID, ATTEMPT_KEY, change), { ok: true, archived: change.archived });
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].method, "POST");
+    assert.ok(calls[0].url.endsWith(`/members/${MEMBER_ID}/${path}`));
+    assert.equal(calls[0].headers["idempotency-key"], ATTEMPT_KEY);
+    assert.deepEqual(JSON.parse(calls[0].body), body);
+    for (const expected of [`/dashboard/members/${MEMBER_ID}`, "/dashboard/members"]) {
+      assert.ok(probe.revalidated.some(({ path: revalidated }) => revalidated === expected), expected);
+    }
+  }
+});
+
+const archive = { archived: true, confirmsRunningMembership: false };
+
+test("each refused archive has its own text, and only a running membership asks for a second confirmation", async () => {
+  for (const [status, code, message, more = {}] of [
+    [403, "FORBIDDEN", "Vous n’avez pas le droit d’archiver ou de réactiver ce membre."],
+    [404, "NOT_FOUND", "Ce membre n’est plus accessible depuis vos sites."],
+    [409, "MEMBERSHIP_STILL_RUNNING", "Ce membre a encore un abonnement en cours. Rien n’est enregistré pour le moment.", { stillRunning: true }],
+    [409, "ORGANIZATION_NOT_ACTIVE", "Cette salle est en lecture seule tant qu’elle n’est pas active."],
+    [401, "UNAUTHENTICATED", "Votre session est terminée. Reconnectez-vous."],
+  ]) {
+    respond = () => clientError(status, code);
+    assert.deepEqual(await setMemberArchivedAction(ORGANIZATION_ID, MEMBER_ID, ATTEMPT_KEY, archive), { ok: false, message, ...more }, code);
+  }
+  assert.deepEqual(probe.revalidated, []);
+});
+
+test("an archive without a readable answer stays uncertain", async () => {
+  for (const answer of [serverError, () => Response.json({ ...member, id: id(77) }), () => { throw new TypeError("fetch failed"); }]) {
+    respond = answer;
+    const result = await setMemberArchivedAction(ORGANIZATION_ID, MEMBER_ID, ATTEMPT_KEY, archive);
+    assert.deepEqual([result.ok, result.outcomeUnknown], [false, true]);
+  }
+  assert.deepEqual(probe.revalidated, []);
+});
+
+test("an invalid archive never reaches the API", async () => {
+  for (const [memberId, key, change] of [
+    ["../staff", ATTEMPT_KEY, archive], [MEMBER_ID, "short", archive], [MEMBER_ID, ATTEMPT_KEY, { archived: true }],
+    [MEMBER_ID, ATTEMPT_KEY, { archived: "yes" }], [MEMBER_ID, ATTEMPT_KEY, null],
+  ]) assert.equal((await setMemberArchivedAction(ORGANIZATION_ID, memberId, key, change)).ok, false);
+  assert.equal(calls.length, 0);
+});
+
+test("an invalid move never reaches the API", async () => {
+  for (const [memberId, key, value] of [
+    ["../staff", ATTEMPT_KEY, move], [MEMBER_ID, "short", move], [MEMBER_ID, ATTEMPT_KEY, { ...move, toSiteId: SITE_ID }],
+    [MEMBER_ID, ATTEMPT_KEY, { ...move, toSiteId: "x" }], [MEMBER_ID, ATTEMPT_KEY, { ...move, reason: "a".repeat(501) }],
+  ]) assert.equal((await moveMemberAction(ORGANIZATION_ID, memberId, key, value)).ok, false);
+  assert.equal(calls.length, 0);
+});
+
+const sentReminder = { kind: "overdue", language: "darija", periodId: id(8) };
+const savedReminder = { id: id(9), kind: "overdue", language: "darija", subjectDate: "2026-12-01", sentAt: "2026-12-28T10:00:00.000Z", sentByName: null };
+const confirmReminder = (changes = {}) => confirmReminderAction(ORGANIZATION_ID, changes.membershipId ?? id(7), changes.key ?? ATTEMPT_KEY, changes.reminder ?? sentReminder);
+
+test("a confirmed reminder is one write with its key, without the text or the phone, and reloads no page", async () => {
+  respond = () => Response.json(savedReminder, { status: 201 });
+  assert.deepEqual(await confirmReminder(), { ok: true });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].method, "POST");
+  assert.ok(calls[0].url.endsWith(`/membership-deadlines/${id(7)}/reminders`));
+  assert.equal(calls[0].headers["idempotency-key"], ATTEMPT_KEY);
+  assert.deepEqual(JSON.parse(calls[0].body), sentReminder);
+  assert.deepEqual(probe.revalidated, []);
+});
+
+test("each refused or unconfirmed reminder keeps its reason", async () => {
+  for (const [status, code, reason] of [
+    [401, "UNAUTHENTICATED", "session"], [403, "FORBIDDEN", "access"], [404, "NOT_FOUND", "access"],
+    [409, "ORGANIZATION_NOT_ACTIVE", "inactive"], [409, "BUSINESS_CONFLICT", "failed"], [400, "VALIDATION_ERROR", "failed"],
+  ]) {
+    respond = () => clientError(status, code);
+    assert.deepEqual(await confirmReminder(), { ok: false, reason }, code);
+  }
+  for (const answer of [serverError, () => Response.json({ ...savedReminder, kind: "expired" }), () => { throw new TypeError("fetch failed"); }]) {
+    respond = answer;
+    assert.deepEqual(await confirmReminder(), { ok: false, reason: "uncertain" });
+  }
+});
+
+test("an invalid reminder never reaches the API", async () => {
+  for (const changes of [
+    { membershipId: "../members" }, { key: "short" }, { reminder: { ...sentReminder, periodId: null } }, { reminder: { ...sentReminder, message: "Salam" } },
+  ]) assert.deepEqual(await confirmReminder(changes), { ok: false, reason: "failed" });
+  assert.equal(calls.length, 0);
+});

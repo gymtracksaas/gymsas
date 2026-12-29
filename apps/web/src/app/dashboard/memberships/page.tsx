@@ -21,7 +21,8 @@ import { canCreateMembership, canDisplayMembershipSite, canFilterMembershipsByMe
 import { membershipStatusLabel } from "./status-label";
 import { EFFECTIVE_MEMBERSHIP_STATUSES } from "./validity";
 import { membershipRelationsPageValidator } from "./relations";
-import { membershipFilters, MEMBERSHIP_PAGE_SIZE, workspaceHref, type SearchValues } from "./navigation";
+import { membershipFilters, MEMBERSHIP_PAGE_SIZE, type SearchValues } from "./navigation";
+import { workspaceHref } from "../_lib/workspace-href";
 import { selectedOrganization } from "@/app/dashboard/_lib/selected-organization";
 
 export const dynamic = "force-dynamic";

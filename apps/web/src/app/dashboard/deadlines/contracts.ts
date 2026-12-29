@@ -1,8 +1,10 @@
 import type { MeContextOrganization } from "@/lib/api/me-context";
 import type { StatusTone } from "@/lib/ui/presentation";
 
+import { parseMemberCode } from "../../../lib/member-code.ts";
 import { canViewDeadlines } from "../_lib/page-access.ts";
 import { customGrantedPermissions } from "../members/contracts.ts";
+import { DATE, UUID } from "./response-fields.ts";
 
 export const views = [
   { key: "today", label: "Aujourd’hui" },
@@ -15,23 +17,25 @@ export type DeadlineView = typeof views[number]["key"];
 
 export const dateMeaningLabels = {
   membershipEnds: "Fin d'abonnement",
+  validUntil: "Valable jusqu’au",
+  expiredOn: "Expiré le",
   renewalFrom: "Renouvellement à partir du",
   paymentDueOn: "Paiement dû le",
 } as const;
 
 export const deadlineDateLabels = {
-  today: dateMeaningLabels.membershipEnds,
-  upcoming: dateMeaningLabels.membershipEnds,
-  expired: dateMeaningLabels.membershipEnds,
+  today: dateMeaningLabels.validUntil,
+  upcoming: dateMeaningLabels.validUntil,
+  expired: dateMeaningLabels.expiredOn,
   overdue: dateMeaningLabels.paymentDueOn,
 } as const satisfies Record<DeadlineView, string>;
 
 export const paymentLabels = {
   paid: "Payé",
-  unpaid: "À payer",
-  overdue: "En retard",
-  exempt: "Exonéré",
-  review: "À vérifier",
+  unpaid: "Non payé",
+  overdue: "Non payé",
+  exempt: "Gratuit",
+  review: "Règlement non enregistré",
 } as const;
 
 export const paymentTones: Record<keyof typeof paymentLabels, StatusTone> = {
@@ -44,13 +48,18 @@ export const paymentTones: Record<keyof typeof paymentLabels, StatusTone> = {
 
 export type Deadline = {
   membershipId: string;
+  memberId: string;
+  siteId: string;
   periodId: string | null;
   name: string;
+  firstName: string | null;
+  memberCode: string | null;
   memberNumber: string;
   phone: string | null;
   site: string;
   plan: string | null;
   date: string;
+  amountMinor: string | null;
   paymentState: keyof typeof paymentLabels;
 };
 
@@ -84,25 +93,62 @@ export function membershipPeriodsPage(membershipId: string) {
   };
 }
 
+export type MemberPeriod = {
+  id: string;
+  membershipId: string;
+  startsOn: string;
+  endsOnExclusive: string;
+  dueDate: string;
+  amountMinor: string;
+  paymentState: MembershipPeriod["paymentState"];
+};
+
+export function memberPeriodsPage(memberId: string, limit: number) {
+  return (value: unknown): { items: MemberPeriod[]; hasMore: boolean } => {
+    if (!value || typeof value !== "object") throw new Error("Invalid period page");
+    const { items, hasMore } = value as Record<string, unknown>;
+    if (!Array.isArray(items) || items.length > limit || typeof hasMore !== "boolean") throw new Error("Invalid period page");
+    return {
+      hasMore,
+      items: items.flatMap((item: unknown) => {
+        if (!item || typeof item !== "object") throw new Error("Invalid period");
+        const { id, membershipId, memberId: owner, startsOn, endsOnExclusive, dueDate, priceMinor, state } = item as Record<string, unknown>;
+        if (typeof id !== "string" || !UUID.test(id) || typeof membershipId !== "string" || !UUID.test(membershipId) ||
+          typeof owner !== "string" || owner.toLowerCase() !== memberId.toLowerCase() ||
+          typeof startsOn !== "string" || !DATE.test(startsOn) || typeof endsOnExclusive !== "string" || !DATE.test(endsOnExclusive) ||
+          typeof dueDate !== "string" || !DATE.test(dueDate) || typeof priceMinor !== "string" || !/^\d+$/.test(priceMinor)) {
+          throw new Error("Invalid period");
+        }
+        if (state === "cancelled") return [];
+        const paymentState = periodStates.find(known => known === state);
+        if (!paymentState) throw new Error("Invalid period");
+        return [{ id, membershipId, startsOn, endsOnExclusive, dueDate, amountMinor: priceMinor, paymentState }];
+      }),
+    };
+  };
+}
+
 export function deadlinePage(value: unknown): { items: Deadline[]; hasMore: boolean } {
   if (!value || typeof value !== "object") throw new Error("Invalid deadline page");
   const { items, hasMore } = value as Record<string, unknown>;
   if (!Array.isArray(items) || typeof hasMore !== "boolean") throw new Error("Invalid deadline page");
-  return { items: items.map(deadline), hasMore };
+  return { items: items.map(deadlineRow), hasMore };
 }
 
-function deadline(value: unknown): Deadline {
+export function deadlineRow(value: unknown): Deadline {
   if (!value || typeof value !== "object") throw new Error("Invalid deadline");
-  const { membershipId, periodId, name, memberNumber, phone, site, plan, date, paymentState } = value as Record<string, unknown>;
-  if (typeof membershipId !== "string" || !(periodId === null || typeof periodId === "string") ||
-    typeof name !== "string" || typeof memberNumber !== "string" || !/^GT-\d{6,}$/.test(memberNumber) ||
+  const { membershipId, memberId, siteId, periodId, name, firstName, memberCode, memberNumber, phone, site, plan, date, amountMinor, paymentState } = value as Record<string, unknown>;
+  if (typeof membershipId !== "string" || typeof memberId !== "string" || !UUID.test(memberId) ||
+    typeof siteId !== "string" || !UUID.test(siteId) ||
+    !(amountMinor === null || (typeof amountMinor === "string" && /^\d+$/.test(amountMinor))) || !(periodId === null || typeof periodId === "string") ||
+    typeof name !== "string" || !(firstName === undefined || typeof firstName === "string") || typeof memberNumber !== "string" || !/^GT-\d{6,}$/.test(memberNumber) ||
     !((phone === null || typeof phone === "string")) ||
     typeof site !== "string" || !((plan === null || typeof plan === "string")) ||
     typeof date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(date) ||
     typeof paymentState !== "string" || !Object.hasOwn(paymentLabels, paymentState)) {
     throw new Error("Invalid deadline");
   }
-  return { membershipId, periodId, name, memberNumber, phone, site, plan, date, paymentState: paymentState as keyof typeof paymentLabels };
+  return { membershipId, memberId, siteId, periodId, name, firstName: firstName ?? null, memberCode: parseMemberCode(memberCode), memberNumber, phone, site, plan, date, amountMinor, paymentState: paymentState as keyof typeof paymentLabels };
 }
 
 export function deadlineExport(value: unknown): ReadableStream<Uint8Array> {
@@ -122,7 +168,15 @@ function activeStaff(organization: MeContextOrganization): boolean {
 export { canViewDeadlines };
 
 export function canViewOverduePayments(organization: MeContextOrganization): boolean {
-  return canViewDeadlines(organization) && (organization.role !== "custom" || customRoleHolds(organization, ["periods.read"]));
+  return canViewDeadlines(organization) && canReadPeriods(organization);
+}
+
+export function canReadPeriods(organization: MeContextOrganization): boolean {
+  return organization.role !== "custom" || customRoleHolds(organization, ["periods.read"]);
+}
+
+export function canReadPayments(organization: MeContextOrganization): boolean {
+  return organization.role !== "custom" || customRoleHolds(organization, ["payments.read", "periods.read"]);
 }
 
 export function canReadCashSummary(organization: MeContextOrganization): boolean {
@@ -144,21 +198,45 @@ export function canReadCashReceipts(organization: MeContextOrganization): boolea
     customRoleHolds(organization, ["payments.read", "periods.read"]));
 }
 
-export function canRenewWithCollect(organization: MeContextOrganization): boolean {
-  return activeStaff(organization) || (organization.status === "active" && customRoleHolds(organization, [
-    "memberships.create", "periods.generate", "memberships.read", "plans.read",
-    "payments.collect", "members.read", "periods.read",
-  ]));
+const RENEWAL_GRANTS = [
+  "memberships.create", "periods.generate", "memberships.read", "plans.read",
+  "members.read", "periods.read",
+] as const;
+const REGISTRATION_GRANTS = [
+  "members.create", "members.read", "plans.read", "memberships.create",
+  "memberships.read", "periods.generate", "periods.read",
+] as const;
+const SETTLEMENT_GRANTS = [
+  "periods.generate", "periods.read", "memberships.read", "members.read", "plans.read",
+] as const;
+
+export function canSettleMembershipWithoutCollect(organization: MeContextOrganization): boolean {
+  return activeStaff(organization) ||
+    (organization.status === "active" && customRoleHolds(organization, SETTLEMENT_GRANTS));
 }
 
-export function canRegisterAndCollect(organization: MeContextOrganization): boolean {
+export function canSettleMembershipWithCollect(organization: MeContextOrganization): boolean {
+  return activeStaff(organization) ||
+    (organization.status === "active" && customRoleHolds(organization, [...SETTLEMENT_GRANTS, "payments.collect"]));
+}
+
+export function canRenewWithoutCollect(organization: MeContextOrganization): boolean {
+  return activeStaff(organization) || (organization.status === "active" && customRoleHolds(organization, RENEWAL_GRANTS));
+}
+
+export function canRenewWithCollect(organization: MeContextOrganization): boolean {
+  return activeStaff(organization) || (organization.status === "active" && customRoleHolds(organization, [...RENEWAL_GRANTS, "payments.collect"]));
+}
+
+export function canRegisterWithoutCollect(organization: MeContextOrganization): boolean {
   if (organization.status !== "active" || organization.sites.length === 0) return false;
-  return activeStaff(organization) || customRoleHolds(organization, [
-    "members.create", "members.read", "plans.read", "memberships.create",
-    "memberships.read", "periods.generate", "periods.read", "payments.collect",
-  ]);
+  return activeStaff(organization) || customRoleHolds(organization, REGISTRATION_GRANTS);
 }
 
 export function canReverseCash(organization: MeContextOrganization): boolean {
+  return organization.status === "active" && organization.role === "owner";
+}
+
+export function canCancelUnpaidMembership(organization: MeContextOrganization): boolean {
   return organization.status === "active" && organization.role === "owner";
 }

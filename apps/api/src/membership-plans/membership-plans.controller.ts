@@ -1,4 +1,4 @@
-import { CredentialGateExempt, CredentialGateInTransaction } from '../auth/auth.module.js';
+import { CredentialGateInService, CredentialGateInTransaction } from '../auth/auth.module.js';
 import { Body, Controller, Get, Headers, HttpCode, HttpStatus, Param, Patch, Post, Req, Res } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { CurrentUser } from '../auth/current-user.decorator.js';
@@ -13,14 +13,14 @@ import { MembershipPlansWriteService } from './membership-plans-write.service.js
 export class MembershipPlansController {
   constructor(private readonly reads: MembershipPlansReadService, private readonly writes: MembershipPlansWriteService) {}
 
-  @CredentialGateExempt()
+  @CredentialGateInService()
   @Get()
   list(@CurrentUser() user: AuthenticatedUser, @Headers('x-organization-id') rawOrganizationId: unknown, @Req() request: Request,
     @Res({ passthrough: true }) response: Response) {
     return boundedRead(response, (budget) => this.reads.list(user, rawOrganizationId, () => planQuery(rawCustomerQuery(request.originalUrl)), budget));
   }
 
-  @CredentialGateExempt()
+  @CredentialGateInService()
   @Get(':planId')
   get(@CurrentUser() user: AuthenticatedUser, @Headers('x-organization-id') rawOrganizationId: unknown, @Param('planId') rawPlanId: unknown,
     @Res({ passthrough: true }) response: Response) {

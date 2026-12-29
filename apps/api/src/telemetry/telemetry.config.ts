@@ -23,7 +23,9 @@ export type TelemetrySettings =
       endpoint: string;
       headers: Record<string, string>;
       traceSampleRatio: number;
+      healthTraceSampleRatio: number;
       traceSigningKey?: string;
+      authProbeSecret?: string;
       environment: 'development' | 'production';
       release: string;
     };
@@ -99,18 +101,26 @@ export function readTelemetrySettings(
 
   const traceSampleRatio = parseTraceSampleRatio(
     env.GYMTRACK_TELEMETRY_TRACE_SAMPLE_RATIO,
+    1,
   );
-  if (traceSampleRatio === null) {
+  const healthTraceSampleRatio = parseTraceSampleRatio(
+    env.GYMTRACK_TELEMETRY_HEALTH_TRACE_SAMPLE_RATIO,
+    0,
+  );
+  if (traceSampleRatio === null || healthTraceSampleRatio === null) {
     return disabled(requested, 'invalid-trace-sample-ratio');
   }
 
   const traceSigningKey = env.GYMTRACK_TRACE_SIGNING_KEY?.trim();
+  const authProbeSecret = env.GYMTRACK_AUTH_PROBE_SECRET?.trim();
   return {
     enabled: true,
     ...(traceSigningKey && traceSigningKey.length >= 32 ? { traceSigningKey } : {}),
+    ...(authProbeSecret && authProbeSecret.length >= 32 ? { authProbeSecret } : {}),
     endpoint,
     headers,
     traceSampleRatio,
+    healthTraceSampleRatio,
     environment: production ? 'production' : 'development',
     release,
   };
@@ -163,9 +173,12 @@ function parseOtlpHeaders(value: string | undefined): Record<string, string> | n
   return Object.keys(headers).length > 0 ? headers : null;
 }
 
-function parseTraceSampleRatio(value: string | undefined): number | null {
+function parseTraceSampleRatio(
+  value: string | undefined,
+  fallback: number,
+): number | null {
   const raw = value?.trim();
-  if (!raw) return 0.1;
+  if (!raw) return fallback;
   const ratio = Number(raw);
   if (!Number.isFinite(ratio) || ratio < 0 || ratio > 1) return null;
   return ratio;

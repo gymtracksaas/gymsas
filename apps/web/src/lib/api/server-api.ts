@@ -139,6 +139,8 @@ export interface GymtrackApiRequestInit {
   body?: unknown;
   binaryBody?: Uint8Array;
   binaryContentType?: string;
+  maxBinaryBytes?: number;
+  importFilename?: string;
   ifNoneMatch?: string;
   /** Feature-provided stable key for an idempotent mutation. */
   idempotencyKey?: string;
@@ -150,6 +152,7 @@ export interface GymtrackApiRequestInit {
   /** Defaults to `getRequestAuth()` (request-scoped verified Supabase session). */
   resolveAuth?: GymtrackApiAuthResolver;
   workspaceProjection?: boolean;
+  timeoutMs?: number;
 }
 
 const WORKSPACE_PROJECTION_HEADER = "x-gymtrack-workspace";
@@ -192,6 +195,7 @@ const readCallers = new Map([
   ["me", "web.context"],
   ["dashboard-overview", "web.dashboard"],
   ["members", "web.members"],
+  ["member-imports", "web.memberimports"],
   ["memberships", "web.memberships"],
   ["membership-plans", "web.plans"],
   ["membership-deadlines", "web.deadlines"],
@@ -201,6 +205,19 @@ const readCallers = new Map([
   ["staff-roles", "web.roles"],
   ["sites", "web.sites"],
   ["admin", "web.admin"],
+  ["announcements", "web.announcements"],
+  ["access-check", "web.accesscheck"],
+  ["closures", "web.closures"],
+  ["gym-details", "web.gymdetails"],
+  ["history", "web.history"],
+  ["message-texts", "web.messagetexts"],
+  ["notifications", "web.notifications"],
+  ["owner", "web.owneronboarding"],
+  ["profile-photos", "web.profilephotos"],
+  ["session", "web.session"],
+  ["setup-checklist", "web.setupchecklist"],
+  ["staff-invitations", "web.invitations"],
+  ["subscription", "web.subscription"],
 ]);
 
 export const webRequestId = cache(async () => {
@@ -213,11 +230,88 @@ export const webRequestId = cache(async () => {
   }
 });
 
+type ActionCallerRule = readonly [method: string, path: RegExp, caller: string];
+
+const actionCallers: readonly ActionCallerRule[] = [
+  ["POST", /^\/me\/password-change(?:\/resume)?$/, "web.credentials.change"],
+  ["POST", /^\/staff-invitations\/resolve$/, "web.invitations.resolve"],
+  ["POST", /^\/staff-invitations\/accept$/, "web.invitations.accept"],
+  ["POST", /^\/owner\/onboarding\/first-site$/, "web.owneronboarding.create"],
+  ["POST", /^\/members\/register-and-collect$/, "web.members.register"],
+  ["POST", /^\/members\/archive-batch$/, "web.members.archivebatch"],
+  ["POST", /^\/members\/limit-alert$/, "web.members.limitalert"],
+  ["POST", /^\/members$/, "web.members.create"],
+  ["PATCH", /^\/members\/[^/]+$/, "web.members.update"],
+  ["POST", /^\/members\/[^/]+\/site$/, "web.members.move"],
+  ["POST", /^\/members\/[^/]+\/archive$/, "web.members.archive"],
+  ["POST", /^\/members\/[^/]+\/return$/, "web.members.restore"],
+  ["POST", /^\/membership-deadlines\/[^/]+\/renewal$/, "web.deadlines.renew"],
+  ["POST", /^\/membership-deadlines\/[^/]+\/reminders$/, "web.deadlines.remind"],
+  ["POST", /^\/membership-deadlines\/[^/]+\/message-check$/, "web.deadlines.messagecheck"],
+  ["POST", /^\/memberships\/record$/, "web.memberships.record"],
+  ["PATCH", /^\/memberships\/[^/]+$/, "web.memberships.update"],
+  ["POST", /^\/memberships\/[^/]+\/settlement$/, "web.memberships.settle"],
+  ["POST", /^\/memberships\/[^/]+\/cancel-unpaid$/, "web.memberships.cancelunpaid"],
+  ["POST", /^\/payments\/cash-code$/, "web.payments.setcode"],
+  ["PATCH", /^\/payments\/cash-pin-policy$/, "web.payments.pinpolicy"],
+  ["POST", /^\/payments$/, "web.payments.collect"],
+  ["POST", /^\/payments\/[^/]+\/reversals$/, "web.payments.reverse"],
+  ["POST", /^\/staff$/, "web.staff.create"],
+  ["POST", /^\/staff\/[^/]+\/deactivate$/, "web.staff.deactivate"],
+  ["POST", /^\/staff\/[^/]+\/assignment-edits$/, "web.staff.assignmentpreview"],
+  ["POST", /^\/staff\/[^/]+\/assignment-edits\/confirm$/, "web.staff.assignmentupdate"],
+  ["POST", /^\/staff\/[^/]+\/cash-pin\/reset$/, "web.staff.cashpinreset"],
+  ["POST", /^\/staff-roles$/, "web.roles.create"],
+  ["POST", /^\/staff-roles\/[^/]+\/permission-edits$/, "web.roles.preview"],
+  ["POST", /^\/staff-roles\/[^/]+\/permission-edits\/confirm$/, "web.roles.update"],
+  ["POST", /^\/sites$/, "web.sites.create"],
+  ["PATCH", /^\/sites\/[^/]+$/, "web.sites.update"],
+  ["POST", /^\/membership-plans$/, "web.plans.create"],
+  ["PATCH", /^\/membership-plans\/[^/]+$/, "web.plans.update"],
+  ["POST", /^\/announcements$/, "web.announcements.create"],
+  ["POST", /^\/announcements\/[^/]+\/withdraw$/, "web.announcements.withdraw"],
+  ["POST", /^\/announcements\/[^/]+\/read$/, "web.announcements.read"],
+  ["POST", /^\/notifications\/read-all$/, "web.notifications.readall"],
+  ["POST", /^\/notifications\/[^/]+\/read$/, "web.notifications.read"],
+  ["POST", /^\/closures\/preview$/, "web.closures.preview"],
+  ["POST", /^\/closures$/, "web.closures.create"],
+  ["POST", /^\/closures\/[^/]+\/extend$/, "web.closures.extend"],
+  ["POST", /^\/closures\/[^/]+\/undo$/, "web.closures.undo"],
+  ["PATCH", /^\/gym-details$/, "web.gymdetails.update"],
+  ["PUT", /^\/message-texts\/[^/]+\/[^/]+$/, "web.messagetexts.update"],
+  ["DELETE", /^\/message-texts\/[^/]+\/[^/]+$/, "web.messagetexts.delete"],
+  ["PATCH", /^\/setup-checklist$/, "web.setupchecklist.update"],
+  ["PUT", /^\/profile-photos\/[^/]+(?:\/[^/]+)?$/, "web.profilephotos.save"],
+  ["POST", /^\/profile-photos\/[^/]+(?:\/[^/]+)?$/, "web.profilephotos.save"],
+  ["DELETE", /^\/profile-photos\/[^/]+(?:\/[^/]+)?$/, "web.profilephotos.delete"],
+  ["POST", /^\/session\/activity$/, "web.session.activity"],
+  ["POST", /^\/member-imports\/inspect$/, "web.memberimports.inspect"],
+  ["POST", /^\/member-imports\/drafts$/, "web.memberimports.createdraft"],
+  ["POST", /^\/member-imports\/drafts\/[^/]+\/save$/, "web.memberimports.save"],
+  ["POST", /^\/member-imports\/drafts\/[^/]+\/cancel$/, "web.memberimports.cancel"],
+  ["POST", /^\/member-imports\/drafts\/[^/]+\/import$/, "web.memberimports.confirm"],
+  ["POST", /^\/member-imports\/drafts\/[^/]+\/continue$/, "web.memberimports.continue"],
+  ["PATCH", /^\/member-imports\/drafts\/[^/]+\/rows\/[^/]+$/, "web.memberimports.patchrow"],
+  ["PATCH", /^\/member-imports\/drafts\/[^/]+\/selection$/, "web.memberimports.select"],
+  ["POST", /^\/admin(?:\/|$)/, "web.admin.write"],
+  ["PATCH", /^\/admin(?:\/|$)/, "web.admin.write"],
+  ["PUT", /^\/admin(?:\/|$)/, "web.admin.write"],
+  ["DELETE", /^\/admin(?:\/|$)/, "web.admin.write"],
+];
+
+function callerForRequest(path: string, method: string): string | undefined {
+  const normalizedMethod = method.toUpperCase();
+  const resource = /^\/?(?:v1\/)?([^/?#]+)/.exec(path)?.[1];
+  if (normalizedMethod === "GET") return readCallers.get(resource ?? "");
+  const pathname = path.split(/[?#]/, 1)[0] ?? path;
+  const normalizedPath = (pathname.startsWith("/") ? pathname : `/${pathname}`).replace(/^\/v1(?=\/|$)/, "");
+  return actionCallers.find(([ruleMethod, pattern]) => ruleMethod === normalizedMethod && pattern.test(normalizedPath))?.[2] ?? "web.action";
+}
+
 async function startWebTrace(path: string, method: string, headers: Record<string, string>) {
   const key = process.env.GYMTRACK_TRACE_SIGNING_KEY?.trim();
   if (!key || key.length < 32) return;
-  const resource = /^\/?(?:v1\/)?([^/?#]+)/.exec(path)?.[1];
-  const caller = method === "GET" ? readCallers.get(resource ?? "") : "web.action";
+  const caller = callerForRequest(path, method);
   if (!caller) return;
   const requestId = await webRequestId();
   const traceId = renderTraceId();
@@ -258,7 +352,7 @@ function requiresOrganization(path: string): boolean {
   if (path === DASHBOARD_LOGIN_ENTRY_PATH) return false;
   const pathname = path.split(/[?#]/, 1)[0] ?? path;
   const normalized = pathname.startsWith("/") ? pathname : `/${pathname}`;
-  return ["/announcements", "/dashboard-overview", "/members", "/membership-plans", "/memberships", "/membership-deadlines", "/payments", "/membership-periods"].some(
+  return normalized === "/profile-photos/organization" || ["/announcements", "/dashboard-overview", "/members", "/member-imports", "/membership-plans", "/memberships", "/membership-deadlines", "/notifications", "/payments", "/membership-periods"].some(
     (prefix) => normalized === prefix || normalized.startsWith(`${prefix}/`),
   );
 }
@@ -412,16 +506,23 @@ async function fetchGymtrackApi(
   if (init.workspaceProjection && (init.method ?? "GET") === "GET") {
     headers[WORKSPACE_PROJECTION_HEADER] = WORKSPACE_PROJECTION_SELECTED;
   }
+  const timeoutMs = init.timeoutMs ?? 10_000;
+  if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 120_000) {
+    throw new GymtrackApiError("validation", "Invalid request timeout.", {
+      status: 400,
+      code: "VALIDATION_ERROR",
+    });
+  }
   const callerSignal = init.signal;
   const streaming = Boolean(streamSignal);
-  const timeoutSignal = streaming ? null : AbortSignal.timeout(10_000);
+  const timeoutSignal = streaming ? null : AbortSignal.timeout(timeoutMs);
   const composedCallerSignal = !streaming && callerSignal && timeoutSignal
     ? AbortSignal.any([callerSignal, timeoutSignal])
     : null;
   if (callerCancelled(streaming, callerSignal, composedCallerSignal)) {
     throwCallerCancelled();
   }
-  const upstreamSignal = streamSignal ?? composedCallerSignal ?? timeoutSignal ?? AbortSignal.timeout(10_000);
+  const upstreamSignal = streamSignal ?? composedCallerSignal ?? timeoutSignal ?? AbortSignal.timeout(timeoutMs);
   const requestInit: RequestInit = {
     method: init.method ?? "GET",
     headers,
@@ -443,10 +544,12 @@ async function fetchGymtrackApi(
     }
   }
   if (init.binaryBody !== undefined) {
-    if (init.body !== undefined || !init.binaryContentType || init.binaryBody.byteLength > 1_048_576) {
-      throw new GymtrackApiError("validation", "Invalid photo request.", { status: 400, code: "INVALID_PHOTO" });
+    const limit = init.maxBinaryBytes ?? 1_048_576;
+    if (init.body !== undefined || !init.binaryContentType || init.binaryBody.byteLength > limit) {
+      throw new GymtrackApiError("validation", "Invalid binary request.", { status: 400, code: "VALIDATION_ERROR" });
     }
     headers["content-type"] = init.binaryContentType;
+    if (init.importFilename) headers["x-import-filename"] = init.importFilename;
     requestInit.body = new Uint8Array(init.binaryBody);
   }
 
@@ -498,7 +601,7 @@ async function performGymtrackApiRequest<T>(
     response.headers.get(WORKSPACE_PROJECTION_HEADER) === WORKSPACE_PROJECTION_SELECTED;
   let data: unknown;
   try {
-    data = await response.json();
+    data = init.method === "DELETE" && response.status === 204 ? null : await response.json();
   } catch {
     trace?.("body", response.status, callerSignal?.aborted ? "cancelled" : "failed");
     if (signalCancelled(callerSignal, composedSignal)) {
@@ -678,12 +781,307 @@ function timedStream({ response, trace }: GymtrackApiFetchResult) {
   }, { highWaterMark: 0 });
 }
 
+export async function tryRequestGymtrackImportTemplate(
+  format: "xlsx" | "csv",
+  init: Pick<GymtrackApiRequestInit, "organizationId" | "resolveAuth" | "fetcher" | "signal">,
+): Promise<GymtrackApiResult<Response>> {
+  try {
+    const { response } = await fetchGymtrackApi(`/member-imports/template?format=${format}`, {
+      ...init,
+      method: "GET",
+    });
+    return { ok: true, status: response.status, data: response };
+  } catch (error) {
+    return { ok: false, error: toGymtrackApiError(error) };
+  }
+}
+
+export async function tryRequestGymtrackImportInspect<T = unknown>(
+  siteId: string,
+  sheet: string | undefined,
+  init: Pick<GymtrackApiRequestInit, "organizationId" | "binaryBody" | "importFilename" | "resolveAuth" | "fetcher" | "signal">,
+): Promise<GymtrackApiResult<T>> {
+  try {
+    if (!UUID_PATTERN.test(siteId)) {
+      throw new GymtrackApiError("validation", "Invalid site.", { status: 400, code: "VALIDATION_ERROR" });
+    }
+    const query = new URLSearchParams({ siteId: siteId.toLowerCase() });
+    if (sheet) query.set("sheet", sheet);
+    const { status, data } = await performGymtrackApiRequest<T>(`/member-imports/inspect?${query}`, {
+      ...init,
+      method: "POST",
+      binaryContentType: "application/octet-stream",
+      maxBinaryBytes: 5_242_880,
+    });
+    return { ok: true, status, data };
+  } catch (error) {
+    return { ok: false, error: toGymtrackApiError(error) };
+  }
+}
+
+const IMPORT_DRAFT_DRAFT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const IMPORT_DRAFT_MAPPING_FIELDS = new Set([
+  "fullName", "firstName", "lastName", "phone", "email", "planName", "endDate",
+]);
+
+function requireImportDraftId(draftId: string): string {
+  if (!IMPORT_DRAFT_DRAFT_ID.test(draftId)) {
+    throw new GymtrackApiError("validation", "Invalid import draft.", { status: 400, code: "VALIDATION_ERROR" });
+  }
+  return draftId.toLowerCase();
+}
+
+function importDraftPageQuery(page: number | undefined, pageSize: number | undefined): string {
+  const query = new URLSearchParams();
+  if (page !== undefined) {
+    if (!Number.isInteger(page) || page < 1) throw new GymtrackApiError("validation", "Invalid page.", { status: 400, code: "VALIDATION_ERROR" });
+    query.set("page", String(page));
+  }
+  if (pageSize !== undefined) {
+    if (!Number.isInteger(pageSize) || pageSize < 1) throw new GymtrackApiError("validation", "Invalid page size.", { status: 400, code: "VALIDATION_ERROR" });
+    query.set("pageSize", String(pageSize));
+  }
+  return query.toString();
+}
+
+export async function tryRequestGymtrackImportCreateDraft<T = unknown>(
+  siteId: string,
+  sheet: string | undefined,
+  mapping: ReadonlyArray<string | null> | undefined,
+  init: Pick<GymtrackApiRequestInit, "organizationId" | "binaryBody" | "importFilename" | "resolveAuth" | "fetcher" | "signal">,
+): Promise<GymtrackApiResult<T>> {
+  try {
+    if (!UUID_PATTERN.test(siteId)) {
+      throw new GymtrackApiError("validation", "Invalid site.", { status: 400, code: "VALIDATION_ERROR" });
+    }
+    const query = new URLSearchParams({ siteId: siteId.toLowerCase() });
+    if (sheet) {
+      if (sheet.length > 120) throw new GymtrackApiError("validation", "Invalid sheet.", { status: 400, code: "VALIDATION_ERROR" });
+      query.set("sheet", sheet);
+    }
+    if (mapping !== undefined) {
+      if (mapping.length > 50 || !mapping.every((entry) => entry === null || (typeof entry === "string" && IMPORT_DRAFT_MAPPING_FIELDS.has(entry)))) {
+        throw new GymtrackApiError("validation", "Invalid mapping.", { status: 400, code: "VALIDATION_ERROR" });
+      }
+      query.set("mapping", JSON.stringify(mapping));
+    }
+    const { status, data } = await performGymtrackApiRequest<T>(`/member-imports/drafts?${query}`, {
+      ...init,
+      method: "POST",
+      binaryContentType: "application/octet-stream",
+      maxBinaryBytes: 5_242_880,
+    });
+    return { ok: true, status, data };
+  } catch (error) {
+    return { ok: false, error: toGymtrackApiError(error) };
+  }
+}
+
+export async function tryRequestGymtrackImportDrafts<T = unknown>(
+  organizationId: string,
+  page: number | undefined,
+  pageSize: number | undefined,
+  init: Pick<GymtrackApiRequestInit, "resolveAuth" | "fetcher" | "signal">,
+): Promise<GymtrackApiResult<T>> {
+  try {
+    const query = importDraftPageQuery(page, pageSize);
+    const { status, data } = await performGymtrackApiRequest<T>(
+      `/member-imports/drafts${query ? `?${query}` : ""}`,
+      { ...init, method: "GET", organizationId },
+    );
+    return { ok: true, status, data };
+  } catch (error) {
+    return { ok: false, error: toGymtrackApiError(error) };
+  }
+}
+
+export async function tryRequestGymtrackImportDraft<T = unknown>(
+  draftId: string,
+  filters: { status?: string; page?: number; pageSize?: number },
+  init: Pick<GymtrackApiRequestInit, "organizationId" | "resolveAuth" | "fetcher" | "signal">,
+): Promise<GymtrackApiResult<T>> {
+  try {
+    const id = requireImportDraftId(draftId);
+    const query = new URLSearchParams(importDraftPageQuery(filters.page, filters.pageSize));
+    if (filters.status !== undefined) {
+      if (!["ready", "duplicate", "error", "skipped"].includes(filters.status)) {
+        throw new GymtrackApiError("validation", "Invalid status.", { status: 400, code: "VALIDATION_ERROR" });
+      }
+      query.set("status", filters.status);
+    }
+    const suffix = query.size > 0 ? `?${query}` : "";
+    const { status, data } = await performGymtrackApiRequest<T>(
+      `/member-imports/drafts/${id}${suffix}`,
+      { ...init, method: "GET" },
+    );
+    return { ok: true, status, data };
+  } catch (error) {
+    return { ok: false, error: toGymtrackApiError(error) };
+  }
+}
+
+export async function tryRequestGymtrackImportPatchRow<T = unknown>(
+  draftId: string,
+  rowNumber: number,
+  patch: object,
+  init: Pick<GymtrackApiRequestInit, "organizationId" | "resolveAuth" | "fetcher" | "signal">,
+): Promise<GymtrackApiResult<T>> {
+  try {
+    const id = requireImportDraftId(draftId);
+    if (!Number.isInteger(rowNumber) || rowNumber < 2 || rowNumber > 100000) {
+      throw new GymtrackApiError("validation", "Invalid row.", { status: 400, code: "VALIDATION_ERROR" });
+    }
+    const { status, data } = await performGymtrackApiRequest<T>(
+      `/member-imports/drafts/${id}/rows/${rowNumber}`,
+      { ...init, method: "PATCH", body: patch },
+    );
+    return { ok: true, status, data };
+  } catch (error) {
+    return { ok: false, error: toGymtrackApiError(error) };
+  }
+}
+
+export async function tryRequestGymtrackImportSelection<T = unknown>(
+  draftId: string,
+  selection: { selectedRowNumbers: readonly number[] } | { action: "selectFirstReady" },
+  init: Pick<GymtrackApiRequestInit, "organizationId" | "resolveAuth" | "fetcher" | "signal">,
+): Promise<GymtrackApiResult<T>> {
+  try {
+    const id = requireImportDraftId(draftId);
+    let body: { selectedRowNumbers: readonly number[] } | { action: "selectFirstReady" };
+    if ("action" in selection) {
+      if (selection.action !== "selectFirstReady") {
+        throw new GymtrackApiError("validation", "Invalid selection.", { status: 400, code: "VALIDATION_ERROR" });
+      }
+      body = { action: "selectFirstReady" };
+    } else {
+      if (selection.selectedRowNumbers.length > 2000
+        || !selection.selectedRowNumbers.every((value) => Number.isInteger(value) && value >= 2)) {
+        throw new GymtrackApiError("validation", "Invalid selection.", { status: 400, code: "VALIDATION_ERROR" });
+      }
+      body = { selectedRowNumbers: selection.selectedRowNumbers };
+    }
+    const { status, data } = await performGymtrackApiRequest<T>(
+      `/member-imports/drafts/${id}/selection`,
+      { ...init, method: "PATCH", body },
+    );
+    return { ok: true, status, data };
+  } catch (error) {
+    return { ok: false, error: toGymtrackApiError(error) };
+  }
+}
+
+export async function tryRequestGymtrackImportSaveDraft<T = unknown>(
+  draftId: string,
+  init: Pick<GymtrackApiRequestInit, "organizationId" | "resolveAuth" | "fetcher" | "signal">,
+): Promise<GymtrackApiResult<T>> {
+  try {
+    const id = requireImportDraftId(draftId);
+    const { status, data } = await performGymtrackApiRequest<T>(
+      `/member-imports/drafts/${id}/save`,
+      { ...init, method: "POST" },
+    );
+    return { ok: true, status, data };
+  } catch (error) {
+    return { ok: false, error: toGymtrackApiError(error) };
+  }
+}
+
+export async function tryRequestGymtrackImportCancelDraft<T = unknown>(
+  draftId: string,
+  init: Pick<GymtrackApiRequestInit, "organizationId" | "resolveAuth" | "fetcher" | "signal">,
+): Promise<GymtrackApiResult<T>> {
+  try {
+    const id = requireImportDraftId(draftId);
+    const { status, data } = await performGymtrackApiRequest<T>(
+      `/member-imports/drafts/${id}/cancel`,
+      { ...init, method: "POST" },
+    );
+    return { ok: true, status, data };
+  } catch (error) {
+    return { ok: false, error: toGymtrackApiError(error) };
+  }
+}
+
+export async function tryRequestGymtrackImportConfirmDraft<T = unknown>(
+  draftId: string,
+  init: Pick<GymtrackApiRequestInit, "organizationId" | "resolveAuth" | "fetcher" | "signal">,
+): Promise<GymtrackApiResult<T>> {
+  try {
+    const id = requireImportDraftId(draftId);
+    const { status, data } = await performGymtrackApiRequest<T>(
+      `/member-imports/drafts/${id}/import`,
+      { ...init, method: "POST", timeoutMs: 120_000 },
+    );
+    return { ok: true, status, data };
+  } catch (error) {
+    return { ok: false, error: toGymtrackApiError(error) };
+  }
+}
+
+export async function tryRequestGymtrackImportContinueDraft<T = unknown>(
+  draftId: string,
+  init: Pick<GymtrackApiRequestInit, "organizationId" | "resolveAuth" | "fetcher" | "signal">,
+): Promise<GymtrackApiResult<T>> {
+  try {
+    const id = requireImportDraftId(draftId);
+    const { status, data } = await performGymtrackApiRequest<T>(
+      `/member-imports/drafts/${id}/continue`,
+      { ...init, method: "POST", timeoutMs: 120_000 },
+    );
+    return { ok: true, status, data };
+  } catch (error) {
+    return { ok: false, error: toGymtrackApiError(error) };
+  }
+}
+
+export async function tryRequestGymtrackImportResult<T = unknown>(
+  draftId: string,
+  init: Pick<GymtrackApiRequestInit, "organizationId" | "resolveAuth" | "fetcher" | "signal">,
+): Promise<GymtrackApiResult<T>> {
+  try {
+    const id = requireImportDraftId(draftId);
+    const { status, data } = await performGymtrackApiRequest<T>(
+      `/member-imports/drafts/${id}/result`,
+      { ...init, method: "GET" },
+    );
+    return { ok: true, status, data };
+  } catch (error) {
+    return { ok: false, error: toGymtrackApiError(error) };
+  }
+}
+
+export async function tryRequestGymtrackImportRefusedCsv(
+  draftId: string,
+  init: Pick<GymtrackApiRequestInit, "organizationId" | "resolveAuth" | "fetcher">,
+  clientSignal: AbortSignal,
+): Promise<GymtrackApiResult<ReadableStream<Uint8Array>>> {
+  try {
+    const id = requireImportDraftId(draftId);
+    const signal = AbortSignal.any([clientSignal, AbortSignal.timeout(120_000)]);
+    const { response } = await fetchGymtrackApi(`/member-imports/drafts/${id}/refused.csv`, {
+      ...init,
+      method: "GET",
+    }, signal);
+    const mediaType = response.headers.get("content-type")?.split(";", 1)[0]?.trim().toLowerCase();
+    if (response.status !== 200 || mediaType !== "text/csv" || !response.body) {
+      await response.body?.cancel();
+      throw new GymtrackApiError("unavailable", "Gymtrack API returned an invalid CSV response.", {
+        status: MALFORMED_RESPONSE_STATUS, code: MALFORMED_RESPONSE_CODE,
+      });
+    }
+    return { ok: true, status: response.status, data: response.body };
+  } catch (error) {
+    return { ok: false, error: toGymtrackApiError(error) };
+  }
+}
+
 export async function tryRequestGymtrackPhoto(
   path: string,
   init: Pick<GymtrackApiRequestInit, "method" | "organizationId" | "binaryBody" | "binaryContentType" | "ifNoneMatch" | "resolveAuth" | "fetcher" | "signal">,
 ): Promise<GymtrackApiResult<Response>> {
   try {
-    if (!/^\/profile-photos\/(?:members\/[0-9a-f-]{36}|staff\/[0-9a-f-]{36}|me)$/.test(path)) {
+    if (!/^\/profile-photos\/(?:members\/[0-9a-f-]{36}|staff\/[0-9a-f-]{36}|me|organization)$/.test(path)) {
       throw new GymtrackApiError("validation", "Invalid photo path.", { status: 400, code: "INVALID_PHOTO" });
     }
     const { response } = await fetchGymtrackApi(path, init);

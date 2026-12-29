@@ -67,7 +67,7 @@ const routes: Route[] = [
 async function captureStatements(database: DatabaseService, route: Route): Promise<string[]> {
   const statements = new Set<string>();
   Object.assign(database.db.$client.options, { debug: (_connection: number, text: string) => {
-    if (/\b(?:app|private)\b/.test(text) && !/\bbootstrap_identity_read\b/.test(text)) statements.add(text);
+    if (/\b(?:app|private)\b/.test(text) && !/\bbootstrap_(?:identity|session)_read\b/.test(text)) statements.add(text);
   } });
   try {
     await route.run(database);

@@ -15,6 +15,10 @@ import {
   sanitizeApiErrorCode,
   tryRequestGymtrackApi,
   tryRequestGymtrackDeadlineCsv,
+  tryRequestGymtrackImportConfirmDraft,
+  tryRequestGymtrackImportContinueDraft,
+  tryRequestGymtrackImportRefusedCsv,
+  tryRequestGymtrackPhoto,
   VERCEL_PROTECTION_BYPASS_HEADER,
 } from "./server-api.ts";
 
@@ -123,6 +127,102 @@ test("signed context tracing uses only server-generated identifiers", async (t) 
     assert.deepEqual(timings.map(({ phase }) => phase), ["headers", "body"]);
     assert.equal(timings[0].spanId, timings[1].spanId);
     assert.ok(timings[1].durationMs >= timings[0].durationMs);
+  });
+});
+
+test("signed read callers cover member imports and the other mapped resources", async () => {
+  const key = "test-only-signing-key".repeat(2);
+  const organizationId = "00000000-0000-4000-8000-000000000001";
+  const cases = [
+    ["/member-imports/drafts", "web.memberimports"],
+    ["/announcements/count", "web.announcements"],
+    ["/profile-photos/me", "web.profilephotos"],
+    ["/session/activity", "web.session"],
+    ["/v1/me/context", "web.context"],
+    ["/subscription", "web.subscription"],
+    ["/owner/onboarding/first-site", "web.owneronboarding"],
+    ["/v1/staff-invitations/resolve", "web.invitations"],
+  ];
+  await withApiEnv({ NEXT_PUBLIC_API_URL: "https://api.example.test", GYMTRACK_TRACE_SIGNING_KEY: key }, async () => {
+    for (const [path, caller] of cases) {
+      let headers;
+      const result = await tryRequestGymtrackApi(path, {
+        organizationId: path.startsWith("/announcements") || path.startsWith("/member-imports") ? organizationId : undefined,
+        resolveAuth: authenticated,
+        fetcher: async (_, init) => {
+          headers = init.headers;
+          return Response.json({});
+        },
+      });
+      assert.equal(result.ok, true);
+      assert.equal(headers["x-gymtrack-caller"], caller, path);
+      const [time, signature] = headers["x-gymtrack-trace-signature"].split(".");
+      assert.equal(
+        signature,
+        createHmac("sha256", key).update(`${time}.${caller}.${headers.traceparent}`).digest("hex"),
+        path,
+      );
+    }
+  });
+});
+
+test("signed action callers distinguish registration, renewal, collection and staff creation", async () => {
+  const key = "test-only-signing-key".repeat(2);
+  const organizationId = "00000000-0000-4000-8000-000000000001";
+  const memberId = "00000000-0000-4000-8000-000000000002";
+  const staffId = "00000000-0000-4000-8000-000000000003";
+  const cases = [
+    ["POST", "/members/register-and-collect", "web.members.register"],
+    ["POST", `/membership-deadlines/${memberId}/renewal`, "web.deadlines.renew"],
+    ["POST", "/payments", "web.payments.collect"],
+    ["POST", "/staff", "web.staff.create"],
+    ["POST", "/members", "web.members.create"],
+    ["PATCH", `/members/${memberId}`, "web.members.update"],
+    ["POST", `/members/${memberId}/archive`, "web.members.archive"],
+    ["POST", `/payments/${memberId}/reversals`, "web.payments.reverse"],
+    ["POST", `/staff/${staffId}/deactivate`, "web.staff.deactivate"],
+    ["POST", "/closures/preview?page=1", "web.closures.preview"],
+    ["POST", `/member-imports/inspect?siteId=${memberId}`, "web.memberimports.inspect"],
+    ["POST", "/v1/me/password-change", "web.credentials.change"],
+    ["POST", "/session/activity", "web.session.activity"],
+    ["DELETE", "/profile-photos/me", "web.profilephotos.delete"],
+    ["POST", "/v1/admin/organizations/example/approve", "web.admin.write"],
+  ];
+  await withApiEnv({ NEXT_PUBLIC_API_URL: "https://api.example.test", GYMTRACK_TRACE_SIGNING_KEY: key }, async () => {
+    for (const [method, path, caller] of cases) {
+      let headers;
+      const result = await tryRequestGymtrackApi(path, {
+        method,
+        organizationId,
+        body: method === "DELETE" ? undefined : {},
+        resolveAuth: authenticated,
+        fetcher: async (_, init) => {
+          headers = init.headers;
+          return Response.json({});
+        },
+      });
+      assert.equal(result.ok, true, `${method} ${path}`);
+      assert.equal(headers["x-gymtrack-caller"], caller, `${method} ${path}`);
+      const [time, signature] = headers["x-gymtrack-trace-signature"].split(".");
+      assert.equal(
+        signature,
+        createHmac("sha256", key).update(`${time}.${caller}.${headers.traceparent}`).digest("hex"),
+        `${method} ${path}`,
+      );
+    }
+    let fallbackHeaders;
+    const fallback = await tryRequestGymtrackApi("/members/unmapped-action", {
+      method: "POST",
+      organizationId,
+      body: {},
+      resolveAuth: authenticated,
+      fetcher: async (_, init) => {
+        fallbackHeaders = init.headers;
+        return Response.json({});
+      },
+    });
+    assert.equal(fallback.ok, true);
+    assert.equal(fallbackHeaders["x-gymtrack-caller"], "web.action");
   });
 });
 
@@ -304,6 +404,23 @@ test("a malformed 200 body is an unavailable transport error, not a successful e
     assert.equal(result.error.kind, "unavailable");
     assert.equal(result.error.code, MALFORMED_RESPONSE_CODE);
     assert.equal(result.error.status, 502);
+  });
+});
+
+test("only a DELETE may be answered without a body", async () => {
+  await withApiEnv({ NEXT_PUBLIC_API_URL: "https://api.example.test" }, async () => {
+    const answered = (method) => tryRequestGymtrackApi("/message-texts/welcome/fr", {
+      method,
+      organizationId: "00000000-0000-4000-8000-000000000001",
+      resolveAuth: authenticated,
+      fetcher: async () => new Response(null, { status: 204 }),
+    });
+    const deleted = await answered("DELETE");
+    assert.equal(deleted.ok, true);
+    assert.equal(deleted.data, null);
+    const saved = await answered("PUT");
+    assert.equal(saved.ok, false);
+    assert.equal(saved.error.code, MALFORMED_RESPONSE_CODE);
   });
 });
 
@@ -565,6 +682,112 @@ test("deadline export preserves the typed size rejection", async () => {
   });
 });
 
+test("member import confirm and continue allow two minutes to process a group", async () => {
+  await withApiEnv({ NEXT_PUBLIC_API_URL: "https://api.example.test" }, async () => {
+    const timeouts = [];
+    const originalTimeout = AbortSignal.timeout;
+    AbortSignal.timeout = (ms) => {
+      timeouts.push(ms);
+      return new AbortController().signal;
+    };
+    const seen = [];
+    const draftId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+    const organizationId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+    const fetcher = async (url, init) => {
+      seen.push({ url, method: init.method, organization: init.headers["x-organization-id"] });
+      return Response.json({ draftId, status: "imported" });
+    };
+    try {
+      for (const [request, action] of [
+        [tryRequestGymtrackImportConfirmDraft, "import"],
+        [tryRequestGymtrackImportContinueDraft, "continue"],
+      ]) {
+        const result = await request(draftId, { organizationId, resolveAuth: authenticated, fetcher });
+        assert.equal(result.ok, true);
+        assert.equal(seen.at(-1).url, `https://api.example.test/member-imports/drafts/${draftId}/${action}`);
+        assert.equal(seen.at(-1).method, "POST");
+        assert.equal(seen.at(-1).organization, organizationId);
+      }
+    } finally {
+      AbortSignal.timeout = originalTimeout;
+    }
+    assert.deepEqual(timeouts, [120_000, 120_000]);
+  });
+});
+
+test("member import refused CSV streams the body and propagates client abort", async () => {
+  await withApiEnv({ NEXT_PUBLIC_API_URL: "https://api.example.test" }, async () => {
+    const originalTimeout = AbortSignal.timeout;
+    const timeoutCalls = [];
+    AbortSignal.timeout = (ms) => {
+      timeoutCalls.push(ms);
+      return new AbortController().signal;
+    };
+    const client = new AbortController();
+    const body = new ReadableStream();
+    let upstreamSignal;
+    try {
+      const result = await tryRequestGymtrackImportRefusedCsv(
+        "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+        {
+          organizationId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+          resolveAuth: authenticated,
+          fetcher: async (url, init) => {
+            assert.match(url, /\/member-imports\/drafts\/bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb\/refused\.csv$/);
+            upstreamSignal = init.signal;
+            assert.equal(init.redirect, "error");
+            return new Response(body, { headers: { "content-type": "text/csv; charset=utf-8" } });
+          },
+        },
+        client.signal,
+      );
+      assert.equal(result.ok, true);
+      assert.equal(result.data, body);
+      assert.equal(body.locked, false);
+      assert.deepEqual(timeoutCalls, [120_000]);
+      client.abort();
+      assert.equal(upstreamSignal.aborted, true);
+    } finally {
+      AbortSignal.timeout = originalTimeout;
+    }
+  });
+});
+
+test("member import refused CSV rejects error, wrong media type and missing bodies", async () => {
+  await withApiEnv({ NEXT_PUBLIC_API_URL: "https://api.example.test" }, async () => {
+    const draftId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+    const init = (fetcher) => ({
+      organizationId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      resolveAuth: authenticated,
+      fetcher,
+    });
+    const missing = await tryRequestGymtrackImportRefusedCsv(
+      draftId,
+      init(async () => Response.json({ code: "NOT_FOUND" }, { status: 404 })),
+      new AbortController().signal,
+    );
+    assert.equal(missing.ok, false);
+    if (!missing.ok) {
+      assert.equal(missing.error.status, 404);
+      assert.equal(missing.error.code, "NOT_FOUND");
+    }
+    const wrongType = await tryRequestGymtrackImportRefusedCsv(
+      draftId,
+      init(async () => new Response("<html>", { headers: { "content-type": "text/html" } })),
+      new AbortController().signal,
+    );
+    assert.equal(wrongType.ok, false);
+    if (!wrongType.ok) assert.equal(wrongType.error.code, MALFORMED_RESPONSE_CODE);
+    const noBody = await tryRequestGymtrackImportRefusedCsv(
+      draftId,
+      init(async () => new Response(null, { status: 200, headers: { "content-type": "text/csv" } })),
+      new AbortController().signal,
+    );
+    assert.equal(noBody.ok, false);
+    if (!noBody.ok) assert.equal(noBody.error.code, MALFORMED_RESPONSE_CODE);
+  });
+});
+
 test("a pre-aborted caller signal is reported as cancelled without dispatch", async () => {
   await withApiEnv({ NEXT_PUBLIC_API_URL: "https://api.example.test" }, async () => {
     const controller = new AbortController();
@@ -767,5 +990,142 @@ test("caller abort that wins before a later timeout is still cancellation on bod
     } finally {
       AbortSignal.timeout = originalTimeout;
     }
+  });
+});
+
+const PHOTO_ORGANIZATION = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+const PHOTO_ID = "11111111-1111-4111-8111-111111111111";
+
+test("organization logo requests are dispatched for GET, PUT and DELETE with the organization header", async () => {
+  await withApiEnv({ NEXT_PUBLIC_API_URL: "https://api.example.test" }, async () => {
+    const seen = [];
+    const fetcher = async (url, init) => {
+      seen.push({ url, init });
+      if (init.method === "PUT") return Response.json({ photoVersion: PHOTO_ID });
+      if (init.method === "DELETE") return new Response(null, { status: 204 });
+      return new Response(new Uint8Array([1, 2, 3]), { headers: { "content-type": "image/webp", etag: `"${PHOTO_ID}"` } });
+    };
+    const read = await tryRequestGymtrackPhoto("/profile-photos/organization", {
+      organizationId: PHOTO_ORGANIZATION,
+      resolveAuth: authenticated,
+      fetcher,
+    });
+    assert.equal(read.ok, true);
+    const saved = await tryRequestGymtrackPhoto("/profile-photos/organization", {
+      method: "PUT",
+      organizationId: PHOTO_ORGANIZATION,
+      binaryBody: new Uint8Array([4, 5, 6]),
+      binaryContentType: "image/png",
+      resolveAuth: authenticated,
+      fetcher,
+    });
+    assert.equal(saved.ok, true);
+    const removed = await tryRequestGymtrackPhoto("/profile-photos/organization", {
+      method: "DELETE",
+      organizationId: PHOTO_ORGANIZATION,
+      resolveAuth: authenticated,
+      fetcher,
+    });
+    assert.equal(removed.ok, true);
+    assert.deepEqual(seen.map(({ url }) => url), [
+      "https://api.example.test/profile-photos/organization",
+      "https://api.example.test/profile-photos/organization",
+      "https://api.example.test/profile-photos/organization",
+    ]);
+    assert.deepEqual(seen.map(({ init }) => init.method), ["GET", "PUT", "DELETE"]);
+    for (const { init } of seen) {
+      const headers = new Headers(init.headers);
+      assert.equal(headers.get("x-organization-id"), PHOTO_ORGANIZATION);
+      assert.equal(headers.get("authorization"), `Bearer ${ACCESS_TOKEN}`);
+    }
+    assert.deepEqual([...seen[1].init.body], [4, 5, 6]);
+    assert.equal(new Headers(seen[1].init.headers).get("content-type"), "image/png");
+  });
+});
+
+test("organization logo requests without a valid organization id never dispatch", async () => {
+  await withApiEnv({ NEXT_PUBLIC_API_URL: "https://api.example.test" }, async () => {
+    let called = false;
+    const fetcher = async () => {
+      called = true;
+      return new Response(new Uint8Array([1]), { headers: { "content-type": "image/webp" } });
+    };
+    for (const [init, code] of [
+      [{}, "ORGANIZATION_SELECTION_REQUIRED"],
+      [{ organizationId: "bad-id" }, "INVALID_ORGANIZATION_ID"],
+    ]) {
+      const result = await tryRequestGymtrackPhoto("/profile-photos/organization", {
+        resolveAuth: authenticated,
+        fetcher,
+        ...init,
+      });
+      assert.equal(result.ok, false);
+      if (!result.ok) {
+        assert.equal(result.error.kind, "validation");
+        assert.equal(result.error.status, 400);
+        assert.equal(result.error.code, code);
+      }
+    }
+    assert.equal(called, false);
+  });
+});
+
+test("only the exact organization logo path is accepted and lookalikes never dispatch", async () => {
+  await withApiEnv({ NEXT_PUBLIC_API_URL: "https://api.example.test" }, async () => {
+    let called = false;
+    const fetcher = async () => {
+      called = true;
+      return new Response(new Uint8Array([1]));
+    };
+    for (const path of [
+      `/profile-photos/organization/`,
+      `/profile-photos/organization/extra`,
+      `/profile-photos/organization/${PHOTO_ORGANIZATION}`,
+      `/profile-photos/organization?organization=${PHOTO_ORGANIZATION}`,
+      `/profile-photos/organizations`,
+      `/profile-photos/organization-logo`,
+      `/profile-photos/other`,
+      `/profile-photos/me/extra`,
+    ]) {
+      const result = await tryRequestGymtrackPhoto(path, {
+        organizationId: PHOTO_ORGANIZATION,
+        resolveAuth: authenticated,
+        fetcher,
+      });
+      assert.equal(result.ok, false, path);
+      if (!result.ok) {
+        assert.equal(result.error.status, 400, path);
+        assert.equal(result.error.code, "INVALID_PHOTO", path);
+      }
+    }
+    assert.equal(called, false);
+  });
+});
+
+test("member, staff and personal photo paths still dispatch", async () => {
+  await withApiEnv({ NEXT_PUBLIC_API_URL: "https://api.example.test" }, async () => {
+    const seen = [];
+    const fetcher = async (url, init) => {
+      seen.push({ url, init });
+      return new Response(new Uint8Array([1]), { headers: { "content-type": "image/webp" } });
+    };
+    for (const [path, organizationId] of [
+      [`/profile-photos/members/${PHOTO_ID}`, PHOTO_ORGANIZATION],
+      [`/profile-photos/staff/${PHOTO_ID}`, PHOTO_ORGANIZATION],
+      [`/profile-photos/me`, undefined],
+    ]) {
+      const result = await tryRequestGymtrackPhoto(path, {
+        ...(organizationId ? { organizationId } : {}),
+        resolveAuth: authenticated,
+        fetcher,
+      });
+      assert.equal(result.ok, true, path);
+    }
+    assert.deepEqual(seen.map(({ url }) => url), [
+      `https://api.example.test/profile-photos/members/${PHOTO_ID}`,
+      `https://api.example.test/profile-photos/staff/${PHOTO_ID}`,
+      `https://api.example.test/profile-photos/me`,
+    ]);
+    assert.equal(new Headers(seen[2].init.headers).has("x-organization-id"), false);
   });
 });

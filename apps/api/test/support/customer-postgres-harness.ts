@@ -1,7 +1,7 @@
 import { ConfigService } from '@nestjs/config';
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { mkdtempSync, rmSync, statfsSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, statfsSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -101,6 +101,35 @@ async function unusedLoopbackPort(): Promise<number> {
   return address.port;
 }
 
+const START_ATTEMPTS = 3;
+
+async function startCluster(directory: string, trackPlanning: boolean): Promise<number> {
+  const log = join(directory, 'server.log');
+  for (let attempt = 1; ; attempt += 1) {
+    const port = await unusedLoopbackPort();
+    try {
+      pgRun('pg_ctl', [
+        '-D', join(directory, 'data'), '-l', log,
+        '-o', `-h 127.0.0.1 -p ${port} -c fsync=off -c synchronous_commit=off -c full_page_writes=off -c shared_buffers=256MB${trackPlanning ? ' -c shared_preload_libraries=pg_stat_statements -c pg_stat_statements.track_planning=on' : ''} -k "${directory}"`,
+        '-w', 'start',
+      ]);
+      return port;
+    } catch (error) {
+      let serverLog = '';
+      try {
+        serverLog = readFileSync(log, 'utf8');
+      } catch {
+        throw error;
+      }
+      if (attempt < START_ATTEMPTS && serverLog.includes('Address already in use')) {
+        rmSync(log, { force: true });
+        continue;
+      }
+      throw new Error(`Isolated PostgreSQL did not start: ${serverLog.slice(-2_000)}`, { cause: error });
+    }
+  }
+}
+
 function createClusterDirectory(): string {
   if (process.platform === 'linux') {
     try {
@@ -127,7 +156,7 @@ export async function startCustomerPostgres(
     throw new Error('Migration-boundary tests require a standalone cluster');
   }
   const databaseName = template ? `gymtrack_test_${randomUUID().replaceAll('-', '')}` : 'postgres';
-  const port = template ? template.port : await unusedLoopbackPort();
+  let port = template?.port ?? 0;
   let directory: string | undefined;
   let initialized = false;
   let control: ReturnType<typeof postgres> | undefined;
@@ -190,11 +219,7 @@ export async function startCustomerPostgres(
         '-D', join(directory, 'data'), '-U', 'postgres', '-A', 'trust', '--no-locale', '--no-sync', '-E', 'UTF8',
       ]);
       initialized = true;
-      pgRun('pg_ctl', [
-        '-D', join(directory, 'data'), '-l', join(directory, 'server.log'),
-        '-o', `-h 127.0.0.1 -p ${port} -c fsync=off -c synchronous_commit=off -c full_page_writes=off -c shared_buffers=256MB${options.trackPlanning ? ' -c shared_preload_libraries=pg_stat_statements -c pg_stat_statements.track_planning=on' : ''} -k "${directory}"`,
-        '-w', 'start',
-      ]);
+      port = await startCluster(directory, options.trackPlanning === true);
     }
 
     admin = customerAdmin('127.0.0.1', port, databaseName);

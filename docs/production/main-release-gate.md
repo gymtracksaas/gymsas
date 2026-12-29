@@ -4,15 +4,17 @@ Which CI results allow a release, and how to read them. The [automated release](
 
 ## 1. Policy and the GitHub rule
 
-**Policy: `release-gate` must pass for the exact candidate, whatever GitHub accepts.** GitHub matches a required check by name only. The `main` rule may still name `validation-gate`, as it did for v1.8.0. The last push to `develop` reports that same name on the same commit without any browser test, so the pull request can look ready while its full run is still going.
+**Policy: `release-gate` must pass for the exact candidate, whatever GitHub accepts.**
 
-Read the current rule before each release and report a mismatch to the owner. Do not change it as part of the release.
+**What GitHub enforces is weaker.** Read on 2026-12-27, the `main` rule requires one approval and the check `validation-gate`, not `release-gate`. GitHub matches a required check by name only. The last push to `develop` reports that same name on the same commit without any browser test, so the pull request can look ready while its full run is still going or has failed. GitHub also accepts an outdated base, a squash and a rebase. The push run refuses a squash or rebase, but only after the merge.
+
+The `production` job is the enforced backstop: it needs `release-gate` of the merged SHA. The [full comparison](../ci-cd.md#policy-and-github-enforcement) covers both branches. Read the current rule before each release and report a mismatch to the owner. Do not change it as part of the release.
 
 ```bash
 gh api repos/gymtracksaas/gymsas/rules/branches/main --jq '.[] | select(.type == "required_status_checks" or .type == "pull_request") | .parameters | {checks: [.required_status_checks[]?.context], reviews: .required_approving_review_count}'
 ```
 
-A required review stays required. An owner exception covers only the pull request it names, only when GitHub permits it, and is recorded there as an exception, not as a human review.
+The approval on `main` stays required. Only the owner's explicit OK for this release lets an admin merge without it, recorded on the pull request and never as a human review ([how](../ci-cd.md#record-review-or-an-owner-exception)). It never replaces `release-gate`.
 
 ## 2. Exact PR CI
 
@@ -43,7 +45,7 @@ The migration table and `previous-app` compare the candidate with `main`. They d
 
 - The gate counts on attempt 1. If a job needed a rerun, read the first failure, record its cause on the pull request and ask the owner before you continue.
 - A rerun of the `production` job after a stopped release is different and follows the [resume table](rollout.md#resume-an-interrupted-release).
-- `delivery-validation` skips the tests that need PostgreSQL. They must pass, with none skipped, in `database-validation (policies)`. Look into any other skipped test.
+- `delivery-validation` skips the tests that need PostgreSQL. They must pass, with none skipped, in `database-validation (release)`. Look into any other skipped test.
 - The *Proof* entry in the checks list comes from an external app, not from this gate.
 
 ## 3. Merged-main CI
@@ -58,13 +60,11 @@ Only one `production` job runs at a time, and a running one is never cancelled. 
 
 ## 4. Protected tags and release evidence
 
-Each release has one immutable `prod-v*` tag on the merged `main` SHA. A tag starts neither validation nor deployment. The automated release creates it last, so a tag on an automated release means that the live checks passed. The proof that a release is complete is the [completion checklist](rollout.md#completion-checklist), and the evidence stays in the [GitHub Release](release-record.md).
+Each release has one immutable `prod-v*` tag on the merged `main` SHA. The GitHub tag rule blocks moving and deleting one. It does not restrict who creates one, so only an authorized release may. A tag starts neither validation nor deployment. The automated release creates it last, so a tag on an automated release means that the live checks passed. The proof that a release is complete is the [completion checklist](rollout.md#completion-checklist), and the evidence stays in the [GitHub Release](release-record.md).
 
 ## 5. Rollback (GitHub Actions, Vercel, Supabase)
 
-The [automated release](rollout.md#automated-release) does not move a domain back. When it fails after a domain moved, its summary names both previous builds. Neither path reverses applied SQL.
-
-1. **Stop automated rollout:** If a new merge or rerun could start while you investigate, set repository variable `PRODUCTION_ENABLED` to `false`. It does not stop a running job. Read the job summary and the live alias/deployment state before retrying.
-2. **Contain Vercel traffic:** Record the deployment IDs serving `www.gymtrack.space` and `api.gymtrack.space`. Promote or instant-rollback each project only to a deployment that previously served production and remains compatible with the **current** PROD schema, config SHA, and credentials. Roll back API and web as a coordinated pair when possible ([vercel-controls](vercel-controls.md)).
-3. **Verify database reality:** Run the read-only [readiness check](rollout.md#readiness-check): it compares the live ledger and schema with the manifest and checks the runtime role. `pnpm db:plan:prod` works only once a tag exists on the live `main` SHA. Do not replay migrations blindly or downgrade SQL in place; forward-fix schema issues through a reviewed migration on `develop` when rollback cannot restore service safely ([database-release](database-release.md)).
-4. **Record evidence:** Update the GitHub Release on the affected `prod-v*` tag with rollback deployment IDs, smoke results, SQL head, containment actions, and the operator authorization note. Retries must target the same validated `main` SHA or a newly reviewed candidate with fresh CI — never a stale checkout.
+- Stopped release: [resume table](rollout.md#resume-an-interrupted-release).
+- Stop new runs, or a domain moved: [failure and containment](rollout.md#failure-and-containment) and [bring back the previous pair](rollout.md#bring-back-the-previous-pair).
+- SQL: [recover safely](database-release.md#5-recover-safely). A rollback never undoes it.
+- SQL by hand: [emergency recovery](emergency-recovery.md).

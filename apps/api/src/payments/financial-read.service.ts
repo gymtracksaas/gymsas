@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { and, asc, desc, eq, getTableColumns, inArray, lte, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, getTableColumns, inArray, lte, or, sql, type SQL } from 'drizzle-orm';
 import { alias, type AnyPgColumn } from 'drizzle-orm/pg-core';
 import type { AuthenticatedUser } from '../auth/auth-user.js';
 import {
@@ -14,6 +14,7 @@ import {
 } from '../database/database.service.js';
 import { reserveReadStatement } from '../database/read-budget.js';
 import {
+  customers,
   membershipPeriods,
   payments,
   periodSettlements,
@@ -35,6 +36,7 @@ import { isRecoverableReceiptTimeout, translateCustomerDatabaseError } from '../
 import type { SelectedWorkspace } from '../me/selected-workspace.js';
 import { bindStaffAdminScope } from '../staff/staff-scope.js';
 import { runObservedDatabaseTransaction } from '../telemetry/telemetry.database.js';
+import { readReceiptDetails, type ReceiptDetails } from './receipt-details.js';
 import type { FinancialQuery, PaymentQuery, PaymentState } from './validation.js';
 
 export function periodState() {
@@ -44,6 +46,10 @@ export function periodState() {
     WHEN ${periodSettlements.id} IS NOT NULL THEN 'paid'
     WHEN ${membershipPeriods.dueDate} < (now() AT TIME ZONE ${sites.timezone})::date THEN 'overdue'
     ELSE 'unpaid' END`;
+}
+
+function visiblePeriodState() {
+  return sql<PaymentState | null>`CASE WHEN ${membershipPeriods.id} IS NOT NULL THEN ${periodState()} END`;
 }
 
 const collectionSites = alias(sites, 'collection_site');
@@ -80,6 +86,12 @@ function filters(scope: CustomerScope, query: FinancialQuery) {
     query.siteId === undefined
       ? undefined
       : eq(membershipPeriods.siteId, query.siteId),
+    periodFilters(query),
+  );
+}
+
+function periodFilters(query: FinancialQuery) {
+  return and(
     query.memberId === undefined
       ? undefined
       : eq(membershipPeriods.customerId, query.memberId),
@@ -99,31 +111,25 @@ function filters(scope: CustomerScope, query: FinancialQuery) {
   );
 }
 
-function receivedDateFilters(query: PaymentQuery) {
+function receivedDateFilters(query: PaymentQuery, timezone: SQL | AnyPgColumn) {
   return and(
     query.receivedFrom === undefined
       ? undefined
       : and(
           sql`${payments.receivedAt} >= (${query.receivedFrom}::date::timestamp AT TIME ZONE 'UTC') - interval '1 day'`,
-          sql`(${payments.receivedAt} AT TIME ZONE ${collectionSites.timezone})::date >= ${query.receivedFrom}::date`,
+          sql`(${payments.receivedAt} AT TIME ZONE ${timezone})::date >= ${query.receivedFrom}::date`,
         ),
     query.receivedTo === undefined
       ? undefined
       : and(
           sql`${payments.receivedAt} < ((${query.receivedTo}::date + 1)::timestamp AT TIME ZONE 'UTC') + interval '1 day'`,
-          sql`(${payments.receivedAt} AT TIME ZONE ${collectionSites.timezone})::date <= ${query.receivedTo}::date`,
+          sql`(${payments.receivedAt} AT TIME ZONE ${timezone})::date <= ${query.receivedTo}::date`,
         ),
   );
 }
 
-function paymentFilters(scope: CustomerScope, query: PaymentQuery) {
-  return and(
-    filters(scope, query),
-    query.recordedByAuthUserId === undefined
-      ? undefined
-      : eq(payments.recordedByAuthUserId, query.recordedByAuthUserId),
-    receivedDateFilters(query),
-  );
+function collectedPredicate(scope: CustomerScope) {
+  return customerPredicate(scope, { organizationId: payments.organizationId, siteId: payments.collectedSiteId });
 }
 
 function periodRows(
@@ -160,56 +166,58 @@ function periodRows(
 async function firstLedgerPage(tx: DatabaseTransaction, organizationId: string, limit: number): Promise<PaymentRow[]> {
   const rows = await tx.select({
     payment: {
-      id: sql<string>`id`,
-      organizationId: sql<string>`organization_id`,
-      membershipPeriodId: sql<string>`membership_period_id`,
-      amountMinor: sql`amount_minor`.mapWith(payments.amountMinor),
-      currency: sql<string>`currency`,
-      method: sql<'cash'>`method`,
-      receivedAt: sql`received_at`.mapWith(payments.receivedAt),
-      recordedAt: sql`recorded_at`.mapWith(payments.recordedAt),
-      recordedByAuthUserId: sql<string>`recorded_by_auth_user_id`,
-      collectedSiteId: sql<string>`collected_site_id`,
-      backdateReason: sql<string | null>`backdate_reason`,
+      id: sql<string>`ledger.id`,
+      organizationId: sql<string>`ledger.organization_id`,
+      membershipPeriodId: sql<string>`ledger.membership_period_id`,
+      amountMinor: sql`ledger.amount_minor`.mapWith(payments.amountMinor),
+      currency: sql<string>`ledger.currency`,
+      method: sql<'cash'>`ledger.method`,
+      receivedAt: sql`ledger.received_at`.mapWith(payments.receivedAt),
+      recordedAt: sql`ledger.recorded_at`.mapWith(payments.recordedAt),
+      recordedByAuthUserId: sql<string>`ledger.recorded_by_auth_user_id`,
+      collectedSiteId: sql<string>`ledger.collected_site_id`,
+      backdateReason: sql<string | null>`ledger.backdate_reason`,
     },
-    siteId: sql<string>`site_id`,
-    memberId: sql<string>`member_id`,
-    membershipId: sql<string>`membership_id`,
-    state: sql<PaymentState>`period_state`,
+    memberId: sql<string>`ledger.member_id`,
+    membershipId: sql<string>`ledger.membership_id`,
+    memberCode: customers.memberCode,
+    state: sql<PaymentState>`ledger.period_state`,
     reversal: {
-      id: sql<string>`reversal_id`,
-      organizationId: sql<string>`organization_id`,
-      paymentId: sql<string>`id`,
-      reversedByAuthUserId: sql<string>`reversed_by_auth_user_id`,
-      reason: sql<string>`reason`,
-      reversedAt: sql`reversed_at`.mapWith(paymentReversals.reversedAt),
+      id: sql<string>`ledger.reversal_id`,
+      organizationId: sql<string>`ledger.organization_id`,
+      paymentId: sql<string>`ledger.id`,
+      reversedByAuthUserId: sql<string>`ledger.reversed_by_auth_user_id`,
+      reason: sql<string>`ledger.reason`,
+      reversedAt: sql`ledger.reversed_at`.mapWith(paymentReversals.reversedAt),
     },
-    recordedByEmail: sql<string | null>`contact_email`,
-    recordedByName: sql<string | null>`display_name`,
-    recordedByRole: sql<'owner' | 'manager' | null>`collector_role`,
-    recordedByMembershipId: sql<string | null>`collector_id`,
-  }).from(sql`private.payment_ledger_first_page(${organizationId}::uuid, ${limit}::integer)`)
-    .orderBy(sql`recorded_at DESC, id DESC`);
+    recordedByEmail: sql<string | null>`ledger.contact_email`,
+    recordedByName: sql<string | null>`ledger.display_name`,
+    recordedByRole: sql<'owner' | 'manager' | null>`ledger.collector_role`,
+    recordedByMembershipId: sql<string | null>`ledger.collector_id`,
+  }).from(sql`(SELECT * FROM private.payment_ledger_first_page(${organizationId}::uuid, ${limit}::integer) LIMIT ${limit}::integer) AS ledger`)
+    .leftJoin(customers, and(
+      sql`${customers.organizationId} = ledger.organization_id`,
+      sql`${customers.id} = ledger.member_id`,
+    ))
+    .orderBy(sql`ledger.recorded_at DESC, ledger.id DESC`);
   return rows.map(row => ({ ...row, reversal: row.reversal?.id ? row.reversal : null }));
 }
 
 function ledgerPage(tx: DatabaseTransaction, scope: CustomerScope, query: PaymentQuery) {
   const needsPeriodJoin =
-    scope.role !== 'owner' ||
-    query.siteId !== undefined ||
     query.memberId !== undefined ||
     query.membershipId !== undefined ||
     query.dateFrom !== undefined ||
     query.dateTo !== undefined ||
-    query.state !== undefined;
-  const needsPeriodSiteJoin = query.state === 'overdue' || query.state === 'unpaid';
-  const needsCollectionSiteJoin =
-    scope.role !== 'owner' ||
-    query.receivedFrom !== undefined ||
-    query.receivedTo !== undefined;
+    query.state !== undefined ||
+    (scope.role !== 'owner' && query.periodId !== undefined);
+  const filtersReceivedDate = query.receivedFrom !== undefined || query.receivedTo !== undefined;
+  const collectionSiteMayBeHidden = scope.role !== 'owner' && needsPeriodJoin;
+  const needsPeriodSiteJoin = query.state === 'overdue' || query.state === 'unpaid' ||
+    (collectionSiteMayBeHidden && filtersReceivedDate);
 
-  if (query.view === 'ledger' && !needsPeriodJoin && !needsCollectionSiteJoin &&
-      !query.periodId && !query.recordedByAuthUserId && !query.reversal &&
+  if (query.view === 'ledger' && scope.role === 'owner' && !needsPeriodJoin && !filtersReceivedDate &&
+      !query.siteId && !query.periodId && !query.recordedByAuthUserId && !query.reversal &&
       !query.afterId && !query.beforeId && query.offset === 0) {
     return firstLedgerPage(tx, scope.organizationId, query.limit + 1);
   }
@@ -237,8 +245,8 @@ function ledgerPage(tx: DatabaseTransaction, scope: CustomerScope, query: Paymen
       ),
     );
   }
-  if (needsCollectionSiteJoin) {
-    base.innerJoin(
+  if (filtersReceivedDate) {
+    base.leftJoin(
       collectionSites,
       and(
         eq(collectionSites.organizationId, payments.organizationId),
@@ -247,18 +255,25 @@ function ledgerPage(tx: DatabaseTransaction, scope: CustomerScope, query: Paymen
     );
   }
 
-  const pageFilters = needsPeriodJoin
-    ? paymentFilters(scope, query)
-    : and(
-        eq(payments.organizationId, scope.organizationId),
-        query.periodId === undefined
-          ? undefined
-          : eq(payments.membershipPeriodId, query.periodId),
-        query.recordedByAuthUserId === undefined
-          ? undefined
-          : eq(payments.recordedByAuthUserId, query.recordedByAuthUserId),
-        receivedDateFilters(query),
-      );
+  const pageFilters = and(
+    needsPeriodJoin
+      ? and(customerPredicate(scope, membershipPeriods), periodFilters(query))
+      : and(
+          collectedPredicate(scope),
+          query.periodId === undefined
+            ? undefined
+            : eq(payments.membershipPeriodId, query.periodId),
+        ),
+    query.siteId === undefined
+      ? undefined
+      : eq(payments.collectedSiteId, query.siteId),
+    query.recordedByAuthUserId === undefined
+      ? undefined
+      : eq(payments.recordedByAuthUserId, query.recordedByAuthUserId),
+    receivedDateFilters(query, collectionSiteMayBeHidden
+      ? sql`COALESCE(${collectionSites.timezone}, ${sites.timezone})`
+      : collectionSites.timezone),
+  );
 
   const cursor = query.afterId ?? query.beforeId;
   const anchor = alias(payments, 'ledger_anchor');
@@ -286,10 +301,11 @@ function ledgerPage(tx: DatabaseTransaction, scope: CustomerScope, query: Paymen
   return tx
     .select({
       payment: { ...rows.payment },
-      siteId: membershipPeriods.siteId,
+      collectionSiteId: collectionSites.id,
       memberId: membershipPeriods.customerId,
       membershipId: membershipPeriods.membershipId,
-      state: periodState(),
+      memberCode: customers.memberCode,
+      state: visiblePeriodState(),
       reversal: paymentReversals,
       recordedByEmail: collector.contactEmail,
       recordedByName: collector.displayName,
@@ -297,21 +313,21 @@ function ledgerPage(tx: DatabaseTransaction, scope: CustomerScope, query: Paymen
       recordedByMembershipId: collector.id,
     })
     .from(rows)
-    .innerJoin(
+    .leftJoin(
       membershipPeriods,
       and(
         eq(membershipPeriods.organizationId, rows.payment.organizationId),
         eq(membershipPeriods.id, rows.payment.membershipPeriodId),
       ),
     )
-    .innerJoin(
+    .leftJoin(
       sites,
       and(
         eq(sites.organizationId, membershipPeriods.organizationId),
         eq(sites.id, membershipPeriods.siteId),
       ),
     )
-    .innerJoin(
+    .leftJoin(
       collectionSites,
       and(
         eq(collectionSites.organizationId, rows.payment.organizationId),
@@ -330,6 +346,13 @@ function ledgerPage(tx: DatabaseTransaction, scope: CustomerScope, query: Paymen
       and(
         eq(paymentReversals.organizationId, rows.payment.organizationId),
         eq(paymentReversals.paymentId, rows.payment.id),
+      ),
+    )
+    .leftJoin(
+      customers,
+      and(
+        eq(customers.organizationId, membershipPeriods.organizationId),
+        eq(customers.id, membershipPeriods.customerId),
       ),
     )
     .leftJoinLateral(collector, sql`true`)
@@ -377,19 +400,20 @@ async function selectedLedgerCollector(tx: DatabaseTransaction, scope: CustomerS
   return collector ? ledgerCollector(authUserId, { displayName: collector.displayName ?? null, role: collector.role ?? null }) : null;
 }
 
-function paymentRows(
+function paymentRow(
   tx: DatabaseTransaction,
   scope: CustomerScope,
-  query: PaymentQuery,
+  id: string,
 ) {
   const collector = paymentCollector(tx, payments);
   return tx
     .select({
       payment: payments,
-      siteId: membershipPeriods.siteId,
+      collectionSiteId: collectionSites.id,
       memberId: membershipPeriods.customerId,
       membershipId: membershipPeriods.membershipId,
-      state: periodState(),
+      memberCode: customers.memberCode,
+      state: visiblePeriodState(),
       reversal: paymentReversals,
       recordedByEmail: collector.contactEmail,
       recordedByName: collector.displayName,
@@ -397,21 +421,21 @@ function paymentRows(
       recordedByMembershipId: collector.id,
     })
     .from(payments)
-    .innerJoin(
+    .leftJoin(
       membershipPeriods,
       and(
         eq(membershipPeriods.organizationId, payments.organizationId),
         eq(membershipPeriods.id, payments.membershipPeriodId),
       ),
     )
-    .innerJoin(
+    .leftJoin(
       sites,
       and(
         eq(sites.organizationId, membershipPeriods.organizationId),
         eq(sites.id, membershipPeriods.siteId),
       ),
     )
-    .innerJoin(
+    .leftJoin(
       collectionSites,
       and(
         eq(collectionSites.organizationId, payments.organizationId),
@@ -432,8 +456,20 @@ function paymentRows(
         eq(paymentReversals.paymentId, payments.id),
       ),
     )
+    .leftJoin(
+      customers,
+      and(
+        eq(customers.organizationId, membershipPeriods.organizationId),
+        eq(customers.id, membershipPeriods.customerId),
+      ),
+    )
     .leftJoinLateral(collector, sql`true`)
-    .where(paymentFilters(scope, query));
+    .where(and(
+      eq(payments.organizationId, scope.organizationId),
+      eq(payments.id, id),
+      or(customerPredicate(scope, membershipPeriods), collectedPredicate(scope)),
+    ))
+    .limit(1);
 }
 
 type PeriodRow = {
@@ -445,10 +481,11 @@ type PeriodRow = {
 };
 type PaymentRow = {
   payment: typeof payments.$inferSelect;
-  siteId: string;
-  memberId: string;
-  membershipId: string;
-  state: PaymentState;
+  collectionSiteId?: string | null;
+  memberId: string | null;
+  membershipId: string | null;
+  memberCode: number | null;
+  state: PaymentState | null;
   reversal: typeof paymentReversals.$inferSelect | null;
   recordedByEmail: string | null;
   recordedByName: string | null;
@@ -470,7 +507,25 @@ function periodResource(row: PeriodRow) {
   };
 }
 
-function paymentResource(row: PaymentRow) {
+async function paymentResources(
+  tx: DatabaseTransaction,
+  scope: CustomerScope,
+  rows: PaymentRow[],
+  limit: number,
+  budget?: IdentityReadBudget,
+) {
+  const hidden = scope.role === 'owner' ? [] : rows.slice(0, limit)
+    .filter((row) => row.memberId === null || row.collectionSiteId === null)
+    .map((row) => row.payment.id);
+  if (hidden.length === 0) return rows.map((row) => paymentResource(row, null));
+  await reserveReadStatement(tx, budget);
+  const receipts = await runObservedDatabaseTransaction('payment_receipt_details', async () =>
+    readReceiptDetails(tx, scope.organizationId, hidden),
+  );
+  return rows.map((row) => paymentResource(row, receipts.get(row.payment.id) ?? null));
+}
+
+function paymentResource(row: PaymentRow, receiptDetails: ReceiptDetails | null) {
   const { amountMinor, receivedAt, recordedAt, ...fields } = row.payment;
   return {
     ...fields,
@@ -484,10 +539,12 @@ function paymentResource(row: PaymentRow) {
       role: row.recordedByRole ?? null,
       identified: row.recordedByMembershipId != null,
     },
-    siteId: row.siteId,
+    siteId: row.payment.collectedSiteId,
     memberId: row.memberId,
     membershipId: row.membershipId,
+    memberCode: row.memberCode?.toString() ?? receiptDetails?.memberCode ?? null,
     periodState: row.state,
+    receiptDetails,
     reversal:
       row.reversal === null
         ? null
@@ -525,14 +582,16 @@ export async function readPayment(
   tx: DatabaseTransaction,
   scope: CustomerScope,
   id: string,
+  budget?: IdentityReadBudget,
 ) {
-  const query: PaymentQuery = { limit: 1, offset: 0 };
-  const [row] = await paymentRows(tx, scope, query)
-    .$dynamic()
-    .where(and(paymentFilters(scope, query), eq(payments.id, id)))
-    .limit(1);
-  if (!row) throw new CustomerDomainError('NOT_FOUND');
-  return paymentResource(row);
+  const [payment] = await paymentResources(tx, scope, await paymentRow(tx, scope, id), 1, budget);
+  if (!payment) throw new CustomerDomainError('NOT_FOUND');
+  return payment;
+}
+
+async function hiddenCollectionSite(tx: DatabaseTransaction, organizationId: string, paymentId: string) {
+  const receipt = (await readReceiptDetails(tx, organizationId, [paymentId])).get(paymentId);
+  return receipt ? { name: receipt.siteName, timezone: receipt.timezone } : undefined;
 }
 
 export const cashSummaryPermission = {
@@ -1128,12 +1187,6 @@ async function dashboardCashProjectionRows(
  * Financial reads for legacy Owner/Manager staff and, since GYM-93, for custom
  * roles holding the exact action permission of the route.
  *
- * Every read declares its own action, so a role that holds `periods.read` but
- * not `payments.read` cannot read receipts, and a role that holds only
- * `payments.read` cannot read receipts either: the receipt query joins the
- * membership periods it reports on, and that join is separately enforced on
- * `periods.read`.
- *
  * The rollout state is injected; its default (used by direct construction) is
  * the disabled state, so custom roles are denied unless a deployment has
  * explicitly activated the exact action.
@@ -1257,7 +1310,7 @@ export class FinancialReadService {
           const pageRows = await runObservedDatabaseTransaction('payments_ledger_page', async () =>
             ledgerPage(tx, scope, query),
           );
-          const rows = pageRows.map(paymentResource);
+          const rows = await paymentResources(tx, scope, pageRows, query.limit, budget);
           if (collectorId === undefined) return { rows, selectedCollector: undefined };
           const first = rows[0]?.recordedBy;
           if (first) return { rows, selectedCollector: first.identified ? ledgerCollector(collectorId, first) : null };
@@ -1364,31 +1417,63 @@ export class FinancialReadService {
           false,
           this.rbacRollout,
         );
-        const period = await readPeriod(tx, scope, id);
-        if (!checkout) return period;
-        if (!period.paymentId || !isCustomerPermissionEffective(scope,
+        const current = await readPeriod(tx, scope, id);
+        if (!checkout) return current;
+        if (!current.paymentId || !isCustomerPermissionEffective(scope,
           { resource: 'memberships', permission: 'payments.read' }, this.rbacRollout)) {
-          return { period, receipt: null };
+          return { period: current, receipt: null };
         }
-        const paymentId = period.paymentId;
-        const [payment] = await tx.transaction(async (section) => {
+        const paymentId = current.paymentId;
+        let period = current;
+        const [original] = await tx.execute<{
+          beforeStartsOn: string;
+          beforeEndsOnExclusive: string;
+          beforeDueDate: string;
+        }>(sql`
+          SELECT ep.before_starts_on::text AS "beforeStartsOn",
+            ep.before_ends_on_exclusive::text AS "beforeEndsOnExclusive",
+            ep.before_due_date::text AS "beforeDueDate"
+          FROM app.site_closure_extension_periods ep
+          JOIN app.site_closure_extensions e
+            ON e.organization_id = ep.organization_id AND e.id = ep.extension_id
+          WHERE ep.organization_id = ${scope.organizationId}
+            AND ep.period_id = ${id}
+          ORDER BY e.created_at, e.id
+          LIMIT 1
+        `);
+        if (original) {
+          period = {
+            ...period,
+            startsOn: original.beforeStartsOn,
+            endsOnExclusive: original.beforeEndsOnExclusive,
+            dueDate: original.beforeDueDate,
+          };
+        }
+        const [receipt] = await tx.transaction(async (section) => {
           await section.execute(sql`SET LOCAL statement_timeout = '2s'`);
-          return section.select({
+          const [payment] = await section.select({
             id: payments.id, amount: payments.amountMinor, receivedAt: payments.receivedAt,
-            reversalId: paymentReversals.id,
+            reversalId: paymentReversals.id, collectedSiteId: payments.collectedSiteId,
+            siteName: sites.name, timezone: sites.timezone,
           }).from(payments)
-            .innerJoin(sites, and(eq(sites.organizationId, payments.organizationId), eq(sites.id, payments.collectedSiteId)))
+            .leftJoin(sites, and(eq(sites.organizationId, payments.organizationId), eq(sites.id, payments.collectedSiteId)))
             .leftJoin(paymentReversals, and(eq(paymentReversals.organizationId, payments.organizationId),
               eq(paymentReversals.paymentId, payments.id)))
             .where(and(eq(payments.organizationId, organizationId), eq(payments.membershipPeriodId, id),
               eq(payments.id, paymentId)));
+          if (!payment) return [];
+          const site = payment.siteName !== null && payment.timezone !== null
+            ? { name: payment.siteName, timezone: payment.timezone }
+            : await hiddenCollectionSite(section, organizationId, payment.id);
+          return site ? [{ payment, site: { id: payment.collectedSiteId, ...site } }] : [];
         }).catch((error: unknown) => {
           if (!isRecoverableReceiptTimeout(error)) throw error;
           return [];
         });
-        return { period, receipt: payment ? {
-          id: payment.id, amountMinor: payment.amount.toString(),
-          receivedAt: payment.receivedAt.toISOString(), reversed: payment.reversalId !== null,
+        return { period, receipt: receipt ? {
+          id: receipt.payment.id, amountMinor: receipt.payment.amount.toString(),
+          receivedAt: receipt.payment.receivedAt.toISOString(), reversed: receipt.payment.reversalId !== null,
+          site: receipt.site,
         } : null };
       }, budget);
     } catch (error) {
@@ -1423,7 +1508,7 @@ export class FinancialReadService {
           this.rbacRollout,
         );
         if (scope.role === 'owner') await bindStaffAdminScope(tx, scope);
-        return readPayment(tx, scope, id);
+        return readPayment(tx, scope, id, budget);
       }, budget);
     } catch (error) {
       if (error instanceof CredentialGateReadException) throw error;

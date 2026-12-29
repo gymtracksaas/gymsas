@@ -21,6 +21,7 @@ import {
   type DashboardNavigation,
 } from "./dashboard-navigation";
 import { DashboardBrand } from "./dashboard-brand";
+import { GymLogo } from "./gym-logo";
 
 const FOCUS_RING =
   "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background";
@@ -29,6 +30,8 @@ export interface SidebarPanelProps {
   activeKey: DashboardNavKey;
   navigation: DashboardNavigation;
   neutral: boolean;
+  organizationId?: string;
+  organizationLogoVersion?: string;
   organizationName: string;
   roleLabel: string;
   siteSummary: string | null;
@@ -41,6 +44,8 @@ export function SidebarPanel({
   neutral,
   onClose,
   onNavigate,
+  organizationId,
+  organizationLogoVersion,
   organizationName,
   roleLabel,
   siteSummary,
@@ -78,9 +83,7 @@ export function SidebarPanel({
         </div>
       ) : (
         <div className={cn("flex min-h-12 items-center gap-3", collapsed ? "justify-center" : "px-2")}>
-          <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-card">
-            <BuildingMark />
-          </span>
+          <GymLogo logoVersion={organizationLogoVersion} organizationId={organizationId} organizationName={organizationName} />
           <div className={collapsed ? "sr-only" : "min-w-0 flex-1"}>
             <p className="line-clamp-2 text-sm leading-snug font-semibold break-words">{organizationName}</p>
             <p className="mt-0.5 text-xs break-words text-muted-foreground">
@@ -128,22 +131,6 @@ export function SidebarPanel({
   );
 }
 
-function BuildingMark() {
-  return (
-    <svg
-      aria-hidden="true"
-      className="size-[18px]"
-      fill="none"
-      stroke="currentColor"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      strokeWidth="1.7"
-      viewBox="0 0 24 24"
-    >
-      <path d="M4 21V5a1 1 0 0 1 1-1h8a1 1 0 0 1 1 1v16M14 9h5a1 1 0 0 1 1 1v11M2 21h20M8 8h2M8 12h2M8 16h2" />
-    </svg>
-  );
-}
 
 function LinkPendingIndicator() {
   const { pending } = useLinkStatus();
