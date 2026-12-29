@@ -29,6 +29,11 @@ export async function seedCustomerScopeFixture(admin: CustomerPostgresAdmin): Pr
     (${rif},'Rif','rif-scope','active'),
     (${suspendedOrg},'Suspended','suspended-scope','suspended'),
     (${provisioningOrg},'Provisioning','provisioning-scope','provisioning')`;
+  await admin`INSERT INTO app.organization_setup_checklists(organization_id, hidden) VALUES
+    (${atlas}, true),
+    (${rif}, true),
+    (${suspendedOrg}, true),
+    (${provisioningOrg}, true)`;
   await admin`INSERT INTO app.sites(id,organization_id,name) VALUES
     (${atlasOne},${atlas},'Atlas One'),
     (${atlasTwo},${atlas},'Atlas Two'),

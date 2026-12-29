@@ -868,6 +868,9 @@ function seedFixtures(adminDatabaseUrl: string): void {
       INSERT INTO app.organizations(id, name, slug, status) VALUES
         ('00000000-0000-4000-8000-000000000001', 'Gymtrack Atlas', 'gym90-atlas', 'active'),
         ('00000000-0000-4000-8000-000000000003', 'Gymtrack Suspended', 'gym90-suspended', 'suspended');
+      INSERT INTO app.organization_setup_checklists(organization_id, hidden) VALUES
+        ('00000000-0000-4000-8000-000000000001', true),
+        ('00000000-0000-4000-8000-000000000003', true);
       INSERT INTO app.sites(id, organization_id, name) VALUES
         ('00000000-0000-4000-8000-000000000020', '00000000-0000-4000-8000-000000000001', 'Atlas One'),
         ('00000000-0000-4000-8000-000000000021', '00000000-0000-4000-8000-000000000001', 'Atlas Two'),
@@ -922,6 +925,10 @@ function seedFixtures(adminDatabaseUrl: string): void {
       ('${JOURNEY_ORGANIZATIONS.primary.id}', 'Journey Atlas Primary', 'journey-atlas-primary', 'active'),
       ('${JOURNEY_ORGANIZATIONS.secondary.id}', 'Journey Atlas Secondary', 'journey-atlas-secondary', 'active'),
       ('${JOURNEY_ORGANIZATIONS.suspended.id}', 'Journey Atlas Suspended', 'journey-atlas-suspended', 'suspended');
+    INSERT INTO app.organization_setup_checklists(organization_id, hidden) VALUES
+      ('${JOURNEY_ORGANIZATIONS.primary.id}', true),
+      ('${JOURNEY_ORGANIZATIONS.secondary.id}', true),
+      ('${JOURNEY_ORGANIZATIONS.suspended.id}', true);
     INSERT INTO app.sites(id, organization_id, name) VALUES
       ('${JOURNEY_SITES.primary.id}', '${JOURNEY_SITES.primary.organizationId}', 'Journey Primary One'),
       ('${JOURNEY_SITES.secondary.id}', '${JOURNEY_SITES.secondary.organizationId}', 'Journey Primary Two'),

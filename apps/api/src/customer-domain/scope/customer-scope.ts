@@ -126,6 +126,8 @@ type SelectedScopeWorkspaceRow = {
   photoVersion?: string | null;
   organizationCount: number;
   sectionTimeoutSet?: boolean;
+  setupChecklistVisible?: boolean;
+  setupChecklistSkippedStaff?: boolean;
 };
 
 export async function resolveScopeWithWorkspace(
@@ -134,7 +136,12 @@ export async function resolveScopeWithWorkspace(
   organizationId: string,
   rollout: RbacRolloutState,
   sectionTimeoutMs?: number,
-): Promise<{ scope: CustomerScope; workspace: SelectedWorkspace | null; sectionTimeoutSet?: boolean }> {
+): Promise<{
+  scope: CustomerScope;
+  workspace: SelectedWorkspace | null;
+  sectionTimeoutSet?: boolean;
+  setupChecklist?: { visible: boolean; skippedSteps: 'staff'[] };
+}> {
   const [row] = await runObservedDatabaseTransaction('customer_workspace', async () => tx.execute<SelectedScopeWorkspaceRow>(sql`
     SELECT
       m.id AS "membershipId",
@@ -177,13 +184,18 @@ export async function resolveScopeWithWorkspace(
       ${visibleMembershipCount(user.id, rollout)} AS "organizationCount"
       ${sectionTimeoutMs === undefined
         ? sql``
-        : sql`, (CASE WHEN m.role IS NOT NULL THEN ${statementTimeoutConfigSql(sectionTimeoutMs)} END) IS NOT NULL AS "sectionTimeoutSet"`
+        : sql`, (CASE WHEN m.role IS NOT NULL THEN ${statementTimeoutConfigSql(sectionTimeoutMs)} END) IS NOT NULL AS "sectionTimeoutSet",
+      (CASE WHEN m.role = 'owner' THEN (c.organization_id IS NULL OR NOT c.hidden) ELSE false END) AS "setupChecklistVisible",
+      (CASE WHEN m.role = 'owner' THEN COALESCE(c.skipped_staff, false) ELSE false END) AS "setupChecklistSkippedStaff"`
       }
     FROM app.staff_memberships AS m
     JOIN app.organizations AS o ON o.id = m.organization_id
     LEFT JOIN app.staff_roles AS r ON r.id = m.custom_role_id
       AND r.organization_id = m.organization_id
     LEFT JOIN app.organization_cash_settings AS cs ON cs.organization_id = o.id
+    ${sectionTimeoutMs === undefined
+      ? sql``
+      : sql`LEFT JOIN app.organization_setup_checklists AS c ON c.organization_id = o.id`}
     WHERE m.organization_id = ${organizationId}
       AND m.auth_user_id = ${user.id}
       AND m.revoked_at IS NULL
@@ -226,7 +238,16 @@ export async function resolveScopeWithWorkspace(
       announcementSummary: row.announcementSummary,
     }],
   }, user, organizationId, rollout);
-  return sectionTimeoutMs === undefined ? { scope, workspace } : { scope, workspace, sectionTimeoutSet: row.sectionTimeoutSet === true };
+  if (sectionTimeoutMs === undefined) return { scope, workspace };
+  return {
+    scope,
+    workspace,
+    sectionTimeoutSet: row.sectionTimeoutSet === true,
+    setupChecklist: {
+      visible: row.setupChecklistVisible === true,
+      skippedSteps: row.setupChecklistSkippedStaff === true ? ['staff'] : [],
+    },
+  };
 }
 
 const scopeColumns = {
