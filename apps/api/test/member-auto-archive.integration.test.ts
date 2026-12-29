@@ -538,30 +538,33 @@ describe('automatic archive storage', () => {
           last_batch_at = now() - interval '3 days'
       WHERE singleton`;
     await admin`UPDATE private.member_auto_archive_work
-      SET notice_delivered_at = now() - interval '3 days',
-          next_action_at = now() - interval '1 minute'
+      SET notice_delivered_at = now() - interval '4 days',
+          next_action_at = now() + interval '4 days'
       WHERE customer_id = ${member.id}`;
-    const deliveredBeforeThree = await workRow(member.id);
+    const beforeThree = await workRow(member.id);
     const kept = await runBatch(1);
-    expect(kept).toMatchObject({ claimed: 1, noticed: 0, archived: 0 });
-    const afterThree = await workRow(member.id);
-    expect(afterThree).toMatchObject({ revision: initial?.revision, notice_revision: initial?.revision });
-    expect(afterThree?.notice_delivered_at?.toISOString()).toBe(deliveredBeforeThree?.notice_delivered_at?.toISOString());
-    const [threeFuture] = await admin<{ future: boolean }[]>`
-      SELECT next_action_at > now() AS future FROM private.member_auto_archive_work WHERE customer_id = ${member.id}`;
-    expect(threeFuture?.future).toBe(true);
+    expect(kept).toMatchObject({ claimed: 0, noticed: 0, archived: 0 });
+    expect(await workRow(member.id)).toEqual(beforeThree);
+    const [current] = await admin<{ current: boolean }[]>`
+      SELECT w.notice_delivered_at >= l.epoch_started_at AS current
+      FROM private.member_auto_archive_work w
+      JOIN private.member_auto_archive_lease l ON l.singleton
+      WHERE w.customer_id = ${member.id}`;
+    expect(current?.current).toBe(true);
 
     await admin`UPDATE private.member_auto_archive_lease
       SET last_batch_at = now() - interval '6 days' WHERE singleton`;
     await admin`UPDATE private.member_auto_archive_work
-      SET next_action_at = now() - interval '1 minute' WHERE customer_id = ${member.id}`;
+      SET notice_delivered_at = now() - interval '8 days 1 hour',
+          next_action_at = now() - interval '1 minute'
+      WHERE customer_id = ${member.id}`;
     const voided = await runBatch(1);
     expect(voided).toMatchObject({ claimed: 1, noticed: 1, archived: 0 });
     const afterSix = await workRow(member.id);
     expect(afterSix?.revision).not.toBe(initial?.revision);
     expect(afterSix?.notice_revision).toBe(afterSix?.revision);
     expect(afterSix?.notice_delivered_at?.getTime()).toBeGreaterThan(
-      deliveredBeforeThree?.notice_delivered_at?.getTime() ?? 0,
+      beforeThree?.notice_delivered_at?.getTime() ?? 0,
     );
     expect(await archivedAt(member.id)).toBeNull();
 
@@ -594,7 +597,9 @@ describe('automatic archive storage', () => {
 
     await admin`UPDATE app.organizations SET status = 'suspended' WHERE id = ${gym.org}`;
     await admin`UPDATE private.member_auto_archive_work
-      SET next_action_at = now() - interval '1 minute' WHERE customer_id = ${member.id}`;
+      SET notice_delivered_at = now() - interval '8 days 1 hour',
+          next_action_at = now() - interval '1 minute'
+      WHERE customer_id = ${member.id}`;
     const parkedRun = await runBatch(1);
     expect(parkedRun).toMatchObject({ claimed: 1, noticed: 0, archived: 0 });
     const parked = await workRow(member.id);
@@ -843,7 +848,7 @@ describe('automatic archive storage', () => {
     const gym = await createAutoGym();
     const member = await addAutoMember(gym, '2025-01-10T12:00:00.000Z');
     await addCoverage(gym, member.id, '2025-01-10', '2025-07-10');
-    const leaseBefore = await admin`SELECT to_jsonb(l) AS row FROM private.member_auto_archive_lease WHERE singleton`;
+    const leaseBefore = await admin`SELECT to_jsonb(l) AS row FROM private.member_auto_archive_lease l WHERE singleton`;
     let failure: unknown;
     try {
       await archiveDb.begin(async (tx) => {
@@ -860,7 +865,7 @@ describe('automatic archive storage', () => {
     expect(await admin`SELECT 1 FROM app.member_archive_events WHERE organization_id = ${gym.org}`).toHaveLength(0);
     expect(await admin`SELECT 1 FROM app.staff_notifications WHERE organization_id = ${gym.org}`).toHaveLength(0);
     expect(await admin`SELECT 1 FROM private.member_auto_archive_digests WHERE organization_id = ${gym.org}`).toHaveLength(0);
-    expect(await admin`SELECT to_jsonb(l) AS row FROM private.member_auto_archive_lease WHERE singleton`).toEqual(leaseBefore);
+    expect(await admin`SELECT to_jsonb(l) AS row FROM private.member_auto_archive_lease l WHERE singleton`).toEqual(leaseBefore);
 
     const [alert] = await archiveDb<{ added: number }[]>`
       SELECT private.report_member_auto_archive_alert('failed') AS added`;
