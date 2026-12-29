@@ -4,6 +4,12 @@ This is the current, authoritative guide: the guarded manual premerge DEV proced
 
 Agents follow [local verification](../AGENTS.md#local-verification). Review SQL, grants, RLS and query paths from source by default. App startup, database access and registration that starts PostgreSQL require an explicit request. Report pending checks and keep migration gates in place.
 
+## Gym export coverage
+
+When adding, dropping or renaming a GymTrack table, update the [gym export inventory](../scripts/db/gym-export.json) with one decision and its reason. Inclusion identifies a source for owner-visible fields only. It grants no access. Keep column allowlists, tenant checks and sensitive field exclusions in the export implementation. Supabase-managed schemas are outside this inventory.
+
+Run `node --test scripts/db/gym-export.test.mjs` against the latest registered catalog. The isolated database suite also compares the inventory with migrated PostgreSQL tables independently of the catalog filters.
+
 ## Local application development
 
 Local web and API use shared Supabase DEV Auth and PostgreSQL. No local PostgreSQL, Supabase stack or Docker is required. API runs at `http://localhost:3001`; web at `http://localhost:3000`.
