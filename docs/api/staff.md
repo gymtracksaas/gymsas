@@ -34,6 +34,18 @@ scoped to another organization fails closed.
 `rolePreset: "cashier"`, never both. It answers `provisioned` or
 `reconciliation_required`; reuse the same key and input to reconcile.
 
+### Transaction boundary
+
+The 2026-12-29 source review confirmed that creation remains a sequence of short
+identity-bound transactions around the external Supabase Auth and email calls:
+reserve the operation, create the provider principal, finalize membership and
+credential intent, set the initial credential, then record delivery. The
+organization mutex is not held across provider or mail I/O, and retries converge
+through the reserved principal and idempotency keys. Collapsing these stages into
+one transaction would hold a four-slot pool connection during network calls and
+weaken reconciliation after an unknown outcome, so no safe merge was made.
+Measure the hosted route before changing this flow.
+
 The Caissier preset needs at least one site from the active organization. It grants
 `members.create`, `members.read`, `memberships.create`, `memberships.read`,
 `plans.read`, `periods.read`, `periods.generate` and `payments.collect`. Creation

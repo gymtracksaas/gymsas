@@ -166,6 +166,66 @@ test("signed read callers cover member imports and the other mapped resources", 
   });
 });
 
+test("signed action callers distinguish registration, renewal, collection and staff creation", async () => {
+  const key = "test-only-signing-key".repeat(2);
+  const organizationId = "00000000-0000-4000-8000-000000000001";
+  const memberId = "00000000-0000-4000-8000-000000000002";
+  const staffId = "00000000-0000-4000-8000-000000000003";
+  const cases = [
+    ["POST", "/members/register-and-collect", "web.members.register"],
+    ["POST", `/membership-deadlines/${memberId}/renewal`, "web.deadlines.renew"],
+    ["POST", "/payments", "web.payments.collect"],
+    ["POST", "/staff", "web.staff.create"],
+    ["POST", "/members", "web.members.create"],
+    ["PATCH", `/members/${memberId}`, "web.members.update"],
+    ["POST", `/members/${memberId}/archive`, "web.members.archive"],
+    ["POST", `/payments/${memberId}/reversals`, "web.payments.reverse"],
+    ["POST", `/staff/${staffId}/deactivate`, "web.staff.deactivate"],
+    ["POST", "/closures/preview?page=1", "web.closures.preview"],
+    ["POST", `/member-imports/inspect?siteId=${memberId}`, "web.memberimports.inspect"],
+    ["POST", "/v1/me/password-change", "web.credentials.change"],
+    ["POST", "/session/activity", "web.session.activity"],
+    ["DELETE", "/profile-photos/me", "web.profilephotos.delete"],
+    ["POST", "/v1/admin/organizations/example/approve", "web.admin.write"],
+  ];
+  await withApiEnv({ NEXT_PUBLIC_API_URL: "https://api.example.test", GYMTRACK_TRACE_SIGNING_KEY: key }, async () => {
+    for (const [method, path, caller] of cases) {
+      let headers;
+      const result = await tryRequestGymtrackApi(path, {
+        method,
+        organizationId,
+        body: method === "DELETE" ? undefined : {},
+        resolveAuth: authenticated,
+        fetcher: async (_, init) => {
+          headers = init.headers;
+          return Response.json({});
+        },
+      });
+      assert.equal(result.ok, true, `${method} ${path}`);
+      assert.equal(headers["x-gymtrack-caller"], caller, `${method} ${path}`);
+      const [time, signature] = headers["x-gymtrack-trace-signature"].split(".");
+      assert.equal(
+        signature,
+        createHmac("sha256", key).update(`${time}.${caller}.${headers.traceparent}`).digest("hex"),
+        `${method} ${path}`,
+      );
+    }
+    let fallbackHeaders;
+    const fallback = await tryRequestGymtrackApi("/members/unmapped-action", {
+      method: "POST",
+      organizationId,
+      body: {},
+      resolveAuth: authenticated,
+      fetcher: async (_, init) => {
+        fallbackHeaders = init.headers;
+        return Response.json({});
+      },
+    });
+    assert.equal(fallback.ok, true);
+    assert.equal(fallbackHeaders["x-gymtrack-caller"], "web.action");
+  });
+});
+
 test("trailing slashes in the configured base URL never leak into the request path", async () => {
   await withApiEnv(
     { NEXT_PUBLIC_API_URL: "https://api.example.test" + "/".repeat(100000) },

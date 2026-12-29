@@ -118,6 +118,10 @@ upcoming, six expired and six overdue deadlines, then the cash summary.
   savepoint. Keep `membership_periods` where it is: moving it behind the page limit
   gave no consistent gain.
 - Cash comes from the [cash projection](payments.md#cash-summary).
+- The 2026-12-29 source review reconfirmed the six-statement healthy Owner path
+  and the heavy-lane cap of two concurrent dashboards. No further low-risk
+  statement merge was identified; use hosted panels `7` and `34` with the
+  section counters before changing a timeout or transaction boundary.
 
 ### Setup checklist
 

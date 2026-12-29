@@ -1050,16 +1050,26 @@ describe('telemetry trace trust boundary', () => {
     expect(point?.value.count).toBe(1);
   });
 
-  it('accepts signed callers for the added web read resources', async () => {
+  it('accepts signed callers for web reads and allowlisted actions', async () => {
     const key = 'test-only-signing-key'.repeat(2);
-    const callers = [
-      'web.memberimports',
-      'web.announcements',
-      'web.profilephotos',
-      'web.subscription',
-    ];
+    const requests = [
+      ['web.memberimports', 'GET', '/member-imports'],
+      ['web.announcements', 'GET', '/announcements'],
+      ['web.profilephotos', 'GET', '/profile-photos/me'],
+      ['web.subscription', 'GET', '/subscription'],
+      ['web.members.register', 'POST', '/members/register-and-collect'],
+      ['web.members.create', 'POST', '/members'],
+      ['web.deadlines.renew', 'POST', '/membership-deadlines/:id/renewal'],
+      ['web.payments.collect', 'POST', '/payments'],
+      ['web.payments.reverse', 'POST', '/payments/:id/reversals'],
+      ['web.staff.create', 'POST', '/staff'],
+      ['web.staff.deactivate', 'POST', '/staff/:id/deactivate'],
+      ['web.closures.preview', 'POST', '/closures/preview'],
+      ['web.admin.write', 'POST', '/v1/admin/organizations/example/approve'],
+      ['web.credentials.change', 'POST', '/v1/me/password-change'],
+    ] as const;
     const item = harness(1, 0, key);
-    for (const [index, caller] of callers.entries()) {
+    for (const [index, [caller, method, route]] of requests.entries()) {
       const traceId = (index + 1).toString(16).padStart(32, '0');
       const spanId = '2'.repeat(16);
       const traceparent = `00-${traceId}-${spanId}-00`;
@@ -1069,8 +1079,9 @@ describe('telemetry trace trust boundary', () => {
       invoke(
         item.telemetry,
         fakeRequest({
-          path: '/members',
-          route: { path: '/members' },
+          method,
+          path: route,
+          route: { path: route },
           headers: {
             traceparent,
             'x-gymtrack-caller': caller,
@@ -1083,7 +1094,40 @@ describe('telemetry trace trust boundary', () => {
     }
     await item.telemetry.flush();
 
-    expect(item.spans.getFinishedSpans().map((span) => span.attributes['gymtrack.caller'])).toEqual(callers);
+    expect(item.spans.getFinishedSpans().map((span) => span.attributes['gymtrack.caller']))
+      .toEqual(requests.map(([caller]) => caller));
+  });
+
+  it('rejects a signed caller outside the API allowlist', async () => {
+    const key = 'test-only-signing-key'.repeat(2);
+    const caller = 'web.members.register_freeform';
+    const traceId = '1'.repeat(32);
+    const spanId = '2'.repeat(16);
+    const traceparent = `00-${traceId}-${spanId}-00`;
+    const time = Date.now();
+    const mac = createHmac('sha256', key).update(`${time}.${caller}.${traceparent}`).digest('hex');
+    const item = harness(1, 0, key);
+    const response = fakeResponse();
+    invoke(
+      item.telemetry,
+      fakeRequest({
+        method: 'POST',
+        path: '/members/register-and-collect',
+        route: { path: '/members/register-and-collect' },
+        headers: {
+          traceparent,
+          'x-gymtrack-caller': caller,
+          'x-gymtrack-trace-signature': `${time}.${mac}`,
+        },
+      }),
+      response,
+    );
+    response.finish();
+    await item.telemetry.flush();
+
+    const span = item.spans.getFinishedSpans()[0];
+    expect(span?.parentSpanContext).toBeUndefined();
+    expect(span?.attributes['gymtrack.caller']).toBeUndefined();
   });
 });
 
