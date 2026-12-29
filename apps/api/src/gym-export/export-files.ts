@@ -53,6 +53,27 @@ export const exportFiles: readonly ExportFile[] = [
       FROM private.owner_gym_subscription(${organizationId}::uuid) AS subscription`,
   },
   {
+    name: 'paiements-gymtrack.csv',
+    columns: ['Référence', 'Payé le', 'Offre', 'Montant (MAD)', 'Période du', 'Nouvelle fin', 'État', 'Enregistré le', 'Annulé le'],
+    rows: (organizationId) => sql`
+      SELECT ${cells(sql`payment.payment_id`, sql`payment.paid_on`, sql`payment.plan_name`, mad(sql`payment.amount_minor`),
+        sql`payment.period_starts_on`, sql`payment.new_ends_on`,
+        sql`CASE WHEN payment.cancelled_at IS NULL THEN 'Valide' ELSE 'Annulé' END`,
+        moment(sql`payment.recorded_at`, sql`gym.timezone`), moment(sql`payment.cancelled_at`, sql`gym.timezone`))}
+      FROM private.owner_gym_subscription_payments(${organizationId}::uuid) AS payment
+      JOIN app.organizations AS gym ON gym.id = ${organizationId}::uuid
+      ORDER BY payment.paid_on, payment.recorded_at, payment.payment_id`,
+  },
+  {
+    name: 'prolongations-gymtrack.csv',
+    columns: ['Date', 'Offre', 'Jours ajoutés'],
+    rows: (organizationId) => sql`
+      SELECT ${cells(moment(sql`extension.created_at`, sql`gym.timezone`), sql`extension.plan_name`, sql`extension.days`)}
+      FROM private.owner_gym_subscription_extensions(${organizationId}::uuid) AS extension
+      JOIN app.organizations AS gym ON gym.id = ${organizationId}::uuid
+      ORDER BY extension.created_at, extension.extension_id`,
+  },
+  {
     name: 'sites.csv',
     columns: ['Nom', 'Fuseau horaire', 'Créé le'],
     rows: (organizationId) => sql`
