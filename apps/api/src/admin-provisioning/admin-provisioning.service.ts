@@ -276,6 +276,7 @@ export class AdminProvisioningService {
           planName: string | null;
           subscriptionState: string | null;
           subscriptionTrial: boolean | null;
+          convertedOn: string | null;
           memberLimit: number | null;
           subscriptionStartsAt: string | Date | null;
           subscriptionEndsAt: string | Date | null;
@@ -313,6 +314,7 @@ export class AdminProvisioningService {
           sub.plan_name AS "planName",
           sub.state AS "subscriptionState",
           sub.is_trial AS "subscriptionTrial",
+          private.trial_conversion(sub.subscription_id)::text AS "convertedOn",
           sub.member_limit AS "memberLimit",
           sub.starts_at::text AS "subscriptionStartsAt",
           sub.ends_at::text AS "subscriptionEndsAt",
@@ -349,6 +351,7 @@ export class AdminProvisioningService {
                   planName: entry.planName as string,
                   state: entry.subscriptionState as string,
                   trial: Boolean(entry.subscriptionTrial),
+                  convertedOn: entry.convertedOn ?? null,
                   memberLimit: entry.memberLimit === null || entry.memberLimit === undefined
                     ? null
                     : Number(entry.memberLimit),

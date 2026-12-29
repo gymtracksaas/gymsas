@@ -664,6 +664,8 @@ describe('the approval provisioning flow against real PostgreSQL', () => {
       new AdminAuditService(),
     );
     const beforeChangeIat = Math.floor(Date.now() / 1000) - 60;
+    expect(await harness.admin`SELECT subscription_id FROM private.approval_trials WHERE operation_id = ${operationId}`)
+      .toEqual([{ subscription_id: null }]);
     await onboarding.changePassword(
       { id: ownerId, issuedAt: beforeChangeIat, credentialGeneration: 1 },
       'synthetic-access-token',
@@ -688,6 +690,11 @@ describe('the approval provisioning flow against real PostgreSQL', () => {
     });
     expect(completedGate.invalid_before).toBeInstanceOf(Date);
     expect(completedGate.completed_at).toBeInstanceOf(Date);
+    const trials = await harness.admin`SELECT s.starts_at, s.member_limit, s.is_trial,
+      (SELECT count(*)::int FROM private.trial_alerts a WHERE a.subscription_id = s.id) AS alerts
+      FROM private.approval_trials t JOIN app.gym_subscriptions s ON s.id = t.subscription_id
+      WHERE t.operation_id = ${operationId}`;
+    expect(trials).toEqual([{ starts_at: completedGate.completed_at, member_limit: 300, is_trial: true, alerts: 3 }]);
 
     const cutoffSeconds = Math.floor(
       completedGate.invalid_before.getTime() / 1000,

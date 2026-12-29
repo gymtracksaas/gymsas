@@ -266,7 +266,7 @@ export function Row({ label, children }: { label: string; children: ReactNode })
 
 async function SubscriptionBannerWidget({ organizationId, organizationName, overview }: { organizationId: string; organizationName?: string; overview: OverviewRequest }) {
   const subscription = await overview.subscription;
-  if (!subscription || subscription.reminderKind === null) return null;
+  if (!subscription || (!subscription.trial && subscription.reminderKind === null)) return null;
   return <SubscriptionReminderBanner organizationId={organizationId} organizationName={organizationName} subscription={subscription} />;
 }
 

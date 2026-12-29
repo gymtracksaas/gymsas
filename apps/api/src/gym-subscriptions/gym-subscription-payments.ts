@@ -396,7 +396,7 @@ export async function cancelSubscriptionPayment(
     : sql`${finalEndsOn}::date::timestamp AT TIME ZONE ${organization.timezone}`;
   await tx.execute(sql`
     UPDATE app.gym_subscriptions
-    SET ends_at = ${endExpr}
+    SET ends_at = CASE WHEN is_trial AND base_ends_at IS NOT NULL THEN base_ends_at ELSE ${endExpr} END
     WHERE id = ${timeline.target.subscriptionId}::uuid AND organization_id = ${organization.id}::uuid
   `);
 

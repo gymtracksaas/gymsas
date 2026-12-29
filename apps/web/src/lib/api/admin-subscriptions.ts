@@ -29,6 +29,7 @@ interface SubscriptionFacts {
 }
 
 export interface CurrentGymSubscription extends SubscriptionFacts {
+  readonly convertedOn?: string;
   readonly state: GymSubscriptionState;
 }
 
@@ -140,6 +141,11 @@ export function normalizeCurrentGymSubscription(value: unknown): CurrentGymSubsc
   const record = contractObject(value, context);
   const state = SUBSCRIPTION_STATES.find((known) => known === record.state);
   if (!state) contractFail(`${context} has an unknown state.`);
+  if (record.convertedOn != null) {
+    const convertedOn = contractText(record, "convertedOn", context);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(convertedOn)) contractFail("Invalid conversion date");
+    return { ...subscriptionFacts(record, context), state, convertedOn };
+  }
   return { ...subscriptionFacts(record, context), state };
 }
 
