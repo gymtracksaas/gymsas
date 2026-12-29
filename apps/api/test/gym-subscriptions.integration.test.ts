@@ -226,3 +226,20 @@ it('refuses unusable values', async () => {
   if (!trial) throw new Error('Missing subscription');
   await expect(subscriptions.changeEnd(platformAdmin, atlas, trial.id, { endsOn: null })).rejects.toMatchObject(code('SUBSCRIPTION_DATES_INVALID', 400));
 });
+
+it('requires a reason and extends an expired trial once from today', async () => {
+  const { plans, assign, subscriptions, day } = await start();
+  const plan = await plans.create(platformAdmin, basic);
+  const [trial] = (await assign(plan.id, { startsOn: await day(-10), endsOn: await day(-2), trial: true })).items;
+  if (!trial) throw new Error('Missing trial');
+  const input = { days: 7, expectedEndsAt: trial.endsAt, reason: 'Delayed opening' };
+  const extend = (body: unknown) => subscriptions.changeEnd(platformAdmin, atlas, trial.id, body);
+  await expect(extend({ ...input, reason: ' ' })).rejects.toMatchObject({ status: 400 });
+  await expect(extend({ ...input, days: 31 })).rejects.toMatchObject({ status: 400 });
+  await expect(subscriptions.changeEnd({ id: atlasOwner }, atlas, trial.id, input)).rejects.toMatchObject({ status: 403 });
+  const result = await extend(input);
+  expect(result.extensions).toHaveLength(1);
+  expect(result.extensions[0]).toMatchObject({ days: 7, reason: input.reason });
+  expect(result.current?.state).toBe('trial');
+  await expect(extend(input)).rejects.toMatchObject({ status: 409 });
+});

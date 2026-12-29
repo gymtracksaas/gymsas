@@ -378,9 +378,14 @@ paths:
             schema:
               type: object
               additionalProperties: false
-              required: [endsOn]
+              oneOf:
+                - required: [endsOn]
+                - required: [days, reason, expectedEndsAt]
               properties:
                 endsOn: {type: [string, 'null'], format: date}
+                days: {type: integer, minimum: 1, maximum: 30}
+                reason: {type: string, minLength: 1, maxLength: 300}
+                expectedEndsAt: {type: string, format: date-time}
       responses:
         '200': *gymSubscriptionSection
         '400': *invalidSubscription
@@ -728,6 +733,7 @@ components:
                   enum: [trial, active, ending_soon, expired, scheduled]
                   description: Ending soon means five days or less without a following subscription.
                 trial: {type: boolean}
+                convertedOn: {type: [string, "null"], format: date, description: First valid payment date for an automatic trial in the directory}
                 memberLimit: {type: [integer, 'null'], description: Null means no limit}
                 startsAt: {type: string, format: date-time}
                 endsAt: {type: [string, 'null'], format: date-time}

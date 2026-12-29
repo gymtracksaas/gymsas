@@ -1041,7 +1041,7 @@ describe('member import drafts on real PostgreSQL', () => {
         (SELECT count(*)::int FROM app.memberships WHERE organization_id = ${gym.org}) AS memberships,
         (SELECT count(*)::int FROM app.membership_periods WHERE organization_id = ${gym.org}) AS periods,
         (SELECT count(*)::int FROM app.payments WHERE organization_id = ${gym.org}) AS payments`;
-    expect(importedState).toEqual({ customers: 15, memberships: 0, periods: 0, payments: 0 });
+    expect(importedState).toEqual({ customers: 15, memberships: 15, periods: 0, payments: 0 });
 
     const repeated = await confirmImport(gym, gym.owner, draftId).expect(200);
     expect(repeated.body.counts).toEqual({ imported: 15, refused: 0, skipped: 0, waiting: 5 });
@@ -1093,7 +1093,7 @@ describe('member import drafts on real PostgreSQL', () => {
         draft.status, draft.confirmed_at AS "confirmedAt"
       FROM app.member_import_drafts draft WHERE draft.id = ${draftId}`;
     expect(finalState).toMatchObject({
-      memberships: 0, periods: 0, payments: 0, status: 'imported',
+      memberships: 20, periods: 0, payments: 0, status: 'imported',
       confirmedAt: expect.any(Date),
     });
 
@@ -1705,7 +1705,7 @@ describe('member import drafts on real PostgreSQL', () => {
         (SELECT count(*)::int FROM app.payments WHERE organization_id = ${gym.org}) AS payments`;
     expect(resultState).toEqual({
       customers: 4000, importedRows: 2000, linkedRows: 2000, distinctLinks: 2000, wrongLinks: 0,
-      memberships: 0, periods: 0, payments: 0,
+      memberships: 2000, periods: 0, payments: 0,
     });
     expect(await admin`SELECT id FROM app.staff_notifications WHERE organization_id = ${gym.org} AND event_key = ${`member_import.completed:${draftId}`}`).toHaveLength(1);
     expect(await admin`SELECT id FROM private.audit_events WHERE organization_id = ${gym.org} AND event_type = 'member_import.imported'`).toHaveLength(1);

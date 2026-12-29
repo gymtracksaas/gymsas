@@ -314,6 +314,17 @@ describe('Platform Admin application review against real PostgreSQL', () => {
     expect(all.total).toBeGreaterThanOrEqual(2);
   });
 
+  it('shows earlier matches without changing the application decision', async () => {
+    const earlier = await createApplication();
+    const id = await createApplication();
+    const application = await service.get({ id: customerFixture.platformOnly }, id);
+    expect(application.status).toBe('pending');
+    for (const field of ['phone', 'email', 'name']) {
+      expect(application.similar).toContainEqual({ id: earlier, kind: 'application', field, label: INPUT.gymName });
+    }
+    expect(application.similar?.some((match) => match.id === id)).toBe(false);
+  });
+
   it('reads one application for a verified Platform Admin', async () => {
     const id = await createApplication();
     const application = await service.get({ id: customerFixture.platformOnly }, id);

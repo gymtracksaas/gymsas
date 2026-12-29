@@ -217,6 +217,22 @@ describe('telemetry settings', () => {
     });
   });
 
+  it('accepts only an auth probe secret of at least 32 characters', () => {
+    const secret = 'a'.repeat(32);
+    expect(
+      readTelemetrySettings({
+        ...localCredentials,
+        GYMTRACK_AUTH_PROBE_SECRET: secret,
+      }),
+    ).toMatchObject({ enabled: true, authProbeSecret: secret });
+    expect(
+      readTelemetrySettings({
+        ...localCredentials,
+        GYMTRACK_AUTH_PROBE_SECRET: 'a'.repeat(31),
+      }),
+    ).not.toHaveProperty('authProbeSecret');
+  });
+
   it('uses an explicit release tag for local runs when provided', () => {
     expect(
       readTelemetrySettings({

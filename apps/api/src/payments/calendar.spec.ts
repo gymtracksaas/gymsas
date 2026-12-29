@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addCalendarDays, calendarAnniversary, siteDate } from './calendar.js';
+import { addCalendarDays, calendarAnniversary, casablancaMidnight, siteDate, timeZoneOffsetMs } from './calendar.js';
 import {
   createPayment,
   createPeriod,
@@ -40,6 +40,19 @@ describe('site-local dates', () => {
     expect(siteDate(new Date('2027-01-01T00:30:00Z'), 'Africa/Casablanca')).toBe('2027-01-01');
     expect(siteDate(new Date('2026-07-01T23:30:00Z'), 'Africa/Casablanca')).toBe('2026-07-02');
     expect(siteDate(new Date('2026-12-31T23:30:00Z'), 'Europe/Paris')).toBe('2027-01-01');
+  });
+
+  it('maps Casablanca midnights across DST and Ramadan offset changes', () => {
+    expect(casablancaMidnight('2025-03-15').toISOString()).toBe('2025-03-15T00:00:00.000Z');
+    expect(casablancaMidnight('2025-07-15').toISOString()).toBe('2025-07-14T23:00:00.000Z');
+    expect(timeZoneOffsetMs(new Date('2025-03-15T12:00:00Z'), 'Africa/Casablanca')).toBe(0);
+    expect(timeZoneOffsetMs(new Date('2025-07-15T12:00:00Z'), 'Africa/Casablanca')).toBe(3_600_000);
+    for (const day of [
+      '2025-03-01', '2025-03-15', '2025-03-31', '2025-04-10', '2025-07-15',
+      '2026-02-20', '2026-03-10', '2027-01-01',
+    ]) {
+      expect(siteDate(casablancaMidnight(day), 'Africa/Casablanca')).toBe(day);
+    }
   });
 });
 

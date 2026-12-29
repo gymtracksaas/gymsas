@@ -82,3 +82,11 @@ test("dismisses reminder for the current gym-local day and reappears the next da
   const expired = sample({ localToday: "2026-07-15", state: "expired", reminderKind: "expired" });
   assert.equal(isReminderDismissedForDay(expired, ORG_ID, storage), false);
 });
+
+test("trial countdown survives a null paid reminder and keeps renewal visible after expiry", () => {
+  const trial = sample({ state: "trial", trial: true, reminderKind: null });
+  assert.match(subscriptionReminderCopy(trial).title, /5 jours restants/);
+  assert.match(subscriptionReminderCopy(trial).body, /124 \/ 300/);
+  assert.match(subscriptionReminderCopy({ ...trial, state: "expired" }).body, /accès reste ouvert/);
+  assert.equal(subscriptionReminderCopy({ ...trial, state: "active", trial: false }), null);
+});

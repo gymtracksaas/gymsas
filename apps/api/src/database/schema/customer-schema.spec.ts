@@ -142,7 +142,9 @@ describe('canonical customer SQL mapping', () => {
       'id', 'organization_id', 'customer_id', 'action', 'origin', 'occurred_at', 'actor_auth_user_id',
     ]);
     expect(config.foreignKeys.map((fk) => fk.getName())).toEqual(['member_archive_events_customer_fkey']);
-    expect(config.indexes.map((item) => item.config.name)).toEqual(['member_archive_events_customer_idx']);
+    expect(config.indexes.map((item) => item.config.name)).toEqual([
+      'member_archive_events_customer_idx', 'member_archive_events_automatic_org_idx',
+    ]);
   });
   it('maps the confirmed member reminders', () => {
     const config = getTableConfig(memberReminders);

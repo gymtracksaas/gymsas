@@ -14,6 +14,7 @@ import { OwnerOnboardingService } from '../src/owner-onboarding/owner-onboarding
 import { DatabaseService } from '../src/database/database.service.js';
 import { DemoRequestsService } from '../src/demo-requests/demo-requests.service.js';
 import { demoRequestKeyHash } from '../src/demo-requests/demo-requests.validation.js';
+import { GymSubscriptionsController } from '../src/gym-subscriptions/gym-subscriptions.controller.js';
 import { PlatformAdminService } from '../src/platform-admin/platform-admin.service.js';
 import type { ResendCredentialMailService } from '../src/mail/resend-credential-mail.service.js';
 import {
@@ -591,6 +592,9 @@ describe('the approval provisioning flow against real PostgreSQL', () => {
     });
 
     const gates = new CredentialGateService(harness.database);
+    expect(await harness.admin`SELECT owner_id, subscription_id FROM private.approval_trials
+      WHERE organization_id = ${organizationId} AND operation_id = ${operationId}`)
+      .toEqual([{ owner_id: ownerId, subscription_id: null }]);
     const stillValidTokenDecision = await gates.evaluate({
       id: ownerId,
       issuedAt: Math.floor(Date.now() / 1000) - 60,
@@ -664,6 +668,8 @@ describe('the approval provisioning flow against real PostgreSQL', () => {
       new AdminAuditService(),
     );
     const beforeChangeIat = Math.floor(Date.now() / 1000) - 60;
+    expect(await harness.admin`SELECT subscription_id FROM private.approval_trials WHERE operation_id = ${operationId}`)
+      .toEqual([{ subscription_id: null }]);
     await onboarding.changePassword(
       { id: ownerId, issuedAt: beforeChangeIat, credentialGeneration: 1 },
       'synthetic-access-token',
@@ -688,6 +694,55 @@ describe('the approval provisioning flow against real PostgreSQL', () => {
     });
     expect(completedGate.invalid_before).toBeInstanceOf(Date);
     expect(completedGate.completed_at).toBeInstanceOf(Date);
+    const trials = await harness.admin`SELECT s.starts_at, s.member_limit, s.is_trial,
+      (s.ends_at AT TIME ZONE o.timezone) = (s.starts_at AT TIME ZONE o.timezone) + interval '14 days' AS deadline_ok,
+      (SELECT count(*)::int FROM private.trial_alerts a WHERE a.subscription_id = s.id) AS alerts
+      FROM private.approval_trials t JOIN app.gym_subscriptions s ON s.id = t.subscription_id
+      JOIN app.organizations o ON o.id = t.organization_id
+      WHERE t.operation_id = ${operationId}`;
+    expect(trials).toEqual([{ starts_at: completedGate.completed_at, member_limit: 300, is_trial: true, deadline_ok: true, alerts: 3 }]);
+
+    const [prepared] = await harness.admin`SELECT t.organization_id, t.subscription_id, s.ends_at,
+        to_char(now() AT TIME ZONE o.timezone, 'YYYY-MM-DD') AS today
+      FROM private.approval_trials t JOIN app.gym_subscriptions s ON s.id = t.subscription_id
+      JOIN app.organizations o ON o.id = t.organization_id WHERE t.operation_id = ${operationId}`;
+    const subscriptions = new GymSubscriptionsController(gates, new PlatformAdminService(), new AdminAuditService());
+    const actor = { id: customerFixture.platformOnly };
+    const paymentId = randomUUID();
+    await subscriptions.recordPayment(actor, prepared.organization_id, prepared.subscription_id, {
+      id: paymentId, amountMinor: 30000, paidOn: prepared.today, methodNote: 'Cash', durationMonths: 1,
+    });
+    expect(await harness.admin`SELECT is_trial FROM app.gym_subscriptions WHERE id = ${prepared.subscription_id}`)
+      .toEqual([{ is_trial: false }]);
+    expect(await harness.admin`SELECT milestone FROM private.trial_alerts WHERE subscription_id = ${prepared.subscription_id}`)
+      .toHaveLength(0);
+    await subscriptions.cancelPayment(actor, prepared.organization_id, paymentId, { reason: 'Correction' });
+    expect(await harness.admin`SELECT is_trial, ends_at FROM app.gym_subscriptions WHERE id = ${prepared.subscription_id}`)
+      .toEqual([{ is_trial: true, ends_at: prepared.ends_at }]);
+
+    await harness.admin.begin(async (tx) => {
+      const [trial] = await tx`SELECT subscription_id FROM private.approval_trials
+        WHERE operation_id = ${operationId}`;
+      await tx`UPDATE private.trial_alerts SET due_at = now() - interval '1 day'
+        WHERE subscription_id = ${trial.subscription_id}`;
+      await tx`SELECT private.deliver_trial_alerts()`;
+      await tx`SELECT private.deliver_trial_alerts()`;
+      const eventPattern = `trial:${trial.subscription_id}:%`;
+      const ownerAlerts = await tx`SELECT n.event_key, n.message,
+          to_char(s.ends_at AT TIME ZONE o.timezone, 'DD/MM/YYYY') AS deadline
+        FROM app.staff_notifications n
+        JOIN app.organizations o ON o.id = n.organization_id
+        JOIN app.gym_subscriptions s ON s.organization_id = o.id AND s.id = ${trial.subscription_id}
+        JOIN app.staff_memberships m ON m.id = n.staff_membership_id
+        WHERE m.auth_user_id = ${ownerId} AND n.event_key LIKE ${eventPattern}`;
+      expect(ownerAlerts).toHaveLength(3);
+      for (const alert of ownerAlerts) {
+        if (!alert.event_key.endsWith(':0')) expect(alert.message).toContain(alert.deadline);
+      }
+      const adminAlerts = await tx`SELECT event_key FROM private.platform_notifications
+        WHERE auth_user_id = ${customerFixture.platformOnly} AND event_key LIKE ${eventPattern}`;
+      expect(adminAlerts).toEqual([{ event_key: expect.stringMatching(/:0$/) }]);
+    });
 
     const cutoffSeconds = Math.floor(
       completedGate.invalid_before.getTime() / 1000,

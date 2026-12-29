@@ -27,7 +27,7 @@ function subscribeToHydration() {
   return () => undefined;
 }
 
-export default function ForgotPasswordForm() {
+export default function ForgotPasswordForm({ returnToDashboard = false }: { returnToDashboard?: boolean }) {
   const hydrated = useSyncExternalStore(subscribeToHydration, () => true, () => false);
   const [email, setEmail] = useState(rememberedRecoveryEmail);
   const [pending, setPending] = useState(false);
@@ -59,8 +59,8 @@ export default function ForgotPasswordForm() {
         <StatusMessage label="Consultez votre e-mail" tone="positive">
           {RECOVERY_CONFIRMATION_MESSAGE}
         </StatusMessage>
-        <Link className={`${TEXT_LINK_CLASS} w-full`} href="/login" prefetch={false}>
-          Retour à la connexion
+        <Link className={`${TEXT_LINK_CLASS} w-full`} href={returnToDashboard ? "/dashboard" : "/login"} prefetch={false}>
+          {returnToDashboard ? "Retour au tableau de bord" : "Retour à la connexion"}
         </Link>
       </div>
     );
@@ -99,8 +99,8 @@ export default function ForgotPasswordForm() {
       <p aria-live="polite" className="sr-only" role="status">
         {pending ? label : ""}
       </p>
-      <Link className={`${TEXT_LINK_CLASS} w-full`} href="/login" prefetch={false}>
-        Retour à la connexion
+      <Link className={`${TEXT_LINK_CLASS} w-full`} href={returnToDashboard ? "/dashboard" : "/login"} prefetch={false}>
+        {returnToDashboard ? "Retour au tableau de bord" : "Retour à la connexion"}
       </Link>
     </form>
   );

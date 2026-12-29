@@ -108,7 +108,7 @@ export function SubscriptionReminderBanner({
             Voir mon abonnement
           </Link>
         </Button>
-        <Button
+        {!subscription.trial && <Button
           type="button"
           size="icon"
           variant="ghost"
@@ -117,7 +117,7 @@ export function SubscriptionReminderBanner({
           className="size-11 shrink-0 sm:size-9"
         >
           <X aria-hidden="true" className="size-4" />
-        </Button>
+        </Button>}
       </div>
     </section>
   );

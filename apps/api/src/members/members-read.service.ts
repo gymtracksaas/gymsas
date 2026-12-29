@@ -1,4 +1,5 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { CredentialGateReadException, CredentialGateService } from '../auth/credential-gate.service.js';
 import { and, eq, type SQL } from 'drizzle-orm';
 import type { AuthenticatedUser } from '../auth/auth-user.js';
@@ -49,13 +50,14 @@ export class MembersReadService {
     database: DatabaseService,
     private readonly rbacRollout: RbacRolloutState = RbacRolloutState.disabled(),
     private readonly credentialGate: CredentialGateService = new CredentialGateService(database),
+    @Optional() private readonly config?: ConfigService,
   ) {}
 
   async listForRequest(
     user: AuthenticatedUser,
     input: () => { organizationId: string; query: MemberQuery },
     budget?: IdentityReadBudget,
-  ): Promise<Page<Member & { matchReason?: MemberMatchReason } & WithMembershipSummary>> {
+  ): Promise<Page<Member & { matchReason?: MemberMatchReason } & WithMembershipSummary> & { autoArchive?: true }> {
     try {
       return await this.credentialGate.withAllowedIdentityRead(user, async (tx) => {
         const { organizationId, query } = input();
@@ -66,9 +68,13 @@ export class MembersReadService {
           ...(query.siteId === undefined ? {} : { siteId: query.siteId }),
         }, false, this.rbacRollout);
         if (query.siteId !== undefined) await requireMemberSite(tx, scope.organizationId, query.siteId);
+        const autoArchive: { autoArchive?: true } = this.config?.get<unknown>('AUTO_ARCHIVE_ENABLED') === 'true'
+          && scope.role === 'owner'
+          ? { autoArchive: true }
+          : {};
         const firstPageOnly = showsFirstPageOnly(query.q);
         if (firstPageOnly && (query.offset > 0 || query.afterId !== undefined)) {
-          return { items: [], limit: query.limit, offset: query.offset, hasMore: false };
+          return { items: [], limit: query.limit, offset: query.offset, hasMore: false, ...autoArchive };
         }
         await reserveReadStatement(tx, budget);
 
@@ -86,7 +92,7 @@ export class MembersReadService {
           ...(matchReason === null ? {} : { matchReason }),
           ...(summary ? { membershipSummary } : {}),
         }));
-        return { items, limit: query.limit, offset: query.offset, hasMore };
+        return { items, limit: query.limit, offset: query.offset, hasMore, ...autoArchive };
       }, budget);
     } catch (error) {
       if (error instanceof CredentialGateReadException) throw error;

@@ -72,11 +72,13 @@ export default async function AdminLayout({ children }: LayoutProps<"/admin">) {
 
   if (state.kind === "redirect") redirect(state.href);
 
-  const unreadNotifications = bootstrap.kind === "ready" ? bootstrap.context.unreadPlatformNotifications : undefined;
+  if (state.kind === "unavailable" || bootstrap.kind !== "ready") return <AdminUnavailableState />;
 
-  return state.kind === "unavailable" ? (
-    <AdminUnavailableState />
-  ) : (
-    <AdminSessionGuard><AdminShell unreadNotifications={unreadNotifications}>{children}</AdminShell></AdminSessionGuard>
+  const { user, unreadPlatformNotifications } = bootstrap.context;
+  const profile = { email: user.email ?? "Compte Gymtrack", photoVersion: user.photoVersion };
+  return (
+    <AdminSessionGuard>
+      <AdminShell profile={profile} unreadNotifications={unreadPlatformNotifications}>{children}</AdminShell>
+    </AdminSessionGuard>
   );
 }

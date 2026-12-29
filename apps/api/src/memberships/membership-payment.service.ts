@@ -1,4 +1,5 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { and, eq, sql } from 'drizzle-orm';
 import type { AuthenticatedUser } from '../auth/auth-user.js';
 import { RbacRolloutState } from '../authorization/rbac-rollout.js';
@@ -38,6 +39,7 @@ import {
   type MembershipChanged,
   type RecordedMembership,
 } from './membership-creation.js';
+import { requeueMembersForAutoArchive } from '../member-auto-archive/requeue.js';
 import { activeMembershipMember, insertScopedMembership } from './memberships-write.service.js';
 
 const settlementCoGrants: readonly CustomerPermissionCoGrant[] = [
@@ -107,6 +109,7 @@ export class MembershipPaymentService {
   constructor(
     private readonly database: DatabaseService,
     private readonly rbacRollout: RbacRolloutState = RbacRolloutState.disabled(),
+    @Optional() private readonly config?: ConfigService,
   ) {}
 
   async record(user: AuthenticatedUser, organizationHeader: unknown, rawKey: unknown, input: unknown):
@@ -242,6 +245,7 @@ export class MembershipPaymentService {
               category: 'membership', siteId: membership.siteId, memberId: membership.customerId, personal: { reason },
             },
           }]);
+          await requeueMembersForAutoArchive(tx, this.config, scope.organizationId, [membership.customerId]);
         }
         return { id: membershipId, status: 'cancelled' as const };
       }, deferred.validate);

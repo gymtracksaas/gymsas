@@ -284,7 +284,7 @@ Forms ask before discarding typed values, through
 
 ## Members, plans and memberships
 
-- A member detail shows a private circular photo or the member's initial. Users with Member update permission at that site choose a JPEG, PNG or WebP picture of up to 25 MB, adjust a square crop by dragging or with labelled sliders, and save. They can also change or remove it. The dialog stays open with a French reason when a save fails. A staff detail shows the account photo to an Owner. The staff account owner edits it on **Mon profil**, reached from the account menu; the personal page is available even without a selected organization.
+- A member detail shows a private circular photo or the member's initial. Users with Member update permission at that site choose a JPEG, PNG or WebP picture of up to 25 MB, adjust a square crop by dragging or with labelled sliders, and save. They can also change or remove it. The dialog stays open with a French reason when a save fails. A staff detail shows the account photo to an Owner. The staff account owner edits it in the **Mon profil** dialog opened from the account menu. The same dialog is available on the no-access, no-sites, organization picker and Platform Admin screens. The Dashboard account menu offers **Changer le mot de passe** immediately before **Se déconnecter**; it sends an email link through the existing password recovery flow.
 - Choosing a member anywhere in the dashboard opens the profile in a popup: centered on a computer,
   full screen on a phone. Closing it goes back in the browser history, to the same page, filters,
   search and scroll position. A refresh or a shared link opens the same profile as a full page, where

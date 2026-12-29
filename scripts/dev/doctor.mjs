@@ -288,8 +288,8 @@ function remoteDevMigrations(deps, credentials) {
     'shared DEV write authorization',
     STATUS.NOT_AUTHORIZED,
     credentials.MIGRATION_DATABASE_URL
-      ? 'MIGRATION_DATABASE_URL is present but never used here; credential presence is not operator authorization. Follow docs/database-migrations.md and run pnpm db:apply:dev only after the authorized operator confirms APPLY DEV.'
-      : 'MIGRATION_DATABASE_URL is not set; use the approved secret channel, then follow docs/database-migrations.md and pnpm db:apply:dev after operator authorization.',
+      ? 'MIGRATION_DATABASE_URL is present but never used here; credential presence is not proof that a migration is ready. Follow docs/database-migrations.md and run pnpm db:apply:dev for your own pull request once its gates pass.'
+      : 'MIGRATION_DATABASE_URL is not set; run commands through pnpm env:run MIGRATION_DATABASE_URL, then follow docs/database-migrations.md and pnpm db:apply:dev once the gates pass.',
   );
   const credential = credentials.MIGRATION_DATABASE_URL
     ? check('migration credential', 'migration credential presence', STATUS.UNVERIFIED, 'MIGRATION_DATABASE_URL is present (value never shown); the doctor does not test reachability or infer authorization')

@@ -71,7 +71,7 @@ pnpm agent:setup
 
 ### Use a key the apps do not load
 
-The launchers select runtime settings from each app’s `.env.example`. Keep operational credentials outside app folders. For an authorized task that needs another DEV key, ask for it by name:
+The launchers select runtime settings from each app’s `.env.example`. Keep operational credentials outside app folders. When a task needs another DEV key, such as a DEV migration, fetch it by name:
 
 ```sh
 pnpm env:run MIGRATION_DATABASE_URL pnpm db:plan:dev

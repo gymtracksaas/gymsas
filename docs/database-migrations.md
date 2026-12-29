@@ -2,7 +2,13 @@
 
 This is the current, authoritative guide: the guarded manual premerge DEV procedure plus the owner-controlled PROD release. Independent exact-revision review follows [REVIEW.md](../REVIEW.md); coordinate work through the GitHub issue or pull request per [agents/workflow.md](agents/workflow.md). The only schema history is the ordered SQL under [supabase/migrations](../supabase/migrations/) and its `manifest.json`; Drizzle maps and queries runtime data but owns no second history.
 
-Agents follow [local verification](../AGENTS.md#local-verification). Review SQL, grants, RLS and query paths from source by default. App startup, database access and registration that starts PostgreSQL require an explicit request. Report pending checks and keep migration gates in place.
+Agents follow [local verification](../AGENTS.md#local-verification). Review SQL, grants, RLS and query paths from source by default. App startup and local database suites require an explicit request. Registering, applying and verifying your own pull request's migration on DEV does not: [standing authorization](../AGENTS.md#standing-authorization) covers it. Keep every migration gate in place.
+
+## Gym export coverage
+
+When adding, dropping or renaming a GymTrack table, update the [gym export inventory](../scripts/db/gym-export.json) with one decision and its reason. Inclusion identifies a source for owner-visible fields only. It grants no access. Keep column allowlists, tenant checks and sensitive field exclusions in the export implementation. Supabase-managed schemas are outside this inventory.
+
+Run `node --test scripts/db/gym-export.test.mjs` against the latest registered catalog. The isolated database suite also compares the inventory with migrated PostgreSQL tables independently of the catalog filters.
 
 ## Local application development
 
@@ -16,20 +22,20 @@ Local web and API use shared Supabase DEV Auth and PostgreSQL. No local PostgreS
 
 ## Author and apply
 
-Use this procedure for authorized DEV migration work. See [PROD releases](#prod-releases-owner-controlled) for production authority.
+Use this procedure for every DEV migration. Do not ask before a step; a failed gate is the only reason to hold. See [PROD releases](#prod-releases-owner-controlled) for production authority.
 
 1. Read the tracker issue/PR, dependencies and active shared-DEV blockers; coordinate the single applied-but-unmerged candidate in the GitHub issue or pull request per [agents/workflow.md](agents/workflow.md).
-2. Create SQL with `pnpm db:new <name>`, write forward-only SQL plus application changes, then run `pnpm db:register` only when the owner requests database work. Registration updates `manifest.json` and auto-generates an unpublished catalog snapshot locally with PG 17 when available (seeding a prior catalog fallback when PG 17 is absent locally; real regeneration and CI verification remain required). Review checksums and catalog — registration does not prove correctness. Without local PostgreSQL 17, push the branch and download the `regenerated-catalogs-<run id>` artifact from the `database-validation (suites)` job. Commit only your own unpublished catalog, then let CI check it again.
+2. Create SQL with `pnpm db:new <name>`, write forward-only SQL plus application changes, then run `pnpm db:register`. Registration updates `manifest.json` and auto-generates an unpublished catalog snapshot locally with PG 17 when available (seeding a prior catalog fallback when PG 17 is absent locally; real regeneration and CI verification remain required). Review checksums and catalog — registration does not prove correctness. Without local PostgreSQL 17, push the branch and download the `regenerated-catalogs-<run id>` artifact from the `database-validation (suites)` job. Commit only your own unpublished catalog, then let CI check it again.
 3. Run relevant local checks, commit and push the candidate. Open/update the pull request and inspect required CI. Risky changes (grants, RLS, destructive changes, heavy locks) need successful isolated database CI and SQL review before application; a new SQL/catalog revision invalidates that evidence. Use [focused checks](agents/testing.md#changed-test-runner-and-focused-checks) while editing.
-4. Preview with `pnpm env:run MIGRATION_DATABASE_URL pnpm db:plan:dev`, then apply interactively with `pnpm env:run MIGRATION_DATABASE_URL pnpm db:apply:dev` and enter `APPLY DEV` when prompted ([key lookup](../README.md#use-a-key-the-apps-do-not-load), DEV-only `hlycqcypnlycidpgkkyb`, single `postgres.js` executor, secret-free `migration-dev-receipt.json`). Do not bypass confirmation with `--yes` during routine agent runs. If the plan flags a staged cutover / writer-lock migration, implicit apply refuses to cross it: retire and drain legacy writers first, then apply with an explicit `--through <version>` boundary. Under [standing authorization](../AGENTS.md#standing-authorization) an agent may apply explicitly requested migrations to the verified DEV target and enter `APPLY DEV`; all checks and slot requirements still apply. Preserve each receipt before a later apply replaces it.
-5. After applying in DEV, verify `/health/database`, affected success and denial paths with owned synthetic fixtures under restricted `gymtrack_runtime`, and compatibility with the deployed app. Run disposable PostgreSQL acceptance as well. If live shared-DEV runtime verification is blocked or unavailable, keep the pull request draft or on hold and record the missing verification as a merge blocker until it is completed or explicitly reconciled by the owner. Stop on any failed, timed-out or partial result and inspect live history and catalog before retrying or writing a forward correction. Attach the receipt summary (commit SHA, versions/checksums, DEV target, verification) to the pull request, map it to the exact final pull request SHA if merge changes it, and merge to `develop` only after the verification gate and other merge requirements are satisfied. The merge records the applied migration without reapplying it.
+4. Preview with `pnpm env:run MIGRATION_DATABASE_URL pnpm db:plan:dev`, then apply interactively with `pnpm env:run MIGRATION_DATABASE_URL pnpm db:apply:dev` and enter `APPLY DEV` when prompted ([key lookup](../README.md#use-a-key-the-apps-do-not-load), DEV-only `hlycqcypnlycidpgkkyb`, single `postgres.js` executor, secret-free `migration-dev-receipt.json`). Do not bypass confirmation with `--yes` during routine agent runs. If the plan flags a staged cutover / writer-lock migration, implicit apply refuses to cross it: retire and drain legacy writers first, then apply with an explicit `--through <version>` boundary. Under [standing authorization](../AGENTS.md#standing-authorization) an agent applies its own pull request's migration to the verified DEV target and enters `APPLY DEV` itself; all checks and slot requirements still apply. If another candidate holds the slot, continue with other work until it merges. Preserve each receipt before a later apply replaces it.
+5. After applying in DEV, verify `/health/database`, affected success and denial paths with owned synthetic fixtures under restricted `gymtrack_runtime`, and compatibility with the deployed app. The `database-validation` jobs in CI provide the disposable PostgreSQL acceptance. If live shared-DEV runtime verification is blocked or unavailable, find another safe way to run it, and keep the pull request in draft until it passes. The migration user cannot `SET ROLE gymtrack_runtime` on DEV, so verify access through the API's own `DATABASE_URL`. Continue with other work meanwhile, and report the gap at the end. Stop on any failed, timed-out or partial result and inspect live history and catalog before retrying or writing a forward correction. Attach the receipt summary (commit SHA, versions/checksums, DEV target, verification) to the pull request, map it to the exact final pull request SHA if merge changes it, and merge to `develop` only after the verification gate and other merge requirements are satisfied. The merge records the applied migration without reapplying it.
 
 ### Risk policy and MR evidence
 
 Use the [standard pull request template](../.github/pull_request_template.md) to record migration ownership, versions/checksums, receipt and compatibility evidence. This is a team review policy, not an enforced gate: the DEV command cannot infer SQL risk or check a remote CI approval, and the [production check](production/database-release.md#review-risky-sql) finds only some risks. It does not see grants, RLS or locks.
 
 - **Routine compatible:** small additive changes reviewed to preserve supported app versions; follow steps 1–5.
-- **Risky:** grants/RLS, destructive changes, data rewrites or DDL with material locks; push a draft pull request first, obtain isolated database CI and SQL review, then apply under the agreed compatibility/recovery plan. Passing CI alone does not authorize destructive shared-DEV writes.
+- **Risky:** grants/RLS, destructive changes, data rewrites or DDL with material locks; push a draft pull request first, obtain isolated database CI and SQL review, then apply under the agreed compatibility/recovery plan. The author's own SQL review counts, recorded in the pull request. Destroying shared DEV data that you did not create stays with the owner: ship an additive version instead.
 - **No SQL change:** API/web-only work applies no migration; business-table API changes still require database acceptance in CI.
 
 ## Profile photo storage
@@ -76,6 +82,20 @@ The additive migration `20261219090000_dashboard_cash_projection.sql` adds the d
 - New sites start ready with an empty projection. Updating a site's timezone rebuilds that site's buckets under the same lock while preserving the prior readiness state: a site kept `ready=false` stays on the legacy path until an explicit rebuild activates it. A missing state row remains unready.
 - Rollback/rollout switch: set `app.dashboard_cash_site_state.ready = false` for the affected sites. The projection statement then skips collector and daily scans through its readiness gate and both the dashboard and `GET /payments/summary` (`readDashboardCashSummary`) fall back to the legacy ledger summary for that request without altering the projected rows. A later explicit `private.rebuild_dashboard_cash_site` restores the fast path; a timezone edit alone does not re-enable a rolled-back site. No applied SQL is rewritten; use a reviewed forward correction for schema changes.
 - Rebuild cost: both the manual rebuild and the timezone-update trigger hold the per-site advisory transaction lock until commit while they replace that site's daily and collector rows from all historical payments and reversals. Payment and reversal writers for that site wait on the lock for the whole rebuild, and long histories lengthen that wait. Run rebuilds per site outside long transactions, avoid rebuilding many sites in one transaction, and bound operations with appropriate statement/lock expectations.
+
+## Automatic member archive
+
+Migration `20261229160000_member_auto_archive_jobs.sql` extends the private
+automatic archive storage from `20261229102208`: it creates the restricted
+`gymtrack_archive` database role, lease cursors and digest tables, the archive
+claim/apply/alert functions, the runtime requeue/keep/upcoming functions and the
+organization reactivation trigger. Apply it in order after `20261229102208` and
+before enabling `AUTO_ARCHIVE_ENABLED`. The API job connects only as
+`gymtrack_archive` on the transaction pooler; the runtime role cannot execute
+the archive claim/apply/alert functions, and the archive role cannot read
+business tables.
+
+Role login, activation, checks and rollback are in [automatic member archive operations](production/member-auto-archive.md).
 
 ## PROD releases (owner-controlled)
 

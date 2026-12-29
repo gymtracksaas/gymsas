@@ -9,9 +9,9 @@ This skill owns the task loop. The other skills own their step, [workflow rules]
 
 ## 1. Communicate briefly
 
-- Lead each checkpoint and handoff with 3 to 5 plain lines: **Status** (what is done, branch, exact SHA or PR), **Proof** (what ran, with test counts, and what did not run) and **Next** (the one decision or action needed). Put longer details below.
+- Lead each checkpoint and handoff with 3 to 5 plain lines: **Status** (what is done, branch, exact SHA or PR), **Proof** (what ran, with test counts, and what did not run) and **Next** (what you do next, or what only the owner can do). Put longer details below.
 - Answer quick questions in 5 lines or fewer.
-- **Disclose decisions.** Name each choice you made that the issue did not settle and that changes behavior, scope, data, security or cost: what you chose, why, and how to undo it. Ask before acting when the choice is a product decision or needs authority you do not have. Leave out routine coding choices.
+- **Disclose decisions.** Name each choice you made that the issue did not settle and that changes behavior, scope, data, security or cost: what you chose, why, and how to undo it. For work into `develop`, [decide instead of asking](../../../docs/agents/workflow.md#work-without-asking). Leave out routine coding choices.
 - Never claim "verified" from reading code alone or from a command that ran zero tests.
 
 ## 2. Official docs-first and teammate fallback
@@ -29,7 +29,7 @@ Do not guess framework or platform behavior. Look it up when you change it, or w
 ### Stage 1: Intake
 
 - Check `git status`, the branch, the remote and the target. Read the issue, its acceptance criteria and blockers. Trace the callers, contracts and tests.
-- [Claim the issue](../../../docs/agents/workflow.md#claim-the-issue-first) before you edit. Stop if someone else has it.
+- [Claim the issue](../../../docs/agents/workflow.md#claim-the-issue-first) before you edit. If someone else has it, take another.
 - Pick a lane:
   - **`Simple`:** docs, copy or an isolated setting.
   - **`Standard`:** a feature, bug fix or migration.
@@ -50,7 +50,7 @@ Follow the [local verification rule](../../../AGENTS.md#local-verification) and 
 
 ### Stage 5: Checkpoint
 
-Send the Status / Proof / Next block. Continue to the pull request and merge that [standing authorization](../../../AGENTS.md#standing-authorization) allows, and stop before anything it does not. For `Standard` and `Delusional Perf` work you may offer one independent review, following the [delegation rules](../../../docs/agents/workflow.md#subagents-are-opt-in). Start it only after the owner agrees.
+Send the Status / Proof / Next block. Continue through the pull request and the merge into `develop` without waiting for a reply ([standing authorization](../../../AGENTS.md#standing-authorization)). Skip what is owner only, and report it at the end. For `Standard` and `Delusional Perf` work you may offer one independent review, following the [delegation rules](../../../docs/agents/workflow.md#subagents-are-opt-in). Offer it in the final report, and start it only after the owner agrees.
 
 ### Stage 6: Ship
 

@@ -29,8 +29,13 @@ info:
     Core customer-domain list responses are {items, limit, offset, hasMore} (the
     membership-deadlines list in docs/api/memberships.md returns {items, hasMore}).
     There is no total: hasMore is computed by fetching one extra authorized row.
-    GET /members allows only limit, offset, q, siteId, status.
+    GET /members allows only limit, offset, q, siteId, status, plus the optional
+    autoArchive=true marker for owners when automatic archive is enabled.
     GET /members/{memberId} allows only include.
+    GET /members/auto-archive/upcoming allows only limit, after.
+    GET /members/auto-archive/archived allows only limit, after, date.
+    POST /members/{memberId}/auto-archive/keep accepts no query parameter and an
+    empty object body.
     GET /membership-plans allows only limit, offset, q, isActive.
     GET /memberships allows only limit, offset, siteId, memberId, status,
     effectiveStatus, include;
@@ -928,6 +933,112 @@ paths:
         "400": *bad
         "401": *unauth
         "403": *forbidden
+        "409": *conflict
+        "500": *internal
+        "503": *unavailable
+  /members/auto-archive/upcoming:
+    parameters:
+      - $ref: "#/components/parameters/Organization"
+    get:
+      operationId: memberAutoArchiveUpcoming
+      description: >-
+        Owner-only upcoming automatic archives for the selected gym. Requires
+        AUTO_ARCHIVE_ENABLED=true; otherwise 404 NOT_FOUND before any archive
+        query. Returns only members with a valid notice still eligible to be
+        archived, ordered by archiveOn then memberId. Other roles are refused
+        with 403. Suspended gyms keep this read.
+      parameters:
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 50, default: 25 }
+        - name: after
+          in: query
+          description: Opaque nextCursor value, at most 200 characters.
+          schema: { type: string, minLength: 1, maxLength: 200 }
+      responses:
+        "200":
+          description: One page of members with a valid automatic archive notice
+          headers: *cache
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MemberAutoArchiveUpcoming" }
+        "400": *bad
+        "401": *unauth
+        "403": *forbidden
+        "404": *missing
+        "500": *internal
+        "503": *unavailable
+  /members/auto-archive/archived:
+    parameters:
+      - $ref: "#/components/parameters/Organization"
+    get:
+      operationId: memberAutoArchiveArchived
+      description: >-
+        Owner-only automatic archive events of the selected gym, newest first.
+        Requires AUTO_ARCHIVE_ENABLED=true; otherwise 404 NOT_FOUND before any
+        archive query. date limits the result to one Casablanca day. Other roles
+        are refused with 403. Suspended gyms keep this read.
+      parameters:
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 50, default: 25 }
+        - name: after
+          in: query
+          description: Opaque nextCursor value, at most 200 characters.
+          schema: { type: string, minLength: 1, maxLength: 200 }
+        - name: date
+          in: query
+          description: Event day in Africa/Casablanca.
+          schema: { $ref: "#/components/schemas/Date" }
+      responses:
+        "200":
+          description: One page of automatic archive events with their current archive state
+          headers: *cache
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MemberAutoArchiveArchived" }
+        "400": *bad
+        "401": *unauth
+        "403": *forbidden
+        "404": *missing
+        "500": *internal
+        "503": *unavailable
+  /members/{memberId}/auto-archive/keep:
+    parameters:
+      - $ref: "#/components/parameters/Organization"
+      - name: memberId
+        in: path
+        required: true
+        schema: { $ref: "#/components/schemas/Uuid" }
+    post:
+      operationId: keepMemberFromAutoArchive
+      description: >-
+        Owner-only Garder for a member with a valid automatic archive notice.
+        Requires AUTO_ARCHIVE_ENABLED=true; otherwise 404 NOT_FOUND before any
+        archive query. Returns the same answer for a repeated call on the same
+        day without writing again. A member no longer eligible answers 409
+        BUSINESS_CONFLICT; an unknown or foreign member answers 404. A suspended
+        gym answers 409 ORGANIZATION_NOT_ACTIVE.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              maxProperties: 0
+            example: {}
+      responses:
+        "200":
+          description: The member is kept from automatic archive until the sixth-month anniversary
+          headers: *cache
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MemberAutoArchiveKeep" }
+        "400": *bad
+        "401": *unauth
+        "403": *forbidden
+        "404": *missing
         "409": *conflict
         "500": *internal
         "503": *unavailable
@@ -2643,6 +2754,60 @@ components:
     ReturnMember:
       type: object
       additionalProperties: false
+    MemberAutoArchiveReason:
+      type: string
+      enum: [coverage_ended, never_subscribed, returned, kept]
+    MemberAutoArchiveUpcomingItem:
+      type: object
+      additionalProperties: false
+      required: [memberId, fullName, memberCode, siteId, archiveOn, since, reason]
+      properties:
+        memberId: { $ref: "#/components/schemas/Uuid" }
+        fullName: { type: string }
+        memberCode: { type: string }
+        siteId: { $ref: "#/components/schemas/Uuid" }
+        archiveOn: { $ref: "#/components/schemas/Date" }
+        since: { $ref: "#/components/schemas/Date" }
+        reason: { $ref: "#/components/schemas/MemberAutoArchiveReason" }
+    MemberAutoArchiveUpcoming:
+      type: object
+      additionalProperties: false
+      required: [total, nextCursor, items]
+      properties:
+        total: { type: integer, minimum: 0 }
+        nextCursor: { type: [string, "null"], maxLength: 200 }
+        items:
+          type: array
+          maxItems: 50
+          items: { $ref: "#/components/schemas/MemberAutoArchiveUpcomingItem" }
+    MemberAutoArchiveArchivedItem:
+      type: object
+      additionalProperties: false
+      required: [memberId, fullName, memberCode, siteId, archivedAt, stillArchived]
+      properties:
+        memberId: { $ref: "#/components/schemas/Uuid" }
+        fullName: { type: string }
+        memberCode: { type: string }
+        siteId: { $ref: "#/components/schemas/Uuid" }
+        archivedAt: { type: string, format: date-time }
+        stillArchived: { type: boolean }
+    MemberAutoArchiveArchived:
+      type: object
+      additionalProperties: false
+      required: [nextCursor, items]
+      properties:
+        nextCursor: { type: [string, "null"], maxLength: 200 }
+        items:
+          type: array
+          maxItems: 50
+          items: { $ref: "#/components/schemas/MemberAutoArchiveArchivedItem" }
+    MemberAutoArchiveKeep:
+      type: object
+      additionalProperties: false
+      required: [memberId, keptUntil]
+      properties:
+        memberId: { $ref: "#/components/schemas/Uuid" }
+        keptUntil: { $ref: "#/components/schemas/Date" }
     MoveMember:
       type: object
       additionalProperties: false
@@ -3421,6 +3586,10 @@ components:
         limit: { type: integer, minimum: 1, maximum: 100 }
         offset: { type: integer, minimum: 0, maximum: 100000 }
         hasMore: { $ref: "#/components/schemas/HasMore" }
+        autoArchive:
+          type: boolean
+          const: true
+          description: Present only when automatic archive is enabled and the caller is an owner.
     MemberSearchPage:
       type: object
       additionalProperties: false
@@ -3430,6 +3599,10 @@ components:
         limit: { type: integer, minimum: 1, maximum: 100 }
         offset: { type: integer, minimum: 0, maximum: 100000 }
         hasMore: { $ref: "#/components/schemas/HasMore" }
+        autoArchive:
+          type: boolean
+          const: true
+          description: Present only when automatic archive is enabled and the caller is an owner.
     AnnouncementHistory:
       type: object
       additionalProperties: false

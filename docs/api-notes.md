@@ -194,6 +194,18 @@ Split by topic: [workspace context](api/organizations.md#workspace-context),
 [first password change](api/authentication.md#onboarding-and-first-password-change) and
 [bounded reads](#bounded-reads).
 
+### Automatic owner trials (#807)
+
+Only a new application approval prepares a trial. Completing its owner gate starts 14 local calendar days with 300 places. The existing owner subscription read supplies usage and countdown independently of paid reminders. Expiry leaves access open. A valid payment switches the same period to paid. The admin directory adds nullable `convertedOn` from the earliest uncancelled payment.
+
+The #804 worker calls `private.deliver_trial_alerts()` in its existing apply statement. A full batch of 100 requests another pass within the worker budget. Delivery requires the enabled, scheduled archive worker. No separate schedule is installed. A deadline change replaces pending work. Recipient keys include the deadline and milestone. Check concurrent completion, rollback, missed runs, conversion and last-payment cancellation before rollout.
+
+### Trial extensions and review of applications (#808)
+
+Platform admins PATCH a started trial with integer days (1–30), a reason and the displayed expectedEndsAt. A stale deadline returns 409. The new deadline counts local days from the later of now and expiry. The extension history stores both instants and the actor. Payment replay skips these entries because the base already includes them.
+
+Only admin application detail adds similar entries (id, kind, field, label). Each source returns at most three earlier records per field. Email ignores case, phone uses the canonical number and Moroccan local equivalent, and gym names ignore punctuation, spacing and case. Matches never change approval.
+
 ### Imported coverage (#813, draft)
 
 A date requires exactly one active plan in the organization, matched by trimmed,
@@ -201,5 +213,5 @@ case-insensitive name. PLAN_REQUIRED blocks selection until the owner supplies
 that plan or removes the date. A plan alone is ignored. Confirmation checks the
 match again. Past dates are accepted. The private source preserves the inclusive
 last covered day after draft cleanup. It creates no payment, settlement, receipt,
-collector or debt. It is not yet connected to membership reads or renewal.
+collector or debt. Renewal uses the membership end date. The effective start is the earlier of the local import day and that end date.
 The historical start is unknown. Do not derive it from the plan duration.

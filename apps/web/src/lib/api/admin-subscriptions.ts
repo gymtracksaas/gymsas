@@ -29,6 +29,7 @@ interface SubscriptionFacts {
 }
 
 export interface CurrentGymSubscription extends SubscriptionFacts {
+  readonly convertedOn?: string;
   readonly state: GymSubscriptionState;
 }
 
@@ -57,6 +58,8 @@ export interface GymSubscriptionPayment {
 }
 
 export interface GymSubscriptionExtension {
+  readonly trialPrevious?: string | null;
+  readonly trialDeadline?: string | null;
   readonly id: string;
   readonly subscriptionId: string;
   readonly days: number;
@@ -140,6 +143,11 @@ export function normalizeCurrentGymSubscription(value: unknown): CurrentGymSubsc
   const record = contractObject(value, context);
   const state = SUBSCRIPTION_STATES.find((known) => known === record.state);
   if (!state) contractFail(`${context} has an unknown state.`);
+  if (record.convertedOn != null) {
+    const convertedOn = contractText(record, "convertedOn", context);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(convertedOn)) contractFail("Invalid conversion date");
+    return { ...subscriptionFacts(record, context), state, convertedOn };
+  }
   return { ...subscriptionFacts(record, context), state };
 }
 
@@ -179,6 +187,8 @@ function normalizeExtension(value: unknown): GymSubscriptionExtension {
     subscriptionId: contractText(record, "subscriptionId", context),
     days,
     reason: contractText(record, "reason", context),
+    trialPrevious: record.trialPrevious == null ? null : contractTimestamp(record, "trialPrevious", context),
+    trialDeadline: record.trialDeadline == null ? null : contractTimestamp(record, "trialDeadline", context),
     createdByLabel: contractText(record, "createdByLabel", context),
     createdAt: contractTimestamp(record, "createdAt", context),
   };
@@ -390,10 +400,10 @@ export async function assignGymSubscription(
 }
 
 export async function changeGymSubscriptionEnd(
-  organizationId: string, subscriptionId: string, endsOn: string | undefined, deps: AdminRequestDependencies = {},
+  organizationId: string, subscriptionId: string, endsOn: string | undefined | { days: number; reason: string; expectedEndsAt: string }, deps: AdminRequestDependencies = {},
 ): Promise<GymSubscriptionSection> {
   return normalizeGymSubscriptionSection(await requestAdminApi<unknown>(subscriptionsPath(organizationId, subscriptionId), {
-    ...deps, method: "PATCH", body: { endsOn: trimmed(endsOn) || null },
+    ...deps, method: "PATCH", body: typeof endsOn === "object" ? endsOn : { endsOn: trimmed(endsOn) || null },
   }));
 }
 

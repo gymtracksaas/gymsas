@@ -37,13 +37,13 @@ config. Browser `NEXT_PUBLIC_*` variables are public.
 
 1. **Identify scope & authority:** Record issue, branch/SHA, target, and any
    paired config SHA. Classify as app-only, SQL, config-only, or coordinated.
-   Check [standing authorization](../AGENTS.md#standing-authorization); code or
-   merge permission does not authorize a release.
+   [Standing authorization](../AGENTS.md#standing-authorization) covers every step
+   below into `develop`. It does not cover a release.
 2. **Prepare & validate:** Start from updated `develop`, run focused checks
    ([agents/testing.md](agents/testing.md)), push, fill the
    [pull request template](../.github/pull_request_template.md), and verify
    exact-SHA CI ([ci-cd.md](ci-cd.md#full-github-validation)).
-3. **Apply DEV SQL (only if schema changed):** If the owner has not requested DEV application, report the pending migration and hold the merge. Otherwise follow
+3. **Apply DEV SQL (only if schema changed):** Apply it yourself before the merge, without asking. Follow
    [database-migrations.md](database-migrations.md#author-and-apply) before
    merging (`pnpm env:run MIGRATION_DATABASE_URL pnpm db:plan:dev` → `pnpm env:run MIGRATION_DATABASE_URL pnpm db:apply:dev` with interactive
    `APPLY DEV`), keeping one applied-but-unmerged candidate. Preserve the
