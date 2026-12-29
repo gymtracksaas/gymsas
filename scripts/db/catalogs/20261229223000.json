@@ -4093,6 +4093,21 @@
       },
       {
         "name": "organizations",
+        "index_name": "organizations_similar_email",
+        "definition": "CREATE INDEX organizations_similar_email ON app.organizations USING btree (lower((email)::text), created_at DESC, id DESC)"
+      },
+      {
+        "name": "organizations",
+        "index_name": "organizations_similar_name",
+        "definition": "CREATE INDEX organizations_similar_name ON app.organizations USING btree (regexp_replace(lower((name)::text), '[^[:alnum:]]'::text, ''::text, 'g'::text), created_at DESC, id DESC)"
+      },
+      {
+        "name": "organizations",
+        "index_name": "organizations_similar_phone",
+        "definition": "CREATE INDEX organizations_similar_phone ON app.organizations USING btree (phone, created_at DESC, id DESC)"
+      },
+      {
+        "name": "organizations",
         "index_name": "organizations_slug_key",
         "definition": "CREATE UNIQUE INDEX organizations_slug_key ON app.organizations USING btree (slug)"
       },
@@ -5253,6 +5268,22 @@
         "type": "timestamp with time zone",
         "required": true,
         "default": "now()"
+      },
+      {
+        "name": "gym_subscription_extensions",
+        "position": 9,
+        "column": "trial_previous",
+        "type": "timestamp with time zone",
+        "required": false,
+        "default": null
+      },
+      {
+        "name": "gym_subscription_extensions",
+        "position": 10,
+        "column": "trial_deadline",
+        "type": "timestamp with time zone",
+        "required": false,
+        "default": null
       },
       {
         "name": "gym_subscription_payments",
@@ -6860,6 +6891,11 @@
         "definition": "FOREIGN KEY (organization_id, subscription_id) REFERENCES app.gym_subscriptions(organization_id, id) ON DELETE RESTRICT"
       },
       {
+        "name": "gym_subscription_extensions",
+        "constraint_name": "trial_extension_bounds",
+        "definition": "CHECK ((((trial_previous IS NULL) AND (trial_deadline IS NULL)) OR ((trial_previous IS NOT NULL) AND (trial_deadline IS NOT NULL) AND (trial_deadline > trial_previous) AND ((days >= 1) AND (days <= 30)))))"
+      },
+      {
         "name": "gym_subscription_payments",
         "constraint_name": "gym_subscription_payments_amount_check",
         "definition": "CHECK (((amount_minor >= 0) AND (amount_minor <= 100000000)))"
@@ -7560,6 +7596,21 @@
         "name": "demo_requests",
         "index_name": "demo_requests_pkey",
         "definition": "CREATE UNIQUE INDEX demo_requests_pkey ON private.demo_requests USING btree (id)"
+      },
+      {
+        "name": "demo_requests",
+        "index_name": "demo_requests_similar_email",
+        "definition": "CREATE INDEX demo_requests_similar_email ON private.demo_requests USING btree (lower(email), submitted_at DESC, id DESC)"
+      },
+      {
+        "name": "demo_requests",
+        "index_name": "demo_requests_similar_name",
+        "definition": "CREATE INDEX demo_requests_similar_name ON private.demo_requests USING btree (regexp_replace(lower(gym_name), '[^[:alnum:]]'::text, ''::text, 'g'::text), submitted_at DESC, id DESC)"
+      },
+      {
+        "name": "demo_requests",
+        "index_name": "demo_requests_similar_phone",
+        "definition": "CREATE INDEX demo_requests_similar_phone ON private.demo_requests USING btree (phone, submitted_at DESC, id DESC)"
       },
       {
         "name": "demo_requests",
@@ -12703,7 +12754,9 @@
           "days",
           "reason",
           "created_by_auth_user_id",
-          "created_by_label"
+          "created_by_label",
+          "trial_previous",
+          "trial_deadline"
         ],
         "updateColumns": []
       },
