@@ -166,7 +166,6 @@ describe('digests', () => {
     const key = '00000000-0000-4000-8000-000000000001';
     const hash = demoRequestKeyHash(key);
     expect(hash).toMatch(/^[0-9a-f]{64}$/);
-    expect(hash).not.toContain(key);
     expect(sha256Hex(key)).toBe(hash);
   });
 

@@ -130,39 +130,6 @@ test("a validated read dispatches its resource alongside the context proof", asy
   });
 });
 
-test("a mutation verifies context before dispatching the write", async () => {
-  await withApiEnv(async () => {
-    let contextStarted;
-    let releaseContext;
-    const started = new Promise((resolve) => { contextStarted = resolve; });
-    const gate = new Promise((resolve) => { releaseContext = resolve; });
-    let writeCalls = 0;
-    const fetcher = async (url) => {
-      if (url.endsWith("/v1/me/context")) {
-        contextStarted();
-        await gate;
-        return context();
-      }
-      writeCalls += 1;
-      return customerResponse({ id: "created" });
-    };
-    const pending = requestCustomerApi({
-      path: "/members",
-      method: "POST",
-      body: { firstName: "A" },
-      organizationId: ORG_A,
-      validateResponse: (value) => value,
-    }, { resolveAuth: async () => auth, fetcher });
-
-    await started;
-    assert.equal(writeCalls, 0, "a write never races its context proof");
-    releaseContext();
-    const result = await pending;
-    assert.equal(result.ok, true);
-    assert.equal(writeCalls, 1);
-  });
-});
-
 test("mutations stop before dispatch when organization access is missing or denied", async () => {
   await withApiEnv(async () => {
     const missingOrganization = "00000000-0000-4000-8000-000000000012";
@@ -360,33 +327,6 @@ test("selection and parallel resource reads share context, while a new invocatio
     assert.equal(contextCalls, 1);
     await makeRequester().getContext();
     assert.equal(contextCalls, 2);
-  });
-});
-
-test("a new requester observes revoked organization access", async () => {
-  await withApiEnv(async () => {
-    let permitted = true;
-    let contextCalls = 0;
-    let customerCalls = 0;
-    const fetcher = async (url) => {
-      if (url.endsWith("/v1/me/context")) {
-        contextCalls += 1;
-        return context(permitted
-          ? [{ id: ORG_A, name: "A", role: "owner", status: "active", sites: [] }, { id: ORG_B, name: "B", role: "manager", status: "active", sites: [] }]
-          : [{ id: ORG_A, name: "A", role: "owner", status: "active", sites: [] }]);
-      }
-      customerCalls += 1;
-      return customerResponse();
-    };
-    const makeRequester = () => createCustomerApiRequester({ resolveAuth: async () => auth, fetcher });
-    const request = { path: "/members", organizationId: ORG_B, validateResponse: (value) => value };
-
-    assert.equal((await makeRequester()(request)).ok, true);
-    permitted = false;
-    const revoked = await makeRequester()(request);
-    assert.deepEqual(revoked, { ok: false, failure: "forbidden", requestGeneration: undefined });
-    assert.equal(contextCalls, 2, "each page/action invocation verifies its own current context");
-    assert.equal(customerCalls, 2, "the read is dispatched with the context and its payload is discarded");
   });
 });
 

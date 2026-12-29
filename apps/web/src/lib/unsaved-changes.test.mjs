@@ -46,7 +46,6 @@ test("distinct radio values detect switching and reverting", () => {
   const start = enteredValues([radio("priority", "normal", true), radio("priority", "important", false)]);
   assert.equal(hasChanged(start, enteredValues([radio("priority", "normal", true), radio("priority", "important", false)])), false);
   assert.equal(hasChanged(start, enteredValues([radio("priority", "normal", false), radio("priority", "important", true)])), true);
-  assert.equal(hasChanged(start, enteredValues([radio("priority", "normal", true), radio("priority", "important", false)])), false);
 });
 
 test("isSamePageNavigation detects clicking the already open page", () => {

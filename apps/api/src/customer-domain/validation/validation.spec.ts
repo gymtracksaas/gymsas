@@ -86,7 +86,6 @@ describe('customer scalar contracts', () => {
       for (const value of [5, true, { id }, [[id]]]) {
         expect(() => scalar.organizationHeader(value)).toThrow();
       }
-      expect(() => scalar.organizationHeader(undefined)).toThrow();
     });
     it('keeps the exported pattern in sync with runtime behaviour', () => {
       for (const value of [

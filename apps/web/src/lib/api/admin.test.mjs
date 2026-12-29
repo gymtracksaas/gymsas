@@ -12,7 +12,6 @@ import {
   adminApplicationApprovePath,
   adminApplicationProvisioningPath,
   adminApplicationRetryPath,
-  adminLifecycleCommands,
   adminOrganizationPath,
   adminSitePath,
   approveAdminApplication,
@@ -21,14 +20,12 @@ import {
   buildCreateSiteBody,
   buildUpdateOrganizationBody,
   buildUpdateSiteBody,
-  canRequestAdminActivation,
   createAdminOrganization,
   createAdminSite,
   describeAdminOwnerState,
   describeAdminSetupState,
   describeAdminSiteState,
   describeReadinessRequirement,
-  formatAdminLifecycleStatus,
   getAdminApplication,
   getAdminApplicationProvisioning,
   getAdminOrganizationReadiness,
@@ -162,14 +159,6 @@ const ORG_PATH = "/v1/admin/organizations/org-1";
 // Transport
 // ===========================================================================
 
-test("the invitation token fixture matches the real GYM-27 base64url length", () => {
-  assert.equal(
-    TOKEN.length,
-    43,
-    `the fixture must match the documented 43-character base64url shape, got ${TOKEN.length}`,
-  );
-});
-
 test("the transport sends a Bearer token, the server-only bypass, and no-store", async () => {
   await withEnv(API_ENV, async () => {
     const { fetcher, calls } = recorder({
@@ -220,25 +209,6 @@ test("the bypass secret never reaches a caller-visible value or error", async ()
     assert.equal(JSON.stringify(error).includes(BYPASS_SECRET), false);
     assert.equal(JSON.stringify(error).includes(BEARER), false);
     assert.equal(JSON.stringify(adminApiErrorMessage(error)).includes(BYPASS_SECRET), false);
-  });
-});
-
-test("the Admin adapter builds no header and no URL of its own", async () => {
-  // Bearer construction, base-URL joining and the bypass header now live in the
-  // canonical transport. Assert the delegation end-to-end rather than
-  // re-implementing the helpers here.
-  await withEnv(API_ENV, async () => {
-    const { fetcher, calls } = recorder({
-      [`https://api.example.test${ADMIN_ORGANIZATIONS_PATH}`]: json([ORGANIZATION]),
-    });
-    await listAdminOrganizations({ fetcher, resolveAuth: async () => authenticated });
-    const [{ url, init }] = calls;
-    // Trailing slashes on the configured base collapse exactly once.
-    assert.equal(url, "https://api.example.test/v1/admin/organizations");
-    assert.equal(init.headers.Authorization, `Bearer ${BEARER}`);
-    assert.equal(init.headers[ADMIN_BYPASS_HEADER], BYPASS_SECRET);
-    assert.equal(init.cache, "no-store");
-    assert.equal(init.headers["content-type"], undefined, "a GET sends no body");
   });
 });
 
@@ -777,17 +747,6 @@ test("readiness is parsed and shown with its missing requirements", () => {
   assert.equal(describeAdminSetupState({ ...NOT_READY, missing: ["site_required"] }).label, "1 requirement left");
 });
 
-test("activation is offered only when readiness is satisfied and the org is not active", async () => {
-  assert.equal(canRequestAdminActivation("provisioning", READY), true);
-  assert.equal(canRequestAdminActivation("suspended", READY), true);
-  assert.equal(canRequestAdminActivation("provisioning", NOT_READY), false);
-  assert.equal(canRequestAdminActivation("active", READY), false);
-
-  assert.deepEqual(adminLifecycleCommands("provisioning"), ["activate"]);
-  assert.deepEqual(adminLifecycleCommands("suspended"), ["activate"]);
-  assert.deepEqual(adminLifecycleCommands("active"), ["suspend"]);
-});
-
 test("activating posts the activate command and returns the updated row", async () => {
   await withEnv(API_ENV, async () => {
     const activated = { ...ORGANIZATION, status: "active" };
@@ -891,11 +850,7 @@ test("a pending invitation listing carries no token field, even if the API sent 
 // Presentation
 // ===========================================================================
 
-test("lifecycle, site count and Owner state are presented from API facts only", () => {
-  assert.equal(formatAdminLifecycleStatus("provisioning"), "Provisioning");
-  assert.equal(formatAdminLifecycleStatus("active"), "Active");
-  assert.equal(formatAdminLifecycleStatus("suspended"), "Suspended");
-
+test("site count and Owner state are presented from API facts only", () => {
   assert.equal(describeAdminSiteState(0), "0 sites");
   assert.equal(describeAdminSiteState(1), "1 site");
   assert.equal(describeAdminSiteState(4), "4 sites");

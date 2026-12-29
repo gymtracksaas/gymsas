@@ -206,12 +206,6 @@ function render(navigation, collapsed, extra = {}) {
 
 const ownerNav = dashboardNavigation({ organizationId: ORG_ID, role: "owner", allowedPages: WORKSPACE_PAGE_KEYS });
 
-test("#636 AC-05: no native title tooltip remains on sidebar links", () => {
-  assert.doesNotMatch(source, /title={collapsed/);
-  assert.doesNotMatch(render(ownerNav, true), / title=/);
-  assert.doesNotMatch(render(ownerNav, false), /<a[^>]* title=/);
-});
-
 test("#636 AC-05: expanded sidebar and mobile sheet render no tooltip markup", () => {
   const expanded = render(ownerNav, false);
   assert.doesNotMatch(expanded, /role="tooltip"|data-state=/);

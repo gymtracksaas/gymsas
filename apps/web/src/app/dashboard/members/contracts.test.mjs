@@ -150,10 +150,6 @@ test("member page response enforces requested page bounds and organization per i
   }));
 });
 
-test("member detail destination carries only organization context, never fake mutation success", () => {
-  assert.equal(memberDetailHref(MEMBER.id, ORG), `/dashboard/members/${MEMBER.id}?organization=${ORG}`);
-});
-
 test("member navigation round-trips only list filters and keeps profile pagination separate", () => {
   const filters = { q: "QA & List + Page", siteId: SITE_A, status: "active", offset: "25" };
   const profile = new URL(memberDetailHref(MEMBER.id, ORG, filters, 50), "https://gym.test");

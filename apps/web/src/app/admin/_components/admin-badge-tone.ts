@@ -27,13 +27,6 @@ export interface AdminBadgeView {
   readonly label: string;
 }
 
-/**
- * A lifecycle badge's full vocabulary.
- *
- * `label` is the status word and is asserted equal to the canonical
- * `formatAdminLifecycleStatus(status)` by `admin-badge.test.mjs`, so the word
- * here cannot drift from the API vocabulary.
- */
 export interface LifecycleBadgeView extends AdminBadgeView {
   /** Decorative glyph paired with the word so the badge is not colour-only. */
   readonly glyph: string;

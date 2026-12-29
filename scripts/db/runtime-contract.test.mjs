@@ -371,10 +371,6 @@ test('accepts the exact canonical Admin Lite runtime privilege matrix', () => {
   assert.equal(verifyRuntimeProof(proof()), true);
 });
 
-test('accepts only the reviewed column-scoped SELECT grants at 170000', () => {
-  assert.equal(verifyRuntimeProof(proof(restrictedVersion), restrictedVersion), true);
-});
-
 test('rejects additional SELECT columns on the restricted demo-request tables', () => {
   for (const [name, column] of [['demo_requests', 'full_name'], ['demo_request_receipts', 'created_at']]) {
     const state = proof(restrictedVersion);

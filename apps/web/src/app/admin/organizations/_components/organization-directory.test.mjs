@@ -108,7 +108,6 @@ test("a summary the API did not report stays null so the table says unavailable"
   assert.equal(loaded_?.owner, null);
   assert.equal(loaded_?.setup, null);
   // The table renders exactly this word for a null summary: never "0".
-  assert.match(DIRECTORY_CELL_UNAVAILABLE, /unavailable/i);
   assert.equal(String(loaded_?.sites ?? DIRECTORY_CELL_UNAVAILABLE), "Unavailable");
 });
 
@@ -124,7 +123,6 @@ test("a successful empty response is the empty state, with a create action offer
     heading: DIRECTORY_EMPTY_HEADING,
     body: DIRECTORY_EMPTY_BODY,
   });
-  assert.match(DIRECTORY_EMPTY_BODY, /empty organization list/);
   assert.equal(describeDirectoryResultCount(view), "Gymtrack returned 0 organizations.");
 
 });

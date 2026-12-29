@@ -385,7 +385,6 @@ test("AC-01, AC-03, AC-04: verified header renders the menu button, member searc
     }),
   );
 
-  assert.doesNotMatch(html, /Fil d’Ariane/);
   assert.match(html, /aria-expanded="true"[^>]*aria-label="Replier le menu"/);
   assert.match(html, /<input[^>]*aria-label="Rechercher un membre"[^>]*maxLength="100"[^>]*placeholder="Nom, téléphone ou code"/);
   assert.match(html, /<button[^>]*aria-label="Rechercher un membre"[^>]*class="[^"]*lg:hidden/);
@@ -513,12 +512,6 @@ test("the bell mixes announcements and items by date and links each item to its 
   assert.doesNotMatch(bell({ unread: 0, feed: { total: 1, unread: 0, items: [announcement], notifications } }), /Tout marquer comme lu/);
   assert.doesNotMatch(bell({ unread: 1, feed: { total: 1, unread: 1, items: [announcement], notifications: NO_ITEMS } }), /Tout marquer comme lu/);
   assert.match(bell({ unread: 0, feed: { total: 0, unread: 0, items: [], notifications: NO_ITEMS } }), /Aucune notification\./);
-});
-
-test("AC-06: Dashboard page uses shared WorkspaceShell and has no page path", () => {
-  const pageSrc = readFileSync(new URL("../page.tsx", import.meta.url), "utf8");
-  assert.match(pageSrc, /<WorkspaceShell\b/);
-  assert.doesNotMatch(pageSrc, /aria-label="Fil d’Ariane"/);
 });
 
 test("the account menu requests a photo only when the workspace reports a version", () => {

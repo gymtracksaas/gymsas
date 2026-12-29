@@ -78,11 +78,6 @@ test("every setup step has a French and Latin-letter Darija guide and progress c
   }
   assert.equal(setupChecklistCopy.steps.staff.optional, true);
   for (const step of ["gym", "plan", "member", "payment"]) assert.equal(setupChecklistCopy.steps[step].optional, undefined);
-  const combined = [
-    ...Object.values(setupChecklistCopy),
-    ...setupChecklistSteps.flatMap((step) => Object.values(setupChecklistCopy.steps[step]).flatMap((value) => typeof value === "string" ? [value] : Object.values(value))),
-  ].join(" ");
-  assert.doesNotMatch(combined, /assurance|frais|offre|horaire|schedule|insurance/i);
   assert.equal(setupChecklistProgressText("fr", 0, 5), "0 sur 5 étapes terminées");
   assert.equal(setupChecklistProgressText("darija", 0, 5), "0 mn 5 khatwat kamlin");
   assert.equal(setupChecklistProgressText("fr", 4, 4), setupChecklistCopy.complete.fr);

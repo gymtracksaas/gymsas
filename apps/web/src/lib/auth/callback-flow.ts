@@ -23,7 +23,7 @@ export const CALLBACK_FAILURE_MESSAGE = "La connexion n’a pas pu être termin�
 export const CALLBACK_FAILURE_STATUS = 400;
 
 /** The single parameter the callback is allowed to read. */
-export const CALLBACK_CODE_PARAM = "code";
+const CALLBACK_CODE_PARAM = "code";
 
 export interface CallbackCookieWrite {
   name: string;

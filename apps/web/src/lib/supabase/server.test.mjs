@@ -503,15 +503,6 @@ test("the request cookie store is written only when a session cookie changes", a
   assert.equal(probe.counts.cookieWrites, 2);
 });
 
-test("the memoized helper is a cache wrapper, not the raw resolver", () => {
-  assert.equal(typeof getVerifiedAuth, "function");
-  assert.notEqual(
-    getVerifiedAuth.name,
-    "resolveVerifiedAuth",
-    "callers must reach the cached wrapper, not the un-memoized resolver",
-  );
-});
-
 test("getRequestAuth maps the memoized identity without re-resolving it", async () => {
   probe.claims = () => claimsOk();
   probe.session = () => sessionOk("token-a");

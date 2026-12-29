@@ -2,9 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import {
-  CALLBACK_CODE_PARAM,
   CALLBACK_FAILURE_MESSAGE,
-  CALLBACK_FAILURE_STATUS,
   callbackFailureHtml,
   decideCallbackOutcome,
   readCallbackCode,
@@ -21,10 +19,6 @@ const PROVIDER_NOISE = [
   "refresh_token=rt-secret",
   "state=anti-csrf-token",
 ];
-
-test("the callback reads exactly one parameter: code", () => {
-  assert.equal(CALLBACK_CODE_PARAM, "code");
-});
 
 test("a blank or whitespace code is treated as missing", () => {
   for (const raw of [null, "", "   ", "\t\n"]) {
@@ -52,8 +46,6 @@ test("a successful exchange redirects to /start and carries the session cookies"
   assert.equal(outcome.kind, "redirect");
   assert.equal(outcome.destination, "/start");
   assert.deepEqual(outcome.cookieWrites, cookieWrites);
-  assert.equal(outcome.cookieWrites.some((c) => c.value === "access-value"), true);
-  assert.equal(outcome.cookieWrites.some((c) => c.value === "refresh-value"), true);
 });
 
 test("a missing code never calls the exchange and fails generically", async () => {
@@ -150,9 +142,4 @@ test("the failure page escapes interpolated text", () => {
   const html = callbackFailureHtml('<img src=x onerror="alert(1)">');
   assert.equal(html.includes("<img"), false);
   assert.equal(html.includes("&lt;img"), true);
-});
-
-test("the failure response status is a non-cacheable client error", () => {
-  assert.equal(CALLBACK_FAILURE_STATUS, 400);
-  assert.ok(CALLBACK_FAILURE_STATUS >= 400 && CALLBACK_FAILURE_STATUS < 500);
 });

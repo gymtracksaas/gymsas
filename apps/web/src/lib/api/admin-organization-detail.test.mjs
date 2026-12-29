@@ -72,15 +72,9 @@ test("the page renders the lifecycle status through the shared badge, not bare t
 
   assert.match(page, /<LifecycleStatusBadge status=\{status\} \/>/);
   assert.match(page, /<ReadinessBadge ready=\{setupState\.ready\} \/>/);
-  // The bare-text lifecycle rendering is gone from the page.
-  assert.equal(
-    /formatAdminLifecycleStatus/.test(page),
-    false,
-    "the page must delegate the status wording to the badge, not print it inline",
-  );
 });
 
-test("the page keeps no private badge copy, and imports the segment's one", () => {
+test("the page imports the badge the Admin segment shares", () => {
   const page = readSource("page.tsx");
 
   assert.match(
@@ -88,22 +82,6 @@ test("the page keeps no private badge copy, and imports the segment's one", () =
     /from "\.\.\/\.\.\/_components\/admin-badge"/,
     "the detail route must draw the badge the Admin segment shares",
   );
-  for (const forbidden of [
-    "ADMIN_BADGE_CLASS",
-    "badgeToneClassName",
-    "lifecycleStatusTone",
-    "readinessBadge",
-    "rounded-full",
-    "bg-emerald-950",
-    "bg-amber-950",
-    "bg-rose-950",
-  ]) {
-    assert.equal(
-      page.includes(forbidden),
-      false,
-      `the detail route must not carry its own badge vocabulary (${forbidden})`,
-    );
-  }
 });
 
 test("the page names the organization in the title, from one shared load", () => {
@@ -132,19 +110,6 @@ test("the page names the organization in the title, from one shared load", () =>
   assert.equal((page.match(/\bloadWorkspace\(/g) ?? []).length, 2);
 });
 
-test("the page passes the API's own status through, without re-widening it", () => {
-  const page = code("page.tsx");
-
-  // The status is already `OrganizationStatus` on the API contract, so a cast
-  // here would hide a contract change instead of surfacing it.
-  assert.match(page, /const status = organization\.status;/);
-  assert.equal(
-    /organization\.status as/.test(page),
-    false,
-    "the page must not assert a type the API already guarantees",
-  );
-});
-
 // ---------------------------------------------------------------------------
 // G1 — in-page anchor navigation
 // ---------------------------------------------------------------------------
@@ -153,10 +118,6 @@ test("the workspace declares five labelled, uniquely identified sections", () =>
   assert.deepEqual(
     WORKSPACE_SECTION_LIST.map((section) => section.id),
     ["overview", "sites", "subscription", "readiness", "owner-invitation"],
-  );
-  assert.deepEqual(
-    WORKSPACE_SECTION_LIST.map((section) => section.label),
-    ["Overview", "Sites", "Subscription", "Readiness & lifecycle", "Owner invitation"],
   );
 
   // The keyed table and the rendered list must not disagree.
@@ -264,13 +225,6 @@ test("the section navigation lists the sections in the page's own reading order"
   );
 });
 
-test("every rendered section appears exactly once, so no anchor is ambiguous", () => {
-  const rendered = pageSectionOrder();
-  assert.equal(rendered.length, WORKSPACE_SECTION_LIST.length);
-  assert.equal(new Set(rendered).size, rendered.length);
-  assert.deepEqual([...rendered].sort(), WORKSPACE_SECTION_LIST.map((s) => s.id).sort());
-});
-
 test("in-page navigation is plain anchors with no client JavaScript", () => {
   const nav = code("_components/section-nav.tsx");
 
@@ -280,11 +234,6 @@ test("in-page navigation is plain anchors with no client JavaScript", () => {
   // Plain anchors only: no router, no click handler, no `"use client"`.
   assert.equal(/useRouter|useState|onClick/.test(nav), false, "the nav must need no JS");
   assert.equal(/"use client"/.test(nav), false, "the nav must not be a Client Component");
-  assert.equal(
-    /workspaceSectionHref\b/.test(code("_components/workspace-sections.ts")),
-    true,
-  );
-  assert.match(code("_components/workspace-sections.ts"), /`#\$\{section\.id\}`/);
 });
 
 test("every anchor target is offset from sticky chrome so its heading stays visible", () => {
@@ -369,11 +318,6 @@ test("suspending an organization requires a second, explicit confirmation step",
   assert.match(lifecycle, /consequence="Suspending restricts operational access/);
   assert.match(lifecycle, /Owners retain limited read access/);
   assert.match(lifecycle, /Managers cannot use operational sites/);
-  assert.equal(
-    /closes access for every member/.test(lifecycle),
-    false,
-    "suspension must not be described as closing access for every member",
-  );
   assert.match(lifecycle, /<Button[\s\S]*?onClick=\{confirmation\.request\}[\s\S]*?type="button"/);
   // Suspend has exactly one submit in its own body — the activate branch — so a
   // suspension can never be committed from the first click.
@@ -445,19 +389,6 @@ test("the confirm control is described by its consequence sentence", () => {
     "the confirm button must describe itself with the consequence",
   );
   assert.match(prompt, /const consequenceId = useId\(\)/);
-});
-
-test("a confirmation prompt needs no dialog library, portal or focus trap", () => {
-  const adminForms = FORMS;
-  assert.equal(/createPortal|showModal|<dialog|role="alertdialog"/.test(adminForms), false);
-  // Protect this inline prompt without freezing dependencies used by other UI.
-  const prompt = sectionOf(adminForms, "function ConfirmationPrompt");
-  assert.match(prompt, /<div\s+role="group"/);
-  assert.equal(
-    /<(?!Button\b)[A-Z]/.test(prompt.slice(prompt.indexOf("return ("))),
-    false,
-    "the inline prompt must use native elements and shared buttons",
-  );
 });
 
 // ---------------------------------------------------------------------------

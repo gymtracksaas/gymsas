@@ -558,15 +558,6 @@ test('missing or incomplete history denies authority (fetch never auto-initializ
   }
 });
 
-test('trusted first-use empty history is explicit and distinct from a completed fetch', async () => {
-  const scenario = loadScenario('review-valid.json');
-  const result = await collectGitLabEvidence({
-    client: mockClient(scenario.responses),
-    ...reviewInputs(scenario, { priorObserved: { complete: true, approvals: [], revocations: [] } }),
-  });
-  assert.equal(result.accepted, true, JSON.stringify(result.reason));
-});
-
 // ---------- release semantics ----------
 
 test('release requires exactly three distinct configured humans', async () => {

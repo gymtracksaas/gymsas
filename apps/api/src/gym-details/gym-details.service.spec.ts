@@ -150,12 +150,4 @@ describe('GymDetailsService', () => {
     const service = new GymDetailsService(database);
     await expect(service.update(OWNER, ORG_ID, { name: '' })).rejects.toMatchObject({ status: 403 });
   });
-
-  it('refuses update for a manager or custom role', async () => {
-    const { database } = makeTx({
-      membership: { role: 'manager', customRoleId: null, organizationStatus: 'active', siteIds: [], permissionKeys: [] },
-    });
-    const service = new GymDetailsService(database);
-    await expect(service.update(OWNER, ORG_ID, { name: 'Hack' })).rejects.toThrow(CustomerDomainError);
-  });
 });

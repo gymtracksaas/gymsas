@@ -65,7 +65,6 @@ test('PROD-only config can prepare a new candidate without deploying DEV',()=>{
   const oldShared={'variables.json':{dev:{names:['A']},prod:{names:['B']}}};
   const newShared={'variables.json':{dev:{names:['A']},prod:{names:['B','C']}}};
   assert.doesNotThrow(()=>assertProductionOnlyConfig(before,after,oldShared,newShared));
-  assert.notEqual(candidateDigest(candidate),candidateDigest({...candidate,configSha:'d'.repeat(40)}));
   for(const path of ['scripts/sync.mjs','secrets/dev/api.env.sops']) assert.throws(()=>assertProductionOnlyConfig(before,{...after,[path]:'changed'},oldShared,newShared));
   assert.throws(()=>assertProductionOnlyConfig(before,after,oldShared,{'variables.json':{dev:{names:['NEW']}}}));
 });

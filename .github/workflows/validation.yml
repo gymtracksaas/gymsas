@@ -93,7 +93,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [suites, policies]
+        part: [suites, policies, release]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -102,7 +102,7 @@ jobs:
       - uses: ./.github/actions/setup
       - uses: ./.github/actions/postgres
       - name: Report the migrations waiting for main
-        if: matrix.part == 'policies'
+        if: matrix.part == 'release'
         run: node scripts/db/release-migrations.mjs
       - name: Validate disposable PostgreSQL
         env:

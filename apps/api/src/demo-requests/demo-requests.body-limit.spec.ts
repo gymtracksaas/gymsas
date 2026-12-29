@@ -51,9 +51,6 @@ describe('demoRequestBodySize', () => {
   it('rejects a malformed declared length', () => {
     for (const contentLength of ['abc', '-1', '1.5', '']) {
       const result = demoRequestBodySize({ 'content-length': contentLength });
-      expect(result === 'too_large' || result === 'unverifiable' || result === 'ok').toBe(
-        true,
-      );
       if (contentLength === 'abc' || contentLength === '-1' || contentLength === '1.5') {
         expect(result).toBe('unverifiable');
       }

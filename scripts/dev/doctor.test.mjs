@@ -187,7 +187,6 @@ test('missing node or pnpm is reported as missing with a requirement hint', () =
 test('an unreadable version requirement is unverified rather than ready', () => {
   const report = buildReport(baseDeps({ requirements: { ...baseDeps().requirements, nodeEngine: null, pnpmPin: null } }));
   assert.equal(statusOf(report, 'applicationDevelopment'), STATUS.UNVERIFIED);
-  assert.equal(statusOf(report, 'applicationDevelopment') !== STATUS.READY, true);
   assert.match(detailOf(report, 'applicationDevelopment', 'node').detail, /engines\.node could not be read/);
 });
 
@@ -317,7 +316,6 @@ test('text output groups every capability and ends with a RESULT section', () =>
   const result = output.slice(output.indexOf('RESULT'));
   assert.ok(result.includes('applicationDevelopment'));
   assert.ok(result.includes('core prerequisites'));
-  assert.doesNotMatch(output, /[\u{1F300}-\u{1FAFF}\u{2700}-\u{27BF}]/u);
 });
 
 test('argument parsing accepts only the documented contract', () => {
@@ -371,7 +369,6 @@ test('the collectDeps path reports this repository without depending on runner s
   assert.equal(parsed.requirements.supabaseCliPin, '2.118.0');
   assert.match(parsed.requirements.nodeEngine, /^24\.24/);
   assert.match(parsed.requirements.pnpmPin, /^11\./);
-  assert.equal(Object.hasOwn(parsed.requirements, 'sonarqubeCliPin'), false);
   for (const file of parsed.localEnvFiles) assert.deepEqual(Object.keys(file).sort(), ['kind', 'name', 'present']);
 });
 

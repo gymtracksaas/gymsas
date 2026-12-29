@@ -84,7 +84,6 @@ describe('staff roles list credential parity', () => {
       expect(guarded.status).toBe(403);
       expect(guarded.body).toMatchObject({ code: 'FORBIDDEN' });
       expect(list.status).toBe(guarded.status);
-      expect(list.body).toMatchObject({ code: 'FORBIDDEN' });
       expect(list.body).toEqual(guarded.body);
       expect(list.headers['cache-control']).toBe(guarded.headers['cache-control']);
     } finally {

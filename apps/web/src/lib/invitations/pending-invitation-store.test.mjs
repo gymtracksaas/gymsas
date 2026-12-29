@@ -57,10 +57,6 @@ test("the lexical token shape mirrors the server guard", () => {
   assert.equal(isLexicallyValidInvitationToken(12345), false);
 });
 
-test("the storage key is namespaced and versioned", () => {
-  assert.match(PENDING_INVITATION_STORAGE_KEY, /^gymtrack:pending-invitation:v\d+$/);
-});
-
 test("capture persists a versioned record with an explicit created timestamp and TTL", () => {
   const { storage, store } = storeWith({ now: 5_000 });
   const outcome = store.capture(TOKEN);

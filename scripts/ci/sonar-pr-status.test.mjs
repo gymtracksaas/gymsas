@@ -189,7 +189,6 @@ test('all pages use complete project/MR scope and component metadata for readabl
   assert.equal(result.report.issues.scope, 'MR_FILTERED !64 (revision freshness: VERIFIED)');
   assert.match(result.output, /src\/a\.ts:4 \| first issue/);
   assert.match(result.output, /src\/b\.ts:9 \| second issue/);
-  assert.match(result.output, /src\/b\.ts:9 \| second issue/);
   const issueRequests = mocks.calls.filter(call => call.url.pathname.endsWith('/api/issues/search'));
   assert.equal(issueRequests.length, 2);
   for (const call of issueRequests) {

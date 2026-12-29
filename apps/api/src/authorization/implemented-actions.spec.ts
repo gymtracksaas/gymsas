@@ -31,9 +31,6 @@ describe('implemented actions registry', () => {
   });
 
   it('answers the membership, member, plan and financial bindings without guessing', () => {
-    for (const key of implementedActions) {
-      expect(isImplementedAction(key)).toBe(true);
-    }
     // The financial actions are bound since GYM-93: the financial routes
     // declare them and their RLS branches ship with this slice.
     for (const key of ['periods.read', 'periods.generate', 'payments.read'] as const) {

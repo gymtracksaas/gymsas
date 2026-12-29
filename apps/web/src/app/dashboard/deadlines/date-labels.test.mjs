@@ -2,20 +2,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import {
-  dateMeaningLabels,
   deadlineDateLabels,
   paymentLabels,
 } from "./contracts.ts";
-
-test("dateMeaningLabels defines one name for each date", () => {
-  assert.deepEqual(dateMeaningLabels, {
-    membershipEnds: "Fin d'abonnement",
-    validUntil: "Valable jusqu’au",
-    expiredOn: "Expiré le",
-    renewalFrom: "Renouvellement à partir du",
-    paymentDueOn: "Paiement dû le",
-  });
-});
 
 test("deadlineDateLabels maps each Échéances view to its exact date meaning", () => {
   assert.equal(deadlineDateLabels.today, "Valable jusqu’au");

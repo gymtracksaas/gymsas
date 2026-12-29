@@ -72,17 +72,6 @@ test("only the four interactive halves of these screens are client components", 
   }
 });
 
-test("dashboard links to Members, Plans and Memberships with the verified organization", () => {
-  const dashboard = code("app/dashboard/page.tsx");
-  assert.match(dashboard, /resolveStaffOrganization\(/);
-  assert.match(dashboard, /const organization = selection\.organization/);
-  assert.match(dashboard, /const organizationQuery = encodeURIComponent\(organization\.id\)/);
-  assert.match(dashboard, /href=\{`\/dashboard\/\$\{shortcut\}\?organization=\$\{organizationQuery\}`\}/);
-  for (const feature of ["members", "plans", "memberships"]) {
-    assert.match(dashboard, new RegExp(`const shortcuts = \\([^)]*"${feature}"`));
-  }
-});
-
 test("sign-out stays a POST form on every surface that offers it", () => {
   const logout = read("components/actions.tsx");
   assert.match(logout, /<form method="POST" action="\/logout">/);

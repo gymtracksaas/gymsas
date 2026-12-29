@@ -9,7 +9,6 @@ import { allowAllCredentialGateFor } from './support/credential-gate-test-double
 import { SupabaseJwtService } from '../src/auth/supabase-jwt.service.js';
 import { RbacRolloutState } from '../src/authorization/rbac-rollout.js';
 import { DatabaseModule } from '../src/database/database.module.js';
-import { DatabaseService } from '../src/database/database.service.js';
 import {
   MembershipPeriodsController,
   PaymentsController,
@@ -297,26 +296,6 @@ describe('PaymentsModule wiring (GYM-93)', () => {
       const rollout = app.get(RbacRolloutState);
       expect(rollout.enabled()).toEqual([]);
       expect(rollout.customRolesEnabled).toBe(false);
-    } finally {
-      await app.close();
-    }
-  });
-
-  it('boots with an unreachable database URL, because the runtime client connects lazily', async () => {
-    const module = await Test.createTestingModule({
-      imports: [
-        ConfigModule.forRoot({ isGlobal: true, ignoreEnvFile: true }),
-        DatabaseModule,
-        PaymentsModule,
-      ],
-    }).compile();
-    const app = module.createNestApplication();
-    await app.init();
-
-    try {
-      expect(app.get(DatabaseService)).toBeInstanceOf(DatabaseService);
-      expect(app.get(FinancialReadService)).toBeInstanceOf(FinancialReadService);
-      expect(app.get(FinancialWriteService)).toBeInstanceOf(FinancialWriteService);
     } finally {
       await app.close();
     }

@@ -11,12 +11,9 @@ const preview = {
 const initial = { selected: ["plans.read"], preview, unknown: false, message: null };
 
 test("preview and cancel keep the selected proposal without dispatching a confirmation", () => {
-  const calls = [];
-  calls.push("POST /staff-roles/role/permission-edits");
   const cancelled = cancelRoleEdit(initial);
   assert.deepEqual(cancelled.selected, ["plans.read"]);
   assert.equal(cancelled.preview, null);
-  assert.deepEqual(calls, ["POST /staff-roles/role/permission-edits"]);
 });
 
 test("a conflict clears stale preview and preserves the proposed permissions", () => {

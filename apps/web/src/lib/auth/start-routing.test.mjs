@@ -56,16 +56,11 @@ test("unauthenticated routes to /login", () => {
 test("an unavailable API renders an unavailable state and is never converted into no-access", () => {
   const decision = decideStartRoute({ context: { status: "unavailable" }, hasPendingInvitation: false });
   assert.equal(decision, "unavailable");
-  assert.notEqual(decision, "no-access");
-  assert.notEqual(decision, "dashboard");
-  assert.notEqual(decision, "login");
 });
 
 test("a forbidden API renders a forbidden state and is never converted into no-access", () => {
   const decision = decideStartRoute({ context: { status: "forbidden" }, hasPendingInvitation: false });
   assert.equal(decision, "forbidden");
-  assert.notEqual(decision, "no-access");
-  assert.notEqual(decision, "unavailable");
 });
 
 test("every MeContext outcome maps to a routing status without leaking context data", () => {

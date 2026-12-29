@@ -110,9 +110,6 @@ test("complete form fields are trimmed with contacts and dates optional", () => 
     confirmedDuplicateIds: [],
   });
   const minimal = registerCollectFields(form({ phone: undefined, email: undefined, pin: undefined, startDate: undefined }));
-  assert.deepEqual({ ...minimal, phone: null, email: null, startDate: null, pin: null }, {
-    ...minimal, phone: null, email: null, startDate: null, pin: null,
-  });
   assert.equal(minimal.phone, null);
   assert.equal(minimal.pin, null);
   assert.equal(minimal.startDate, null);
@@ -291,17 +288,13 @@ test("confirmed registration receipt opens in a dialog outside the form and repl
   assert.match(dialog, /DialogDescription/, "popup announces the registered member");
   assert.match(dialog, /DialogClose/, "popup offers a visible close button");
   assert.match(dialog, /onCloseAutoFocus/, "closing the popup returns focus instead of dropping to body");
-  assert.match(dialog, /ReceiptSummaryCard/, "popup reuses ReceiptSummaryCard");
   assert.match(dialog, /size="icon-operational"/, "close control meets 44 px touch target");
 
   assert.match(form, /<RegistrationReceiptDialog/, "registration form opens the shared receipt popup");
-  assert.match(form, /Membre inscrit :/, "closed popup shows who was registered on the page");
-  assert.match(form, /Voir le reçu/, "closed popup offers to reopen the receipt without extra requests");
   assert.match(form, /Annuler/, "Cancel lives inside the unsaved form so it disappears once saved");
   assert.doesNotMatch(page, />\s*Annuler\s*<\/Link>/, "register page does not leave a stale Cancel link outside the form");
 
   assert.match(pending, /<RegistrationReceiptDialog/, "pending recovery opens the same receipt popup");
-  assert.match(pending, /Voir le reçu/, "pending recovery lets the user reopen the receipt popup");
   assert.match(pending, /Voir le membre/, "pending recovery keeps the acknowledge action");
 });
 

@@ -93,7 +93,7 @@ command in a pipeline fails its step.
 |---|---|---|
 | `validation / app-validation` | Web and API lint, types, unit tests and builds, then a start of the built API | develop and main |
 | `validation / delivery-validation` | Diff standards, documentation links and metadata, unused code, API contracts, script tests, migration history, E2E lint and types, API HTTP tests | develop and main |
-| `validation / database-validation` | PostgreSQL 17 acceptance on two runners: `suites` (most files and the SQL catalogs) and `policies` (policy comparison, security and the [release rehearsal](production/database-release.md#2-rehearse-the-migration-before-touching-prod)) | develop and main |
+| `validation / database-validation` | PostgreSQL 17 acceptance on three runners: `suites` (most files and the SQL catalogs), `policies` (policy comparison) and `release` (database security and the [release rehearsal](production/database-release.md#2-rehearse-the-migration-before-touching-prod)) | develop and main |
 | `candidate` | main receives a merge commit of develop, with exactly the files of that develop commit | main |
 | `browser-tests` | Four browser shards plus the sign-in and access smoke test | main |
 | `previous-app` | The app that main serves today passes its own browser journeys on a database with the new migrations | main |

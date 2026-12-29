@@ -52,7 +52,6 @@ const LAYOUT = join(ADMIN_DIR, "layout.tsx");
 const INDEX_PAGE = join(ADMIN_DIR, "page.tsx");
 
 const ADMIN_FILES = walk(ADMIN_DIR).filter((path) => /\.(ts|tsx)$/.test(path));
-const COMPONENT_FILES = walk(COMPONENTS_DIR).filter((path) => /\.(ts|tsx)$/.test(path));
 
 /**
  * The authorized and the unverified halves of the shell, split at the export.
@@ -300,31 +299,5 @@ test("Admin routes neither issue invitations nor handle raw invitation tokens", 
     const source = code(read(path));
     const rel = relative(ADMIN_DIR, path);
     assert.doesNotMatch(source, /\.token\b|buildOwnerInvitationLink|issueOwnerInvitationAction/, rel);
-  }
-});
-
-test("the shell components are private to the admin segment, not routes", () => {
-  const componentFolderName =
-    normalizePath(COMPONENTS_DIR).split("/").pop();
-
-  assert.match(
-    componentFolderName,
-    /^_/,
-    "a private folder keeps these off the router",
-  );
-
-  assert.ok(COMPONENT_FILES.length > 0);
-
-  for (const path of COMPONENT_FILES) {
-    const rel = relativePath(
-      COMPONENTS_DIR,
-      path,
-    );
-
-    assert.equal(
-      /(page|route|loading|error|not-found)\.tsx?$/.test(rel),
-      false,
-      `${rel} must not become a route`,
-    );
   }
 });

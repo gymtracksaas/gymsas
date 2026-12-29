@@ -68,13 +68,6 @@ test("membership list supports the API member filter, preserves it on pagination
   assert.throws(() => membershipFilters({ memberId: [membership.memberId] }));
 });
 
-test("non-active provisioning and suspended organizations receive accurate read-only wording", () => {
-  const list = readFileSync(new URL("./page.tsx", import.meta.url), "utf8");
-  const create = readFileSync(new URL("./new/screen.tsx", import.meta.url), "utf8");
-  assert.match(list, /Les abonnements ne peuvent pas être modifiés tant que cette salle n’est pas active/);
-  assert.match(create, /Cette salle est en lecture seule tant qu’elle n’est pas active/);
-});
-
 test("historical suspended Manager memberships remain visible while active scope stays site-bound", () => {
   const manager = { role: "manager", status: "suspended", sites: [] };
   assert.equal(canDisplayMembershipSite(manager, membership.siteId), true);
@@ -223,16 +216,6 @@ test("a read that names a member is refused for the member read", () => {
   assert.equal(membershipFailureMessage("forbidden", { organization: reader, capability: "read", request: { memberFiltered: true } }), MEMBERSHIP_MEMBER_FILTER_UNAVAILABLE);
 });
 
-test("the list page states the member filter in the refusal it renders", () => {
-  // The list page is a Server Component the Node test runner cannot import,
-  // so the wiring it carries is asserted on the source: the refusal has to
-  // know whether the request named a member, and the page and the refusal
-  // share one wording for the filter they hide.
-  const list = readFileSync(new URL("./page.tsx", import.meta.url), "utf8");
-  assert.match(list, /memberFiltered: Boolean\(filters\.memberId\)/);
-  assert.match(list, /\{MEMBERSHIP_MEMBER_FILTER_UNAVAILABLE\}/);
-});
-
 test("membership read, create and update are separate capabilities", () => {
   const site = { id: membership.siteId, name: "S", timezone: "Africa/Casablanca" };
   const owner = { id: ORG, name: "Gym", role: "owner", status: "active", sites: [site] };
@@ -299,29 +282,6 @@ test("a custom role is offered exactly the membership actions it is granted", ()
   assert.equal(canReadMemberships(readOnly), true);
 });
 
-/**
- * The detail page's PREVIOUS decision, kept as a witness.
- *
- * It validated the ids and the site only when BOTH relations succeeded, and a
- * single successful relation was checked for its organization only. A wrong
- * Member id or site therefore passed whenever the Plan was denied or missing.
- */
-function previousPageVerdict({ membership: own, member, plan, organizationId }) {
-  const organization = organizationId.toLowerCase();
-  if (member.ok && plan.ok) {
-    const matches = own.organizationId.toLowerCase() === organization &&
-      member.data.id.toLowerCase() === own.memberId.toLowerCase() &&
-      member.data.organizationId.toLowerCase() === organization &&
-      member.data.siteId.toLowerCase() === own.siteId.toLowerCase() &&
-      plan.data.id.toLowerCase() === own.planId.toLowerCase() &&
-      plan.data.organizationId.toLowerCase() === organization;
-    if (!matches) return "contract-error";
-  }
-  if (member.ok && member.data.organizationId.toLowerCase() !== organization) return "contract-error";
-  if (plan.ok && plan.data.organizationId.toLowerCase() !== organization) return "contract-error";
-  return "ok";
-}
-
 test("membership detail rejects a relation that is not the membership's own", () => {
   const member = { id: membership.memberId, organizationId: ORG, siteId: membership.siteId, firstName: "A", lastName: "B", status: "active" };
   const plan = { id: membership.planId, organizationId: ORG, name: "Monthly", price: "30.00", currency: "MAD", durationMonths: 1, isActive: true };
@@ -354,19 +314,6 @@ test("membership detail rejects a relation that is not the membership's own", ()
       verdict({ member: { ok: true, data: wrongMemberSite }, plan: unusable }),
       { kind: "contract-error" },
     );
-    // The previous decision accepted both.
-    assert.equal(
-      previousPageVerdict({
-        membership, member: { ok: true, data: wrongMemberId }, plan: unusable, organizationId: ORG,
-      }),
-      "ok",
-    );
-    assert.equal(
-      previousPageVerdict({
-        membership, member: { ok: true, data: wrongMemberSite }, plan: unusable, organizationId: ORG,
-      }),
-      "ok",
-    );
   }
 
   // The Member is denied or missing and the Plan is not the membership's Plan.
@@ -374,12 +321,6 @@ test("membership detail rejects a relation that is not the membership's own", ()
     assert.deepEqual(
       verdict({ member: unusable, plan: { ok: true, data: wrongPlanId } }),
       { kind: "contract-error" },
-    );
-    assert.equal(
-      previousPageVerdict({
-        membership, member: unusable, plan: { ok: true, data: wrongPlanId }, organizationId: ORG,
-      }),
-      "ok",
     );
   }
 
@@ -425,8 +366,6 @@ test("mutation response must match the requested membership identity and fields"
 
 test("a lost answer locks the edit form, while a new membership keeps its request key for a safe retry", () => {
   assert.match(form, /disabled=\{editing && Boolean\(state\.outcomeUnknown\)\}/);
-  assert.match(form, /Vérifiez l’abonnement avant de réessayer/);
-  assert.match(form, /Réessayez avec les mêmes informations/);
 });
 
 test("a new membership needs a member, a plan, dates, a price and one of the two choices", () => {

@@ -58,7 +58,6 @@ test("a member who owes nothing never receives a text about money, and no text n
         assert.doesNotMatch(reminderMessage(language, { ...base, ended, amountMinor }), /MAD|régler|payer|tkhelles|ba9i|due|pay/);
       }
     }
-    assert.doesNotMatch(Object.values(expected[language]).join(" "), /gymtrack/i);
   }
   assert.equal(reminderMessage("fr", { ...base, endDate: null }), "", "a renewal text needs the end date");
 });

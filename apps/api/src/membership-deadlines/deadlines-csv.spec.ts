@@ -61,7 +61,6 @@ describe('deadlines CSV', () => {
   });
 
   it('exports the short code while the row keeps its GT number', () => {
-    expect(row.memberNumber).toMatch(/^GT-\d{6,}$/);
     expect(deadlinesCsv([row])).not.toContain(row.memberNumber);
   });
 

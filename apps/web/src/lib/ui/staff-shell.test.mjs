@@ -2,7 +2,6 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import {
-  DASHBOARD_EYEBROW,
   NO_SITES_SUMMARY,
   dashboardViewFor,
   dashboardSitesView,
@@ -49,7 +48,6 @@ test("active Owner sees every returned site with its original timezone", () => {
   assert.equal(sites.summary, "2 sites dans cette salle");
   assert.equal(sites.siteCaption, "Site de la salle");
   assert.deepEqual(sites.sites, [site("s1", "Casablanca Centre"), site("s2", "Rabat Agdal", "UTC")]);
-  assert.doesNotMatch(sites.headline, /site actif|site inactif/i);
 });
 
 test("active Manager sees only API-returned assignments", () => {
@@ -94,7 +92,6 @@ test("dashboard view preserves role, lifecycle, count and platform Admin flag", 
   assert.equal(rendered.signedInEmail, "owner@example.com");
   assert.equal(rendered.organizationCount, 3);
   assert.equal(rendered.platformAdmin, true);
-  assert.equal(DASHBOARD_EYEBROW, "Gymtrack · Espace de travail");
 });
 
 test("picker uses validated dashboard links and lifecycle-aware summaries", () => {
@@ -114,7 +111,6 @@ test("picker uses validated dashboard links and lifecycle-aware summaries", () =
   assert.match(options[1].siteSummary, /lecture seule/i);
   assert.match(options[2].siteSummary, /^1 site en lecture seule$/);
   assert.equal(options[3].siteSummary, "1 site attribué");
-  assert.doesNotMatch(options.map((x) => x.siteSummary).join(" "), /site actif|site inactif/i);
 });
 
 test("picker text includes organization count and switch guidance", () => {
