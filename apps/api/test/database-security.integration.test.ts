@@ -1638,8 +1638,6 @@ describe('Admin Lite reconciliation paths', () => {
     if (!name) throw new Error(`Missing migration ${prefix}`);
     return readFileSync(new URL(name, migrationDir), 'utf8');
   };
-  // Roles are created once per cluster by the top-level suite; reuse them when
-  // building additional databases in the same cluster.
   const guardClusterRoles = (sqlText: string) =>
     sqlText.replace(
       /CREATE ROLE (gymtrack_(?:runtime|archive))[\s\S]*?NOINHERIT;/,
