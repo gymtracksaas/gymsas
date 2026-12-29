@@ -19,7 +19,6 @@ export function AutoArchiveFeedback({ children }: { children: ReactNode }) {
   }, [notice]);
   return (
     <FeedbackContext.Provider value={(message, tone = "status") => setNotice({ message, tone })}>
-      {children}
       <p
         aria-live="polite"
         className={`text-sm leading-relaxed break-words outline-none empty:sr-only ${notice.tone === "alert" ? "text-danger-foreground" : "text-muted-foreground"}`}
@@ -29,6 +28,7 @@ export function AutoArchiveFeedback({ children }: { children: ReactNode }) {
       >
         {notice.message}
       </p>
+      {children}
     </FeedbackContext.Provider>
   );
 }

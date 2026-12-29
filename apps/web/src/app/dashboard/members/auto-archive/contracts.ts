@@ -229,7 +229,7 @@ const REASON_TEXTS: Readonly<Record<AutoArchiveReason, (since: string) => string
   coverage_ended: (since) => `Abonnement terminé le ${since}`,
   never_subscribed: (since) => `Inscrit le ${since}, sans abonnement`,
   returned: (since) => `Réactivé le ${since}, sans nouvel abonnement`,
-  kept: (since) => `Gardé le ${since}, sans nouvel abonnement`,
+  kept: (since) => `Archivage repoussé le ${since}, sans nouvel abonnement`,
 };
 
 export function autoArchiveReasonText(item: Pick<AutoArchiveUpcomingItem, "reason" | "since">): string {

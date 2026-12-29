@@ -73,9 +73,10 @@ test("the upcoming view reads once and explains every member and the rule", asyn
   assert.match(text, /Youssef Alami 128 Centre · Archivage prévu le 10\/07\/2027 Abonnement terminé le 10\/01\/2027/);
   assert.match(text, /Amina Berrada 129 Marina · Archivage prévu le 01\/08\/2027 Inscrit le 01\/02\/2027, sans abonnement/);
   assert.match(text, /Karim Idrissi 130 Centre · Archivage prévu le 05\/09\/2027 Réactivé le 05\/03\/2027, sans nouvel abonnement/);
-  assert.match(text, /Salma Alaoui 131 Centre · Archivage prévu le 06\/10\/2027 Gardé le 06\/04\/2027, sans nouvel abonnement/);
-  assert.match(text, /6 mois.*rien n’est supprimé.*montants impayés.*Réactiver.*ne rien faire laisse l’archivage avoir lieu/);
+  assert.match(text, /Salma Alaoui 131 Centre · Archivage prévu le 06\/10\/2027 Archivage repoussé le 06\/04\/2027, sans nouvel abonnement/);
+  assert.match(text, /6 mois.*sans action de votre part.*Rien n’est supprimé.*montants impayés.*Réactiver/);
   assert.equal(text.split("Garder").length - 1, 4);
+  assert.match(html, /aria-label="Garder : Youssef Alami"/);
   for (const item of items) {
     assert.ok(hrefs.includes(`/dashboard/members/${item.memberId}?organization=${owner.id}`), item.memberId);
   }
@@ -129,6 +130,14 @@ test("empty lists explain themselves without inventing a count", async () => {
   const upcomingEmpty = await renderPage({ respond: () => projected(upcoming([])) });
   assert.match(upcomingEmpty.text, /Aucun membre à archiver/);
   assert.doesNotMatch(upcomingEmpty.text, /membres seront archivés automatiquement/);
+
+  const lastPageKept = await renderPage({
+    query: { after: "cursor-1" },
+    respond: () => projected(upcoming([], { total: 3 })),
+  });
+  assert.match(lastPageKept.text, /Aucun autre membre sur cette page/);
+  assert.doesNotMatch(lastPageKept.text, /Aucun membre à archiver/);
+  assert.equal(lastPageKept.links["Revenir au début de la liste"], `/dashboard/members/auto-archive?organization=${owner.id}`);
 
   const archivedEmpty = await renderPage({
     query: { view: "archived", date: "2027-07-10" },

@@ -15,9 +15,11 @@ import { useAutoArchiveFeedback } from "./auto-archive-feedback";
 export function AutoArchiveKeepButton({
   organizationId,
   memberId,
+  memberName,
 }: {
   organizationId: string;
   memberId: string;
+  memberName: string;
 }) {
   const router = useRouter();
   const announce = useAutoArchiveFeedback();
@@ -51,9 +53,12 @@ export function AutoArchiveKeepButton({
     });
   }
 
+  const label = pending ? "Enregistrement…" : uncertain ? "Réessayer" : "Garder";
+
   return (
     <Button
       aria-busy={pending}
+      aria-label={`${label} : ${memberName}`}
       className="relative z-10"
       disabled={pending}
       onClick={keep}
@@ -61,7 +66,7 @@ export function AutoArchiveKeepButton({
       type="button"
       variant="outline"
     >
-      {pending ? "Enregistrement…" : uncertain ? "Réessayer" : "Garder"}
+      {label}
     </Button>
   );
 }

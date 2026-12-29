@@ -204,7 +204,7 @@ test("reasons and totals are written in French", () => {
   assert.equal(autoArchiveReasonText(upcomingItem({ reason: "coverage_ended", since: "2027-01-10" })), "Abonnement terminé le 10/01/2027");
   assert.equal(autoArchiveReasonText(upcomingItem({ reason: "never_subscribed", since: "2027-02-03" })), "Inscrit le 03/02/2027, sans abonnement");
   assert.equal(autoArchiveReasonText(upcomingItem({ reason: "returned", since: "2027-03-04" })), "Réactivé le 04/03/2027, sans nouvel abonnement");
-  assert.equal(autoArchiveReasonText(upcomingItem({ reason: "kept", since: "2027-04-05" })), "Gardé le 05/04/2027, sans nouvel abonnement");
+  assert.equal(autoArchiveReasonText(upcomingItem({ reason: "kept", since: "2027-04-05" })), "Archivage repoussé le 05/04/2027, sans nouvel abonnement");
   assert.equal(autoArchiveTotalText(1), "1 membre sera archivé automatiquement");
   assert.equal(autoArchiveTotalText(12), "12 membres seront archivés automatiquement");
   assert.equal(AUTO_ARCHIVE_CONFLICT_MESSAGE, "Ce membre n’est plus dans la liste : il a été renouvelé, gardé ou archivé.");

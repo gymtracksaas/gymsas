@@ -87,7 +87,7 @@ export default async function AutoArchivePage({ searchParams }: { searchParams: 
       <section aria-labelledby="auto-archive-heading" className="flex flex-col gap-5" lang="fr-MA">
         <PageHeader
           back={{ href: memberListHref(organizationId), label: "Retour aux membres" }}
-          description="Les membres sans abonnement ni couverture depuis 6 mois sont archivés automatiquement : rien n’est supprimé, les montants impayés restent sur leur fiche, « Réactiver » les remet dans les listes et ne rien faire laisse l’archivage avoir lieu."
+          description="Les membres sans abonnement depuis 6 mois sont archivés automatiquement, sans action de votre part. Rien n’est supprimé : les montants impayés restent sur la fiche et « Réactiver » annule l’archivage."
           headingId="auto-archive-heading"
           title="Archivage automatique"
         />
@@ -115,7 +115,7 @@ export default async function AutoArchivePage({ searchParams }: { searchParams: 
 
         {readOnly && data.view === "upcoming" ? (
           <ReadOnlyNotice>
-            Cette salle est en lecture seule. La liste reste consultable, mais « Garder » est indisponible tant que la salle n’est pas active.
+            Cette salle est en lecture seule. La liste reste consultable, mais vous ne pouvez pas garder un membre tant que la salle n’est pas active.
           </ReadOnlyNotice>
         ) : null}
 
@@ -161,8 +161,15 @@ function UpcomingList({
         ) : null}
         {page.items.length === 0 ? (
           <EmptyState
-            description="Les membres sans abonnement ni couverture depuis 6 mois apparaîtront ici avant leur archivage automatique."
-            title="Aucun membre à archiver"
+            action={page.total > 0 ? (
+              <Button asChild size="operational" variant="outline">
+                <Link href={autoArchiveHref(organizationId)} prefetch={false}>Revenir au début de la liste</Link>
+              </Button>
+            ) : undefined}
+            description={page.total > 0
+              ? "Les autres membres concernés sont au début de la liste."
+              : "Les membres sans abonnement depuis 6 mois apparaîtront ici avant leur archivage automatique."}
+            title={page.total > 0 ? "Aucun autre membre sur cette page" : "Aucun membre à archiver"}
           />
         ) : (
           <ul className={recordListClass}>
@@ -180,7 +187,7 @@ function UpcomingList({
                   </p>
                   <p className="mt-0.5 text-sm text-muted-foreground">{autoArchiveReasonText(item)}</p>
                 </div>
-                {canKeep ? <AutoArchiveKeepButton memberId={item.memberId} organizationId={organizationId} /> : null}
+                {canKeep ? <AutoArchiveKeepButton memberId={item.memberId} memberName={item.fullName} organizationId={organizationId} /> : null}
                 <RecordLink href={memberDetailHref(item.memberId, organizationId)} scroll={false}>Voir le membre</RecordLink>
               </li>
             ))}
@@ -232,7 +239,7 @@ function ArchivedList({
           {page.items.map((item) => {
             const timeZone = organization.sites.find((site) => site.id.toLowerCase() === item.siteId.toLowerCase())?.timezone;
             return (
-              <li className={`${recordRowClass} flex-wrap sm:flex-nowrap`} key={item.memberId}>
+              <li className={`${recordRowClass} flex-wrap sm:flex-nowrap`} key={`${item.memberId}:${item.archivedAt}`}>
                 <InitialsMark name={item.fullName} />
                 <div className="min-w-0 flex-1">
                   <p className="min-w-0 break-words">
