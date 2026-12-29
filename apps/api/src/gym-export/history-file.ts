@@ -10,7 +10,7 @@ const categories: Record<string, string> = {
   role: 'Rôles', plan: 'Formules', site: 'Sites', settings: 'Réglages',
 };
 
-export const historyActions: Record<string, string> = {
+const historyActions: Record<string, string> = {
   'member.updated': 'Fiche modifiée',
   'member.duplicate_confirmed': 'Membre créé malgré un profil semblable',
   'member.site_moved': 'Changement de site',

@@ -34,14 +34,14 @@ async function createGym(admin: Admin, name: string) {
     org: randomUUID(), owner: randomUUID(), manager: randomUUID(), cashier: randomUUID(), site: randomUUID(), plan: randomUUID(),
     member: randomUUID(), archived: randomUUID(), membership: randomUUID(), archivedMembership: randomUUID(),
   };
-  const [managerMembership, role] = [randomUUID(), randomUUID()];
+  const [ownerMembership, managerMembership, role] = [randomUUID(), randomUUID(), randomUUID()];
   await admin`INSERT INTO auth.users(id) VALUES (${gym.owner}), (${gym.manager}), (${gym.cashier})`;
   await admin`INSERT INTO app.organizations(id,name,slug,status) VALUES (${gym.org},${name},${`export-${gym.org}`},'active')`;
   await admin`INSERT INTO app.sites(id,organization_id,name) VALUES (${gym.site},${gym.org},'Centre')`;
   await admin`INSERT INTO app.staff_roles(id,organization_id,name,catalog_version) VALUES (${role},${gym.org},'Caisse',1)`;
   await admin`INSERT INTO app.staff_role_permissions(staff_role_id,permission_key) VALUES (${role},'payments.collect')`;
   await admin`INSERT INTO app.staff_memberships(id,organization_id,auth_user_id,role,custom_role_id,display_name,contact_email) VALUES
-    (${randomUUID()},${gym.org},${gym.owner},'owner',NULL,'Karim Alaoui','karim@example.test'),
+    (${ownerMembership},${gym.org},${gym.owner},'owner',NULL,'Karim Alaoui','karim@example.test'),
     (${managerMembership},${gym.org},${gym.manager},'manager',NULL,'Nadia','nadia@example.test'),
     (${randomUUID()},${gym.org},${gym.cashier},NULL,${role},'Omar','omar@example.test')`;
   await admin`INSERT INTO app.site_assignments(organization_id,staff_membership_id,site_id)
@@ -55,7 +55,7 @@ async function createGym(admin: Admin, name: string) {
     (${gym.membership},${gym.org},${gym.site},${gym.member},${gym.plan},'2026-10-01','2026-10-31'),
     (${gym.archivedMembership},${gym.org},${gym.site},${gym.archived},${gym.plan},'2026-10-01','2026-10-31')`;
   await admin`INSERT INTO app.announcements(organization_id,created_by,title,body,withdrawn_at)
-    VALUES (${gym.org},${gym.owner},'Travaux',${`Annonce de ${name}`},now())`;
+    VALUES (${gym.org},${ownerMembership},'Travaux',${`Annonce de ${name}`},now())`;
   return gym;
 }
 
@@ -154,9 +154,9 @@ describe('gym export on real PostgreSQL', () => {
         { 'Matricule': '101', 'Montant': '250,00', 'Montant net': '0,00', 'État': 'Annulé', 'Annulé par': 'Karim Alaoui', 'Motif d’annulation': 'Mauvais membre' },
       ]);
     expect(records(files, 'periodes.csv').map((period) => period['État']).toSorted()).toEqual(['Payée', 'À payer']);
-    expect(records(files, 'equipe.csv')).toMatchObject([
-      { 'Nom': 'Karim Alaoui', 'Rôle': 'Propriétaire' }, { 'Nom': 'Nadia', 'Rôle': 'Gérant', 'Sites': 'Centre' }, { 'Nom': 'Omar', 'Rôle': 'Caisse' },
-    ].map((person) => expect.objectContaining(person)));
+    expect(records(files, 'equipe.csv').map((person) => [person['Nom'], person['Rôle'], person['Sites']]).toSorted()).toEqual([
+      ['Karim Alaoui', 'Propriétaire', ''], ['Nadia', 'Gérant', 'Centre'], ['Omar', 'Caisse', ''],
+    ]);
     expect(records(files, 'roles.csv')).toEqual([{ 'Rôle': 'Caisse', 'Autorisation': 'payments.collect' }]);
     expect(records(files, 'annonces.csv')).toMatchObject([{ 'Titre': 'Travaux', 'Destinataires': 'Toute l’équipe' }]);
     expect(records(files, 'historique.csv')).toMatchObject([{ 'Action': 'Paiement annulé', 'Montant (MAD)': '250,00', 'Site': 'Centre' }]);
