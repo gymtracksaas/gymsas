@@ -882,9 +882,15 @@ test("intercepted member edit keeps the record, restores focus and falls back to
     const reopened = page.getByRole("dialog", { name: "Modifier le membre", exact: true });
     await expect(reopened).toBeVisible();
     await reopened.getByLabel("Nom complet", { exact: true }).fill(savedName);
+    const pageLoads: string[] = [];
+    page.on("request", (request) => {
+      if (request.isNavigationRequest()) pageLoads.push(new URL(request.url()).pathname);
+    });
     await reopened.getByRole("button", { name: "Enregistrer le membre", exact: true }).click();
     await expect(dialog).toBeHidden({ timeout: 30_000 });
     await expect(page.getByRole("heading", { level: 1, name: savedName, exact: true })).toBeVisible();
+    await expect(page).toHaveURL((url) => url.pathname === `/dashboard/members/${memberId}`);
+    expect(pageLoads, "saving in the popup never loads a full page").toEqual([]);
     expect(
       acceptance.harness.queryRows(`SELECT full_name FROM app.customers WHERE id = '${memberId}'`),
       "saving the intercepted edit persists",
