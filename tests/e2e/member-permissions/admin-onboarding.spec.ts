@@ -790,6 +790,7 @@ test.describe("admin onboarding from public trial request to owner workspace", (
       try {
         const ownerPage = await ownerContext.newPage();
         await signIn(ownerPage, owner.email, FIXTURE_PASSWORD);
+        await expect(ownerPage.getByRole("heading", { level: 1, name: "Choisissez une organisation", exact: true }), "sign-in settles on the organization chooser").toBeVisible();
         await ownerPage.goto(`/dashboard?organization=${organizationId}`);
         await expect(ownerPage.locator("#dashboard-heading")).toContainText(renamed);
       } finally {
