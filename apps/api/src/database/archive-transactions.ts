@@ -26,12 +26,23 @@ export function archiveConnectionOptions(connection: string) {
   };
 }
 
+export async function claimArchiveRun(tx: postgres.TransactionSql, owner: string) {
+  const rows = await tx`
+    INSERT INTO private.member_auto_archive_lease AS lease (owner_id, expires_at)
+    VALUES (${owner}, statement_timestamp() + interval '90 seconds')
+    ON CONFLICT (singleton) DO UPDATE SET
+      owner_id = excluded.owner_id, expires_at = excluded.expires_at
+    WHERE lease.owner_id = excluded.owner_id OR lease.expires_at <= statement_timestamp()
+    RETURNING singleton
+  `;
+  return rows.length === 1;
+}
+
 export async function runArchiveJob(
   request: Parameters<typeof runArchiveWorker>[0],
   secret: string | undefined,
   connection: string,
   store: {
-    claimRun: (tx: postgres.TransactionSql, owner: string, ttlMs: number) => Promise<boolean>;
     processBatch: ProcessBatch;
   },
 ) {
@@ -54,7 +65,7 @@ export async function runArchiveJob(
       `;
       if (gate?.permitted !== true) throw new Error('Invalid archive job identity');
       if (gate.acquired !== true) return 'busy';
-      if (await store.claimRun(tx, owner, 90_000) !== true) return 'busy';
+      if (!(await claimArchiveRun(tx, owner))) return 'busy';
       return store.processBatch(tx, limit, decide);
     });
   };

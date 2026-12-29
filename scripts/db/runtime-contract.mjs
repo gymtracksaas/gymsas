@@ -287,6 +287,7 @@ reviewedSelectColumns['20261229050000'] = {
   ...reviewedSelectColumns['20261229040000'],
   'app.organization_setup_checklists': ['organization_id', 'hidden', 'skipped_staff'],
 };
+reviewedSelectColumns['20261229102208'] = reviewedSelectColumns['20261229050000'];
 
 /**
  * The reviewed column-scoped SELECT pins of one catalog version.

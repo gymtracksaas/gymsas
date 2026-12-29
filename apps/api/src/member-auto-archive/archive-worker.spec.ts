@@ -3,9 +3,12 @@ import { archiveConnectionOptions, runArchiveJob } from '../database/archive-tra
 import { archiveSchedule, decideArchive, type ArchiveCandidate } from './archive-decision.js';
 import { runArchiveWorker } from './archive-worker.js';
 
+const lease = vi.hoisted(() => vi.fn());
+
 vi.mock('postgres', () => ({
   default: () => ({
-    begin: (work: (tx: unknown) => unknown) => work(async () => [{ permitted: true, acquired: true }]),
+    begin: (work: (tx: unknown) => unknown) => work(async (_sql: unknown, owner?: string) =>
+      owner ? lease(owner) : [{ permitted: true, acquired: true }]),
     end: vi.fn(),
   }),
 }));
@@ -115,23 +118,22 @@ describe('archive connection boundary', () => {
   const url = 'postgresql://gymtrack_archive.example:fake@aws-0-eu.pooler.supabase.com:6543/postgres';
 
   it('rejects unauthorized work before resolving database credentials', async () => {
-    expect(await runArchiveJob({}, undefined, '', { claimRun: vi.fn(), processBatch: vi.fn() })).toBe('denied');
+    expect(await runArchiveJob({}, undefined, '', { processBatch: vi.fn() })).toBe('denied');
   });
 
   it('requires the same run owner across transactions and excludes a competing invocation', async () => {
     const request = { method: 'GET', authorization: 'Bearer test' };
     let owner: string | undefined;
-    const claimRun = vi.fn(async (_tx: unknown, id: string, ttlMs: number) => {
-      expect(ttlMs).toBeGreaterThan(60_000);
+    lease.mockImplementation((id: string) => {
       owner ??= id;
-      return id === owner;
+      return id === owner ? [{ singleton: true }] : [];
     });
     const processBatch = vi.fn<() => Promise<'more' | 'drained'>>()
       .mockResolvedValueOnce('more').mockResolvedValue('drained');
-    const store = { claimRun, processBatch };
+    const store = { processBatch };
     expect(await runArchiveJob(request, 'test', url, store)).toBe('drained');
     expect(await runArchiveJob(request, 'test', url, store)).toBe('busy');
-    expect(claimRun).toHaveBeenCalledTimes(3);
+    expect(lease).toHaveBeenCalledTimes(3);
     expect(processBatch).toHaveBeenCalledTimes(2);
   });
 
