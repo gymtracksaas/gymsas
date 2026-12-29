@@ -174,7 +174,7 @@ test('an account photo appears in the account menu and on the staff page on a ph
   await page.goto(`${LOCAL_WEB_URL}/dashboard`);
   const menu = page.getByRole('button', { name: 'Menu du compte' });
   await menu.click();
-  await expect(page.getByRole('link', { name: 'Changer le mot de passe' })).toBeVisible();
+  await expect(page.getByRole('menuitem', { name: 'Changer le mot de passe' })).toHaveAttribute('href', '/forgot-password?intent=change');
   await page.getByRole('menuitem', { name: 'Mon profil' }).click();
   const profile = page.getByRole('dialog', { name: 'Mon profil' });
   await expect(profile).toBeVisible();
@@ -206,6 +206,13 @@ test('an account photo appears in the account menu and on the staff page on a ph
   await expectLoadedPhoto(page, `Photo de ${owner.email}`);
 
   await page.getByRole('button', { name: 'Fermer le profil' }).click();
+  await expect(menu).toBeFocused();
+  await menu.click();
+  await page.getByRole('menuitem', { name: 'Mon profil' }).click();
+  await expectLoadedPhoto(page, `Photo de ${owner.email}`);
+  await page.keyboard.press('Escape');
+  await expect(profile).toBeHidden();
+  await expect(menu).toBeFocused();
   await expect(menu.locator('img')).toHaveAttribute('src', /\/api\/profile-photos\/me\?v=/);
   await expect.poll(() => menu.locator('img').evaluate((image: HTMLImageElement) => image.naturalWidth)).toBe(256);
   await page.goto(`${LOCAL_WEB_URL}/dashboard/staff/${owner.staffMembershipId}?organization=${owner.organizationId}`);

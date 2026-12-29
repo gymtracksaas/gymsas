@@ -88,12 +88,17 @@ export function ProfilePhoto({ kind, id, organizationId, label, photoVersion, ed
 
   const remove = async () => {
     if (pending) return;
+    const startedAt = sourceRevision.current;
     setPending(true);
     setMessage(null);
     setFailure(null);
     const removed = await fetch(url, { method: "DELETE", cache: "no-store", signal: AbortSignal.timeout(UPLOAD_TIMEOUT_MS) })
       .then((response) => response.ok, () => false);
     if (removed) markChanged();
+    if (sourceRevision.current !== startedAt) {
+      setPending(false);
+      return;
+    }
     flushSync(() => {
       setPending(false);
       if (removed) setVersion((current) => current === version ? null : current);

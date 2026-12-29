@@ -1,6 +1,6 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -16,6 +16,13 @@ export function PersonalProfileDialog({ email, photoVersion, onPhotoVersionChang
   onCloseAutoFocus?: (event: Event) => void;
   children?: ReactNode;
 }) {
+  const [change, setChange] = useState<{
+    email: string;
+    source: typeof photoVersion;
+    version: string | null;
+  } | null>(null);
+  const version = change?.email === email && change.source === photoVersion ? change.version : photoVersion;
+
   return <Dialog open={open} onOpenChange={onOpenChange}>
     {children ? <DialogTrigger asChild>{children}</DialogTrigger> : null}
     <DialogContent onCloseAutoFocus={onCloseAutoFocus}>
@@ -33,7 +40,13 @@ export function PersonalProfileDialog({ email, photoVersion, onPhotoVersionChang
         </DialogClose>
       </div>
       <div className="mt-6">
-        <ProfilePhoto editable kind="me" label={email} photoVersion={photoVersion} onVersionChange={onPhotoVersionChange} />
+        <ProfilePhoto
+          editable
+          kind="me"
+          label={email}
+          photoVersion={version}
+          onVersionChange={onPhotoVersionChange ?? ((next) => setChange({ email, source: photoVersion, version: next }))}
+        />
       </div>
       <div className="mt-6 border-t border-border pt-4">
         <p className="text-xs font-medium text-muted-foreground">Adresse e-mail</p>
