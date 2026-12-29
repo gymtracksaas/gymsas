@@ -119,7 +119,7 @@ export function trustedWebTrace(headers: RequestRouteShape['headers'], key: stri
   return { caller, remoteParent };
 }
 
-const healthProbePath = /^\/(?:v1\/)?health(?:\/database)?\/?$/;
+const healthProbePath = /^\/(?:v1\/)?health(?:\/database)?\/?(?:\?.*)?$/;
 
 export type RequestKind = 'health' | 'application';
 
