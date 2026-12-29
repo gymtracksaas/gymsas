@@ -307,6 +307,7 @@ BEGIN
     JOIN app.membership_periods mp
       ON mp.organization_id = c.organization_id
      AND mp.customer_id = c.customer_id
+     AND mp.status <> 'cancelled'
     JOIN app.payments p
       ON p.organization_id = mp.organization_id
      AND p.membership_period_id = mp.id
@@ -673,6 +674,7 @@ BEGIN
          AND p.membership_period_id = mp.id
         WHERE mp.organization_id = w.organization_id
           AND mp.customer_id = w.customer_id
+          AND mp.status <> 'cancelled'
           AND p.recorded_at > w.notice_delivered_at
       )
   ), changed AS (
@@ -975,6 +977,7 @@ BEGIN
        AND p.membership_period_id = mp.id
       WHERE mp.organization_id = p_organization_id
         AND mp.customer_id = p_customer_id
+        AND mp.status <> 'cancelled'
         AND p.recorded_at > v_work.notice_delivered_at
     )
   THEN
@@ -1097,6 +1100,7 @@ BEGIN
          AND p.membership_period_id = mp.id
         WHERE mp.organization_id = w.organization_id
           AND mp.customer_id = w.customer_id
+          AND mp.status <> 'cancelled'
           AND p.recorded_at > w.notice_delivered_at
       )
   ), counted AS (
