@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm';
 import {
+  boolean,
   check,
   date,
   foreignKey,
@@ -41,6 +42,7 @@ export const memberships = pgSchema('app').table(
       .$type<(typeof membershipStatuses)[number]>()
       .notNull()
       .default('active'),
+    importedFromFile: boolean('imported_from_file').notNull().default(false),
     createdAt: timestamp('created_at', { withTimezone: true })
       .notNull()
       .defaultNow(),

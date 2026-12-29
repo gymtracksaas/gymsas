@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { and, eq, sql } from 'drizzle-orm';
 import type { AuthenticatedUser } from '../auth/auth-user.js';
 import { RbacRolloutState } from '../authorization/rbac-rollout.js';
+import { historyChanges } from '../admin-provisioning/history-changes.js';
 import { CustomerDomainError, type CustomerErrorCode } from '../customer-domain/errors/customer-domain.error.js';
 import { translateCustomerDatabaseError } from '../customer-domain/errors/database-errors.js';
 import {
@@ -56,6 +57,19 @@ const cancellationErrors = {
 } as const satisfies Record<string, CustomerErrorCode>;
 
 type CancellationResult = { state: 'cancelled' } | { state: keyof typeof cancellationErrors };
+
+const importCorrectionErrors = {
+  denied: 'FORBIDDEN',
+  inactive: 'ORGANIZATION_NOT_ACTIVE',
+  not_found: 'NOT_FOUND',
+  archived: 'MEMBER_ARCHIVED',
+  conflict: 'BUSINESS_CONFLICT',
+  overlap: 'BUSINESS_CONFLICT',
+} as const satisfies Record<string, CustomerErrorCode>;
+
+type ImportCorrectionResult =
+  | { state: 'corrected'; previousEndDate: string; endDate: string }
+  | { state: keyof typeof importCorrectionErrors };
 
 type MembershipRequest = { organizationHeader: unknown; membershipId: unknown; key: unknown; body: unknown };
 
@@ -248,6 +262,64 @@ export class MembershipPaymentService {
           await requeueMembersForAutoArchive(tx, this.config, scope.organizationId, [membership.customerId]);
         }
         return { id: membershipId, status: 'cancelled' as const };
+      }, deferred.validate);
+    } catch (error) {
+      throw translateCustomerDatabaseError(error);
+    }
+  }
+
+  async correctImport(user: AuthenticatedUser, request: MembershipRequest): Promise<{ id: string; endDate: string }> {
+    const deferred = deferredInput(() => {
+      const body = bodyRecord(request.body, ['expectedEndDate', 'endDate', 'reason']);
+      required(body, ['expectedEndDate', 'endDate', 'reason']);
+      return {
+        key: idempotencyKey(request.key),
+        payload: {
+          membershipId: uuid(request.membershipId),
+          expectedEndDate: date(body.expectedEndDate),
+          endDate: date(body.endDate),
+          reason: trimmedText(body.reason, 500),
+        },
+      };
+    });
+    try {
+      return await withCustomerWrite(this.database, user, {
+        organizationHeader: request.organizationHeader, resource: 'membership-deadlines',
+      }, async (tx, scope) => {
+        const { key, payload } = deferred.value();
+        const { membershipId, expectedEndDate, endDate, reason } = payload;
+        const command = {
+          organizationId: scope.organizationId, actorAuthUserId: user.id, operation: 'membership.import_corrected', key,
+        };
+        const { resourceId, hash } = await replay(tx, command, payload);
+        if (resourceId === undefined) {
+          const { membership } = await agreement(tx, scope, membershipId);
+          const [row] = await tx.execute<{ result: ImportCorrectionResult }>(sql`
+            SELECT private.correct_imported_coverage(
+              ${scope.organizationId}::uuid, ${membershipId}::uuid,
+              ${expectedEndDate}::date, ${endDate}::date
+            ) AS result
+          `);
+          if (!row?.result) throw new CustomerDomainError('INTERNAL_ERROR');
+          if (row.result.state !== 'corrected') {
+            throw new CustomerDomainError(importCorrectionErrors[row.result.state]);
+          }
+          await recordCommands(tx, [{
+            command, hash, resourceType: 'membership', resourceId: membershipId,
+            metadata: {
+              membershipId,
+              changes: historyChanges(
+                { endDate: row.result.previousEndDate },
+                { endDate: row.result.endDate },
+              ),
+            },
+            history: {
+              category: 'membership', siteId: membership.siteId, memberId: membership.customerId, personal: { reason },
+            },
+          }]);
+          await requeueMembersForAutoArchive(tx, this.config, scope.organizationId, [membership.customerId]);
+        }
+        return { id: membershipId, endDate };
       }, deferred.validate);
     } catch (error) {
       throw translateCustomerDatabaseError(error);

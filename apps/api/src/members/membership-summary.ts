@@ -9,6 +9,7 @@ type MembershipSummary = {
   membershipEndDate: string | null;
   membershipEnded: boolean | null;
   payment: 'paid' | 'unpaid' | 'free' | 'unrecorded';
+  imported: boolean;
   dueMembershipId: string | null;
   duePeriodId: string | null;
   dueAmountMinor: string | null;
@@ -29,6 +30,7 @@ export function membershipSummaryColumn(): SQL<MembershipSummary | null> {
       'membershipStartDate', latest.start_date::text,
       'membershipEndDate', latest.end_date::text,
       'membershipEnded', latest.end_date < (now() AT TIME ZONE latest.timezone)::date,
+      'imported', COALESCE(latest.imported_from_file, false),
       'payment', CASE
         WHEN debt.id IS NOT NULL THEN 'unpaid'
         WHEN covered.status = 'exempt' THEN 'free'
@@ -41,7 +43,8 @@ export function membershipSummaryColumn(): SQL<MembershipSummary | null> {
     ) END
     FROM (SELECT 1) AS one_member
     LEFT JOIN LATERAL (
-      SELECT membership.id, membership.status, membership.start_date, membership.end_date, site.timezone
+      SELECT membership.id, membership.status, membership.start_date, membership.end_date,
+        membership.imported_from_file, site.timezone
       FROM app.memberships AS membership
       JOIN app.sites AS site
         ON site.organization_id = membership.organization_id AND site.id = membership.site_id

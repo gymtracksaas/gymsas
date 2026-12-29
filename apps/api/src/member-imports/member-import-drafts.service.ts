@@ -317,6 +317,17 @@ function uuidArray(ids: readonly string[]): SQL {
   return sql`ARRAY[${sql.join(ids.map((id) => sql`${id}::uuid`), sql`, `)}]::uuid[]`;
 }
 
+const PLAN_KEY = (column: SQL): SQL => sql`lower(btrim(${column}))`;
+
+function activePlanCountsCte(organizationId: string): SQL {
+  return sql`plan_counts AS (
+    SELECT ${PLAN_KEY(sql`p.name`)} AS plan_key, count(*)::int AS n
+    FROM app.membership_plans p
+    WHERE p.organization_id = ${organizationId}::uuid AND p.is_active
+    GROUP BY ${PLAN_KEY(sql`p.name`)}
+  )`;
+}
+
 function intArray(values: readonly number[]): SQL {
   if (values.length === 0) return sql`ARRAY[]::int[]`;
   return sql`ARRAY[${sql.join(values.map((value) => sql`${value}::int`), sql`, `)}]::int[]`;
@@ -780,6 +791,7 @@ export class MemberImportDraftsService {
   ): Promise<void> {
     for (const rowsChunk of chunked(rows, 500)) {
       await tx.execute(sql`
+        WITH ${activePlanCountsCte(organizationId)}
         INSERT INTO app.member_import_rows (
           organization_id, draft_id, row_number, full_name, phone, unreadable_phone, email,
           unreadable_email, plan_name, end_date, unreadable_end_date, state, error_codes,
@@ -788,8 +800,8 @@ export class MemberImportDraftsService {
         SELECT ${organizationId}::uuid, ${draftId}::uuid, input.row_number, input.full_name,
           input.phone, input.unreadable_phone, input.email, input.unreadable_email,
           input.plan_name, input.end_date, input.unreadable_end_date,
-          CASE WHEN input.end_date IS NOT NULL AND plans.n <> 1 THEN 'error' ELSE input.state END,
-          input.error_codes || CASE WHEN input.end_date IS NOT NULL AND plans.n <> 1
+          CASE WHEN input.end_date IS NOT NULL AND COALESCE(plan_counts.n, 0) <> 1 THEN 'error' ELSE input.state END,
+          input.error_codes || CASE WHEN input.end_date IS NOT NULL AND COALESCE(plan_counts.n, 0) <> 1
             THEN '[{"field":"planName","code":"PLAN_REQUIRED"}]'::jsonb ELSE '[]'::jsonb END, '[]'::jsonb, false, false
         FROM jsonb_to_recordset(${JSON.stringify(rowsChunk)}::jsonb) AS input(
           row_number integer, full_name varchar(201), phone varchar(30),
@@ -797,14 +809,7 @@ export class MemberImportDraftsService {
           plan_name varchar(151), end_date date, unreadable_end_date varchar(1000),
           state text, error_codes jsonb
         )
-        CROSS JOIN LATERAL (
-          SELECT count(*) AS n FROM (
-            SELECT 1 FROM app.membership_plans p
-            WHERE input.end_date IS NOT NULL AND p.organization_id = ${organizationId}::uuid
-              AND p.is_active AND lower(btrim(p.name)) = lower(btrim(input.plan_name))
-            LIMIT 2
-          ) matches
-        ) plans
+        LEFT JOIN plan_counts ON plan_counts.plan_key = ${PLAN_KEY(sql`input.plan_name`)}
       `);
     }
   }
@@ -1098,14 +1103,11 @@ export class MemberImportDraftsService {
           UNION ALL
           SELECT target_id FROM name_row_pairs
         ) matched
-      ), decisions AS (
+      ), ${activePlanCountsCte(scope.organizationId)}, decisions AS (
         SELECT target.id,
           CASE
             WHEN target.error_codes <> '[]'::jsonb THEN 'INVALID_ROW'
-            WHEN target.end_date IS NOT NULL AND (SELECT count(*) FROM (
-              SELECT 1 FROM app.membership_plans p WHERE p.organization_id = ${scope.organizationId}::uuid
-                AND p.is_active AND lower(btrim(p.name)) = lower(btrim(target.plan_name)) LIMIT 2
-            ) matches) <> 1 THEN 'INVALID_ROW'
+            WHEN target.end_date IS NOT NULL AND COALESCE(plan_counts.n, 0) <> 1 THEN 'INVALID_ROW'
             WHEN member_matches.target_id IS NOT NULL THEN 'DUPLICATE_MEMBER'
             WHEN row_matches.target_id IS NOT NULL THEN 'DUPLICATE_ROW'
             ELSE NULL
@@ -1113,6 +1115,7 @@ export class MemberImportDraftsService {
         FROM targets target
         LEFT JOIN member_matches ON member_matches.target_id = target.id
         LEFT JOIN row_matches ON row_matches.target_id = target.id
+        LEFT JOIN plan_counts ON plan_counts.plan_key = ${PLAN_KEY(sql`target.plan_name`)}
       ), refused AS (
         UPDATE app.member_import_rows target_row
         SET outcome = 'refused', refusal_reason = decisions.refusal_reason, updated_at = now()
@@ -1158,8 +1161,10 @@ export class MemberImportDraftsService {
       fullName: string | null;
       phone: string | null;
       email: string | null;
+      dated: boolean;
     }>(sql`
-      SELECT id, row_number AS "rowNumber", full_name AS "fullName", phone, email
+      SELECT id, row_number AS "rowNumber", full_name AS "fullName", phone, email,
+        (end_date IS NOT NULL) AS dated
       FROM app.member_import_rows
       WHERE organization_id = ${scope.organizationId}::uuid
         AND draft_id = ${draftId}::uuid
@@ -1222,6 +1227,19 @@ export class MemberImportDraftsService {
       `);
       if (!linked || linked.importedCount !== customersInput.length || linked.waitingCount === null) {
         throw new CustomerDomainError('INTERNAL_ERROR');
+      }
+      const datedRowIds = importRows.filter((row) => row.dated).map((row) => row.id);
+      if (datedRowIds.length > 0) {
+        const [recorded] = await tx.execute<{ recorded: number }>(sql`
+          SELECT private.record_imported_coverage(
+            ${scope.organizationId}::uuid,
+            ${draftId}::uuid,
+            ${uuidArray(datedRowIds)}
+          ) AS recorded
+        `);
+        if (!recorded || recorded.recorded !== datedRowIds.length) {
+          throw new CustomerDomainError('INTERNAL_ERROR');
+        }
       }
       waitingCount = linked.waitingCount;
     }

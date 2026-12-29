@@ -107,12 +107,13 @@ export const exportFiles: readonly ExportFile[] = [
   },
   {
     name: 'abonnements.csv',
-    columns: ['Référence', 'Matricule', 'Nom complet', 'Site', 'Formule', 'Début', 'Fin', 'Prix (MAD)', 'État', 'Créé le'],
+    columns: ['Référence', 'Matricule', 'Nom complet', 'Site', 'Formule', 'Début', 'Fin', 'Prix (MAD)', 'État', 'Créé le', 'Origine'],
     rows: (organizationId) => sql`
       SELECT ${cells(sql`membership.id`, ...member, sql`site.name`, sql`plan.name`, sql`membership.start_date`, sql`membership.end_date`,
         mad(sql`membership.price_minor`),
         choice(sql`membership.status`, { active: 'Actif', expired: 'Terminé', cancelled: 'Annulé', suspended: 'Suspendu' }),
-        moment(sql`membership.created_at`, sql`site.timezone`))}
+        moment(sql`membership.created_at`, sql`site.timezone`),
+        sql`CASE WHEN membership.imported_from_file THEN 'Repris de votre ancien fichier' ELSE 'GymTrack' END`)}
       FROM app.memberships AS membership ${joinMember(sql`membership`)}
       JOIN app.sites AS site ON site.organization_id = membership.organization_id AND site.id = membership.site_id
       JOIN app.membership_plans AS plan ON plan.organization_id = membership.organization_id AND plan.id = membership.membership_plan_id

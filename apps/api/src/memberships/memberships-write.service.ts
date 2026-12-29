@@ -154,7 +154,8 @@ export async function insertScopedMembership(tx: DatabaseTransaction, scope: Cus
       customer_id AS "customerId", membership_plan_id AS "membershipPlanId",
       start_date AS "startDate", end_date AS "endDate", price_minor AS "priceMinor",
       interval_months AS "intervalMonths", calendar_rule_id AS "calendarRuleId",
-      currency, status, created_at AS "createdAt", updated_at AS "updatedAt"
+      currency, status, imported_from_file AS "importedFromFile",
+      created_at AS "createdAt", updated_at AS "updatedAt"
   `);
 
   if (!inserted || inserted.organizationId !== scope.organizationId || inserted.siteId !== input.siteId) {
@@ -298,6 +299,7 @@ export class MembershipsWriteService {
               startDate: memberships.startDate,
               endDate: memberships.endDate,
               status: memberships.status,
+              importedFromFile: memberships.importedFromFile,
             })
             .from(memberships)
             .where(
@@ -331,6 +333,14 @@ export class MembershipsWriteService {
             },
             patch,
           );
+
+          const changesDatesOrPlan =
+            (patch.startDate !== undefined && patch.startDate !== startDate) ||
+            (patch.endDate !== undefined && patch.endDate !== endDate) ||
+            (patch.planId !== undefined && patch.planId !== planId);
+          if (locked.importedFromFile && changesDatesOrPlan) {
+            throw new CustomerDomainError('BUSINESS_CONFLICT');
+          }
 
           let planNames: { from: string | null; to: string } | undefined;
           if (patch.planId !== undefined) {
