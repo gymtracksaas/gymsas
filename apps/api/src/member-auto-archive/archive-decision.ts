@@ -82,7 +82,7 @@ function laterInstant(left: Date, right: Date): Date {
   return left.getTime() >= right.getTime() ? left : right;
 }
 
-function validNotice(member: ArchiveWorkItem) {
+function validNotice(member: ArchiveCandidate) {
   const notice = member.notice;
   if (notice === null || notice.revision !== member.revision) return null;
   if (!(notice.deliveredAt instanceof Date) || !Number.isFinite(notice.deliveredAt.getTime())) {
