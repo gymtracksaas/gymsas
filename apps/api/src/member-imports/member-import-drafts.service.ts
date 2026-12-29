@@ -188,7 +188,7 @@ function jsonArray(value: unknown): unknown[] {
 }
 
 const ROW_ERROR_FIELDS = ['fullName', 'firstName', 'lastName', 'phone', 'email', 'planName', 'endDate'] as const;
-const ROW_ERROR_CODES = ['NAME_TOO_LONG', 'INVALID_PHONE', 'INVALID_EMAIL', 'UNCLEAR_DATE', 'NAME_REQUIRED', 'PLAN_NAME_TOO_LONG'] as const;
+const ROW_ERROR_CODES = ['NAME_TOO_LONG', 'INVALID_PHONE', 'INVALID_EMAIL', 'UNCLEAR_DATE', 'NAME_REQUIRED', 'PLAN_NAME_TOO_LONG', 'PLAN_REQUIRED'] as const;
 
 function rowErrors(value: unknown): ImportDraftRowError[] {
   const errors: ImportDraftRowError[] = [];
@@ -787,14 +787,24 @@ export class MemberImportDraftsService {
         )
         SELECT ${organizationId}::uuid, ${draftId}::uuid, input.row_number, input.full_name,
           input.phone, input.unreadable_phone, input.email, input.unreadable_email,
-          input.plan_name, input.end_date, input.unreadable_end_date, input.state,
-          input.error_codes, '[]'::jsonb, false, false
+          input.plan_name, input.end_date, input.unreadable_end_date,
+          CASE WHEN input.end_date IS NOT NULL AND plans.n <> 1 THEN 'error' ELSE input.state END,
+          input.error_codes || CASE WHEN input.end_date IS NOT NULL AND plans.n <> 1
+            THEN '[{"field":"planName","code":"PLAN_REQUIRED"}]'::jsonb ELSE '[]'::jsonb END, '[]'::jsonb, false, false
         FROM jsonb_to_recordset(${JSON.stringify(rowsChunk)}::jsonb) AS input(
           row_number integer, full_name varchar(201), phone varchar(30),
           unreadable_phone varchar(1000), email varchar(255), unreadable_email varchar(1000),
           plan_name varchar(151), end_date date, unreadable_end_date varchar(1000),
           state text, error_codes jsonb
         )
+        CROSS JOIN LATERAL (
+          SELECT count(*) AS n FROM (
+            SELECT 1 FROM app.membership_plans p
+            WHERE input.end_date IS NOT NULL AND p.organization_id = ${organizationId}::uuid
+              AND p.is_active AND lower(btrim(p.name)) = lower(btrim(input.plan_name))
+            LIMIT 2
+          ) matches
+        ) plans
       `);
     }
   }
@@ -968,7 +978,7 @@ export class MemberImportDraftsService {
     const batchIds = uuidArray(batchRows.map((row) => row.id));
     const [refusalResult] = await tx.execute<{ refusedCount: number; waitingCount: number | null }>(sql`
       WITH targets AS (
-        SELECT id, phone, name_key, error_codes
+        SELECT id, phone, name_key, plan_name, end_date, error_codes
         FROM app.member_import_rows
         WHERE organization_id = ${scope.organizationId}::uuid
           AND draft_id = ${draftId}::uuid
@@ -1092,6 +1102,10 @@ export class MemberImportDraftsService {
         SELECT target.id,
           CASE
             WHEN target.error_codes <> '[]'::jsonb THEN 'INVALID_ROW'
+            WHEN target.end_date IS NOT NULL AND (SELECT count(*) FROM (
+              SELECT 1 FROM app.membership_plans p WHERE p.organization_id = ${scope.organizationId}::uuid
+                AND p.is_active AND lower(btrim(p.name)) = lower(btrim(target.plan_name)) LIMIT 2
+            ) matches) <> 1 THEN 'INVALID_ROW'
             WHEN member_matches.target_id IS NOT NULL THEN 'DUPLICATE_MEMBER'
             WHEN row_matches.target_id IS NOT NULL THEN 'DUPLICATE_ROW'
             ELSE NULL
@@ -1885,6 +1899,16 @@ export class MemberImportDraftsService {
           }
           if (correctedFields.has('planName') && nextPlanName && nextPlanName.length > 150) {
             nextErrors.push({ field: 'planName', code: 'PLAN_NAME_TOO_LONG' });
+          }
+          nextErrors = nextErrors.filter((error) => error.code !== 'PLAN_REQUIRED');
+          if (nextEndDate) {
+            const matches = await tx.execute(sql`
+              SELECT 1 FROM app.membership_plans p
+              WHERE p.organization_id = ${scope.organizationId}::uuid AND p.is_active
+                AND lower(btrim(p.name)) = lower(btrim(${nextPlanName}::text))
+              LIMIT 2
+            `);
+            if (matches.length !== 1) nextErrors.push({ field: 'planName', code: 'PLAN_REQUIRED' });
           }
           const wasSkipped = existing.state === 'skipped';
           nextState = wasSkipped ? 'skipped' : nextErrors.length > 0 ? 'error' : 'ready';

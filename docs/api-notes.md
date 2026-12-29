@@ -193,3 +193,13 @@ Split by topic: [workspace context](api/organizations.md#workspace-context),
 [receipts](api/payments.md#receipts),
 [first password change](api/authentication.md#onboarding-and-first-password-change) and
 [bounded reads](#bounded-reads).
+
+### Imported coverage (#813, draft)
+
+A date requires exactly one active plan in the organization, matched by trimmed,
+case-insensitive name. PLAN_REQUIRED blocks selection until the owner supplies
+that plan or removes the date. A plan alone is ignored. Confirmation checks the
+match again. Past dates are accepted. The private source preserves the inclusive
+last covered day after draft cleanup. It creates no payment, settlement, receipt,
+collector or debt. It is not yet connected to membership reads or renewal.
+The historical start is unknown. Do not derive it from the plan duration.

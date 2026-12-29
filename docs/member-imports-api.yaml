@@ -492,7 +492,7 @@ components:
         field: { $ref: '#/components/schemas/TargetField' }
         code:
           type: string
-          enum: [NAME_TOO_LONG, INVALID_PHONE, INVALID_EMAIL, UNCLEAR_DATE, NAME_REQUIRED, PLAN_NAME_TOO_LONG]
+          enum: [NAME_TOO_LONG, INVALID_PHONE, INVALID_EMAIL, UNCLEAR_DATE, NAME_REQUIRED, PLAN_NAME_TOO_LONG, PLAN_REQUIRED]
     MemberMatch:
       type: object
       additionalProperties: false

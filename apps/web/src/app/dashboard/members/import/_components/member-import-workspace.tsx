@@ -362,7 +362,7 @@ export function MemberImportWorkspace({
         <div className="flex items-start gap-2.5 rounded-xl border border-border bg-muted/40 p-3.5 text-sm text-muted-foreground">
           <Info aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-primary" />
           <p>
-            <strong className="font-medium text-foreground">Membres sans abonnement :</strong> cet import enregistre uniquement les fiches membres. Les colonnes Formule et Date de fin sont ignorées et aucun abonnement ni montant impayé n’est créé ; les membres apparaissent « Sans abonnement ».
+            Une formule active et une date de fin permettent de reprendre les droits sans encaissement. Sans date, le membre reste sans abonnement. Si vous indiquez une date, ajoutez la formule correspondante.
           </p>
         </div>
       </Card>

@@ -47,6 +47,7 @@ async function createGym(admin: Admin, label: string): Promise<Gym> {
     WHERE organization_id = ${gym.org} AND auth_user_id = ${gym.manager}`;
   await admin`INSERT INTO app.site_assignments(organization_id,staff_membership_id,site_id)
     VALUES (${gym.org}, ${managerMembership!.id}, ${gym.site})`;
+  await admin`INSERT INTO app.membership_plans(organization_id,name,duration_months,price) VALUES (${gym.org}, 'Mensuel', 1, 200)`;
   return gym;
 }
 
@@ -929,6 +930,20 @@ describe('member import drafts on real PostgreSQL', () => {
     expect(auto.body.newlyReadyUnselected).toEqual([]);
     const detail = await auth(gym.owner, gym.org).get(`/member-imports/drafts/${draftId}`).expect(200);
     expect(detail.body.selectedRowNumbers).toEqual([3, 5]);
+  });
+
+  it('requires one active plan only when importing a covered-through date', async () => {
+    const created = await uploadDraft(gym, gym.owner, csv([
+      ['Amina', null, null, null, '15/03/2027'],
+      ['Omar', null, null, 'Inconnue', '15/03/2027'],
+      ['Ali', null, null, 'Mensuel', null],
+      ['Sara', null, null, ' mensuel ', '15/03/2020'],
+      ['Idriss', null, null, null, null],
+    ])).expect(201);
+    expect(created.body.counts).toMatchObject({ ready: 3, error: 2 });
+    const fixed = await auth(gym.owner, gym.org)
+      .patch(`/member-imports/drafts/${created.body.id}/rows/2`).send({ planName: 'Mensuel' }).expect(200);
+    expect(fixed.body.row).toMatchObject({ state: 'ready', errorCodes: [] });
   });
 
   it('validates files and row corrections with the shared rules', async () => {
