@@ -423,6 +423,8 @@ LANGUAGE sql
 STABLE
 SECURITY DEFINER
 SET search_path = pg_catalog
+SET enable_nestloop = on
+SET jit = off
 AS $$
   WITH requested_roots AS (
     SELECT m.id, m.customer_id, m.start_date
@@ -635,7 +637,9 @@ CREATE FUNCTION private.site_closure_candidate_rows(
   p_site_id uuid,
   p_starts date,
   p_ends date,
-  p_closure_id uuid
+  p_closure_id uuid,
+  p_limit integer,
+  p_offset integer
 )
 RETURNS TABLE (
   membership_id uuid,
@@ -653,14 +657,27 @@ RETURNS TABLE (
   moved_count integer,
   moved_start_date date,
   moved_end_date date,
-  skip_reason text
+  skip_reason text,
+  total_count integer
 )
 LANGUAGE sql
 STABLE
 SECURITY DEFINER
 SET search_path = pg_catalog
+SET enable_nestloop = off
+SET jit = off
 AS $$
-  WITH base AS (
+  WITH compensated AS (
+    SELECT d.membership_id, count(*)::integer AS count
+    FROM app.site_closure_extension_days d
+    JOIN app.memberships m
+      ON m.organization_id = d.organization_id AND m.id = d.membership_id
+    WHERE d.organization_id = p_organization_id AND d.active
+      AND d.day BETWEEN p_starts AND p_ends
+      AND d.day BETWEEN m.start_date AND m.end_date
+    GROUP BY d.membership_id
+  ),
+  base AS (
     SELECT m.id, c.id AS customer_id, c.full_name::text, COALESCE(c.first_name, c.full_name)::text AS first_name,
       c.phone::text, c.member_code, m.end_date,
       (LEAST(p_ends, m.end_date) - GREATEST(p_starts, m.start_date) + 1)::integer AS gross_days,
@@ -670,12 +687,7 @@ AS $$
     FROM app.memberships m
     JOIN app.customers c
       ON c.organization_id = m.organization_id AND c.id = m.customer_id
-    LEFT JOIN LATERAL (
-      SELECT count(*)::integer AS count
-      FROM app.site_closure_extension_days d
-      WHERE d.organization_id = m.organization_id AND d.membership_id = m.id AND d.active
-        AND d.day BETWEEN GREATEST(p_starts, m.start_date) AND LEAST(p_ends, m.end_date)
-    ) AS compensated ON true
+    LEFT JOIN compensated ON compensated.membership_id = m.id
     LEFT JOIN app.site_closure_extensions ext
       ON ext.organization_id = m.organization_id AND ext.membership_id = m.id
       AND ext.closure_id = p_closure_id
@@ -691,10 +703,20 @@ AS $$
     FROM base b
     WHERE b.extension_id IS NOT NULL OR b.gross_days > b.compensated_days
   ),
+  totals AS (
+    SELECT count(*)::integer AS total_count FROM candidates
+  ),
+  page AS (
+    SELECT c.*
+    FROM candidates c
+    ORDER BY c.full_name, c.id
+    LIMIT p_limit OFFSET p_offset
+  ),
   plan_roots AS (
     SELECT array_agg(c.id ORDER BY c.id) AS ids
     FROM candidates c
     WHERE c.extension_id IS NULL
+      AND c.customer_id IN (SELECT page.customer_id FROM page)
   ),
   plans AS (
     SELECT p.*
@@ -761,12 +783,14 @@ AS $$
     COALESCE(ns.moved_count, 0)::integer,
     ns.moved_start_date,
     ns.moved_end_date,
-    ns.skip_reason
-  FROM candidates b
+    ns.skip_reason,
+    totals.total_count
+  FROM totals
+  LEFT JOIN page b ON true
   LEFT JOIN node_plan np ON np.membership_id = b.id
   LEFT JOIN node_summary ns ON ns.membership_id = b.id;
 $$;
-REVOKE ALL ON FUNCTION private.site_closure_candidate_rows(uuid, uuid, date, date, uuid)
+REVOKE ALL ON FUNCTION private.site_closure_candidate_rows(uuid, uuid, date, date, uuid, integer, integer)
   FROM PUBLIC, anon, authenticated, service_role, gymtrack_runtime;
 
 CREATE OR REPLACE FUNCTION private.sync_membership_payment_snapshot()
@@ -1159,14 +1183,11 @@ BEGIN
       'movedEndDate', row.moved_end_date,
       'skipReason', row.skip_reason
     ) ORDER BY row.full_name, row.membership_id)
-      FILTER (WHERE row.rank > p_offset AND row.rank <= p_offset + p_limit), '[]'::jsonb)
+      FILTER (WHERE row.membership_id IS NOT NULL), '[]'::jsonb)
   INTO candidate_count, candidates
-  FROM (
-    SELECT c.*, count(*) OVER () AS total_count,
-      row_number() OVER (ORDER BY c.full_name, c.membership_id) AS rank
-    FROM private.site_closure_candidate_rows(
-      p_organization_id, p_site_id, p_starts, p_ends, NULL
-    ) c
+  FROM private.site_closure_candidate_rows(
+    p_organization_id, p_site_id, p_starts, p_ends, NULL,
+    p_limit, p_offset
   ) row;
   RETURN jsonb_build_object(
     'state', 'ok',
@@ -1797,14 +1818,11 @@ BEGIN
       'extensionStatus', row.extension_status,
       'extensionId', row.extension_id
     ) ORDER BY row.full_name, row.membership_id)
-      FILTER (WHERE row.rank > p_offset AND row.rank <= p_offset + p_limit), '[]'::jsonb)
+      FILTER (WHERE row.membership_id IS NOT NULL), '[]'::jsonb)
   INTO candidate_count, candidates
-  FROM (
-    SELECT c.*, count(*) OVER () AS total_count,
-      row_number() OVER (ORDER BY c.full_name, c.membership_id) AS rank
-    FROM private.site_closure_candidate_rows(
-      p_organization_id, closure.site_id, closure.starts_on, closure.ends_on, closure.id
-    ) c
+  FROM private.site_closure_candidate_rows(
+    p_organization_id, closure.site_id, closure.starts_on, closure.ends_on, closure.id,
+    p_limit, p_offset
   ) row;
   RETURN jsonb_build_object(
     'state', 'ok',
