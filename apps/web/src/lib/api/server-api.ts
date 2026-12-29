@@ -152,6 +152,7 @@ export interface GymtrackApiRequestInit {
   /** Defaults to `getRequestAuth()` (request-scoped verified Supabase session). */
   resolveAuth?: GymtrackApiAuthResolver;
   workspaceProjection?: boolean;
+  timeoutMs?: number;
 }
 
 const WORKSPACE_PROJECTION_HEADER = "x-gymtrack-workspace";
@@ -415,16 +416,23 @@ async function fetchGymtrackApi(
   if (init.workspaceProjection && (init.method ?? "GET") === "GET") {
     headers[WORKSPACE_PROJECTION_HEADER] = WORKSPACE_PROJECTION_SELECTED;
   }
+  const timeoutMs = init.timeoutMs ?? 10_000;
+  if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 120_000) {
+    throw new GymtrackApiError("validation", "Invalid request timeout.", {
+      status: 400,
+      code: "VALIDATION_ERROR",
+    });
+  }
   const callerSignal = init.signal;
   const streaming = Boolean(streamSignal);
-  const timeoutSignal = streaming ? null : AbortSignal.timeout(10_000);
+  const timeoutSignal = streaming ? null : AbortSignal.timeout(timeoutMs);
   const composedCallerSignal = !streaming && callerSignal && timeoutSignal
     ? AbortSignal.any([callerSignal, timeoutSignal])
     : null;
   if (callerCancelled(streaming, callerSignal, composedCallerSignal)) {
     throwCallerCancelled();
   }
-  const upstreamSignal = streamSignal ?? composedCallerSignal ?? timeoutSignal ?? AbortSignal.timeout(10_000);
+  const upstreamSignal = streamSignal ?? composedCallerSignal ?? timeoutSignal ?? AbortSignal.timeout(timeoutMs);
   const requestInit: RequestInit = {
     method: init.method ?? "GET",
     headers,
@@ -900,6 +908,79 @@ export async function tryRequestGymtrackImportCancelDraft<T = unknown>(
       { ...init, method: "POST" },
     );
     return { ok: true, status, data };
+  } catch (error) {
+    return { ok: false, error: toGymtrackApiError(error) };
+  }
+}
+
+export async function tryRequestGymtrackImportConfirmDraft<T = unknown>(
+  draftId: string,
+  init: Pick<GymtrackApiRequestInit, "organizationId" | "resolveAuth" | "fetcher" | "signal">,
+): Promise<GymtrackApiResult<T>> {
+  try {
+    const id = requireImportDraftId(draftId);
+    const { status, data } = await performGymtrackApiRequest<T>(
+      `/member-imports/drafts/${id}/import`,
+      { ...init, method: "POST", timeoutMs: 120_000 },
+    );
+    return { ok: true, status, data };
+  } catch (error) {
+    return { ok: false, error: toGymtrackApiError(error) };
+  }
+}
+
+export async function tryRequestGymtrackImportContinueDraft<T = unknown>(
+  draftId: string,
+  init: Pick<GymtrackApiRequestInit, "organizationId" | "resolveAuth" | "fetcher" | "signal">,
+): Promise<GymtrackApiResult<T>> {
+  try {
+    const id = requireImportDraftId(draftId);
+    const { status, data } = await performGymtrackApiRequest<T>(
+      `/member-imports/drafts/${id}/continue`,
+      { ...init, method: "POST", timeoutMs: 120_000 },
+    );
+    return { ok: true, status, data };
+  } catch (error) {
+    return { ok: false, error: toGymtrackApiError(error) };
+  }
+}
+
+export async function tryRequestGymtrackImportResult<T = unknown>(
+  draftId: string,
+  init: Pick<GymtrackApiRequestInit, "organizationId" | "resolveAuth" | "fetcher" | "signal">,
+): Promise<GymtrackApiResult<T>> {
+  try {
+    const id = requireImportDraftId(draftId);
+    const { status, data } = await performGymtrackApiRequest<T>(
+      `/member-imports/drafts/${id}/result`,
+      { ...init, method: "GET" },
+    );
+    return { ok: true, status, data };
+  } catch (error) {
+    return { ok: false, error: toGymtrackApiError(error) };
+  }
+}
+
+export async function tryRequestGymtrackImportRefusedCsv(
+  draftId: string,
+  init: Pick<GymtrackApiRequestInit, "organizationId" | "resolveAuth" | "fetcher">,
+  clientSignal: AbortSignal,
+): Promise<GymtrackApiResult<ReadableStream<Uint8Array>>> {
+  try {
+    const id = requireImportDraftId(draftId);
+    const signal = AbortSignal.any([clientSignal, AbortSignal.timeout(120_000)]);
+    const { response } = await fetchGymtrackApi(`/member-imports/drafts/${id}/refused.csv`, {
+      ...init,
+      method: "GET",
+    }, signal);
+    const mediaType = response.headers.get("content-type")?.split(";", 1)[0]?.trim().toLowerCase();
+    if (response.status !== 200 || mediaType !== "text/csv" || !response.body) {
+      await response.body?.cancel();
+      throw new GymtrackApiError("unavailable", "Gymtrack API returned an invalid CSV response.", {
+        status: MALFORMED_RESPONSE_STATUS, code: MALFORMED_RESPONSE_CODE,
+      });
+    }
+    return { ok: true, status: response.status, data: response.body };
   } catch (error) {
     return { ok: false, error: toGymtrackApiError(error) };
   }

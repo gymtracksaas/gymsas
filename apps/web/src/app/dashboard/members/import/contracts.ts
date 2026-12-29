@@ -76,6 +76,7 @@ const IMPORT_ERROR_MESSAGES: Record<string, string> = {
   IMPORT_DRAFT_EXPIRED: "Ce brouillon a expiré. Le fichier et ses lignes ont été supprimés. Importez de nouveau votre fichier.",
   IMPORT_DRAFT_CANCELLED: "Ce brouillon a été annulé et supprimé. Aucun membre n’a été enregistré.",
   IMPORT_DRAFT_NOT_EDITABLE: "Ce brouillon n’est plus modifiable : un import a déjà commencé ou il a été annulé.",
+  IMPORT_SELECTION_EMPTY: "Sélectionnez au moins une ligne prête à importer.",
   IMPORT_SELECTION_LIMIT_REACHED: "Trop de lignes sélectionnées : choisissez au plus autant de lignes que de places disponibles.",
   INVALID_MEMBER_PHONE: "Téléphone invalide. Saisissez un numéro marocain ou international valide.",
   INVALID_MEMBER_EMAIL: "E-mail invalide. Vérifiez l’adresse saisie.",
@@ -408,6 +409,36 @@ export interface ImportDraftCancelResult {
   counts: ImportDraftCounts;
 }
 
+export type MemberImportResultStatus = "importing" | "imported";
+export type MemberImportBlockedReason =
+  | "ORGANIZATION_NOT_ACTIVE"
+  | "MEMBER_LIMIT_REACHED"
+  | "IMPORT_EXPIRED";
+
+export interface MemberImportResultCounts {
+  imported: number;
+  refused: number;
+  skipped: number;
+  waiting: number;
+}
+
+export interface MemberImportResult {
+  draftId: string;
+  siteId: string;
+  siteName: string;
+  status: MemberImportResultStatus;
+  running: boolean;
+  canContinue: boolean;
+  blockedReason: MemberImportBlockedReason | null;
+  confirmedAt: string;
+  expiresAt: string;
+  expired: boolean;
+  previewCounts: ImportDraftCounts;
+  counts: MemberImportResultCounts;
+  freePlaces: ImportDraftFreePlaces;
+  refusedCsvAvailable: boolean;
+}
+
 export interface ImportDraftRowPatch {
   fullName?: string | null;
   phone?: string | null;
@@ -418,6 +449,12 @@ export interface ImportDraftRowPatch {
 }
 
 const DRAFT_STATUSES = new Set<string>(["draft", "importing", "imported", "cancelled", "expired"]);
+const IMPORT_RESULT_STATUSES = new Set<string>(["importing", "imported"]);
+const IMPORT_BLOCKED_REASONS = new Set<string>([
+  "ORGANIZATION_NOT_ACTIVE",
+  "MEMBER_LIMIT_REACHED",
+  "IMPORT_EXPIRED",
+]);
 const ROW_STATES = new Set<string>(["ready", "duplicate", "error", "skipped"]);
 const ROW_ERROR_CODES = new Set<string>(Object.keys(IMPORT_DRAFT_ROW_ERROR_LABELS));
 const DRAFT_ROW_ERROR_FIELDS = new Set<string>(IMPORT_TARGET_FIELDS);
@@ -477,6 +514,43 @@ function parseDraftFreePlaces(value: unknown): ImportDraftFreePlaces | null {
   if (!isCount(membersUsed)) return null;
   if (freePlaces !== null && !isCount(freePlaces)) return null;
   return { memberLimit, membersUsed, freePlaces };
+}
+
+export function validateMemberImportResult(value: unknown): MemberImportResult | null {
+  if (!isRecord(value)) return null;
+  const {
+    draftId, siteId, siteName, status, running, canContinue, blockedReason,
+    confirmedAt, expiresAt, expired, refusedCsvAvailable,
+  } = value;
+  if (!isUuid(draftId) || !isUuid(siteId) || !isText(siteName)) return null;
+  if (typeof status !== "string" || !IMPORT_RESULT_STATUSES.has(status)) return null;
+  if (typeof running !== "boolean" || typeof canContinue !== "boolean"
+    || typeof expired !== "boolean" || typeof refusedCsvAvailable !== "boolean") return null;
+  if (blockedReason !== null && (typeof blockedReason !== "string" || !IMPORT_BLOCKED_REASONS.has(blockedReason))) return null;
+  if (!isIsoInstant(confirmedAt) || !isIsoInstant(expiresAt)) return null;
+  const previewCounts = parseDraftCounts(value.previewCounts);
+  const freePlaces = parseDraftFreePlaces(value.freePlaces);
+  if (!previewCounts || !freePlaces) return null;
+  if (!isRecord(value.counts)) return null;
+  const { imported, refused, skipped, waiting } = value.counts;
+  if (!isCount(imported) || !isCount(refused) || !isCount(skipped) || !isCount(waiting)) return null;
+  if (imported > 2000 || refused > 2000 || skipped > 2000 || waiting > 2000) return null;
+  return {
+    draftId,
+    siteId,
+    siteName,
+    status: status as MemberImportResultStatus,
+    running,
+    canContinue,
+    blockedReason: blockedReason as MemberImportBlockedReason | null,
+    confirmedAt,
+    expiresAt,
+    expired,
+    previewCounts,
+    counts: { imported, refused, skipped, waiting },
+    freePlaces,
+    refusedCsvAvailable,
+  };
 }
 
 function parseDraftSummary(value: unknown): ImportDraftSummary | null {

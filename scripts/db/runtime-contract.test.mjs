@@ -283,6 +283,18 @@ selectedColumns['20261229020000'] = {
   ],
 };
 selectedColumns['20261229030000'] = selectedColumns['20261229020000'];
+selectedColumns['20261229040000'] = {
+  ...selectedColumns['20261229030000'],
+  'app.member_import_drafts': [
+    ...selectedColumns['20261229030000']['app.member_import_drafts'],
+    'confirmed_at', 'preview_counts', 'run_token', 'run_lease_until', 'imported_count',
+    'refused_count', 'skipped_count', 'waiting_count',
+  ],
+  'app.member_import_rows': [
+    ...selectedColumns['20261229030000']['app.member_import_rows'],
+    'outcome', 'refusal_reason', 'customer_id',
+  ],
+};
 
 test('financial indexes and policy changes retain all reviewed column grants', () => {
   const before = reviewedSelectColumnsFor('20261212095226');

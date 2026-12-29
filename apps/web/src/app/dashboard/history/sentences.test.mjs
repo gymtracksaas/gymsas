@@ -10,11 +10,12 @@ const entry = (action, overrides = {}) => ({
   id: id(1), action, category: "member", createdAt: "2026-12-28T10:00:00.000Z", siteId: id(2),
   actor: { authUserId: id(10), name: "Karim Alaoui" }, member: null,
   target: { type: "member", id: id(3), name: null },
-  membershipId: null, amountMinor: null, reason: null, changes: [], erasedFields: [], permissions: null, sites: null, duplicateCodes: [], membershipTerms: null, messageText: null, importSummary: null, ...overrides,
+  membershipId: null, amountMinor: null, reason: null, changes: [], erasedFields: [], permissions: null, sites: null, duplicateCodes: [], membershipTerms: null, messageText: null, importSummary: null, importResult: null, ...overrides,
 });
 const member = { id: id(3), code: "124", name: "Amina B", available: true };
 const membershipTerms = { planName: "Mensuel", priceMinor: "20000", startDate: "2026-12-01", endDate: "2026-12-31" };
 const importSummary = { totalRows: 200, readyRows: 185, duplicateRows: 8, errorRows: 4, skippedRows: 3, correctedRows: 2 };
+const importResult = { imported: 185, refused: 7, skipped: 3, waiting: 0 };
 const named = (type, name) => ({ target: { type, id: id(6), name } });
 const change = (field, from, to) => ({ field, from, to });
 const texts = (value) => historyDetails(value, sites).map((detail) =>
@@ -35,6 +36,10 @@ test("each action has its own French sentence", () => {
     ["member_import.cancelled", { target: { type: "member_import", id: id(5), name: null }, importSummary }, "a annulé un import de 200 lignes (2 corrigées, 3 ignorées)"],
     ["member_import.cancelled", { target: { type: "member_import", id: id(5), name: null }, importSummary: { ...importSummary, totalRows: 1, correctedRows: 0, skippedRows: 1 } }, "a annulé un import de 1 ligne (0 corrigée, 1 ignorée)"],
     ["member_import.cancelled", { target: { type: "member_import", id: id(5), name: null } }, "a annulé un import de membres"],
+    ["member_import.imported", { target: { type: "member_import", id: id(5), name: null }, importResult }, "a importé 185 membres (7 lignes refusées, 3 lignes ignorées)"],
+    ["member_import.imported", { target: { type: "member_import", id: id(5), name: null }, importResult: { ...importResult, imported: 1, refused: 1, skipped: 1, waiting: 1 } }, "a importé 1 membre (1 ligne refusée, 1 ligne ignorée, 1 ligne en attente)"],
+    ["member_import.imported", { target: { type: "member_import", id: id(5), name: null }, importResult: { imported: 0, refused: 0, skipped: 0, waiting: 0 } }, "a importé 0 membre"],
+    ["member_import.imported", { target: { type: "member_import", id: id(5), name: null } }, "a terminé un import de membres"],
     ["membership.updated", { member }, "a modifié l’abonnement du membre 124"],
     ["closure.membership_extended", { member }, "a étendu l’abonnement du membre 124 après une fermeture"],
     ["closure.membership_undo", { member }, "a annulé l’extension de l’abonnement du membre 124 après une fermeture"],
@@ -140,6 +145,16 @@ test("a cancelled import shows its counts and no personal content", () => {
   assert.equal(historySentence(cancelled, sites), "Karim Alaoui a annulé un import de 200 lignes (2 corrigées, 3 ignorées)");
   assert.deepEqual(texts(cancelled), [
     "Lignes : 200", "Prêtes : 185", "Doublons : 8", "À corriger : 4", "Ignorées : 3", "Corrigées : 2",
+  ]);
+});
+
+test("a completed import shows its counts without personal content", () => {
+  const imported = entry("member_import.imported", {
+    target: { type: "member_import", id: id(5), name: null }, importResult,
+  });
+  assert.equal(historySentence(imported, sites), "Karim Alaoui a importé 185 membres (7 lignes refusées, 3 lignes ignorées)");
+  assert.deepEqual(texts(imported), [
+    "Membres importés : 185", "Lignes refusées : 7", "Lignes ignorées : 3", "Lignes en attente : 0",
   ]);
 });
 

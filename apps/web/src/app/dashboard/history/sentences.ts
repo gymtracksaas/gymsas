@@ -149,6 +149,16 @@ function actionWords(entry: HistoryEntry, sites: readonly { id: string; name: st
       const plural = (count: number) => (count > 1 ? "s" : "");
       return `a annulé un import de ${summary.totalRows} ligne${plural(summary.totalRows)} (${summary.correctedRows} corrigée${plural(summary.correctedRows)}, ${summary.skippedRows} ignorée${plural(summary.skippedRows)})`;
     }
+    case "member_import.imported": {
+      const result = entry.importResult;
+      if (!result) return "a terminé un import de membres";
+      const plural = (count: number) => (count > 1 ? "s" : "");
+      const extras: string[] = [];
+      if (result.refused > 0) extras.push(`${result.refused} ligne${plural(result.refused)} refusée${plural(result.refused)}`);
+      if (result.skipped > 0) extras.push(`${result.skipped} ligne${plural(result.skipped)} ignorée${plural(result.skipped)}`);
+      if (result.waiting > 0) extras.push(`${result.waiting} ligne${plural(result.waiting)} en attente`);
+      return `a importé ${result.imported} membre${plural(result.imported)}${extras.length ? ` (${extras.join(", ")})` : ""}`;
+    }
     case "membership.updated":
       return `a modifié l’abonnement ${ofMember(entry)}`;
     case "closure.membership_extended":
@@ -245,6 +255,12 @@ export function historyDetails(entry: HistoryEntry, sites: readonly { id: string
     add("À corriger", String(entry.importSummary.errorRows));
     add("Ignorées", String(entry.importSummary.skippedRows));
     add("Corrigées", String(entry.importSummary.correctedRows));
+  }
+  if (entry.importResult) {
+    add("Membres importés", String(entry.importResult.imported));
+    add("Lignes refusées", String(entry.importResult.refused));
+    add("Lignes ignorées", String(entry.importResult.skipped));
+    add("Lignes en attente", String(entry.importResult.waiting));
   }
   add(created ? "Autorisations" : "Autorisations ajoutées", permissionNames(entry.permissions?.added ?? []));
   add("Autorisations retirées", permissionNames(entry.permissions?.removed ?? []));

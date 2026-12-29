@@ -100,6 +100,12 @@ type HistoryEntry = {
     skippedRows: number;
     correctedRows: number;
   } | null;
+  importResult: {
+    imported: number;
+    refused: number;
+    skipped: number;
+    waiting: number;
+  } | null;
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -216,6 +222,16 @@ function importSummary(type: HistoryTargetType, metadata: Record<string, unknown
   return { totalRows, readyRows, duplicateRows, errorRows, skippedRows, correctedRows };
 }
 
+function importResult(type: HistoryTargetType, metadata: Record<string, unknown>): HistoryEntry['importResult'] {
+  if (type !== 'member_import') return null;
+  const imported = importCount(metadata, 'imported');
+  const refused = importCount(metadata, 'refused');
+  const skipped = importCount(metadata, 'skipped');
+  const waiting = importCount(metadata, 'waiting');
+  if (imported === null || refused === null || skipped === null || waiting === null) return null;
+  return { imported, refused, skipped, waiting };
+}
+
 function entryMember(row: HistoryRow): HistoryEntry['member'] {
   if (row.memberId === null) return null;
   return {
@@ -255,5 +271,6 @@ export function historyEntry(row: HistoryRow): HistoryEntry | null {
     membershipTerms: membershipTerms(type, metadata),
     messageText: messageText(type, metadata),
     importSummary: importSummary(type, metadata),
+    importResult: importResult(type, metadata),
   };
 }

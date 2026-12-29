@@ -62,6 +62,7 @@ describe('gym history mapper', () => {
       membershipTerms: null,
       messageText: null,
       importSummary: null,
+      importResult: null,
     });
   });
 
@@ -175,6 +176,28 @@ describe('gym history mapper', () => {
         action: 'member_import.cancelled', resourceType: 'member_import', resourceId: siteId,
         memberId: null, metadata,
       }))?.importSummary).toBeNull();
+    }
+  });
+
+  it('shows only the row counts of a completed import', () => {
+    const result = { imported: 185, refused: 7, skipped: 3, waiting: 0 };
+    const entry = historyEntry(row({
+      action: 'member_import.imported', resourceType: 'member_import', resourceId: siteId,
+      memberId: null, memberCode: null, liveMemberCode: null, memberName: null,
+      targetName: null, metadata: { ...result, fullName: 'Amina', phone: '+212600000001' },
+    }));
+    expect(entry).toMatchObject({
+      action: 'member_import.imported',
+      target: { type: 'member_import', id: siteId, name: null },
+      member: null, importSummary: null, importResult: result,
+    });
+    expect(JSON.stringify(entry)).not.toContain('Amina');
+    for (const metadata of [null, {}, { ...result, imported: '185' }, { ...result, refused: -1 },
+      { ...result, skipped: 2.5 }, { ...result, waiting: 100001 }]) {
+      expect(historyEntry(row({
+        action: 'member_import.imported', resourceType: 'member_import', resourceId: siteId,
+        memberId: null, metadata,
+      }))?.importResult).toBeNull();
     }
   });
 

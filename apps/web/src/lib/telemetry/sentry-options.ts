@@ -17,6 +17,8 @@ export const routeTemplates = [
   "/dashboard/members/[memberId]/edit", "/dashboard/members/import", "/dashboard/members/import/inspect", "/dashboard/members/import/template",
   "/dashboard/members/import/drafts", "/dashboard/members/import/drafts/[draftId]", "/dashboard/members/import/drafts/[draftId]/rows/[rowNumber]",
   "/dashboard/members/import/drafts/[draftId]/selection", "/dashboard/members/import/drafts/[draftId]/save", "/dashboard/members/import/drafts/[draftId]/cancel",
+  "/dashboard/members/import/drafts/[draftId]/import", "/dashboard/members/import/drafts/[draftId]/continue",
+  "/dashboard/members/import/drafts/[draftId]/result", "/dashboard/members/import/drafts/[draftId]/refused.csv",
   "/dashboard/memberships", "/dashboard/memberships/new",
   "/dashboard/memberships/member-search", "/dashboard/memberships/[membershipId]", "/dashboard/memberships/[membershipId]/edit", "/dashboard/messages",
   "/dashboard/payments", "/dashboard/payments/collector-search", "/dashboard/plans", "/dashboard/plans/new",

@@ -20,6 +20,7 @@ export const customerErrorDefinitions = {
   IMPORT_DRAFT_EXPIRED: [410, 'Gone', 'Import draft has expired'],
   IMPORT_DRAFT_CANCELLED: [409, 'Conflict', 'Import draft was cancelled'],
   IMPORT_DRAFT_NOT_EDITABLE: [409, 'Conflict', 'Import draft is no longer a draft'],
+  IMPORT_SELECTION_EMPTY: [400, 'Bad Request', 'Select at least one row to import'],
   IMPORT_SELECTION_LIMIT_REACHED: [409, 'Conflict', 'Selection exceeds available free places'],
   PHOTO_TOO_LARGE: [413, 'Payload Too Large', 'Profile photo upload exceeds 1 MiB'],
   INVALID_PHOTO: [400, 'Bad Request', 'Use a JPEG, PNG or WebP image'],

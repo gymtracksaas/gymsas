@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AlertCircle, ArrowLeft, CalendarClock, Save, Trash2 } from "lucide-react";
+import { AlertCircle, ArrowLeft, CalendarClock, Save, Trash2, Upload } from "lucide-react";
 
 import { EmptyState } from "@/components/empty-state";
 import { StatusPill, StatusMessage } from "@/components/status";
@@ -19,11 +19,13 @@ import {
   validateImportDraftRowPatchResult,
   validateImportDraftSaved,
   validateImportDraftSelectionResult,
+  validateMemberImportResult,
   type ImportDraftDetail,
   type ImportDraftRow,
   type ImportDraftRowPatch,
   type ImportDraftRowPatchResult,
   type ImportDraftRowState,
+  type MemberImportResult,
 } from "../contracts";
 import { MemberImportDraftRowCard } from "./member-import-draft-row";
 
@@ -83,11 +85,13 @@ export function MemberImportDraftWorkspace({
   draftId,
   sites,
   onBack,
+  onImported,
 }: {
   organizationId: string;
   draftId: string;
   sites: SiteOption[];
   onBack: (notice?: string) => void;
+  onImported: (result: MemberImportResult) => void;
 }) {
   const [detail, setDetail] = useState<ImportDraftDetail | null>(null);
   const [filter, setFilter] = useState<ImportDraftRowState | "">("");
@@ -100,6 +104,8 @@ export function MemberImportDraftWorkspace({
   const [noticeTone, setNoticeTone] = useState<"positive" | "caution">("positive");
   const [cancelOpen, setCancelOpen] = useState(false);
   const [cancelError, setCancelError] = useState<string | null>(null);
+  const [importOpen, setImportOpen] = useState(false);
+  const [importError, setImportError] = useState<string | null>(null);
   const requestRef = useRef(0);
 
   const loadDetail = useCallback(async (
@@ -344,6 +350,35 @@ export function MemberImportDraftWorkspace({
     }
   }
 
+  async function confirmImport() {
+    setBusy(true);
+    setImportError(null);
+    setActionError(null);
+    setNotice(null);
+    try {
+      const response = await fetch(
+        `/dashboard/members/import/drafts/${draftId}/import?organization=${encodeURIComponent(organizationId)}`,
+        { method: "POST" },
+      );
+      const payload: unknown = await response.json().catch(() => null);
+      if (!response.ok) {
+        setImportError(importDraftErrorMessage(importDraftErrorCode(payload)));
+        return;
+      }
+      const parsed = validateMemberImportResult(payload);
+      if (!parsed) {
+        setImportError(importDraftErrorMessage(undefined));
+        return;
+      }
+      setImportOpen(false);
+      onImported(parsed);
+    } catch {
+      setImportError(importDraftErrorMessage(undefined));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function cancelDraft() {
     setBusy(true);
     setCancelError(null);
@@ -497,10 +532,24 @@ export function MemberImportDraftWorkspace({
         <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
           <Button
             className="min-h-11"
+            disabled={busy || detail.counts.selected === 0}
+            onClick={() => {
+              setImportError(null);
+              setImportOpen(true);
+            }}
+            size="operational"
+            type="button"
+          >
+            <Upload aria-hidden="true" />
+            Importer les membres
+          </Button>
+          <Button
+            className="min-h-11"
             disabled={busy || detail.savedOnPurpose}
             onClick={() => void saveDraft()}
             size="operational"
             type="button"
+            variant="outline"
           >
             <Save aria-hidden="true" />
             {detail.savedOnPurpose ? "Brouillon enregistré" : "Enregistrer le brouillon"}
@@ -520,6 +569,11 @@ export function MemberImportDraftWorkspace({
             Annuler l’import
           </Button>
         </div>
+        {detail.counts.selected === 0 ? (
+          <p className="text-xs text-muted-foreground">
+            Sélectionnez au moins une ligne prête avant de lancer l’import.
+          </p>
+        ) : null}
       </Card>
 
       <Card className="flex flex-col gap-4 p-5">
@@ -612,6 +666,66 @@ export function MemberImportDraftWorkspace({
           </nav>
         ) : null}
       </Card>
+
+      <Dialog open={importOpen} onOpenChange={(open) => { if (!open && !busy) { setImportOpen(false); setImportError(null); } }}>
+        <DialogContent className="sm:max-w-md" lang="fr-MA">
+          <DialogHeader
+            title="Importer les membres ?"
+            description={detail.siteName}
+          />
+          <div className="mt-2 space-y-4">
+            <p className="text-sm">
+              {detail.counts.selected} ligne{detail.counts.selected > 1 ? "s" : ""} sélectionnée{detail.counts.selected > 1 ? "s" : ""}{" "}
+              {detail.counts.selected > 1 ? "seront enregistrées" : "sera enregistrée"} comme membre{detail.counts.selected > 1 ? "s" : ""}, sans abonnement.
+            </p>
+            <ul className="list-disc space-y-1 pl-5 text-sm">
+              <li>L’import est traité par groupes, dans l’ordre du fichier.</li>
+              {detail.freePlaces.freePlaces !== null && detail.counts.selected > detail.freePlaces.freePlaces ? (
+                <li className="font-medium text-warning-foreground">
+                  {detail.freePlaces.freePlaces === 0
+                    ? "Il ne reste aucune place : aucune ligne ne sera enregistrée et toutes resteront en attente."
+                    : detail.freePlaces.freePlaces === 1
+                      ? "Il reste 1 place : la première ligne du fichier sera enregistrée et les autres resteront en attente."
+                      : `Il reste ${detail.freePlaces.freePlaces} places : les ${detail.freePlaces.freePlaces} premières lignes du fichier seront enregistrées et les autres resteront en attente.`}
+                </li>
+              ) : (
+                <li>Si la limite de membres est atteinte en cours d’import, les lignes restantes resteront en attente.</li>
+              )}
+              <li>Les lignes en double ou invalides seront refusées et pourront être téléchargées en CSV.</li>
+              <li>Cette confirmation ne peut pas être annulée ; une actualisation ne relance pas l’import.</li>
+            </ul>
+            {importError ? (
+              <div role="alert" className="rounded-xl border border-danger/30 bg-danger/10 p-3 text-sm text-danger-foreground">
+                {importError}
+              </div>
+            ) : null}
+            <DialogActions>
+              <Button
+                className="min-h-11"
+                disabled={busy}
+                onClick={() => {
+                  setImportOpen(false);
+                  setImportError(null);
+                }}
+                size="operational"
+                type="button"
+                variant="outline"
+              >
+                Retour
+              </Button>
+              <Button
+                className="min-h-11"
+                disabled={busy}
+                onClick={() => void confirmImport()}
+                size="operational"
+                type="button"
+              >
+                {busy ? "Import en cours…" : "Confirmer l’import"}
+              </Button>
+            </DialogActions>
+          </div>
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={cancelOpen} onOpenChange={(open) => { if (!open && !busy) { setCancelOpen(false); setCancelError(null); } }}>
         <DialogContent className="sm:max-w-md" lang="fr-MA">

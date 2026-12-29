@@ -1,7 +1,9 @@
 import { Injectable } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
 import { and, eq, sql, type SQL } from 'drizzle-orm';
 import type { Request } from 'express';
 import { recordAuditEvent } from '../admin-provisioning/admin-audit.service.js';
+import { acquireOrganizationMutex } from '../admin-provisioning/organization-write-lock.js';
 import type { AuthenticatedUser } from '../auth/auth-user.js';
 import { CredentialGateService } from '../auth/credential-gate.service.js';
 import { CustomerDomainError, invalidRequest } from '../customer-domain/errors/customer-domain.error.js';
@@ -10,6 +12,7 @@ import { resolveScope, type CustomerScope } from '../customer-domain/scope/custo
 import { organizationHeader, uuid } from '../customer-domain/validation/scalars.js';
 import type { DatabaseTransaction } from '../database/database.service.js';
 import { sites } from '../database/schema/sites.schema.js';
+import { addStaffNotification } from '../notifications/notification-items.js';
 import { suggestColumnMapping, type ImportTargetField } from './column-matcher.js';
 import {
   assertNameMapping,
@@ -33,21 +36,74 @@ import {
   type ImportDraftRowPatchResult,
   type ImportDraftSelectionResult,
   type ImportDraftSummary,
+  type MemberImportBlockedReason,
+  type MemberImportResult,
+  type MemberImportResultCounts,
   type MemberImportDraftStatus,
   type MemberImportRowState,
 } from './draft-contracts.js';
 import { claimDraftForImport, type DraftClaimOutcome } from './draft-transitions.js';
 import { readImportUpload } from './import-file.js';
 import { readSpreadsheet } from './reader/spreadsheet-reader.js';
+import { refusedRowsCsvChunks, type RefusedImportRow } from './refused-csv.js';
 import { normalizeDraftRow } from './row-normalizer.js';
 
 type FailureCode =
   | 'NOT_FOUND'
   | 'IMPORT_DRAFT_EXPIRED'
   | 'IMPORT_DRAFT_CANCELLED'
-  | 'IMPORT_DRAFT_NOT_EDITABLE';
+  | 'IMPORT_DRAFT_NOT_EDITABLE'
+  | 'IMPORT_SELECTION_EMPTY';
 
 type TransactionOutcome<T> = T | { failure: FailureCode };
+
+type ImportRunStart =
+  | { failure: FailureCode }
+  | { kind: 'existing'; result: MemberImportResult }
+  | { kind: 'started'; token: string };
+
+type ImportGroupOutcome =
+  | { kind: 'processed'; waitingCount: number }
+  | { kind: 'no_waiting' }
+  | { kind: 'stopped'; result: MemberImportResult };
+
+type TransitionDraft = {
+  id: string;
+  siteId: string;
+  status: MemberImportDraftStatus;
+  draftExpired: boolean;
+  expired: boolean;
+  leaseActive: boolean;
+  confirmedAt: string | null;
+};
+
+type ResultDraftRow = {
+  id: string;
+  siteId: string;
+  siteName: string;
+  status: MemberImportDraftStatus;
+  confirmedAt: string;
+  expiresAt: string;
+  expired: boolean;
+  running: boolean;
+  previewCounts: unknown;
+  importedCount: number;
+  refusedCount: number;
+  skippedCount: number;
+  waitingCount: number;
+  refusedCsvAvailable: boolean;
+};
+
+type ResultSnapshot = {
+  draft: ResultDraftRow;
+  freePlaces: ImportDraftFreePlaces;
+};
+
+export type MemberImportRefusedCsv = {
+  chunks: Generator<string>;
+  filename: string;
+  contentType: string;
+};
 
 type DraftRecord = {
   id: string;
@@ -206,6 +262,31 @@ function toCounts(row: CountsRow | undefined): ImportDraftCounts {
   };
 }
 
+function previewCountsOf(value: unknown): ImportDraftCounts {
+  const source = isRecord(value) ? value : {};
+  const count = (key: string) => {
+    const entry = source[key];
+    return typeof entry === 'number' && Number.isInteger(entry) && entry >= 0 ? entry : 0;
+  };
+  return {
+    total: count('total'),
+    ready: count('ready'),
+    duplicate: count('duplicate'),
+    error: count('error'),
+    skipped: count('skipped'),
+    corrected: count('corrected'),
+    selected: count('selected'),
+  };
+}
+
+function plural(count: number, singular: string, pluralValue = `${singular}s`): string {
+  return count > 1 ? pluralValue : singular;
+}
+
+function organizationAllowsNewMembers(status: CustomerScope['organizationStatus']): boolean {
+  return status === 'active';
+}
+
 function toFreePlaces(row: FreePlacesRow | undefined): ImportDraftFreePlaces {
   const memberLimit = row?.memberLimit ?? null;
   const membersUsed = row?.membersUsed ?? 0;
@@ -276,6 +357,51 @@ export class MemberImportDraftsService {
       throw new CustomerDomainError('ORGANIZATION_NOT_ACTIVE');
     }
     return scope;
+  }
+
+  private async lockAndResolveOwnerScope(
+    tx: DatabaseTransaction,
+    user: AuthenticatedUser,
+    organizationId: string,
+  ): Promise<CustomerScope> {
+    await acquireOrganizationMutex(tx, organizationId);
+    await tx.execute(sql`
+      SELECT pg_advisory_xact_lock(hashtextextended(${organizationId}::text, 230031))
+    `);
+    const scope = await resolveScope(tx, user.id, organizationId);
+    if (scope.role !== 'owner') {
+      throw new CustomerDomainError('FORBIDDEN', 'permission_denied');
+    }
+    return scope;
+  }
+
+  private async clearRunLease(
+    tx: DatabaseTransaction,
+    organizationId: string,
+    draftId: string,
+    token: string,
+  ): Promise<void> {
+    await tx.execute(sql`
+      UPDATE app.member_import_drafts
+      SET run_token = NULL, run_lease_until = NULL, updated_at = now()
+      WHERE organization_id = ${organizationId}::uuid AND id = ${draftId}::uuid
+        AND run_token = ${token}::uuid
+    `);
+  }
+
+  private async stoppedForInactiveOrganization(
+    tx: DatabaseTransaction,
+    organizationId: string,
+    draftId: string,
+    token: string,
+  ): Promise<MemberImportResult> {
+    await this.clearRunLease(tx, organizationId, draftId, token);
+    const snapshot = await this.loadResultSnapshot(tx, organizationId, draftId);
+    if (!snapshot || !snapshot.draft.confirmedAt) throw new CustomerDomainError('NOT_FOUND');
+    return this.toImportResult(snapshot.draft, snapshot.freePlaces, {
+      blockedReason: 'ORGANIZATION_NOT_ACTIVE',
+      canContinue: false,
+    });
   }
 
   private async assertSite(tx: DatabaseTransaction, organizationId: string, siteId: string): Promise<void> {
@@ -670,6 +796,754 @@ export class MemberImportDraftsService {
           state text, error_codes jsonb
         )
       `);
+    }
+  }
+
+  private async loadTransitionDraft(
+    tx: DatabaseTransaction,
+    organizationId: string,
+    draftId: string,
+    lock: boolean,
+  ): Promise<TransitionDraft | null> {
+    const lockClause = lock ? sql`FOR UPDATE OF draft` : sql``;
+    const [row] = await tx.execute<TransitionDraft>(sql`
+      SELECT draft.id, draft.site_id AS "siteId", draft.status,
+        (draft.expires_at <= now()) AS "draftExpired",
+        (draft.confirmed_at IS NOT NULL AND draft.confirmed_at <= now() - interval '7 days') AS expired,
+        (draft.run_token IS NOT NULL AND draft.run_lease_until IS NOT NULL
+          AND draft.run_lease_until > now()) AS "leaseActive",
+        to_char(draft.confirmed_at AT TIME ZONE 'UTC', ${ISO_UTC}) AS "confirmedAt"
+      FROM app.member_import_drafts draft
+      WHERE draft.organization_id = ${organizationId}::uuid AND draft.id = ${draftId}::uuid
+      ${lockClause}
+    `);
+    return row ?? null;
+  }
+
+  private async loadResultSnapshot(
+    tx: DatabaseTransaction,
+    organizationId: string,
+    draftId: string,
+  ): Promise<ResultSnapshot | null> {
+    const [draft] = await tx.execute<ResultDraftRow>(sql`
+      SELECT draft.id, draft.site_id AS "siteId", site.name AS "siteName", draft.status,
+        to_char(draft.confirmed_at AT TIME ZONE 'UTC', ${ISO_UTC}) AS "confirmedAt",
+        to_char((draft.confirmed_at + interval '7 days') AT TIME ZONE 'UTC', ${ISO_UTC}) AS "expiresAt",
+        (draft.confirmed_at IS NOT NULL
+          AND draft.confirmed_at <= now() - interval '7 days') AS expired,
+        (draft.status = 'importing'
+          AND draft.run_lease_until IS NOT NULL AND draft.run_lease_until > now()
+          AND draft.confirmed_at IS NOT NULL AND draft.confirmed_at > now() - interval '7 days') AS running,
+        draft.preview_counts AS "previewCounts",
+        draft.imported_count AS "importedCount", draft.refused_count AS "refusedCount",
+        draft.skipped_count AS "skippedCount", draft.waiting_count AS "waitingCount",
+        (
+          draft.confirmed_at IS NOT NULL
+          AND draft.confirmed_at > now() - interval '7 days'
+          AND EXISTS (
+            SELECT 1 FROM app.member_import_rows refused
+            WHERE refused.organization_id = draft.organization_id
+              AND refused.draft_id = draft.id
+              AND refused.outcome = 'refused'
+          )
+        ) AS "refusedCsvAvailable"
+      FROM app.member_import_drafts draft
+      JOIN app.sites site
+        ON site.organization_id = draft.organization_id AND site.id = draft.site_id
+      WHERE draft.organization_id = ${organizationId}::uuid AND draft.id = ${draftId}::uuid
+    `);
+    if (!draft) return null;
+    const freePlaces = await this.loadFreePlaces(tx, organizationId);
+    return { draft, freePlaces };
+  }
+
+  private toImportResult(
+    draft: ResultDraftRow,
+    freePlaces: ImportDraftFreePlaces,
+    override?: { blockedReason?: MemberImportBlockedReason | null; canContinue?: boolean },
+  ): MemberImportResult {
+    const status = draft.status === 'imported' ? 'imported' : 'importing';
+    const counts: MemberImportResultCounts = {
+      imported: draft.importedCount,
+      refused: draft.refusedCount,
+      skipped: draft.skippedCount,
+      waiting: draft.waitingCount,
+    };
+    const computedBlocked: MemberImportBlockedReason | null = status !== 'importing'
+      ? null
+      : draft.expired
+        ? 'IMPORT_EXPIRED'
+        : counts.waiting > 0 && freePlaces.freePlaces === 0
+          ? 'MEMBER_LIMIT_REACHED'
+          : null;
+    const blockedReason = override?.blockedReason !== undefined ? override.blockedReason : computedBlocked;
+    const canContinue = override?.canContinue ?? (
+      status === 'importing' && !draft.running && !draft.expired
+      && (counts.waiting === 0 || freePlaces.freePlaces === null || freePlaces.freePlaces > 0)
+    );
+    return {
+      draftId: draft.id,
+      siteId: draft.siteId,
+      siteName: draft.siteName,
+      status,
+      running: draft.running,
+      canContinue,
+      blockedReason,
+      confirmedAt: draft.confirmedAt,
+      expiresAt: draft.expiresAt,
+      expired: draft.expired,
+      previewCounts: previewCountsOf(draft.previewCounts),
+      counts,
+      freePlaces,
+      refusedCsvAvailable: draft.refusedCsvAvailable,
+    };
+  }
+
+  private async purgeExpiredDraftRowsIfInactive(
+    tx: DatabaseTransaction,
+    organizationId: string,
+    draftId: string,
+  ): Promise<void> {
+    const [state] = await tx.execute<{ canPurge: boolean }>(sql`
+      SELECT (
+        draft.confirmed_at IS NOT NULL
+        AND draft.confirmed_at <= now() - interval '7 days'
+        AND (draft.run_lease_until IS NULL OR draft.run_lease_until <= now())
+      ) AS "canPurge"
+      FROM app.member_import_drafts draft
+      WHERE draft.organization_id = ${organizationId}::uuid AND draft.id = ${draftId}::uuid
+      FOR UPDATE OF draft
+    `);
+    if (!state?.canPurge) return;
+    await tx.execute(sql`
+      UPDATE app.member_import_drafts draft
+      SET run_token = NULL, run_lease_until = NULL, updated_at = now()
+      WHERE draft.organization_id = ${organizationId}::uuid AND draft.id = ${draftId}::uuid
+        AND (draft.run_token IS NOT NULL OR draft.run_lease_until IS NOT NULL)
+    `);
+    await tx.execute(sql`
+      DELETE FROM app.member_import_rows
+      WHERE organization_id = ${organizationId}::uuid AND draft_id = ${draftId}::uuid
+    `);
+  }
+
+  private async processImportGroup(
+    tx: DatabaseTransaction,
+    user: AuthenticatedUser,
+    organizationId: string,
+    draftId: string,
+    token: string,
+  ): Promise<ImportGroupOutcome> {
+    const scope = await this.lockAndResolveOwnerScope(tx, user, organizationId);
+    if (!organizationAllowsNewMembers(scope.organizationStatus)) {
+      return { kind: 'stopped', result: await this.stoppedForInactiveOrganization(tx, scope.organizationId, draftId, token) };
+    }
+    const [leased] = await tx.execute<{ siteId: string; waitingCount: number }>(sql`
+      UPDATE app.member_import_drafts draft
+      SET run_lease_until = now() + interval '30 seconds', updated_at = now()
+      WHERE draft.organization_id = ${scope.organizationId}::uuid AND draft.id = ${draftId}::uuid
+        AND draft.status = 'importing'
+        AND draft.run_token = ${token}::uuid
+        AND draft.run_lease_until > now()
+        AND draft.confirmed_at IS NOT NULL
+        AND draft.confirmed_at > now() - interval '7 days'
+      RETURNING draft.site_id AS "siteId", draft.waiting_count AS "waitingCount"
+    `);
+    if (!leased) {
+      const snapshot = await this.loadResultSnapshot(tx, scope.organizationId, draftId);
+      if (!snapshot || !snapshot.draft.confirmedAt) throw new CustomerDomainError('NOT_FOUND');
+      return { kind: 'stopped', result: this.toImportResult(snapshot.draft, snapshot.freePlaces) };
+    }
+    await this.assertSite(tx, scope.organizationId, leased.siteId);
+    if (leased.waitingCount === 0) return { kind: 'no_waiting' };
+
+    const batchRows = await tx.execute<{ id: string }>(sql`
+      SELECT id FROM app.member_import_rows
+      WHERE organization_id = ${scope.organizationId}::uuid AND draft_id = ${draftId}::uuid
+        AND outcome = 'waiting'
+      ORDER BY row_number ASC
+      LIMIT 200
+    `);
+    if (batchRows.length === 0) return { kind: 'no_waiting' };
+    const batchIds = uuidArray(batchRows.map((row) => row.id));
+    const [refusalResult] = await tx.execute<{ refusedCount: number; waitingCount: number | null }>(sql`
+      WITH targets AS (
+        SELECT id, phone, name_key, error_codes
+        FROM app.member_import_rows
+        WHERE organization_id = ${scope.organizationId}::uuid
+          AND draft_id = ${draftId}::uuid
+          AND outcome = 'waiting'
+          AND id = ANY (${batchIds})
+      ), eligible AS (
+        SELECT * FROM targets
+        WHERE error_codes = '[]'::jsonb
+      ), draft_eligible AS (
+        SELECT id, row_number, full_name, phone, name_key
+        FROM app.member_import_rows
+        WHERE organization_id = ${scope.organizationId}::uuid
+          AND draft_id = ${draftId}::uuid
+          AND outcome = 'waiting'
+          AND error_codes = '[]'::jsonb
+      ), draft_phone_candidates AS MATERIALIZED (
+        SELECT ranked.id, ranked.row_number, ranked.full_name, ranked.phone
+        FROM (
+          SELECT candidate.id, candidate.row_number, candidate.full_name, candidate.phone,
+            row_number() OVER (
+              PARTITION BY candidate.phone
+              ORDER BY candidate.row_number ASC
+            ) AS place
+          FROM draft_eligible candidate
+          WHERE candidate.phone IS NOT NULL
+        ) ranked
+        WHERE ranked.place <= 6
+      ), draft_name_candidates AS MATERIALIZED (
+        SELECT ranked.id, ranked.row_number, ranked.full_name, ranked.phone, ranked.name_key
+        FROM (
+          SELECT candidate.id, candidate.row_number, candidate.full_name, candidate.phone,
+            candidate.name_key,
+            row_number() OVER (
+              PARTITION BY candidate.name_key
+              ORDER BY candidate.row_number ASC
+            ) AS place
+          FROM draft_eligible candidate
+          WHERE candidate.name_key IS NOT NULL
+        ) ranked
+        WHERE ranked.place <= 6
+      ), gym_customers AS MATERIALIZED (
+        SELECT customer.id, customer.phone, customer.created_at, customer.search_key
+        FROM app.customers customer
+        WHERE customer.organization_id = ${scope.organizationId}::uuid
+      ), target_phones AS MATERIALIZED (
+        SELECT DISTINCT phone FROM eligible WHERE phone IS NOT NULL
+      ), target_name_keys AS MATERIALIZED (
+        SELECT DISTINCT name_key FROM eligible WHERE name_key IS NOT NULL
+      ), customer_phone_candidates AS MATERIALIZED (
+        SELECT ranked.id, ranked.phone
+        FROM (
+          SELECT customer.id, customer.phone,
+            row_number() OVER (
+              PARTITION BY customer.phone
+              ORDER BY customer.created_at DESC, customer.id DESC
+            ) AS place
+          FROM gym_customers customer
+          WHERE customer.phone IS NOT NULL
+            AND EXISTS (
+              SELECT 1 FROM target_phones WHERE target_phones.phone = customer.phone
+            )
+        ) ranked
+        WHERE ranked.place <= 6
+      ), customer_forms AS MATERIALIZED (
+        SELECT DISTINCT split.customer_id, E'\n' || split.form || E'\n' AS form_key
+        FROM (
+          SELECT customer.id AS customer_id,
+            pg_catalog.unnest(pg_catalog.string_to_array(customer.search_key, E'\n')) AS form
+          FROM gym_customers customer
+        ) split
+        WHERE split.form <> ''
+      ), matched_customer_forms AS MATERIALIZED (
+        SELECT ranked.name_key, ranked.customer_id
+        FROM (
+          SELECT keys.name_key, forms.customer_id,
+            row_number() OVER (
+              PARTITION BY keys.name_key
+              ORDER BY customer.created_at DESC, customer.id DESC
+            ) AS place
+          FROM target_name_keys keys
+          JOIN customer_forms forms ON forms.form_key = keys.name_key
+          JOIN gym_customers customer ON customer.id = forms.customer_id
+        ) ranked
+        WHERE ranked.place <= 6
+      ), phone_pairs AS (
+        SELECT target.id AS target_id, customer.id AS customer_id
+        FROM eligible target
+        JOIN customer_phone_candidates customer
+          ON target.phone IS NOT NULL AND customer.phone = target.phone
+      ), name_pairs AS (
+        SELECT target.id AS target_id, matched.customer_id
+        FROM eligible target
+        JOIN matched_customer_forms matched ON matched.name_key = target.name_key
+      ), member_matches AS MATERIALIZED (
+        SELECT DISTINCT target_id FROM (
+          SELECT target_id FROM phone_pairs
+          UNION ALL
+          SELECT target_id FROM name_pairs
+        ) matched
+      ), phone_row_pairs AS (
+        SELECT target.id AS target_id, other.id AS other_id
+        FROM eligible target
+        JOIN draft_phone_candidates other
+          ON other.id <> target.id
+            AND target.phone IS NOT NULL
+            AND other.phone = target.phone
+      ), name_row_pairs AS (
+        SELECT target.id AS target_id, other.id AS other_id
+        FROM eligible target
+        JOIN draft_name_candidates other
+          ON other.id <> target.id
+            AND target.name_key IS NOT NULL
+            AND other.name_key = target.name_key
+      ), row_matches AS MATERIALIZED (
+        SELECT DISTINCT target_id FROM (
+          SELECT target_id FROM phone_row_pairs
+          UNION ALL
+          SELECT target_id FROM name_row_pairs
+        ) matched
+      ), decisions AS (
+        SELECT target.id,
+          CASE
+            WHEN target.error_codes <> '[]'::jsonb THEN 'INVALID_ROW'
+            WHEN member_matches.target_id IS NOT NULL THEN 'DUPLICATE_MEMBER'
+            WHEN row_matches.target_id IS NOT NULL THEN 'DUPLICATE_ROW'
+            ELSE NULL
+          END AS refusal_reason
+        FROM targets target
+        LEFT JOIN member_matches ON member_matches.target_id = target.id
+        LEFT JOIN row_matches ON row_matches.target_id = target.id
+      ), refused AS (
+        UPDATE app.member_import_rows target_row
+        SET outcome = 'refused', refusal_reason = decisions.refusal_reason, updated_at = now()
+        FROM decisions
+        WHERE decisions.refusal_reason IS NOT NULL
+          AND target_row.id = decisions.id
+          AND target_row.organization_id = ${scope.organizationId}::uuid
+          AND target_row.draft_id = ${draftId}::uuid
+          AND target_row.outcome = 'waiting'
+        RETURNING target_row.id
+      ), draft_update AS (
+        UPDATE app.member_import_drafts draft
+        SET refused_count = draft.refused_count + (SELECT count(*)::int FROM refused),
+          waiting_count = GREATEST(draft.waiting_count - (SELECT count(*)::int FROM refused), 0),
+          updated_at = now()
+        WHERE draft.organization_id = ${scope.organizationId}::uuid
+          AND draft.id = ${draftId}::uuid
+          AND draft.run_token = ${token}::uuid
+        RETURNING draft.waiting_count AS "waitingCount"
+      )
+      SELECT (SELECT count(*)::int FROM refused) AS "refusedCount",
+        (SELECT "waitingCount" FROM draft_update) AS "waitingCount"
+    `);
+    if (!refusalResult || refusalResult.waitingCount === null) {
+      throw new CustomerDomainError('INTERNAL_ERROR');
+    }
+    let waitingCount = refusalResult.waitingCount;
+    if (waitingCount === 0) return { kind: 'processed', waitingCount: 0 };
+
+    const freePlaces = await this.loadFreePlaces(tx, scope.organizationId);
+    if (freePlaces.freePlaces === 0) {
+      await this.clearRunLease(tx, scope.organizationId, draftId, token);
+      const snapshot = await this.loadResultSnapshot(tx, scope.organizationId, draftId);
+      if (!snapshot || !snapshot.draft.confirmedAt) throw new CustomerDomainError('NOT_FOUND');
+      return { kind: 'stopped', result: this.toImportResult(snapshot.draft, snapshot.freePlaces) };
+    }
+
+    const capacity = freePlaces.freePlaces;
+    const limitClause = capacity === null ? sql`` : sql`LIMIT ${capacity}`;
+    const importRows = await tx.execute<{
+      id: string;
+      rowNumber: number;
+      fullName: string | null;
+      phone: string | null;
+      email: string | null;
+    }>(sql`
+      SELECT id, row_number AS "rowNumber", full_name AS "fullName", phone, email
+      FROM app.member_import_rows
+      WHERE organization_id = ${scope.organizationId}::uuid
+        AND draft_id = ${draftId}::uuid
+        AND outcome = 'waiting'
+        AND error_codes = '[]'::jsonb
+        AND id = ANY (${batchIds})
+      ORDER BY row_number ASC
+      ${limitClause}
+    `);
+    if (importRows.length > 0) {
+      const customersInput = importRows.map((row, position) => ({
+        position,
+        full_name: row.fullName,
+        phone: row.phone,
+        email: row.email,
+      }));
+      const inserted = await tx.execute<{ id: string; memberCode: number }>(sql`
+        INSERT INTO app.customers (
+          organization_id, site_id, full_name, first_name, last_name, phone, email, status
+        )
+        SELECT ${scope.organizationId}::uuid, ${leased.siteId}::uuid,
+          input.full_name, NULL::varchar(100), NULL::varchar(100),
+          input.phone, input.email, 'active'
+        FROM jsonb_to_recordset(${JSON.stringify(customersInput)}::jsonb)
+          AS input(position integer, full_name varchar(201), phone varchar(30), email varchar(255))
+        ORDER BY input.position
+        RETURNING id, member_code AS "memberCode"
+      `);
+      if (inserted.length !== customersInput.length) {
+        throw new CustomerDomainError('INTERNAL_ERROR');
+      }
+      const insertedInFileOrder = [...inserted].sort((left, right) => left.memberCode - right.memberCode);
+      const links = insertedInFileOrder.map((customer, index) => ({
+        row_id: importRows[index]?.id,
+        customer_id: customer.id,
+      }));
+      const [linked] = await tx.execute<{ importedCount: number; waitingCount: number | null }>(sql`
+        WITH linked AS (
+          UPDATE app.member_import_rows target_row
+          SET outcome = 'imported', customer_id = input.customer_id, updated_at = now()
+          FROM jsonb_to_recordset(${JSON.stringify(links)}::jsonb)
+            AS input(row_id uuid, customer_id uuid)
+          WHERE target_row.organization_id = ${scope.organizationId}::uuid
+            AND target_row.draft_id = ${draftId}::uuid
+            AND target_row.outcome = 'waiting'
+            AND target_row.id = input.row_id
+          RETURNING target_row.id
+        ), draft_update AS (
+          UPDATE app.member_import_drafts draft
+          SET imported_count = draft.imported_count + (SELECT count(*)::int FROM linked),
+            waiting_count = GREATEST(draft.waiting_count - (SELECT count(*)::int FROM linked), 0),
+            updated_at = now()
+          WHERE draft.organization_id = ${scope.organizationId}::uuid
+            AND draft.id = ${draftId}::uuid
+            AND draft.run_token = ${token}::uuid
+          RETURNING draft.waiting_count AS "waitingCount"
+        )
+        SELECT (SELECT count(*)::int FROM linked) AS "importedCount",
+          (SELECT "waitingCount" FROM draft_update) AS "waitingCount"
+      `);
+      if (!linked || linked.importedCount !== customersInput.length || linked.waitingCount === null) {
+        throw new CustomerDomainError('INTERNAL_ERROR');
+      }
+      waitingCount = linked.waitingCount;
+    }
+    return { kind: 'processed', waitingCount };
+  }
+
+  private async finalizeImport(
+    user: AuthenticatedUser,
+    organizationId: string,
+    draftId: string,
+    token: string,
+  ): Promise<MemberImportResult> {
+    const outcome = await this.gate.withAllowedIdentityWrite<TransactionOutcome<MemberImportResult>>(user, async (tx) => {
+      const scope = await this.lockAndResolveOwnerScope(tx, user, organizationId);
+      if (!organizationAllowsNewMembers(scope.organizationStatus)) {
+        return await this.stoppedForInactiveOrganization(tx, scope.organizationId, draftId, token);
+      }
+      const [draft] = await tx.execute<{ siteId: string; status: MemberImportDraftStatus; tokenMatch: boolean }>(sql`
+        SELECT draft.site_id AS "siteId", draft.status,
+          (draft.run_token = ${token}::uuid) AS "tokenMatch"
+        FROM app.member_import_drafts draft
+        WHERE draft.organization_id = ${scope.organizationId}::uuid AND draft.id = ${draftId}::uuid
+        FOR UPDATE OF draft
+      `);
+      if (!draft) return { failure: 'NOT_FOUND' };
+      if (!draft.tokenMatch || draft.status === 'imported') {
+        const snapshot = await this.loadResultSnapshot(tx, scope.organizationId, draftId);
+        if (!snapshot || !snapshot.draft.confirmedAt) return { failure: 'IMPORT_DRAFT_NOT_EDITABLE' };
+        return this.toImportResult(snapshot.draft, snapshot.freePlaces);
+      }
+      if (draft.status !== 'importing') return { failure: 'IMPORT_DRAFT_NOT_EDITABLE' };
+      const [counts] = await tx.execute<{
+        imported: number;
+        refused: number;
+        skipped: number;
+        waiting: number;
+      }>(sql`
+        SELECT count(*) FILTER (WHERE outcome = 'imported')::int AS imported,
+          count(*) FILTER (WHERE outcome = 'refused')::int AS refused,
+          count(*) FILTER (WHERE outcome = 'skipped')::int AS skipped,
+          count(*) FILTER (WHERE outcome = 'waiting')::int AS waiting
+        FROM app.member_import_rows
+        WHERE organization_id = ${scope.organizationId}::uuid AND draft_id = ${draftId}::uuid
+      `);
+      if (!counts) throw new CustomerDomainError('INTERNAL_ERROR');
+      if (counts.waiting > 0) {
+        await tx.execute(sql`
+          UPDATE app.member_import_drafts
+          SET imported_count = ${counts.imported}, refused_count = ${counts.refused},
+            skipped_count = ${counts.skipped}, waiting_count = ${counts.waiting},
+            run_token = NULL, run_lease_until = NULL, updated_at = now()
+          WHERE organization_id = ${scope.organizationId}::uuid AND id = ${draftId}::uuid
+        `);
+        const snapshot = await this.loadResultSnapshot(tx, scope.organizationId, draftId);
+        if (!snapshot || !snapshot.draft.confirmedAt) throw new CustomerDomainError('INTERNAL_ERROR');
+        return this.toImportResult(snapshot.draft, snapshot.freePlaces);
+      }
+      const [updated] = await tx.execute<{ id: string }>(sql`
+        UPDATE app.member_import_drafts
+        SET status = 'imported', imported_count = ${counts.imported}, refused_count = ${counts.refused},
+          skipped_count = ${counts.skipped}, waiting_count = 0,
+          run_token = NULL, run_lease_until = NULL, updated_at = now()
+        WHERE organization_id = ${scope.organizationId}::uuid AND id = ${draftId}::uuid
+          AND status = 'importing'
+        RETURNING id
+      `);
+      if (!updated) {
+        const snapshot = await this.loadResultSnapshot(tx, scope.organizationId, draftId);
+        if (!snapshot || !snapshot.draft.confirmedAt) throw new CustomerDomainError('INTERNAL_ERROR');
+        return this.toImportResult(snapshot.draft, snapshot.freePlaces);
+      }
+      await recordAuditEvent(tx, {
+        actorAuthUserId: user.id,
+        eventType: 'member_import.imported',
+        organizationId: scope.organizationId,
+        resourceType: 'member_import',
+        resourceId: draftId,
+        metadata: {
+          imported: counts.imported,
+          refused: counts.refused,
+          skipped: counts.skipped,
+          waiting: 0,
+        },
+        history: { category: 'member', siteId: draft.siteId },
+      });
+      const importedLabel = `${counts.imported} ${plural(counts.imported, 'membre')} enregistré${counts.imported > 1 ? 's' : ''}`;
+      const message = counts.refused > 0
+        ? `Import terminé : ${importedLabel}, ${counts.refused} ${plural(counts.refused, 'ligne')} refusée${counts.refused > 1 ? 's' : ''}.`
+        : `Import terminé : ${importedLabel}.`;
+      await addStaffNotification(tx, {
+        organizationId: scope.organizationId,
+        recipients: 'owners',
+        siteId: draft.siteId,
+        eventKey: `member_import.completed:${draftId}`,
+        message,
+        link: `/dashboard/members/import?organization=${scope.organizationId}&result=${draftId}`,
+      });
+      const snapshot = await this.loadResultSnapshot(tx, scope.organizationId, draftId);
+      if (!snapshot || !snapshot.draft.confirmedAt) throw new CustomerDomainError('INTERNAL_ERROR');
+      return this.toImportResult(snapshot.draft, snapshot.freePlaces);
+    });
+    if ('failure' in outcome) throw new CustomerDomainError(outcome.failure);
+    return outcome;
+  }
+
+  private async releaseRunLeaseBestEffort(
+    user: AuthenticatedUser,
+    organizationId: string,
+    draftId: string,
+    token: string,
+  ): Promise<void> {
+    try {
+      await this.gate.withAllowedIdentityWrite(user, async (tx) => {
+        await tx.execute(sql`
+          UPDATE app.member_import_drafts
+          SET run_token = NULL, run_lease_until = NULL, updated_at = now()
+          WHERE organization_id = ${organizationId}::uuid AND id = ${draftId}::uuid
+            AND run_token = ${token}::uuid
+        `);
+      });
+    } catch {
+      return;
+    }
+  }
+
+  private async runImport(
+    user: AuthenticatedUser,
+    organizationId: string,
+    draftId: string,
+    token: string,
+  ): Promise<MemberImportResult> {
+    try {
+      for (let iteration = 0; iteration < 50; iteration += 1) {
+        const outcome = await this.gate.withAllowedIdentityWrite(user, (tx) =>
+          this.processImportGroup(tx, user, organizationId, draftId, token));
+        if (outcome.kind === 'stopped') return outcome.result;
+        if (outcome.kind === 'no_waiting' || outcome.waitingCount === 0) break;
+      }
+      return await this.finalizeImport(user, organizationId, draftId, token);
+    } catch (error) {
+      await this.releaseRunLeaseBestEffort(user, organizationId, draftId, token);
+      throw error;
+    }
+  }
+
+  async confirmImport(
+    user: AuthenticatedUser,
+    rawOrganizationId: unknown,
+    rawDraftId: unknown,
+  ): Promise<MemberImportResult> {
+    try {
+      let organizationId = '';
+      let draftId = '';
+      const start = await this.gate.withAllowedIdentityWrite<ImportRunStart>(user, async (tx) => {
+        organizationId = organizationHeader(rawOrganizationId);
+        draftId = uuid(rawDraftId);
+        const scope = await this.ownerScope(tx, user, organizationId);
+        const draft = await this.loadTransitionDraft(tx, scope.organizationId, draftId, true);
+        if (!draft) {
+          return { failure: await this.missingDraftFailure(tx, scope.organizationId, draftId) };
+        }
+        if (draft.status === 'draft') {
+          if (draft.draftExpired) {
+            return { failure: await this.expireDraft(tx, scope.organizationId, draftId) };
+          }
+          const counts = await this.loadCounts(tx, scope.organizationId, draftId);
+          if (counts.selected === 0) return { failure: 'IMPORT_SELECTION_EMPTY' };
+          const token = randomUUID();
+          await tx.execute(sql`
+            UPDATE app.member_import_rows
+            SET outcome = CASE WHEN selected THEN 'waiting' ELSE 'skipped' END,
+              refusal_reason = NULL, customer_id = NULL, updated_at = now()
+            WHERE organization_id = ${scope.organizationId}::uuid AND draft_id = ${draftId}::uuid
+          `);
+          const [claimed] = await tx.execute<{ id: string }>(sql`
+            UPDATE app.member_import_drafts
+            SET status = 'importing', confirmed_at = now(),
+              preview_counts = ${JSON.stringify(counts)}::jsonb,
+              imported_count = 0, refused_count = 0,
+              skipped_count = ${counts.total - counts.selected}, waiting_count = ${counts.selected},
+              run_token = ${token}::uuid, run_lease_until = now() + interval '30 seconds',
+              updated_at = now()
+            WHERE organization_id = ${scope.organizationId}::uuid AND id = ${draftId}::uuid
+              AND status = 'draft'
+            RETURNING id
+          `);
+          if (!claimed) return { failure: 'IMPORT_DRAFT_NOT_EDITABLE' };
+          return { kind: 'started', token };
+        }
+        if (draft.status !== 'importing' && draft.status !== 'imported') {
+          return { failure: 'IMPORT_DRAFT_NOT_EDITABLE' };
+        }
+        if (!draft.confirmedAt) return { failure: 'IMPORT_DRAFT_NOT_EDITABLE' };
+        if (draft.expired) {
+          await this.purgeExpiredDraftRowsIfInactive(tx, scope.organizationId, draftId);
+        }
+        const snapshot = await this.loadResultSnapshot(tx, scope.organizationId, draftId);
+        if (!snapshot || !snapshot.draft.confirmedAt) return { failure: 'NOT_FOUND' };
+        return { kind: 'existing', result: this.toImportResult(snapshot.draft, snapshot.freePlaces) };
+      });
+      if ('failure' in start) throw new CustomerDomainError(start.failure);
+      if (start.kind === 'existing') return start.result;
+      return await this.runImport(user, organizationId, draftId, start.token);
+    } catch (error) {
+      throw translateCustomerDatabaseError(error);
+    }
+  }
+
+  async continueImport(
+    user: AuthenticatedUser,
+    rawOrganizationId: unknown,
+    rawDraftId: unknown,
+  ): Promise<MemberImportResult> {
+    try {
+      let organizationId = '';
+      let draftId = '';
+      const start = await this.gate.withAllowedIdentityWrite<ImportRunStart>(user, async (tx) => {
+        organizationId = organizationHeader(rawOrganizationId);
+        draftId = uuid(rawDraftId);
+        const scope = await this.ownerScope(tx, user, organizationId);
+        const draft = await this.loadTransitionDraft(tx, scope.organizationId, draftId, true);
+        if (!draft) {
+          return { failure: await this.missingDraftFailure(tx, scope.organizationId, draftId) };
+        }
+        if ((draft.status !== 'importing' && draft.status !== 'imported') || !draft.confirmedAt) {
+          return { failure: 'IMPORT_DRAFT_NOT_EDITABLE' };
+        }
+        if (draft.expired) {
+          await this.purgeExpiredDraftRowsIfInactive(tx, scope.organizationId, draftId);
+          const snapshot = await this.loadResultSnapshot(tx, scope.organizationId, draftId);
+          if (!snapshot || !snapshot.draft.confirmedAt) return { failure: 'NOT_FOUND' };
+          return { kind: 'existing', result: this.toImportResult(snapshot.draft, snapshot.freePlaces) };
+        }
+        if (draft.status === 'imported' || draft.leaseActive) {
+          const snapshot = await this.loadResultSnapshot(tx, scope.organizationId, draftId);
+          if (!snapshot || !snapshot.draft.confirmedAt) return { failure: 'NOT_FOUND' };
+          return { kind: 'existing', result: this.toImportResult(snapshot.draft, snapshot.freePlaces) };
+        }
+        const token = randomUUID();
+        const [acquired] = await tx.execute<{ id: string }>(sql`
+          UPDATE app.member_import_drafts
+          SET run_token = ${token}::uuid, run_lease_until = now() + interval '30 seconds',
+            updated_at = now()
+          WHERE organization_id = ${scope.organizationId}::uuid AND id = ${draftId}::uuid
+            AND status = 'importing'
+            AND (run_token IS NULL OR run_lease_until IS NULL OR run_lease_until <= now())
+            AND confirmed_at IS NOT NULL AND confirmed_at > now() - interval '7 days'
+          RETURNING id
+        `);
+        if (!acquired) {
+          const snapshot = await this.loadResultSnapshot(tx, scope.organizationId, draftId);
+          if (!snapshot || !snapshot.draft.confirmedAt) return { failure: 'NOT_FOUND' };
+          return { kind: 'existing', result: this.toImportResult(snapshot.draft, snapshot.freePlaces) };
+        }
+        return { kind: 'started', token };
+      });
+      if ('failure' in start) throw new CustomerDomainError(start.failure);
+      if (start.kind === 'existing') return start.result;
+      return await this.runImport(user, organizationId, draftId, start.token);
+    } catch (error) {
+      throw translateCustomerDatabaseError(error);
+    }
+  }
+
+  async getImportResult(
+    user: AuthenticatedUser,
+    rawOrganizationId: unknown,
+    rawDraftId: unknown,
+  ): Promise<MemberImportResult> {
+    try {
+      const outcome = await this.gate.withAllowedIdentityWrite<TransactionOutcome<MemberImportResult>>(user, async (tx) => {
+        const organizationId = organizationHeader(rawOrganizationId);
+        const draftId = uuid(rawDraftId);
+        const scope = await this.ownerScope(tx, user, organizationId);
+        const draft = await this.loadTransitionDraft(tx, scope.organizationId, draftId, false);
+        if (!draft) {
+          return { failure: await this.missingDraftFailure(tx, scope.organizationId, draftId) };
+        }
+        if ((draft.status !== 'importing' && draft.status !== 'imported') || !draft.confirmedAt) {
+          return { failure: 'IMPORT_DRAFT_NOT_EDITABLE' };
+        }
+        if (draft.expired) {
+          await this.purgeExpiredDraftRowsIfInactive(tx, scope.organizationId, draftId);
+        }
+        const snapshot = await this.loadResultSnapshot(tx, scope.organizationId, draftId);
+        if (!snapshot || !snapshot.draft.confirmedAt) return { failure: 'NOT_FOUND' };
+        return this.toImportResult(snapshot.draft, snapshot.freePlaces);
+      });
+      if ('failure' in outcome) throw new CustomerDomainError(outcome.failure);
+      return outcome;
+    } catch (error) {
+      throw translateCustomerDatabaseError(error);
+    }
+  }
+
+  async downloadRefusedRowsCsv(
+    user: AuthenticatedUser,
+    rawOrganizationId: unknown,
+    rawDraftId: unknown,
+  ): Promise<MemberImportRefusedCsv> {
+    try {
+      const outcome = await this.gate.withAllowedIdentityRead<TransactionOutcome<{ rows: RefusedImportRow[] }>>(user, async (tx) => {
+        const organizationId = organizationHeader(rawOrganizationId);
+        const draftId = uuid(rawDraftId);
+        const scope = await this.ownerScope(tx, user, organizationId);
+        const draft = await this.loadTransitionDraft(tx, scope.organizationId, draftId, false);
+        if (!draft) {
+          return { failure: await this.missingDraftFailure(tx, scope.organizationId, draftId) };
+        }
+        if ((draft.status !== 'importing' && draft.status !== 'imported') || !draft.confirmedAt) {
+          return { failure: 'IMPORT_DRAFT_NOT_EDITABLE' };
+        }
+        if (draft.expired) return { failure: 'IMPORT_DRAFT_EXPIRED' };
+        const rows = await tx.execute<RefusedImportRow>(sql`
+          SELECT row_number AS "rowNumber", full_name AS "fullName", phone,
+            unreadable_phone AS "unreadablePhone", email,
+            unreadable_email AS "unreadableEmail", plan_name AS "planName",
+            to_char(end_date, 'YYYY-MM-DD') AS "endDate",
+            unreadable_end_date AS "unreadableEndDate",
+            refusal_reason AS "refusalReason"
+          FROM app.member_import_rows
+          WHERE organization_id = ${scope.organizationId}::uuid AND draft_id = ${draftId}::uuid
+            AND outcome = 'refused'
+          ORDER BY row_number ASC
+        `);
+        if (rows.length === 0) return { failure: 'NOT_FOUND' };
+        return { rows };
+      });
+      if ('failure' in outcome) throw new CustomerDomainError(outcome.failure);
+      return {
+        chunks: refusedRowsCsvChunks(outcome.rows),
+        filename: 'lignes-refusees-import-membres.csv',
+        contentType: 'text/csv; charset=utf-8',
+      };
+    } catch (error) {
+      throw translateCustomerDatabaseError(error);
     }
   }
 

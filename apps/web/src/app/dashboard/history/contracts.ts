@@ -47,6 +47,13 @@ export interface HistoryImportSummary {
   correctedRows: number;
 }
 
+export interface HistoryImportResult {
+  imported: number;
+  refused: number;
+  skipped: number;
+  waiting: number;
+}
+
 export interface HistoryEntry {
   id: string;
   action: string;
@@ -67,6 +74,7 @@ export interface HistoryEntry {
   membershipTerms: MembershipTerms | null;
   messageText: { message: string; language: string } | null;
   importSummary: HistoryImportSummary | null;
+  importResult: HistoryImportResult | null;
 }
 
 export interface HistoryPage {
@@ -159,6 +167,7 @@ function messageText(value: unknown): HistoryEntry["messageText"] {
 const IMPORT_SUMMARY_FIELDS = [
   "totalRows", "readyRows", "duplicateRows", "errorRows", "skippedRows", "correctedRows",
 ] as const;
+const IMPORT_RESULT_FIELDS = ["imported", "refused", "skipped", "waiting"] as const;
 
 function importSummary(value: unknown): HistoryImportSummary | null {
   if (value === undefined || value === null) return null;
@@ -170,6 +179,18 @@ function importSummary(value: unknown): HistoryImportSummary | null {
     summary[field] = count;
   }
   return summary;
+}
+
+function importResult(value: unknown): HistoryImportResult | null {
+  if (value === undefined || value === null) return null;
+  const row = record(value);
+  const result = {} as HistoryImportResult;
+  for (const field of IMPORT_RESULT_FIELDS) {
+    const count = row[field];
+    if (typeof count !== "number" || !Number.isInteger(count) || count < 0 || count > 100_000) invalid();
+    result[field] = count;
+  }
+  return result;
 }
 
 function entry(value: unknown): HistoryEntry {
@@ -200,6 +221,7 @@ function entry(value: unknown): HistoryEntry {
     membershipTerms: membershipTerms(row.membershipTerms),
     messageText: messageText(row.messageText),
     importSummary: importSummary(row.importSummary),
+    importResult: importResult(row.importResult),
   };
 }
 

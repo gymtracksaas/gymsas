@@ -16,6 +16,7 @@ import {
   validateImportDraftSaved,
   validateImportDraftSelectionResult,
   validateImportInspectResponse,
+  validateMemberImportResult,
 } from "./contracts.ts";
 
 describe("Member import web contracts (Issue #810)", () => {
@@ -237,5 +238,73 @@ describe("Member import draft web contracts (Issue #811)", () => {
       freePlaces: { memberLimit: 20, membersUsed: 0, freePlaces: 1 },
       counts: { ...counts, ready: 3 },
     }), /ne seront pas coupées automatiquement/);
+  });
+});
+
+describe("Member import confirmation web contracts (Issue #812)", () => {
+  const draftId = "11111111-1111-4111-8111-111111111111";
+  const siteId = "22222222-2222-4222-8222-222222222222";
+  const previewCounts = { total: 20, ready: 20, duplicate: 0, error: 0, skipped: 0, corrected: 0, selected: 20 };
+  const result = {
+    draftId,
+    siteId,
+    siteName: "Marina",
+    status: "importing",
+    running: false,
+    canContinue: true,
+    blockedReason: null,
+    confirmedAt: "2026-12-29T02:00:00.000Z",
+    expiresAt: "2027-01-05T02:00:00.000Z",
+    expired: false,
+    previewCounts,
+    counts: { imported: 15, refused: 0, skipped: 0, waiting: 5 },
+    freePlaces: { memberLimit: 20, membersUsed: 20, freePlaces: 0 },
+    refusedCsvAvailable: false,
+  };
+
+  it("validates importing, completed, blocked and expired results", () => {
+    assert.deepEqual(validateMemberImportResult(result), result);
+    const unlimited = {
+      ...result,
+      status: "imported",
+      running: false,
+      canContinue: false,
+      counts: { imported: 18, refused: 2, skipped: 0, waiting: 0 },
+      freePlaces: { memberLimit: null, membersUsed: 5, freePlaces: null },
+      refusedCsvAvailable: true,
+    };
+    assert.deepEqual(validateMemberImportResult(unlimited), unlimited);
+    for (const blockedReason of ["ORGANIZATION_NOT_ACTIVE", "MEMBER_LIMIT_REACHED", "IMPORT_EXPIRED"]) {
+      assert.equal(validateMemberImportResult({ ...result, canContinue: false, blockedReason })?.blockedReason, blockedReason);
+    }
+    assert.equal(validateMemberImportResult({
+      ...result,
+      expired: true,
+      blockedReason: "IMPORT_EXPIRED",
+      canContinue: false,
+      counts: { imported: 15, refused: 0, skipped: 0, waiting: 5 },
+      previewCounts: { ...previewCounts },
+    })?.expired, true);
+  });
+
+  it("rejects malformed results and unknown statuses or block reasons", () => {
+    for (const invalid of [
+      null, {}, { ...result, draftId: "x" }, { ...result, siteId: "x" }, { ...result, siteName: 3 },
+      { ...result, status: "draft" }, { ...result, running: "no" }, { ...result, canContinue: 1 },
+      { ...result, expired: null }, { ...result, refusedCsvAvailable: "yes" },
+      { ...result, blockedReason: "LIMIT" }, { ...result, confirmedAt: "2026-12-29" },
+      { ...result, expiresAt: "2027-01-05T02:00:00+01:00" },
+      { ...result, previewCounts: { ...previewCounts, selected: -1 } },
+      { ...result, previewCounts: { ...previewCounts, ready: "20" } },
+      { ...result, counts: null }, { ...result, counts: { imported: 1, refused: 0, skipped: 0 } },
+      { ...result, counts: { imported: 2001, refused: 0, skipped: 0, waiting: 0 } },
+      { ...result, counts: { imported: 0, refused: -1, skipped: 0, waiting: 0 } },
+      { ...result, counts: { imported: 0, refused: 0, skipped: 0.5, waiting: 0 } },
+      { ...result, freePlaces: { memberLimit: 20, membersUsed: 0 } },
+    ]) assert.equal(validateMemberImportResult(invalid), null, JSON.stringify(invalid));
+  });
+
+  it("explains an empty selection in French", () => {
+    assert.match(importDraftErrorMessage("IMPORT_SELECTION_EMPTY"), /Sélectionnez au moins une ligne/);
   });
 });
