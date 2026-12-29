@@ -433,7 +433,6 @@ describe('automatic archive storage', () => {
     expect(first).toMatchObject({ noticed: 2, archived: 0 });
 
     await addCoverage(gym, renewing.id, day, addCalendarDays(day, 1));
-    await addCoverage(gym, paying.id, day, addCalendarDays(day, 30));
     await admin`INSERT INTO app.payments(
         organization_id, membership_period_id, amount_minor, received_at, recorded_at,
         recorded_by_auth_user_id, collected_site_id
@@ -457,6 +456,8 @@ describe('automatic archive storage', () => {
         SELECT next_action_at > now() AS future FROM private.member_auto_archive_work WHERE customer_id = ${memberId}`;
       expect(future?.future).toBe(true);
     }
+    expect((await workRow(paying.id))?.kept_on).toBe(day);
+    expect((await workRow(renewing.id))?.kept_on).toBeNull();
     expect(await admin`SELECT 1 FROM app.member_archive_events WHERE organization_id = ${gym.org}`).toHaveLength(0);
     const notificationKeys = await admin<{ event_key: string }[]>`
       SELECT event_key FROM app.staff_notifications WHERE organization_id = ${gym.org}`;

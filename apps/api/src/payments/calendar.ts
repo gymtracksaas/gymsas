@@ -67,7 +67,7 @@ export function timeZoneOffsetMs(instant: Date, timezone: string): number {
   return wallClock(new Date(truncated), timezone) - truncated;
 }
 
-export function siteMidnight(value: string, timezone: string): Date {
+function siteMidnight(value: string, timezone: string): Date {
   const validated = date(value);
   const [year, month, day] = validated.split('-').map(Number) as [number, number, number];
   const target = new Date(0);

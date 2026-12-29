@@ -29,7 +29,7 @@ describe('automatic member archive', () => {
   it('requires a fresh notice even for an overdue first run', () => {
     expect(decideArchive(candidate, new Date('2026-03-01T02:00Z'))).toMatchObject({
       action: 'notify', anchorOn: '2025-08-31', reason: 'coverage_ended', archiveOn: '2026-03-09',
-      keepsNotice: false, nextActionAt: new Date('2026-03-09T02:00Z'),
+      keepsNotice: false, nextActionAt: new Date('2026-03-09T00:00Z'),
     });
   });
 });
@@ -63,10 +63,12 @@ describe('archive eligibility', () => {
   const notified = { ...candidate, notice: { revision: '42', deliveredAt: new Date('2026-03-01T03:23Z') } };
   const due = new Date('2026-03-09T03:23Z');
 
-  it('waits eight full days from actual delivery', () => {
-    expect(decideArchive(notified, new Date(due.getTime() - 1))).toMatchObject({
-      action: 'wait', keepsNotice: true, nextActionAt: due,
+  it('waits for the announced date even when the nightly run starts earlier in its hour', () => {
+    const announced = new Date('2026-03-09T00:00Z');
+    expect(decideArchive(notified, new Date(announced.getTime() - 1))).toMatchObject({
+      action: 'wait', keepsNotice: true, nextActionAt: announced,
     });
+    expect(decideArchive(notified, new Date('2026-03-09T02:01Z')).action).toBe('archive');
     expect(decideArchive(notified, due)).toMatchObject({ action: 'archive', keepsNotice: false });
   });
 
@@ -96,7 +98,7 @@ describe('archive eligibility', () => {
       action: 'wait', keepsNotice: false,
     });
     expect(decideArchive({ ...notified, paidOn: '2026-03-02' }, due)).toMatchObject({
-      action: 'wait', keepsNotice: false,
+      action: 'wait', keepsNotice: false, keptOn: '2026-03-02',
     });
     expect(decideArchive({ ...notified, organizationStatus: 'suspended' }, due)).toMatchObject({
       action: 'park', nextActionAt: null,
@@ -115,8 +117,8 @@ describe('archive eligibility', () => {
       coverageEndsOn: '2024-07-10',
       notice: { revision: '42', deliveredAt: new Date('2025-03-01T02:00:00Z') },
     };
-    expect(decideArchive(member, new Date('2025-03-09T01:59:59Z')).action).toBe('wait');
-    expect(decideArchive(member, new Date('2025-03-09T02:00:00Z')).action).toBe('archive');
+    expect(decideArchive(member, new Date('2025-03-08T23:59:59Z')).action).toBe('wait');
+    expect(decideArchive(member, new Date('2025-03-09T00:00:00Z')).action).toBe('archive');
   });
 
   it('fails closed on invalid dates', () => {

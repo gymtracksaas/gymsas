@@ -37,7 +37,7 @@ export type ArchiveDecision = {
 
 export type ArchiveBatchDecision = Pick<ArchiveWorkItem, 'organizationId' | 'memberId' | 'revision'> & ArchiveDecision;
 
-const noticePeriodMs = 8 * 24 * 60 * 60 * 1000;
+const noticePeriodMs = 7 * 24 * 60 * 60 * 1000;
 const reasonValues: readonly ArchiveReason[] = ['coverage_ended', 'never_subscribed', 'returned', 'kept'];
 
 function latestDate(values: readonly { value: string | null | undefined; reason: ArchiveReason }[]) {
@@ -95,7 +95,8 @@ function validNotice(member: ArchiveWorkItem) {
 export function decideArchive(member: ArchiveCandidate, now: Date): ArchiveDecision {
   if (!Number.isFinite(now.getTime())) throw new Error('Invalid archive time');
   const schedule = archiveSchedule(member);
-  const keptOn = member.keptOn === null ? null : date(member.keptOn);
+  const keptOn = [member.keptOn, member.paidOn ?? null]
+    .filter((value) => value !== null).map((value) => date(value)).sort().at(-1) ?? null;
   if (member.archived !== false) {
     return {
       action: 'remove', anchorOn: schedule.anchorOn, reason: schedule.reason, archiveOn: null,

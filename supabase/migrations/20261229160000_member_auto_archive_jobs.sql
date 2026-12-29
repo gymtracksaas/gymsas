@@ -365,7 +365,7 @@ END;
 $$;
 
 CREATE FUNCTION private.write_member_auto_archive_notifications(
-  p_organization_id uuid,
+  p_organization_ids uuid[],
   p_business_date date
 ) RETURNS integer
 LANGUAGE plpgsql
@@ -373,98 +373,70 @@ SECURITY DEFINER
 SET search_path = pg_catalog
 AS $$
 DECLARE
-  v_noticed integer;
-  v_archived integer;
-  v_count integer;
-  v_event_key text;
-  v_message text;
-  v_link text;
-  v_added uuid[];
-  v_topic text;
-  v_index integer;
-  v_total integer := 0;
+  v_added integer;
+  v_topics text[];
 BEGIN
-  SELECT d.noticed, d.archived INTO v_noticed, v_archived
-  FROM private.member_auto_archive_digests d
-  WHERE d.organization_id = p_organization_id
-    AND d.business_date = p_business_date;
-  IF NOT FOUND THEN
-    RETURN 0;
+  WITH targets AS (
+    SELECT m.organization_id, m.id AS staff_membership_id,
+      'member_auto_archive.' || kind.name || ':' || to_char(p_business_date, 'YYYY-MM-DD') AS event_key,
+      CASE
+        WHEN kind.name = 'notice' AND kind.total = 1
+          THEN '1 membre sera bientôt archivé automatiquement. Vous pouvez le garder.'
+        WHEN kind.name = 'notice'
+          THEN kind.total::text || ' membres seront bientôt archivés automatiquement. Vous pouvez les garder.'
+        WHEN kind.total = 1
+          THEN '1 membre a été archivé automatiquement.'
+        ELSE kind.total::text || ' membres ont été archivés automatiquement.'
+      END AS message,
+      '/dashboard/members/auto-archive?organization=' || m.organization_id::text
+        || CASE WHEN kind.name = 'summary'
+          THEN '&view=archived&date=' || to_char(p_business_date, 'YYYY-MM-DD') ELSE '' END AS link
+    FROM private.member_auto_archive_digests d
+    CROSS JOIN LATERAL (VALUES ('notice', d.noticed), ('summary', d.archived)) AS kind(name, total)
+    JOIN app.staff_memberships m
+      ON m.organization_id = d.organization_id
+     AND m.role = 'owner'
+     AND m.revoked_at IS NULL
+    WHERE d.organization_id = ANY (p_organization_ids)
+      AND d.business_date = p_business_date
+      AND kind.total > 0
+  ), written AS (
+    INSERT INTO app.staff_notifications AS n (
+      organization_id, staff_membership_id, site_id, event_key, message, link
+    )
+    SELECT t.organization_id, t.staff_membership_id, NULL, t.event_key, t.message, t.link
+    FROM targets t
+    ON CONFLICT ON CONSTRAINT staff_notifications_event_key DO UPDATE
+      SET message = EXCLUDED.message, read_at = NULL
+      WHERE n.message IS DISTINCT FROM EXCLUDED.message
+    RETURNING n.organization_id, n.staff_membership_id, (n.xmax = 0) AS added
+  )
+  SELECT (SELECT count(*)::integer FROM written w WHERE w.added),
+    COALESCE((
+      SELECT array_agg(DISTINCT c.topic)
+      FROM written w
+      JOIN app.staff_memberships m
+        ON m.organization_id = w.organization_id
+       AND m.id = w.staff_membership_id
+      JOIN realtime_auth.announcement_channels c
+        ON c.organization_id = m.organization_id
+       AND c.auth_user_id = m.auth_user_id
+      WHERE w.added
+    ), ARRAY[]::text[])
+  INTO v_added, v_topics;
+
+  IF cardinality(v_topics) > 0
+    AND to_regprocedure('realtime.send(jsonb,text,text,boolean)') IS NOT NULL
+  THEN
+    PERFORM realtime.send('{}'::jsonb, 'announcements.changed', t.topic, true)
+    FROM unnest(v_topics) AS t(topic);
   END IF;
 
-  FOR v_index IN 1..2 LOOP
-    v_count := CASE v_index WHEN 1 THEN v_noticed ELSE v_archived END;
-    CONTINUE WHEN COALESCE(v_count, 0) <= 0;
-
-    IF v_index = 1 THEN
-      v_event_key := 'member_auto_archive.notice:' || to_char(p_business_date, 'YYYY-MM-DD');
-      v_message := CASE WHEN v_count = 1
-        THEN '1 membre sera bientôt archivé automatiquement. Vous pouvez le garder.'
-        ELSE v_count::text || ' membres seront bientôt archivés automatiquement. Vous pouvez les garder.' END;
-      v_link := '/dashboard/members/auto-archive?organization=' || p_organization_id::text;
-    ELSE
-      v_event_key := 'member_auto_archive.summary:' || to_char(p_business_date, 'YYYY-MM-DD');
-      v_message := CASE WHEN v_count = 1
-        THEN '1 membre a été archivé automatiquement.'
-        ELSE v_count::text || ' membres ont été archivés automatiquement.' END;
-      v_link := '/dashboard/members/auto-archive?organization=' || p_organization_id::text
-        || '&view=archived&date=' || to_char(p_business_date, 'YYYY-MM-DD');
-    END IF;
-
-    WITH existing AS (
-      SELECT n.staff_membership_id
-      FROM app.staff_notifications n
-      JOIN app.staff_memberships m
-        ON m.organization_id = n.organization_id
-       AND m.id = n.staff_membership_id
-      WHERE m.organization_id = p_organization_id
-        AND m.role = 'owner'
-        AND m.revoked_at IS NULL
-        AND n.event_key = v_event_key
-    ), upserted AS (
-      INSERT INTO app.staff_notifications (
-        organization_id, staff_membership_id, site_id, event_key, message, link
-      )
-      SELECT m.organization_id, m.id, NULL, v_event_key, v_message, v_link
-      FROM app.staff_memberships m
-      WHERE m.organization_id = p_organization_id
-        AND m.role = 'owner'
-        AND m.revoked_at IS NULL
-      ON CONFLICT ON CONSTRAINT staff_notifications_event_key DO UPDATE
-        SET message = EXCLUDED.message, read_at = NULL
-      RETURNING staff_membership_id
-    )
-    SELECT COALESCE(array_agg(DISTINCT u.staff_membership_id), ARRAY[]::uuid[]) INTO v_added
-    FROM upserted u
-    WHERE NOT EXISTS (
-      SELECT 1 FROM existing e
-      WHERE e.staff_membership_id = u.staff_membership_id
-    );
-
-    IF cardinality(v_added) > 0
-      AND to_regprocedure('realtime.send(jsonb,text,text,boolean)') IS NOT NULL
-    THEN
-      FOR v_topic IN
-        SELECT DISTINCT c.topic
-        FROM app.staff_memberships m
-        JOIN realtime_auth.announcement_channels c
-          ON c.organization_id = m.organization_id
-         AND c.auth_user_id = m.auth_user_id
-        WHERE m.organization_id = p_organization_id
-          AND m.id = ANY (v_added)
-      LOOP
-        PERFORM realtime.send('{}'::jsonb, 'announcements.changed', v_topic, true);
-      END LOOP;
-    END IF;
-
-    v_total := v_total + cardinality(v_added);
-  END LOOP;
-
-  RETURN v_total;
+  RETURN v_added;
 END;
 $$;
 
-REVOKE ALL ON FUNCTION private.write_member_auto_archive_notifications(uuid, date)
+REVOKE ALL ON FUNCTION private.write_member_auto_archive_notifications(uuid[], date)
   FROM PUBLIC, anon, authenticated, service_role, gymtrack_runtime, gymtrack_archive;
 
 CREATE FUNCTION private.apply_member_auto_archive_batch(p_decisions jsonb)
@@ -485,8 +457,8 @@ DECLARE
   v_archived integer := 0;
   v_requeued integer := 0;
   v_waiting integer;
+  v_archived_orgs uuid[] := ARRAY[]::uuid[];
   v_digest_orgs uuid[] := ARRAY[]::uuid[];
-  v_org uuid;
 BEGIN
   IF p_decisions IS NULL OR jsonb_typeof(p_decisions) <> 'array' THEN
     RAISE EXCEPTION 'Invalid archive decisions' USING ERRCODE = '22023';
@@ -547,7 +519,9 @@ BEGIN
   ), updated AS (
     UPDATE private.member_auto_archive_work w
     SET revision = d.revision,
-        next_action_at = d.next_action_at,
+        next_action_at = CASE WHEN d.keeps_notice
+          THEN GREATEST(d.next_action_at, w.notice_delivered_at + interval '168 hours')
+          ELSE d.next_action_at END,
         kept_on = COALESCE(d.kept_on, w.kept_on),
         notice_revision = CASE WHEN d.keeps_notice THEN w.notice_revision ELSE NULL END,
         notice_delivered_at = CASE WHEN d.keeps_notice THEN w.notice_delivered_at ELSE NULL END,
@@ -653,7 +627,7 @@ BEGIN
   )
   SELECT (SELECT count(*) FROM notified_updated) + (SELECT count(*) FROM notified_inserted),
          (SELECT count(*) FROM waiting_updated) + (SELECT count(*) FROM waiting_inserted)
-  INTO v_notified, v_notify_waiting;
+  INTO v_noticed, v_notify_waiting;
 
   WITH decisions AS (
     SELECT (d->>'organizationId')::uuid AS organization_id,
@@ -709,7 +683,7 @@ BEGIN
     WHERE c.organization_id = e.organization_id
       AND c.id = e.customer_id
       AND c.archived_at IS NULL
-    RETURNING c.organization_id, c.id, c.site_id
+    RETURNING c.organization_id, c.id AS customer_id, c.site_id
   ), evented AS (
     INSERT INTO app.member_archive_events (
       organization_id, customer_id, action, origin, occurred_at, actor_auth_user_id
@@ -726,12 +700,16 @@ BEGIN
       '{}'::jsonb, 'member', e.site_id, e.customer_id
     FROM changed e
     RETURNING 1
+  ), cleared AS (
+    DELETE FROM private.member_auto_archive_work w
+    USING changed e
+    WHERE w.organization_id = e.organization_id
+      AND w.customer_id = e.customer_id
+    RETURNING 1
   )
-  DELETE FROM private.member_auto_archive_work w
-  USING changed e
-  WHERE w.organization_id = e.organization_id
-    AND w.customer_id = e.customer_id;
-  GET DIAGNOSTICS v_archived = ROW_COUNT;
+  SELECT COALESCE(array_agg(e.organization_id), ARRAY[]::uuid[]) INTO v_archived_orgs
+  FROM changed e;
+  v_archived := cardinality(v_archived_orgs);
 
   WITH decisions AS (
     SELECT (d->>'organizationId')::uuid AS organization_id,
@@ -770,11 +748,9 @@ BEGIN
     WHERE d.action = 'notify' AND d.has_owner
     GROUP BY d.organization_id
   ), archived AS (
-    SELECT e.organization_id, count(*)::integer AS count
-    FROM app.member_archive_events e
-    WHERE e.origin = 'automatic'
-      AND e.occurred_at = v_batch_at
-    GROUP BY e.organization_id
+    SELECT t.organization_id, count(*)::integer AS count
+    FROM unnest(v_archived_orgs) AS t(organization_id)
+    GROUP BY t.organization_id
   ), upserted AS (
     INSERT INTO private.member_auto_archive_digests AS dg (
       organization_id, business_date, noticed, archived
@@ -794,9 +770,9 @@ BEGIN
   INTO v_digest_orgs
   FROM upserted;
 
-  FOREACH v_org IN ARRAY v_digest_orgs LOOP
-    PERFORM private.write_member_auto_archive_notifications(v_org, v_business_date);
-  END LOOP;
+  IF cardinality(v_digest_orgs) > 0 THEN
+    PERFORM private.write_member_auto_archive_notifications(v_digest_orgs, v_business_date);
+  END IF;
 
   v_waiting := v_wait_count + v_park_count + v_notify_waiting;
 
@@ -1089,7 +1065,8 @@ BEGIN
     SELECT w.customer_id, c.full_name, c.member_code::text AS member_code, c.site_id,
       GREATEST(
         (w.notice_anchor_on + interval '6 months')::date,
-        (w.notice_delivered_at AT TIME ZONE 'Africa/Casablanca')::date + 8
+        (w.notice_delivered_at AT TIME ZONE 'Africa/Casablanca')::date + 8,
+        (now() AT TIME ZONE 'Africa/Casablanca')::date
       ) AS archive_on,
       w.notice_anchor_on AS since_on,
       w.notice_reason AS reason

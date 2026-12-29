@@ -544,7 +544,14 @@ export async function inspectCatalog(tx, creatorContract = 'dev') {
               SELECT 1 FROM pg_auth_members am
               JOIN pg_roles granted ON granted.oid = am.roleid
               JOIN pg_roles member ON member.oid = am.member
-              WHERE granted.rolname = 'gymtrack_archive' OR member.rolname = 'gymtrack_archive'
+              WHERE member.rolname = 'gymtrack_archive' OR (
+                granted.rolname = 'gymtrack_archive' AND NOT (
+                  member.rolname IN ('postgres', 'gymtrack_migrator')
+                  AND (to_jsonb(am)->>'admin_option')::boolean
+                  AND NOT (to_jsonb(am)->>'inherit_option')::boolean
+                  AND NOT (to_jsonb(am)->>'set_option')::boolean
+                )
+              )
             ) AS memberships
             FROM pg_roles r WHERE r.rolname = 'gymtrack_archive'`;
           extras.archiveRole = archiveRole ?? null;
@@ -1095,7 +1102,7 @@ export async function inspectCatalog(tx, creatorContract = 'dev') {
             AND has_function_privilege('gymtrack_archive', p.oid, 'EXECUTE'))
           AND NOT (${history.some(row => row.version === '20261229160000')}
             AND p.proname = 'write_member_auto_archive_notifications'
-            AND pg_get_function_identity_arguments(p.oid) = 'p_organization_id uuid, p_business_date date'
+            AND pg_get_function_identity_arguments(p.oid) = 'p_organization_ids uuid[], p_business_date date'
             AND p.pronargs = 2 AND p.pronargdefaults = 0 AND NOT p.proretset
             AND p.prorettype = 'integer'::regtype AND p.prosecdef AND p.provolatile = 'v'
             AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog']

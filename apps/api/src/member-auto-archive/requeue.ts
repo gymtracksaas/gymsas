@@ -2,7 +2,7 @@ import type { ConfigService } from '@nestjs/config';
 import { sql } from 'drizzle-orm';
 import type { DatabaseTransaction } from '../database/database.service.js';
 
-export function autoArchiveEnabled(config: ConfigService | undefined): boolean {
+function autoArchiveEnabled(config: ConfigService | undefined): boolean {
   return config?.get<unknown>('AUTO_ARCHIVE_ENABLED') === 'true';
 }
 

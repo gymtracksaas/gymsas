@@ -9,7 +9,7 @@ import { deferredInput, withCustomerRead, withCustomerWrite } from '../customer-
 import { bodyRecord } from '../customer-domain/validation/body.js';
 import { queryRecord, rawCustomerQuery } from '../customer-domain/validation/query.js';
 import { date, UUID_PATTERN, uuid } from '../customer-domain/validation/scalars.js';
-import type { DatabaseService, IdentityReadBudget } from '../database/database.service.js';
+import { DatabaseService, type IdentityReadBudget } from '../database/database.service.js';
 import { reserveReadStatement } from '../database/read-budget.js';
 import { calendarAnniversary, casablancaMidnight, siteDate } from '../payments/calendar.js';
 

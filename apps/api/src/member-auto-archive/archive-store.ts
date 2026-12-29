@@ -255,11 +255,3 @@ export async function processArchiveBatchDetailed(
     previousBatchAt: claim.previousBatchAt,
   };
 }
-
-export async function processArchiveBatch(
-  tx: postgres.TransactionSql,
-  limit: number,
-  decide: (members: readonly ArchiveWorkItem[], now: Date) => ArchiveBatchDecision[],
-): Promise<'drained' | 'more'> {
-  return (await processArchiveBatchDetailed(tx, limit, decide)).outcome;
-}
