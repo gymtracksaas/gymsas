@@ -233,11 +233,11 @@ export async function updateMemberAction(state: MemberFormState, data: FormData)
     return { ...EMPTY_STATE, message: updateFailureMessage(updated.failure, updated.code) };
   }
 
+  const savedHref = memberDetailHref(updated.data.id, updated.organizationId);
+  if (data.get("inDialog") === "true") return { message: null, savedHref };
   revalidatePath("/dashboard");
   revalidatePath("/dashboard/members");
   revalidatePath(`/dashboard/members/${memberId}`);
-  const savedHref = memberDetailHref(updated.data.id, updated.organizationId);
-  if (data.get("inDialog") === "true") return { message: null, savedHref };
   redirect(savedHref);
 }
 

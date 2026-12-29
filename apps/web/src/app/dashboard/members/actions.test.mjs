@@ -418,6 +418,16 @@ test("a confirmed update keeps the scoped redirect and revalidation", async () =
   );
 });
 
+test("a confirmed popup update leaves the refresh to the page behind the popup", async () => {
+  respond = () => Response.json(member);
+  assert.deepEqual(await updateMemberAction({ message: null }, updateForm({ inDialog: "true" })), {
+    message: null,
+    savedHref: `/dashboard/members/${MEMBER_ID}?organization=${ORGANIZATION_ID}`,
+  });
+  assert.equal(writes("PATCH").length, 1);
+  assert.deepEqual(probe.revalidated, []);
+});
+
 after(() => {
   globalThis.fetch = realFetch;
 });

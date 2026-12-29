@@ -6,7 +6,7 @@ import { redirect, RedirectType } from "next/navigation";
 import { createCustomerApiRequester } from "@/lib/api/customer-api";
 import { parsePlanForm, validateMembershipPlan, type MembershipPlan } from "./contracts";
 
-export interface PlanFormState { savedHref?: string; message: string | null }
+export interface PlanFormState { savedHref?: string; refreshOnClose?: boolean; message: string | null }
 export type PlanFormAction = (state: PlanFormState, data: FormData) => Promise<PlanFormState>;
 
 const failureMessage = (failure: string): string => {
@@ -69,9 +69,9 @@ export async function updatePlanAction(_state: PlanFormState, data: FormData): P
     return { message: failureMessage("uncertain-mutation") };
   }
 
+  const savedHref = `/dashboard/plans/${encodeURIComponent(result.data.id)}?organization=${encodeURIComponent(result.organizationId)}`;
+  if (data.get("inDialog") === "true") return { message: null, savedHref, refreshOnClose: true };
   revalidatePath("/dashboard/plans");
   revalidatePath(`/dashboard/plans/${planId}`);
-  const savedHref = `/dashboard/plans/${encodeURIComponent(result.data.id)}?organization=${encodeURIComponent(result.organizationId)}`;
-  if (data.get("inDialog") === "true") return { message: null, savedHref };
   redirect(savedHref);
 }

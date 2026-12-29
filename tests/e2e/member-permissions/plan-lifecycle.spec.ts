@@ -49,6 +49,7 @@ test('Owner plan edits persist and deactivation preserves history while removing
       await expect(page.getByLabel('Devise', { exact: true })).not.toBeEditable();
       await page.getByRole('button', { name: 'Enregistrer la formule', exact: true }).click();
       await expect(page, 'saving returns to this plan in the same organization').toHaveURL(planUrl);
+      await expect(page.getByRole('heading', { name: updatedName, exact: true }), 'the plan page shows the new name without a reload').toBeVisible();
       await page.reload();
       await expect(page.getByRole('heading', { name: updatedName, exact: true }), 'the updated name survives refresh').toBeVisible();
       await expect(page.getByText('350,50 MAD', { exact: true }), 'the exact edited price is rendered').toBeVisible();
