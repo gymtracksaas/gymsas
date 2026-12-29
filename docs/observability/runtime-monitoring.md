@@ -50,7 +50,7 @@ Set `GYMTRACK_TELEMETRY_MODE=grafana` and the pair for the environment:
 | Production | `GRAFANA_PROD_OTLP_ENDPOINT`, `GRAFANA_PROD_OTLP_HEADERS` |
 
 - Missing or invalid settings disable export. Production also needs the exact 40-character build SHA from `VERCEL_GIT_COMMIT_SHA`, or from `GYMTRACK_TELEMETRY_RELEASE` for a CLI build.
-- Traces are sampled at 10% by default (`GYMTRACK_TELEMETRY_TRACE_SAMPLE_RATIO`). See the [API env template](../../apps/api/.env.example).
+- Application requests are traced at 100% by default (`GYMTRACK_TELEMETRY_TRACE_SAMPLE_RATIO=1`); `GET /health` and `GET /health/database` probes are traced at 0% by default (`GYMTRACK_TELEMETRY_HEALTH_TRACE_SAMPLE_RATIO=0`). Both ratios accept `0`–`1` and decide deterministically from the trace ID. Lower the application ratio if trace ingestion grows; at the 2026-12-29 baseline the account used 0.030 GB of the 50 GB trace allowance. See the [API env template](../../apps/api/.env.example).
 - Requests trigger a background flush at most once every 15 seconds per instance. Server errors, aborted requests and late database work flush at once. A short-lived instance may still lose buffered telemetry.
 - Database URLs with `sslmode=require` use `verify-full`. For `*.pooler.supabase.com`, the API uses the [Supabase Root 2021 CA](https://supabase-downloads.s3-ap-southeast-1.amazonaws.com/prod/ssl/prod-ca-2021.crt) bundled in `supabase-root.ts` and verifies the hostname. Refresh it before the provider rotates its CA. Other hosts use the runtime trust store.
 
@@ -306,7 +306,7 @@ They carry no token, subject, email, tenant, member or amount data. Match the op
 
 The web joins simultaneous reads of the same key set into one request and caches nothing beyond it, so freshness, expiry and signature checks stay with Supabase Auth. The API verifier is separate and still enforces issuer, audience and role.
 
-**Optional web-to-API correlation:** set the same random `GYMTRACK_TRACE_SIGNING_KEY` (at least 32 random bytes as hex) on the web and API servers of one environment. Use different keys for DEV and PROD, and never expose one to the browser. The API accepts a signature for 60 seconds. A missing, invalid or expired one gives an independent trace. The trace and caller are diagnostic only.
+**Optional web-to-API correlation:** set the same random `GYMTRACK_TRACE_SIGNING_KEY` (at least 32 random bytes as hex) on the web and API servers of one environment. Use different keys for DEV and PROD, and never expose one to the browser. The API accepts a signature for 60 seconds. A missing, invalid or expired one gives an independent trace. The trace and caller are diagnostic only. Authenticated web read resources map to the allowlisted lowercase `web.*` caller names in `apps/web/src/lib/api/server-api.ts` and `apps/api/src/telemetry/telemetry.request.ts`; add both sides together for a new read resource.
 
 ## Update the dashboard and alert rules
 

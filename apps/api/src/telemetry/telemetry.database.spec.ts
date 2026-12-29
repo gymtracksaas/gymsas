@@ -33,6 +33,7 @@ function transactionTelemetry() {
       endpoint: 'https://otlp.grafana.net/otlp',
       headers: { Authorization: 'Basic test' },
       traceSampleRatio: 1,
+      healthTraceSampleRatio: 1,
       environment: 'development',
       release: 'test-sha',
     },
