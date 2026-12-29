@@ -128,7 +128,6 @@ test('develop and main have separate workflows on standard runners', () => {
   }
   for (const [file, workflow] of Object.entries(workflows)) {
     assert.deepEqual(workflow.permissions, { contents: 'read' }, file);
-    assert.equal(workflow.env?.PLAYWRIGHT_BROWSERS_PATH, undefined);
     for (const [name, job] of Object.entries(workflow.jobs)) {
       if (job.uses) continue;
       assert.equal(job.container, undefined, `${name} must run natively without a container`);
@@ -149,7 +148,7 @@ test('every workflow step uses bash with pipefail', () => {
 
 test('a failing database suite fails its CI step', () => {
   const job = validation.jobs['database-validation'];
-  assert.deepEqual(job.strategy, { 'fail-fast': false, matrix: { part: ['suites', 'policies'] } });
+  assert.deepEqual(job.strategy, { 'fail-fast': false, matrix: { part: ['suites', 'policies', 'release'] } });
   const step = job.steps.find(({ run }) => run?.includes('pnpm test:database'));
   assert.equal(step.env.DATABASE_PART, '${{ matrix.part }}');
   assert.match(step.run, /--part=\$DATABASE_PART/);

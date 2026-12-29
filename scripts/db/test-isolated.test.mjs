@@ -474,7 +474,7 @@ test('an explicit database test selection is forwarded without the extra custome
   });
 });
 
-test('the two CI parts together run everything the full run does', () => {
+test('the three CI parts together run everything the full run does', () => {
   withFixture(fixture => {
     const run = args => {
       const result = runRunner(fixture, { uid: '1000' }, {}, args);
@@ -492,11 +492,14 @@ test('the two CI parts together run everything the full run does', () => {
     const full = run([]);
     const suites = run(['--part=suites']);
     const policies = run(['--part=policies']);
+    const release = run(['--part=release']);
     assert.deepEqual([full.suites, full.excluded, full.selected], [1, [security], [security]]);
     assert.equal(full.nodeTests.length, 2);
     assert.deepEqual([suites.suites, suites.selected, suites.nodeTests], [1, [], []]);
-    assert.deepEqual(suites.excluded, [security, 'rls-initplan-parity.integration.test.ts']);
-    assert.deepEqual([policies.suites, policies.selected, policies.nodeTests], [0, suites.excluded, full.nodeTests]);
+    const comparison = 'rls-initplan-parity.integration.test.ts';
+    assert.deepEqual(suites.excluded, [security, comparison]);
+    assert.deepEqual([policies.suites, policies.selected, policies.nodeTests], [0, [comparison], []]);
+    assert.deepEqual([release.suites, release.selected, release.nodeTests], [0, [security], full.nodeTests]);
     for (const args of [['--part=other'], ['--part='], ['--part=suites', 'test/member-api.integration.test.ts']]) {
       const refused = runRunner(fixture, { uid: '1000' }, {}, args);
       assert.equal(refused.status, 1);

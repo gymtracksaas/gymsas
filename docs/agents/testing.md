@@ -95,7 +95,7 @@ pnpm checks:changed --test tests/e2e/member-permissions/owner-journey.spec.ts --
 - `pnpm lint:standards` checks the diff for comments/TODO, API database and pool use (`.prepare()`, `prepare: true`, direct `database.db`), web calls and caching (`revalidatePath(..., "layout")`, `"use cache"`, `unstable_cache`, dashboard `setInterval`), new SQL RLS (`InitPlan` `current_setting()`, no row-parameterized `private.*` helpers in `FOR SELECT`), and web CSS, overflow and raw amounts.
 - `pnpm lint:web:changed` lints only changed web files. It lints everything when lint configuration, dependencies or TypeScript settings change, when a possible route file is added, or above 200 changed files. CI always lints everything.
 - `pnpm test:web:browser` (on request) runs isolated React component tests in a browser. It is not part of required CI.
-- `pnpm test:database --part=policies` (on request) runs the RLS comparison and database security files. `--part=suites` runs the other files. CI runs the two parts on separate runners.
+- `pnpm test:database --part=policies` (on request) runs the RLS comparison. `--part=release` runs the database security file and the release rehearsal. `--part=suites` runs the other files. CI runs the three parts on separate runners.
 - `pnpm typecheck:api`, `pnpm typecheck:e2e` and local hygiene lint reuse state under `.cache`. A fresh checkout starts cold.
 
 To find an order-dependent API test, when asked to diagnose the suite:

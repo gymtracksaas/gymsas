@@ -45,7 +45,7 @@ The migration table and `previous-app` compare the candidate with `main`. They d
 
 - The gate counts on attempt 1. If a job needed a rerun, read the first failure, record its cause on the pull request and ask the owner before you continue.
 - A rerun of the `production` job after a stopped release is different and follows the [resume table](rollout.md#resume-an-interrupted-release).
-- `delivery-validation` skips the tests that need PostgreSQL. They must pass, with none skipped, in `database-validation (policies)`. Look into any other skipped test.
+- `delivery-validation` skips the tests that need PostgreSQL. They must pass, with none skipped, in `database-validation (release)`. Look into any other skipped test.
 - The *Proof* entry in the checks list comes from an external app, not from this gate.
 
 ## 3. Merged-main CI
