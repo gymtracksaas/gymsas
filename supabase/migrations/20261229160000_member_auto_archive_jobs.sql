@@ -307,7 +307,6 @@ BEGIN
     JOIN app.membership_periods mp
       ON mp.organization_id = c.organization_id
      AND mp.customer_id = c.customer_id
-     AND mp.status <> 'cancelled'
     JOIN app.payments p
       ON p.organization_id = mp.organization_id
      AND p.membership_period_id = mp.id
@@ -498,7 +497,8 @@ BEGIN
   IF EXISTS (
     SELECT 1
     FROM jsonb_array_elements(p_decisions) AS e(d)
-    WHERE jsonb_typeof(d) <> 'object'
+    WHERE d IS NULL
+      OR jsonb_typeof(d) <> 'object'
       OR COALESCE(d->>'action', '') NOT IN ('remove', 'park', 'wait', 'notify', 'archive')
   ) THEN
     RAISE EXCEPTION 'Unknown archive action' USING ERRCODE = '22023';
@@ -699,7 +699,6 @@ BEGIN
          AND p.membership_period_id = mp.id
         WHERE mp.organization_id = w.organization_id
           AND mp.customer_id = w.customer_id
-          AND mp.status <> 'cancelled'
           AND p.recorded_at > w.notice_delivered_at
       )
   ), changed AS (
@@ -710,7 +709,7 @@ BEGIN
     WHERE c.organization_id = e.organization_id
       AND c.id = e.customer_id
       AND c.archived_at IS NULL
-    RETURNING c.organization_id, c.id
+    RETURNING c.organization_id, c.id, c.site_id
   ), evented AS (
     INSERT INTO app.member_archive_events (
       organization_id, customer_id, action, origin, occurred_at, actor_auth_user_id
@@ -725,11 +724,11 @@ BEGIN
     )
     SELECT NULL, 'member.auto_archived', e.organization_id, 'member', e.customer_id,
       '{}'::jsonb, 'member', e.site_id, e.customer_id
-    FROM eligible e
+    FROM changed e
     RETURNING 1
   )
   DELETE FROM private.member_auto_archive_work w
-  USING eligible e
+  USING changed e
   WHERE w.organization_id = e.organization_id
     AND w.customer_id = e.customer_id;
   GET DIAGNOSTICS v_archived = ROW_COUNT;
@@ -862,6 +861,7 @@ BEGIN
   IF actor IS NULL
     OR p_organization_id IS NULL
     OR p_customer_ids IS NULL
+    OR cardinality(p_customer_ids) > 10000
     OR NOT private.credential_gate_allows_business_access()
   THEN
     RETURN 0;
@@ -999,7 +999,6 @@ BEGIN
        AND p.membership_period_id = mp.id
       WHERE mp.organization_id = p_organization_id
         AND mp.customer_id = p_customer_id
-        AND mp.status <> 'cancelled'
         AND p.recorded_at > v_work.notice_delivered_at
     )
   THEN
@@ -1121,7 +1120,6 @@ BEGIN
          AND p.membership_period_id = mp.id
         WHERE mp.organization_id = w.organization_id
           AND mp.customer_id = w.customer_id
-          AND mp.status <> 'cancelled'
           AND p.recorded_at > w.notice_delivered_at
       )
   ), counted AS (
