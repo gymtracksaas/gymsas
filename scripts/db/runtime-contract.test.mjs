@@ -302,6 +302,12 @@ selectedColumns['20261229050000'] = {
 selectedColumns['20261229102208'] = selectedColumns['20261229050000'];
 selectedColumns['20261229160000'] = selectedColumns['20261229102208'];
 selectedColumns['20261229210000'] = selectedColumns['20261229160000'];
+selectedColumns['20261229223000'] = {
+  ...selectedColumns['20261229210000'],
+  'private.gym_subscription_extensions': [
+    ...selectedColumns['20261229210000']['private.gym_subscription_extensions'], 'trial_previous', 'trial_deadline',
+  ],
+};
 
 test('financial indexes and policy changes retain all reviewed column grants', () => {
   const before = reviewedSelectColumnsFor('20261212095226');

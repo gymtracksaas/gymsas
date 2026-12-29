@@ -193,6 +193,17 @@ export default async function ApplicationDetailPage({
         </div>
       </div>
 
+      {application.similar?.length ? (
+        <aside className={`${PANEL} mt-6 p-5 text-sm`}>
+          <h2 className={CARD_LABEL}>Possible matches</h2>
+          <p>Review these before deciding. Approval is still available.</p>
+          <ul>{application.similar.map((match) => (
+            <li className="break-words" key={`${match.kind}-${match.id}-${match.field}`}>
+              {match.kind} · {match.label} · matching {match.field}
+            </li>
+          ))}</ul>
+        </aside>
+      ) : null}
       <section aria-labelledby="application-details-heading" className={`${PANEL} mt-6`}>
         <div className="border-b border-border px-5 py-4 sm:px-6">
           <h2 className={CARD_LABEL} id="application-details-heading">
