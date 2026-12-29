@@ -32,6 +32,8 @@ const completionEvents = (environment) => `{${serviceSelector(environment)}} |= 
 const responseEvents = (environment) => `${completionEvents(environment)} != \`"status_class":"aborted"\` != \`"status_class":"unknown"\``;
 const completed = completionEvents('$environment');
 const responses = responseEvents('$environment');
+const applicationCompleted = `${completed} != \`"route":"/health"\` != \`"route":"/health/database"\` != \`"route":"/unmatched"\``;
+const applicationResponses = `${responses} != \`"route":"/health"\` != \`"route":"/health/database"\` != \`"route":"/unmatched"\``;
 const errors = `${completed} |= \`"status_class":"5xx"\``;
 const durations = `${responses} | json duration_seconds="duration_seconds" | unwrap duration_seconds | __error__=""`;
 const routeEvents = `${completed} | json route="route" | __error__="" | route!=""`;
@@ -377,6 +379,82 @@ for (const [index, { id, title, description, targets: panelTargets, unit, type }
     gridPos: { x: (index % 2) * 12, y: 85 + Math.floor(index / 2) * 8, h: 8, w: 12 },
     ...(unit ? { fieldConfig: { defaults: { noValue: 'No data', unit }, overrides: [] } } : {}),
     targets: panelTargets,
+  };
+  const priorIndex = panels.findIndex((existing) => existing.id === id);
+  if (priorIndex === -1) panels.push(panel);
+  else panels[priorIndex] = panel;
+}
+
+const applicationPanels = [
+  {
+    id: 31,
+    title: 'Application requests by caller',
+    description: 'Completed application requests grouped by the signed web caller template, such as web.members or web.dashboard. Health probes and unattributed requests are absent. Requires GYMTRACK_TRACE_SIGNING_KEY on both web and API.',
+    expr: `topk(10, sum by (caller) (count_over_time(${completed} | json caller="caller" | caller!="" [$__range])))`,
+    unit: 'short',
+    type: 'bargauge',
+  },
+  {
+    id: 32,
+    title: 'Trace coverage of application requests (%)',
+    description: 'Share of non-health completed application requests whose completion event includes a sampled trace ID over the selected range. Missing trace IDs mean head sampling or missing telemetry, not missing requests.',
+    expr: `100 * (sum(count_over_time(${applicationCompleted} | json sampled_trace="trace_id" | sampled_trace!="" [$__range])) / sum(count_over_time(${applicationCompleted} [$__range])))`,
+    unit: 'percent',
+    type: 'stat',
+  },
+  {
+    id: 33,
+    title: 'Application requests by route',
+    description: 'Completed application requests by route over the selected range, excluding /health, /health/database and unmatched routes. Use with API p95 by release to spot volume and regressions together.',
+    expr: `topk(10, sum by (route) (count_over_time(${applicationCompleted} | json route="route" | __error__="" | route!="" [$__range])))`,
+    unit: 'short',
+    type: 'bargauge',
+  },
+  {
+    id: 34,
+    title: 'Application p95 latency by release',
+    description: 'p95 response duration of completed application responses grouped by release SHA over the selected range, excluding health probes and unmatched routes. Useful for comparing a deployment with its predecessor.',
+    expr: `topk(10, (quantile_over_time(0.95, ${applicationResponses} | json route="route", release="release", duration_seconds="duration_seconds" | route!="" | __error__="" | unwrap duration_seconds | __error__="" [$__range]) by (release)))`,
+    unit: 's',
+    type: 'bargauge',
+  },
+  {
+    id: 35,
+    title: 'Application throughput by status class',
+    description: 'Completed application requests per second by response status class over a rolling five-minute window, excluding health probes and unmatched routes.',
+    expr: `sum by (status_class) (rate(${applicationCompleted} | json status_class="status_class" | __error__="" | status_class!="" [5m]))`,
+    unit: 'short',
+    type: 'timeseries',
+  },
+];
+for (const [index, { id, title, description, expr, unit, type }] of applicationPanels.entries()) {
+  const template = type === 'stat'
+    ? panels.find((panel) => panel.id === 1)
+    : type === 'timeseries'
+      ? panels.find((panel) => panel.id === 5)
+      : slowestRoutes;
+  const panel = {
+    ...template,
+    id,
+    type,
+    title,
+    description,
+    datasource: loki,
+    gridPos: { x: (index % 2) * 12, y: 109 + Math.floor(index / 2) * 8, h: 8, w: 12 },
+    fieldConfig: {
+      defaults: {
+        noValue: type === 'stat' ? 'No application requests' : 'No data',
+        unit,
+        ...(type === 'stat' ? {
+          thresholds: {
+            mode: 'absolute',
+            steps: [{ color: 'red' }, { color: 'yellow', value: 50 }, { color: 'green', value: 90 }],
+          },
+        } : {}),
+      },
+      overrides: [],
+    },
+    targets: [lokiTarget(expr, type === 'timeseries' ? 'range' : 'instant')],
   };
   const priorIndex = panels.findIndex((existing) => existing.id === id);
   if (priorIndex === -1) panels.push(panel);
