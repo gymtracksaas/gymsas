@@ -1,11 +1,36 @@
 import {
   createInstanceStart,
   httpMethodFor,
+  requestKindFor,
   routeTemplateFor,
   statusClassFor,
 } from './telemetry.request.js';
 
 describe('telemetry request attributes', () => {
+  it.each([
+    '/health',
+    '/health/',
+    '/health?probe=1',
+    '/health/database',
+    '/health/database/',
+    '/health/database?probe=1',
+    '/v1/health',
+    '/v1/health/database?probe=1',
+  ])('classifies health probe %j as health', (path) => {
+    expect(requestKindFor(path)).toBe('health');
+  });
+
+  it.each([
+    '/healthcheck',
+    '/health/database/deeper',
+    '/members/health',
+    '/v1/health/other?probe=1',
+    undefined,
+    42,
+  ])('classifies %j as an application request', (path) => {
+    expect(requestKindFor(path)).toBe('application');
+  });
+
   it('resolves the Express route template with its base path', () => {
     expect(
       routeTemplateFor({ baseUrl: '/v1', route: { path: '/memberships/:id' } }),
