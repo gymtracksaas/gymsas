@@ -8683,6 +8683,32 @@
         "runtime_execute": true
       },
       {
+        "name": "owner_gym_subscription_extensions",
+        "arguments": "p_organization_id uuid",
+        "returns": "TABLE(extension_id uuid, plan_name text, days integer, created_at timestamp with time zone)",
+        "source": "\n  SELECT extension.id, subscription.plan_name, extension.days, extension.created_at\n  FROM private.gym_subscription_extensions extension\n  JOIN app.gym_subscriptions subscription\n    ON subscription.organization_id = extension.organization_id AND subscription.id = extension.subscription_id\n  WHERE extension.organization_id = p_organization_id\n    AND (SELECT private.credential_gate_allows_business_access())\n    AND EXISTS (\n      SELECT 1 FROM app.staff_memberships m\n      WHERE m.organization_id = p_organization_id\n        AND m.auth_user_id = NULLIF(current_setting('gymtrack.auth_user_id', true), '')::uuid\n        AND m.role = 'owner'\n        AND m.revoked_at IS NULL\n    )\n",
+        "language": "sql",
+        "security_definer": true,
+        "configuration": [
+          "search_path=pg_catalog"
+        ],
+        "runtime_owned": false,
+        "runtime_execute": true
+      },
+      {
+        "name": "owner_gym_subscription_payments",
+        "arguments": "p_organization_id uuid",
+        "returns": "TABLE(payment_id uuid, plan_name text, amount_minor bigint, paid_on date, period_starts_on date, new_ends_on date, recorded_at timestamp with time zone, cancelled_at timestamp with time zone)",
+        "source": "\n  SELECT payment.id, subscription.plan_name, payment.amount_minor, payment.paid_on,\n    payment.period_starts_on, payment.new_ends_on, payment.recorded_at, payment.cancelled_at\n  FROM private.gym_subscription_payments payment\n  JOIN app.gym_subscriptions subscription\n    ON subscription.organization_id = payment.organization_id AND subscription.id = payment.subscription_id\n  WHERE payment.organization_id = p_organization_id\n    AND (SELECT private.credential_gate_allows_business_access())\n    AND EXISTS (\n      SELECT 1 FROM app.staff_memberships m\n      WHERE m.organization_id = p_organization_id\n        AND m.auth_user_id = NULLIF(current_setting('gymtrack.auth_user_id', true), '')::uuid\n        AND m.role = 'owner'\n        AND m.revoked_at IS NULL\n    )\n",
+        "language": "sql",
+        "security_definer": true,
+        "configuration": [
+          "search_path=pg_catalog"
+        ],
+        "runtime_owned": false,
+        "runtime_execute": true
+      },
+      {
         "name": "owner_save_site",
         "arguments": "p_organization_id uuid, p_site_id uuid, p_name text, p_timezone text",
         "returns": "jsonb",
