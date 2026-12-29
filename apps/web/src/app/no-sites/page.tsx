@@ -2,7 +2,10 @@ import { redirect } from "next/navigation";
 
 import { ActionLink } from "@/components/actions";
 import { RecoveryFrame } from "@/components/recovery-frame";
+import { PersonalProfileDialog } from "@/components/personal-profile-dialog";
+import { ProfileSessionBoundary } from "@/components/profile-session-boundary";
 import { StateCardView } from "@/components/state-card";
+import { Button } from "@/components/ui/button";
 import {
   getWorkspaceBootstrap,
   isSessionInvalidated,
@@ -81,6 +84,9 @@ export default async function NoSitesPage({
         <ActionLink emphasis="primary" href={organizationHref(organization.id)}>
           Retour à l’espace de la salle
         </ActionLink>
+        <ProfileSessionBoundary><PersonalProfileDialog email={result.context.user.email ?? "Compte Gymtrack"} photoVersion={result.context.user.photoVersion ?? null}>
+          <Button className="ml-3 min-h-11" type="button" variant="outline">Mon profil</Button>
+        </PersonalProfileDialog></ProfileSessionBoundary>
       </div>
     </RecoveryFrame>
   );
