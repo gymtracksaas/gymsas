@@ -142,6 +142,30 @@ test('the operations generator keeps admission and acquisition separate and uniq
     const authRoutesByRelease = panel(27);
     const authLogs = panel(28);
     assert.ok(authByCategory && authOutageVsDenial && authRoutesByRelease && authLogs, 'auth panels exist');
+    const applicationCallers = panel(31);
+    const traceCoverage = panel(32);
+    const applicationRoutes = panel(33);
+    const applicationReleaseLatency = panel(34);
+    const applicationThroughput = panel(35);
+    assert.ok(
+      applicationCallers && traceCoverage && applicationRoutes && applicationReleaseLatency && applicationThroughput,
+      'application panels exist',
+    );
+    assert.match(applicationCallers.targets[0].expr, /sum by \(caller\)/);
+    assert.match(applicationCallers.targets[0].expr, /caller!=""/);
+    assert.equal(traceCoverage.type, 'stat');
+    assert.match(traceCoverage.targets[0].expr, /sampled_trace="trace_id"/);
+    assert.match(traceCoverage.targets[0].expr, /!=\s*`"route":"\/health"`/);
+    assert.match(applicationRoutes.targets[0].expr, /sum by \(route\)/);
+    assert.match(applicationRoutes.targets[0].expr, /!=\s*`"route":"\/unmatched"`/);
+    assert.match(applicationReleaseLatency.targets[0].expr, /quantile_over_time\(0\.95/);
+    assert.match(applicationReleaseLatency.targets[0].expr, /by \(release\)/);
+    assert.equal(applicationThroughput.type, 'timeseries');
+    assert.match(applicationThroughput.targets[0].expr, /sum by \(status_class\)/);
+    for (const panel of [applicationCallers, traceCoverage, applicationRoutes, applicationReleaseLatency, applicationThroughput]) {
+      assert.match(panel.description, /health|application/i);
+      assert.match(panel.targets[0].expr, /deployment_environment_name="\$environment"/);
+    }
     assert.match(authByCategory.targets[0].expr, /sum by \(auth_failure\)/);
     assert.equal(authOutageVsDenial.targets.length, 3);
     assert.match(authOutageVsDenial.targets[0].expr, /jwks_unavailable\|verification_unavailable\|credential_gate_unavailable/);
