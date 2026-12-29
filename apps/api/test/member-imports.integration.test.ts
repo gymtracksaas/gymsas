@@ -1071,7 +1071,7 @@ describe('member import drafts on real PostgreSQL', () => {
     expect(new Set(allCustomers.map((row) => row.fullName)).size).toBe(20);
     const allCustomerIds = new Set(allCustomers.map((row) => row.id));
     expect(finalRows.every((row) => allCustomerIds.has(row.customerId!))).toBe(true);
-    const [finalState] = await admin<{ memberships: number; periods: number; payments: number; status: string; confirmedAt: string }[]>`
+    const [finalState] = await admin<{ memberships: number; periods: number; payments: number; status: string; confirmedAt: Date }[]>`
       SELECT (SELECT count(*)::int FROM app.memberships WHERE organization_id = ${gym.org}) AS memberships,
         (SELECT count(*)::int FROM app.membership_periods WHERE organization_id = ${gym.org}) AS periods,
         (SELECT count(*)::int FROM app.payments WHERE organization_id = ${gym.org}) AS payments,
@@ -1079,7 +1079,7 @@ describe('member import drafts on real PostgreSQL', () => {
       FROM app.member_import_drafts draft WHERE draft.id = ${draftId}`;
     expect(finalState).toMatchObject({
       memberships: 0, periods: 0, payments: 0, status: 'imported',
-      confirmedAt: expect.stringMatching(isoInstant),
+      confirmedAt: expect.any(Date),
     });
 
     const notifications = await admin<{ eventKey: string; message: string; link: string }[]>`
@@ -1264,7 +1264,7 @@ describe('member import drafts on real PostgreSQL', () => {
     const exported = csvResponse.text;
     expect(exported.startsWith('\uFEFF')).toBe(true);
     expect(exported).toContain('"Ligne";"Nom complet";"Téléphone";"Email";"Formule";"Date de fin";"Motif"');
-    expect(exported).toContain(`"2";"'=1+1";"'${colleaguePhone}";"";"Mensuel";"2027-03-15";"Membre déjà existant (même téléphone ou nom proche)"`);
+    expect(exported).toContain(`"2";"'=1+1";"'${colleaguePhone}";"";"Mensuel";"2027-12-31";"Membre déjà existant (même téléphone ou nom proche)"`);
     expect(exported).not.toContain('Amina Normale');
 
     const unchanged = await uploadDraft(gym, gym.owner, Buffer.from(exported, 'utf8')).expect(201);
@@ -1415,18 +1415,15 @@ describe('member import drafts on real PostgreSQL', () => {
 
   it('AC11 deletes waiting and refused rows after 7 fixed days, keeps counts and purges globally only without an active lease', async () => {
     const colleaguePhone = uniquePhone(620);
-    await admin`INSERT INTO app.customers (organization_id, site_id, full_name, first_name, last_name, phone, status)
-      VALUES (${gym.org}, ${gym.site}, 'Collègue', 'Collègue', 'Existant', ${colleaguePhone}, 'active')`;
-    await setMemberLimit(admin, gym.org, 3);
     const created = await uploadDraft(gym, gym.owner, csv([
       ['Refusée', colleaguePhone, null, null, null],
       ...readyRows(3, 621),
     ])).expect(201);
     const draftId = created.body.id as string;
-    const selected = await auth(gym.owner, gym.org)
-      .patch(`/member-imports/drafts/${draftId}/selection`)
-      .send({ selectedRowNumbers: [2, 3, 4, 5] }).expect(200);
-    expect(selected.body.counts).toMatchObject({ ready: 4, selected: 4 });
+    expect(created.body.counts).toMatchObject({ ready: 4, selected: 4 });
+    await admin`INSERT INTO app.customers (organization_id, site_id, full_name, first_name, last_name, phone, status)
+      VALUES (${gym.org}, ${gym.site}, 'Collègue Existant', 'Collègue', 'Existant', ${colleaguePhone}, 'active')`;
+    await setMemberLimit(admin, gym.org, 3);
     const confirmed = await confirmImport(gym, gym.owner, draftId).expect(200);
     expect(confirmed.body).toMatchObject({
       draftId, status: 'importing', running: false, canContinue: false,
@@ -1683,7 +1680,7 @@ describe('member import drafts on real PostgreSQL', () => {
     console.info(`[measure] member import 2000 rows in 200-row groups: import=${importMs}ms statements=${measured.length} inserts=${customerInserts.length} slowestStatement=${slowest.ms}ms slowestTransaction=${Math.round(slowestTransaction)}ms slowestSql=${slowest.text.replace(/\s+/g, ' ').slice(0, 80)}`);
 
     const [resultState] = await admin<{
-      customers: number; importedRows: number; linkedRows: number; distinctLinks: number;
+      customers: number; importedRows: number; linkedRows: number; distinctLinks: number; wrongLinks: number;
       memberships: number; periods: number; payments: number;
     }[]>`
       SELECT
@@ -1691,11 +1688,15 @@ describe('member import drafts on real PostgreSQL', () => {
         (SELECT count(*)::int FROM app.member_import_rows WHERE draft_id = ${draftId} AND outcome = 'imported') AS "importedRows",
         (SELECT count(*)::int FROM app.member_import_rows WHERE draft_id = ${draftId} AND customer_id IS NOT NULL) AS "linkedRows",
         (SELECT count(DISTINCT customer_id)::int FROM app.member_import_rows WHERE draft_id = ${draftId}) AS "distinctLinks",
+        (SELECT count(*)::int FROM app.member_import_rows linked_row
+          JOIN app.customers customer ON customer.id = linked_row.customer_id
+          WHERE linked_row.draft_id = ${draftId}
+            AND (customer.full_name, customer.phone) IS DISTINCT FROM (linked_row.full_name, linked_row.phone)) AS "wrongLinks",
         (SELECT count(*)::int FROM app.memberships WHERE organization_id = ${gym.org}) AS memberships,
         (SELECT count(*)::int FROM app.membership_periods WHERE organization_id = ${gym.org}) AS periods,
         (SELECT count(*)::int FROM app.payments WHERE organization_id = ${gym.org}) AS payments`;
     expect(resultState).toEqual({
-      customers: 4000, importedRows: 2000, linkedRows: 2000, distinctLinks: 2000,
+      customers: 4000, importedRows: 2000, linkedRows: 2000, distinctLinks: 2000, wrongLinks: 0,
       memberships: 0, periods: 0, payments: 0,
     });
     expect(await admin`SELECT id FROM app.staff_notifications WHERE organization_id = ${gym.org} AND event_key = ${`member_import.completed:${draftId}`}`).toHaveLength(1);

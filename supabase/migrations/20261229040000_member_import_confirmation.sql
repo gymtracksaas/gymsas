@@ -46,8 +46,6 @@ CREATE INDEX member_import_drafts_confirmed_idx
   ON app.member_import_drafts (confirmed_at)
   WHERE confirmed_at IS NOT NULL;
 
-GRANT INSERT (id) ON app.customers TO gymtrack_runtime;
-
 CREATE FUNCTION private.purge_expired_member_import_rows()
 RETURNS integer
 LANGUAGE plpgsql

@@ -1157,29 +1157,31 @@ export class MemberImportDraftsService {
       ${limitClause}
     `);
     if (importRows.length > 0) {
-      const customersInput = importRows.map((row) => ({
-        id: randomUUID(),
+      const customersInput = importRows.map((row, position) => ({
+        position,
         full_name: row.fullName,
         phone: row.phone,
         email: row.email,
       }));
-      const inserted = await tx.execute<{ id: string }>(sql`
+      const inserted = await tx.execute<{ id: string; memberCode: number }>(sql`
         INSERT INTO app.customers (
-          id, organization_id, site_id, full_name, first_name, last_name, phone, email, status
+          organization_id, site_id, full_name, first_name, last_name, phone, email, status
         )
-        SELECT input.id, ${scope.organizationId}::uuid, ${leased.siteId}::uuid,
+        SELECT ${scope.organizationId}::uuid, ${leased.siteId}::uuid,
           input.full_name, NULL::varchar(100), NULL::varchar(100),
           input.phone, input.email, 'active'
         FROM jsonb_to_recordset(${JSON.stringify(customersInput)}::jsonb)
-          AS input(id uuid, full_name varchar(201), phone varchar(30), email varchar(255))
-        RETURNING id
+          AS input(position integer, full_name varchar(201), phone varchar(30), email varchar(255))
+        ORDER BY input.position
+        RETURNING id, member_code AS "memberCode"
       `);
       if (inserted.length !== customersInput.length) {
         throw new CustomerDomainError('INTERNAL_ERROR');
       }
+      const insertedInFileOrder = [...inserted].sort((left, right) => left.memberCode - right.memberCode);
       const links = importRows.map((row, index) => ({
         row_id: row.id,
-        customer_id: customersInput[index]!.id,
+        customer_id: insertedInFileOrder[index]!.id,
       }));
       const [linked] = await tx.execute<{ importedCount: number; waitingCount: number | null }>(sql`
         WITH linked AS (

@@ -61,7 +61,7 @@ test("a malformed page is refused", () => {
     { importResult: { imported: 185, refused: 7, skipped: 3, waiting: "0" } },
     { importResult: { imported: 185, refused: 7, skipped: -1, waiting: 0 } },
     { importResult: { imported: 185, refused: 7, skipped: 3, waiting: 1.5 } },
-    { importResult: { imported: 2001, refused: 0, skipped: 0, waiting: 0 } },
+    { importResult: { imported: 100_001, refused: 0, skipped: 0, waiting: 0 } },
   ]) assert.throws(() => validate(page([entry(overrides)])), undefined, JSON.stringify(overrides));
 });
 

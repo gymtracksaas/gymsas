@@ -10,7 +10,7 @@ export type MemberImportDraftStatus = (typeof memberImportDraftStatuses)[number]
 const memberImportRowStates = ['ready', 'duplicate', 'error', 'skipped'] as const;
 export type MemberImportRowState = (typeof memberImportRowStates)[number];
 
-export const memberImportRefusalReasons = ['DUPLICATE_MEMBER', 'DUPLICATE_ROW', 'INVALID_ROW'] as const;
+const memberImportRefusalReasons = ['DUPLICATE_MEMBER', 'DUPLICATE_ROW', 'INVALID_ROW'] as const;
 export type MemberImportRefusalReason = (typeof memberImportRefusalReasons)[number];
 
 export type ImportDraftRowErrorCode = ImportCellErrorCode | 'NAME_REQUIRED' | 'PLAN_NAME_TOO_LONG';
