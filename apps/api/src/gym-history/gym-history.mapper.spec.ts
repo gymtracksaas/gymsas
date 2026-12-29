@@ -201,6 +201,28 @@ describe('gym history mapper', () => {
     }
   });
 
+  it('shows automatic archive and keep lines', () => {
+    const automatic = row({
+      action: 'member.auto_archived', category: 'member', actorAuthUserId: null, actorName: null,
+      actorKnown: false, resourceType: 'member', metadata: {},
+    });
+    expect(historyEntry(automatic)).toMatchObject({
+      action: 'member.auto_archived', category: 'member', actor: null,
+      member: { id: memberId, code: '124', name: 'Sara Test', available: true },
+      target: { type: 'member', id: memberId, name: 'Sara Test' },
+      changes: [], reason: null,
+    });
+    const kept = row({
+      action: 'member.auto_archive_kept', category: 'member', metadata: { keptUntil: '2027-12-24' },
+    });
+    expect(historyEntry(kept)).toMatchObject({
+      action: 'member.auto_archive_kept', category: 'member',
+      actor: { authUserId: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', name: 'Karim Alaoui' },
+      member: { id: memberId, code: '124' }, target: { type: 'member', id: memberId },
+    });
+    expect(historyEntry(kept)?.changes).toEqual([]);
+  });
+
   it('drops a line whose target cannot be shown', () => {
     expect(historyEntry(row({ resourceType: 'credential_gate' }))).toBeNull();
     expect(historyEntry(row({ resourceId: null }))).toBeNull();
