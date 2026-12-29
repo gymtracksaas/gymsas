@@ -272,7 +272,7 @@ test('the owner saves, replaces and removes the gym logo, and nobody else can', 
     });
 
     await test.step('staff read the logo but cannot change it, and another gym cannot read it', async () => {
-      const staff = await (await browser.newContext()).newPage();
+      const staff = await (await browser.newContext({ storageState: { cookies: [], origins: [] } })).newPage();
       await signIn(staff, JOURNEY_FIXTURES.manager);
       const send = (method: string, url: string) => staff.evaluate(async ([verb, target]) => (await fetch(target!, {
         method: verb,
