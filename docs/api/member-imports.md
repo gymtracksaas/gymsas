@@ -30,6 +30,24 @@ created it, and its rows are visible only through that draft.
 - `POST /member-imports/drafts/{draftId}/save` keeps the draft for 7 days from the first
   call.
 - `POST /member-imports/drafts/{draftId}/cancel` deletes the draft and all its rows.
+- `POST /member-imports/drafts/{draftId}/import` confirms the selected rows once. It
+  freezes the selection counts in `previewCounts`, marks selected rows `waiting` and
+  unselected rows `skipped`, then processes waiting rows in file order in groups of at
+  most 200. One confirmed draft is one import even if confirmation is retried or two
+  requests race: the retry returns the current result without importing or notifying
+  again. Confirming with no selected row answers `400 IMPORT_SELECTION_EMPTY`.
+- `POST /member-imports/drafts/{draftId}/continue` processes only the waiting rows of a
+  confirmed import, in file order and groups of at most 200. It does not start while a run
+  lease is active or after the import completed. A blocked import stays paused until the
+  Owner acts and calls Continue.
+- `GET /member-imports/drafts/{draftId}/result` returns the result: `status` (`importing`
+  or `imported`), `running`, `canContinue`, `blockedReason`, fixed `confirmedAt` and
+  `expiresAt`, `expired`, frozen `previewCounts`, live `counts` (`imported`, `refused`,
+  `skipped`, `waiting`), `freePlaces` and `refusedCsvAvailable`. Opening the result
+  directly reads this state once; the screen polls nothing and refreshes only on
+  **Actualiser**.
+- `GET /member-imports/drafts/{draftId}/refused.csv` streams refused rows for correction
+  and upload again.
 
 The existing `GET /member-imports/template` and `POST /member-imports/inspect` routes are
 unchanged, so the released Web app keeps working when the API is deployed first.
@@ -73,27 +91,84 @@ API never cuts rows silently. Only ready rows can be selected. The screen offers
 `Sélectionner les N premières lignes prêtes` (N is the free-place count, file order) and
 select/clear of the ready rows on the current page, each in one request.
 
+## Confirmation, groups and limits
+
+- A confirmed import processes waiting and ready rows in file order. Each group is one
+  short identity-bound transaction of at most 200 rows; the pool is released between
+  groups. A row that was selected and ready can still be refused when it is reached.
+- Invalid rows and rows that duplicate an existing member or another row of the file are
+  refused, not saved. In particular, if a colleague registers the same person after draft
+  creation but before processing, the row becomes `refused` as `DUPLICATE_MEMBER` and no
+  duplicate member is created. Refusal checks and member inserts are serialized with
+  member and admin writes under advisory locks `230026` then `230031`, so concurrent member
+  creation cannot slip past a group's place or duplicate check.
+- Before inserting members, the group counts free places after refusals. It imports only
+  up to the available places in file order and leaves the rest `waiting`. A full limit
+  stops the run with `blockedReason: "MEMBER_LIMIT_REACHED"` and `canContinue: false`. A
+  suspended gym stops adding members with `blockedReason: "ORGANIZATION_NOT_ACTIVE"`.
+  After reactivation, nothing continues automatically: the Owner must click
+  **Actualiser** then **Continuer**.
+- Imported members get no plan, membership, period or unpaid amount. They appear
+  **Sans abonnement** in member reads and create no cash or receipt change. The column
+  `Formule` and `Date de fin` are ignored for imported members.
+- The import completes (`status: "imported"`) only when no waiting row remains. Then the
+  finalize transaction writes one `member_import.imported` history line and one
+  `member_import.completed:<draftId>` notification to the gym's live owners with the
+  message (for example `Import terminé : 2 membres enregistrés, 1 ligne refusée.`) and
+  link `/dashboard/members/import?organization=<org>&result=<draftId>`.
+- Crossing the 80% and 90% member-limit thresholds in one insert statement sends only the
+  90% notification; the existing member-limit threshold trigger owns that message. It is
+  separate from the completion notification.
+
+## Refused rows CSV
+
+The refused CSV is built from refused rows only, in file order. It is UTF-8 with BOM,
+semicolon delimiter and quoted cells, with columns
+`Ligne;Nom complet;Téléphone;Email;Formule;Date de fin;Motif`. Reasons are
+`Membre déjà existant (même téléphone ou nom proche)`, `Doublon dans le fichier` or
+`Ligne invalide`. Unreadable original phone, email and date values are returned when no
+normalized value exists.
+
+Cells that could start a spreadsheet formula (`=`, `+`, `-`, `@`, tab, CR/LF or full-width
+equivalents, including leading whitespace/invisible characters) are prefixed with one
+apostrophe. The normal import ignores the `Ligne` and `Motif` columns, and removes that
+leading apostrophe only when the remainder is such a formula cell; apostrophes that are
+not guarding a formula stay untouched. A corrected refused file (or an unchanged exported
+file) can therefore be uploaded again normally: only the rows that are still valid and
+not duplicates are imported. The CSV is unavailable after the fixed 7-day expiry and
+answers `404` when no row was refused.
+
 ## Expiry and cancellation
 
 - A new draft expires 24 hours after creation (`expiresAt`). `Enregistrer le brouillon`
   moves it to 7 days from the first save and leaves that date unchanged on later saves.
-- An expired draft answers `410 IMPORT_DRAFT_EXPIRED`. Only write actions delete a draft
-  or its rows: an expired draft is deleted when the Owner tries a write action on it, and
-  creating a new draft removes expired drafts of that gym. Reads keep the rows and answer
-  `410` immediately. Only rows with status `draft` can expire or be deleted; importing,
-  imported or cancelled drafts are never removed by expiry.
+- An unconfirmed draft answers `410 IMPORT_DRAFT_EXPIRED`. Only write actions delete a
+  draft or its rows: an expired draft is deleted when the Owner tries a write action on
+  it, and creating a new draft removes expired drafts of that gym. Reads keep the rows and
+  answer `410` immediately.
+- Once confirmed, the import's `expiresAt` is fixed at `confirmedAt + 7 days` and never
+  moves. At that instant waiting and refused rows are deleted; the draft record keeps its
+  counters, `previewCounts` and `status`, and the result still reports the same numbers
+  with `expired: true` and `blockedReason: "IMPORT_EXPIRED"`. The result, Continue and
+  confirm routes purge remaining rows opportunistically when the import is expired and no
+  run lease is active; the refused CSV answers `410 IMPORT_DRAFT_EXPIRED`.
 - The uploaded file bytes are not kept: the API reads them in memory and stores only the
   normalized draft rows. `Annuler` asks the Owner to confirm on the screen, then deletes the
   draft and all its rows. Opening the draft again answers `409 IMPORT_DRAFT_CANCELLED`.
 - Confirmation claims the draft by changing its status from `draft` to `importing` under
   the same row lock. Cancel and confirm cannot both win: the draft lock serializes them.
   The loser receives `409 IMPORT_DRAFT_NOT_EDITABLE` for cancel, or a `cancelled` outcome
-  for the confirmation owner (#812).
-- The migration adds `private.purge_expired_member_import_drafts()`: a `SECURITY DEFINER`
-  function with a fixed `search_path`, deleting all gyms' expired `draft` rows in bounded
-  batches with `SKIP LOCKED` and returning only a count. It has no browser or runtime
-  grant. A scheduled caller is not connected yet. An idle gym keeps its expired draft rows
-  until its next owner write call or that purge runs.
+  for the confirmation owner.
+- `private.purge_expired_member_import_drafts()` is a `SECURITY DEFINER` function with a
+  fixed `search_path`, deleting all gyms' expired `draft` rows in bounded batches with
+  `SKIP LOCKED` and returning only a count. It has no browser or runtime grant. A scheduled
+  caller is not connected yet. An idle gym keeps its expired draft rows until its next
+  owner write call or that purge runs.
+- `private.purge_expired_member_import_rows()` is a separate `SECURITY DEFINER` function
+  with no browser or runtime grant. It deletes confirmed `importing`/`imported` rows older
+  than 7 days in batches of up to 1,000 with `FOR UPDATE OF draft, import_row SKIP LOCKED`,
+  skipping drafts with an active lease and keeping every draft counter. The result read
+  also purges that draft's own expired rows when no lease is active.
 
 ## History
 
@@ -101,3 +176,9 @@ Cancelling writes one `member_import.cancelled` line in the `member` category wi
 `siteId` and `resourceId` set to the draft ID. Its metadata and `importSummary` hold only
 the six row counts: total, ready, duplicates, errors, skipped and corrected. No name,
 phone, email, plan or corrected value is logged, and a cancelled import saves no member.
+
+Completing an import writes one `member_import.imported` line in the `member` category
+with `siteId` and `resourceId` set to the draft ID. Its metadata and `importResult` hold
+only `imported`, `refused`, `skipped` and `waiting`; `importSummary` stays null. Paused,
+running, expired or repeatedly confirmed imports write no line until they complete, and
+the same import never writes a second completion line or notification.

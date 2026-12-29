@@ -1839,7 +1839,7 @@ components:
     GymHistoryEntry:
       type: object
       additionalProperties: false
-      required: [id, action, category, createdAt, siteId, actor, member, target, membershipId, amountMinor, reason, changes, erasedFields, permissions, sites, duplicateCodes, messageText, membershipTerms]
+      required: [id, action, category, createdAt, siteId, actor, member, target, membershipId, amountMinor, reason, changes, erasedFields, permissions, sites, duplicateCodes, messageText, membershipTerms, importSummary, importResult]
       properties:
         id: { $ref: "#/components/schemas/Uuid" }
         action: { type: string, description: Event type. Later versions may add values. }
@@ -1867,7 +1867,7 @@ components:
           additionalProperties: false
           required: [type, id, name]
           properties:
-            type: { type: string, enum: [member, membership, payment, membership_plan, staff_membership, staff_role, site, cash_settings, message_texts] }
+            type: { type: string, enum: [member, membership, payment, membership_plan, staff_membership, staff_role, site, cash_settings, message_texts, organization, member_import] }
             id: { $ref: "#/components/schemas/Uuid" }
             name: { type: [string, "null"] }
         membershipId:
@@ -1929,6 +1929,28 @@ components:
             priceMinor: { $ref: "./payment-periods-api.yaml#/components/schemas/MinorUnits" }
             startDate: { $ref: "#/components/schemas/Date" }
             endDate: { $ref: "#/components/schemas/Date" }
+        importSummary:
+          type: [object, "null"]
+          additionalProperties: false
+          description: Row counts of a cancelled member import, null for any other action. No personal value is kept.
+          required: [totalRows, readyRows, duplicateRows, errorRows, skippedRows, correctedRows]
+          properties:
+            totalRows: { type: integer, minimum: 0, maximum: 100000 }
+            readyRows: { type: integer, minimum: 0, maximum: 100000 }
+            duplicateRows: { type: integer, minimum: 0, maximum: 100000 }
+            errorRows: { type: integer, minimum: 0, maximum: 100000 }
+            skippedRows: { type: integer, minimum: 0, maximum: 100000 }
+            correctedRows: { type: integer, minimum: 0, maximum: 100000 }
+        importResult:
+          type: [object, "null"]
+          additionalProperties: false
+          description: Row counts of a completed member import, null for any other action. No personal value is kept.
+          required: [imported, refused, skipped, waiting]
+          properties:
+            imported: { type: integer, minimum: 0, maximum: 100000 }
+            refused: { type: integer, minimum: 0, maximum: 100000 }
+            skipped: { type: integer, minimum: 0, maximum: 100000 }
+            waiting: { type: integer, minimum: 0, maximum: 100000 }
     GymHistory:
       type: object
       additionalProperties: false

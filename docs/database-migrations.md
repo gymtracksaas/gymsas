@@ -48,6 +48,12 @@ A missing bucket or key makes photo writes answer 503 and does not affect other 
 
 The member-import migration `20261229020000` creates `private.purge_expired_member_import_drafts()`, a `SECURITY DEFINER` function with a fixed `search_path` that deletes expired `draft` records in bounded `SKIP LOCKED` batches across every gym and returns only a row count. Browser roles and `gymtrack_runtime` cannot execute it. No scheduled caller is connected yet. Creating a draft also opportunistically purges expired drafts for that gym, and only rows with status `draft` can expire; importing, imported or cancelled drafts are never removed by expiry.
 
+The follow-up migration `20261229040000` expands confirmed imports without rewriting existing drafts or rows. It adds confirmation/result counters and a run lease to `app.member_import_drafts`, adds row outcome, refusal reason and a member link (foreign key and unique partial index) to `app.member_import_rows`, and grants `INSERT (id)` on `app.customers` to `gymtrack_runtime`. The migration itself runs with `lock_timeout = '5s'` and `statement_timeout = '30s'`.
+
+It also creates `private.purge_expired_member_import_rows()`, another `SECURITY DEFINER` function with a fixed `search_path` and no browser or runtime grant. It deletes rows of confirmed `importing` or `imported` drafts older than 7 days in 1,000-row `FOR UPDATE OF draft, import_row SKIP LOCKED` batches when no lease is active, keeping every draft counter and leaving the draft record in place. Expired result reads and writes purge opportunistically; no scheduled caller is connected yet.
+
+Import confirmation and each member group acquire advisory transaction locks `230026` then `230031`, the same order as member and admin writes, so duplicate and place checks serialize with concurrent member creation. `private.enforce_member_limit()` takes `230031` per row.
+
 ## Dashboard cash projection maintenance
 
 The additive migration `20261219090000_dashboard_cash_projection.sql` adds the dashboard-only cash projection (`app.dashboard_cash_collectors`, `app.dashboard_cash_daily`, `app.dashboard_cash_site_state`). Payments and reversals maintain it atomically through write triggers keyed by collection site; the runtime role holds SELECT only. The migration marks pre-existing sites `ready=false` without running an unbounded ledger scan, so the dashboard keeps using the legacy summary until a site is rebuilt.

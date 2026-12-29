@@ -3,9 +3,12 @@ info:
   title: Gymtrack member import drafts API
   version: 1.0.0
   description: >-
-    Owner-only preview drafts for importing members. A draft is private to the
-    owner who created it, expires after 24 hours, and expires after 7 days when
-    saved on purpose. All operations require a verified Supabase JWT and the
+    Owner-only preview drafts and confirmed imports of members. A draft is
+    private to the owner who created it, expires after 24 hours, and expires
+    after 7 days when saved on purpose. Confirming a draft turns it into one
+    import that processes waiting rows in file order in groups of at most 200;
+    confirmed rows are deleted 7 days after confirmation while counts stay
+    available. All operations require a verified Supabase JWT and the
     X-Organization-Id header.
 security:
   - bearerAuth: []
@@ -188,6 +191,93 @@ paths:
         '410': { $ref: '#/components/responses/Error' }
         '500': { $ref: '#/components/responses/Error' }
         '503': { $ref: '#/components/responses/Error' }
+  /member-imports/drafts/{draftId}/import:
+    parameters:
+      - $ref: '#/components/parameters/Organization'
+      - $ref: '#/components/parameters/DraftId'
+    post:
+      operationId: confirmMemberImport
+      description: >-
+        Confirms the selected ready rows once. Selected rows become waiting,
+        unselected rows become skipped, the selection counts are frozen as
+        previewCounts and waiting rows are processed in file order in groups of
+        at most 200. A later confirmation returns the same import's current
+        result without importing or notifying again. Confirming a draft with no
+        selected row answers 400 IMPORT_SELECTION_EMPTY.
+      responses:
+        '200': { $ref: '#/components/responses/ImportResult' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '410': { $ref: '#/components/responses/Error' }
+        '500': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
+  /member-imports/drafts/{draftId}/continue:
+    parameters:
+      - $ref: '#/components/parameters/Organization'
+      - $ref: '#/components/parameters/DraftId'
+    post:
+      operationId: continueMemberImport
+      description: >-
+        Processes the waiting rows of a confirmed import in file order in
+        groups of at most 200, after the owner has reacted to a blocked reason
+        such as the member limit. Returns the current result without starting
+        another run while a lease is active or after the import completed.
+      responses:
+        '200': { $ref: '#/components/responses/ImportResult' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '500': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
+  /member-imports/drafts/{draftId}/result:
+    parameters:
+      - $ref: '#/components/parameters/Organization'
+      - $ref: '#/components/parameters/DraftId'
+    get:
+      operationId: getMemberImportResult
+      description: >-
+        Reads the confirmed import's status, frozen previewCounts, live counts,
+        free places, fixed expiry and any blocked reason. An expired confirmed
+        import returns its kept counts and expiresAt, reports expired and
+        blockedReason IMPORT_EXPIRED, and deletes its remaining rows when no run
+        lease is active. Reads never start or resume an import.
+      responses:
+        '200': { $ref: '#/components/responses/ImportResult' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '500': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
+  /member-imports/drafts/{draftId}/refused.csv:
+    parameters:
+      - $ref: '#/components/parameters/Organization'
+      - $ref: '#/components/parameters/DraftId'
+    get:
+      operationId: downloadMemberImportRefusedRowsCsv
+      description: >-
+        Streams refused rows as a UTF-8 CSV with BOM and semicolon delimiter.
+        Columns are Ligne, Nom complet, Téléphone, Email, Formule, Date de fin
+        and Motif. Cells that could start a spreadsheet formula are prefixed
+        with one apostrophe; importing the corrected file again removes that
+        apostrophe only when the rest of the cell is such a formula. Answers
+        404 when no row was refused and 410 when the import expired.
+      responses:
+        '200': { $ref: '#/components/responses/RefusedCsv' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '410': { $ref: '#/components/responses/Error' }
+        '500': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
 components:
   securitySchemes:
     bearerAuth: { type: http, scheme: bearer, bearerFormat: JWT }
@@ -332,6 +422,20 @@ components:
       content:
         application/json:
           schema: { $ref: '#/components/schemas/DraftCancelled' }
+    ImportResult:
+      description: Confirmed import result, counts, free places and fixed expiry
+      headers: { $ref: '#/components/headers/PrivateNoStore' }
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/MemberImportResult' }
+    RefusedCsv:
+      description: Refused rows CSV for correction and upload again
+      headers:
+        Cache-Control: { schema: { type: string, const: 'private, no-store' } }
+        X-Content-Type-Options: { schema: { type: string, const: nosniff } }
+        Content-Disposition: { schema: { type: string } }
+      content:
+        text/csv: { schema: { type: string, format: binary } }
     Error:
       description: Static customer-domain error payload
       headers: { $ref: '#/components/headers/PrivateNoStore' }
@@ -372,6 +476,7 @@ components:
             - IMPORT_DRAFT_EXPIRED
             - IMPORT_DRAFT_CANCELLED
             - IMPORT_DRAFT_NOT_EDITABLE
+            - IMPORT_SELECTION_EMPTY
             - IMPORT_SELECTION_LIMIT_REACHED
             - SERVICE_UNAVAILABLE
             - INTERNAL_ERROR
@@ -589,6 +694,36 @@ components:
       properties:
         draftId: { type: string, format: uuid }
         counts: { $ref: '#/components/schemas/Counts' }
+    MemberImportResultCounts:
+      type: object
+      additionalProperties: false
+      required: [imported, refused, skipped, waiting]
+      properties:
+        imported: { type: integer, minimum: 0, maximum: 2000 }
+        refused: { type: integer, minimum: 0, maximum: 2000 }
+        skipped: { type: integer, minimum: 0, maximum: 2000 }
+        waiting: { type: integer, minimum: 0, maximum: 2000 }
+    MemberImportResult:
+      type: object
+      additionalProperties: false
+      required: [draftId, siteId, siteName, status, running, canContinue, blockedReason, confirmedAt, expiresAt, expired, previewCounts, counts, freePlaces, refusedCsvAvailable]
+      properties:
+        draftId: { type: string, format: uuid }
+        siteId: { type: string, format: uuid }
+        siteName: { type: string }
+        status: { type: string, enum: [importing, imported] }
+        running: { type: boolean }
+        canContinue: { type: boolean }
+        blockedReason:
+          type: [string, 'null']
+          enum: [ORGANIZATION_NOT_ACTIVE, MEMBER_LIMIT_REACHED, IMPORT_EXPIRED, null]
+        confirmedAt: { type: string, format: date-time }
+        expiresAt: { type: string, format: date-time, description: confirmedAt plus 7 fixed days }
+        expired: { type: boolean }
+        previewCounts: { $ref: '#/components/schemas/Counts' }
+        counts: { $ref: '#/components/schemas/MemberImportResultCounts' }
+        freePlaces: { $ref: '#/components/schemas/FreePlaces' }
+        refusedCsvAvailable: { type: boolean }
     InspectRow:
       type: object
       additionalProperties: false

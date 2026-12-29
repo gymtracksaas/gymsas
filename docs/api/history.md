@@ -13,7 +13,7 @@ announcements and normal daily work (payments, paid registrations and renewals).
 
 | Category | Actions |
 | --- | --- |
-| `member` | `member.updated`, `member.duplicate_confirmed`, `member.site_moved`, `member_import.cancelled` |
+| `member` | `member.updated`, `member.duplicate_confirmed`, `member.site_moved`, `member_import.imported`, `member_import.cancelled` |
 | `membership` | `membership.updated`, `membership.recorded_unpaid`, `membership.unpaid_cancelled` |
 | `payment` | `payment.reverse` |
 | `staff` | `staff.created`, `staff_membership.deactivated`, `staff.assignment_changed`, `staff.cash_pin_reset` |
@@ -42,6 +42,9 @@ announcements and normal daily work (payments, paid registrations and renewals).
   `duplicateRows`, `errorRows`, `skippedRows`, `correctedRows`) in `importSummary`. It never
   keeps a name, phone, email or corrected value ([rules](member-imports.md#history)).
   `importSummary` is null for other actions.
+- A completed member import puts only its result counts (`imported`, `refused`, `skipped`,
+  `waiting`) in `importResult` and leaves `importSummary` null
+  ([rules](member-imports.md#history)). `importResult` is null for other actions.
 - `membership.recorded_unpaid` and `membership.unpaid_cancelled` carry the plan name, price and
   dates in `membershipTerms` ([rules](memberships.md#paid-or-not-paid)). It is null for other
   actions. The reason of a cancellation is a personal value.
