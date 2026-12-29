@@ -501,6 +501,8 @@ const WorkspaceFrame = memo(function WorkspaceFrame({
       checkoutCapabilities={projection?.checkoutCapabilities}
       messageScope={projection?.messageScope}
       siteSummary={projection?.siteSummary ?? null}
+      organizationId={projection?.organizationId}
+      organizationLogoVersion={projection?.organizationLogoVersion}
       organizationName={projection?.organizationName ?? ""}
       roleLabel={projection ? staffRoleLabel(projection.role, projection.customRoleName) : ""}
       signedInEmail={projection?.signedInEmail ?? null}
@@ -544,6 +546,7 @@ export function WorkspaceScope({
   messageScope,
   organizationCount,
   organizationId,
+  organizationLogoVersion,
   organizationName,
   role,
   showSwitchOrganization,
@@ -570,6 +573,7 @@ export function WorkspaceScope({
     registration.register(
       {
         organizationId,
+        organizationLogoVersion,
         organizationName,
         role,
         customRoleName,
@@ -595,6 +599,7 @@ export function WorkspaceScope({
     siteScope,
     siteSummary,
     organizationId,
+    organizationLogoVersion,
     organizationName,
     role,
     customRoleName,

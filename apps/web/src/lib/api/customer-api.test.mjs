@@ -592,6 +592,63 @@ test("the role directory path allowlist still rejects traversal and non-role tar
   });
 });
 
+test("the owner subscription path reaches the API and look-alike paths are rejected before dispatch", async () => {
+  await withApiEnv(async () => {
+    const requests = [];
+    const ownerContext = [{
+      id: ORG_A,
+      name: "A",
+      role: "owner",
+      status: "active",
+      sites: [],
+    }];
+    const fetcher = async (url, init) => {
+      requests.push({ url, init });
+      if (url.endsWith("/v1/me/context")) return context(ownerContext);
+      return Response.json({ subscription: null });
+    };
+    const result = await requestCustomerApi({
+      path: "/subscription",
+      organizationId: ORG_A,
+      validateResponse: (value) => value,
+    }, { resolveAuth: async () => auth, fetcher });
+    assert.equal(result.ok, true);
+    const resourceRequest = requests.find(({ url }) => url === `${API_URL}/subscription`);
+    assert.ok(resourceRequest);
+    assert.deepEqual(resourceRequest.init.headers, {
+      Authorization: "Bearer verified-token-a",
+      "x-organization-id": ORG_A,
+      "x-gymtrack-workspace": "selected",
+    });
+
+    let fetchCalls = 0;
+    for (const path of [
+      "/subscriptions",
+      "/subscription-x",
+      "/subscription/",
+      "/subscription/unknown",
+      `/subscription/${ORG_A}`,
+      "//subscription",
+      "/admin/subscription",
+    ]) {
+      const rejected = await requestCustomerApi({
+        path,
+        organizationId: ORG_A,
+        validateResponse: (value) => value,
+      }, {
+        resolveAuth: async () => auth,
+        fetcher: async () => {
+          fetchCalls += 1;
+          return context(ownerContext);
+        },
+      });
+      assert.equal(rejected.ok, false, path);
+      if (!rejected.ok) assert.equal(rejected.failure, "validation", path);
+    }
+    assert.equal(fetchCalls, 0);
+  });
+});
+
 test("explicit multi-organization selection changes per request and fresh revocation denies data", async () => {
   await withApiEnv(async () => {
     const sentOrganizations = [];
