@@ -54,6 +54,14 @@ It also creates `private.purge_expired_member_import_rows()`, another `SECURITY 
 
 Import confirmation and each member group acquire advisory transaction locks `230026` then `230031`, the same order as member and admin writes, so duplicate and place checks serialize with concurrent member creation. `private.enforce_member_limit()` takes `230031` per row.
 
+## Setup checklist
+
+The additive migration `20261229050000` creates `app.organization_setup_checklists` with one row per organization (`organization_id`, `hidden`, `skipped_staff`, `updated_at`). It backfills one hidden row for every existing organization while holding `LOCK TABLE app.organizations IN SHARE ROW EXCLUSIVE MODE`, with `lock_timeout = '5s'` and `statement_timeout = '30s'`. Organizations created after the migration have no row and start with the checklist visible.
+
+The table enables and forces RLS. Its restrictive credential-gate policy and Owner-only select/insert/update policies limit access to active Owners of the same organization; `gymtrack_runtime` holds only column-scoped `SELECT (organization_id, hidden, skipped_staff)`, `INSERT (organization_id, hidden, skipped_staff)` and `UPDATE (hidden, skipped_staff, updated_at)` grants. No existing table grants change.
+
+The migration is backward-compatible with the old web. The API adds an optional `setupChecklist` line to the existing dashboard stream and `PATCH /setup-checklist`; deploy the API before the web. Old web ignores the extra stream line, and new web treats a missing line as no checklist. Hidden summaries and non-Owner dashboards keep their previous statement counts; a visible Owner checklist adds one bounded statement.
+
 ## Dashboard cash projection maintenance
 
 The additive migration `20261219090000_dashboard_cash_projection.sql` adds the dashboard-only cash projection (`app.dashboard_cash_collectors`, `app.dashboard_cash_daily`, `app.dashboard_cash_site_state`). Payments and reversals maintain it atomically through write triggers keyed by collection site; the runtime role holds SELECT only. The migration marks pre-existing sites `ready=false` without running an unbounded ledger scan, so the dashboard keeps using the legacy summary until a site is rebuilt.

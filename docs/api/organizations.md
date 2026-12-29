@@ -81,7 +81,8 @@ denials keep their gate status and timeouts are `503`.
 ## Dashboard overview
 
 `GET /dashboard-overview` streams newline-delimited JSON: the `{ workspace }` line, then
-up to six upcoming, six expired and six overdue deadlines, then the cash summary.
+`{ setupChecklist }` for an active Owner whose checklist is visible, then up to six
+upcoming, six expired and six overdue deadlines, then the cash summary.
 
 - It requires `X-Organization-Id`, unless the only query parameter is `entry=login`,
   which must be sent without the header. Any other query, a repeated or unknown entry
@@ -99,8 +100,9 @@ up to six upcoming, six expired and six overdue deadlines, then the cash summary
 
 - One 8-second deadline starts at controller entry and covers admission, acquisition,
   identity, gate, scope, sections, streaming and commit. Acquisition takes at most 2
-  seconds, statements 5 and locks 2. Deadline lists are capped at 2 seconds and the
-  cash summary at 5, never past the 1-second cleanup reserve and never 0.
+  seconds, statements 5 and locks 2. Deadline lists and the setup checklist are capped
+  at 2 seconds and the cash summary at 5, never past the 1-second cleanup reserve and
+  never 0.
 - A section without remaining budget is `null` and opens no savepoint. At expiry or
   disconnect the API stops scheduling, lets SQL in flight settle, then releases the
   connection. If headers were already sent, it terminates the stream.
@@ -108,12 +110,37 @@ up to six upcoming, six expired and six overdue deadlines, then the cash summary
   backpressure. The deadline also bounds drain waits.
 - `SET LOCAL statement_timeout` is sent only when the effective value is unknown or must
   change. A healthy Owner dashboard runs six statements, and a direct login adds
-  `dashboard_entry`.
+  `dashboard_entry`. When the setup checklist is visible, its one
+  `dashboard_setup_checklist` statement is added (seven statements); when it is hidden,
+  absent for the role or the gym has no list, the count stays six.
 - The upcoming list streams as soon as it is read. Expired and overdue then share one
   statement (`readLatePreviewPages`). If it fails, each is read again in its own
   savepoint. Keep `membership_periods` where it is: moving it behind the page limit
   gave no consistent gain.
 - Cash comes from the [cash projection](payments.md#cash-summary).
+
+### Setup checklist
+
+The owner-only checklist is derived from saved data instead of stored progress: gym
+details (logo and phone or address), first plan, first member or import, staff/roles and
+first payment. Staff is optional and can be skipped without enabling any unreleased
+feature. State is per organization.
+
+- New gyms start visible with zero completed steps. Existing gyms are backfilled with
+  `hidden = true` by migration `20261229050000`, so they never see the list
+  automatically. The Owner can reopen it with `PATCH /setup-checklist` `{ "action":
+  "reopen" }` from "Configuration de la salle" on the gym details page.
+- Only an active Owner receives `setupChecklist`; Managers, custom roles and suspended
+  organizations receive no line and no checklist query. A failed checklist read streams
+  `{ "setupChecklist": null }`. An older web ignores the extra line, and the current web
+  treats a missing line as no checklist, so deploy the API before the web.
+- Hiding the list persists per organization and stays hidden after sign-in until the
+  Owner reopens it. Repeated hide/reopen or skip/unskip calls are idempotent.
+- `PATCH /setup-checklist` accepts only `hide` and `reopen` without `step`, or `skip`
+  and `unskip` with `step: "staff"`. It runs one short identity-bound transaction,
+  returns `{ visible, skippedSteps }` directly (never wrapped in a workspace envelope),
+  denies Managers, custom roles and foreign Owners with 403, and refuses suspended
+  organizations with 409. Unknown fields and steps are `400`.
 
 ### Login entry
 

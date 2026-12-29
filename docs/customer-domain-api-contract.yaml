@@ -1413,13 +1413,18 @@ paths:
         effective periods.read action. After credential and scope checks
         succeed, the response streams one JSON object per newline: first the
         selected workspace (the same projection as a workspace-wrapped read),
-        then upcoming, expired and overdue before summary. Unauthorized sections are omitted. A null
-        value indicates that the section query failed independently. The
-        server may terminate an open stream if the request deadline expires.
-        With entry=login and no organization header, the server resolves the
-        entry inside the same gated transaction: one ordinary workspace streams
-        exactly as above, and every other account state streams a single route
-        line and runs no scope, workspace or section query.
+        then setupChecklist for an active Owner whose checklist is visible,
+        then upcoming, expired and overdue before summary. Unauthorized
+        sections are omitted. A null value indicates that the section query
+        failed independently. The setupChecklist line is also null when that
+        section query fails; hidden checklists, non-Owner roles, suspended
+        organizations and existing gyms backfilled as hidden omit it entirely.
+        The server may terminate an open stream if the request deadline
+        expires. With entry=login and no organization header, the server
+        resolves the entry inside the same gated transaction: one ordinary
+        workspace streams exactly as above, and every other account state
+        streams a single route line and runs no scope, workspace or section
+        query.
       parameters:
         - name: entry
           in: query
@@ -1454,6 +1459,38 @@ paths:
           description: Service unavailable or CREDENTIAL_STATUS_UNAVAILABLE
           headers: *cache
           content: *overviewErrors
+  /setup-checklist:
+    parameters:
+      - $ref: "#/components/parameters/Organization"
+    patch:
+      operationId: updateSetupChecklist
+      description: >-
+        Owner-only state of the dashboard setup checklist. hide and reopen
+        change visibility without changing skipped steps; skip and unskip
+        change only the optional staff step. Each action is idempotent and
+        returns the resulting state directly, never wrapped in a workspace
+        envelope. Active Owners may call it; Managers, custom roles, foreign
+        Owners and suspended organizations are refused.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SetupChecklistUpdate" }
+            example: { action: hide }
+      responses:
+        "200":
+          description: Current checklist visibility and skipped steps
+          headers: *cache
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SetupChecklistUpdateState" }
+        "400": *bad
+        "401": *unauth
+        "403": *forbidden
+        "404": *missing
+        "409": *conflict
+        "500": *internal
+        "503": *unavailable
   /membership-deadlines:
     parameters:
       - $ref: "#/components/parameters/Organization"
@@ -2278,6 +2315,10 @@ components:
       maxProperties: 1
       properties:
         workspace: { $ref: "#/components/schemas/SelectedWorkspace" }
+        setupChecklist:
+          oneOf:
+            - $ref: "#/components/schemas/SetupChecklist"
+            - { type: "null" }
         route:
           description: >-
             Only with entry=login, as the only line. start covers a platform
@@ -2302,6 +2343,53 @@ components:
           oneOf:
             - $ref: "./payment-periods-api.yaml#/components/schemas/CashSummary"
             - { type: "null" }
+    SetupChecklist:
+      type: object
+      additionalProperties: false
+      required: [steps, skippedSteps]
+      properties:
+        steps:
+          type: object
+          additionalProperties: false
+          required: [gym, plan, member, staff, payment]
+          properties:
+            gym: { type: boolean }
+            plan: { type: boolean }
+            member: { type: boolean }
+            staff: { type: boolean }
+            payment: { type: boolean }
+        skippedSteps:
+          type: array
+          uniqueItems: true
+          maxItems: 1
+          items: { type: string, enum: [staff] }
+    SetupChecklistUpdate:
+      type: object
+      additionalProperties: false
+      required: [action]
+      properties:
+        action: { type: string, enum: [hide, reopen, skip, unskip] }
+        step: { type: string, enum: [staff] }
+      oneOf:
+        - properties: { action: { const: hide } }
+          not: { required: [step] }
+        - properties: { action: { const: reopen } }
+          not: { required: [step] }
+        - properties: { action: { const: skip } }
+          required: [step]
+        - properties: { action: { const: unskip } }
+          required: [step]
+    SetupChecklistUpdateState:
+      type: object
+      additionalProperties: false
+      required: [visible, skippedSteps]
+      properties:
+        visible: { type: boolean }
+        skippedSteps:
+          type: array
+          uniqueItems: true
+          maxItems: 1
+          items: { type: string, enum: [staff] }
     CredentialGateError:
       type: object
       additionalProperties: false

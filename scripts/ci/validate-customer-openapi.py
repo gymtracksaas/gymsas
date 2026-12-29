@@ -222,7 +222,7 @@ def validate_customer():
         "/membership-plans", "/membership-plans/{planId}",
         "/memberships", "/memberships/{membershipId}", "/memberships/record",
         "/memberships/{membershipId}/settlement", "/memberships/{membershipId}/cancel-unpaid",
-        "/dashboard-overview", "/membership-deadlines", "/membership-deadlines/export", "/membership-deadlines/reminder-queue",
+        "/dashboard-overview", "/setup-checklist", "/membership-deadlines", "/membership-deadlines/export", "/membership-deadlines/reminder-queue",
         "/membership-deadlines/{membershipId}/reminder-state", "/history",
         "/message-texts", "/message-texts/{message}/{language}",
         "/closures", "/closures/preview", "/closures/{id}", "/closures/{id}/extend", "/closures/{id}/undo",
@@ -267,7 +267,7 @@ def validate_customer():
             if method in ("post", "patch", "put"):
                 check(op["requestBody"]["required"] is True,
                       f"{label}: requestBody not required")
-    check(ops == 50, f"expected 50 operations, found {ops}")
+    check(ops == 51, f"expected 51 operations, found {ops}")
 
     # --- query allowlists --------------------------------------------------------
     def params(path, method, location="query"):
@@ -293,6 +293,13 @@ def validate_customer():
           f"plan list query keys: {params('/membership-plans', 'get')}")
     check(params("/memberships", "get") == ["effectiveStatus", "include", "limit", "memberId", "offset", "siteId", "status"],
           f"membership list query keys: {params('/memberships', 'get')}")
+    check(params("/setup-checklist", "patch") == [], "setup checklist update accepts no query parameters")
+    setup_update = resolve(doc["paths"]["/setup-checklist"]["patch"]["requestBody"]["content"]["application/json"]["schema"])
+    check(set(setup_update["properties"]) == {"action", "step"} and setup_update["additionalProperties"] is False,
+          "setup checklist update body is strict")
+    setup_response = doc["paths"]["/setup-checklist"]["patch"]["responses"]["200"]["content"]["application/json"]["schema"]
+    check(setup_response == {"$ref": "#/components/schemas/SetupChecklistUpdateState"},
+          "setup checklist update returns the state without a workspace envelope")
     check(params("/dashboard-overview", "get") == ["entry"], "overview accepts only the login entry mode")
     overview_entry = next(resolve(p) for p in doc["paths"]["/dashboard-overview"]["get"]["parameters"] if resolve(p)["name"] == "entry")
     check(overview_entry["schema"] == {"type": "string", "enum": ["login"]}, "overview entry mode is login only")
@@ -301,14 +308,19 @@ def validate_customer():
     overview = resolve(media["application/x-ndjson"]["x-ndjson-line-schema"])
     check(overview["minProperties"] == overview["maxProperties"] == 1,
           "each overview line carries exactly one section")
-    check(set(overview["properties"]) == {"workspace", "route", "upcoming", "expired", "overdue", "summary"},
+    check(set(overview["properties"]) == {"workspace", "route", "setupChecklist", "upcoming", "expired", "overdue", "summary"},
           "overview section names")
     check(overview["properties"]["route"]["enum"] == ["start", "admin", "choose", "no-access"],
           "overview entry routes are allowlisted")
     check(overview["properties"]["workspace"] == {"$ref": "#/components/schemas/SelectedWorkspace"},
           "overview workspace frame is the selected-workspace projection")
+    check(overview["properties"]["setupChecklist"]["oneOf"] == [
+        {"$ref": "#/components/schemas/SetupChecklist"},
+        {"type": "null"},
+    ], "overview setup checklist is optional and nullable")
     check(not overview.get("required") and all(
-        {"type": "null"} in overview["properties"][name]["oneOf"] for name in ("upcoming", "expired", "overdue", "summary")
+        {"type": "null"} in overview["properties"][name]["oneOf"]
+        for name in ("setupChecklist", "upcoming", "expired", "overdue", "summary")
     ), "overview sections support omission and null")
     check(params("/membership-deadlines", "get") == ["limit", "offset", "siteId", "view"],
           "deadline list query keys")
