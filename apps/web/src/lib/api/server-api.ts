@@ -195,7 +195,7 @@ const readCallers = new Map([
   ["me", "web.context"],
   ["dashboard-overview", "web.dashboard"],
   ["members", "web.members"],
-  ["member-imports", "web.memberImports"],
+  ["member-imports", "web.memberimports"],
   ["memberships", "web.memberships"],
   ["membership-plans", "web.plans"],
   ["membership-deadlines", "web.deadlines"],
@@ -205,6 +205,19 @@ const readCallers = new Map([
   ["staff-roles", "web.roles"],
   ["sites", "web.sites"],
   ["admin", "web.admin"],
+  ["announcements", "web.announcements"],
+  ["access-check", "web.accesscheck"],
+  ["closures", "web.closures"],
+  ["gym-details", "web.gymdetails"],
+  ["history", "web.history"],
+  ["message-texts", "web.messagetexts"],
+  ["notifications", "web.notifications"],
+  ["owner", "web.owneronboarding"],
+  ["profile-photos", "web.profilephotos"],
+  ["session", "web.session"],
+  ["setup-checklist", "web.setupchecklist"],
+  ["staff-invitations", "web.invitations"],
+  ["subscription", "web.subscription"],
 ]);
 
 export const webRequestId = cache(async () => {

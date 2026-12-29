@@ -9,6 +9,8 @@ import {
   TraceFlags,
   trace,
   type Attributes,
+  type Context,
+  type Link,
 } from '@opentelemetry/api';
 import { AsyncLocalStorageContextManager } from '@opentelemetry/context-async-hooks';
 import { OTLPLogExporter } from '@opentelemetry/exporter-logs-otlp-proto';
@@ -31,6 +33,8 @@ import {
   ParentBasedSampler,
   TraceIdRatioBasedSampler,
   TracerProvider,
+  type Sampler,
+  type SamplingResult,
   type SpanExporter,
 } from '@opentelemetry/sdk-trace';
 import { waitUntil as vercelWaitUntil } from '@vercel/functions';
@@ -46,6 +50,7 @@ import {
   httpMethodFor,
   trustedWebTrace,
   authenticationFailures,
+  requestKindFor,
   routeTemplateFor,
   statusClassFor,
 } from './telemetry.request.js';
@@ -88,6 +93,34 @@ const dbDurationInstrument = 'gymtrack.db.transaction.duration';
 const dbCountInstrument = 'gymtrack.db.transaction.count';
 
 type RequestOutcome = 'success' | 'denied' | 'timeout' | 'aborted' | 'error';
+
+class RequestKindSampler implements Sampler {
+  private readonly application: TraceIdRatioBasedSampler;
+  private readonly health: TraceIdRatioBasedSampler;
+
+  constructor(applicationRatio: number, healthRatio: number) {
+    this.application = new TraceIdRatioBasedSampler(applicationRatio);
+    this.health = new TraceIdRatioBasedSampler(healthRatio);
+  }
+
+  shouldSample(
+    _context: Context,
+    traceId: string,
+    _spanName: string,
+    _spanKind: SpanKind,
+    attributes: Attributes,
+    _links: Link[],
+  ): SamplingResult {
+    const sampler = attributes['gymtrack.request.kind'] === 'health'
+      ? this.health
+      : this.application;
+    return sampler.shouldSample(_context, traceId);
+  }
+
+  toString(): string {
+    return 'RequestKindSampler';
+  }
+}
 
 function isTraceSampled(traceFlags: number): boolean {
   return (traceFlags & TraceFlags.SAMPLED) === TraceFlags.SAMPLED;
@@ -217,13 +250,16 @@ function buildTelemetry(
       timeoutMillis: exportTimeoutMillis,
     });
 
-  const sampler = new TraceIdRatioBasedSampler(settings.traceSampleRatio);
+  const requestKindSampler = new RequestKindSampler(
+    settings.traceSampleRatio,
+    settings.healthTraceSampleRatio,
+  );
   const tracerProvider = new TracerProvider({
     resource: signalResource,
     sampler: new ParentBasedSampler({
-      root: sampler,
-      remoteParentSampled: sampler,
-      remoteParentNotSampled: sampler,
+      root: requestKindSampler,
+      remoteParentSampled: requestKindSampler,
+      remoteParentNotSampled: requestKindSampler,
     }),
     spanProcessors: [
       new BatchSpanProcessor({
@@ -598,6 +634,7 @@ function buildTelemetry(
       const startedAt = process.hrtime.bigint();
       const instance = instanceStart.observeRequest();
       const method = httpMethodFor(request.method);
+      const requestKind = requestKindFor(request.path);
       const { caller, remoteParent } = trustedWebTrace(request.headers, settings.traceSigningKey) ?? {};
       const parentContext = remoteParent
         ? trace.setSpanContext(context.active(), remoteParent)
@@ -609,6 +646,7 @@ function buildTelemetry(
           ...(parentContext ? {} : { root: true }),
           attributes: {
             'http.request.method': method,
+            'gymtrack.request.kind': requestKind,
             ...(caller ? { 'gymtrack.caller': caller } : {}),
           },
         },

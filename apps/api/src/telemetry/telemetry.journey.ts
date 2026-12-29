@@ -52,7 +52,7 @@ export function createJourneyTelemetry(traceSigningKey: string) {
     },
   };
   return createTelemetry({
-    enabled: true, traceSigningKey, traceSampleRatio: 1,
+    enabled: true, traceSigningKey, traceSampleRatio: 1, healthTraceSampleRatio: 1,
     environment: 'development', release: 'isolated-journey',
     endpoint: 'http://127.0.0.1', headers: {},
   }, { exporters, backgroundFlushIntervalMillis: 0 });

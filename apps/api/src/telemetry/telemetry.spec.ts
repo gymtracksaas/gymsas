@@ -22,13 +22,17 @@ import {
 
 type Settings = Parameters<typeof createTelemetry>[0];
 
-function settings(traceSampleRatio = 1): Settings {
+function settings(
+  traceSampleRatio = 1,
+  healthTraceSampleRatio = traceSampleRatio,
+): Settings {
   const resolved = readTelemetrySettings({
     GYMTRACK_TELEMETRY_MODE: 'grafana',
     GRAFANA_LOCAL_OTLP_ENDPOINT:
       'https://otlp-gateway-prod-eu-west-0.grafana.net/otlp',
     GRAFANA_LOCAL_OTLP_HEADERS: 'Authorization=Basic synthetic-local',
     GYMTRACK_TELEMETRY_TRACE_SAMPLE_RATIO: String(traceSampleRatio),
+    GYMTRACK_TELEMETRY_HEALTH_TRACE_SAMPLE_RATIO: String(healthTraceSampleRatio),
   });
   if (!resolved.enabled) throw new Error('expected enabled telemetry settings');
   return resolved;
@@ -45,13 +49,20 @@ type Harness = {
 const harnesses: Harness[] = [];
 
 function harness(
-  traceSampleRatio = 1, backgroundFlushIntervalMillis = 0, traceSigningKey?: string, uptimeMillis?: () => number,
+  traceSampleRatio = 1,
+  backgroundFlushIntervalMillis = 0,
+  traceSigningKey?: string,
+  uptimeMillis?: () => number,
+  healthTraceSampleRatio = traceSampleRatio,
 ): Harness {
   const spans = new InMemorySpanExporter();
   const metrics = new InMemoryMetricExporter(AggregationTemporality.CUMULATIVE);
   const logs = new InMemoryLogRecordExporter();
   const scheduled: Promise<unknown>[] = [];
-  const telemetry = createTelemetry({ ...settings(traceSampleRatio), ...(traceSigningKey ? { traceSigningKey } : {}) }, {
+  const telemetry = createTelemetry({
+    ...settings(traceSampleRatio, healthTraceSampleRatio),
+    ...(traceSigningKey ? { traceSigningKey } : {}),
+  }, {
     exporters: { trace: spans, metric: metrics, log: logs },
     waitUntil: (promise) => scheduled.push(promise),
     backgroundFlushIntervalMillis,
@@ -1037,6 +1048,82 @@ describe('telemetry trace trust boundary', () => {
       | { value: { count: number } }
       | undefined;
     expect(point?.value.count).toBe(1);
+  });
+
+  it('accepts signed callers for the added web read resources', async () => {
+    const key = 'test-only-signing-key'.repeat(2);
+    const callers = [
+      'web.memberimports',
+      'web.announcements',
+      'web.profilephotos',
+      'web.subscription',
+    ];
+    const item = harness(1, 0, key);
+    for (const [index, caller] of callers.entries()) {
+      const traceId = (index + 1).toString(16).padStart(32, '0');
+      const spanId = '2'.repeat(16);
+      const traceparent = `00-${traceId}-${spanId}-00`;
+      const time = Date.now();
+      const mac = createHmac('sha256', key).update(`${time}.${caller}.${traceparent}`).digest('hex');
+      const response = fakeResponse();
+      invoke(
+        item.telemetry,
+        fakeRequest({
+          path: '/members',
+          route: { path: '/members' },
+          headers: {
+            traceparent,
+            'x-gymtrack-caller': caller,
+            'x-gymtrack-trace-signature': `${time}.${mac}`,
+          },
+        }),
+        response,
+      );
+      response.finish();
+    }
+    await item.telemetry.flush();
+
+    expect(item.spans.getFinishedSpans().map((span) => span.attributes['gymtrack.caller'])).toEqual(callers);
+  });
+});
+
+describe('telemetry route sampling', () => {
+  it('samples application requests and excludes health probes by default', async () => {
+    const item = harness(1, 0, undefined, undefined, 0);
+    for (const [path, route] of [
+      ['/health', '/health'],
+      ['/v1/health/database', '/v1/health/database'],
+      ['/members', '/members'],
+    ] as const) {
+      const response = fakeResponse();
+      invoke(item.telemetry, fakeRequest({ path, route: { path: route } }), response);
+      response.finish();
+    }
+    await item.telemetry.flush();
+
+    expect(item.spans.getFinishedSpans().map((span) => span.attributes['http.route'])).toEqual(['/members']);
+    const logs = item.logs.getFinishedLogRecords().map((record) => JSON.parse(record.body as string));
+    expect(logs.find((log) => log.route === '/members')?.trace_id).toMatch(/^[0-9a-f]{32}$/);
+    expect(
+      logs
+        .filter((log) => log.route !== '/members')
+        .every((log) => !Object.hasOwn(log, 'trace_id')),
+    ).toBe(true);
+  });
+
+  it('applies the configured health ratio independently from application requests', async () => {
+    const item = harness(0, 0, undefined, undefined, 1);
+    for (const [path, route] of [
+      ['/health', '/health'],
+      ['/members', '/members'],
+    ] as const) {
+      const response = fakeResponse();
+      invoke(item.telemetry, fakeRequest({ path, route: { path: route } }), response);
+      response.finish();
+    }
+    await item.telemetry.flush();
+
+    expect(item.spans.getFinishedSpans().map((span) => span.attributes['http.route'])).toEqual(['/health']);
   });
 });
 

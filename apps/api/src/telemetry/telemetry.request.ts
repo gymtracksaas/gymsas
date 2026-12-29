@@ -49,6 +49,7 @@ const allowedCallers = new Set([
   'web.context',
   'web.dashboard',
   'web.members',
+  'web.memberimports',
   'web.memberships',
   'web.plans',
   'web.deadlines',
@@ -57,6 +58,19 @@ const allowedCallers = new Set([
   'web.roles',
   'web.sites',
   'web.admin',
+  'web.announcements',
+  'web.accesscheck',
+  'web.closures',
+  'web.gymdetails',
+  'web.history',
+  'web.messagetexts',
+  'web.notifications',
+  'web.owneronboarding',
+  'web.profilephotos',
+  'web.session',
+  'web.setupchecklist',
+  'web.subscription',
+  'web.invitations',
   'web.action',
   'probe.synthetic',
 ]);
@@ -103,6 +117,14 @@ export function trustedWebTrace(headers: RequestRouteShape['headers'], key: stri
   const expected = createHmac('sha256', key).update(`${match[1]}.${caller}.${parent}`).digest();
   if (!timingSafeEqual(expected, Buffer.from(match[2], 'hex'))) return undefined;
   return { caller, remoteParent };
+}
+
+const healthProbePath = /^\/(?:v1\/)?health(?:\/database)?\/?(?:\?.*)?$/;
+
+export type RequestKind = 'health' | 'application';
+
+export function requestKindFor(path: unknown): RequestKind {
+  return typeof path === 'string' && healthProbePath.test(path) ? 'health' : 'application';
 }
 
 export function routeTemplateFor(request: RequestRouteShape): string {

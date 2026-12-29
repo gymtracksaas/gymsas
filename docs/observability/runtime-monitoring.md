@@ -19,6 +19,8 @@ This guide owns telemetry configuration, activation, privacy rules, dashboards, 
 3. Compare database p50/p95 by transaction operation and outcome. **Requests with repeated DB operations** counts requests that entered the same instrumented transaction type more than once. Review the sampled traces before optimizing because separate transactions of the same type can be intentional. The transaction metrics cover pool acquisition and application transaction time. Sampled transaction spans show time until the transaction callback starts and time from callback exit until commit or rollback settles. Named operation spans show identity binding and selected SQL operations without recording statement text, parameters, or identities. For pool capacity, review the project's Supabase evidence.
 4. Open **Slow completed API requests** for the route, method, release and transaction counts of calls taking at least one second. When an entry has a trace ID, look it up in Tempo to see the timed database spans. Match trace and release when checking whether a fix helped.
 
+5. Use the application panels `31`–`35` for traffic without health probes or unmatched routes: **Application requests by caller** attributes signed web reads by allowlisted `web.*` caller, **Trace coverage of application requests** shows the share with a sampled trace ID, **Application requests by route** ranks application volume, **Application p95 latency by release** compares releases, and **Application throughput by status class** shows response classes over time. Caller attribution stays empty until `GYMTRACK_TRACE_SIGNING_KEY` is set on both web and API. Trace coverage reflects the serving release's sampling settings.
+
 The Members journey measures a scheduled test account. Real-user page latency and duplicate calls within a real browser session require browser timing instrumentation. PostHog screen events and Sentry errors cover usage and failures today.
 
 DEV latency is not PROD latency: the DEV database (`eu-west-1`) and the API run in different regions, so each statement pays more network time. Compare DEV with DEV.
@@ -50,7 +52,7 @@ Set `GYMTRACK_TELEMETRY_MODE=grafana` and the pair for the environment:
 | Production | `GRAFANA_PROD_OTLP_ENDPOINT`, `GRAFANA_PROD_OTLP_HEADERS` |
 
 - Missing or invalid settings disable export. Production also needs the exact 40-character build SHA from `VERCEL_GIT_COMMIT_SHA`, or from `GYMTRACK_TELEMETRY_RELEASE` for a CLI build.
-- Traces are sampled at 10% by default (`GYMTRACK_TELEMETRY_TRACE_SAMPLE_RATIO`). See the [API env template](../../apps/api/.env.example).
+- Application requests are traced at 100% by default (`GYMTRACK_TELEMETRY_TRACE_SAMPLE_RATIO=1`); `GET /health` and `GET /health/database` probes are traced at 0% by default (`GYMTRACK_TELEMETRY_HEALTH_TRACE_SAMPLE_RATIO=0`). Both ratios accept `0`–`1` and decide deterministically from the trace ID. Lower the application ratio if trace ingestion grows; at the 2026-12-29 baseline the account used 0.030 GB of the 50 GB trace allowance. See the [API env template](../../apps/api/.env.example).
 - Requests trigger a background flush at most once every 15 seconds per instance. Server errors, aborted requests and late database work flush at once. A short-lived instance may still lose buffered telemetry.
 - Database URLs with `sslmode=require` use `verify-full`. For `*.pooler.supabase.com`, the API uses the [Supabase Root 2021 CA](https://supabase-downloads.s3-ap-southeast-1.amazonaws.com/prod/ssl/prod-ca-2021.crt) bundled in `supabase-root.ts` and verifies the hostname. Refresh it before the provider rotates its CA. Other hosts use the runtime trust store.
 
@@ -306,7 +308,7 @@ They carry no token, subject, email, tenant, member or amount data. Match the op
 
 The web joins simultaneous reads of the same key set into one request and caches nothing beyond it, so freshness, expiry and signature checks stay with Supabase Auth. The API verifier is separate and still enforces issuer, audience and role.
 
-**Optional web-to-API correlation:** set the same random `GYMTRACK_TRACE_SIGNING_KEY` (at least 32 random bytes as hex) on the web and API servers of one environment. Use different keys for DEV and PROD, and never expose one to the browser. The API accepts a signature for 60 seconds. A missing, invalid or expired one gives an independent trace. The trace and caller are diagnostic only.
+**Optional web-to-API correlation:** set the same random `GYMTRACK_TRACE_SIGNING_KEY` (at least 32 random bytes as hex) on the web and API servers of one environment. Use different keys for DEV and PROD, and never expose one to the browser. The API accepts a signature for 60 seconds. A missing, invalid or expired one gives an independent trace. The trace and caller are diagnostic only. Authenticated web read resources map to the allowlisted lowercase `web.*` caller names in `apps/web/src/lib/api/server-api.ts` and `apps/api/src/telemetry/telemetry.request.ts`; add both sides together for a new read resource.
 
 ## Update the dashboard and alert rules
 

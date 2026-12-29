@@ -162,14 +162,14 @@ describe('telemetry settings', () => {
   });
 
   it.each(['-0.1', '1.1', 'not-a-number', ''])(
-    'rejects invalid sample ratio %j except an absent value',
+    'rejects invalid application sample ratio %j except an absent value',
     (ratio) => {
       const settings = readTelemetrySettings({
         ...localCredentials,
         GYMTRACK_TELEMETRY_TRACE_SAMPLE_RATIO: ratio,
       });
       if (ratio === '') {
-        expect(settings).toMatchObject({ enabled: true, traceSampleRatio: 0.1 });
+        expect(settings).toMatchObject({ enabled: true, traceSampleRatio: 1 });
       } else {
         expect(settings).toMatchObject({
           enabled: false,
@@ -179,12 +179,39 @@ describe('telemetry settings', () => {
     },
   );
 
+  it.each(['-0.1', '1.1', 'not-a-number'])(
+    'rejects invalid health sample ratio %j',
+    (ratio) => {
+      expect(
+        readTelemetrySettings({
+          ...localCredentials,
+          GYMTRACK_TELEMETRY_HEALTH_TRACE_SAMPLE_RATIO: ratio,
+        }),
+      ).toMatchObject({ enabled: false, reason: 'invalid-trace-sample-ratio' });
+    },
+  );
+
+  it('uses separate application and health trace sampling ratios', () => {
+    expect(
+      readTelemetrySettings({
+        ...localCredentials,
+        GYMTRACK_TELEMETRY_TRACE_SAMPLE_RATIO: '0.25',
+        GYMTRACK_TELEMETRY_HEALTH_TRACE_SAMPLE_RATIO: '0.01',
+      }),
+    ).toMatchObject({
+      enabled: true,
+      traceSampleRatio: 0.25,
+      healthTraceSampleRatio: 0.01,
+    });
+  });
+
   it('enables local development with local credentials only', () => {
     expect(readTelemetrySettings(localCredentials)).toEqual({
       enabled: true,
       endpoint: 'https://otlp-gateway-prod-eu-west-0.grafana.net/otlp',
       headers: { Authorization: 'Basic synthetic-local' },
-      traceSampleRatio: 0.1,
+      traceSampleRatio: 1,
+      healthTraceSampleRatio: 0,
       environment: 'development',
       release: 'local-dev',
     });
@@ -213,7 +240,8 @@ describe('telemetry settings', () => {
       enabled: true,
       endpoint: 'https://otlp-gateway-prod-eu-west-0.grafana.net/otlp',
       headers: { Authorization: 'Basic synthetic-hosted' },
-      traceSampleRatio: 0.1,
+      traceSampleRatio: 1,
+      healthTraceSampleRatio: 0,
       environment: 'development',
       release: 'abc123',
     });
