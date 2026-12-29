@@ -32,5 +32,8 @@ export const memberArchiveEvents = pgSchema('app').table(
       foreignColumns: [customers.organizationId, customers.id],
     }).onDelete('restrict'),
     index('member_archive_events_customer_idx').on(t.organizationId, t.customerId, t.id),
+    index('member_archive_events_automatic_org_idx')
+      .on(t.organizationId, t.occurredAt.desc(), t.id.desc())
+      .where(sql`${t.origin} = 'automatic'`),
   ],
 );

@@ -1,4 +1,5 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { and, eq, sql } from 'drizzle-orm';
 import type { AuthenticatedUser } from '../auth/auth-user.js';
 import { RbacRolloutState } from '../authorization/rbac-rollout.js';
@@ -54,6 +55,7 @@ export class MembersWriteService {
   constructor(
     private readonly database: DatabaseService,
     private readonly rbacRollout: RbacRolloutState = RbacRolloutState.disabled(),
+    @Optional() private readonly config?: ConfigService,
   ) {}
 
   async create(user: AuthenticatedUser, organizationHeader: unknown, body: unknown, rawKey?: unknown):
@@ -187,7 +189,11 @@ export class MembersWriteService {
     body: unknown,
     archived: boolean,
   ): Promise<Member> {
-    return setMemberArchived(this.database, this.rbacRollout, user, { organizationHeader, memberId, key, body, archived });
+    return setMemberArchived(
+      this.database, this.rbacRollout, user,
+      { organizationHeader, memberId, key, body, archived },
+      this.config,
+    );
   }
 
   async patch(

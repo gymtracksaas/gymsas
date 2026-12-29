@@ -1,10 +1,12 @@
-import { Body, Controller, Get, Header, Headers, HttpCode, HttpStatus, Param, Patch, Post, Req, Res } from '@nestjs/common';
+import { Body, Controller, Get, Header, Headers, HttpCode, HttpStatus, Optional, Param, Patch, Post, Req, Res } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { CurrentUser } from '../auth/current-user.decorator.js';
 import { CredentialGateInService, CredentialGateInTransaction } from '../auth/auth.module.js';
 import type { AuthenticatedUser } from '../auth/auth-user.js';
+import { CustomerDomainError } from '../customer-domain/errors/customer-domain.error.js';
 import { CustomerDomainHttp, enumValue, memberQuery, organizationHeader, queryRecord, rawCustomerQuery, uuid } from '../customer-domain/index.js';
 import { boundedRead } from '../database/read-budget.js';
+import { MemberAutoArchiveService } from '../member-auto-archive/member-auto-archive.service.js';
 import { reminderKind } from '../member-reminders/member-reminders.js';
 import { memberIncludes, MembersReadService } from './members-read.service.js';
 import { MembersWriteService } from './members-write.service.js';
@@ -30,7 +32,13 @@ export class MembersController {
     private readonly reads: MembersReadService,
     private readonly writes: MembersWriteService,
     private readonly registerAndCollect: RegisterAndCollectService,
+    @Optional() private readonly autoArchive?: MemberAutoArchiveService,
   ) {}
+
+  private autoArchiveService(): MemberAutoArchiveService {
+    if (!this.autoArchive) throw new CustomerDomainError('INTERNAL_ERROR');
+    return this.autoArchive;
+  }
 
   @Get()
   @CredentialGateInService()
@@ -56,6 +64,33 @@ export class MembersController {
   lookupRegistrationReceipt(@CurrentUser() user: AuthenticatedUser, @Headers('x-organization-id') rawOrganizationId: unknown,
     @Headers('idempotency-key') key: unknown, @Res({ passthrough: true }) response: Response) {
     return boundedRead(response, (budget) => this.registerAndCollect.lookupReceipt(user, rawOrganizationId, key, budget));
+  }
+
+  @Get('auto-archive/upcoming')
+  @CredentialGateInService()
+  @Header('Cache-Control', 'private, no-store')
+  autoArchiveUpcoming(@CurrentUser() user: AuthenticatedUser, @Headers('x-organization-id') rawOrganizationId: unknown,
+    @Req() request: Request, @Res({ passthrough: true }) response: Response) {
+    return boundedRead(response, (budget) =>
+      this.autoArchiveService().upcoming(user, rawOrganizationId, request.originalUrl, budget));
+  }
+
+  @Get('auto-archive/archived')
+  @CredentialGateInService()
+  @Header('Cache-Control', 'private, no-store')
+  autoArchiveArchived(@CurrentUser() user: AuthenticatedUser, @Headers('x-organization-id') rawOrganizationId: unknown,
+    @Req() request: Request, @Res({ passthrough: true }) response: Response) {
+    return boundedRead(response, (budget) =>
+      this.autoArchiveService().archived(user, rawOrganizationId, request.originalUrl, budget));
+  }
+
+  @CredentialGateInTransaction()
+  @Post(':memberId/auto-archive/keep')
+  @HttpCode(HttpStatus.OK)
+  @Header('Cache-Control', 'private, no-store')
+  keepMember(@CurrentUser() user: AuthenticatedUser, @Headers('x-organization-id') rawOrganizationId: unknown,
+    @Param('memberId') rawMemberId: unknown, @Body() body: unknown) {
+    return this.autoArchiveService().keep(user, rawOrganizationId, rawMemberId, body);
   }
 
   @Get(':memberId')

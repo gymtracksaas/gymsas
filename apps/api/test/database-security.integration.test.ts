@@ -1638,15 +1638,12 @@ describe('Admin Lite reconciliation paths', () => {
     if (!name) throw new Error(`Missing migration ${prefix}`);
     return readFileSync(new URL(name, migrationDir), 'utf8');
   };
-  // The role is created once per cluster by the top-level suite; reuse it when
-  // building additional databases in the same cluster.
-  const guardRuntimeRole = (sqlText: string) =>
+  const guardClusterRoles = (sqlText: string) =>
     sqlText.replace(
-      /CREATE ROLE gymtrack_runtime[\s\S]*?NOINHERIT;/,
-      () => `DO $$ BEGIN
-        IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'gymtrack_runtime') THEN
-          CREATE ROLE gymtrack_runtime NOLOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB
-            NOCREATEROLE NOREPLICATION NOINHERIT;
+      /CREATE ROLE (gymtrack_(?:runtime|archive))[\s\S]*?NOINHERIT;/,
+      (statement: string, role: string) => `DO $$ BEGIN
+        IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '${role}') THEN
+          ${statement}
         END IF;
       END $$;`,
     );
@@ -1686,7 +1683,7 @@ describe('Admin Lite reconciliation paths', () => {
     }
     // Migration 4 with a guarded role creation, then the documented partial
     // Admin Lite footprint without a history entry and without the six policies.
-    await transitional.unsafe(guardRuntimeRole(readMigration('20261001100914')));
+    await transitional.unsafe(guardClusterRoles(readMigration('20261001100914')));
     await transitional`INSERT INTO supabase_migrations.schema_migrations VALUES ('20261001100914')`;
     await transitional.unsafe(
       readFileSync(
@@ -1848,7 +1845,7 @@ describe('Admin Lite reconciliation paths', () => {
     for (const name of readdirSync(migrationDir)
       .filter((entry) => entry.endsWith('.sql') && entry.slice(0, 14) > '20261002182000')
       .sort()) {
-      await transitional.unsafe(readFileSync(new URL(name, migrationDir), 'utf8'));
+      await transitional.unsafe(guardClusterRoles(readFileSync(new URL(name, migrationDir), 'utf8')));
       await transitional`INSERT INTO supabase_migrations.schema_migrations VALUES (${name.slice(0, 14)})`;
       await expect(verifyBefore()).resolves.toMatchObject({ runtimeApplied: true });
     }
