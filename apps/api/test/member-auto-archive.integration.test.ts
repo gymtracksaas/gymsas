@@ -823,11 +823,14 @@ describe('automatic archive storage', () => {
       'SELECT * FROM app.customers',
       'SELECT * FROM private.member_auto_archive_work',
       'SELECT * FROM private.member_auto_archive_digests',
+      'SELECT * FROM private.trial_alerts',
+      'SELECT * FROM private.approval_trials',
     ]) {
       await expect(archiveDb.unsafe(query)).rejects.toMatchObject({ code: '42501' });
     }
     expect(await archiveDb`SELECT count(*)::int AS count FROM private.member_auto_archive_lease`).toHaveLength(1);
     for (const query of [
+      sql`SELECT private.deliver_trial_alerts()`,
       sql`SELECT private.claim_member_auto_archive_batch(1)`,
       sql`SELECT private.apply_member_auto_archive_batch('[]'::jsonb)`,
       sql`SELECT private.report_member_auto_archive_alert('failed')`,

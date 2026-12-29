@@ -701,6 +701,23 @@ describe('the approval provisioning flow against real PostgreSQL', () => {
       WHERE t.operation_id = ${operationId}`;
     expect(trials).toEqual([{ starts_at: completedGate.completed_at, member_limit: 300, is_trial: true, deadline_ok: true, alerts: 3 }]);
 
+    await harness.admin.begin(async (tx) => {
+      const [trial] = await tx`SELECT subscription_id FROM private.approval_trials
+        WHERE operation_id = ${operationId}`;
+      await tx`UPDATE private.trial_alerts SET due_at = now() - interval '1 day'
+        WHERE subscription_id = ${trial.subscription_id}`;
+      await tx`SELECT private.deliver_trial_alerts()`;
+      await tx`SELECT private.deliver_trial_alerts()`;
+      const eventPattern = `trial:${trial.subscription_id}:%`;
+      const ownerAlerts = await tx`SELECT n.event_key FROM app.staff_notifications n
+        JOIN app.staff_memberships m ON m.id = n.staff_membership_id
+        WHERE m.auth_user_id = ${ownerId} AND n.event_key LIKE ${eventPattern}`;
+      expect(ownerAlerts).toHaveLength(3);
+      const adminAlerts = await tx`SELECT event_key FROM private.platform_notifications
+        WHERE auth_user_id = ${customerFixture.platformOnly} AND event_key LIKE ${eventPattern}`;
+      expect(adminAlerts).toEqual([{ event_key: expect.stringMatching(/:0$/) }]);
+    });
+
     const cutoffSeconds = Math.floor(
       completedGate.invalid_before.getTime() / 1000,
     );
