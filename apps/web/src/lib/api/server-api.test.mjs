@@ -15,6 +15,9 @@ import {
   sanitizeApiErrorCode,
   tryRequestGymtrackApi,
   tryRequestGymtrackDeadlineCsv,
+  tryRequestGymtrackImportConfirmDraft,
+  tryRequestGymtrackImportContinueDraft,
+  tryRequestGymtrackImportRefusedCsv,
   VERCEL_PROTECTION_BYPASS_HEADER,
 } from "./server-api.ts";
 
@@ -579,6 +582,112 @@ test("deadline export preserves the typed size rejection", async () => {
       assert.equal(result.error.status, 413);
       assert.equal(result.error.code, "DEADLINE_EXPORT_TOO_LARGE");
     }
+  });
+});
+
+test("member import confirm and continue allow two minutes to process a group", async () => {
+  await withApiEnv({ NEXT_PUBLIC_API_URL: "https://api.example.test" }, async () => {
+    const timeouts = [];
+    const originalTimeout = AbortSignal.timeout;
+    AbortSignal.timeout = (ms) => {
+      timeouts.push(ms);
+      return new AbortController().signal;
+    };
+    const seen = [];
+    const draftId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+    const organizationId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+    const fetcher = async (url, init) => {
+      seen.push({ url, method: init.method, organization: init.headers["x-organization-id"] });
+      return Response.json({ draftId, status: "imported" });
+    };
+    try {
+      for (const [request, action] of [
+        [tryRequestGymtrackImportConfirmDraft, "import"],
+        [tryRequestGymtrackImportContinueDraft, "continue"],
+      ]) {
+        const result = await request(draftId, { organizationId, resolveAuth: authenticated, fetcher });
+        assert.equal(result.ok, true);
+        assert.equal(seen.at(-1).url, `https://api.example.test/member-imports/drafts/${draftId}/${action}`);
+        assert.equal(seen.at(-1).method, "POST");
+        assert.equal(seen.at(-1).organization, organizationId);
+      }
+    } finally {
+      AbortSignal.timeout = originalTimeout;
+    }
+    assert.deepEqual(timeouts, [120_000, 120_000]);
+  });
+});
+
+test("member import refused CSV streams the body and propagates client abort", async () => {
+  await withApiEnv({ NEXT_PUBLIC_API_URL: "https://api.example.test" }, async () => {
+    const originalTimeout = AbortSignal.timeout;
+    const timeoutCalls = [];
+    AbortSignal.timeout = (ms) => {
+      timeoutCalls.push(ms);
+      return new AbortController().signal;
+    };
+    const client = new AbortController();
+    const body = new ReadableStream();
+    let upstreamSignal;
+    try {
+      const result = await tryRequestGymtrackImportRefusedCsv(
+        "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+        {
+          organizationId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+          resolveAuth: authenticated,
+          fetcher: async (url, init) => {
+            assert.match(url, /\/member-imports\/drafts\/bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb\/refused\.csv$/);
+            upstreamSignal = init.signal;
+            assert.equal(init.redirect, "error");
+            return new Response(body, { headers: { "content-type": "text/csv; charset=utf-8" } });
+          },
+        },
+        client.signal,
+      );
+      assert.equal(result.ok, true);
+      assert.equal(result.data, body);
+      assert.equal(body.locked, false);
+      assert.deepEqual(timeoutCalls, [120_000]);
+      client.abort();
+      assert.equal(upstreamSignal.aborted, true);
+    } finally {
+      AbortSignal.timeout = originalTimeout;
+    }
+  });
+});
+
+test("member import refused CSV rejects error, wrong media type and missing bodies", async () => {
+  await withApiEnv({ NEXT_PUBLIC_API_URL: "https://api.example.test" }, async () => {
+    const draftId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+    const init = (fetcher) => ({
+      organizationId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      resolveAuth: authenticated,
+      fetcher,
+    });
+    const missing = await tryRequestGymtrackImportRefusedCsv(
+      draftId,
+      init(async () => Response.json({ code: "NOT_FOUND" }, { status: 404 })),
+      new AbortController().signal,
+    );
+    assert.equal(missing.ok, false);
+    if (!missing.ok) {
+      assert.equal(missing.error.status, 404);
+      assert.equal(missing.error.code, "NOT_FOUND");
+    }
+    const wrongType = await tryRequestGymtrackImportRefusedCsv(
+      draftId,
+      init(async () => new Response("<html>", { headers: { "content-type": "text/html" } })),
+      new AbortController().signal,
+    );
+    assert.equal(wrongType.ok, false);
+    if (!wrongType.ok) assert.equal(wrongType.error.code, MALFORMED_RESPONSE_CODE);
+    const noBody = await tryRequestGymtrackImportRefusedCsv(
+      draftId,
+      init(async () => new Response(null, { status: 200, headers: { "content-type": "text/csv" } })),
+      new AbortController().signal,
+    );
+    assert.equal(noBody.ok, false);
+    if (!noBody.ok) assert.equal(noBody.error.code, MALFORMED_RESPONSE_CODE);
   });
 });
 

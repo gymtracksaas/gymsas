@@ -11,7 +11,7 @@ const entry = (overrides = {}) => ({
   target: { type: "member", id: id(3), name: null },
   membershipId: null, amountMinor: null, reason: null,
   changes: [{ field: "phone", from: "+212600000001", to: "+212600000002" }],
-  erasedFields: [], permissions: null, sites: null, duplicateCodes: [], membershipTerms: null, messageText: null, importSummary: null, ...overrides,
+  erasedFields: [], permissions: null, sites: null, duplicateCodes: [], membershipTerms: null, messageText: null, importSummary: null, importResult: null, ...overrides,
 });
 const page = (items, overrides = {}) => ({ items, hasNewer: false, hasOlder: true, ...overrides });
 
@@ -21,12 +21,13 @@ test("a valid page keeps every field and drops what it does not know", () => {
     amountMinor: "20000", membershipId: id(5), reason: "Erreur", duplicateCodes: ["124", "126"],
     messageText: { message: "ending", language: "darija" },
     membershipTerms: { planName: "Mensuel", priceMinor: "20000", startDate: "2026-12-01", endDate: "2026-12-31" },
+    importResult: { imported: 185, refused: 7, skipped: 3, waiting: 0 },
   });
   assert.deepEqual(historyPageValidator()(page([{ ...full, future: "value" }])), page([full]));
   const empty = entry({ actor: null, member: null, siteId: null, changes: [] });
   assert.deepEqual(historyPageValidator()(page([empty])).items, [empty]);
-  const { duplicateCodes, membershipTerms, messageText, importSummary, ...previous } = entry();
-  assert.deepEqual(historyPageValidator()(page([previous])).items, [{ ...previous, duplicateCodes, membershipTerms, messageText, importSummary }], "an API without these fields stays valid");
+  const { duplicateCodes, membershipTerms, messageText, importSummary, importResult, ...previous } = entry();
+  assert.deepEqual(historyPageValidator()(page([previous])).items, [{ ...previous, duplicateCodes, membershipTerms, messageText, importSummary, importResult }], "an API without these fields stays valid");
 });
 
 test("an action, a type or a changed field added later does not refuse the page", () => {
@@ -56,6 +57,11 @@ test("a malformed page is refused", () => {
     { importSummary: { totalRows: 200, readyRows: 185, duplicateRows: 8, errorRows: 4, skippedRows: 3, correctedRows: "2" } },
     { importSummary: { totalRows: 200, readyRows: 185, duplicateRows: 8, errorRows: 4, skippedRows: -1, correctedRows: 2 } },
     { importSummary: { totalRows: 200, readyRows: 185, duplicateRows: 8, errorRows: 4, skippedRows: 1.5, correctedRows: 2 } },
+    { importResult: "185" }, { importResult: { imported: 185 } },
+    { importResult: { imported: 185, refused: 7, skipped: 3, waiting: "0" } },
+    { importResult: { imported: 185, refused: 7, skipped: -1, waiting: 0 } },
+    { importResult: { imported: 185, refused: 7, skipped: 3, waiting: 1.5 } },
+    { importResult: { imported: 2001, refused: 0, skipped: 0, waiting: 0 } },
   ]) assert.throws(() => validate(page([entry(overrides)])), undefined, JSON.stringify(overrides));
 });
 

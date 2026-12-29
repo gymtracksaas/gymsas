@@ -25,8 +25,10 @@ import {
   type ImportDraftList,
   type ImportTargetField,
   type MemberImportInspectResult,
+  type MemberImportResult,
 } from "../contracts";
 import { MemberImportDraftWorkspace } from "./member-import-draft-workspace";
+import { MemberImportResultWorkspace } from "./member-import-result-workspace";
 
 interface SiteOption {
   id: string;
@@ -38,10 +40,12 @@ const MAX_CLIENT_BYTES = 5_242_880;
 
 export function MemberImportWorkspace({
   initialDraftId,
+  initialResultId,
   organizationId,
   sites,
 }: {
   initialDraftId: string | null;
+  initialResultId: string | null;
   organizationId: string;
   sites: SiteOption[];
 }) {
@@ -57,6 +61,8 @@ export function MemberImportWorkspace({
   const [inspected, setInspected] = useState<MemberImportInspectResult | null>(null);
   const [mapping, setMapping] = useState<Array<ImportTargetField | null>>([]);
   const [activeDraftId, setActiveDraftId] = useState<string | null>(initialDraftId);
+  const [activeResultId, setActiveResultId] = useState<string | null>(initialResultId);
+  const [initialResult, setInitialResult] = useState<MemberImportResult | null>(null);
   const [draftList, setDraftList] = useState<ImportDraftList | null>(null);
   const [draftsLoading, setDraftsLoading] = useState(true);
   const [draftsError, setDraftsError] = useState<string | null>(null);
@@ -99,12 +105,12 @@ export function MemberImportWorkspace({
   }, [organizationId]);
 
   useEffect(() => {
-    if (activeDraftId) return;
+    if (activeDraftId || activeResultId) return;
     const timer = setTimeout(() => {
       void fetchDrafts();
     }, 0);
     return () => clearTimeout(timer);
-  }, [activeDraftId, fetchDrafts]);
+  }, [activeDraftId, activeResultId, fetchDrafts]);
 
   function siteTimezone(targetSiteId: string): string {
     return sites.find((site) => site.id.toLowerCase() === targetSiteId.toLowerCase())?.timezone ?? MOROCCO_TIME_ZONE;
@@ -112,17 +118,44 @@ export function MemberImportWorkspace({
 
   function openDraft(draftId: string) {
     setActiveDraftId(draftId);
+    setActiveResultId(null);
+    setInitialResult(null);
     setDraftNotice(null);
     const url = new URL(window.location.href);
+    url.searchParams.delete("result");
     url.searchParams.set("draft", draftId);
     window.history.replaceState(null, "", `${url.pathname}${url.search}`);
   }
 
   function closeDraft(notice?: string) {
     setActiveDraftId(null);
+    setActiveResultId(null);
+    setInitialResult(null);
     if (notice) setDraftNotice(notice);
     const url = new URL(window.location.href);
     url.searchParams.delete("draft");
+    url.searchParams.delete("result");
+    window.history.replaceState(null, "", `${url.pathname}${url.search}`);
+    setDraftsLoading(true);
+    setDraftsError(null);
+  }
+
+  function openResult(draftId: string, result?: MemberImportResult) {
+    setActiveDraftId(null);
+    setActiveResultId(draftId);
+    setInitialResult(result ?? null);
+    setDraftNotice(null);
+    const url = new URL(window.location.href);
+    url.searchParams.delete("draft");
+    url.searchParams.set("result", draftId);
+    window.history.replaceState(null, "", `${url.pathname}${url.search}`);
+  }
+
+  function closeResult() {
+    setActiveResultId(null);
+    setInitialResult(null);
+    const url = new URL(window.location.href);
+    url.searchParams.delete("result");
     window.history.replaceState(null, "", `${url.pathname}${url.search}`);
     setDraftsLoading(true);
     setDraftsError(null);
@@ -269,12 +302,26 @@ export function MemberImportWorkspace({
     );
   }
 
+  if (activeResultId) {
+    return (
+      <MemberImportResultWorkspace
+        key={activeResultId}
+        draftId={activeResultId}
+        initialResult={initialResult}
+        onBack={closeResult}
+        organizationId={organizationId}
+        sites={sites}
+      />
+    );
+  }
+
   if (activeDraftId) {
     return (
       <MemberImportDraftWorkspace
         draftId={activeDraftId}
         organizationId={organizationId}
         onBack={closeDraft}
+        onImported={(result) => openResult(result.draftId, result)}
         sites={sites}
       />
     );
@@ -315,7 +362,7 @@ export function MemberImportWorkspace({
         <div className="flex items-start gap-2.5 rounded-xl border border-border bg-muted/40 p-3.5 text-sm text-muted-foreground">
           <Info aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-primary" />
           <p>
-            <strong className="font-medium text-foreground">Formule et Date de fin :</strong> indiquez les deux pour importer un abonnement actif jusqu’à cette date, la formule seule pour appliquer sa durée par défaut, ou laissez les deux vides pour importer le membre sans abonnement.
+            <strong className="font-medium text-foreground">Membres sans abonnement :</strong> cet import enregistre uniquement les fiches membres. Les colonnes Formule et Date de fin sont ignorées et aucun abonnement ni montant impayé n’est créé ; les membres apparaissent « Sans abonnement ».
           </p>
         </div>
       </Card>
