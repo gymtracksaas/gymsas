@@ -101,3 +101,104 @@ test("photo route refuses an unexpected API photo and returns the saved version"
   assert.deepEqual(await saved.result.json(), { photoVersion: VERSION });
   assert.equal((await relay(Response.json({}), upload)).result.status, 502);
 });
+
+const PHOTO_ROUTE_AUTH = "test:photo-route-auth";
+module.registerHooks({
+  resolve(specifier, context, nextResolve) {
+    if (specifier === "./auth.ts" && context.parentURL?.endsWith("/server-api.ts")) return { url: PHOTO_ROUTE_AUTH, shortCircuit: true };
+    return nextResolve(specifier, context);
+  },
+  load(url, context, nextLoad) {
+    if (url === PHOTO_ROUTE_AUTH) return { format: "module", source: "export const getRequestAuth = () => globalThis.__photoRouteTestAuth();", shortCircuit: true };
+    return nextLoad(url, context);
+  },
+});
+globalThis.__photoRouteTestAuth = () => ({
+  user: { id: "00000000-0000-4000-8000-000000000002", email: null },
+  accessToken: "photo-route-test-token",
+});
+
+async function withRealApi(fetchImpl, fn) {
+  const previousFetch = globalThis.fetch;
+  const previousBase = process.env.NEXT_PUBLIC_API_URL;
+  globalThis.fetch = fetchImpl;
+  process.env.NEXT_PUBLIC_API_URL = "https://api.example.test";
+  try {
+    return await fn();
+  } finally {
+    globalThis.fetch = previousFetch;
+    if (previousBase === undefined) delete process.env.NEXT_PUBLIC_API_URL;
+    else process.env.NEXT_PUBLIC_API_URL = previousBase;
+  }
+}
+
+test("organization logo GET uses the real photo transport", async () => {
+  const seen = [];
+  const result = await withRealApi(async (url, init) => {
+    seen.push({ url, init });
+    return image();
+  }, async () => handlePhotoRoute(new Request(`http://localhost/api/profile-photos/organization?organization=${ORGANIZATION}&v=${VERSION}`), "organization"));
+  assert.equal(result.status, 200);
+  assert.equal(result.headers.get("cache-control"), "private, no-cache");
+  assert.equal(result.headers.get("etag"), `"${VERSION}"`);
+  assert.deepEqual([...new Uint8Array(await result.arrayBuffer())], [1, 2, 3]);
+  assert.equal(seen.length, 1);
+  assert.equal(seen[0].url, "https://api.example.test/profile-photos/organization");
+  assert.equal(seen[0].init.method, "GET");
+  const headers = new Headers(seen[0].init.headers);
+  assert.equal(headers.get("x-organization-id"), ORGANIZATION);
+  assert.equal(headers.get("authorization"), "Bearer photo-route-test-token");
+});
+
+test("organization logo PUT uses the real photo transport", async () => {
+  const seen = [];
+  const result = await withRealApi(async (url, init) => {
+    seen.push({ url, init });
+    return Response.json({ photoVersion: VERSION });
+  }, async () => handlePhotoRoute(new Request(`http://localhost/api/profile-photos/organization?organization=${ORGANIZATION}`, {
+    method: "PUT",
+    body: new Uint8Array([4, 5, 6]),
+    headers: { "Content-Type": "image/png" },
+  }), "organization"));
+  assert.equal(result.status, 200);
+  assert.deepEqual(await result.json(), { photoVersion: VERSION });
+  assert.equal(seen.length, 1);
+  assert.equal(seen[0].url, "https://api.example.test/profile-photos/organization");
+  assert.equal(seen[0].init.method, "PUT");
+  assert.deepEqual([...seen[0].init.body], [4, 5, 6]);
+  const headers = new Headers(seen[0].init.headers);
+  assert.equal(headers.get("x-organization-id"), ORGANIZATION);
+  assert.equal(headers.get("content-type"), "image/png");
+});
+
+test("organization logo DELETE uses the real photo transport", async () => {
+  const seen = [];
+  const result = await withRealApi(async (url, init) => {
+    seen.push({ url, init });
+    return new Response(null, { status: 204 });
+  }, async () => handlePhotoRoute(new Request(`http://localhost/api/profile-photos/organization?organization=${ORGANIZATION}`, { method: "DELETE" }), "organization"));
+  assert.equal(result.status, 204);
+  assert.equal(seen.length, 1);
+  assert.equal(seen[0].url, "https://api.example.test/profile-photos/organization");
+  assert.equal(seen[0].init.method, "DELETE");
+  assert.equal(new Headers(seen[0].init.headers).get("x-organization-id"), ORGANIZATION);
+});
+
+test("organization logo route refuses missing or invalid organization without a request", async () => {
+  let calls = 0;
+  await withRealApi(async () => {
+    calls += 1;
+    return image();
+  }, async () => {
+    for (const [url, init] of [
+      ["http://localhost/api/profile-photos/organization", {}],
+      ["http://localhost/api/profile-photos/organization?organization=bad-id", {}],
+      ["http://localhost/api/profile-photos/organization", { method: "DELETE" }],
+      ["http://localhost/api/profile-photos/organization?organization=bad-id", { method: "PUT", body: new Uint8Array([1]), headers: { "Content-Type": "image/png" } }],
+    ]) {
+      const result = await handlePhotoRoute(new Request(url, init), "organization");
+      assert.equal(result.status, 400, url);
+    }
+  });
+  assert.equal(calls, 0);
+});
