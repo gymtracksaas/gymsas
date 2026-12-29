@@ -1,6 +1,7 @@
 import {
   createInstanceStart,
   httpMethodFor,
+  isAuthProbeCompletion,
   requestKindFor,
   routeTemplateFor,
   statusClassFor,
@@ -64,6 +65,24 @@ describe('telemetry request attributes', () => {
     expect(statusClassFor(99)).toBe('unknown');
     expect(statusClassFor(undefined)).toBe('unknown');
     expect(statusClassFor(200.5)).toBe('unknown');
+  });
+
+  it('recognizes only the unauthenticated GET context probe as the scheduled auth probe', () => {
+    expect(isAuthProbeCompletion({
+      method: 'GET',
+      route: '/v1/me/context',
+      status: 401,
+      authFailure: 'missing_bearer',
+    })).toBe(true);
+    for (const input of [
+      { method: 'POST', route: '/v1/me/context', status: 401, authFailure: 'missing_bearer' as const },
+      { method: 'GET', route: '/members', status: 401, authFailure: 'missing_bearer' as const },
+      { method: 'GET', route: '/v1/me/context', status: 200, authFailure: undefined },
+      { method: 'GET', route: '/v1/me/context', status: 401, authFailure: 'malformed_bearer' as const },
+      { method: 'GET', route: '/v1/me/context', status: 401, authFailure: 'invalid_token' as const },
+    ]) {
+      expect(isAuthProbeCompletion(input)).toBe(false);
+    }
   });
 
   it('reports a bounded startup time once per instance', () => {

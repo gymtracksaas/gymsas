@@ -304,6 +304,28 @@ describe('telemetry request observations', () => {
     expect(JSON.stringify([logs, metrics, item.spans.getFinishedSpans().map((span) => span.attributes)])).not.toContain('private');
   });
 
+  it('marks only unauthenticated GET context 401 responses as the auth-api probe', async () => {
+    const item = harness();
+    const cases = [
+      { route: '/v1/me/context', method: 'GET', status: 401, category: 'missing_bearer' as const, probe: 'auth-api' },
+      { route: '/v1/me/context', method: 'GET', status: 401, category: 'malformed_bearer' as const, probe: undefined },
+      { route: '/v1/me/context', method: 'GET', status: 401, category: 'invalid_token' as const, probe: undefined },
+      { route: '/v1/me/context', method: 'GET', status: 200, category: undefined, probe: undefined },
+      { route: '/members', method: 'GET', status: 401, category: 'missing_bearer' as const, probe: undefined },
+      { route: '/v1/me/context', method: 'POST', status: 401, category: 'missing_bearer' as const, probe: undefined },
+    ];
+    for (const entry of cases) {
+      const request = fakeRequest({ method: entry.method, path: entry.route, route: { path: entry.route } });
+      const response = fakeResponse(entry.status);
+      invoke(item.telemetry, request, response);
+      if (entry.category) authenticationFailures.set(request, entry.category);
+      response.finish();
+    }
+    await item.telemetry.flush();
+    const logs = item.logs.getFinishedLogRecords().map((record) => JSON.parse(String(record.body)) as Record<string, unknown>);
+    expect(logs.map(({ probe }) => probe)).toEqual(cases.map(({ probe }) => probe));
+  });
+
   it('marks only the first request of an instance and reports the startup time measured when it became ready', async () => {
     let uptime = 1234.6;
     const item = harness(1, 0, undefined, () => uptime);

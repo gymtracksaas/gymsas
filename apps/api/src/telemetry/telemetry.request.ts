@@ -187,6 +187,20 @@ export function requestKindFor(path: unknown): RequestKind {
   return typeof path === 'string' && healthProbePath.test(path) ? 'health' : 'application';
 }
 
+const authProbeRoute = '/v1/me/context';
+
+export function isAuthProbeCompletion(input: {
+  method: string;
+  route: string;
+  status: number | undefined;
+  authFailure: AuthenticationFailure | undefined;
+}): boolean {
+  return input.method === 'GET' &&
+    input.route === authProbeRoute &&
+    input.status === 401 &&
+    input.authFailure === 'missing_bearer';
+}
+
 export function routeTemplateFor(request: RequestRouteShape): string {
   const path = request.route?.path;
   const routePath: unknown = Array.isArray(path) ? path[0] : path;
