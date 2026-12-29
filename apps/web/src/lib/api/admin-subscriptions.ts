@@ -58,6 +58,8 @@ export interface GymSubscriptionPayment {
 }
 
 export interface GymSubscriptionExtension {
+  readonly trialPrevious?: string | null;
+  readonly trialDeadline?: string | null;
   readonly id: string;
   readonly subscriptionId: string;
   readonly days: number;
@@ -185,6 +187,8 @@ function normalizeExtension(value: unknown): GymSubscriptionExtension {
     subscriptionId: contractText(record, "subscriptionId", context),
     days,
     reason: contractText(record, "reason", context),
+    trialPrevious: record.trialPrevious == null ? null : contractTimestamp(record, "trialPrevious", context),
+    trialDeadline: record.trialDeadline == null ? null : contractTimestamp(record, "trialDeadline", context),
     createdByLabel: contractText(record, "createdByLabel", context),
     createdAt: contractTimestamp(record, "createdAt", context),
   };
@@ -396,10 +400,10 @@ export async function assignGymSubscription(
 }
 
 export async function changeGymSubscriptionEnd(
-  organizationId: string, subscriptionId: string, endsOn: string | undefined, deps: AdminRequestDependencies = {},
+  organizationId: string, subscriptionId: string, endsOn: string | undefined | { days: number; reason: string; expectedEndsAt: string }, deps: AdminRequestDependencies = {},
 ): Promise<GymSubscriptionSection> {
   return normalizeGymSubscriptionSection(await requestAdminApi<unknown>(subscriptionsPath(organizationId, subscriptionId), {
-    ...deps, method: "PATCH", body: { endsOn: trimmed(endsOn) || null },
+    ...deps, method: "PATCH", body: typeof endsOn === "object" ? endsOn : { endsOn: trimmed(endsOn) || null },
   }));
 }
 

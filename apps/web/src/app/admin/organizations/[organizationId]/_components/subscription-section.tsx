@@ -83,6 +83,11 @@ export function SubscriptionDetails({ section, organizationId, organizationName,
             canReplace={items.some((item) => item.cancelledAt === null && (!item.endsAt || Date.parse(item.endsAt) > now.getTime()))} />
         </div>
       </div>
+      {section.extensions.map((entry) => entry.trialPrevious && entry.trialDeadline ? (
+        <p key={entry.id} className="mt-3 break-words text-sm">
+          {entry.createdByLabel} · +{entry.days} days · {subscriptionDate(entry.trialPrevious, timeZone)} → {subscriptionDate(entry.trialDeadline, timeZone)} · {entry.reason}
+        </p>
+      ) : null)}
       {items.length > 0 ? (
         <div className="mt-5 border-t border-border/80 pt-5">
           <h3 className="text-xs font-medium text-muted-foreground">All subscriptions</h3>

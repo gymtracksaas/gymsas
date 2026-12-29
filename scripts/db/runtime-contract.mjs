@@ -290,6 +290,12 @@ reviewedSelectColumns['20261229050000'] = {
 reviewedSelectColumns['20261229102208'] = reviewedSelectColumns['20261229050000'];
 reviewedSelectColumns['20261229160000'] = reviewedSelectColumns['20261229102208'];
 reviewedSelectColumns['20261229210000'] = reviewedSelectColumns['20261229160000'];
+reviewedSelectColumns['20261229223000'] = {
+  ...reviewedSelectColumns['20261229210000'],
+  'private.gym_subscription_extensions': [
+    ...reviewedSelectColumns['20261229210000']['private.gym_subscription_extensions'], 'trial_previous', 'trial_deadline',
+  ],
+};
 
 /**
  * The reviewed column-scoped SELECT pins of one catalog version.
