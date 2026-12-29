@@ -240,6 +240,11 @@ paths:
       - $ref: '#/components/parameters/DraftId'
     get:
       operationId: getMemberImportResult
+      parameters:
+        - in: query
+          name: undoAfter
+          description: Exclusive file row cursor. Zero opens the read-only undo preview.
+          schema: { type: integer, minimum: 0, maximum: 100000 }
       description: >-
         Reads the confirmed import's status, frozen previewCounts, live counts,
         free places, fixed expiry and any blocked reason. An expired confirmed
@@ -717,6 +722,23 @@ components:
         blockedReason:
           type: [string, 'null']
           enum: [ORGANIZATION_NOT_ACTIVE, MEMBER_LIMIT_REACHED, IMPORT_EXPIRED, null]
+        undoUntil: { type: [string, "null"], format: date-time }
+        undoPreview:
+          type: object
+          required: [rows, more]
+          properties:
+            more: { type: boolean }
+            rows:
+              type: array
+              maxItems: 50
+              items:
+                type: object
+                required: [line, memberName, savedAt, protection]
+                properties:
+                  line: { type: integer }
+                  memberName: { type: string }
+                  savedAt: { type: string, format: date-time }
+                  protection: { enum: [archive, move, payment, message, group, edit, null] }
         confirmedAt: { type: string, format: date-time }
         expiresAt: { type: string, format: date-time, description: confirmedAt plus 7 fixed days }
         expired: { type: boolean }

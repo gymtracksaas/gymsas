@@ -203,3 +203,17 @@ match again. Past dates are accepted. The private source preserves the inclusive
 last covered day after draft cleanup. It creates no payment, settlement, receipt,
 collector or debt. It is not yet connected to membership reads or renewal.
 The historical start is unknown. Do not derive it from the plan duration.
+
+### Import undo preview (#814, read only)
+
+The existing result includes undoUntil while the window is open. Each successful
+batch advances it to the last save plus 24 hours, capped at confirmation plus
+192 hours. A blocked retry changes nothing. Older imports without save evidence
+are excluded. Import saves retain IDs and timestamps independently of the
+seven-day draft purge. No contact details are copied.
+
+Use undoAfter=0 on the result request, then the last returned line for each
+subsequent page. No background refresh. A null protection means a candidate
+only. Never use the preview as deletion authority. Confirmation still requires
+a locked per-batch check, export revocation, history and draft erasure, and
+integration with archive and group actions before the action can be exposed.

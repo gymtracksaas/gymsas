@@ -82,6 +82,7 @@ type ResultDraftRow = {
   siteId: string;
   siteName: string;
   status: MemberImportDraftStatus;
+  undoUntil: string | null;
   confirmedAt: string;
   expiresAt: string;
   expired: boolean;
@@ -844,6 +845,8 @@ export class MemberImportDraftsService {
         (draft.status = 'importing'
           AND draft.run_lease_until IS NOT NULL AND draft.run_lease_until > now()
           AND draft.confirmed_at IS NOT NULL AND draft.confirmed_at > now() - interval '7 days') AS running,
+        to_char(private.import_undo_deadline(draft.organization_id, draft.id)
+          AT TIME ZONE 'UTC', ${ISO_UTC}) AS "undoUntil",
         draft.preview_counts AS "previewCounts",
         draft.imported_count AS "importedCount", draft.refused_count AS "refusedCount",
         draft.skipped_count AS "skippedCount", draft.waiting_count AS "waitingCount",
@@ -899,6 +902,7 @@ export class MemberImportDraftsService {
       running: draft.running,
       canContinue,
       blockedReason,
+      undoUntil: draft.undoUntil,
       confirmedAt: draft.confirmedAt,
       expiresAt: draft.expiresAt,
       expired: draft.expired,
@@ -1490,7 +1494,11 @@ export class MemberImportDraftsService {
     user: AuthenticatedUser,
     rawOrganizationId: unknown,
     rawDraftId: unknown,
+    undoAfter?: unknown,
   ): Promise<MemberImportResult> {
+    if (undoAfter !== undefined && (typeof undoAfter !== 'string' || !/^(0|[1-9]\d{0,4}|100000)$/.test(undoAfter))) {
+      invalidRequest();
+    }
     try {
       const outcome = await this.gate.withAllowedIdentityWrite<TransactionOutcome<MemberImportResult>>(user, async (tx) => {
         const organizationId = organizationHeader(rawOrganizationId);
@@ -1508,7 +1516,16 @@ export class MemberImportDraftsService {
         }
         const snapshot = await this.loadResultSnapshot(tx, scope.organizationId, draftId);
         if (!snapshot || !snapshot.draft.confirmedAt) return { failure: 'NOT_FOUND' };
-        return this.toImportResult(snapshot.draft, snapshot.freePlaces);
+        const result = this.toImportResult(snapshot.draft, snapshot.freePlaces);
+        if (undoAfter === undefined) return result;
+        const rows = await tx.execute<{
+          line: number; memberName: string; savedAt: string; protection: string | null;
+        }>(sql`
+          SELECT line, member_name AS "memberName", to_char(saved AT TIME ZONE 'UTC', ${ISO_UTC}) AS "savedAt", protection
+          FROM private.import_undo_preview(${scope.organizationId}::uuid, ${draftId}::uuid, ${Number(undoAfter)}::int)
+          ORDER BY line LIMIT 51
+        `);
+        return { ...result, undoPreview: { rows: rows.slice(0, 50), more: rows.length > 50 } };
       });
       if ('failure' in outcome) throw new CustomerDomainError(outcome.failure);
       return outcome;

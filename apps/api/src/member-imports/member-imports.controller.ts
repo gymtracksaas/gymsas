@@ -195,13 +195,14 @@ export class MemberImportsController {
   @Get('drafts/:draftId/result')
   @CredentialGateInTransaction()
   getImportResult(
+    @Query('undoAfter') undoAfter: unknown,
     @CurrentUser() user: AuthenticatedUser,
     @Headers('x-organization-id') organizationId: unknown,
     @Param('draftId') draftId: unknown,
     @Res({ passthrough: true }) response: Response,
   ) {
     this.privateNoStore(response);
-    return this.drafts.getImportResult(user, organizationId, draftId);
+    return this.drafts.getImportResult(user, organizationId, draftId, undoAfter);
   }
 
   @Get('drafts/:draftId/refused.csv')

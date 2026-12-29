@@ -1017,6 +1017,13 @@ describe('member import drafts on real PostgreSQL', () => {
       freePlaces: { memberLimit: 15, membersUsed: 15, freePlaces: 0 },
       refusedCsvAvailable: false,
     });
+    expect(confirmed.body.undoUntil).toMatch(isoInstant);
+    const preview = await importResult(gym, gym.owner, draftId).query({ undoAfter: '0' }).expect(200);
+    expect(preview.body.undoPreview.rows).toHaveLength(15);
+    expect(preview.body.undoPreview.rows[0]).toMatchObject({ line: 2, protection: null });
+    expect(Date.parse(confirmed.body.undoUntil) - Date.parse(preview.body.undoPreview.rows[0].savedAt))
+      .toBe(86_400_000);
+    await importResult(gym, gym.owner, draftId).query({ undoAfter: '-1' }).expect(400);
     expect(confirmed.body.confirmedAt).toMatch(isoInstant);
     expect(confirmed.body.expiresAt).toMatch(isoInstant);
     expect(Date.parse(confirmed.body.expiresAt) - Date.parse(confirmed.body.confirmedAt)).toBe(7 * 24 * 60 * 60 * 1000);
@@ -1050,6 +1057,7 @@ describe('member import drafts on real PostgreSQL', () => {
     expect(await admin`SELECT id FROM private.audit_events WHERE organization_id = ${gym.org} AND event_type = 'member_import.imported'`).toHaveLength(0);
 
     const blockedContinue = await continueImport(gym, gym.owner, draftId).expect(200);
+    expect(blockedContinue.body.undoUntil).toBe(confirmed.body.undoUntil);
     expect(blockedContinue.body).toMatchObject({
       counts: { imported: 15, refused: 0, skipped: 0, waiting: 5 },
       blockedReason: 'MEMBER_LIMIT_REACHED', canContinue: false,
@@ -1067,6 +1075,7 @@ describe('member import drafts on real PostgreSQL', () => {
     });
 
     const continued = await continueImport(gym, gym.owner, draftId).expect(200);
+    expect(Date.parse(continued.body.undoUntil)).toBeGreaterThan(Date.parse(confirmed.body.undoUntil));
     expect(continued.body).toMatchObject({
       draftId, status: 'imported', running: false, canContinue: false, blockedReason: null,
       expired: false, confirmedAt, expiresAt,

@@ -15,6 +15,11 @@ import {
   type MemberImportResult,
 } from "../contracts";
 
+const protectionLabels: Record<string, string> = {
+  archive: "Archivage", move: "Transfert", payment: "Paiement",
+  message: "Message envoyé", group: "Action groupée", edit: "Fiche ou abonnement modifié",
+};
+
 interface SiteOption {
   id: string;
   name: string;
@@ -58,13 +63,13 @@ export function MemberImportResultWorkspace({
   const [actionError, setActionError] = useState<string | null>(null);
   const requestRef = useRef(0);
 
-  const loadResult = useCallback(async (signal?: AbortSignal) => {
+  const loadResult = useCallback(async (signal?: AbortSignal, after?: number) => {
     const requestId = ++requestRef.current;
     setLoading(true);
     setErrorCode(null);
     try {
       const response = await fetch(
-        `/dashboard/members/import/drafts/${draftId}/result?organization=${encodeURIComponent(organizationId)}`,
+        `/dashboard/members/import/drafts/${draftId}/result?organization=${encodeURIComponent(organizationId)}${after === undefined ? "" : `&undoAfter=${after}`}`,
         { cache: "no-store", signal },
       );
       const payload: unknown = await response.json().catch(() => null);
@@ -106,11 +111,11 @@ export function MemberImportResultWorkspace({
     };
   }, [initialResult, loadResult]);
 
-  async function refreshResult() {
+  async function refreshResult(after?: number) {
     setBusyAction("refresh");
     setActionError(null);
     try {
-      await loadResult();
+      await loadResult(undefined, after);
     } finally {
       setBusyAction(null);
     }
@@ -289,6 +294,34 @@ export function MemberImportResultWorkspace({
           <p className="text-xs text-muted-foreground">
             Les lignes refusées ont été supprimées 7 jours après la confirmation.
           </p>
+        ) : null}
+
+        {result.undoUntil ? (
+          <section aria-label="Annulation de l’import" className="grid min-w-0 gap-3 text-sm" aria-busy={busy}>
+            <p>Limite d’annulation : <time dateTime={result.undoUntil}>{formatSiteDateTime(result.undoUntil, siteTimezone)}</time></p>
+            <p>Un fichier déjà téléchargé ne peut pas être récupéré.</p>
+            {result.undoPreview ? (
+              <div role="status" className="grid gap-2">
+                {result.undoPreview.rows.length === 0 ? <p>Aucun membre à afficher ou délai dépassé.</p> : (
+                  <ul className="grid gap-2">
+                    {result.undoPreview.rows.map((row) => (
+                      <li key={row.line} className="border-b pb-2 [overflow-wrap:anywhere]">
+                        <strong>{row.memberName}</strong> · {formatSiteDateTime(row.savedAt, siteTimezone)}
+                        <p>{row.protection ? `Conservé · ${protectionLabels[row.protection]}` : "Retrait possible après vérification"}</p>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            ) : null}
+            {result.undoPreview?.more ? (
+              <Button type="button" variant="outline" disabled={busy}
+                onClick={() => void refreshResult(result.undoPreview?.rows.at(-1)?.line)}>Suite de l’aperçu</Button>
+            ) : null}
+            <Button type="button" variant="outline" disabled={busy} onClick={() => void refreshResult(0)}>
+              {busy ? "Chargement…" : result.undoPreview ? "Revoir depuis le début" : "Aperçu de l’annulation"}
+            </Button>
+          </section>
         ) : null}
 
         <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">

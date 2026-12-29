@@ -431,6 +431,11 @@ export interface MemberImportResult {
   running: boolean;
   canContinue: boolean;
   blockedReason: MemberImportBlockedReason | null;
+  undoUntil?: string | null;
+  undoPreview?: {
+    rows: Array<{ line: number; memberName: string; savedAt: string; protection: string | null }>;
+    more: boolean;
+  };
   confirmedAt: string;
   expiresAt: string;
   expired: boolean;
@@ -528,6 +533,21 @@ export function validateMemberImportResult(value: unknown): MemberImportResult |
   if (typeof running !== "boolean" || typeof canContinue !== "boolean"
     || typeof expired !== "boolean" || typeof refusedCsvAvailable !== "boolean") return null;
   if (blockedReason !== null && (typeof blockedReason !== "string" || !IMPORT_BLOCKED_REASONS.has(blockedReason))) return null;
+  const { undoUntil, undoPreview } = value;
+  if (undoUntil != null && !isIsoInstant(undoUntil)) return null;
+  let preview: MemberImportResult["undoPreview"];
+  if (undoPreview !== undefined) {
+    if (!isRecord(undoPreview) || typeof undoPreview.more !== "boolean"
+      || !Array.isArray(undoPreview.rows) || undoPreview.rows.length > 50) return null;
+    preview = { more: undoPreview.more, rows: [] };
+    for (const row of undoPreview.rows) {
+      if (!isRecord(row) || !isCount(row.line) || row.line < 2 || row.line > 100000
+        || !isText(row.memberName) || !isIsoInstant(row.savedAt)
+        || (row.protection !== null && (typeof row.protection !== "string"
+          || !["move", "archive", "payment", "edit", "message", "group"].includes(row.protection)))) return null;
+      preview.rows.push({ line: row.line, memberName: row.memberName, savedAt: row.savedAt, protection: row.protection });
+    }
+  }
   if (!isIsoInstant(confirmedAt) || !isIsoInstant(expiresAt)) return null;
   const previewCounts = parseDraftCounts(value.previewCounts);
   const freePlaces = parseDraftFreePlaces(value.freePlaces);
@@ -544,6 +564,8 @@ export function validateMemberImportResult(value: unknown): MemberImportResult |
     running,
     canContinue,
     blockedReason: blockedReason as MemberImportBlockedReason | null,
+    ...(undoUntil !== undefined ? { undoUntil } : {}),
+    ...(preview ? { undoPreview: preview } : {}),
     confirmedAt,
     expiresAt,
     expired,

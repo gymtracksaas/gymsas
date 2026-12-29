@@ -157,6 +157,11 @@ export type MemberImportResultCounts = {
 };
 
 export type MemberImportResult = {
+  undoUntil: string | null;
+  undoPreview?: {
+    rows: Array<{ line: number; memberName: string; savedAt: string; protection: string | null }>;
+    more: boolean;
+  };
   draftId: string;
   siteId: string;
   siteName: string;

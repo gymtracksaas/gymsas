@@ -1038,11 +1038,12 @@ export async function tryRequestGymtrackImportContinueDraft<T = unknown>(
 export async function tryRequestGymtrackImportResult<T = unknown>(
   draftId: string,
   init: Pick<GymtrackApiRequestInit, "organizationId" | "resolveAuth" | "fetcher" | "signal">,
+  undoAfter?: number,
 ): Promise<GymtrackApiResult<T>> {
   try {
     const id = requireImportDraftId(draftId);
     const { status, data } = await performGymtrackApiRequest<T>(
-      `/member-imports/drafts/${id}/result`,
+      `/member-imports/drafts/${id}/result${undoAfter === undefined ? "" : `?undoAfter=${undoAfter}`}`,
       { ...init, method: "GET" },
     );
     return { ok: true, status, data };
