@@ -123,11 +123,6 @@ test('unsigned decimal integer fields are rejected, nulls are explicit', () => {
     assert.throws(() => validateReleasePayload(v), pattern, String(bad));
     assert.throws(() => canonicalReleasePayload(v), pattern, String(bad));
   }
-  const noVersion = clone(valid);
-  noVersion.schemaVersion = 1.0;
-  assert.equal(noVersion.schemaVersion, 1); // JS cannot distinguish 1.0 from 1 in-memory
-  assert.doesNotThrow(() => validateReleasePayload(noVersion));
-
   const floatVersion = clone(valid);
   floatVersion.schemaVersion = 1.5;
   assert.throws(() => validateReleasePayload(floatVersion), /safe integer/);
@@ -232,10 +227,7 @@ test('raw parser rejects duplicate keys including escaped equivalents', () => {
     () => parseReleasePayload('{"schemaVersion":1,"schema\\u0056ersion":1}'),
     /duplicate key/,
   );
-  const nested = JSON.stringify({ ...valid, targetIdentity: { environment: 'prod', environment: 'prod', targetId: 'x' } });
-  // '{"environment":"prod","environment":...}' inside a JSON string body is already valid syntax except duplicates.
   assert.throws(() => parseReleasePayload('{"targetIdentity":{"environment":"prod","environment":"prod","targetId":"x"}}'), /duplicate key/);
-  assert.ok(nested.length > 0);
 });
 
 test('raw parser rejects malformed JSON, float literals and unsafe integers', () => {

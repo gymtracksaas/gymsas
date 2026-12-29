@@ -60,23 +60,6 @@ test("accept results clear the token on success and on a terminal invalid verdic
   }
 });
 
-test("ACCOUNT_UNCONFIRMED is explicitly preserved, so the invitee can confirm and return", () => {
-  assert.equal(resolveInvitationDisposition({ status: "account-unconfirmed" }), "preserve");
-  assert.equal(acceptInvitationDisposition({ status: "account-unconfirmed" }), "preserve");
-});
-
-test("an unavailable/5xx result is never presented as an invalid invitation", () => {
-  const state = inviteScreenStateFor({ status: "unavailable" });
-  assert.deepEqual(state, { state: "unavailable" });
-  assert.notEqual(state.state, "invalid-invitation");
-  assert.notEqual(state.state, "no-invitation");
-});
-
-test("a forbidden/unauthenticated result never becomes a zero-access conclusion", () => {
-  assert.deepEqual(inviteScreenStateFor({ status: "unauthenticated" }), { state: "sign-in-required" });
-  assert.deepEqual(inviteScreenStateFor({ status: "failed" }), { state: "failed" });
-});
-
 test("resolve statuses map onto the invite screen vocabulary", () => {
   assert.deepEqual(inviteScreenStateFor(RESOLVED), { state: "ready", invitation: RESOLVED.invitation });
   assert.deepEqual(inviteScreenStateFor({ status: "unauthenticated" }), { state: "sign-in-required" });

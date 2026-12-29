@@ -191,8 +191,6 @@ describe('Owner reassigns staff through real restricted-role PostgreSQL (GYM-89)
   });
 
   it('applies role, sites, revision and audit atomically and updates live access', async () => {
-    const roleB = (await admin`SELECT custom_role_id FROM app.staff_memberships
-      WHERE id = ${employeeMembership}`)[0]?.custom_role_id as string;
     const roleC = await createRole(['members.read', 'plans.read']);
     const preview = await api().post(`/staff/${employeeMembership}/assignment-edits`, {
       customRoleId: roleC,
@@ -227,9 +225,6 @@ describe('Owner reassigns staff through real restricted-role PostgreSQL (GYM-89)
     expect(audits.map((row) => row.event_type)).toEqual(['staff.assignment_changed']);
     expect(JSON.stringify(audits[0]?.metadata)).toContain(roleC);
     expect(JSON.stringify(audits[0]?.metadata)).not.toMatch(/password/i);
-
-    // The old role still exists; only the employee's link moved.
-    expect(roleB).toBeTruthy();
   });
 
   it('denies removed site and permission on the next request with the same JWT', async () => {
@@ -257,7 +252,6 @@ describe('Owner reassigns staff through real restricted-role PostgreSQL (GYM-89)
 
   it('rejects stale revisions and changed role permission sets without mutation', async () => {
     const roleE = await createRole(['plans.read']);
-    const roleF = await createRole(['plans.read', 'members.read']);
     const preview = await api().post(`/staff/${employeeMembership}/assignment-edits`, {
       customRoleId: roleE,
       siteIds: [id(20)],
@@ -288,9 +282,6 @@ describe('Owner reassigns staff through real restricted-role PostgreSQL (GYM-89)
     }).expect(409);
     const [after] = await admin`SELECT custom_role_id FROM app.staff_memberships WHERE id = ${employeeMembership}`;
     expect(after?.custom_role_id).not.toBe(stillE);
-
-    // roleF is unused here; it only proves two roles can coexist for the gym.
-    expect(roleF).toBeTruthy();
   });
 
   it('rejects a preview whose current role permissions changed before confirmation', async () => {

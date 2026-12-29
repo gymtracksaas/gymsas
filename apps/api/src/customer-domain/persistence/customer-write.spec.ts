@@ -22,129 +22,33 @@ import {
   type MembershipUpdate,
 } from './customer-write.js';
 
-/**
- * Compile-time proof that the restricted persistence shapes cannot carry a
- * generated or ungranted column. `HasKey<T, K>` is `true` only when `K` is a
- * key of `T`, so each declaration below fails typecheck if a forbidden column is
- * ever added back to an accepted shape.
- */
-/**
- * Compile-time proof that the restricted persistence shapes cannot carry a
- * generated or ungranted column. `HasKey<T, K>` resolves to `true` only when
- * `K` is a key of `T`, so each `const` below fails typecheck if a forbidden
- * column is ever added back to an accepted shape.
- */
-type HasKey<T, K extends PropertyKey> = K extends keyof T ? true : false;
+type Lacks<T, K extends PropertyKey> = Extract<keyof T, K> extends never ? true : false;
+type Allows<T, K extends PropertyKey> = [K] extends [keyof T] ? true : false;
+type AllTrue<T extends readonly true[]> = T;
 
-// Generated columns exist on every table and must never be writable.
-const memberInsertHasId: HasKey<MemberInsert, 'id'> = false;
-const memberInsertHasCreatedAt: HasKey<MemberInsert, 'createdAt'> = false;
-const memberInsertHasUpdatedAt: HasKey<MemberInsert, 'updatedAt'> = false;
-const memberUpdateHasId: HasKey<MemberUpdate, 'id'> = false;
-const memberUpdateHasCreatedAt: HasKey<MemberUpdate, 'createdAt'> = false;
-const memberUpdateHasOrganizationId: HasKey<MemberUpdate, 'organizationId'> = false;
-const memberUpdateHasSiteId: HasKey<MemberUpdate, 'siteId'> = false;
+export type UngrantedColumnsAreNotWritable = AllTrue<[
+  Lacks<MemberInsert, 'id' | 'createdAt' | 'updatedAt'>,
+  Lacks<MemberUpdate, 'id' | 'createdAt' | 'organizationId' | 'siteId'>,
+  Lacks<MembershipPlanInsert, 'id' | 'createdAt' | 'updatedAt'>,
+  Lacks<MembershipPlanUpdate, 'id' | 'createdAt' | 'organizationId'>,
+  Lacks<MembershipInsert, 'id' | 'createdAt' | 'updatedAt' | 'memberId' | 'planId'>,
+  Lacks<MembershipUpdate, 'id' | 'createdAt' | 'organizationId' | 'siteId' | 'customerId' | 'memberId' | 'planId'>,
+]>;
 
-const planInsertHasId: HasKey<MembershipPlanInsert, 'id'> = false;
-const planInsertHasCreatedAt: HasKey<MembershipPlanInsert, 'createdAt'> = false;
-const planInsertHasUpdatedAt: HasKey<MembershipPlanInsert, 'updatedAt'> = false;
-const planUpdateHasId: HasKey<MembershipPlanUpdate, 'id'> = false;
-const planUpdateHasCreatedAt: HasKey<MembershipPlanUpdate, 'createdAt'> = false;
-const planUpdateHasOrganizationId: HasKey<MembershipPlanUpdate, 'organizationId'> = false;
-
-const membershipInsertHasId: HasKey<MembershipInsert, 'id'> = false;
-const membershipInsertHasCreatedAt: HasKey<MembershipInsert, 'createdAt'> = false;
-const membershipInsertHasUpdatedAt: HasKey<MembershipInsert, 'updatedAt'> = false;
-const membershipInsertHasMemberId: HasKey<MembershipInsert, 'memberId'> = false;
-const membershipInsertHasPlanId: HasKey<MembershipInsert, 'planId'> = false;
-const membershipUpdateHasId: HasKey<MembershipUpdate, 'id'> = false;
-const membershipUpdateHasCreatedAt: HasKey<MembershipUpdate, 'createdAt'> = false;
-const membershipUpdateHasOrganizationId: HasKey<MembershipUpdate, 'organizationId'> = false;
-const membershipUpdateHasSiteId: HasKey<MembershipUpdate, 'siteId'> = false;
-const membershipUpdateHasCustomerId: HasKey<MembershipUpdate, 'customerId'> = false;
-const membershipUpdateHasMemberId: HasKey<MembershipUpdate, 'memberId'> = false;
-const membershipUpdateHasPlanId: HasKey<MembershipUpdate, 'planId'> = false;
-
-// The granted keys must remain present, so the negative proofs above cannot
-// pass merely because a shape was emptied out.
-const memberInsertHasOrganizationId: HasKey<MemberInsert, 'organizationId'> = true;
-const memberInsertHasSiteId: HasKey<MemberInsert, 'siteId'> = true;
-const memberInsertHasFirstName: HasKey<MemberInsert, 'firstName'> = true;
-const memberInsertHasLastName: HasKey<MemberInsert, 'lastName'> = true;
-const memberInsertHasPhone: HasKey<MemberInsert, 'phone'> = true;
-const memberInsertHasEmail: HasKey<MemberInsert, 'email'> = true;
-const memberInsertHasStatus: HasKey<MemberInsert, 'status'> = true;
-const memberUpdateHasUpdatedAt: HasKey<MemberUpdate, 'updatedAt'> = true;
-const planInsertHasOrganizationId: HasKey<MembershipPlanInsert, 'organizationId'> = true;
-const planInsertHasIsActive: HasKey<MembershipPlanInsert, 'isActive'> = true;
-const planInsertHasPrice: HasKey<MembershipPlanInsert, 'price'> = true;
-const planUpdateHasUpdatedAt: HasKey<MembershipPlanUpdate, 'updatedAt'> = true;
-const membershipInsertHasCustomerId: HasKey<MembershipInsert, 'customerId'> = true;
-const membershipInsertHasMembershipPlanId: HasKey<MembershipInsert, 'membershipPlanId'> = true;
-const membershipInsertHasStartDate: HasKey<MembershipInsert, 'startDate'> = true;
-const membershipUpdateHasMembershipPlanId: HasKey<MembershipUpdate, 'membershipPlanId'> = true;
-const membershipUpdateHasUpdatedAt: HasKey<MembershipUpdate, 'updatedAt'> = true;
-
-const forbiddenKeys: boolean[] = [
-  memberInsertHasId,
-  memberInsertHasCreatedAt,
-  memberInsertHasUpdatedAt,
-  memberUpdateHasId,
-  memberUpdateHasCreatedAt,
-  memberUpdateHasOrganizationId,
-  memberUpdateHasSiteId,
-  planInsertHasId,
-  planInsertHasCreatedAt,
-  planInsertHasUpdatedAt,
-  planUpdateHasId,
-  planUpdateHasCreatedAt,
-  planUpdateHasOrganizationId,
-  membershipInsertHasId,
-  membershipInsertHasCreatedAt,
-  membershipInsertHasUpdatedAt,
-  membershipInsertHasMemberId,
-  membershipInsertHasPlanId,
-  membershipUpdateHasId,
-  membershipUpdateHasCreatedAt,
-  membershipUpdateHasOrganizationId,
-  membershipUpdateHasSiteId,
-  membershipUpdateHasCustomerId,
-  membershipUpdateHasMemberId,
-  membershipUpdateHasPlanId,
-];
-
-const grantedKeys: boolean[] = [
-  memberInsertHasOrganizationId,
-  memberInsertHasSiteId,
-  memberInsertHasFirstName,
-  memberInsertHasLastName,
-  memberInsertHasPhone,
-  memberInsertHasEmail,
-  memberInsertHasStatus,
-  memberUpdateHasUpdatedAt,
-  planInsertHasOrganizationId,
-  planInsertHasIsActive,
-  planInsertHasPrice,
-  planUpdateHasUpdatedAt,
-  membershipInsertHasCustomerId,
-  membershipInsertHasMembershipPlanId,
-  membershipInsertHasStartDate,
-  membershipUpdateHasMembershipPlanId,
-  membershipUpdateHasUpdatedAt,
-];
+export type GrantedColumnsAreWritable = AllTrue<[
+  Allows<MemberInsert, 'organizationId' | 'siteId' | 'firstName' | 'lastName' | 'phone' | 'email' | 'status'>,
+  Allows<MemberUpdate, 'updatedAt'>,
+  Allows<MembershipPlanInsert, 'organizationId' | 'isActive' | 'price'>,
+  Allows<MembershipPlanUpdate, 'updatedAt'>,
+  Allows<MembershipInsert, 'customerId' | 'membershipPlanId' | 'startDate'>,
+  Allows<MembershipUpdate, 'membershipPlanId' | 'updatedAt'>,
+]>;
 
 const site = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const member = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 const plan = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
 const org = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
 const now = new Date('2026-10-05T00:00:00.000Z');
-
-describe('restricted persistence shapes', () => {
-  it('proves generated and ungranted columns are not keys of any shape', () => {
-    expect(forbiddenKeys).toEqual(forbiddenKeys.map(() => false));
-    expect(grantedKeys).toEqual(grantedKeys.map(() => true));
-  });
-});
 
 describe('member persistence builders', () => {
   it('inserts exactly the granted columns', () => {

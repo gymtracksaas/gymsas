@@ -88,7 +88,6 @@ test.describe("form validation layers", () => {
     await expect(page.getByRole("button", { name: "Ajouter la formule" })).toBeDisabled();
     await expect(page.getByLabel("Devise")).toHaveValue("MAD");
     await expect(page.getByLabel("Devise")).not.toBeEditable();
-    await expect(page.getByText("Tous les prix sont en dirhams marocains (MAD).", { exact: true })).toBeVisible();
     await price.focus();
     await page.keyboard.press("Tab");
     await expect(page.getByLabel("Statut", { exact: true }), "Tab skips fixed Currency and focuses Status").toBeFocused();

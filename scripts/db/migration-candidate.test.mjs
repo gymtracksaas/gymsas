@@ -93,8 +93,7 @@ for (const fixture of dirtyFixtures) {
   });
 }
 
-test('a dirty tree never yields candidate evidence claiming a clean tree', () => {
-  for (const fixture of dirtyFixtures) assert.throws(() => buildCandidate({ ...clean, porcelain: fixture.porcelain }));
+test('only a readable, empty status yields candidate evidence claiming a clean tree', () => {
   assert.deepEqual(buildCandidate({ ...clean, porcelain: '\n' }), { sha: head, branch, workingTreeClean: true });
   assert.throws(() => buildCandidate({ ...clean, porcelain: undefined }), /could not read Git working-tree status/);
 });

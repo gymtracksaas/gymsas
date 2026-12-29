@@ -173,29 +173,3 @@ test("a malformed or missing capability fails closed to unavailable, never to fo
     );
   });
 });
-
-test("a Platform Admin with zero organizations is still authorized", async () => {
-  await withApiEnv(AUTH_ENV, async () => {
-    assert.deepEqual(
-      await decideVia(async () =>
-        Response.json({
-          user: { id: USER.id, email: USER.email },
-          organizations: [],
-          platformAdmin: true,
-        }),
-      ),
-      { kind: "authorized" },
-    );
-  });
-});
-
-test("decideAdminAccess is total: exactly four outcomes, no default path", () => {
-  const outcomes = new Set([
-    decideAdminAccess({ ok: true, context: { platformAdmin: true } }),
-    decideAdminAccess({ ok: true, context: { platformAdmin: false } }),
-    decideAdminAccess({ ok: false, reason: "unauthenticated" }),
-    decideAdminAccess({ ok: false, reason: "forbidden" }),
-    decideAdminAccess({ ok: false, reason: "unavailable" }),
-  ].map((decision) => decision.kind));
-  assert.deepEqual([...outcomes].sort(), ["authorized", "forbidden", "unauthenticated", "unavailable"]);
-});

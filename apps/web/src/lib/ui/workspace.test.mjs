@@ -35,8 +35,6 @@ test("an account that is both Platform Admin and staff gets two named workspaces
     choices.map((choice) => choice.href),
     ["/admin", "/dashboard"],
   );
-  assert.equal(choices[0].emphasis, "primary");
-  assert.equal(choices[1].emphasis, "secondary");
 });
 
 test("the chooser links to the same destinations the router would have chosen", () => {
@@ -66,7 +64,6 @@ test("a single capability offers a single workspace", () => {
     workspaceChoices(ready(false, 4)).map((choice) => choice.id),
     ["staff"],
   );
-  assert.equal(workspaceChoices(ready(false, 4))[0].emphasis, "primary");
   assert.deepEqual(
     workspaceChoices(ready(true, 0)).map((choice) => choice.id),
     ["admin"],

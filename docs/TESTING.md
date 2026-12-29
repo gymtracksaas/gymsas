@@ -35,6 +35,7 @@ Never delete the sole guard for any of these high-consequence boundaries:
 - **Callback wiring:** Checking that `onChange={fn}` invokes `fn` when the component does not transform or guard the event.
 - **Static markup, copy, layout, focus, or scroll nits:** Pixel positions, static French labels, CSS class names, or incidental focus/scroll behavior unless tied to an accessibility or regression contract.
 - **Exotic edges with harmless outcomes:** Input combinations that cannot occur in production or degrade without data loss or security impact.
+- **Removed-feature checks:** Assertions that a deleted label, prop, column or script is still gone. Delete them with the feature. Keep one only when its return would open access, leak data or break a release.
 - **Redundant `.each` / table rows:** Keep one representative row per distinct branch or boundary.
 
 ## How permanent tests must behave

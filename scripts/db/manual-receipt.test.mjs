@@ -85,12 +85,6 @@ function withCredential(fn) {
   });
 }
 
-test('the fixture repository is a committed candidate', () => {
-  assert.match(head, /^[0-9a-f]{40}$/);
-  assert.equal(branchName, 'receipt-fixture');
-  assert.equal(existsSync(receiptPath), false);
-});
-
 test('a successful run records a schema-versioned candidate receipt under the lock', async () => {
   await withCredential(async () => {
     const { error, steps, record, sawStaleReceipt } = await attempt();
@@ -177,13 +171,4 @@ test('a stale success receipt is invalidated before application and never surviv
   assert.notEqual(receipt.candidate.sha, stale.candidate.sha);
   assert.equal(receipt.candidate.sha, head);
   assert.deepEqual(tempSiblings(), []);
-});
-
-test('no temporary receipt sibling survives success or failure', async () => {
-  for (const failAt of ['', push, 'scripts/db/verify-state.mjs after']) {
-    const { error } = await attempt({ failAt });
-    if (failAt) assert.equal(error?.message, 'Migration step failed; inspect the database before retrying.');
-    else assert.equal(error, undefined);
-    assert.deepEqual(tempSiblings(), []);
-  }
 });

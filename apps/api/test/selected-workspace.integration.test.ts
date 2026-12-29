@@ -290,22 +290,6 @@ describe('combined scope and workspace projection', () => {
     }
   });
 
-  it('matches separate denial and hidden-workspace behavior while custom roles are disabled', async () => {
-    const user = { id: jwtUsers.restricted! };
-    const disabled = RbacRolloutState.disabled();
-    const separate = await database.withIdentity(user.id, (tx) => settle((async () => {
-      const scope = await resolveScope(tx, user.id, atlas);
-      return { scope, workspace: await loadSelectedWorkspace(tx, user, atlas, disabled) };
-    })()));
-    const combined = await database.withIdentity(user.id, (tx) => settle(resolveScopeWithWorkspace(tx, user, atlas, disabled)));
-    expect(combined).toEqual(separate);
-    if ('denied' in combined || 'denied' in separate) throw new Error('Expected a resolved scope');
-    expect(separate.value.workspace).toBeNull();
-    expect(combined.value.workspace).toBeNull();
-    expect(combined.value.scope.role).toBe('custom');
-    expect(combined.value.scope.siteIds).toEqual([customerFixture.atlasOne]);
-  });
-
   type ParityExpectation =
     | { kind: 'denied' }
     | {

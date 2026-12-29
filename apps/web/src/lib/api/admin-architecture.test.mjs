@@ -89,11 +89,6 @@ test("the Admin layout authorizes from the canonical context, with no second par
   // No capability parsing of its own.
   assert.equal(/platformAdmin/.test(stripped), false, "the layout must not parse the capability");
   assert.equal(/v1\/me\/context/.test(stripped), false, "the layout must not fetch the context itself");
-  assert.equal(
-    /admin-context/.test(layout),
-    false,
-    "the temporary Admin capability adapter must stay deleted",
-  );
 });
 
 test("the Admin transport adapter contains no auth, header, URL or networking logic", () => {

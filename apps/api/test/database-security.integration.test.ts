@@ -987,10 +987,6 @@ it('counts active Owners for readiness and commits lifecycle status with audit a
     expect(await tx.execute(sql`SELECT id FROM app.staff_memberships WHERE organization_id = ${organization.id}`))
       .toHaveLength(0);
   });
-  await database.withIdentity(platformAdmin, async (tx) => {
-    expect(await tx.execute(sql`SELECT id FROM app.staff_memberships WHERE organization_id = ${organization.id}`))
-      .toHaveLength(0);
-  });
   expect(noSite).toEqual({
     siteCount: 0,
     activeOwnerCount: 0,
@@ -1856,8 +1852,6 @@ describe('Admin Lite reconciliation paths', () => {
       await transitional`INSERT INTO supabase_migrations.schema_migrations VALUES (${name.slice(0, 14)})`;
       await expect(verifyBefore()).resolves.toMatchObject({ runtimeApplied: true });
     }
-    await expect(verifyAfter()).resolves.toMatchObject({ runtimeApplied: true });
-
     await expect(verifyAfter()).resolves.toMatchObject({ runtimeApplied: true });
     const adminsAfter = await transitional`SELECT auth_user_id FROM private.platform_admins`;
     expect(adminsAfter.map((row) => row['auth_user_id'])).toEqual([platformAdmin]);

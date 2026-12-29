@@ -130,14 +130,12 @@ test("a role with one page gets one shortcut", async () => {
   assert.deepEqual(shortcuts((await dashboard(custom(["plans.read"]))).html), ["plans"]);
 });
 
-test("staff keep their page tiles on wide screens, and the access details open when there is nothing else to show", async () => {
+test("the access details open when there is nothing else to show", async () => {
   const tiles = (html) => html.match(/<nav aria-label="Accès rapide"[^>]*>/)?.[0] ?? "";
   const accessOpen = (html) => /<details[^>]*\sopen=""/.test(html);
   const coach = (await dashboard(custom(["members.read"]))).html;
-  assert.doesNotMatch(tiles(coach), /lg:hidden/);
   assert.equal(accessOpen(coach), true);
   assert.doesNotMatch(coach, /Votre rôle n’ouvre encore aucune page/);
-  assert.match(tiles((await dashboard(owner)).html), /lg:hidden/);
   assert.equal(accessOpen((await dashboard(owner)).html), false);
   assert.equal(accessOpen((await dashboard(cashier)).html), false);
   const noPages = (await dashboard(custom([]))).html;

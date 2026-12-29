@@ -71,19 +71,6 @@ test("the credentials passed to signUp contain no invitation token and no return
   assert.equal(new URL(redirect).hash, "");
 });
 
-test("a pending invitation makes the post-session destination /invite", async () => {
-  const supabase = stubSupabase(sessionResult);
-  const result = await submitSignup({
-    email: "new.owner@example.com",
-    password: "hunter2hunter2",
-    origin: ORIGIN,
-    hasPendingInvitation: true,
-    supabase: supabase.client,
-    verifyInvitation: async () => "eligible",
-  });
-  assert.deepEqual(result, { kind: "session-established", destination: "/invite" });
-});
-
 test("direct account creation without a pending invitation never calls Auth", async () => {
   const supabase = stubSupabase(sessionResult);
   const result = await submitSignup({

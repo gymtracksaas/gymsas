@@ -15,9 +15,7 @@ test("a custom role shows its own label and is never called Manager", () => {
   assert.equal(staffRoleLabel("custom", "Front desk"), "Front desk");
   // Without it, a truthful generic label — never "Manager".
   assert.equal(staffRoleLabel("custom"), "Rôle personnalisé");
-  assert.notEqual(staffRoleLabel("custom"), "Manager");
   assert.match(staffRoleScope("custom"), /droits que le propriétaire a donnés/i);
-  assert.equal(staffRoleScope("custom").includes("Manager"), false);
   const status = staffRoleStatus("custom", "Front desk");
   assert.equal(status.label, "Front desk");
   assert.equal(status.tone, "neutral");

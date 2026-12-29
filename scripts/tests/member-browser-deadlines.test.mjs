@@ -71,14 +71,6 @@ test('the declared Member deadlines use a signal and a bounded termination grace
     'the run step declares no unsupported timeout field');
 });
 
-test('a command that succeeds under the deadline keeps its success', t => {
-  const dir = tempDir(t);
-  const script = writeFixture(dir, 'success.sh', 'echo done\nexit 0\n');
-  const result = runUnderDeadline(script);
-  assert.equal(result.status, 0, 'the deadline does not change a successful command');
-  assert.match(result.stdout, /done/);
-});
-
 test('a child failure stays a failure and is not reported as a timeout', t => {
   const dir = tempDir(t);
   const script = writeFixture(dir, 'failure.sh', 'echo failing\nexit 7\n');

@@ -474,10 +474,6 @@ function isMissingOrganizationStatus(status: number): boolean {
   return status === 404 || status === 400;
 }
 
-export function formatAdminLifecycleStatus(status: OrganizationStatus): string {
-  return status.charAt(0).toUpperCase() + status.slice(1);
-}
-
 export function describeAdminSiteState(siteCount: number): string {
   if (siteCount === 1) return "1 site";
   return `${siteCount} sites`;

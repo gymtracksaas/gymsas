@@ -63,10 +63,6 @@ test("the matcher covers /start plus the public auth-flow routes", () => {
   for (const entry of ["/start/:path*", "/login", "/signup", "/auth/callback", "/invite/:path*"]) {
     assert.equal(PROXY_MATCHER.includes(entry), true, entry);
   }
-  // Matcher values must be literal constants so Next.js can analyse them.
-  for (const entry of PROXY_MATCHER) {
-    assert.equal(typeof entry, "string");
-  }
 });
 
 test("the proxy's exported matcher matches the canonical list exactly", () => {

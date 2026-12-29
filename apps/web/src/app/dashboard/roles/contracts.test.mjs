@@ -3,7 +3,6 @@ import assert from "node:assert/strict";
 
 import {
   canCreateRole,
-  EMPTY_ROLE_FORM_STATE,
   isSelectablePermission,
   permissionAvailability,
   permissionAvailabilityLabel,
@@ -310,10 +309,6 @@ test("a refusal before dispatch names the Owner or the organization, not both", 
   assert.match(changed, /accès à la gestion des rôles a changé/i);
   assert.doesNotMatch(changed, /Seul un propriétaire/);
   assert.doesNotMatch(changed, /lecture seule/i);
-});
-
-test("the role form starts from an empty state", () => {
-  assert.deepEqual(EMPTY_ROLE_FORM_STATE, { message: null });
 });
 
 test("role destinations carry only organization context", () => {

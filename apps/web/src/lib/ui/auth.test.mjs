@@ -20,7 +20,6 @@ test("the sign-in error is one fixed neutral string for every failure", () => {
   assert.equal(message, "Adresse e-mail ou mot de passe incorrect.");
   // It cannot enumerate accounts or leak provider detail, because it takes no
   // input at all: nothing about the submitted address can change it.
-  assert.equal(errorMessageFor("login"), message);
   assert.equal(message.includes("@"), false);
   for (const forbidden of ["existe", "inconnu", "aucun compte", "user not found", "invalid credentials"]) {
     assert.equal(message.toLowerCase().includes(forbidden), false, forbidden);

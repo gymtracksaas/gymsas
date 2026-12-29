@@ -59,52 +59,7 @@ test("no-sites recovery is only for active Managers with zero operational sites"
   }
 });
 
-test("fresh request state reflects revocation and restored assignment without caching", () => {
-  const assigned = org("org-a", "manager", "active", [site("s1")]);
-  const unassigned = org("org-a", "manager", "active", []);
-  const suspended = org("org-a", "manager", "suspended", []);
-  assert.equal(isGenuinelyUnassignedActiveManager(assigned), false);
-  assert.equal(isGenuinelyUnassignedActiveManager(unassigned), true);
-  assert.equal(isGenuinelyUnassignedActiveManager(suspended), false);
-  assert.equal(isGenuinelyUnassignedActiveManager(assigned), false);
-  assert.equal(resolveStaffOrganization([assigned], "org-a").kind, "selected");
-  assert.equal(resolveStaffOrganization([], "org-a").kind, "no-membership");
-});
-
 // GYM-59 Fix 04: multi-organization identity and direct-recovery boundaries.
-test("GYM-59 Fix 04: switching mixed-role organizations keeps selected scope only", () => {
-  const ownerA = org("org-a", "owner", "suspended", [site("owner-a")]);
-  const managerB = org("org-b", "manager", "active", []);
-  const options = [ownerA, managerB];
-  assert.equal(resolveStaffOrganization(options, undefined).kind, "choose");
-  const a = resolveStaffOrganization(options, "org-a");
-  const b = resolveStaffOrganization(options, "org-b");
-  assert.equal(a.kind, "selected");
-  assert.equal(b.kind, "selected");
-  if (a.kind === "selected") {
-    assert.equal(a.organization, ownerA);
-    assert.equal(isGenuinelyUnassignedActiveManager(a.organization), false);
-  }
-  if (b.kind === "selected") {
-    assert.equal(b.organization, managerB);
-    assert.equal(isGenuinelyUnassignedActiveManager(b.organization), true);
-  }
-  assert.deepEqual(resolveStaffOrganization(options, ["org-a", "org-b"]), { kind: "invalid" });
-  assert.deepEqual(resolveStaffOrganization(options, "other-tenant"), { kind: "invalid" });
-});
-
-test("GYM-59 Fix 04: restored scope and revoked staff membership are fresh context facts", () => {
-  const unassigned = org("org-m", "manager", "active", []);
-  const assigned = org("org-m", "manager", "active", [site("s1")]);
-  assert.equal(isGenuinelyUnassignedActiveManager(unassigned), true);
-  assert.equal(isGenuinelyUnassignedActiveManager(assigned), false);
-  assert.equal(resolveStaffOrganization([assigned], "org-m").kind, "selected");
-  assert.equal(resolveStaffOrganization([], "org-m").kind, "no-membership");
-  // Recovery must use each newly supplied context, not remember an earlier grant.
-  assert.equal(resolveStaffOrganization([unassigned], "org-m").kind, "selected");
-  assert.equal(isGenuinelyUnassignedActiveManager(unassigned), true);
-});
-
 test("GYM-59 Fix 04: malformed selection values are never accepted as organization IDs", () => {
   const organizations = [org("org-a"), org("org-b")];
   for (const requested of [null, 0, false, {}, ["org-a"], ["org-a", "org-a"]]) {

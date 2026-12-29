@@ -37,7 +37,6 @@ for (const [state, organization, message, dialogLinks] of [
     assert.equal(page.links, 1);
     const dialog = await creation(organization, true);
     assert.match(dialog.html, message);
-    assert.doesNotMatch(dialog.html, /data-shell/);
     assert.equal(dialog.links, dialogLinks);
   });
 }

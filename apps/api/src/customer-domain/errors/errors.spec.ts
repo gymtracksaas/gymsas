@@ -6,7 +6,6 @@ import {
 } from './customer-domain.error.js';
 import {
   CustomerDomainExceptionFilter,
-  setCustomerCacheControl,
 } from './customer-domain.filter.js';
 import {
   classifyCustomerDatabaseError,
@@ -225,14 +224,6 @@ describe('safe domain errors and cache', () => {
     );
     expect(JSON.stringify(response.json.mock.calls)).not.toMatch(
       /private detail|secret SQL/,
-    );
-  });
-  it('provides success cache helper', () => {
-    const response = { setHeader: vi.fn() };
-    setCustomerCacheControl(response);
-    expect(response.setHeader).toHaveBeenCalledWith(
-      'Cache-Control',
-      'private, no-store',
     );
   });
 });

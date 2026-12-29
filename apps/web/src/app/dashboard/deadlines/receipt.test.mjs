@@ -95,7 +95,6 @@ test("a free-plan receipt parses with a null payment id and zero amount", () => 
   assert.match(text, /Fin d'abonnement : 30\/11\/2026/);
   assert.match(text, /Renouvellement à partir du : 01\/12\/2026/);
   assert.match(text, /Montant : 0,00\u00a0MAD \(Formule gratuite\)/);
-  assert.doesNotMatch(text, /Prochain paiement/i);
 });
 
 test("the wa.me link carries the digits and the encoded receipt text", () => {
@@ -112,7 +111,6 @@ test("minor units render as exact MAD amounts", () => {
   assert.equal(formatMad("30000"), "300,00\u00a0MAD");
   assert.equal(formatMad("0"), "0,00\u00a0MAD");
   assert.equal(formatMad("50"), "0,50\u00a0MAD");
-  assert.equal(formatMad("30000"), "300,00\u00a0MAD");
   assert.equal(formatMad("12x"), "");
 });
 
@@ -181,19 +179,16 @@ test("the receipt text names the end of the membership and a conditional renewal
   assert.match(fr, /Fin d'abonnement : 30\/11\/2026/);
   assert.match(fr, /Renouvellement à partir du : 01\/12\/2026/);
   assert.match(fr, /Montant : 300,00\u00a0MAD/);
-  assert.doesNotMatch(fr, /Prochain paiement/i);
 
   const registration = receiptText(receipt, "Africa/Casablanca", "registration");
   assert.match(registration, /Membre : Amina Idrissi/);
   assert.match(registration, /Fin d'abonnement : 30\/11\/2026/);
   assert.match(registration, /Renouvellement à partir du : 01\/12\/2026/);
   assert.match(registration, /Montant : 300,00\u00a0MAD/);
-  assert.doesNotMatch(registration, /Prochain paiement/i);
 
   const lateFr = receiptText(receipt, "Africa/Casablanca", "late-payment");
   assert.match(lateFr, /Fin d'abonnement : 30\/11\/2026/);
   assert.doesNotMatch(lateFr, /Renouvellement à partir du/);
-  assert.doesNotMatch(lateFr, /Prochain paiement/i);
 
   const endedEarlier = receiptText(
     { ...receipt, startDate: "2026-09-01", endDate: "2026-09-30", recordedAt: "2026-11-01T10:30:00.000Z" },

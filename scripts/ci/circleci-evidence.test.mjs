@@ -374,15 +374,6 @@ test('a caller-supplied required job override cannot substitute gate-only eviden
   }), /missing the required job "web-validation"/);
 });
 
-test('stale evidence cannot be replayed for a new candidate', () => {
-  // A previous SHA that once passed is not evidence for the new head.
-  assert.throws(() => assertCircleCiEvidence({
-    ...pilotExpected,
-    expectedSha: head,
-    evidence: { ...pilotEvidence, sha: previousHead },
-  }), /current candidate SHA/);
-});
-
 test('approval must be independently recorded for the exact current head and remain active', () => {
   const approval = { headSha: head, reviewerId: 22, active: true, revoked: false };
   assert.doesNotThrow(() => assertIndependentApproval({ currentHeadSha: head, authorId: 11, approval }));

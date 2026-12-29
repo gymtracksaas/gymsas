@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { canCollectCash, canReadCashReceipts, canReadCashSummary, canReadPayments, canReadPeriods, canRegisterWithoutCollect, canRenewWithCollect, canReverseCash, canViewDeadlines, canViewOverduePayments, cashSetupNeeded, deadlinePage, memberPeriodsPage, membershipPeriodsPage, PLAN_UNKNOWN_LABEL } from "./contracts.ts";
+import { canCollectCash, canReadCashReceipts, canReadCashSummary, canReadPayments, canReadPeriods, canRegisterWithoutCollect, canRenewWithCollect, canReverseCash, canViewDeadlines, canViewOverduePayments, cashSetupNeeded, deadlinePage, memberPeriodsPage, membershipPeriodsPage } from "./contracts.ts";
 
 const id = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 
@@ -176,7 +176,6 @@ test("a row without plans.read keeps its plan empty instead of rejecting the pag
     hasMore: false,
   });
   assert.equal(page.items[0].plan, null);
-  assert.equal(page.items[0].plan ?? PLAN_UNKNOWN_LABEL, "Formule inconnue", "the row renders an explicit fallback");
 
   assert.throws(() => deadlinePage({
     items: [{

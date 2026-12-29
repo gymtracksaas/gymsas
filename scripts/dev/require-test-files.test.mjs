@@ -167,18 +167,6 @@ test("web command chain passes with a matching regular file", () => {
   }
 });
 
-test("matching files with no test definitions can still pass Node", () => {
-  const f = fixture();
-  try {
-    prepareWeb(f);
-    f.write("apps/web/src/no-tests.test.mjs", "export {};\n");
-    const result = runWebChain(f);
-    assert.equal(result.status, 0);
-  } finally {
-    f.cleanup();
-  }
-});
-
 test("a directory with a test-like name does not count as a file", () => {
   const f = fixture();
   try {

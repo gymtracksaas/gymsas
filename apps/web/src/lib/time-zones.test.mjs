@@ -3,7 +3,6 @@ import assert from "node:assert/strict";
 
 import {
   DEFAULT_TIME_ZONE,
-  TIME_ZONE_PAGE_SIZE,
   formatTimeZoneLabel,
   pageOfTimeZones,
   searchTimeZones,
@@ -61,7 +60,6 @@ test("pageOfTimeZones paginates in slices of 50", () => {
   const p1 = pageOfTimeZones(many, 1);
   const p2 = pageOfTimeZones(many, 2);
 
-  assert.equal(TIME_ZONE_PAGE_SIZE, 50);
   assert.equal(p0.items.length, 50);
   assert.equal(p0.hasMore, true);
   assert.equal(p1.items.length, 50);

@@ -72,7 +72,6 @@ export {
   type AdminWorkspaceState,
   loadAdminOrganizationOverviews,
   loadAdminOrganizationWorkspace,
-  formatAdminLifecycleStatus,
   describeAdminSiteState,
   type AdminOwnerState,
   describeAdminOwnerState,

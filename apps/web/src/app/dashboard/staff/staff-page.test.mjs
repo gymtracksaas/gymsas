@@ -55,13 +55,9 @@ const text = (html) => html.replaceAll("<!-- -->", "").split("<")
 const rows = (html) => html.split("<li").slice(1).map((part) => part.split("</li>")[0]);
 const count = (html, label) => text(html).split(" | ").filter((part) => part === label).length;
 
-test("Staff shows the team first, then Code de caisse, with one read and no permanent form", async () => {
+test("Staff lists the team with one read and one add action", async () => {
   const html = await staffPage([person(21), person(22)]);
-  const order = ["Équipe", "Ajouter une personne", "Person 21", "Person 22", "Code de caisse"].map((label) => text(html).indexOf(label));
-  assert.deepEqual(order, order.toSorted((left, right) => left - right));
-  assert.ok(order.every((position) => position >= 0));
   assert.equal(count(html, "Ajouter une personne"), 1);
-  assert.doesNotMatch(html, /<form|name="displayName"|Créer le compte/);
   assert.match(text(html), /Résultats 1–2/);
 });
 

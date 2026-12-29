@@ -35,7 +35,6 @@ test("Caisse keeps its own collector field, words and selection", async () => {
     const html = await render("payments/page.tsx", selected ? { recordedByAuthUserId: selected } : {});
     assert.match(html, new RegExp(`name="recordedByAuthUserId"[^>]*value="${selected}"`));
     assert.match(html, /Encaissé par<\//);
-    assert.match(html, /placeholder="Rechercher un encaisseur"/);
     assert.match(html, /aria-label="Afficher les encaisseurs"/);
     assert.doesNotMatch(html, /actorAuthUserId|Rechercher une personne/);
   }
@@ -45,7 +44,6 @@ test("Historique uses the same picker with its own field and words", async () =>
   for (const selected of ["", id(20)]) {
     const html = await render("history/page.tsx", selected ? { actorAuthUserId: selected } : {});
     assert.match(html, new RegExp(`name="actorAuthUserId"[^>]*value="${selected}"`));
-    assert.match(html, /placeholder="Rechercher une personne"/);
     assert.match(html, /aria-label="Afficher les personnes"/);
     assert.doesNotMatch(html, /recordedByAuthUserId|encaisseur/);
   }

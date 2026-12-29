@@ -194,7 +194,6 @@ test("a timezone Gymtrack would reject is caught before the submit", () => {
   assert.equal(isSupportedTimezone("Africa/Casablanca"), true);
   assert.equal(isSupportedTimezone("UTC"), true);
   assert.equal(isSupportedTimezone("Africa/casablanca"), true, "exact capital letters are the API's decision");
-  assert.equal(TIMEZONE_ERROR_MESSAGE, "Enter a valid time zone name, for example Africa/Casablanca.");
   assert.equal(isSupportedTimezone(""), false);
   assert.equal(isSupportedTimezone("t".repeat(CREATE_ORGANIZATION_TIMEZONE_MAX_LENGTH + 1)), false);
 });
@@ -473,31 +472,4 @@ test("every suggested slug satisfies the API slug shape, at any input", () => {
       `"${name}" produced a ${slug.length}-character slug`,
     );
   }
-});
-
-test("the suggestion never depends on a two-alternative edge pattern", () => {
-  const source = stripComments(readSource("create-organization-fields.ts"));
-
-  // Guards the Sonar finding from coming back through a refactor: the edge trim
-  // must stay single-character anchored replaces. Scan only the regex literals
-  // that actually execute. `stripComments` removes block comments but preserves
-  // the `//` inside a regex literal, so a naive text scan would also match the
-  // explanatory prose.
-  const patterns = [
-    ...source.matchAll(/\/(?:[^/\\\n]|\\.)+\/[gimsuy]*/g),
-  ].map((match) => match[0]);
-
-  assert.ok(patterns.length > 0, "the module must still contain regex literals");
-  // Match the *literal* offending shape: a `+` quantifier immediately after the
-  // hyphen inside the anchors. A looser /\^\-+/ would also match the correct
-  // `/^-/` pattern, because `\-+` is itself "zero or more hyphens".
-  assert.equal(
-    patterns.some((pattern) => /\^-\+|-(\+)\$/.test(pattern)),
-    false,
-    `a super-linear edge pattern is back: ${patterns.join(" ")}`,
-  );
-  assert.ok(patterns.includes("/^-/"), "missing the anchored leading-hyphen trim");
-  assert.ok(patterns.includes("/-$/"), "missing the anchored trailing-hyphen trim");
-  // The run-collapsing replace is what makes a single-character trim sufficient.
-  assert.ok(patterns.includes("/[^a-z0-9]+/g"), "missing the run-collapsing replace");
 });

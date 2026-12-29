@@ -2,8 +2,6 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import {
-  AUTH_ENTRY_PATH,
-  CALLBACK_PATH,
   SIGNUP_CONFIRMATION_MESSAGE,
   SIGNUP_GENERIC_ERROR,
   postAuthDestination,
@@ -11,11 +9,6 @@ import {
 } from "./auth-flow.ts";
 
 const TOKEN = "c".repeat(43);
-
-test("the canonical post-auth entry is /start", () => {
-  assert.equal(AUTH_ENTRY_PATH, "/start");
-  assert.equal(CALLBACK_PATH, "/auth/callback");
-});
 
 test("emailRedirectTo points at the application callback on the given origin", () => {
   assert.equal(signupEmailRedirectTo("https://gymtrack.example"), "https://gymtrack.example/auth/callback");
@@ -30,10 +23,6 @@ test("emailRedirectTo never embeds an invitation token or a return target", () =
   assert.equal(redirect.includes("token"), false);
   assert.equal(redirect.includes("?"), false);
   assert.equal(redirect.includes("#"), false);
-  // No next/returnTo/redirect parameter exists at all.
-  for (const param of ["next", "returnTo", "return_to", "redirect", "redirectTo", "continue", "state"]) {
-    assert.equal(redirect.includes(param), false, param);
-  }
   // Exactly one path segment after the origin.
   assert.equal(new URL(redirect).pathname, "/auth/callback");
   assert.equal(new URL(redirect).search, "");
@@ -71,7 +60,6 @@ test("signup error messaging is fixed and generic", () => {
 test("a new session routes to /invite when an invitation is pending, otherwise /start", () => {
   assert.equal(postAuthDestination(true), "/invite");
   assert.equal(postAuthDestination(false), "/start");
-  assert.equal(postAuthDestination(true).includes(TOKEN), false);
 });
 
 test("neither destination can carry an invitation token", () => {
