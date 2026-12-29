@@ -196,6 +196,8 @@ The harness compares postgres.js with pg on the same disposable cluster. Any sam
 
 Direct measurements alone cannot justify a new production driver. That also needs isolated transaction-pooler evidence, at least 15% lower endpoint p95 on two representative routes or at least 20% more successful throughput at equal resources, and no material correctness, security or reliability regression.
 
+**Postgres.js and Supavisor compatibility evidence (2026-12-29):** the runtime still uses Postgres.js with `prepare: false`, `fetch_types: false`, `max: 4`, `idle_timeout: 25`, `max_lifetime: 1800`, `connect_timeout: 10` and verified pooler TLS. The disposable driver harness already checks both drivers for value parity (numeric, bigint, date, timestamptz, JSONB, null), transaction modes, read-only refusal, cross-tenant identity cleanup, savepoints, interrupted writes, constraint/error mapping, credential-gate recovery, SQLSTATE `22012`/`57014` recovery, connection cleanup and protocol round trips. It runs on direct PostgreSQL or an optional loopback pooler, not hosted Supavisor; a hosted transaction-pooler comparison of Postgres.js pipelining and round trips has not been run. Keep the current driver and `prepare: false` until a requested isolated pooler capture passes the parity checks and the p95/throughput threshold above.
+
 ## API load testing
 
 On request only. `pnpm perf:load` starts a disposable PostgreSQL 17 cluster, a synthetic auth server and the bundled API as `gymtrack_runtime`. It then runs a k6 scenario with a continuous cross-tenant denial check. Build first with `pnpm build:api`, and install `k6` or set `GYMTRACK_K6_BIN` to its absolute path. An overriding `GYMTRACK_TEST_PG_BIN` must also be absolute.

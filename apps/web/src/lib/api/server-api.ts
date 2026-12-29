@@ -230,11 +230,88 @@ export const webRequestId = cache(async () => {
   }
 });
 
+type ActionCallerRule = readonly [method: string, path: RegExp, caller: string];
+
+const actionCallers: readonly ActionCallerRule[] = [
+  ["POST", /^\/me\/password-change(?:\/resume)?$/, "web.credentials.change"],
+  ["POST", /^\/staff-invitations\/resolve$/, "web.invitations.resolve"],
+  ["POST", /^\/staff-invitations\/accept$/, "web.invitations.accept"],
+  ["POST", /^\/owner\/onboarding\/first-site$/, "web.owneronboarding.create"],
+  ["POST", /^\/members\/register-and-collect$/, "web.members.register"],
+  ["POST", /^\/members\/archive-batch$/, "web.members.archivebatch"],
+  ["POST", /^\/members\/limit-alert$/, "web.members.limitalert"],
+  ["POST", /^\/members$/, "web.members.create"],
+  ["PATCH", /^\/members\/[^/]+$/, "web.members.update"],
+  ["POST", /^\/members\/[^/]+\/site$/, "web.members.move"],
+  ["POST", /^\/members\/[^/]+\/archive$/, "web.members.archive"],
+  ["POST", /^\/members\/[^/]+\/return$/, "web.members.restore"],
+  ["POST", /^\/membership-deadlines\/[^/]+\/renewal$/, "web.deadlines.renew"],
+  ["POST", /^\/membership-deadlines\/[^/]+\/reminders$/, "web.deadlines.remind"],
+  ["POST", /^\/membership-deadlines\/[^/]+\/message-check$/, "web.deadlines.messagecheck"],
+  ["POST", /^\/memberships\/record$/, "web.memberships.record"],
+  ["PATCH", /^\/memberships\/[^/]+$/, "web.memberships.update"],
+  ["POST", /^\/memberships\/[^/]+\/settlement$/, "web.memberships.settle"],
+  ["POST", /^\/memberships\/[^/]+\/cancel-unpaid$/, "web.memberships.cancelunpaid"],
+  ["POST", /^\/payments\/cash-code$/, "web.payments.setcode"],
+  ["PATCH", /^\/payments\/cash-pin-policy$/, "web.payments.pinpolicy"],
+  ["POST", /^\/payments$/, "web.payments.collect"],
+  ["POST", /^\/payments\/[^/]+\/reversals$/, "web.payments.reverse"],
+  ["POST", /^\/staff$/, "web.staff.create"],
+  ["POST", /^\/staff\/[^/]+\/deactivate$/, "web.staff.deactivate"],
+  ["POST", /^\/staff\/[^/]+\/assignment-edits$/, "web.staff.assignmentpreview"],
+  ["POST", /^\/staff\/[^/]+\/assignment-edits\/confirm$/, "web.staff.assignmentupdate"],
+  ["POST", /^\/staff\/[^/]+\/cash-pin\/reset$/, "web.staff.cashpinreset"],
+  ["POST", /^\/staff-roles$/, "web.roles.create"],
+  ["POST", /^\/staff-roles\/[^/]+\/permission-edits$/, "web.roles.preview"],
+  ["POST", /^\/staff-roles\/[^/]+\/permission-edits\/confirm$/, "web.roles.update"],
+  ["POST", /^\/sites$/, "web.sites.create"],
+  ["PATCH", /^\/sites\/[^/]+$/, "web.sites.update"],
+  ["POST", /^\/membership-plans$/, "web.plans.create"],
+  ["PATCH", /^\/membership-plans\/[^/]+$/, "web.plans.update"],
+  ["POST", /^\/announcements$/, "web.announcements.create"],
+  ["POST", /^\/announcements\/[^/]+\/withdraw$/, "web.announcements.withdraw"],
+  ["POST", /^\/announcements\/[^/]+\/read$/, "web.announcements.read"],
+  ["POST", /^\/notifications\/read-all$/, "web.notifications.readall"],
+  ["POST", /^\/notifications\/[^/]+\/read$/, "web.notifications.read"],
+  ["POST", /^\/closures\/preview$/, "web.closures.preview"],
+  ["POST", /^\/closures$/, "web.closures.create"],
+  ["POST", /^\/closures\/[^/]+\/extend$/, "web.closures.extend"],
+  ["POST", /^\/closures\/[^/]+\/undo$/, "web.closures.undo"],
+  ["PATCH", /^\/gym-details$/, "web.gymdetails.update"],
+  ["PUT", /^\/message-texts\/[^/]+\/[^/]+$/, "web.messagetexts.update"],
+  ["DELETE", /^\/message-texts\/[^/]+\/[^/]+$/, "web.messagetexts.delete"],
+  ["PATCH", /^\/setup-checklist$/, "web.setupchecklist.update"],
+  ["PUT", /^\/profile-photos\/[^/]+(?:\/[^/]+)?$/, "web.profilephotos.save"],
+  ["POST", /^\/profile-photos\/[^/]+(?:\/[^/]+)?$/, "web.profilephotos.save"],
+  ["DELETE", /^\/profile-photos\/[^/]+(?:\/[^/]+)?$/, "web.profilephotos.delete"],
+  ["POST", /^\/session\/activity$/, "web.session.activity"],
+  ["POST", /^\/member-imports\/inspect$/, "web.memberimports.inspect"],
+  ["POST", /^\/member-imports\/drafts$/, "web.memberimports.createdraft"],
+  ["POST", /^\/member-imports\/drafts\/[^/]+\/save$/, "web.memberimports.save"],
+  ["POST", /^\/member-imports\/drafts\/[^/]+\/cancel$/, "web.memberimports.cancel"],
+  ["POST", /^\/member-imports\/drafts\/[^/]+\/import$/, "web.memberimports.confirm"],
+  ["POST", /^\/member-imports\/drafts\/[^/]+\/continue$/, "web.memberimports.continue"],
+  ["PATCH", /^\/member-imports\/drafts\/[^/]+\/rows\/[^/]+$/, "web.memberimports.patchrow"],
+  ["PATCH", /^\/member-imports\/drafts\/[^/]+\/selection$/, "web.memberimports.select"],
+  ["POST", /^\/admin(?:\/|$)/, "web.admin.write"],
+  ["PATCH", /^\/admin(?:\/|$)/, "web.admin.write"],
+  ["PUT", /^\/admin(?:\/|$)/, "web.admin.write"],
+  ["DELETE", /^\/admin(?:\/|$)/, "web.admin.write"],
+];
+
+function callerForRequest(path: string, method: string): string | undefined {
+  const normalizedMethod = method.toUpperCase();
+  const resource = /^\/?(?:v1\/)?([^/?#]+)/.exec(path)?.[1];
+  if (normalizedMethod === "GET") return readCallers.get(resource ?? "");
+  const pathname = path.split(/[?#]/, 1)[0] ?? path;
+  const normalizedPath = (pathname.startsWith("/") ? pathname : `/${pathname}`).replace(/^\/v1(?=\/|$)/, "");
+  return actionCallers.find(([ruleMethod, pattern]) => ruleMethod === normalizedMethod && pattern.test(normalizedPath))?.[2] ?? "web.action";
+}
+
 async function startWebTrace(path: string, method: string, headers: Record<string, string>) {
   const key = process.env.GYMTRACK_TRACE_SIGNING_KEY?.trim();
   if (!key || key.length < 32) return;
-  const resource = /^\/?(?:v1\/)?([^/?#]+)/.exec(path)?.[1];
-  const caller = method === "GET" ? readCallers.get(resource ?? "") : "web.action";
+  const caller = callerForRequest(path, method);
   if (!caller) return;
   const requestId = await webRequestId();
   const traceId = renderTraceId();

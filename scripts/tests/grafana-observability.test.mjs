@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
@@ -95,10 +95,33 @@ test('the operations generator keeps admission and acquisition separate and uniq
         `node_vmstat_pgmajfault{supabase_project_ref="${databaseRefs[env]}"}`,
       ]);
 
+      const errorRule = JSON.parse(readFileSync(join(directory, 'out', 'rules', `gymtrack-${env}-api-5xx.json`), 'utf8'));
+      const errorExpr = errorRule.spec.expressions.A.model.expr;
+      assert.match(errorExpr, /"route":"unmatched"/);
+      assert.doesNotMatch(errorExpr, /"route":"\/unmatched"/);
+      assert.match(errorExpr, /"route":"\/health"/);
+      assert.match(errorExpr, /"route":"\/v1\/health\/database"/);
+      assert.match(errorExpr, />= 20/);
+      assert.equal(errorRule.spec.expressions.C.model.conditions[0].evaluator.params[0], 5);
+      assert.match(errorRule.spec.annotations.summary, /health probes and unmatched routes/);
+
+      const latencyRule = JSON.parse(readFileSync(join(directory, 'out', 'rules', `gymtrack-${env}-api-latency.json`), 'utf8'));
+      const latencyExpr = latencyRule.spec.expressions.A.model.expr;
+      assert.match(latencyExpr, /"route":"unmatched"/);
+      assert.doesNotMatch(latencyExpr, /"route":"\/unmatched"/);
+      assert.match(latencyExpr, /"route":"\/health"/);
+      assert.match(latencyExpr, /"route":"\/v1\/health\/database"/);
+      assert.match(latencyExpr, />= 20/);
+      assert.equal(latencyRule.spec.expressions.C.model.conditions[0].evaluator.params[0], 1);
+      assert.match(latencyRule.spec.annotations.summary, /health probes and unmatched routes/);
+
       const outageRule = JSON.parse(readFileSync(join(directory, 'out', 'rules', `gymtrack-${env}-auth-dependency-outage.json`), 'utf8'));
       const outageExpr = outageRule.spec.expressions.A.model.expr;
       assert.match(outageExpr, /jwks_unavailable\|verification_unavailable\|credential_gate_unavailable\|read_deadline_exceeded\|read_timeout/);
       assert.doesNotMatch(outageExpr, /invalid_token|permission_denied|missing_bearer/);
+      assert.match(outageExpr, /"route":"unmatched"/);
+      assert.doesNotMatch(outageExpr, /"route":"\/unmatched"/);
+      assert.match(outageExpr, /"route":"\/health"/);
       assert.equal(outageRule.spec.expressions.C.model.conditions[0].evaluator.params[0], 2);
       assert.equal(outageRule.spec.for, '5m');
       assert.equal(outageRule.spec.noDataState, 'Ok');
@@ -108,11 +131,25 @@ test('the operations generator keeps admission and acquisition separate and uniq
       const rejectionExpr = rejectionRule.spec.expressions.A.model.expr;
       assert.match(rejectionExpr, /invalid_token\|expired_token\|credential_gate_denied\|organization_denied\|permission_denied\|site_denied\|platform_admin_denied/);
       assert.doesNotMatch(rejectionExpr, /missing_bearer|malformed_bearer/);
+      assert.match(rejectionExpr, /"route":"unmatched"/);
+      assert.doesNotMatch(rejectionExpr, /"route":"\/unmatched"/);
+      assert.match(rejectionExpr, /"route":"\/health"/);
       assert.match(rejectionExpr, />= 20/);
       assert.equal(rejectionRule.spec.expressions.C.model.conditions[0].evaluator.params[0], 25);
       assert.equal(rejectionRule.spec.for, '5m');
       assert.equal(rejectionRule.spec.noDataState, 'Ok');
       assert.match(rejectionRule.spec.annotations.summary, /docs\/observability\/runtime-monitoring\.md#diagnose-api-authentication-failures/);
+    }
+    for (const env of ['dev', 'prod']) {
+      const prefix = `gymtrack-${env}-`;
+      for (const name of readdirSync(join(directory, 'out', 'rules')).filter((file) => file.startsWith(prefix))) {
+        const rule = JSON.parse(readFileSync(join(directory, 'out', 'rules', name), 'utf8'));
+        if (env === 'dev') assert.equal(rule.spec.notificationSettings?.receiver, 'gymtrack-dev-email', name);
+        else {
+          assert.equal(rule.spec.notificationSettings, undefined, `${name} must not route notifications`);
+          assert.doesNotMatch(JSON.stringify(rule), /gymtrack-prod-email/);
+        }
+      }
     }
     const panels = dashboard.spec.panels;
     const ids = panels.map(({ id }) => id);
@@ -153,11 +190,20 @@ test('the operations generator keeps admission and acquisition separate and uniq
     );
     assert.match(applicationCallers.targets[0].expr, /sum by \(caller\)/);
     assert.match(applicationCallers.targets[0].expr, /caller!=""/);
+    assert.match(applicationCallers.description, /web\.members\.register/);
+    assert.match(applicationCallers.description, /web\.deadlines\.renew/);
+    assert.match(applicationCallers.description, /web\.payments\.collect/);
+    assert.match(applicationCallers.description, /web\.staff\.create/);
     assert.equal(traceCoverage.type, 'stat');
     assert.match(traceCoverage.targets[0].expr, /sampled_trace="trace_id"/);
     assert.match(traceCoverage.targets[0].expr, /!=\s*`"route":"\/health"`/);
+    assert.match(traceCoverage.targets[0].expr, /!=\s*`"route":"unmatched"`/);
+    assert.doesNotMatch(traceCoverage.targets[0].expr, /"route":"\/unmatched"/);
+    assert.match(traceCoverage.targets[0].expr, /sum\(count_over_time\([^)]*sampled_trace[^)]*\)\) or vector\(0\)/);
+    assert.match(traceCoverage.description, /Zero percent/);
     assert.match(applicationRoutes.targets[0].expr, /sum by \(route\)/);
-    assert.match(applicationRoutes.targets[0].expr, /!=\s*`"route":"\/unmatched"`/);
+    assert.match(applicationRoutes.targets[0].expr, /!=\s*`"route":"unmatched"`/);
+    assert.doesNotMatch(applicationRoutes.targets[0].expr, /"route":"\/unmatched"/);
     assert.match(applicationReleaseLatency.targets[0].expr, /quantile_over_time\(0\.95/);
     assert.match(applicationReleaseLatency.targets[0].expr, /by \(release\)/);
     assert.equal(applicationThroughput.type, 'timeseries');
@@ -165,7 +211,24 @@ test('the operations generator keeps admission and acquisition separate and uniq
     for (const panel of [applicationCallers, traceCoverage, applicationRoutes, applicationReleaseLatency, applicationThroughput]) {
       assert.match(panel.description, /health|application/i);
       assert.match(panel.targets[0].expr, /deployment_environment_name="\$environment"/);
+      for (const route of ['/health', '/health/', '/health/database', '/health/database/', '/v1/health', '/v1/health/', '/v1/health/database', '/v1/health/database/', 'unmatched']) {
+        assert.ok(panel.targets[0].expr.includes(`"route":"${route}"`), `${panel.id} excludes ${route}`);
+      }
+      assert.doesNotMatch(panel.targets[0].expr, /"route":"\/unmatched"/);
     }
+    for (const { targets } of panels) {
+      for (const { expr = '' } of targets) assert.doesNotMatch(expr, /"route":"\/unmatched"/);
+    }
+    for (const panel of panels.filter(({ id }) => id !== 30)) {
+      for (const { expr = '' } of panel.targets) {
+        if (!expr.includes('http.server.request.completed')) continue;
+        for (const route of ['/health', '/health/', '/health/database', '/health/database/', '/v1/health', '/v1/health/', '/v1/health/database', '/v1/health/database/', 'unmatched']) {
+          assert.ok(expr.includes(`"route":"${route}"`), `panel ${panel.id} excludes ${route}`);
+        }
+        assert.doesNotMatch(expr, /"route":"\/unmatched"/, `panel ${panel.id} uses the exact unmatched value`);
+      }
+    }
+    assert.match(panel(30).targets[0].expr, /instance_first_request/);
     assert.match(authByCategory.targets[0].expr, /sum by \(auth_failure\)/);
     assert.equal(authOutageVsDenial.targets.length, 3);
     assert.match(authOutageVsDenial.targets[0].expr, /jwks_unavailable\|verification_unavailable\|credential_gate_unavailable/);

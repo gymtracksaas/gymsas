@@ -159,7 +159,8 @@ transports. Avoid sibling-controller calls and `forwardRef` cycles.
   (`anon`/`authenticated`/`service_role`).
 - The API uses Supavisor transaction mode (port `6543`) with `prepare: false`,
   `max: 4` for concurrent Vercel Fluid Compute requests, `idle_timeout: 25`
-  to keep connections warm between requests, and `connect_timeout: 10`.
+  to keep connections warm between requests, `max_lifetime: 1800` to bound
+  stale sockets, and `connect_timeout: 10`.
   `fetch_types: false` skips the per-connection `pg_type` array lookup, so
   postgres.js returns array columns from raw SQL as unparsed text: project
   arrays as `to_jsonb(...)` (Drizzle `.array()` columns parse themselves).
@@ -170,6 +171,11 @@ transports. Avoid sibling-controller calls and `forwardRef` cycles.
   once and wakes queued light reads first, so context, bell and list reads
   keep a free slot while heavy reads run. Both lanes share the 32-request
   queue cap and their acquisition deadlines.
+- Connection lifecycle review on 2026-12-29 found pending/active slot
+  accounting decremented in `finally`, checkout failures released safely, and
+  `onModuleDestroy` closing the client. Hosted pooler churn was not measured;
+  do not change the frozen pool settings or driver without an authorized
+  connection-lifecycle capture and the [driver acceptance thresholds](testing.md#driver-comparison-limits).
 - Keep JWTs, auth headers, tokens, credentials, and raw PII out of logs.
 
 ### Session expiry
