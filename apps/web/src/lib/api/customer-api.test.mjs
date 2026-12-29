@@ -625,6 +625,9 @@ test("the owner subscription path reaches the API and look-alike paths are rejec
     for (const path of [
       "/subscriptions",
       "/subscription-x",
+      "/subscription/",
+      "/subscription/unknown",
+      `/subscription/${ORG_A}`,
       "//subscription",
       "/admin/subscription",
     ]) {
