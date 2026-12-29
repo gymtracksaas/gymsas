@@ -31,7 +31,7 @@ export type ArchiveBatchSummary = AppliedRecord & {
   previousBatchAt: Date | null;
 };
 
-const isoInstant = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?(?:Z|[+-]\d{2}:\d{2})$/;
+const isoInstant = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
 const statuses = ['active', 'suspended', 'provisioning'] as const;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
