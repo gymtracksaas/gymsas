@@ -131,9 +131,7 @@ function decodeCursor(value: string | undefined, keys: readonly string[], kind: 
   }
   if (!isRecord(parsed)) invalidRequest();
   const record = parsed;
-  const actual = Object.keys(record).sort();
-  const wanted = [...keys].sort();
-  if (actual.length !== wanted.length || actual.some((key, index) => key !== wanted[index])) invalidRequest();
+  if (Object.keys(record).length !== keys.length || !keys.every((key) => Object.hasOwn(record, key))) invalidRequest();
   if (record.kind !== kind) invalidRequest();
   const result: Record<string, string> = {};
   for (const key of keys) {

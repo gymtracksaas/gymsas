@@ -95,8 +95,9 @@ function validNotice(member: ArchiveWorkItem) {
 export function decideArchive(member: ArchiveCandidate, now: Date): ArchiveDecision {
   if (!Number.isFinite(now.getTime())) throw new Error('Invalid archive time');
   const schedule = archiveSchedule(member);
-  const keptOn = [member.keptOn, member.paidOn ?? null]
-    .filter((value) => value !== null).map((value) => date(value)).sort().at(-1) ?? null;
+  const garderOn = member.keptOn === null ? null : date(member.keptOn);
+  const paidOn = member.paidOn === null || member.paidOn === undefined ? null : date(member.paidOn);
+  const keptOn = garderOn === null || paidOn === null ? garderOn ?? paidOn : laterDate(garderOn, paidOn);
   if (member.archived !== false) {
     return {
       action: 'remove', anchorOn: schedule.anchorOn, reason: schedule.reason, archiveOn: null,

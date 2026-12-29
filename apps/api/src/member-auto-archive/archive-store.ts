@@ -48,9 +48,8 @@ function object(value: unknown, label: string): Record<string, unknown> {
 }
 
 function keys(value: Record<string, unknown>, expected: readonly string[], label: string) {
-  const actual = Object.keys(value).sort();
-  const wanted = [...expected].sort();
-  if (actual.length !== wanted.length || actual.some((key, index) => key !== wanted[index])) {
+  const actual = Object.keys(value);
+  if (actual.length !== expected.length || !expected.every((key) => Object.hasOwn(value, key))) {
     throw new Error(`Invalid ${label} keys`);
   }
 }
