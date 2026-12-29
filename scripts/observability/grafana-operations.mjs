@@ -555,11 +555,11 @@ function apiRules(environment) {
     alertRule(environment, {
       key: 'api-5xx-low-volume',
       title: 'API server error in low traffic',
-      expression: errors,
+      expression: `(${errors}) and on() (${total} < 20)`,
       datasource: loki,
       threshold: 0,
       panelId: 11,
-      summary: `At least 1 completed application API request returned 5xx in 10 minutes for 5 minutes, without a minimum request-volume condition. Low-traffic companion to api-5xx. Excludes ${applicationExclusions}.`,
+      summary: `At least 1 completed application API request returned 5xx in 10 minutes for 5 minutes, only when fewer than 20 completed application requests are in the 10-minute window. Low-traffic companion to api-5xx. Excludes ${applicationExclusions}.`,
     }),
     alertRule(environment, {
       key: 'api-latency',
@@ -573,11 +573,11 @@ function apiRules(environment) {
     alertRule(environment, {
       key: 'api-latency-low-volume',
       title: 'API p95 latency above 1 second in low traffic',
-      expression: latency,
+      expression: `${latency} and on() (${total} < 20)`,
       datasource: loki,
       threshold: 1,
       panelId: 7,
-      summary: `Application API p95 exceeded 1 second over 10 minutes for 5 minutes without a minimum request-volume condition; one slow request in the window is enough. Low-traffic companion to api-latency. Excludes ${applicationExclusions}.`,
+      summary: `Application API p95 exceeded 1 second over 10 minutes for 5 minutes, only when fewer than 20 completed application requests are in the 10-minute window; one slow request in the window is enough. Low-traffic companion to api-latency. Excludes ${applicationExclusions}.`,
     }),
     alertRule(environment, {
       key: 'auth-dependency-outage',

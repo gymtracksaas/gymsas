@@ -690,7 +690,14 @@ function buildTelemetry(
           const auth = category && (status === 401 || status === 403 || status === 503)
             ? { auth_failure: category, status }
             : undefined;
-          const probe = isAuthProbeCompletion({ method, route, status, authFailure: category }) ? 'auth-api' : undefined;
+          const probe = isAuthProbeCompletion({
+            method,
+            route,
+            status,
+            authFailure: category,
+            headers: request.headers,
+            secret: settings.authProbeSecret,
+          }) ? 'auth-api' : undefined;
           const snapshot = databaseWork.snapshot();
           const { traceId, traceFlags } = span.spanContext();
           const fields: RequestCompletion = {

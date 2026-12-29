@@ -13,7 +13,7 @@ execFileSync(process.execPath, [
   'manifests', manifests, 'Probe A,Probe B', 'Browser A',
 ]);
 
-function iteration(job, mocks) {
+function iteration(job, mocks, secrets = { get: async () => 'private-test-value' }) {
   const { spec } = JSON.parse(readFileSync(join(manifests, `gymtrack-${job}.json`), 'utf8'));
   const { script } = spec.settings.scripted ?? spec.settings.browser;
   const source = Buffer.from(script, 'base64').toString('utf8');
@@ -23,7 +23,6 @@ function iteration(job, mocks) {
     .replace('export default async function', 'return async function');
   const check = (value, assertions) => Object.values(assertions).every((assertion) => assertion(value));
   const fail = (message) => { throw new Error(message); };
-  const secrets = { get: async () => 'private-test-value' };
   return new Function('check', 'fail', 'secrets', 'http', 'browser', run)(
     check, fail, secrets, mocks.http, mocks.browser,
   );
@@ -38,6 +37,47 @@ test('the deployed DEV HTTP script stops the iteration for a bad status or body'
   response.status = 200;
   response.body = '{"status":"down"}';
   await assert.rejects(run, /did not return the expected response/);
+});
+
+test('the generated auth probe checks send the environment probe secret header', async () => {
+  for (const env of ['development', 'production']) {
+    const requests = [];
+    const requestedSecrets = [];
+    const secrets = {
+      get: async (name) => {
+        requestedSecrets.push(name);
+        return `value-for-${name}`;
+      },
+    };
+    const run = iteration(`${env}-auth-api`, {
+      http: {
+        get: (url, options) => {
+          requests.push({ url, options });
+          return { status: 401, body: '' };
+        },
+      },
+    }, secrets);
+    await run();
+    assert.equal(requests.length, 1);
+    assert.equal(
+      requests[0].options.headers['x-gymtrack-auth-probe'],
+      `value-for-gymtrack-${env}-auth-probe`,
+    );
+    assert.ok(requestedSecrets.includes(`gymtrack-${env}-auth-probe`));
+    if (env === 'development') {
+      assert.equal(
+        requests[0].options.headers['x-vercel-protection-bypass'],
+        'value-for-gymtrack-development-api-bypass',
+      );
+    } else {
+      assert.equal(requests[0].options.headers['x-vercel-protection-bypass'], undefined);
+      assert.equal(requestedSecrets.some((name) => name === 'gymtrack-development-api-bypass'), false);
+    }
+  }
+  const productionHealth = JSON.parse(readFileSync(join(manifests, 'gymtrack-production-api.json'), 'utf8'));
+  assert.ok(productionHealth.spec.settings.http);
+  const productionAuth = JSON.parse(readFileSync(join(manifests, 'gymtrack-production-auth-api.json'), 'utf8'));
+  assert.ok(productionAuth.spec.settings.scripted);
 });
 
 test('the deployed Members script stops the iteration with a sanitized error and closes the browser', async () => {
@@ -109,11 +149,12 @@ test('the operations generator keeps admission and acquisition separate and uniq
       const lowVolumeErrorRule = JSON.parse(readFileSync(join(directory, 'out', 'rules', `gymtrack-${env}-api-5xx-low-volume.json`), 'utf8'));
       const lowVolumeErrorExpr = lowVolumeErrorRule.spec.expressions.A.model.expr;
       assert.match(lowVolumeErrorExpr, /!=\s*`"probe":"auth-api"`/);
+      assert.match(lowVolumeErrorExpr, /< 20/);
       assert.doesNotMatch(lowVolumeErrorExpr, />= 20/);
       assert.equal(lowVolumeErrorRule.spec.expressions.C.model.conditions[0].evaluator.params[0], 0);
       assert.equal(lowVolumeErrorRule.spec.annotations.__panelId__, '11');
       assert.equal(lowVolumeErrorRule.spec.for, '5m');
-      assert.match(lowVolumeErrorRule.spec.annotations.summary, /without a minimum request-volume condition/);
+      assert.match(lowVolumeErrorRule.spec.annotations.summary, /fewer than 20 completed application requests/);
 
       const latencyRule = JSON.parse(readFileSync(join(directory, 'out', 'rules', `gymtrack-${env}-api-latency.json`), 'utf8'));
       const latencyExpr = latencyRule.spec.expressions.A.model.expr;
@@ -129,11 +170,12 @@ test('the operations generator keeps admission and acquisition separate and uniq
       const lowVolumeLatencyRule = JSON.parse(readFileSync(join(directory, 'out', 'rules', `gymtrack-${env}-api-latency-low-volume.json`), 'utf8'));
       const lowVolumeLatencyExpr = lowVolumeLatencyRule.spec.expressions.A.model.expr;
       assert.match(lowVolumeLatencyExpr, /!=\s*`"probe":"auth-api"`/);
+      assert.match(lowVolumeLatencyExpr, /< 20/);
       assert.doesNotMatch(lowVolumeLatencyExpr, />= 20/);
       assert.equal(lowVolumeLatencyRule.spec.expressions.C.model.conditions[0].evaluator.params[0], 1);
       assert.equal(lowVolumeLatencyRule.spec.annotations.__panelId__, '7');
       assert.equal(lowVolumeLatencyRule.spec.for, '5m');
-      assert.match(lowVolumeLatencyRule.spec.annotations.summary, /without a minimum request-volume condition/);
+      assert.match(lowVolumeLatencyRule.spec.annotations.summary, /fewer than 20 completed application requests/);
 
       const outageRule = JSON.parse(readFileSync(join(directory, 'out', 'rules', `gymtrack-${env}-auth-dependency-outage.json`), 'utf8'));
       const outageExpr = outageRule.spec.expressions.A.model.expr;

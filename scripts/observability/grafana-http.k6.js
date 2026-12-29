@@ -3,12 +3,14 @@ import http from 'k6/http';
 import secrets from 'k6/secrets';
 
 export default async function () {
-  const { url, status, body, location, bypassSecret } = JSON.parse('__GYMTRACK_TARGET__');
-  const token = await secrets.get(bypassSecret);
+  const { url, status, body, location, bypassSecret, probeSecret } = JSON.parse('__GYMTRACK_TARGET__');
+  const headers = {};
+  if (bypassSecret) headers['x-vercel-protection-bypass'] = await secrets.get(bypassSecret);
+  if (probeSecret) headers['x-gymtrack-auth-probe'] = await secrets.get(probeSecret);
   const response = http.get(url, {
     redirects: 0,
     timeout: '10s',
-    headers: { 'x-vercel-protection-bypass': token },
+    headers,
   });
 
   const passed = check(response, {
