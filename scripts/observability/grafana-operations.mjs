@@ -577,7 +577,7 @@ function apiRules(environment) {
       datasource: loki,
       threshold: 1,
       panelId: 7,
-      summary: `Application API p95 exceeded 1 second over 10 minutes for 5 minutes, only when fewer than 20 completed application requests are in the 10-minute window; one slow request in the window is enough. Low-traffic companion to api-latency. Excludes ${applicationExclusions}.`,
+      summary: `Application API p95 exceeded 1 second over 10 minutes for 5 minutes, only when fewer than 20 completed application requests are in the 10-minute window. Low-traffic companion to api-latency. Excludes ${applicationExclusions}.`,
     }),
     alertRule(environment, {
       key: 'auth-dependency-outage',

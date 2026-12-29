@@ -169,6 +169,7 @@ test('the operations generator keeps admission and acquisition separate and uniq
 
       const lowVolumeLatencyRule = JSON.parse(readFileSync(join(directory, 'out', 'rules', `gymtrack-${env}-api-latency-low-volume.json`), 'utf8'));
       const lowVolumeLatencyExpr = lowVolumeLatencyRule.spec.expressions.A.model.expr;
+      assert.match(lowVolumeLatencyExpr, /quantile_over_time\(0\.95,/);
       assert.match(lowVolumeLatencyExpr, /!=\s*`"probe":"auth-api"`/);
       assert.match(lowVolumeLatencyExpr, /< 20/);
       assert.doesNotMatch(lowVolumeLatencyExpr, />= 20/);
