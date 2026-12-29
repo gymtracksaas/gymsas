@@ -308,8 +308,8 @@ There are three layers. Configure all three before leaving the schedule on.
    window, or when the scheduled Vercel cron reports no successful invocation.
    Send it to the owner on-call channel. A 26-hour window leaves time for the
    Hobby hour and the job's own 30-hour threshold while still catching a
-   missed daily run before a multi-day outage. The rule must not depend on the
-   job logging, because a job that never starts cannot report itself. Test the
+   missed daily run before a multi-day outage. The rule must
+   fire on missing data, because a job that never starts writes nothing. Test the
    rule once by checking its current state; do not disable the real job to
    test it.
 

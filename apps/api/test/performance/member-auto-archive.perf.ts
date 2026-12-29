@@ -935,7 +935,7 @@ async function captureManualPlans(admin: Admin, largestOrganizationId: string) {
     returned AS (${cteBody(claimDef, 'returned')}),
     paid AS (${cteBody(claimDef, 'paid')})
     ${selectTail}`;
-  const upcomingStart = upcomingDef.indexOf('WITH valid AS (');
+  const upcomingStart = upcomingDef.indexOf('WITH noticed AS (');
   const upcomingEnd = upcomingDef.indexOf('INTO v_total', upcomingStart);
   if (upcomingStart < 0 || upcomingEnd < 0) throw new Error('Missing upcoming list statement');
   const upcomingSql = upcomingDef.slice(upcomingStart, upcomingEnd).trim()
@@ -1016,12 +1016,10 @@ async function captureAutoExplain(
     const normalized = entries.map((entry) => ({ entry, text: entry.replace(/\s+/g, ' ').toLowerCase() }));
     const pick = (predicate: (text: string) => boolean) => normalized.find((candidate) => predicate(candidate.text))?.entry;
     const has = (text: string, ...needles: string[]) => needles.every((needle) => text.includes(needle));
-    const lacks = (text: string, ...needles: string[]) => needles.every((needle) => !text.includes(needle));
     const matched: Record<string, string | undefined> = {
       due_selection: pick((text) => has(text, 'lockrows', 'member_auto_archive_work')),
       cursor_scan: pick((text) => has(text, 'windowagg', 'customers')),
-      upcoming: pick((text) => has(text, 'member_auto_archive_lease', 'member_auto_archive_work', 'customers')
-        && lacks(text, 'update on', 'insert on', 'delete on')),
+      upcoming: pick((text) => text.includes('query text: with noticed as (')),
     };
     const plans: Record<string, PlanReport & { raw: string }> = {};
     for (const [name, raw] of Object.entries(matched)) {
@@ -1628,6 +1626,32 @@ it('measures the automatic member archive on a disposable PostgreSQL cluster', a
       await ownerDatabase.onModuleDestroy();
     }
 
+    const scaleDatabase = runtimeDatabase(harness);
+    try {
+      const service = new MemberAutoArchiveService(scaleDatabase, new ConfigService({ AUTO_ARCHIVE_ENABLED: 'true' }));
+      const largestLapsed = await countLapsed(admin, largest.orgId);
+      const sizes = [...new Set([200, 1500, largestLapsed].map((size) => Math.min(size, largestLapsed)))];
+      const scale: Record<string, unknown>[] = [];
+      for (const size of sizes) {
+        await resetArchiveState(admin);
+        await seedUpcoming(admin, 0, size, { organizationId: largest.orgId, noticedDaysAgo: 2 });
+        await seedLease(admin);
+        await admin`ANALYZE private.member_auto_archive_work`;
+        const times: number[] = [];
+        for (let index = 0; index < warmRuns; index += 1) {
+          const started = performance.now();
+          const page = await service.upcoming({ id: largest.ownerId }, largest.orgId, '/members/auto-archive/upcoming?limit=25');
+          times.push(performance.now() - started);
+          expect(page.total).toBe(size);
+        }
+        scale.push({ noticed_members: size, latency_ms: timingSummary(times) });
+        expect(Math.max(...times), `upcoming list with ${size} noticed members`).toBeLessThan(rollbackThresholds.p95Ms);
+      }
+      process.stdout.write(`ARCHIVE_PERF_UPCOMING ${JSON.stringify(scale)}\n`);
+    } finally {
+      await scaleDatabase.onModuleDestroy();
+    }
+
     await resetArchiveState(admin);
     await seedLease(admin);
     const planDueCount = 5;
@@ -1636,7 +1660,7 @@ it('measures the automatic member archive on a disposable PostgreSQL cluster', a
       dueOffsetMs: -(2 * 60 * 60 * 1000),
     });
     const largestLapsed = await countLapsed(admin, largest.orgId);
-    const upcomingPlanCount = Math.max(0, Math.min(30, largestLapsed - planDueCount));
+    const upcomingPlanCount = Math.max(0, Math.min(1500, largestLapsed - planDueCount));
     if (upcomingPlanCount > 0) {
       await seedUpcoming(admin, 0, upcomingPlanCount, {
         organizationId: largest.orgId,
