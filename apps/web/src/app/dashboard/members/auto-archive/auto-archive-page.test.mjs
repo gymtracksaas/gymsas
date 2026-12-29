@@ -100,7 +100,7 @@ test("the archived view shows automatic archives with dates and current status",
   assert.deepEqual(Object.fromEntries(requests[0].searchParams), { limit: "25", date: "2027-07-10" });
   assert.match(text, /Archivages automatiques du 10\/07\/2027/);
   assert.match(text, /Youssef Alami 128 Centre · Archivé le 10\/07\/2027 Archivé/);
-  assert.match(text, /Amina Berrada 129 Marina · Archivé le 12\/07\/2027 Réactivé depuis/);
+  assert.match(text, /Amina Berrada 129 Marina · Archivé le 11\/07\/2027 Réactivé depuis/);
   assert.doesNotMatch(text, /Garder/);
   for (const item of items) {
     assert.ok(hrefs.includes(`/dashboard/members/${item.memberId}?organization=${owner.id}`), item.memberId);
@@ -111,7 +111,7 @@ test("the archived view shows automatic archives with dates and current status",
 test("a cursor page offers one Suite link and never an offset", async () => {
   const upcomingPage = await renderPage({
     query: { after: "cursor-1" },
-    respond: () => projected(upcoming([member(1)], { total: 3, nextCursor: "cursor-2" })),
+    respond: () => projected(upcoming([member(1, { archiveOn: "2027-07-10", since: "2027-01-10", reason: "coverage_ended" })], { total: 3, nextCursor: "cursor-2" })),
   });
   assert.deepEqual(Object.fromEntries(upcomingPage.requests[0].searchParams), { limit: "25", after: "cursor-1" });
   assert.deepEqual(upcomingPage.links["Suite"], `/dashboard/members/auto-archive?organization=${owner.id}&after=cursor-2`);

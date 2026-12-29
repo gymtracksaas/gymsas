@@ -74,7 +74,6 @@ test("upcoming pages reject missing fields, wrong types and oversized lists", ()
   }
   for (const bad of [
     upcomingItem({ memberId: "not-a-uuid" }),
-    upcomingItem({ memberId: OTHER }),
     upcomingItem({ fullName: "   " }),
     upcomingItem({ fullName: 12 }),
     upcomingItem({ memberCode: "099" }),

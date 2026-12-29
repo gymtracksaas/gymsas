@@ -169,9 +169,9 @@ export function autoArchiveArchivedValidator(limit = AUTO_ARCHIVE_LIMIT): Respon
 export function autoArchiveKeepValidator(memberId: string): ResponseValidator<AutoArchiveKeepResponse> {
   const expected = memberId.toLowerCase();
   return (value) => {
-    const row = record(value, "Invalid auto archive keep response");
-    const keptUntil = calendarDate(row.keptUntil, "Invalid auto archive keep response");
-    const savedMemberId = uuid(row.memberId, "Invalid auto archive keep response");
+    const row = record(value, "Invalid auto archive response");
+    const keptUntil = calendarDate(row.keptUntil, "Invalid auto archive response");
+    const savedMemberId = uuid(row.memberId, "Invalid auto archive response");
     if (savedMemberId.toLowerCase() !== expected) throw new Error("Wrong auto archive member");
     return { memberId: savedMemberId, keptUntil };
   };
