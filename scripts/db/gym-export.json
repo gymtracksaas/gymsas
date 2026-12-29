@@ -42,6 +42,7 @@
     "app.organization_setup_checklists": "Onboarding interface preferences.",
     "app.staff_notifications": "Individual inbox and delivery state.",
     "private.account_photos": "Photos are outside the export scope.",
+    "private.approval_trials": "Internal approval and owner identifiers. Subscription dates come from gym subscriptions.",
     "private.audit_event_personal_values": "Protected historical personal values.",
     "private.credential_delivery_intents": "Credential delivery secrets and state.",
     "private.credential_gates": "Authentication controls.",
@@ -64,6 +65,7 @@
     "private.staff_invitations": "Invitation credentials and pending access.",
     "private.staff_provisioning_operations": "Staff account provisioning state.",
     "private.staff_role_edit_intents": "Uncommitted role changes.",
+    "private.trial_alerts": "Internal delivery queue for subscription notifications.",
     "realtime_auth.announcement_channels": "Realtime routing identifiers.",
     "realtime_auth.session_activity": "Private session activity."
   }

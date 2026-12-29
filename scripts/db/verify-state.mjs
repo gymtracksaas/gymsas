@@ -1095,6 +1095,23 @@ export async function inspectCatalog(tx, creatorContract = 'dev') {
             AND p.prorettype = 'jsonb'::regtype AND p.prosecdef AND p.provolatile = 'v'
             AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog']
             AND has_function_privilege('gymtrack_runtime', p.oid, 'EXECUTE'))
+          AND NOT (${history.some(row => row.version === '20261229210000')}
+            AND p.prosecdef AND NOT p.proretset AND p.pronargdefaults = 0
+            AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog']
+            AND (
+              (p.proname IN ('activate_approval_trial', 'convert_approval_trial', 'schedule_trial_alerts')
+                AND p.pronargs = 0 AND p.prorettype = 'trigger'::regtype AND p.provolatile = 'v'
+                AND NOT has_function_privilege('gymtrack_runtime', p.oid, 'EXECUTE')
+                AND NOT has_function_privilege('gymtrack_archive', p.oid, 'EXECUTE'))
+              OR (p.proname = 'deliver_trial_alerts'
+                AND p.pronargs = 0 AND p.prorettype = 'integer'::regtype AND p.provolatile = 'v'
+                AND NOT has_function_privilege('gymtrack_runtime', p.oid, 'EXECUTE')
+                AND has_function_privilege('gymtrack_archive', p.oid, 'EXECUTE'))
+              OR (p.proname = 'trial_conversion'
+                AND pg_get_function_identity_arguments(p.oid) = 'p_id uuid'
+                AND p.prorettype = 'date'::regtype AND p.provolatile = 's'
+                AND has_function_privilege('gymtrack_runtime', p.oid, 'EXECUTE')
+                AND NOT has_function_privilege('gymtrack_archive', p.oid, 'EXECUTE'))))
           AND NOT (${history.some(row => row.version === '20261229160000')}
             AND p.proname = 'reset_member_auto_archive_on_reactivation'
             AND pg_get_function_identity_arguments(p.oid) = ''

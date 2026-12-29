@@ -728,6 +728,7 @@ components:
                   enum: [trial, active, ending_soon, expired, scheduled]
                   description: Ending soon means five days or less without a following subscription.
                 trial: {type: boolean}
+                convertedOn: {type: [string, "null"], format: date, description: First valid payment date for an automatic trial in the directory}
                 memberLimit: {type: [integer, 'null'], description: Null means no limit}
                 startsAt: {type: string, format: date-time}
                 endsAt: {type: [string, 'null'], format: date-time}

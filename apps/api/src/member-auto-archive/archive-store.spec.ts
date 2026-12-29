@@ -83,7 +83,7 @@ describe('automatic archive store parsing', () => {
   });
 
   it('runs exactly claim then apply and returns the batch summary', async () => {
-    const { tx, calls } = fakeTransaction([[{ claim }], [{ applied }]]);
+    const { tx, calls } = fakeTransaction([[{ claim }], [{ applied, delivered: 0 }]]);
     const decide = vi.fn((members: readonly unknown[]): ArchiveBatchDecision[] => {
       expect(members).toHaveLength(1);
       return [{
@@ -100,11 +100,18 @@ describe('automatic archive store parsing', () => {
     expect(calls).toHaveLength(2);
     expect(calls[0]?.query).toContain('claim_member_auto_archive_batch');
     expect(calls[1]?.query).toContain('apply_member_auto_archive_batch');
+    expect(calls[1]?.query).toContain('private.deliver_trial_alerts()');
     const payload = calls[1]?.values[0];
     expect(JSON.parse(String(payload))).toEqual([{
       organizationId, memberId, revision, action: 'notify', nextActionAt: '2026-07-18T01:00:00.000Z',
       keptOn: null, anchorOn: '2026-01-10', reason: 'coverage_ended', keepsNotice: false,
     }]);
+  });
+
+  it('continues draining trial reminders even when the archive queue is empty', async () => {
+    const empty = { ...claim, claimed: 0, members: [] };
+    const { tx } = fakeTransaction([[{ claim: empty }], [{ applied: { ...applied, noticed: 0 }, delivered: 100 }]]);
+    await expect(processArchiveBatchDetailed(tx, 25, () => [])).resolves.toMatchObject({ outcome: 'more' });
   });
 
   it('rejects incomplete or unknown decisions before the apply statement', async () => {
@@ -114,7 +121,7 @@ describe('automatic archive store parsing', () => {
       { action: 'wait', organizationId, memberId, revision, nextActionAt: null },
     ];
     for (const decision of decisions) {
-      const { tx, calls } = fakeTransaction([[{ claim }], [{ applied }]]);
+      const { tx, calls } = fakeTransaction([[{ claim }], [{ applied, delivered: 0 }]]);
       await expect(processArchiveBatchDetailed(
         tx,
         25,
@@ -122,15 +129,15 @@ describe('automatic archive store parsing', () => {
       )).rejects.toThrow();
       expect(calls).toHaveLength(1);
     }
-    const { tx } = fakeTransaction([[{ claim }], [{ applied }]]);
+    const { tx } = fakeTransaction([[{ claim }], [{ applied, delivered: 0 }]]);
     await expect(processArchiveBatchDetailed(tx, 25, () => [])).rejects.toThrow();
   });
 
-  it('reports more only when the claim filled the requested limit', async () => {
+  it('reports more when the claim filled the requested limit', async () => {
     const full = structuredClone(claim);
     full.claimed = 2;
     full.deferred = 1;
-    const { tx } = fakeTransaction([[{ claim: full }], [{ applied }]]);
+    const { tx } = fakeTransaction([[{ claim: full }], [{ applied, delivered: 0 }]]);
     const decide = (): ArchiveBatchDecision[] => [{
       organizationId, memberId, revision, action: 'wait', anchorOn: '2026-01-10',
       reason: 'coverage_ended', archiveOn: '2026-07-18', nextActionAt: new Date('2026-07-18T01:00:00.000Z'),
