@@ -4,6 +4,12 @@ This is the current, authoritative guide: the guarded manual premerge DEV proced
 
 Agents follow [local verification](../AGENTS.md#local-verification). Review SQL, grants, RLS and query paths from source by default. App startup, database access and registration that starts PostgreSQL require an explicit request. Report pending checks and keep migration gates in place.
 
+## Gym export coverage
+
+When adding, dropping or renaming a GymTrack table, update the [gym export inventory](../scripts/db/gym-export.json) with one decision and its reason. Inclusion identifies a source for owner-visible fields only. It grants no access. Keep column allowlists, tenant checks and sensitive field exclusions in the export implementation. Supabase-managed schemas are outside this inventory.
+
+Run `node --test scripts/db/gym-export.test.mjs` against the latest registered catalog. The isolated database suite also compares the inventory with migrated PostgreSQL tables independently of the catalog filters.
+
 ## Local application development
 
 Local web and API use shared Supabase DEV Auth and PostgreSQL. No local PostgreSQL, Supabase stack or Docker is required. API runs at `http://localhost:3001`; web at `http://localhost:3000`.
@@ -76,6 +82,20 @@ The additive migration `20261219090000_dashboard_cash_projection.sql` adds the d
 - New sites start ready with an empty projection. Updating a site's timezone rebuilds that site's buckets under the same lock while preserving the prior readiness state: a site kept `ready=false` stays on the legacy path until an explicit rebuild activates it. A missing state row remains unready.
 - Rollback/rollout switch: set `app.dashboard_cash_site_state.ready = false` for the affected sites. The projection statement then skips collector and daily scans through its readiness gate and both the dashboard and `GET /payments/summary` (`readDashboardCashSummary`) fall back to the legacy ledger summary for that request without altering the projected rows. A later explicit `private.rebuild_dashboard_cash_site` restores the fast path; a timezone edit alone does not re-enable a rolled-back site. No applied SQL is rewritten; use a reviewed forward correction for schema changes.
 - Rebuild cost: both the manual rebuild and the timezone-update trigger hold the per-site advisory transaction lock until commit while they replace that site's daily and collector rows from all historical payments and reversals. Payment and reversal writers for that site wait on the lock for the whole rebuild, and long histories lengthen that wait. Run rebuilds per site outside long transactions, avoid rebuilding many sites in one transaction, and bound operations with appropriate statement/lock expectations.
+
+## Automatic member archive
+
+Migration `20261229160000_member_auto_archive_jobs.sql` extends the private
+automatic archive storage from `20261229102208`: it creates the restricted
+`gymtrack_archive` database role, lease cursors and digest tables, the archive
+claim/apply/alert functions, the runtime requeue/keep/upcoming functions and the
+organization reactivation trigger. Apply it in order after `20261229102208` and
+before enabling `AUTO_ARCHIVE_ENABLED`. The API job connects only as
+`gymtrack_archive` on the transaction pooler; the runtime role cannot execute
+the archive claim/apply/alert functions, and the archive role cannot read
+business tables.
+
+Role login, activation, checks and rollback are in [automatic member archive operations](production/member-auto-archive.md).
 
 ## PROD releases (owner-controlled)
 
