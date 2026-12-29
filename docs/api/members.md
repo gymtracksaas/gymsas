@@ -246,3 +246,24 @@ and the current registration and site permissions.
   idempotency key or receipt field.
 - Keep the two reads separate unless one query proves the same current-site
   authorization before it selects receipt fields, and is measurably faster.
+
+### Automatic archive worker (#804, inactive)
+
+The worker core has no public route or schedule. It adds no foreground queries.
+It accepts a GET with the configured bearer secret and opens one dedicated
+`gymtrack_archive` transaction-pool connection per authorized run. Each batch
+takes a nonblocking transaction advisory lock, handles at most 25 candidates
+and releases the transaction before pausing. Concurrent runs can alternate
+batches. Only one may process a batch at a time. A busy or unfinished run
+must not be recorded as a completed sweep.
+
+The storage adapter must supply locked current rows and the database clock,
+apply decisions in the same transaction, and persist actual notice delivery.
+Use the last inclusive day of non-cancelled coverage (including future, unpaid
+and free coverage), registration, return or **Garder**, whichever is latest.
+Invalidate the notice revision on renewal, payment, return, **Garder** or gym
+suspension. A fresh notice is mandatory after reactivation. Both the six-month
+Casablanca date and seven full days from delivery must pass before archiving.
+
+Keep scheduling disabled until the restricted database role, indexed work list,
+atomic history and notifications, owner controls, recovery and alerts are ready.
