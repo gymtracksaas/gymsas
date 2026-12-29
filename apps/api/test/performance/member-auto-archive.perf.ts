@@ -806,9 +806,8 @@ function formatValue(value: unknown): string {
 function statementsValue(report: Record<string, unknown>): string {
   const value = report.client_statements_per_batch;
   if (!value || typeof value !== 'object') return 'unavailable';
-  const statements = value as Record<string, Record<string, unknown> | number>;
-  const business = statements.business as Record<string, unknown> | undefined;
-  const coordination = statements.coordination as Record<string, unknown> | undefined;
+  const statements = value as { business?: Record<string, string | number>; coordination?: Record<string, string | number> };
+  const { business, coordination } = statements;
   if (!business || !coordination) return 'unavailable';
   return `business ${business.per_batch} (claim ${business.claim}, apply ${business.apply}); coordination ${coordination.per_batch} (gate ${coordination.gate}, lease ${coordination.lease}, begin ${coordination.begin}, commit ${coordination.commit})`;
 }
@@ -819,7 +818,7 @@ function markdownTable(reports: Record<string, unknown>[]) {
   const rows = reports.map((report) => {
     const batchMs = report.batch_ms;
     const batchText = batchMs && typeof batchMs === 'object'
-      ? `${(batchMs as Record<string, unknown>).p50_ms}/${(batchMs as Record<string, unknown>).p95_ms}/${(batchMs as Record<string, unknown>).max_ms}`
+      ? (({ p50_ms: p50, p95_ms: p95, max_ms: max }) => `${p50}/${p95}/${max}`)(batchMs as TimingSummary)
       : 'unavailable';
     const rss = typeof report.node_peak_rss_bytes === 'number'
       ? round2(report.node_peak_rss_bytes / (1024 * 1024)) : 'unavailable';
@@ -1477,7 +1476,7 @@ it('measures the automatic member archive on a disposable PostgreSQL cluster', a
                 foregroundDone = true;
                 return samples;
               },
-              (error) => {
+              (error: unknown) => {
                 foregroundDone = true;
                 throw error;
               },
