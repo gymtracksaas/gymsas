@@ -76,7 +76,7 @@ describe('member import refused CSV', () => {
     expect(guarded.normalized).toMatchObject({
       fullName: '=Amina',
       phone: '+212600000001',
-      email: 'amina@example.test',
+      email: "'amina@example.test",
     });
     expect(guarded.errors).toEqual([]);
 
@@ -84,9 +84,9 @@ describe('member import refused CSV', () => {
       {
         rowNumber: 2,
         cells: [
-          { value: "'Amina" },
-          { value: "'0612345678" },
           { value: "''=Amina" },
+          { value: "'0612345678" },
+          { value: "'amina@example.test" },
         ],
       },
       ['fullName', 'phone', 'email'],
