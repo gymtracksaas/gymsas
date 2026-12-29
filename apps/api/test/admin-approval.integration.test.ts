@@ -709,10 +709,17 @@ describe('the approval provisioning flow against real PostgreSQL', () => {
       await tx`SELECT private.deliver_trial_alerts()`;
       await tx`SELECT private.deliver_trial_alerts()`;
       const eventPattern = `trial:${trial.subscription_id}:%`;
-      const ownerAlerts = await tx`SELECT n.event_key FROM app.staff_notifications n
+      const ownerAlerts = await tx`SELECT n.event_key, n.message,
+          to_char(s.ends_at AT TIME ZONE o.timezone, 'DD/MM/YYYY') AS deadline
+        FROM app.staff_notifications n
+        JOIN app.organizations o ON o.id = n.organization_id
+        JOIN app.gym_subscriptions s ON s.organization_id = o.id AND s.id = ${trial.subscription_id}
         JOIN app.staff_memberships m ON m.id = n.staff_membership_id
         WHERE m.auth_user_id = ${ownerId} AND n.event_key LIKE ${eventPattern}`;
       expect(ownerAlerts).toHaveLength(3);
+      for (const alert of ownerAlerts) {
+        if (!alert.event_key.endsWith(':0')) expect(alert.message).toContain(alert.deadline);
+      }
       const adminAlerts = await tx`SELECT event_key FROM private.platform_notifications
         WHERE auth_user_id = ${customerFixture.platformOnly} AND event_key LIKE ${eventPattern}`;
       expect(adminAlerts).toEqual([{ event_key: expect.stringMatching(/:0$/) }]);
