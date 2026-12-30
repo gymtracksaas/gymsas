@@ -280,6 +280,26 @@ const membershipRows = (admin: Admin, gym: Gym) => admin<MembershipRow[]>`
   WHERE organization_id = ${gym.org}
   ORDER BY customer_id, created_at, id`;
 
+type PeriodRow = {
+  id: string;
+  membershipId: string;
+  customerId: string;
+  startsOn: string;
+  endsOnExclusive: string;
+  dueDate: string;
+  priceMinor: string;
+  status: string;
+  origin: string;
+};
+
+const periodRows = (admin: Admin, gym: Gym) => admin<PeriodRow[]>`
+  SELECT id, membership_id AS "membershipId", customer_id AS "customerId",
+    starts_on::text AS "startsOn", ends_on_exclusive::text AS "endsOnExclusive",
+    due_date::text AS "dueDate", price_minor::text AS "priceMinor", status, origin
+  FROM app.membership_periods
+  WHERE organization_id = ${gym.org}
+  ORDER BY customer_id, starts_on, id`;
+
 type ProtectedMember = {
   id: string;
   memberCode: string;
@@ -1277,5 +1297,248 @@ describe('bulk coverage on real PostgreSQL', () => {
         endDate,
       }),
     ]);
+  });
+
+  it('AC7 protects an archived id sent directly, excludes archived members from filters and writes nothing', async () => {
+    const gym = await createGym(admin, 'AC7');
+    const day = await today(admin);
+    const endDate = addCalendarDays(day, 60);
+    const active = await addMember(admin, gym, { firstName: 'Actif', lastName: 'Archive' });
+    const archived = await addMember(admin, gym, {
+      firstName: 'Archive',
+      lastName: 'Direct',
+      archived: true,
+    });
+
+    const directPreviewResponse = await preview(app, gym, {
+      planId: gym.plans.paid,
+      endDate,
+      selection: { memberIds: [active.id, archived.id] },
+    }).expect(200);
+    const directPreview: CoveragePreview = directPreviewResponse.body;
+    expect(directPreview).toEqual({
+      selected: 2,
+      change: [active.id],
+      protected: [
+        {
+          id: archived.id,
+          memberCode: String(archived.memberCode),
+          fullName: 'Archive Direct',
+          siteId: gym.sites.casa,
+          reason: 'archived',
+          coveredUntil: null,
+        },
+      ],
+      missing: 0,
+      plan: { id: gym.plans.paid, name: 'Mensuel' },
+      endDate,
+    });
+
+    const listed = await memberApi(app, gym.owner, gym.org).get('/members?coverage=none&limit=50').expect(200);
+    const listedItems: Array<{ id: string }> = listed.body.items;
+    expect(listedItems.map((item) => item.id)).toEqual([active.id]);
+    const filteredResponse = await preview(app, gym, {
+      planId: gym.plans.paid,
+      endDate,
+      selection: { filter: { coverage: 'none' } },
+    }).expect(200);
+    const filteredPreview: CoveragePreview = filteredResponse.body;
+    expect(filteredPreview.selected).toBe(1);
+    expect(filteredPreview.change).toEqual([active.id]);
+    expect(filteredPreview.protected).toEqual([]);
+
+    const changedResponse = await assign(app, gym, {
+      planId: gym.plans.paid,
+      endDate,
+      memberIds: [active.id, archived.id],
+    }).expect(200);
+    const changed: CoverageChanged = changedResponse.body;
+    expect(changed).toMatchObject({
+      state: 'changed',
+      change: [active.id],
+      missing: 0,
+      protected: [expect.objectContaining({ id: archived.id, reason: 'archived' })],
+    });
+    expect(await membershipRows(admin, gym)).toEqual([]);
+
+    const saved = await assign(app, gym, {
+      planId: gym.plans.paid,
+      endDate,
+      memberIds: [active.id],
+    }).expect(200);
+    expect(saved.body).toEqual({ state: 'assigned', count: 1 });
+    expect(await membershipRows(admin, gym)).toEqual([
+      expect.objectContaining({ customerId: active.id, imported: true, startDate: day, endDate }),
+    ]);
+  });
+
+  it('AC8 keeps 31 December for a member imported until then when 30 June is chosen for the group', async () => {
+    const gym = await createGym(admin, 'AC8');
+    const day = await today(admin);
+    const year = Number(day.slice(0, 4));
+    const december = `${year}-12-31`;
+    const june = `${year + 1}-06-30`;
+    const members = await addMembers(admin, gym, [
+      { firstName: 'Decembre', lastName: 'Importe' },
+      { firstName: 'Juin', lastName: 'Couvert' },
+    ]);
+    const decemberMember = members[0]!;
+    const juneMember = members[1]!;
+    const decemberMembership = await seedMembership(admin, gym, decemberMember.id, {
+      startDate: day,
+      endDate: december,
+      imported: true,
+    });
+    const juneMembership = await seedMembership(admin, gym, juneMember.id, {
+      startDate: day,
+      endDate: june,
+    });
+    const before = await membershipRows(admin, gym);
+
+    const previewResponse = await preview(app, gym, {
+      planId: gym.plans.paid,
+      endDate: june,
+      selection: { memberIds: [decemberMember.id, juneMember.id] },
+    }).expect(200);
+    const previewResult: CoveragePreview = previewResponse.body;
+    expect(previewResult).toEqual({
+      selected: 2,
+      change: [],
+      protected: [
+        {
+          id: decemberMember.id,
+          memberCode: String(decemberMember.memberCode),
+          fullName: 'Decembre Importe',
+          siteId: gym.sites.casa,
+          reason: 'covered',
+          coveredUntil: december,
+        },
+        {
+          id: juneMember.id,
+          memberCode: String(juneMember.memberCode),
+          fullName: 'Juin Couvert',
+          siteId: gym.sites.casa,
+          reason: 'covered',
+          coveredUntil: june,
+        },
+      ],
+      missing: 0,
+      plan: { id: gym.plans.paid, name: 'Mensuel' },
+      endDate: june,
+    });
+
+    const changedResponse = await assign(app, gym, {
+      planId: gym.plans.paid,
+      endDate: june,
+      memberIds: [decemberMember.id, juneMember.id],
+    }).expect(200);
+    const changed: CoverageChanged = changedResponse.body;
+    expect(changed).toMatchObject({
+      state: 'changed',
+      change: [],
+      missing: 0,
+      protected: [
+        expect.objectContaining({ id: decemberMember.id, reason: 'covered', coveredUntil: december }),
+        expect.objectContaining({ id: juneMember.id, reason: 'covered', coveredUntil: june }),
+      ],
+    });
+    const after = await membershipRows(admin, gym);
+    expect(after).toEqual(before);
+    expect(after).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        id: decemberMembership,
+        customerId: decemberMember.id,
+        startDate: day,
+        endDate: december,
+        imported: true,
+      }),
+      expect.objectContaining({
+        id: juneMembership,
+        customerId: juneMember.id,
+        startDate: day,
+        endDate: june,
+        imported: false,
+      }),
+    ]));
+  });
+
+  it('AC9 gives an ended member new imported coverage while keeping the old unpaid period untouched', async () => {
+    const gym = await createGym(admin, 'AC9');
+    const day = await today(admin);
+    const endDate = addCalendarDays(day, 60);
+    const member = await addMember(admin, gym, { firstName: 'Fin', lastName: 'Couvert' });
+    const oldStart = addCalendarDays(day, -40);
+    const oldEnd = addCalendarDays(calendarAnniversary(oldStart, 1), -1);
+    const oldMembership = await seedMembership(admin, gym, member.id, {
+      startDate: oldStart,
+      endDate: oldEnd,
+    });
+    const oldPeriod = await seedPeriod(admin, gym, member.id, oldMembership, {
+      startsOn: oldStart,
+      endsOnExclusive: addCalendarDays(oldEnd, 1),
+      dueDate: oldStart,
+      priceMinor: 20000,
+      status: 'expected',
+    });
+    const beforePeriods = await periodRows(admin, gym);
+    expect(beforePeriods).toEqual([
+      expect.objectContaining({
+        id: oldPeriod,
+        membershipId: oldMembership,
+        startsOn: oldStart,
+        endsOnExclusive: addCalendarDays(oldEnd, 1),
+        dueDate: oldStart,
+        priceMinor: '20000',
+        status: 'expected',
+      }),
+    ]);
+
+    const previewResponse = await preview(app, gym, {
+      planId: gym.plans.paid,
+      endDate,
+      selection: { memberIds: [member.id] },
+    }).expect(200);
+    const previewResult: CoveragePreview = previewResponse.body;
+    expect(previewResult).toMatchObject({
+      selected: 1,
+      change: [member.id],
+      protected: [],
+      missing: 0,
+    });
+
+    const saved = await assign(app, gym, {
+      planId: gym.plans.paid,
+      endDate,
+      memberIds: [member.id],
+    }).expect(200);
+    expect(saved.body).toEqual({ state: 'assigned', count: 1 });
+
+    const rows = await membershipRows(admin, gym);
+    expect(rows).toHaveLength(2);
+    expect(rows).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        id: oldMembership,
+        customerId: member.id,
+        startDate: oldStart,
+        endDate: oldEnd,
+        status: 'active',
+        imported: false,
+      }),
+      expect.objectContaining({
+        customerId: member.id,
+        planId: gym.plans.paid,
+        startDate: day,
+        endDate,
+        status: 'active',
+        imported: true,
+      }),
+    ]));
+    expect(await periodRows(admin, gym)).toEqual(beforePeriods);
+    expect(await counts(admin, gym)).toMatchObject({
+      members: 1,
+      memberships: 2,
+      periods: 1,
+      payments: 0,
+    });
   });
 });
