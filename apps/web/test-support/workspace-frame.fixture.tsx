@@ -20,6 +20,7 @@ const memberSearch: MemberSearchWorkspace = {
   checkout: {
     organizationId: ORGANIZATION,
     canCollect: false,
+    canChangePrice: false,
     canViewReceipts: false,
     canRenew: false,
     canRenewWithCollect: false,

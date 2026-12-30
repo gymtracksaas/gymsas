@@ -196,6 +196,11 @@ export function canCollectCash(organization: MeContextOrganization): boolean {
     customRoleHolds(organization, ["payments.collect", "periods.read", "memberships.read", "members.read"]));
 }
 
+export function canChangePrice(organization: MeContextOrganization): boolean {
+  return organization.status === "active" &&
+    (organization.role === "owner" || customRoleHolds(organization, ["payments.price.change"]));
+}
+
 export function cashSetupNeeded(organization: MeContextOrganization): boolean {
   return organization.cashPinRequired && !organization.hasCashPin && canCollectCash(organization);
 }

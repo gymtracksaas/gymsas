@@ -67,3 +67,10 @@ test("the request body is a pure function of the captured attempt and pin", () =
   assert.notDeepEqual(renewalAttemptBody(edited, null), renewalAttemptBody(attempt, null),
     "a different capture is a different body and must not reuse the key");
 });
+
+test("a changed price travels beside the normal price of the plan", () => {
+  const priceChange = { price: "250.00", reason: "Famille du coach" };
+  const body = renewalAttemptBody(captureRenewalAttempt(plan, "2026-11-01", "cash", priceChange), null);
+  assert.deepEqual([body.price, body.priceChange], ["300.00", priceChange]);
+  assert.equal("priceChange" in renewalAttemptBody(captureRenewalAttempt(plan, "2026-11-01", "cash"), null), false);
+});

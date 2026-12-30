@@ -67,11 +67,12 @@ export function samePlanOptions(
 
 export function receiptContradictsPlanOptions(
   plans: readonly RegistrationPlanOption[],
-  receipt: Pick<ReceiptSummary, "amountMinor" | "plan">,
+  receipt: Pick<ReceiptSummary, "amountMinor" | "plan" | "priceChange">,
 ): boolean {
   const plan = plans.find((item) => item.id.toLowerCase() === receipt.plan.id.toLowerCase());
   if (!plan || !PRICE.test(plan.price) || !MINOR.test(receipt.amountMinor)) return true;
-  return BigInt(plan.price.replace(".", "")) !== BigInt(receipt.amountMinor)
+  const normalMinor = receipt.priceChange?.originalMinor ?? receipt.amountMinor;
+  return BigInt(plan.price.replace(".", "")) !== BigInt(normalMinor)
     || plan.durationMonths !== receipt.plan.durationMonths
     || plan.name !== receipt.plan.name;
 }

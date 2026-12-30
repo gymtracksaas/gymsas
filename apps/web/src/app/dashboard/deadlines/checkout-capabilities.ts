@@ -1,9 +1,10 @@
 import type { MeContextOrganization } from "@/lib/api/me-context";
-import { canCancelUnpaidMembership, canCollectCash, canCorrectImportedCoverage, canReadCashReceipts, canRenewWithCollect, canRenewWithoutCollect, canReverseCash, canSettleMembershipWithCollect, canSettleMembershipWithoutCollect, type Deadline } from "./contracts";
+import { canCancelUnpaidMembership, canChangePrice, canCollectCash, canCorrectImportedCoverage, canReadCashReceipts, canRenewWithCollect, canRenewWithoutCollect, canReverseCash, canSettleMembershipWithCollect, canSettleMembershipWithoutCollect, type Deadline } from "./contracts";
 
 export interface CheckoutCapabilities {
   organizationId: string;
   canCollect: boolean;
+  canChangePrice: boolean;
   canViewReceipts: boolean;
   canRenew: boolean;
   canRenewWithCollect: boolean;
@@ -23,6 +24,7 @@ export function checkoutCapabilities(organization: MeContextOrganization): Check
   return {
     organizationId: organization.id,
     canCollect: canCollectCash(organization),
+    canChangePrice: canChangePrice(organization),
     canViewReceipts: canReadCashReceipts(organization),
     canRenew,
     canRenewWithCollect: canRenew && canRenewWithCollect(organization),

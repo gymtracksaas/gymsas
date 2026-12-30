@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { MessageButton } from "../_components/member-message/message-button";
 import { useMessageScope } from "../_components/member-message/message-scope";
 
-import { receiptAmountLine, receiptLabels, receiptPeriodLine, receiptRecordedAt, receiptRenewalFrom, receiptText, type ReceiptOperation, type ReceiptSummary } from "./receipt";
+import { receiptAmountLine, receiptLabels, receiptPeriodLine, receiptPriceLines, receiptRecordedAt, receiptRenewalFrom, receiptText, type ReceiptOperation, type ReceiptSummary } from "./receipt";
 
 export function ReceiptSummaryCard({ receipt, operation, timeZone, className }: {
   receipt: ReceiptSummary;
@@ -44,6 +44,7 @@ export function ReceiptSummaryCard({ receipt, operation, timeZone, className }: 
     [receiptLabels.period, receiptPeriodLine(receipt)],
     [receiptLabels.membershipEnds, formatSiteDate(receipt.endDate)],
     ...(renewalFrom ? [[receiptLabels.renewalFrom, formatSiteDate(renewalFrom)] as [string, string]] : []),
+    ...receiptPriceLines(receipt),
     [receiptLabels.amount, receiptAmountLine(receipt)],
     [receiptLabels.receipt, receipt.paymentId ?? receiptLabels.exempt],
   ];

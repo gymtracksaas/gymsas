@@ -8,6 +8,7 @@ import { cashRecovery } from "../deadlines/checkout-recovery.ts";
 import { parseReceiptSummary, type ReceiptSummary } from "../deadlines/receipt.ts";
 import { parseMembershipChanged, type MembershipChanged } from "../_lib/membership-creation.ts";
 import { parsePaymentChoice, type PaymentChoice } from "../_lib/membership-payment.ts";
+import { postedPriceChange, priceChangeRefusal, type PriceChange } from "../_lib/price-change.ts";
 import { isQuoteVersion } from "../_lib/quote.ts";
 
 export const REGISTER_COLLECT_LABEL = "Nouveau membre et encaissement";
@@ -47,6 +48,7 @@ export interface RegisterCollectFields {
   idempotencyKey: string;
   confirmedDuplicateIds: string[];
   quoteVersion?: string;
+  priceChange?: PriceChange;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -111,6 +113,8 @@ export function registerCollectFields(data: FormData): RegisterCollectFields | n
   } else if (endDate || price) {
     return null;
   }
+  const priceChange = postedPriceChange(data, payment);
+  if (priceChange === null) return null;
   const confirmedDuplicateIds = confirmedDuplicates(data);
   if (!confirmedDuplicateIds) return null;
   return {
@@ -128,6 +132,7 @@ export function registerCollectFields(data: FormData): RegisterCollectFields | n
     idempotencyKey,
     confirmedDuplicateIds,
     ...(payment && quoteVersion ? { quoteVersion } : {}),
+    ...(priceChange ? { priceChange } : {}),
   };
 }
 
@@ -142,6 +147,7 @@ export function registerCollectBody(fields: RegisterCollectFields): Record<strin
     ...(fields.payment ? { endDate: fields.endDate, price: fields.price, payment: fields.payment } : {}),
     ...(fields.pin ? { pin: fields.pin } : {}),
     ...(fields.quoteVersion ? { quoteVersion: fields.quoteVersion } : {}),
+    ...(fields.priceChange ? { priceChange: fields.priceChange } : {}),
     confirmedDuplicateIds: fields.confirmedDuplicateIds,
   };
 }
@@ -179,7 +185,11 @@ export function registerPinRequired(input: {
   return input.cashPinRequired || input.recoveryCode === "CASH_CODE_REQUIRED";
 }
 
-export function registerCollectFailureMessage(failure: CustomerFailure, code?: string, denial: "access" | "cash" = "access"): string {
+export type RegistrationDenial = "access" | "cash" | "price";
+
+export function registerCollectFailureMessage(failure: CustomerFailure, code?: string, denial: RegistrationDenial = "access"): string {
+  const priceRefusal = priceChangeRefusal({ failure, code }, denial === "price");
+  if (priceRefusal) return priceRefusal;
   const recovery = cashRecovery({ failure, code });
   if (recovery === "required") return `${cashCodeCopy.recovery.required} Choisissez « ${cashCodeCopy.title} », puis réessayez le même encaissement.`;
   if (recovery === "permission") {

@@ -394,6 +394,11 @@ Forms ask before discarding typed values, through
   **Non payé**, and a free plan asks nothing. The cash code is asked only for **Encaisser**. The end date is calculated and shown,
   never typed. When the plan changed meanwhile, the form keeps the typed values, shows the current price and end date, and asks for
   a new confirmation. **Non payé** creates no receipt.
+- After **Encaisser**, the Owner and roles with the permission also see **Modifier le prix** in these four forms, and when
+  collecting an unpaid amount (`_components/price-change-field.tsx`). It asks for **Prix final (MAD)** and **Motif**, both
+  required. The detail shows **Réduction** or **Supplément**, and the button names the final amount. **Garder le prix normal**
+  closes it, and choosing another plan clears it. Receipts show **Prix normal**, the difference and **Montant**, never the reason.
+  The periods of a member show the normal price, and **Paiements** shows what was paid.
 - In Add membership, a blank plan search with no active results prompts the Owner to manage plans and asks other staff to contact an Owner. A search with no matches offers **Effacer la recherche**, which keeps the dialog, selected site and member search. A plan load failure uses the membership error state.
 - In Add and Edit plan, **Devise** is rendered as a fixed disabled MAD field with a muted dashed surface, full-contrast text in both themes, Tab skipping from Price to Status, and the explanation "Tous les prix sont en dirhams marocains (MAD)." The server ignores any submitted currency and always saves MAD. Creating a plan redirects with `RedirectType.replace` to the unfiltered plans list of the same organization (`?organization=…&created=…`) so Browser Back never reopens the finished form. When `created` matches a plan in the loaded organization list, a focused `role="status"` confirmation banner (`Alert` with semantic success tokens) is shown above the filters and `created` is removed from the address with `window.history.replaceState` so a refresh does not repeat it. Editing a plan still returns to its details page.
 

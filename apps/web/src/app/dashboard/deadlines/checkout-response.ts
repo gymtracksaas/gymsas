@@ -4,6 +4,7 @@ import { MEMBER_GONE_MESSAGE, MEMBER_GONE_UNSAVED_MESSAGE } from "../members/con
 import { formatSiteDateTime } from "../../../lib/format.ts";
 import { validCalendarDate } from "../../../lib/api/timestamp.ts";
 import { parseMembershipSummary, type MembershipSummary } from "../_lib/membership-payment.ts";
+import { paidPricesField, priceChangeRefusal } from "../_lib/price-change.ts";
 import { quoteField, type QuoteChange } from "../_lib/quote.ts";
 import { cashCodeCopy } from "./cash-code-copy.ts";
 import { cashRecovery } from "./checkout-recovery.ts";
@@ -40,7 +41,7 @@ export function message<T>(result: CustomerApiResult<T>): CheckoutOutcome<T> {
       : result.failure === "not-found"
         ? result.mutationOutcome ? MEMBER_GONE_UNSAVED_MESSAGE : MEMBER_GONE_MESSAGE
         : "Opération indisponible. Vérifiez votre accès et réessayez.";
-  return { ok: false as const, message: messages[result.code ?? ""] ?? fallback,
+  return { ok: false as const, message: messages[result.code ?? ""] ?? priceChangeRefusal(result, false) ?? fallback,
     failure: result.failure,
     ...(result.failure === "uncertain-mutation" ? { uncertain: true as const } : {}),
     ...(result.code ? { code: result.code } : {}) };
@@ -52,7 +53,8 @@ function receipt(value: unknown) {
 }
 
 function receiptFields(row: Record<string, unknown>, reversed: boolean) {
-  return { id: string(row.id), amount: string(row.amountMinor), receivedAt: string(row.receivedAt), reversed };
+  const amount = string(row.amountMinor);
+  return { id: string(row.id), amount, receivedAt: string(row.receivedAt), reversed, ...paidPricesField(row.priceChange, amount) };
 }
 
 interface ReceiptSite {
@@ -119,8 +121,10 @@ function checkoutReceipt(value: unknown) {
   const data = record(row.data);
   if (typeof data.reversed !== "boolean") throw Error("Invalid receipt reversal status");
   const site = data.site ? record(data.site) : null;
+  const amount = string(data.amount);
   const saved: PaymentReceipt = {
-    id: string(data.id), amount: string(data.amount), receivedAt: string(data.receivedAt), reversed: data.reversed,
+    id: string(data.id), amount, receivedAt: string(data.receivedAt), reversed: data.reversed,
+    ...paidPricesField(data.priceChange, amount),
     ...(typeof data.receivedAtText === "string" ? { receivedAtText: data.receivedAtText } : {}),
     ...(site ? { site: { id: string(site.id), name: string(site.name) } } : {}),
   };

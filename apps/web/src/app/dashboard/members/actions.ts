@@ -20,14 +20,14 @@ import {
   type MemberLimitAlertResult,
   type MemberLimitCandidatesResult,
 } from "./member-limit.ts";
-import { registrationReceiptLookup, type RegistrationReceiptLookup, registerCollectBody, registerCollectFields, registerCollectFailureMessage, registerCollectValidator, type RegisterCollectResult } from "./register-contract";
+import { registrationReceiptLookup, type RegistrationReceiptLookup, registerCollectBody, registerCollectFields, registerCollectFailureMessage, registerCollectValidator, type RegisterCollectFields, type RegisterCollectResult, type RegistrationDenial } from "./register-contract";
 import { confirmedDuplicates, createdOrDuplicateWarning, isDuplicateWarning, type DuplicateWarning, type PossibleDuplicate } from "./possible-duplicates.ts";
 import { parseReminder, parseSentReminder, type Reminder, type SentReminder } from "../_components/member-message/last-reminder.ts";
 import type { ConfirmRefusal, ConfirmReminderResult } from "../_components/member-message/sent-question.ts";
+import { canChangePrice } from "../deadlines/contracts.ts";
 import { cashRecovery, type CashRecovery } from "../deadlines/checkout-recovery.ts";
 import { withRecordedAtText } from "../deadlines/receipt.ts";
 import type { MembershipChanged } from "../_lib/membership-creation.ts";
-import type { PaymentChoice } from "../_lib/membership-payment.ts";
 import type { Membership } from "../memberships/contracts.ts";
 import type { ReceiptSummary } from "../deadlines/receipt.ts";
 
@@ -155,7 +155,7 @@ export async function registerAndCollectAction(state: RegisterCollectFormState, 
       return { message: REGISTER_UNCERTAIN_MESSAGE, outcomeUnknown: true };
     }
     const denial = result.failure === "forbidden"
-      ? await registerDenial(request, fields.organizationId, fields.siteId, fields.payment)
+      ? await registerDenial(request, fields.organizationId, fields)
       : "access";
     if (result.code === MEMBER_LIMIT_REACHED) {
       return { message: null, code: result.code, limitReached: true };
@@ -187,13 +187,13 @@ export async function registerAndCollectAction(state: RegisterCollectFormState, 
 async function registerDenial(
   request: CustomerApiRequester,
   organizationId: string,
-  siteId: string,
-  payment: PaymentChoice | null,
-): Promise<"access" | "cash"> {
+  { siteId, payment, priceChange }: Pick<RegisterCollectFields, "siteId" | "payment" | "priceChange">,
+): Promise<RegistrationDenial> {
   const context = await request.getContext();
   if (!context.ok) return "access";
   const organization = context.context.organizations.find((item) => item.id.toLowerCase() === organizationId.toLowerCase());
   if (!organization || !canCreateMemberAtSite(organization, siteId)) return "access";
+  if (priceChange && !canChangePrice(organization)) return "price";
   return organization.role === "custom" && payment !== "later" && !registerRoleAllows(organization, true) && registerRoleAllows(organization, false)
     ? "cash"
     : "access";

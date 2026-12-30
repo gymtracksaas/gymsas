@@ -328,3 +328,14 @@ test("a wrong cash code keeps the new price of a registration until the next cha
   assert.deepEqual(withConfirmedChange(refused, { message: null, membershipChanged: next }).confirmedChange, next);
   assert.deepEqual(withConfirmedChange({ message: null }, { message: null }), { message: null });
 });
+
+test("a registration sends the changed price with its reason, and only for a payment in cash", () => {
+  const paid = { payment: "cash", endDate: "2026-11-30", price: "300.00", finalPrice: "250", priceReason: "Famille du coach" };
+  const body = registerCollectBody(registerCollectFields(form(paid)));
+  assert.deepEqual([body.price, body.priceChange], ["300.00", { price: "250.00", reason: "Famille du coach" }]);
+  assert.equal("priceChange" in registerCollectBody(registerCollectFields(form({ ...paid, finalPrice: undefined, priceReason: undefined }))), false);
+  assert.equal(registerCollectFields(form({ ...paid, priceReason: "" })), null);
+  assert.equal(registerCollectFields(form({ ...paid, payment: "later", pin: undefined })), null);
+  assert.match(registerCollectFailureMessage("forbidden", "FORBIDDEN", "price"), /prix modifié/);
+  assert.match(registerCollectFailureMessage("validation", "PRICE_CHANGE_INVALID"), /au-dessus de 0 MAD/);
+});

@@ -94,3 +94,9 @@ test("the detail of a plan is kept, checked and replaced when its version change
   assert.equal(samePlanOptions([option], [{ ...option }]), true);
   assert.equal(samePlanOptions([option], [{ ...option, quote: { ...quote, version: "b".repeat(64) } }]), false);
 });
+
+test("a price changed for one member does not say that the plan changed", () => {
+  const changed = { amountMinor: "25000", priceChange: { originalMinor: "30000", finalMinor: "25000" } };
+  assert.equal(receiptContradictsPlanOptions([PLAN], receipt(changed)), false);
+  assert.equal(receiptContradictsPlanOptions([{ ...PLAN, price: "250.00" }], receipt(changed)), true);
+});

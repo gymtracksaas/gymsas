@@ -25,7 +25,7 @@ export async function MemberPeriods({ periodsRead, offset, href, navigation, row
       {items.map((period) => <li className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-sm sm:px-5" key={period.id}>
         <div className="min-w-0">
           <p className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-            <span className="font-medium tabular-nums">{formatMad(period.amountMinor)}</span>
+            <span className="font-medium tabular-nums">Prix normal : {formatMad(period.amountMinor)}</span>
             {" "}
             <StatusPill label={paymentLabels[period.paymentState]} tone={paymentTones[period.paymentState]} />
           </p>

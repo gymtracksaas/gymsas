@@ -362,3 +362,13 @@ test("a membership save is one read-back and one PATCH, and a lost answer is nev
     assert.deepEqual(lost.calls, savedCalls);
   });
 });
+
+test("a retry after a lost answer sends the same changed price and reason", async () => {
+  const priced = { payment: "cash", finalPrice: "150", priceReason: "Famille du coach" };
+  const lost = await submit({}, membershipForm(priced), LOST);
+  assert.deepEqual([lost.calls[0].body.price, lost.calls[0].body.priceChange], ["200.00", { price: "150.00", reason: "Famille du coach" }]);
+  assert.deepEqual((await submit(lost.state, new FormData(), LOST)).calls, lost.calls);
+  const refused = await submit({}, membershipForm(priced), { refusal: { failure: "forbidden", code: "FORBIDDEN" } });
+  assert.match(refused.state.message, /prix modifié/);
+  assert.equal(membershipAttempt({}, membershipForm({ ...priced, payment: "later" })), null);
+});

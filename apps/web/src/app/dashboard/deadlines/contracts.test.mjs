@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { canCollectCash, canCorrectImportedCoverage, canReadCashReceipts, canReadCashSummary, canReadPayments, canReadPeriods, canRegisterWithoutCollect, canRenewWithCollect, canReverseCash, canViewDeadlines, canViewOverduePayments, cashSetupNeeded, deadlinePage, deadlinePaymentLabel, IMPORTED_COVERAGE_LABEL, memberPeriodsPage, membershipPeriodsPage } from "./contracts.ts";
+import { canChangePrice, canCollectCash, canCorrectImportedCoverage, canReadCashReceipts, canReadCashSummary, canReadPayments, canReadPeriods, canRegisterWithoutCollect, canRenewWithCollect, canReverseCash, canViewDeadlines, canViewOverduePayments, cashSetupNeeded, deadlinePage, deadlinePaymentLabel, IMPORTED_COVERAGE_LABEL, memberPeriodsPage, membershipPeriodsPage } from "./contracts.ts";
 
 const id = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 
@@ -266,4 +266,13 @@ test("a member period page keeps only the known fields and refuses another membe
   ]) assert.throws(() => read({ items: [{ ...row, ...wrong }], hasMore: false }), JSON.stringify(wrong));
   assert.throws(() => read({ items: [] }));
   assert.throws(() => read({ items: Array(13).fill(row), hasMore: false }));
+});
+
+test("AC1: only the owner, or a role that received the permission, can change a price in an active gym", () => {
+  const right = ["payments.price.change"];
+  assert.equal(canChangePrice(custom(right)), true);
+  assert.equal(canChangePrice(custom(["payments.collect", "periods.read", "memberships.read", "members.read"])), false);
+  assert.equal(canChangePrice(custom(right, { status: "suspended" })), false);
+  assert.equal(canChangePrice({ ...custom([]), role: "owner", customRole: null }), true);
+  assert.equal(canChangePrice({ ...custom([]), role: "manager", customRole: null }), false);
 });

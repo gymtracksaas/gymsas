@@ -27,6 +27,8 @@ import { membershipWindow, receiptLabels, siteToday } from "../../deadlines/rece
 import { PaymentChoiceField } from "../../_components/payment-choice";
 import { MembershipChangedNotice, QuoteLines } from "../../_components/quote-detail";
 import { freePlanPaymentChoice, paymentSubmitLabel, priceFromMinor, type PaymentChoice } from "../../_lib/membership-payment";
+import { PriceChangeField } from "../../_components/price-change-field";
+import { finalPrice, priceDecision, type PriceDraft } from "../../_lib/price-change";
 import { withConfirmedChange } from "../../_lib/membership-creation";
 import type { ReceiptSummary } from "../../deadlines/receipt";
 import { useDialogDismiss } from "../../_components/dashboard-form-dialog";
@@ -165,6 +167,7 @@ export function RegisterCollectForm({
     setDraft((current) => ({ ...current, siteId: event.target.value, startDate: siteToday(site?.timezone ?? "") }));
   };
   const [payment, setPayment] = useState<PaymentChoice | null>(null);
+  const [priceDraft, setPriceDraft] = useState<PriceDraft | null>(null);
 
   const siteId = authorizedChoice(draft.siteId, sites);
   const planId = authorizedChoice(draft.planId, plans);
@@ -182,6 +185,9 @@ export function RegisterCollectForm({
   const previewToday = siteToday(selectedSite?.timezone ?? MOROCCO_TIME_ZONE);
   const previewRenewalFrom = preview && preview.renewalFrom && previewToday && preview.renewalFrom >= previewToday ? preview.renewalFrom : "";
   const workspace = useCheckoutWorkspace();
+  const priceOffered = Boolean(plan) && workspace?.canChangePrice === true && effectivePayment === "cash" && !free;
+  const decision = priceDecision(priceOffered ? priceDraft : null, displayPrice);
+  const amountToPay = finalPrice(decision, displayTotal);
   const codeSavedVersion = workspace?.codeSavedVersion ?? 0;
   const effectiveHasCashPin = workspace?.hasCashPin ?? hasCashPin;
   const [requiredStamp, setRequiredStamp] = useState<{ state: RegisterCollectFormState; version: number } | null>(null);
@@ -513,7 +519,7 @@ export function RegisterCollectForm({
         <div className="grid gap-4 sm:grid-cols-2">
         <div>
           <label className={LABEL} htmlFor="register-plan">Formule</label>
-          <NativeSelect className={`mt-1.5 ${operationalFieldClass}`} id="register-plan" name="planId" onChange={update("planId")} required value={planId}>
+          <NativeSelect className={`mt-1.5 ${operationalFieldClass}`} id="register-plan" name="planId" onChange={(event) => { update("planId")(event); setPriceDraft(null); }} required value={planId}>
             <option disabled value="">Choisir une formule</option>
             {plans.map((item) => <option key={item.id} value={item.id}>{item.name} · {formatPrice(item.price)}</option>)}
           </NativeSelect>
@@ -530,14 +536,15 @@ export function RegisterCollectForm({
           <div aria-live="polite" className="rounded-xl border border-border bg-background px-4 py-3 text-sm tabular-nums" data-testid="register-preview">
             <p>{receiptLabels.membershipEnds} : <strong>{formatSiteDate(displayEnd)}</strong></p>
             {previewRenewalFrom && !changed ? <p>{receiptLabels.renewalFrom} : <strong>{formatSiteDate(previewRenewalFrom)}</strong></p> : null}
-            <QuoteLines quote={quote} />
-            <p>Montant : <strong>{displayTotal ? formatPrice(displayTotal) : ""}{free ? " (Formule gratuite)" : ""}</strong></p>
+            <QuoteLines paid={decision.paid} quote={quote} />
+            <p>Montant : <strong>{displayTotal ? formatPrice(amountToPay) : ""}{free ? " (Formule gratuite)" : ""}</strong></p>
           </div>
         ) : null}
         {changed && state.membershipChanged ? (
           <MembershipChangedNotice change={changed} />
         ) : null}
         {plan ? <PaymentChoiceField canCollect={canCollect} disabled={pending || lookupPending || unresolved} free={free} onChange={setPayment} value={effectivePayment} /> : null}
+        {priceOffered ? <PriceChangeField disabled={pending || lookupPending || unresolved} draft={priceDraft} onChange={setPriceDraft} problem={decision.problem} /> : null}
         {warning.duplicates ? (
           <DuplicateWarningPanel
             duplicates={warning.duplicates}
@@ -572,8 +579,8 @@ export function RegisterCollectForm({
           Annuler
         </Link>
 
-        {warning.duplicates ? null : <Button variant="unstyled" className={FORM_SUBMIT_CLASS + " sm:w-auto"} disabled={!hydrated || !storageReady || pending || retryPending || lookupPending || unresolved || !plan || !effectivePayment || planChange?.planActive === false} type="submit">
-          {pending ? "Enregistrement…" : recovering ? "Reprendre l’inscription précédente" : effectivePayment && displayTotal ? paymentSubmitLabel(effectivePayment, displayTotal, free) : "Choisir le paiement"}
+        {warning.duplicates ? null : <Button variant="unstyled" className={FORM_SUBMIT_CLASS + " sm:w-auto"} disabled={!hydrated || !storageReady || pending || retryPending || lookupPending || unresolved || !plan || !effectivePayment || !decision.ready || planChange?.planActive === false} type="submit">
+          {pending ? "Enregistrement…" : recovering ? "Reprendre l’inscription précédente" : !decision.ready ? "Compléter le nouveau prix" : effectivePayment && displayTotal ? paymentSubmitLabel(effectivePayment, amountToPay, free) : "Choisir le paiement"}
         </Button>}
       </div>
       {unresolved && attempt ? (

@@ -1,6 +1,7 @@
 import { formatMad, formatPrice, formatSiteDate } from "@/lib/format";
 import type { MembershipChanged } from "../_lib/membership-creation";
-import { quoteLineLabel, type Quote, type QuoteChange } from "../_lib/quote";
+import { priceDifference, type PaidPrices } from "../_lib/price-change";
+import { quoteLineLabel, type Quote, type QuoteChange, type QuoteLine } from "../_lib/quote";
 
 const NOTICE = "rounded-lg border border-warning-border bg-warning/40 px-4 py-3 text-sm text-warning-foreground";
 
@@ -8,10 +9,20 @@ function signedMad(amountMinor: string): string {
   return amountMinor.startsWith("-") ? `−${formatMad(amountMinor.slice(1))}` : formatMad(amountMinor);
 }
 
-export function QuoteLines({ quote }: { quote: Quote | undefined }) {
-  if (!quote) return null;
-  return <ul aria-label="Détail à payer" className="space-y-1 text-sm tabular-nums" data-testid="quote-lines">
-    {quote.lines.map((line, index) => <li className="flex justify-between gap-4" key={`${line.kind}:${index}`}>
+function paidLines(quote: Quote | undefined, paid: PaidPrices | undefined): QuoteLine[] {
+  if (!paid) return quote?.lines ?? [];
+  const { lowered, amountMinor } = priceDifference(paid);
+  return [
+    ...(quote?.lines ?? [{ kind: "normal", label: "Prix normal", quantity: 1, amountMinor: paid.originalMinor }]),
+    { kind: "price-change", label: lowered ? "Réduction" : "Supplément", quantity: 1, amountMinor: lowered ? `-${amountMinor}` : amountMinor },
+  ];
+}
+
+export function QuoteLines({ quote, paid }: { quote?: Quote; paid?: PaidPrices }) {
+  const lines = paidLines(quote, paid);
+  if (lines.length === 0) return null;
+  return <ul aria-label={quote ? "Détail à payer" : "Prix payé"} className="space-y-1 text-sm tabular-nums" data-testid="quote-lines">
+    {lines.map((line, index) => <li className="flex justify-between gap-4" key={`${line.kind}:${index}`}>
       <span className="min-w-0 break-words">{quoteLineLabel(line)}</span>
       <span className="shrink-0">{signedMad(line.amountMinor)}</span>
     </li>)}
