@@ -117,3 +117,9 @@ test("the gym settings reopen control is present and the customer path allowlist
   const customerApi = readFileSync(new URL("../../../../../lib/api/customer-api.ts", import.meta.url), "utf8");
   assert.match(customerApi, /gym-details\|setup-checklist/);
 });
+
+test("the setup checklist header gives its title the full card width on phones", async () => {
+  const { readFileSync } = await import("node:fs");
+  const card = readFileSync(new URL("./setup-checklist-card.tsx", import.meta.url), "utf8");
+  assert.match(card, /<div className="min-w-0 flex-1 max-sm:basis-full">\s*<h2[^>]*id="setup-checklist-heading"/);
+});
