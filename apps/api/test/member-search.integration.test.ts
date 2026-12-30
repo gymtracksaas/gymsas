@@ -238,7 +238,7 @@ describe('member search on real PostgreSQL', () => {
     expect(summaries.get(never)).toBeNull();
     expect(summaries.get(unpaid)).toEqual({
       membershipId: membership, membershipStatus: 'active', membershipStartDate: '2099-01-01', membershipEndDate: '2099-01-31',
-      membershipEnded: false, payment: 'unpaid', dueMembershipId: membership, duePeriodId: period, dueAmountMinor: '20000',
+      membershipEnded: false, payment: 'unpaid', imported: false, dueMembershipId: membership, duePeriodId: period, dueAmountMinor: '20000',
     });
 
     const [person, role, staff] = [randomUUID(), randomUUID(), randomUUID()];

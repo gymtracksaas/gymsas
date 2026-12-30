@@ -1,4 +1,5 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 
 import { recordAuditEvent } from '../admin-provisioning/admin-audit.service.js';
@@ -32,6 +33,7 @@ import {
   DatabaseService,
   type DatabaseTransaction,
 } from '../database/database.service.js';
+import { requeueMembersForAutoArchive } from '../member-auto-archive/requeue.js';
 import {
   customers,
   membershipPlans,
@@ -152,7 +154,8 @@ export async function insertScopedMembership(tx: DatabaseTransaction, scope: Cus
       customer_id AS "customerId", membership_plan_id AS "membershipPlanId",
       start_date AS "startDate", end_date AS "endDate", price_minor AS "priceMinor",
       interval_months AS "intervalMonths", calendar_rule_id AS "calendarRuleId",
-      currency, status, created_at AS "createdAt", updated_at AS "updatedAt"
+      currency, status, imported_from_file AS "importedFromFile",
+      created_at AS "createdAt", updated_at AS "updatedAt"
   `);
 
   if (!inserted || inserted.organizationId !== scope.organizationId || inserted.siteId !== input.siteId) {
@@ -227,6 +230,7 @@ export class MembershipsWriteService {
   constructor(
     private readonly database: DatabaseService,
     private readonly rbacRollout: RbacRolloutState = RbacRolloutState.disabled(),
+    @Optional() private readonly config?: ConfigService,
   ) {}
 
   async create(
@@ -295,6 +299,7 @@ export class MembershipsWriteService {
               startDate: memberships.startDate,
               endDate: memberships.endDate,
               status: memberships.status,
+              importedFromFile: memberships.importedFromFile,
             })
             .from(memberships)
             .where(
@@ -328,6 +333,14 @@ export class MembershipsWriteService {
             },
             patch,
           );
+
+          const changesDatesOrPlan =
+            (patch.startDate !== undefined && patch.startDate !== startDate) ||
+            (patch.endDate !== undefined && patch.endDate !== endDate) ||
+            (patch.planId !== undefined && patch.planId !== planId);
+          if (locked.importedFromFile && changesDatesOrPlan) {
+            throw new CustomerDomainError('BUSINESS_CONFLICT');
+          }
 
           let planNames: { from: string | null; to: string } | undefined;
           if (patch.planId !== undefined) {
@@ -411,6 +424,9 @@ export class MembershipsWriteService {
               metadata: { membershipId: updated.id, changes },
               history: { category: 'membership', siteId: locked.siteId, memberId: locked.customerId },
             });
+          }
+          if (updated.endDate < locked.endDate || updated.status !== locked.status) {
+            await requeueMembersForAutoArchive(tx, this.config, scope.organizationId, [locked.customerId]);
           }
 
           return toMembership(updated);

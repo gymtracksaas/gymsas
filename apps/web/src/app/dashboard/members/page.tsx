@@ -30,6 +30,7 @@ import { workspaceHref } from "../_lib/workspace-href";
 import { checkoutCapabilities } from "../deadlines/checkout-capabilities";
 import { CheckoutWorkspace } from "../deadlines/checkout-workspace";
 import { canCreateMember, canFilterBySite, memberDetailHref, memberFullName, memberListHref, memberPageResponseValidator, memberSiteName, validUuid, type MemberListFilters, type MemberPage } from "./contracts";
+import { autoArchiveHref } from "./auto-archive/contracts";
 import { archivedOn } from "./member-archive";
 import { REGISTER_COLLECT_LABEL } from "./register-contract";
 import type { MeContextOrganization } from "@/lib/api/me-context";
@@ -110,6 +111,11 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
         actions={
           <>
             <CodeButton />
+            {result.data.autoArchive === true ? (
+              <Link className={SECONDARY_ACTION_CLASS} href={autoArchiveHref(organizationId)} prefetch={false}>
+                Archivage automatique
+              </Link>
+            ) : null}
             {importHref ? (
               <Link className={SECONDARY_ACTION_CLASS} href={importHref} prefetch={false}>
                 Importer

@@ -41,6 +41,8 @@ test("each action has its own French sentence", () => {
     ["member_import.imported", { target: { type: "member_import", id: id(5), name: null }, importResult: { imported: 0, refused: 0, skipped: 0, waiting: 0 } }, "a importé 0 membre"],
     ["member_import.imported", { target: { type: "member_import", id: id(5), name: null } }, "a terminé un import de membres"],
     ["membership.updated", { member }, "a modifié l’abonnement du membre 124"],
+    ["membership.import_corrected", { member, membershipId: id(5), target: { type: "membership", id: id(5), name: null }, changes: [change("endDate", "2026-12-31", "2027-01-31")] }, "a corrigé la date reprise de l’abonnement du membre 124 : du 31/12/2026 au 31/01/2027"],
+    ["membership.import_corrected", { member }, "a corrigé la date reprise de l’abonnement du membre 124"],
     ["closure.membership_extended", { member }, "a étendu l’abonnement du membre 124 après une fermeture"],
     ["closure.membership_undo", { member }, "a annulé l’extension de l’abonnement du membre 124 après une fermeture"],
     ["membership.recorded_unpaid", { member, membershipTerms }, "a enregistré un abonnement non payé : Mensuel, 200,00\u00a0MAD, du 01/12/2026 au 31/12/2026"],
@@ -60,6 +62,7 @@ test("each action has its own French sentence", () => {
     ["site.updated", named("site", "Agdal"), "a modifié le site « Agdal »"],
     ["settings.cash_pin_policy_updated", { changes: [change("cashPinRequired", "false", "true")] }, "a rendu le code de caisse obligatoire"],
     ["settings.cash_pin_policy_updated", { changes: [change("cashPinRequired", "true", "false")] }, "a rendu le code de caisse facultatif"],
+    ["settings.data_exported", {}, "a téléchargé les données de la salle"],
     ["settings.cash_pin_policy_updated", {}, "a modifié le réglage du code de caisse"],
     ["settings.message_text_updated", { messageText: { message: "ending", language: "darija" } }, "a modifié le message « Fin d’abonnement proche » (Darija)"],
     ["settings.message_text_restored", { messageText: { message: "receipt", language: "fr" } }, "a rétabli le texte par défaut du message « Reçu » (Français)"],
@@ -80,6 +83,21 @@ test("missing names and codes never leave a hole or show an identifier", () => {
   assert.equal(sentence("staff.created", named("staff_membership", null)), "a ajouté une personne à l’équipe");
   assert.equal(sentence("staff_role.permissions_updated", named("staff_role", null)), "a modifié les autorisations d’un rôle");
   assert.equal(sentence("membership_plan.created", { ...named("membership_plan", null), changes: [change("name", null, "Annuel")] }), "a créé la formule « Annuel »");
+});
+
+test("automatic archive lines name GymTrack and explain the six-month delay", () => {
+  assert.equal(historySentence(entry("member.auto_archived", { actor: null, member }), sites), "GymTrack a archivé automatiquement le membre 124");
+  assert.equal(historySentence(entry("member.auto_archived", { member }), sites), "GymTrack a archivé automatiquement le membre 124");
+  assert.equal(historySentence(entry("member.auto_archived", { actor: null }), sites), "GymTrack a archivé automatiquement un membre");
+  assert.equal(
+    historySentence(entry("member.auto_archive_kept", { member }), sites),
+    "Karim Alaoui a gardé le membre 124 : pas d’archivage automatique avant 6 mois",
+  );
+  assert.equal(
+    historySentence(entry("member.auto_archive_kept", { actor: null })),
+    "Auteur inconnu a gardé un membre : pas d’archivage automatique avant 6 mois",
+  );
+  assert.doesNotMatch(historySentence(entry("member.auto_archived", { actor: null, member }), sites), /Auteur inconnu/);
 });
 
 test("old and new values are written for people", () => {
@@ -156,6 +174,15 @@ test("a completed import shows its counts without personal content", () => {
   assert.deepEqual(texts(imported), [
     "Membres importés : 185", "Lignes refusées : 7", "Lignes ignorées : 3", "Lignes en attente : 0",
   ]);
+});
+
+test("an imported date correction shows both dates and its reason", () => {
+  const corrected = entry("membership.import_corrected", {
+    member, membershipId: id(5), target: { type: "membership", id: id(5), name: null },
+    reason: "Date du papier", changes: [change("endDate", "2026-12-31", "2027-01-31")],
+  });
+  assert.equal(historySentence(corrected, sites), "Karim Alaoui a corrigé la date reprise de l’abonnement du membre 124 : du 31/12/2026 au 31/01/2027");
+  assert.deepEqual(texts(corrected), ["Fin d’abonnement : 31/12/2026 → 31/01/2027", "Motif : Date du papier"]);
 });
 
 test("a move shows only its reason below the sentence", () => {

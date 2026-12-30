@@ -288,8 +288,16 @@ reviewedSelectColumns['20261229050000'] = {
   'app.organization_setup_checklists': ['organization_id', 'hidden', 'skipped_staff'],
 };
 reviewedSelectColumns['20261229102208'] = reviewedSelectColumns['20261229050000'];
-reviewedSelectColumns['20261229140000'] = reviewedSelectColumns['20261229102208'];
-reviewedSelectColumns['20261229150000'] = reviewedSelectColumns['20261229140000'];
+reviewedSelectColumns['20261229160000'] = reviewedSelectColumns['20261229102208'];
+reviewedSelectColumns['20261229210000'] = reviewedSelectColumns['20261229160000'];
+reviewedSelectColumns['20261229223000'] = {
+  ...reviewedSelectColumns['20261229210000'],
+  'private.gym_subscription_extensions': [
+    ...reviewedSelectColumns['20261229210000']['private.gym_subscription_extensions'], 'trial_previous', 'trial_deadline',
+  ],
+};
+reviewedSelectColumns['20261229231037'] = reviewedSelectColumns['20261229223000'];
+reviewedSelectColumns['20261229233000'] = reviewedSelectColumns['20261229231037'];
 
 /**
  * The reviewed column-scoped SELECT pins of one catalog version.

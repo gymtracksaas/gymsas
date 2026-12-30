@@ -142,6 +142,19 @@ export class MembershipsController {
   }
 
   @CredentialGateInTransaction()
+  @Post(':membershipId/correct-import')
+  @HttpCode(HttpStatus.OK)
+  correctImport(
+    @CurrentUser() user: AuthenticatedUser,
+    @Headers('x-organization-id') organizationHeader: unknown,
+    @Param('membershipId') membershipId: unknown,
+    @Headers('idempotency-key') key: unknown,
+    @Body() body: unknown,
+  ) {
+    return this.payments.correctImport(user, { organizationHeader, membershipId, key, body });
+  }
+
+  @CredentialGateInTransaction()
   @Patch(':membershipId')
   @HttpCode(HttpStatus.OK)
   patch(

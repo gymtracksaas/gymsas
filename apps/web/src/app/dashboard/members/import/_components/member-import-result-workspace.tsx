@@ -276,7 +276,7 @@ export function MemberImportResultWorkspace({
             </p>
           ) : null}
           <p>
-            Les membres importés n’ont pas d’abonnement : ils apparaissent « Sans abonnement » et aucun montant impayé n’est créé.
+            Les membres avec une formule et une date de fin sont couverts jusqu’à cette date et apparaissent « Repris de votre ancien fichier ». Les autres apparaissent « Sans abonnement ». Aucun paiement ni montant impayé n’est créé.
           </p>
         </div>
 

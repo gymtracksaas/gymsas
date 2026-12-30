@@ -39,7 +39,7 @@ module.registerHooks({
   },
 });
 
-const { cancelUnpaidMembership, collectCash, configureCode, renew, reverseCash, settleMembership } = await import("./checkout-actions.ts");
+const { cancelUnpaidMembership, collectCash, configureCode, correctImportedCoverage, renew, reverseCash, settleMembership } = await import("./checkout-actions.ts");
 const { POST: readCheckout } = await import("./checkout-read/route.ts");
 const { captureRenewalAttempt } = await import("./renewal-attempt.ts");
 const { parseCheckoutRead } = await import("./checkout-response.ts");
@@ -242,6 +242,25 @@ test("only the owner cancels an unpaid membership, with a reason", async () => {
   organization = { ...organization, role: "manager" };
   assert.equal((await cancelUnpaidMembership(ORGANIZATION_ID, KEY, id(70), "Erreur")).ok, false);
   assert.equal(dispatched("/cancel-unpaid").length, 1);
+});
+
+test("only the owner corrects one imported date, with a trimmed reason", async () => {
+  respond = ({ url }) => url.endsWith("/v1/me/context") ? contextFor(organization) : Response.json({ id: id(70), endDate: "2026-12-20" });
+  assert.deepEqual(await correctImportedCoverage(ORGANIZATION_ID, KEY, id(70), "2026-12-31", "2026-12-20", "  Date du papier  "),
+    { ok: true, data: { id: id(70), endDate: "2026-12-20" } });
+  const [dispatch] = dispatched("/correct-import");
+  assert.equal(dispatch.headers["idempotency-key"], KEY);
+  assert.deepEqual(JSON.parse(dispatch.body), { expectedEndDate: "2026-12-31", endDate: "2026-12-20", reason: "Date du papier" });
+  for (const [membershipId, expectedEndDate, endDate, reason] of [
+    [id(70), "2026-02-30", "2026-12-20", "Date du papier"],
+    [id(70), "2026-12-31", "2026-12-20", "   "],
+    [id(70), "2026-12-31", "2026-12-20", "x".repeat(501)],
+    ["bad", "2026-12-31", "2026-12-20", "Date du papier"],
+  ]) assert.equal((await correctImportedCoverage(ORGANIZATION_ID, KEY, membershipId, expectedEndDate, endDate, reason)).ok, false);
+  assert.equal(dispatched("/correct-import").length, 1);
+  organization = { ...organization, role: "manager" };
+  assert.equal((await correctImportedCoverage(ORGANIZATION_ID, KEY, id(70), "2026-12-31", "2026-12-20", "Date du papier")).ok, false);
+  assert.equal(dispatched("/correct-import").length, 1, "a manager never dispatches a correction");
 });
 
 test("cash confirmations and renewal receipts carry the time formatted by the web server", async () => {

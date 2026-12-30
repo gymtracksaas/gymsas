@@ -1,3 +1,4 @@
+import { csvLine } from '../customer-domain/contracts/csv-cell.js';
 import type { MemberImportRefusalReason } from './draft-contracts.js';
 
 export type RefusedImportRow = {
@@ -19,24 +20,13 @@ const REFUSAL_LABELS: Record<MemberImportRefusalReason, string> = {
   INVALID_ROW: 'Ligne invalide',
 };
 
-const FORMULA_GUARD_PATTERN = /^[\s\p{Cf}]*[=+\-@\t\r\n\uff1d\uff0b\uff0d\uff20]/u;
-
-export function needsFormulaGuard(value: string): boolean {
-  return FORMULA_GUARD_PATTERN.test(value);
-}
-
-function cell(value: string): string {
-  const safe = needsFormulaGuard(value) ? "'" + value : value;
-  return '"' + safe.replaceAll('"', '""') + '"';
-}
-
 export function* refusedRowsCsvChunks(rows: Iterable<RefusedImportRow>): Generator<string> {
   const header = ['Ligne', 'Nom complet', 'Téléphone', 'Email', 'Formule', 'Date de fin', 'Motif'];
-  yield '\uFEFF' + header.map(cell).join(';') + '\r\n';
+  yield '\uFEFF' + csvLine(header);
   let chunk = '';
   let bytes = 0;
   for (const row of rows) {
-    const line = [
+    const line = csvLine([
       String(row.rowNumber),
       row.fullName ?? '',
       row.phone ?? row.unreadablePhone ?? '',
@@ -44,7 +34,7 @@ export function* refusedRowsCsvChunks(rows: Iterable<RefusedImportRow>): Generat
       row.planName ?? '',
       row.endDate ?? row.unreadableEndDate ?? '',
       REFUSAL_LABELS[row.refusalReason],
-    ].map(cell).join(';') + '\r\n';
+    ]);
     const size = Buffer.byteLength(line);
     if (chunk && bytes + size > 64 * 1024) {
       yield chunk;

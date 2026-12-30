@@ -82,6 +82,7 @@ const paid = {
   membershipEndDate: "2027-01-01",
   membershipEnded: false,
   payment: "paid",
+  imported: false,
   dueMembershipId: null,
   duePeriodId: null,
   dueAmountMinor: null,

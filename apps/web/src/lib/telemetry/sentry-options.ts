@@ -13,7 +13,7 @@ export const routeTemplates = [
   "/admin/organizations/new", "/admin/organizations/[organizationId]", "/admin/plans", "/api/profile-photos/me",
   "/api/profile-photos/members/[memberId]", "/api/profile-photos/organization", "/api/profile-photos/staff/[staffMembershipId]", "/api/session/activity", "/auth/callback", "/free-trial", "/free-trial/submit",
   "/dashboard", "/dashboard/announcements", "/dashboard/caisse", "/dashboard/closures", "/dashboard/deadlines", "/dashboard/deadlines/checkout-read", "/dashboard/deadlines/export", "/dashboard/deadlines/last-reminder", "/dashboard/deadlines/message-check", "/dashboard/deadlines/message-texts", "/dashboard/deadlines/reminder-queue", "/dashboard/deadlines/reminder-state", "/dashboard/history",
-  "/dashboard/member-search", "/dashboard/members", "/dashboard/members/new", "/dashboard/members/payments-read", "/dashboard/members/register", "/dashboard/members/[memberId]",
+  "/dashboard/member-search", "/dashboard/members", "/dashboard/members/auto-archive", "/dashboard/members/new", "/dashboard/members/payments-read", "/dashboard/members/register", "/dashboard/members/[memberId]",
   "/dashboard/members/[memberId]/edit", "/dashboard/members/import", "/dashboard/members/import/inspect", "/dashboard/members/import/template",
   "/dashboard/members/import/drafts", "/dashboard/members/import/drafts/[draftId]", "/dashboard/members/import/drafts/[draftId]/rows/[rowNumber]",
   "/dashboard/members/import/drafts/[draftId]/selection", "/dashboard/members/import/drafts/[draftId]/save", "/dashboard/members/import/drafts/[draftId]/cancel",
@@ -23,9 +23,9 @@ export const routeTemplates = [
   "/dashboard/memberships/member-search", "/dashboard/memberships/[membershipId]", "/dashboard/memberships/[membershipId]/edit", "/dashboard/messages",
   "/dashboard/payments", "/dashboard/payments/collector-search", "/dashboard/plans", "/dashboard/plans/new",
   "/dashboard/plans/[planId]", "/dashboard/plans/[planId]/edit", "/dashboard/roles", "/dashboard/roles/new",
-  "/dashboard/roles/[roleId]", "/dashboard/sites", "/dashboard/staff", "/dashboard/staff/[staffMembershipId]", "/dashboard/gym", "/dashboard/subscription",
+  "/dashboard/roles/[roleId]", "/dashboard/sites", "/dashboard/staff", "/dashboard/staff/[staffMembershipId]", "/dashboard/gym", "/dashboard/gym/export", "/dashboard/subscription",
   "/invite", "/invite/accept", "/invite/account", "/invite/account/eligibility", "/invite/resolve", "/login", "/logout",
-  "/no-access", "/no-sites", "/onboarding/first-site", "/profile", "/select-organization", "/signup", "/start",
+  "/no-access", "/no-sites", "/onboarding/first-site", "/select-organization", "/signup", "/start",
   "/forgot-password", "/forgot-password/submit", "/reset-password", "/reset-password/submit",
 ] as const;
 

@@ -1,6 +1,7 @@
 import { ActionLink } from "@/components/actions";
 import { workspaceHref } from "../../_lib/workspace-href";
 import { CancelUnpaidButton } from "./cancel-unpaid-button";
+import { CorrectImportButton } from "./correct-import-button";
 import { PeriodCollectButton, RenewButton, SettlementButton } from "../../deadlines/checkout-triggers";
 import { membershipDateText, membershipPaymentText, type MembershipSummary } from "../../_lib/membership-payment";
 import { memberFullName, type Member } from "../contracts";
@@ -23,6 +24,7 @@ export function MemberPaymentActions({ member, siteName, summary }: {
     return <PeriodCollectButton target={{ ...target, membershipId: summary.dueMembershipId ?? undefined, periodId: summary.duePeriodId }} />;
   }
   if (summary.membershipId === null || member.status !== "active" || member.archivedAt) return null;
+  if (summary.imported) return <RenewButton membership={{ ...target, membershipId: summary.membershipId }} />;
   return summary.payment === "unrecorded"
     ? <SettlementButton target={{ ...target, membershipId: summary.membershipId }} />
     : <RenewButton membership={{ ...target, membershipId: summary.membershipId }} />;
@@ -52,6 +54,8 @@ export function MemberMembershipSummary({ organization, member, siteName, summar
       </div>
       <div className="flex flex-wrap items-center gap-2">
         <MemberPaymentActions member={member} siteName={siteName} summary={summary} />
+        {summary.imported && summary.membershipId && summary.membershipEndDate
+          ? <CorrectImportButton key={summary.membershipId} organizationId={organization.id} membershipId={summary.membershipId} expectedEndDate={summary.membershipEndDate} /> : null}
         {summary.dueMembershipId
           ? <CancelUnpaidButton key={summary.dueMembershipId} organizationId={organization.id} membershipId={summary.dueMembershipId} /> : null}
       </div>

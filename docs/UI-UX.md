@@ -284,7 +284,7 @@ Forms ask before discarding typed values, through
 
 ## Members, plans and memberships
 
-- A member detail shows a private circular photo or the member's initial. Users with Member update permission at that site choose a JPEG, PNG or WebP picture of up to 25 MB, adjust a square crop by dragging or with labelled sliders, and save. They can also change or remove it. The dialog stays open with a French reason when a save fails. A staff detail shows the account photo to an Owner. The staff account owner edits it on **Mon profil**, reached from the account menu; the personal page is available even without a selected organization.
+- A member detail shows a private circular photo or the member's initial. Users with Member update permission at that site choose a JPEG, PNG or WebP picture of up to 25 MB, adjust a square crop by dragging or with labelled sliders, and save. They can also change or remove it. The dialog stays open with a French reason when a save fails. A staff detail shows the account photo to an Owner. The staff account owner edits it in the **Mon profil** dialog opened from the account menu. The same dialog is available on the no-access, no-sites, organization picker and Platform Admin screens. The Dashboard account menu offers **Changer le mot de passe** immediately before **Se déconnecter**; it sends an email link through the existing password recovery flow.
 - Choosing a member anywhere in the dashboard opens the profile in a popup: centered on a computer,
   full screen on a phone. Closing it goes back in the browser history, to the same page, filters,
   search and scroll position. A refresh or a shared link opens the same profile as a full page, where
@@ -439,6 +439,16 @@ Forms ask before discarding typed values, through
 - Five days before a paid subscription ends, and after it ends, the Owner sees a short dismissible reminder banner at the top of the Dashboard (in addition to one notification in the bell). Dismissing the banner hides it for the current local day in the gym's time zone; it returns the next day until renewed. Non-owners never see the page, price, or reminder, and gym operations are never blocked.
 
 - When adding or returning a member hits the plan limit (`MEMBER_LIMIT_REACHED`), the form keeps all typed fields intact and opens **Limite atteinte**. Owners see unpaid members with their last payment date, can archive a selection in one batch to free places, or follow the link to **Mon abonnement** to contact GymTrack. Non-owners never see other members or counts; they see a short French notice and **Prévenir le propriétaire**, which sends one notification per day.
+
+## Gym data export
+
+- **Exporter mes données** is the last card of **Ma salle**. It also shows when the gym is suspended and the page is read-only.
+- The card says what the ZIP holds and that photos are not included. The owner types the password again for each file. The field is
+  cleared on every attempt.
+- One click sends one request. The button shows **Préparation du fichier…**, and the owner keeps the page open. Leaving the page
+  cancels the request.
+- A refusal says what to do: wrong password, export already running, file too large or session ended. The focus returns to the
+  password. Nothing is downloaded after an error.
 
 ## History
 

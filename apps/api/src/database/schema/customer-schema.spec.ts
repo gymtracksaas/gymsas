@@ -70,6 +70,7 @@ describe('canonical customer SQL mapping', () => {
         'calendar_rule_id',
         'currency',
         'status',
+        'imported_from_file',
         'created_at',
         'updated_at',
       ],
@@ -142,7 +143,9 @@ describe('canonical customer SQL mapping', () => {
       'id', 'organization_id', 'customer_id', 'action', 'origin', 'occurred_at', 'actor_auth_user_id',
     ]);
     expect(config.foreignKeys.map((fk) => fk.getName())).toEqual(['member_archive_events_customer_fkey']);
-    expect(config.indexes.map((item) => item.config.name)).toEqual(['member_archive_events_customer_idx']);
+    expect(config.indexes.map((item) => item.config.name)).toEqual([
+      'member_archive_events_customer_idx', 'member_archive_events_automatic_org_idx',
+    ]);
   });
   it('maps the confirmed member reminders', () => {
     const config = getTableConfig(memberReminders);
@@ -228,6 +231,7 @@ describe('canonical customer SQL mapping', () => {
       currency: 'MAD',
       calendarRuleId: 'calendar_anniversary_v1',
       status: 'active',
+      importedFromFile: false,
     });
     expect(publicMembership).toMatchObject({
       memberId: 'customer',
@@ -239,5 +243,6 @@ describe('canonical customer SQL mapping', () => {
     expect(publicMembership).not.toHaveProperty('intervalMonths');
     expect(publicMembership).not.toHaveProperty('calendarRuleId');
     expect(publicMembership).not.toHaveProperty('currency');
+    expect(publicMembership).not.toHaveProperty('importedFromFile');
   });
 });

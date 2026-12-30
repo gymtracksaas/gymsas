@@ -194,26 +194,14 @@ Split by topic: [workspace context](api/organizations.md#workspace-context),
 [first password change](api/authentication.md#onboarding-and-first-password-change) and
 [bounded reads](#bounded-reads).
 
-### Imported coverage (#813, draft)
+### Automatic owner trials (#807)
 
-A date requires exactly one active plan in the organization, matched by trimmed,
-case-insensitive name. PLAN_REQUIRED blocks selection until the owner supplies
-that plan or removes the date. A plan alone is ignored. Confirmation checks the
-match again. Past dates are accepted. The private source preserves the inclusive
-last covered day after draft cleanup. It creates no payment, settlement, receipt,
-collector or debt. It is not yet connected to membership reads or renewal.
-The historical start is unknown. Do not derive it from the plan duration.
+Only a new application approval prepares a trial. Completing its owner gate starts 14 local calendar days with 300 places. The existing owner subscription read supplies usage and countdown independently of paid reminders. Expiry leaves access open. A valid payment switches the same period to paid. The admin directory adds nullable `convertedOn` from the earliest uncancelled payment.
 
-### Import undo preview (#814, read only)
+The #804 worker calls `private.deliver_trial_alerts()` in its existing apply statement. A full batch of 100 requests another pass within the worker budget. Delivery requires the enabled, scheduled archive worker. No separate schedule is installed. A deadline change replaces pending work. Recipient keys include the deadline and milestone. Check concurrent completion, rollback, missed runs, conversion and last-payment cancellation before rollout.
 
-The existing result includes undoUntil while the window is open. Each successful
-batch advances it to the last save plus 24 hours, capped at confirmation plus
-192 hours. A blocked retry changes nothing. Older imports without save evidence
-are excluded. Import saves retain IDs and timestamps independently of the
-seven-day draft purge. No contact details are copied.
+### Trial extensions and review of applications (#808)
 
-Use undoAfter=0 on the result request, then the last returned line for each
-subsequent page. No background refresh. A null protection means a candidate
-only. Never use the preview as deletion authority. Confirmation still requires
-a locked per-batch check, export revocation, history and draft erasure, and
-integration with archive and group actions before the action can be exposed.
+Platform admins PATCH a started trial with integer days (1–30), a reason and the displayed expectedEndsAt. A stale deadline returns 409. The new deadline counts local days from the later of now and expiry. The extension history stores both instants and the actor. Payment replay skips these entries because the base already includes them.
+
+Only admin application detail adds similar entries (id, kind, field, label). Each source returns at most three earlier records per field. Email ignores case, phone uses the canonical number and Moroccan local equivalent, and gym names ignore punctuation, spacing and case. Matches never change approval.

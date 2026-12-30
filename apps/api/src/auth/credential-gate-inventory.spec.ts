@@ -9,6 +9,7 @@ import { AdminProvisioningController } from '../admin-provisioning/admin-provisi
 import { OwnerInvitationsController } from '../owner-invitations/owner-invitations.controller.js';
 import { GymDetailsController } from '../gym-details/gym-details.controller.js';
 import { SetupChecklistController } from '../setup-checklist/setup-checklist.controller.js';
+import { GymExportController } from '../gym-export/gym-export.controller.js';
 import { GymHistoryController } from '../gym-history/gym-history.controller.js';
 import { DashboardOverviewController } from '../dashboard-overview/dashboard-overview.controller.js';
 import { AccessCheckController } from '../me/access-check.controller.js';
@@ -43,24 +44,24 @@ const controllers = [
   AccessCheckController, AnnouncementManagementController, AnnouncementsController, ClosuresController, DashboardOverviewController, MemberImportsController, MembersController, MembershipDeadlinesController, MembershipPlansController,
   MembershipsController, CashCommandController, MembershipPeriodsController, PaymentsController,
   SitesController, StaffRolesController, StaffController, ProfilePhotosController, SessionActivityController,
-  GymDetailsController, SetupChecklistController, GymHistoryController, MessageTextsController, NotificationsController, OwnerSubscriptionController,
+  GymDetailsController, SetupChecklistController, GymExportController, GymHistoryController, MessageTextsController, NotificationsController, OwnerSubscriptionController,
 ];
 
 const writesGatedInTransaction = [
   'AnnouncementManagementController.publish', 'AnnouncementManagementController.withdraw', 'AnnouncementsController.markRead',
   'CashCommandController.collect', 'CashCommandController.configure', 'CashCommandController.correct',
-  'CashCommandController.policy', 'ClosuresController.create', 'ClosuresController.extend', 'ClosuresController.undo', 'MembersController.archive', 'MembersController.archiveBatch', 'MembersController.bringBack', 'MembersController.notifyLimitReached', 'MembersController.create', 'MembersController.moveSite', 'MembersController.patch',
+  'CashCommandController.policy', 'ClosuresController.create', 'ClosuresController.extend', 'ClosuresController.undo', 'MembersController.archive', 'MembersController.archiveBatch', 'MembersController.bringBack', 'MembersController.keepMember', 'MembersController.notifyLimitReached', 'MembersController.create', 'MembersController.moveSite', 'MembersController.patch',
   'MembersController.register', 'MemberImportsController.cancelDraft', 'MemberImportsController.confirmImport',
   'MemberImportsController.continueImport', 'MemberImportsController.createDraft', 'MemberImportsController.getImportResult',
   'MemberImportsController.patchRow', 'MemberImportsController.saveDraft', 'MemberImportsController.updateSelection',
   'MembershipDeadlinesController.confirmReminder', 'MembershipDeadlinesController.renew', 'MembershipPeriodsController.create',
-  'MembershipPlansController.create', 'MembershipPlansController.patch', 'MembershipsController.cancelUnpaid', 'MembershipsController.create',
+  'MembershipPlansController.create', 'MembershipPlansController.patch', 'MembershipsController.cancelUnpaid', 'MembershipsController.correctImport', 'MembershipsController.create',
   'MembershipsController.patch', 'MembershipsController.record', 'MembershipsController.settle', 'MessageTextsController.restore', 'MessageTextsController.save', 'NotificationsController.markAllRead', 'NotificationsController.markRead', 'SitesController.create', 'SitesController.edit',
   'StaffController.confirmAssignment', 'StaffController.create', 'StaffController.deactivate',
   'StaffController.previewAssignment', 'StaffController.reissueCredential', 'StaffController.resetCashPin', 'StaffRolesController.confirmEdit',
   'StaffRolesController.create', 'StaffRolesController.previewEdit',
   'ProfilePhotosController.writeMember', 'ProfilePhotosController.removeMember',
-  'GymDetailsController.update', 'SetupChecklistController.update',
+  'GymDetailsController.update', 'GymExportController.create', 'SetupChecklistController.update',
   'ProfilePhotosController.writeOwn', 'ProfilePhotosController.removeOwn',
   'ProfilePhotosController.writeOrganization', 'ProfilePhotosController.removeOrganization',
   'SessionActivityController.renew',

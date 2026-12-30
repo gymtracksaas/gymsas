@@ -3,6 +3,7 @@ import { CustomerDomainError } from '../customer-domain/errors/customer-domain.e
 import { pgConstraint } from '../database/unique-violation.js';
 
 const conflictMessages = {
+  TRIAL_CHANGED: "Trial changed. Reload the current subscription.",
   GYMTRACK_PLAN_NAME_TAKEN: 'Another GymTrack plan has this name',
   GYMTRACK_PLAN_INACTIVE: 'This GymTrack plan is not offered any more',
   SUBSCRIPTION_OVERLAP: 'Another subscription covers these dates',

@@ -29,7 +29,7 @@ Refs #<issue-number>
 - Reviewer and reviewed SHA, or "no human review" (`develop` needs none; for `main` add who gave the explicit OK):
 - 2-pass self-review completed on the final SHA: yes / no
 - Local checks with results and test counts:
-- Checks and runtime proof not run, and why (agents run runtime checks only when the owner requests them):
+- Checks and runtime proof not run, and why (agents run runtime checks only when the owner requests them, except the DEV migration of this pull request):
 - Automated findings on the final SHA (CodeQL, Sonar, optional CodeRabbit): each one as fixed / false positive / deferred with its reason, "none", or the tool that gave no result and why ([rules](https://github.com/gymtracksaas/gymsas/blob/develop/REVIEW.md#automated-findings)):
 - Screenshots, or before/after or EXPLAIN evidence for hot-path SQL, RLS or high-traffic screens, if requested or already available; otherwise "not run" or N/A:
 - Subagents or agent reviewers used, who authorized them and their open findings, or "None":

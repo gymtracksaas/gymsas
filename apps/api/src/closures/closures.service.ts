@@ -1,4 +1,5 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { and, desc, eq, inArray, sql, type SQL } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { singleStatement } from '../admin-provisioning/admin-audit.service.js';
@@ -20,6 +21,7 @@ import { uuid } from '../customer-domain/validation/scalars.js';
 import { DatabaseService, type DatabaseTransaction, type IdentityReadBudget } from '../database/database.service.js';
 import { reserveReadStatement } from '../database/read-budget.js';
 import { auditEvents, idempotencyRequests, siteClosures, sites } from '../database/schema/index.js';
+import { requeueMembersForAutoArchive } from '../member-auto-archive/requeue.js';
 import { recordCommands, replay, type CommandIdentity } from '../payments/idempotency.js';
 import { idempotencyKey } from '../payments/validation.js';
 import { runObservedDatabaseTransaction } from '../telemetry/telemetry.database.js';
@@ -321,6 +323,7 @@ export class ClosuresService {
     private readonly database: DatabaseService,
     private readonly credentialGate: CredentialGateService = new CredentialGateService(database),
     private readonly rbacRollout: RbacRolloutState = RbacRolloutState.disabled(),
+    @Optional() private readonly config?: ConfigService,
   ) {}
 
   async previewForRequest(
@@ -656,6 +659,11 @@ export class ClosuresService {
           skippedCount: result.skippedCount ?? 0,
         },
       );
+      if (restored.length > 0) {
+        await requeueMembersForAutoArchive(
+          tx, this.config, scope.organizationId, restored.map((entry) => entry.memberId),
+        );
+      }
       const detail = await readDetail(tx, scope.organizationId, closureId);
       return {
         closureId,

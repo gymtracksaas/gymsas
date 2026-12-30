@@ -25,6 +25,7 @@ type Settings = Parameters<typeof createTelemetry>[0];
 function settings(
   traceSampleRatio = 1,
   healthTraceSampleRatio = traceSampleRatio,
+  authProbeSecret?: string,
 ): Settings {
   const resolved = readTelemetrySettings({
     GYMTRACK_TELEMETRY_MODE: 'grafana',
@@ -33,6 +34,7 @@ function settings(
     GRAFANA_LOCAL_OTLP_HEADERS: 'Authorization=Basic synthetic-local',
     GYMTRACK_TELEMETRY_TRACE_SAMPLE_RATIO: String(traceSampleRatio),
     GYMTRACK_TELEMETRY_HEALTH_TRACE_SAMPLE_RATIO: String(healthTraceSampleRatio),
+    ...(authProbeSecret ? { GYMTRACK_AUTH_PROBE_SECRET: authProbeSecret } : {}),
   });
   if (!resolved.enabled) throw new Error('expected enabled telemetry settings');
   return resolved;
@@ -54,13 +56,14 @@ function harness(
   traceSigningKey?: string,
   uptimeMillis?: () => number,
   healthTraceSampleRatio = traceSampleRatio,
+  authProbeSecret?: string,
 ): Harness {
   const spans = new InMemorySpanExporter();
   const metrics = new InMemoryMetricExporter(AggregationTemporality.CUMULATIVE);
   const logs = new InMemoryLogRecordExporter();
   const scheduled: Promise<unknown>[] = [];
   const telemetry = createTelemetry({
-    ...settings(traceSampleRatio, healthTraceSampleRatio),
+    ...settings(traceSampleRatio, healthTraceSampleRatio, authProbeSecret),
     ...(traceSigningKey ? { traceSigningKey } : {}),
   }, {
     exporters: { trace: spans, metric: metrics, log: logs },
@@ -302,6 +305,50 @@ describe('telemetry request observations', () => {
       expect.objectContaining({ event: 'http.server.request.completed', auth_failure: category, status, route: '/members/:id' }),
     ]);
     expect(JSON.stringify([logs, metrics, item.spans.getFinishedSpans().map((span) => span.attributes)])).not.toContain('private');
+  });
+
+  it('marks only a secret-bearing unauthenticated GET context 401 response as the auth-api probe', async () => {
+    const secret = 'p'.repeat(32);
+    const item = harness(1, 0, undefined, undefined, 1, secret);
+    const cases = [
+      { route: '/v1/me/context', method: 'GET', status: 401, category: 'missing_bearer' as const, headers: { 'x-gymtrack-auth-probe': secret }, probe: 'auth-api' },
+      { route: '/v1/me/context', method: 'GET', status: 401, category: 'missing_bearer' as const, headers: {} as Record<string, string>, probe: undefined },
+      { route: '/v1/me/context', method: 'GET', status: 401, category: 'missing_bearer' as const, headers: { 'x-gymtrack-auth-probe': 'w'.repeat(32) }, probe: undefined },
+      { route: '/v1/me/context', method: 'GET', status: 401, category: 'malformed_bearer' as const, headers: { 'x-gymtrack-auth-probe': secret }, probe: undefined },
+      { route: '/v1/me/context', method: 'GET', status: 401, category: 'invalid_token' as const, headers: { 'x-gymtrack-auth-probe': secret }, probe: undefined },
+      { route: '/v1/me/context', method: 'GET', status: 200, category: undefined, headers: { 'x-gymtrack-auth-probe': secret }, probe: undefined },
+      { route: '/members', method: 'GET', status: 401, category: 'missing_bearer' as const, headers: { 'x-gymtrack-auth-probe': secret }, probe: undefined },
+      { route: '/v1/me/context', method: 'POST', status: 401, category: 'missing_bearer' as const, headers: { 'x-gymtrack-auth-probe': secret }, probe: undefined },
+    ];
+    for (const entry of cases) {
+      const request = fakeRequest({ method: entry.method, path: entry.route, route: { path: entry.route }, headers: entry.headers });
+      const response = fakeResponse(entry.status);
+      invoke(item.telemetry, request, response);
+      if (entry.category) authenticationFailures.set(request, entry.category);
+      response.finish();
+    }
+    await item.telemetry.flush();
+    const logs = item.logs.getFinishedLogRecords().map((record) => JSON.parse(String(record.body)) as Record<string, unknown>);
+    expect(logs.map(({ probe }) => probe)).toEqual(cases.map(({ probe }) => probe));
+    expect(exportedPayload(item)).not.toContain(secret);
+  });
+
+  it('keeps missing-bearer failures as application traffic when no probe secret is configured', async () => {
+    const item = harness();
+    const request = fakeRequest({
+      method: 'GET',
+      path: '/v1/me/context',
+      route: { path: '/v1/me/context' },
+      headers: { 'x-gymtrack-auth-probe': 'p'.repeat(32) },
+    });
+    const response = fakeResponse(401);
+    invoke(item.telemetry, request, response);
+    authenticationFailures.set(request, 'missing_bearer');
+    response.finish();
+    await item.telemetry.flush();
+    const logs = item.logs.getFinishedLogRecords().map((record) => JSON.parse(String(record.body)) as Record<string, unknown>);
+    expect(logs).toHaveLength(1);
+    expect(logs[0]).toEqual(expect.not.objectContaining({ probe: expect.anything() }));
   });
 
   it('marks only the first request of an instance and reports the startup time measured when it became ready', async () => {

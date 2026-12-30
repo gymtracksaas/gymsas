@@ -48,6 +48,7 @@ import { isTransactionOperation, RequestDatabaseWork } from './telemetry.databas
 import {
   createInstanceStart,
   httpMethodFor,
+  isAuthProbeCompletion,
   trustedWebTrace,
   authenticationFailures,
   requestKindFor,
@@ -139,6 +140,7 @@ type RequestCompletion = {
   method: string;
   status_class: string;
   outcome: RequestOutcome;
+  probe?: 'auth-api';
   caller?: string;
   trace_id?: string;
 };
@@ -688,6 +690,14 @@ function buildTelemetry(
           const auth = category && (status === 401 || status === 403 || status === 503)
             ? { auth_failure: category, status }
             : undefined;
+          const probe = isAuthProbeCompletion({
+            method,
+            route,
+            status,
+            authFailure: category,
+            headers: request.headers,
+            secret: settings.authProbeSecret,
+          }) ? 'auth-api' : undefined;
           const snapshot = databaseWork.snapshot();
           const { traceId, traceFlags } = span.spanContext();
           const fields: RequestCompletion = {
@@ -695,6 +705,7 @@ function buildTelemetry(
             method,
             status_class: statusClass,
             outcome: requestOutcome(status, statusClass, databaseWork.timedOut),
+            ...(probe ? { probe } : {}),
             ...(caller ? { caller } : {}),
             ...(isTraceSampled(traceFlags) ? { trace_id: traceId } : {}),
           };

@@ -4,7 +4,7 @@ Use this guide to pick a command. [Test policy](../TESTING.md) decides which tes
 
 ## Choose your verification path
 
-**Default: code checks only.** The [local verification rule](../../AGENTS.md#local-verification) limits local work to path 1. Paths 2 to 5 are opt-in: run one only when the owner explicitly asks for that activity.
+**Default: code checks only.** The [local verification rule](../../AGENTS.md#local-verification) limits local work to path 1. Paths 2 to 5 are opt-in: run one only when the owner explicitly asks for that activity. The [DEV migration steps](../database-migrations.md#author-and-apply) of your own pull request need no request.
 
 - A UI edit, a bug fix, or a general request to test, verify or finish does not ask for a runtime activity. A request for one activity does not cover another.
 - Do not ask for permission as a routine step. Finish the code checks and [report what was not run](#report-unrun-proof).
@@ -172,6 +172,12 @@ The member search alone, with 1,000 members and then with 10,000. It measures 30
 
 ```sh
 GYMTRACK_PERF_MEMBERS=1000 GYMTRACK_PERF_WARMUP_RUNS=3 GYMTRACK_PERF_WARM_RUNS=30 pnpm perf:database member-search.perf.ts
+```
+
+The automatic member archive harness defaults to 5,000 members over 40 gyms (`GYMTRACK_PERF_MEMBERS` accepts 2,000 to 100,000), reports seven archive and owner scenarios, captures query plans and fails on budget, integrity or full-table sequential scan violations:
+
+```sh
+GYMTRACK_PERF_MEMBERS=5000 pnpm perf:database member-auto-archive.perf.ts
 ```
 
 ### Compare two captures

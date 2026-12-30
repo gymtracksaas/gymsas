@@ -1,0 +1,314 @@
+import { type INestApplication } from '@nestjs/common';
+import { ConfigModule, ConfigService } from '@nestjs/config';
+import { Test } from '@nestjs/testing';
+import { sql } from 'drizzle-orm';
+import { randomUUID } from 'node:crypto';
+import request from 'supertest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { SupabaseJwtService } from '../src/auth/supabase-jwt.service.js';
+import { DatabaseModule } from '../src/database/database.module.js';
+import { DatabaseService } from '../src/database/database.service.js';
+import { exportFiles } from '../src/gym-export/export-files.js';
+import { GymExportModule } from '../src/gym-export/gym-export.module.js';
+import { CashCommandService } from '../src/payments/cash-command.service.js';
+import { FinancialReadService } from '../src/payments/financial-read.service.js';
+import { FinancialWriteService } from '../src/payments/financial-write.service.js';
+import { seedPayments } from './performance/perf-seed.js';
+import { customerHttpErrors } from './support/customer-http-test.js';
+import { customerFixture, startCustomerPostgres, type CustomerPostgresHarness } from './support/customer-postgres-harness.js';
+import { csvRecords, zipEntries } from './support/zip-entries.js';
+
+const { atlas, atlasOwner, platformOnly } = customerFixture;
+const PASSWORD = 'une bonne phrase de passe';
+
+type Admin = CustomerPostgresHarness['admin'];
+
+const passwordChecks = vi.fn<typeof fetch>(async (_url, init) => {
+  const { email, password } = JSON.parse(typeof init?.body === 'string' ? init.body : '{}') as { email: string; password: string };
+  return password === PASSWORD
+    ? Response.json({ user: { id: email.replace('@example.test', '') } })
+    : Response.json({ error_code: 'invalid_credentials' }, { status: 400 });
+});
+
+async function createGym(admin: Admin, name: string) {
+  const gym = {
+    org: randomUUID(), owner: randomUUID(), manager: randomUUID(), cashier: randomUUID(), site: randomUUID(), plan: randomUUID(),
+    member: randomUUID(), archived: randomUUID(), membership: randomUUID(), archivedMembership: randomUUID(),
+  };
+  const [ownerMembership, managerMembership, role] = [randomUUID(), randomUUID(), randomUUID()];
+  await admin`INSERT INTO auth.users(id) VALUES (${gym.owner}), (${gym.manager}), (${gym.cashier})`;
+  await admin`INSERT INTO app.organizations(id,name,slug,status) VALUES (${gym.org},${name},${`export-${gym.org}`},'active')`;
+  await admin`INSERT INTO app.sites(id,organization_id,name) VALUES (${gym.site},${gym.org},'Centre')`;
+  await admin`INSERT INTO app.staff_roles(id,organization_id,name,catalog_version) VALUES (${role},${gym.org},'Caisse',1)`;
+  await admin`INSERT INTO app.staff_role_permissions(staff_role_id,permission_key) VALUES (${role},'payments.collect')`;
+  await admin`INSERT INTO app.staff_memberships(id,organization_id,auth_user_id,role,custom_role_id,display_name,contact_email) VALUES
+    (${ownerMembership},${gym.org},${gym.owner},'owner',NULL,'Karim Alaoui','karim@example.test'),
+    (${managerMembership},${gym.org},${gym.manager},'manager',NULL,'Nadia','nadia@example.test'),
+    (${randomUUID()},${gym.org},${gym.cashier},NULL,${role},'Omar','omar@example.test')`;
+  await admin`INSERT INTO app.site_assignments(organization_id,staff_membership_id,site_id)
+    VALUES (${gym.org},${managerMembership},${gym.site})`;
+  await admin`INSERT INTO app.customers(id,organization_id,site_id,first_name,last_name,phone) VALUES
+    (${gym.member},${gym.org},${gym.site},'=1+1','سارة','+212600000001'),
+    (${gym.archived},${gym.org},${gym.site},'Zoé',${name},'+212600000002')`;
+  await admin`INSERT INTO app.membership_plans(id,organization_id,name,duration_months,price)
+    VALUES (${gym.plan},${gym.org},'Mensuel',1,250)`;
+  await admin`INSERT INTO app.memberships(id,organization_id,site_id,customer_id,membership_plan_id,start_date,end_date) VALUES
+    (${gym.membership},${gym.org},${gym.site},${gym.member},${gym.plan},'2026-10-01','2026-10-31'),
+    (${gym.archivedMembership},${gym.org},${gym.site},${gym.archived},${gym.plan},'2026-10-01','2026-10-31')`;
+  await admin`INSERT INTO app.announcements(organization_id,created_by,title,body,withdrawn_at)
+    VALUES (${gym.org},${ownerMembership},'Travaux',${`Annonce de ${name}`},now())`;
+  return gym;
+}
+
+type Gym = Awaited<ReturnType<typeof createGym>>;
+
+async function payGymtrack(admin: Admin, gym: { org: string }, planName: string) {
+  const [subscription, valid, cancelled] = [randomUUID(), randomUUID(), randomUUID()];
+  await admin`INSERT INTO app.gym_subscriptions(id,organization_id,plan_name,starts_at,ends_at)
+    VALUES (${subscription},${gym.org},${planName},'2026-10-01','2027-10-01')`;
+  await admin`INSERT INTO private.gym_subscription_payments(id,organization_id,subscription_id,amount_minor,paid_on,method_note,
+      period_starts_on,new_ends_on,duration_months,started_from,recorded_by_auth_user_id,recorded_by_label,
+      cancelled_at,cancelled_by_auth_user_id,cancelled_by_label,cancellation_reason) VALUES
+    (${valid},${gym.org},${subscription},49900,'2026-10-02','Note interne virement','2026-10-01','2026-11-01',1,'payment_date',
+      ${platformOnly},'admin-interne@example.test',NULL,NULL,NULL,NULL),
+    (${cancelled},${gym.org},${subscription},10050,'2026-10-03','Note interne virement','2026-11-01','2026-12-01',1,'previous_end',
+      ${platformOnly},'admin-interne@example.test',now(),${platformOnly},'admin-interne@example.test','Motif interne')`;
+  await admin`INSERT INTO private.gym_subscription_extensions(organization_id,subscription_id,days,reason,created_by_auth_user_id,created_by_label)
+    VALUES (${gym.org},${subscription},7,'Motif interne',${platformOnly},'admin-interne@example.test')`;
+  return { valid, cancelled };
+}
+
+function amount(value: string | undefined): number {
+  return Number(value?.replace(',', '').replace(/^'/, ''));
+}
+
+describe('gym export on real PostgreSQL', () => {
+  let harness: CustomerPostgresHarness;
+  let app: INestApplication;
+  let admin: Admin;
+
+  beforeAll(async () => {
+    vi.stubGlobal('fetch', passwordChecks);
+    harness = await startCustomerPostgres({ isolation: 'template' });
+    admin = harness.admin;
+    const module = await Test.createTestingModule({
+      imports: [
+        ConfigModule.forRoot({
+          isGlobal: true, ignoreEnvFile: true,
+          load: [() => ({ SUPABASE_URL: 'https://auth.example.test', SUPABASE_PUBLISHABLE_KEY: 'synthetic' })],
+        }),
+        DatabaseModule, GymExportModule,
+      ],
+    })
+      .overrideProvider(DatabaseService)
+      .useValue(harness.database)
+      .overrideProvider(SupabaseJwtService)
+      .useValue({ verify: async (token: string) => ({ id: token, email: `${token}@example.test` }) })
+      .compile();
+    app = module.createNestApplication();
+    await app.init();
+  });
+
+  afterAll(async () => {
+    vi.unstubAllGlobals();
+    try {
+      await app?.close();
+    } finally {
+      await harness?.close();
+    }
+  });
+
+  beforeEach(() => passwordChecks.mockClear());
+
+  const ask = (user: string, org: string, body: object = { password: PASSWORD }) =>
+    request(app.getHttpServer()).post('/gym-export').set('Authorization', `Bearer ${user}`).set('X-Organization-Id', org).send(body);
+  const download = async (user: string, org: string) => {
+    const response = await ask(user, org).buffer(true).parse((source, done) => {
+      const parts: Buffer[] = [];
+      source.on('data', (part: Buffer) => parts.push(part));
+      source.on('end', () => done(null, Buffer.concat(parts)));
+    }).expect(200);
+    return { headers: response.headers, bytes: response.body as Buffer, files: zipEntries(response.body as Buffer) };
+  };
+  const records = (files: Map<string, string>, name: string) => csvRecords(files.get(name) ?? '');
+  const exportLines = (gym: Gym) => admin`SELECT actor_auth_user_id, history_category, metadata FROM private.audit_events
+    WHERE organization_id = ${gym.org} AND event_type = 'settings.data_exported'`;
+
+  async function collectAndCancel(gym: Gym) {
+    const user = { id: gym.owner };
+    const periods = new FinancialWriteService(harness.database);
+    const cash = new CashCommandService(harness.database, new ConfigService());
+    const collect = async (membershipId: string, key: string) => {
+      const period = await periods.period(user, gym.org, `export-period-${key}`, { membershipId, periodIndex: 0 });
+      return cash.collect(user, gym.org, `export-collect-${key}`, { periodId: period.id, amountMinor: '25000' });
+    };
+    await collect(gym.membership, 'member-1');
+    const cancelled = await collect(gym.archivedMembership, 'archived-1');
+    await cash.correct(user, gym.org, 'export-cancel-key-1', cancelled.id, { reason: 'Mauvais membre' });
+    await admin`UPDATE app.customers SET archived_at = now() WHERE id = ${gym.archived}`;
+  }
+
+  it('gives the owner every file, with archived members and cancelled payments', async () => {
+    const gym = await createGym(admin, 'Atlas Export');
+    const other = await createGym(admin, 'Autre Salle');
+    await collectAndCancel(gym);
+    const paid = await payGymtrack(admin, gym, 'Pro');
+    const otherPaid = await payGymtrack(admin, other, 'Offre Voisine');
+
+    const { headers, files } = await download(gym.owner, gym.org);
+
+    expect(headers['content-type']).toBe('application/zip');
+    expect(headers['content-disposition']).toBe('attachment; filename="gymtrack-donnees.zip"');
+    expect(headers['cache-control']).toBe('private, no-store');
+    expect([...files.keys()]).toEqual(['LISEZ-MOI.txt', ...exportFiles.map((file) => file.name), 'historique.csv']);
+    expect(files.get('LISEZ-MOI.txt')).toContain('Atlas Export');
+    expect(records(files, 'salle.csv')).toMatchObject([{ 'Nom': 'Atlas Export', 'État': 'Active' }]);
+    expect(records(files, 'membres.csv')).toMatchObject([
+      { 'Matricule': '100', 'Prénom': "'=1+1", 'Nom': 'سارة', 'Téléphone': "'+212600000001", 'État': 'Actif', 'Archivé le': '' },
+      { 'Matricule': '101', 'Prénom': 'Zoé', 'État': 'Archivé', 'Archivé le': expect.stringMatching(/^\d{4}-/) },
+    ]);
+    expect(records(files, 'paiements.csv').toSorted((left, right) => amount(right['Montant net']) - amount(left['Montant net'])))
+      .toMatchObject([
+        { 'Matricule': '100', 'Montant': '250,00', 'Montant net': '250,00', 'État': 'Valide', 'Encaissé par': 'Karim Alaoui' },
+        { 'Matricule': '101', 'Montant': '250,00', 'Montant net': '0,00', 'État': 'Annulé', 'Annulé par': 'Karim Alaoui', 'Motif d’annulation': 'Mauvais membre' },
+      ]);
+    expect(records(files, 'periodes.csv').map((period) => period['État']).toSorted()).toEqual(['Payée', 'À payer']);
+    expect(records(files, 'equipe.csv').map((person) => [person['Nom'], person['Rôle'], person['Sites']]).toSorted()).toEqual([
+      ['Karim Alaoui', 'Propriétaire', ''], ['Nadia', 'Gérant', 'Centre'], ['Omar', 'Caisse', ''],
+    ]);
+    expect(records(files, 'roles.csv')).toEqual([{ 'Rôle': 'Caisse', 'Autorisation': 'payments.collect' }]);
+    expect(records(files, 'annonces.csv')).toMatchObject([{ 'Titre': 'Travaux', 'Destinataires': 'Toute l’équipe' }]);
+    expect(records(files, 'historique.csv')).toMatchObject([{ 'Action': 'Paiement annulé', 'Montant (MAD)': '250,00', 'Site': 'Centre' }]);
+
+    expect(records(files, 'paiements-gymtrack.csv')).toMatchObject([
+      { 'Référence': paid.valid, 'Payé le': '2026-10-02', 'Offre': 'Pro', 'Montant (MAD)': '499,00', 'Période du': '2026-10-01',
+        'Nouvelle fin': '2026-11-01', 'État': 'Valide', 'Annulé le': '' },
+      { 'Référence': paid.cancelled, 'Montant (MAD)': '100,50', 'État': 'Annulé', 'Annulé le': expect.stringMatching(/^\d{4}-/) },
+    ]);
+    expect(records(files, 'prolongations-gymtrack.csv')).toMatchObject([{ 'Offre': 'Pro', 'Jours ajoutés': '7' }]);
+
+    const everything = [...files.values()].join('\n');
+    for (const secret of [
+      'Autre Salle', other.member, other.site, gym.owner, gym.manager, PASSWORD, 'Offre Voisine', otherPaid.valid, platformOnly,
+      'interne',
+    ]) {
+      expect(everything).not.toContain(secret);
+    }
+    expect(await exportLines(gym)).toEqual([{ actor_auth_user_id: gym.owner, history_category: 'settings', metadata: {} }]);
+    expect(await exportLines(other)).toEqual([]);
+  });
+
+  it('AC7 marks imported memberships with their origin', async () => {
+    const gym = await createGym(admin, 'Origines');
+    const importedCustomer = randomUUID();
+    const importedMembership = randomUUID();
+    await admin`INSERT INTO app.customers(id,organization_id,site_id,first_name,last_name)
+      VALUES (${importedCustomer},${gym.org},${gym.site},'Salma','Importée')`;
+    await admin`INSERT INTO app.memberships(
+        id,organization_id,site_id,customer_id,membership_plan_id,start_date,end_date,imported_from_file
+      ) VALUES (${importedMembership},${gym.org},${gym.site},${importedCustomer},${gym.plan},'2026-10-01','2026-12-31',true)`;
+    const { files } = await download(gym.owner, gym.org);
+    const rows = records(files, 'abonnements.csv');
+    expect(rows).toHaveLength(3);
+    expect(rows.map((row) => row['Origine']).toSorted()).toEqual([
+      'GymTrack', 'GymTrack', 'Repris de votre ancien fichier',
+    ]);
+    expect(rows.find((row) => row['Origine'] === 'Repris de votre ancien fichier')).toMatchObject({
+      'Nom complet': 'Salma Importée', 'Formule': 'Mensuel', 'État': 'Actif',
+    });
+  });
+
+  it('has the same payment total as Caisse for the same day', async () => {
+    const gym = await createGym(admin, 'Total');
+    await collectAndCancel(gym);
+    const { files } = await download(gym.owner, gym.org);
+    const summary = await new FinancialReadService(harness.database).summary({ id: gym.owner }, gym.org);
+    const total = records(files, 'paiements.csv').reduce((sum, payment) => sum + amount(payment['Montant net']), 0);
+    expect(total).toBe(25_000);
+    expect(String(total)).toBe(summary.today.netAmountMinor);
+  });
+
+  it('still works for a suspended gym', async () => {
+    const gym = await createGym(admin, 'Suspendue');
+    await admin`UPDATE app.organizations SET status = 'suspended' WHERE id = ${gym.org}`;
+    const { files } = await download(gym.owner, gym.org);
+    expect(files.get('LISEZ-MOI.txt')).toContain('Votre salle est suspendue');
+    expect(records(files, 'salle.csv')).toMatchObject([{ 'État': 'Suspendue' }]);
+    expect(records(files, 'membres.csv')).toHaveLength(2);
+    expect(await exportLines(gym)).toHaveLength(1);
+  });
+
+  it('refuses everyone except the owner before the password is checked', async () => {
+    const [gym, other] = [await createGym(admin, 'Refus'), await createGym(admin, 'Voisine')];
+    for (const user of [gym.manager, gym.cashier, other.owner, platformOnly]) {
+      await ask(user, gym.org).expect(403).expect(customerHttpErrors.forbidden);
+    }
+    await ask(gym.owner, gym.org, {}).expect(400).expect(customerHttpErrors.validation);
+    await ask(gym.owner, gym.org, { password: PASSWORD, organizationId: other.org }).expect(400).expect(customerHttpErrors.validation);
+    expect(passwordChecks).not.toHaveBeenCalled();
+    const refused = await ask(gym.owner, gym.org, { password: 'mauvais' }).expect(403);
+    expect(refused.body).toMatchObject({ code: 'REAUTH_REQUIRED' });
+    expect(await exportLines(gym)).toEqual([]);
+  });
+
+  it('shows what the gym paid to Gymtrack to its current owner only', async () => {
+    const [gym, other] = [await createGym(admin, 'Payeuse'), await createGym(admin, 'Curieuse')];
+    await payGymtrack(admin, gym, 'Pro');
+    const read = (user: string) => harness.database.withIdentity(user, async (tx) => {
+      const payments = await tx.execute(sql`SELECT payment_id FROM private.owner_gym_subscription_payments(${gym.org}::uuid)`);
+      const extensions = await tx.execute(sql`SELECT extension_id FROM private.owner_gym_subscription_extensions(${gym.org}::uuid)`);
+      return [payments.length, extensions.length];
+    });
+    expect(await read(gym.owner)).toEqual([2, 1]);
+    for (const user of [gym.manager, gym.cashier, other.owner, platformOnly]) expect(await read(user), user).toEqual([0, 0]);
+    await admin`UPDATE app.staff_memberships SET revoked_at = now() WHERE organization_id = ${gym.org} AND auth_user_id = ${gym.owner}`;
+    expect(await read(gym.owner)).toEqual([0, 0]);
+  });
+
+  it('gives no file when the owner loses the role during the export', async () => {
+    const gym = await createGym(admin, 'Départ');
+    passwordChecks.mockImplementationOnce(async () => {
+      await admin`UPDATE app.staff_memberships SET revoked_at = now() WHERE organization_id = ${gym.org} AND auth_user_id = ${gym.owner}`;
+      return Response.json({ user: { id: gym.owner } });
+    });
+    await ask(gym.owner, gym.org).expect(403).expect(customerHttpErrors.forbidden);
+    expect(await exportLines(gym)).toEqual([]);
+  });
+
+  it('runs one export at a time for each gym', async () => {
+    const [gym, other] = [await createGym(admin, 'Occupée'), await createGym(admin, 'Libre')];
+    await admin.begin(async (tx) => {
+      await tx`SELECT pg_advisory_xact_lock(hashtextextended(${gym.org}, 230821))`;
+      const refused = await ask(gym.owner, gym.org).expect(409);
+      expect(refused.body).toMatchObject({ code: 'GYM_EXPORT_RUNNING' });
+      await download(other.owner, other.org);
+    });
+    await download(gym.owner, gym.org);
+  });
+
+  describe('with 10,000 members and 100,000 payments', () => {
+    beforeAll(async () => {
+      await seedPayments(admin, new Date(), { members: 10_000, payments: 100_000 });
+      await admin`ANALYZE`;
+    }, 120_000);
+
+    it('exports every line', async () => {
+      const [expected] = await admin<Array<{ members: number; payments: number; net: string }>>`SELECT
+        (SELECT count(*)::int FROM app.customers WHERE organization_id = ${atlas}) AS members, count(*)::int AS payments,
+        sum(payment.amount_minor) FILTER (WHERE reversal.payment_id IS NULL)::text AS net
+        FROM app.payments AS payment LEFT JOIN app.payment_reversals AS reversal ON reversal.payment_id = payment.id
+        WHERE payment.organization_id = ${atlas}`;
+
+      const label = 'gym export, 10000 members and 100000 payments';
+      console.time(label);
+      const { bytes, files } = await download(atlasOwner, atlas);
+      console.timeEnd(label);
+      process.stdout.write(`${label}: ${bytes.length} bytes\n`);
+
+      const payments = records(files, 'paiements.csv');
+      expect(records(files, 'membres.csv')).toHaveLength(expected?.members ?? -1);
+      expect(payments).toHaveLength(expected?.payments ?? -1);
+      expect(String(payments.reduce((sum, payment) => sum + amount(payment['Montant net']), 0))).toBe(expected?.net);
+    });
+  });
+});

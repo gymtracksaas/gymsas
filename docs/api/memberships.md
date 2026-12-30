@@ -46,6 +46,7 @@ Shapes are in [customer-domain-api-contract.yaml](../customer-domain-api-contrac
 | `POST /memberships/record` | Creates one membership with its first period, for a member who exists |
 | `POST /memberships/{id}/settlement` | Records the amount of a membership that has none |
 | `POST /memberships/{id}/cancel-unpaid` | Owner only. Cancels a membership recorded by mistake and its unpaid amount |
+| `POST /memberships/{id}/correct-import` | Owner only. Corrects one imported end date with a reason ([Imported coverage](#imported-coverage)) |
 | [Registration](members.md#register-and-collect), [renewal](#renewal) | Accept the same `payment` field |
 
 - **Rights:** `memberships.create`, `periods.generate`, `memberships.read`, `periods.read`,
@@ -60,7 +61,8 @@ Shapes are in [customer-domain-api-contract.yaml](../customer-domain-api-contrac
 - **Free plan:** both choices write an exempt period, with no payment and no line.
 - **Overlap:** a membership of the same member and plan on common dates is a `409`.
 - **Settlement:** uses the price agreed at creation, never the current plan price. An amount
-  that exists, or dates that are not whole months of the agreement, is a `409`.
+  that exists, dates that are not whole months of the agreement, or an imported membership
+  without an amount, is a `409`.
 - **Cancellation:** `private.cancel_unpaid_membership` checks the live Owner again under the
   organization lock. A settled period is a `409`. The rows stay, with the time, the person
   and the reason, and the same dates can be used again.
@@ -76,12 +78,44 @@ and records no amount. Migration `20261228113000` must be applied before the API
 `GET /members?include=membership-summary` and `GET /members/{id}?include=membership-summary`
 or `include=profile` add `membershipSummary`: the last membership that is not cancelled, and
 the oldest amount still owed. `payment` is `unpaid` as soon as any amount is owed, else
-`paid`, `free` or `unrecorded` for the last membership.
+`paid`, `free` or `unrecorded` for the last membership. `imported` is true when that
+membership came from an import, else false. An imported membership keeps
+`payment: "unrecorded"`, so older Web clients keep opening every list.
 
 - The key is absent without `memberships.read` and `periods.read`, and `null` when the member
   has no membership and owes nothing.
 - It is one more column of the statement that already reads the members. It adds no request
   and no statement.
+
+### Imported coverage
+
+An imported membership is an ordinary active membership with `imported_from_file = true`
+and no period. It carries no amount to pay, settlement, receipt, collector or debt. It is
+created by [member import](member-imports.md#imported-coverage), never by a billing route.
+
+- **No billing:** creating a period for it or settling it answers `409`, and PATCH refuses
+  a change of plan or dates with `409`.
+- **Summary and deadlines:** the membership summary sets `imported: true` and keeps
+  `payment: "unrecorded"`. Deadline rows carry `imported: true`, `periodId: null` and
+  `amountMinor: null`, with `paymentState: "review"`; the Web shows
+  **Repris de votre ancien fichier** instead of the review label. The CSV export writes
+  the same text in its `Règlement` column.
+- **Renewal:** the next membership starts the day after the imported end date, or today
+  when that date is already past, with no intermediate debt. It follows the ordinary
+  [renewal rules](#renewal) and is not imported.
+- **Correct one date:** `POST /memberships/{membershipId}/correct-import` is Owner only.
+  Its body is `{ expectedEndDate, endDate, reason }`: the reason is trimmed and holds 1 to
+  500 characters. It needs a 16 to 200 character `Idempotency-Key` and answers
+  `200 { id, endDate }`. It changes only the end date of an active imported membership and
+  moves its start to the earlier of its local creation day and the new end date. Nothing is
+  deleted and cash does not change. A stale `expectedEndDate`, unchanged date, non-imported
+  or inactive membership, or another non-cancelled membership of the member that shares a
+  day with the new range answers `409 BUSINESS_CONFLICT`. A suspended gym answers
+  `409 ORGANIZATION_NOT_ACTIVE`, an archived member `409 MEMBER_ARCHIVED`, and a missing
+  or out-of-scope membership `404`. A replay returns the first answer; the same key with a
+  different body is a `409`. One `membership.import_corrected` history line keeps both
+  dates, the person, the site, the member and the reason
+  ([Historique](history.md)).
 
 ## Deadlines list
 
@@ -95,8 +129,9 @@ the oldest amount still owed. `payment` is `unpaid` as soon as any amount is owe
   `periods.read` for `overdue`. An inaccessible `siteId` returns `403`.
 - **Item fields:** `membershipId`, nullable `periodId`, `name`, `firstName`, `memberNumber`,
   `memberCode`, nullable `phone`, `site`, nullable `plan`, `planId`, `date`, `paymentState`
-  (`paid`, `unpaid`, `overdue`, `exempt`, `review`), `memberId`, `siteId` and nullable
-  `amountMinor` (the price of a period that is still to pay).
+  (`paid`, `unpaid`, `overdue`, `exempt`, `review`), `imported`, `memberId`, `siteId` and
+  nullable `amountMinor` (the price of a period that is still to pay). An imported row has
+  `imported: true`, `paymentState: "review"`, `periodId: null` and `amountMinor: null`.
 - **Independent gates:** plan name needs effective `plans.read` and the period
   needs effective `periods.read`. Without a gate, the query omits that relation and
   returns `plan = null`, or `periodId = null` and `amountMinor = null` with
@@ -125,7 +160,8 @@ runtime role shows a measured gain.
   `memberCode`. It omits `phone`, internal IDs and
   amounts.
 - The date column is `Paiement dû le` for `overdue` and `Fin d'abonnement` for the
-  other views.
+  other views. An imported row in `review` writes `Repris de votre ancien fichier` in
+  `Règlement`.
 - The API reads up to 2,000 rows at a time and buffers the CSV until it verifies
   the 60,000-row limit. Overflow fails with `413` `DEADLINE_EXPORT_TOO_LARGE`
   before the download starts.
@@ -150,6 +186,8 @@ runtime role shows a measured gain.
 - Under the organization write lock it validates the active plan and price, a start
   after the old end, the anniversary end date and no overlapping non-cancelled
   agreement on the same plan.
+- An imported membership has no period to renew; its renewal still starts the day after
+  its end date, or today when the end date is already past.
 - Without `payment`, one original membership is renewed at most once, whatever the key. With
   it, the overlap rule prevents a double renewal, so a cancelled renewal can be recorded
   again. The same key with a different membership or body is a `409`.

@@ -207,6 +207,7 @@ test("member import screens and actions stay inside their request budget", async
     apiSink.recorder = undefined;
     acceptance.harness.adminSql(`
       DELETE FROM app.member_import_drafts WHERE organization_id = '${owner.organizationId}' AND created_by_auth_user_id = '${owner.userId}';
+      DELETE FROM app.memberships WHERE organization_id = '${owner.organizationId}' AND customer_id IN (SELECT id FROM app.customers WHERE organization_id = '${owner.organizationId}' AND last_name = '${existingLast}');
       DELETE FROM app.customers WHERE organization_id = '${owner.organizationId}' AND last_name = '${existingLast}';
     `);
   }
@@ -296,7 +297,7 @@ test("member import confirmation pauses on the member limit, resumes manually an
     await page.keyboard.press("Enter");
     const dialog = page.getByRole("dialog", { name: "Importer les membres ?" });
     await expect(dialog).toBeVisible();
-    await expect(dialog).toContainText("3 lignes sélectionnées seront enregistrées comme membres, sans abonnement.");
+    await expect(dialog).toContainText("3 lignes sélectionnées seront enregistrées comme membres. Une formule et une date de fin donnent un abonnement repris de votre ancien fichier, sans paiement ; les autres lignes restent sans abonnement.");
     await expectNoHorizontalOverflow(page);
     await page.keyboard.press("Escape");
     await expect(dialog).toHaveCount(0);
@@ -473,6 +474,7 @@ test("member import confirmation pauses on the member limit, resumes manually an
     acceptance.harness.adminSql(`
       ${cleanupDraft}
       DELETE FROM app.staff_notifications WHERE organization_id = '${owner.organizationId}' AND event_key LIKE 'member_limit.threshold:%' AND created_at >= '${startedAt}'::timestamptz;
+      DELETE FROM app.memberships WHERE organization_id = '${owner.organizationId}' AND customer_id IN (SELECT id FROM app.customers WHERE organization_id = '${owner.organizationId}' AND phone IN ('${duplicatePhone}', '${importedPhone}', '${waitingPhone}'));
       DELETE FROM app.customers WHERE organization_id = '${owner.organizationId}' AND phone IN ('${duplicatePhone}', '${importedPhone}', '${waitingPhone}');
       DELETE FROM app.gym_subscriptions WHERE id = '${subscriptionId}';
     `);

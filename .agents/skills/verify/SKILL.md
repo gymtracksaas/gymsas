@@ -5,7 +5,7 @@ description: Select and run safe local Gymtrack code quality and performance che
 
 # Verify Gymtrack changes
 
-The [local verification rule](../../../AGENTS.md#local-verification) decides what may run. By default, check code quality and performance only: static checks, the diff and isolated pure unit tests. Apps, servers, builds, browsers, screenshots, HTTP or database tests, external services and benchmarks need the owner's explicit request for that activity. A UI edit, or a request to "verify" or "test", is not that request.
+The [local verification rule](../../../AGENTS.md#local-verification) decides what may run. By default, check code quality and performance only: static checks, the diff and isolated pure unit tests. Apps, servers, builds, browsers, screenshots, HTTP or database tests, external services and benchmarks need the owner's explicit request for that activity. A UI edit, or a request to "verify" or "test", is not that request. The [DEV migration steps](../safe-migration/SKILL.md) of your own pull request need none.
 
 1. **Plan.** Run `pnpm verify:smart --plan` against the verified [GitHub target](../../../AGENTS.md#start-here). Pass `--base <fetched-target-sha>`. Without installed dependencies, use `node scripts/dev/checks-changed.mjs --smart --plan`. The plan only lists checks.
 2. **Select safe checks by hand.** Do not run `verify:smart --quick` or `--final` automatically: they can start builds, databases, browsers or subprocesses. Read a test and its imports before running it; skip it when it starts any of these.

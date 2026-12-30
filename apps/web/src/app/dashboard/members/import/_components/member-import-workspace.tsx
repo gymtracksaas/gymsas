@@ -361,9 +361,15 @@ export function MemberImportWorkspace({
 
         <div className="flex items-start gap-2.5 rounded-xl border border-border bg-muted/40 p-3.5 text-sm text-muted-foreground">
           <Info aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-primary" />
-          <p>
-            Une formule active et une date de fin permettent de reprendre les droits sans encaissement. Sans date, le membre reste sans abonnement. Si vous indiquez une date, ajoutez la formule correspondante.
-          </p>
+          <div className="space-y-1.5">
+            <p>Ce que donne chaque ligne :</p>
+            <ul className="list-disc space-y-1 pl-4">
+              <li>Sans formule et sans date : membre sans abonnement, 0 MAD à encaisser.</li>
+              <li>Avec une formule active et une date de fin : membre couvert jusqu’à cette date, indiqué « Repris de votre ancien fichier », sans paiement ni montant à encaisser.</li>
+              <li>Avec une formule mais sans date de fin : la formule n’est pas utilisée, le membre est importé sans abonnement.</li>
+              <li>Avec une date de fin mais sans formule active unique : ligne à corriger, choisissez une formule ou retirez la date.</li>
+            </ul>
+          </div>
         </div>
       </Card>
 

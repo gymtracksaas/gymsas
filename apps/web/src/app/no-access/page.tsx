@@ -1,8 +1,11 @@
 import { redirect } from "next/navigation";
 
-import { ActionLink } from "@/components/actions";
 import { RecoveryFrame } from "@/components/recovery-frame";
+import { PersonalProfileDialog } from "@/components/personal-profile-dialog";
+import { ProfileSessionBoundary } from "@/components/profile-session-boundary";
+import { Button } from "@/components/ui/button";
 import { StateCardView } from "@/components/state-card";
+import { getRequestAuth } from "@/lib/api/auth";
 import {
   getWorkspaceBootstrap,
   isSessionInvalidated,
@@ -49,15 +52,24 @@ export default async function NoAccessPage() {
   }
 
   const screen = noAccessState();
+  const auth = await getRequestAuth();
+  if (auth.failure) {
+    return <RecoveryFrame eyebrow={APP_EYEBROW}>
+      <StateCardView headingId="no-access-state" headingLevel={1} state={serviceProblemState("access", NO_ACCESS_SERVICE_PROBLEM_TITLE)} />
+    </RecoveryFrame>;
+  }
+  if (!auth.user || !auth.accessToken) redirect("/login");
 
   return (
-    <RecoveryFrame eyebrow={screen.eyebrow} lead={screen.lead}>
+    <ProfileSessionBoundary><RecoveryFrame eyebrow={screen.eyebrow} lead={screen.lead}>
       <StateCardView
         headingId="no-access-recovery"
         headingLevel={1}
         state={screen.state}
       />
-      <ActionLink className="mt-4" emphasis="secondary" href="/profile">Mon profil</ActionLink>
-    </RecoveryFrame>
+      <PersonalProfileDialog email={auth.user.email ?? "Compte Gymtrack"}>
+        <Button className="mt-4 min-h-11" type="button" variant="outline">Mon profil</Button>
+      </PersonalProfileDialog>
+    </RecoveryFrame></ProfileSessionBoundary>
   );
 }

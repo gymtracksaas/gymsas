@@ -55,6 +55,7 @@ export type Membership = Omit<
   | 'intervalMonths'
   | 'calendarRuleId'
   | 'currency'
+  | 'importedFromFile'
 > &
   PublicTimestamps & { memberId: string; planId: string };
 

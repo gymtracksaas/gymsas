@@ -55,6 +55,8 @@ export type GymSubscriptionPayment = {
 };
 
 export type GymSubscriptionExtension = {
+  trialPrevious: string | null;
+  trialDeadline: string | null;
   id: string;
   subscriptionId: string;
   days: number;
@@ -129,9 +131,10 @@ export async function gymSubscriptionSection(
           ORDER BY recorded_at DESC, id DESC LIMIT ${LISTED_PAYMENTS}) AS gp), '[]'::jsonb) AS payments,
       COALESCE((SELECT jsonb_agg(jsonb_build_object(
           'id', ge.id, 'subscriptionId', ge.subscription_id, 'days', ge.days, 'reason', ge.reason,
+          'trialPrevious', ge.trial_previous, 'trialDeadline', ge.trial_deadline,
           'createdByLabel', ge.created_by_label, 'createdAt', ge.created_at)
           ORDER BY ge.created_at DESC, ge.id DESC)
-        FROM (SELECT id, subscription_id, days, reason, created_by_label, created_at
+        FROM (SELECT id, subscription_id, days, reason, trial_previous, trial_deadline, created_by_label, created_at
           FROM private.gym_subscription_extensions WHERE organization_id = ${organizationId}::uuid
           ORDER BY created_at DESC, id DESC LIMIT ${LISTED_EXTENSIONS}) AS ge), '[]'::jsonb) AS extensions,
       COALESCE(m.member_count, 0)::int AS "memberCount",
@@ -153,6 +156,8 @@ export async function gymSubscriptionSection(
     extensions: (row.extensions ?? []).map((ext) => ({
       ...ext,
       days: Number(ext.days),
+      trialPrevious: optionalInstant(ext.trialPrevious),
+      trialDeadline: optionalInstant(ext.trialDeadline),
       createdAt: instant(ext.createdAt),
     })),
     memberCount: Number(row.memberCount ?? 0),

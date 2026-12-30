@@ -676,7 +676,7 @@ export function MemberImportDraftWorkspace({
           <div className="mt-2 space-y-4">
             <p className="text-sm">
               {detail.counts.selected} ligne{detail.counts.selected > 1 ? "s" : ""} sélectionnée{detail.counts.selected > 1 ? "s" : ""}{" "}
-              {detail.counts.selected > 1 ? "seront enregistrées" : "sera enregistrée"} comme membre{detail.counts.selected > 1 ? "s" : ""}, sans abonnement.
+              {detail.counts.selected > 1 ? "seront enregistrées" : "sera enregistrée"} comme membre{detail.counts.selected > 1 ? "s" : ""}. Une formule et une date de fin donnent un abonnement repris de votre ancien fichier, sans paiement ; les autres lignes restent sans abonnement.
             </p>
             <ul className="list-disc space-y-1 pl-5 text-sm">
               <li>L’import est traité par groupes, dans l’ordre du fichier.</li>

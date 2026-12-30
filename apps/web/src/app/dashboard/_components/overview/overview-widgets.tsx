@@ -11,7 +11,7 @@ import { SetupChecklistCard } from "./setup-checklist/setup-checklist-card";
 import { SubscriptionReminderBanner } from "./subscription-reminder-banner";
 import { DASHBOARD_LINK_CLASS, SECTION_TITLE_CLASS } from "./overview-styles";
 import { RenewButton } from "../../deadlines/checkout-triggers";
-import { dateMeaningLabels, paymentLabels, PLAN_UNKNOWN_LABEL } from "../../deadlines/contracts";
+import { dateMeaningLabels, deadlinePaymentLabel, PLAN_UNKNOWN_LABEL } from "../../deadlines/contracts";
 
 type OverviewRequest = ReturnType<typeof loadDashboardOverview>;
 
@@ -228,7 +228,7 @@ function DeadlineList({ list, view, organizationId }: {
                 </span>
               </div>
               <p className="min-w-0 text-xs break-words text-muted-foreground tabular-nums">
-                {memberReference(item)} · {item.site} · {item.plan ?? PLAN_UNKNOWN_LABEL} · {paymentLabels[item.paymentState]}
+                {memberReference(item)} · {item.site} · {item.plan ?? PLAN_UNKNOWN_LABEL} · {deadlinePaymentLabel(item)}
               </p>
               <div className="flex min-w-0 flex-wrap items-start gap-2">
                 {view === "overdue" ? null : (
@@ -266,7 +266,7 @@ export function Row({ label, children }: { label: string; children: ReactNode })
 
 async function SubscriptionBannerWidget({ organizationId, organizationName, overview }: { organizationId: string; organizationName?: string; overview: OverviewRequest }) {
   const subscription = await overview.subscription;
-  if (!subscription || subscription.reminderKind === null) return null;
+  if (!subscription || (!subscription.trial && subscription.reminderKind === null)) return null;
   return <SubscriptionReminderBanner organizationId={organizationId} organizationName={organizationName} subscription={subscription} />;
 }
 

@@ -81,6 +81,14 @@ test("the Admin layout is the only Platform Admin authorization boundary", () =>
   assert.equal(/Authorization/.test(layout), false);
 });
 
+test("the Admin profile waits for the current session revision before showing a private photo", () => {
+  const shell = code(read(SHELL));
+  const boundary = code(read(resolve(ADMIN_DIR, "../../components/profile-session-boundary.tsx")));
+  assert.match(shell, /<ProfileSessionBoundary><PersonalProfileDialog/);
+  assert.match(boundary, /\(await cookies\(\)\)\.get\(SESSION_REVISION_COOKIE\)/);
+  assert.match(boundary, /<ProfileSession revision=\{revision\}>/);
+});
+
 test("no file under /admin other than the layout decides access", () => {
   for (const path of ADMIN_FILES) {
     if (path === LAYOUT) continue;

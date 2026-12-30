@@ -21,6 +21,12 @@ Keep these here, with their entries, until each one has its own GitHub issue or 
 
 ## Entries (newest first)
 
+### 2026-12-27 - Issue #781 (personal profile dialog)
+- **Lane & model(s):** Standard, Codex, solo.
+- **Friction / mistake observed:** The earlier profile PR merged while this follow-up was being prepared; exact-SHA review found that the Admin popup lacked the session revision guard. The Windows smart runner also rejects its absolute reporter path.
+- **Root cause:** The follow-up began from the older feature checkout, and the revision guard was copied only to non-Admin screens.
+- **Guardrail proposal:** A focused Admin architecture test now checks the revision boundary; no shared rule edit.
+
 ### 2026-12-27 Documentation checks
 - **Lane & models** Standard, Codex and six Claude Opus agents.
 - **Friction** Consolidating monitoring left links to a deleted page in the architecture and Vercel guides.

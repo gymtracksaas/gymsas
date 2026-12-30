@@ -4,7 +4,10 @@ import { ChevronRight } from "lucide-react";
 
 import { ActionLink } from "@/components/actions";
 import { AppScreen } from "@/components/app-screen";
+import { PersonalProfileDialog } from "@/components/personal-profile-dialog";
+import { ProfileSessionBoundary } from "@/components/profile-session-boundary";
 import { StateCardView } from "@/components/state-card";
+import { Button } from "@/components/ui/button";
 import { SectionNote, StatusPill } from "@/components/status";
 import {
   getWorkspaceBootstrap,
@@ -99,6 +102,9 @@ export default async function SelectOrganizationPage() {
         Vous pouvez changer d’organisation à tout moment depuis l’en-tête.
       </SectionNote>
       <div className="mt-6">
+        <ProfileSessionBoundary><PersonalProfileDialog email={result.context.user.email ?? "Compte Gymtrack"} photoVersion={result.context.user.photoVersion ?? null}>
+          <Button className="mr-3 min-h-11" type="button" variant="outline">Mon profil</Button>
+        </PersonalProfileDialog></ProfileSessionBoundary>
         <ActionLink emphasis="secondary" href="/">
           Retour à l’accueil
         </ActionLink>

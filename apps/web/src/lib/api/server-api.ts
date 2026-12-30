@@ -252,6 +252,7 @@ const actionCallers: readonly ActionCallerRule[] = [
   ["PATCH", /^\/memberships\/[^/]+$/, "web.memberships.update"],
   ["POST", /^\/memberships\/[^/]+\/settlement$/, "web.memberships.settle"],
   ["POST", /^\/memberships\/[^/]+\/cancel-unpaid$/, "web.memberships.cancelunpaid"],
+  ["POST", /^\/memberships\/[^/]+\/correct-import$/, "web.memberships.correctimport"],
   ["POST", /^\/payments\/cash-code$/, "web.payments.setcode"],
   ["PATCH", /^\/payments\/cash-pin-policy$/, "web.payments.pinpolicy"],
   ["POST", /^\/payments$/, "web.payments.collect"],
@@ -352,7 +353,7 @@ function requiresOrganization(path: string): boolean {
   if (path === DASHBOARD_LOGIN_ENTRY_PATH) return false;
   const pathname = path.split(/[?#]/, 1)[0] ?? path;
   const normalized = pathname.startsWith("/") ? pathname : `/${pathname}`;
-  return normalized === "/profile-photos/organization" || ["/announcements", "/dashboard-overview", "/members", "/member-imports", "/membership-plans", "/memberships", "/membership-deadlines", "/notifications", "/payments", "/membership-periods"].some(
+  return normalized === "/profile-photos/organization" || ["/announcements", "/dashboard-overview", "/gym-export", "/members", "/member-imports", "/membership-plans", "/memberships", "/membership-deadlines", "/notifications", "/payments", "/membership-periods"].some(
     (prefix) => normalized === prefix || normalized.startsWith(`${prefix}/`),
   );
 }
@@ -1052,22 +1053,19 @@ export async function tryRequestGymtrackImportResult<T = unknown>(
   }
 }
 
-export async function tryRequestGymtrackImportRefusedCsv(
-  draftId: string,
-  init: Pick<GymtrackApiRequestInit, "organizationId" | "resolveAuth" | "fetcher">,
+async function requestGymtrackDownload(
+  path: string,
+  init: GymtrackApiRequestInit,
+  expectedType: "text/csv" | "application/zip",
   clientSignal: AbortSignal,
 ): Promise<GymtrackApiResult<ReadableStream<Uint8Array>>> {
   try {
-    const id = requireImportDraftId(draftId);
     const signal = AbortSignal.any([clientSignal, AbortSignal.timeout(120_000)]);
-    const { response } = await fetchGymtrackApi(`/member-imports/drafts/${id}/refused.csv`, {
-      ...init,
-      method: "GET",
-    }, signal);
+    const { response } = await fetchGymtrackApi(path, init, signal);
     const mediaType = response.headers.get("content-type")?.split(";", 1)[0]?.trim().toLowerCase();
-    if (response.status !== 200 || mediaType !== "text/csv" || !response.body) {
+    if (response.status !== 200 || mediaType !== expectedType || !response.body) {
       await response.body?.cancel();
-      throw new GymtrackApiError("unavailable", "Gymtrack API returned an invalid CSV response.", {
+      throw new GymtrackApiError("unavailable", "Gymtrack API returned an invalid download response.", {
         status: MALFORMED_RESPONSE_STATUS, code: MALFORMED_RESPONSE_CODE,
       });
     }
@@ -1075,6 +1073,29 @@ export async function tryRequestGymtrackImportRefusedCsv(
   } catch (error) {
     return { ok: false, error: toGymtrackApiError(error) };
   }
+}
+
+type GymtrackDownloadInit = Pick<GymtrackApiRequestInit, "organizationId" | "resolveAuth" | "fetcher">;
+
+export async function tryRequestGymtrackImportRefusedCsv(
+  draftId: string,
+  init: GymtrackDownloadInit,
+  clientSignal: AbortSignal,
+): Promise<GymtrackApiResult<ReadableStream<Uint8Array>>> {
+  try {
+    const id = requireImportDraftId(draftId);
+    return await requestGymtrackDownload(`/member-imports/drafts/${id}/refused.csv`, { ...init, method: "GET" }, "text/csv", clientSignal);
+  } catch (error) {
+    return { ok: false, error: toGymtrackApiError(error) };
+  }
+}
+
+export function tryRequestGymtrackGymExport(
+  password: string,
+  init: GymtrackDownloadInit,
+  clientSignal: AbortSignal,
+): Promise<GymtrackApiResult<ReadableStream<Uint8Array>>> {
+  return requestGymtrackDownload("/gym-export", { ...init, method: "POST", body: { password } }, "application/zip", clientSignal);
 }
 
 export async function tryRequestGymtrackPhoto(
@@ -1092,25 +1113,12 @@ export async function tryRequestGymtrackPhoto(
   }
 }
 
-export async function tryRequestGymtrackDeadlineCsv(
+export function tryRequestGymtrackDeadlineCsv(
   path: string,
-  init: Pick<GymtrackApiRequestInit, "organizationId" | "resolveAuth" | "fetcher">,
+  init: GymtrackDownloadInit,
   clientSignal: AbortSignal,
 ): Promise<GymtrackApiResult<ReadableStream<Uint8Array>>> {
-  try {
-    const signal = AbortSignal.any([clientSignal, AbortSignal.timeout(120_000)]);
-    const { response } = await fetchGymtrackApi(path, init, signal);
-    const mediaType = response.headers.get("content-type")?.split(";", 1)[0]?.trim().toLowerCase();
-    if (response.status !== 200 || mediaType !== "text/csv" || !response.body) {
-      await response.body?.cancel();
-      throw new GymtrackApiError("unavailable", "Gymtrack API returned an invalid CSV response.", {
-        status: MALFORMED_RESPONSE_STATUS, code: MALFORMED_RESPONSE_CODE,
-      });
-    }
-    return { ok: true, status: response.status, data: response.body };
-  } catch (error) {
-    return { ok: false, error: toGymtrackApiError(error) };
-  }
+  return requestGymtrackDownload(path, init, "text/csv", clientSignal);
 }
 
 export type DashboardOverviewOpening =

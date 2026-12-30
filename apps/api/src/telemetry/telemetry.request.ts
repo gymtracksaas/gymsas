@@ -71,6 +71,7 @@ const allowedCallers = new Set([
   'web.memberships.update',
   'web.memberships.settle',
   'web.memberships.cancelunpaid',
+  'web.memberships.correctimport',
   'web.plans',
   'web.plans.create',
   'web.plans.update',
@@ -185,6 +186,35 @@ export type RequestKind = 'health' | 'application';
 
 export function requestKindFor(path: unknown): RequestKind {
   return typeof path === 'string' && healthProbePath.test(path) ? 'health' : 'application';
+}
+
+const authProbeRoute = '/v1/me/context';
+const authProbeSecretHeader = 'x-gymtrack-auth-probe';
+const minimumAuthProbeSecretLength = 32;
+
+function authProbeSecretMatches(headers: RequestRouteShape['headers'], expected: string | undefined): boolean {
+  if (!headers || !expected || expected.length < minimumAuthProbeSecretLength) return false;
+  const candidate = headers[authProbeSecretHeader];
+  if (typeof candidate !== 'string') return false;
+  const candidateBytes = Buffer.from(candidate, 'utf8');
+  const expectedBytes = Buffer.from(expected, 'utf8');
+  if (candidateBytes.length !== expectedBytes.length) return false;
+  return timingSafeEqual(candidateBytes, expectedBytes);
+}
+
+export function isAuthProbeCompletion(input: {
+  method: string;
+  route: string;
+  status: number | undefined;
+  authFailure: AuthenticationFailure | undefined;
+  headers?: RequestRouteShape['headers'];
+  secret?: string;
+}): boolean {
+  return input.method === 'GET' &&
+    input.route === authProbeRoute &&
+    input.status === 401 &&
+    input.authFailure === 'missing_bearer' &&
+    authProbeSecretMatches(input.headers, input.secret);
 }
 
 export function routeTemplateFor(request: RequestRouteShape): string {

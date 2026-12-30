@@ -1271,7 +1271,7 @@ test("the overdue section is delivered, attributed and kept apart from its sibli
     return { list: await list, outcome: outcomes.overdue };
   };
   const delivered = await read({ items: [overdueRow], hasMore: true });
-  assert.deepEqual(delivered, { list: { items: [overdueRow], hasMore: true }, outcome: "ok" });
+  assert.deepEqual(delivered, { list: { items: [{ ...overdueRow, imported: false }], hasMore: true }, outcome: "ok" });
   assert.deepEqual(await read(null), { list: null, outcome: "degraded" });
   assert.deepEqual(await read({ items: "none" }), { list: null, outcome: "invalid" });
   assert.deepEqual(await read(undefined), { list: null, outcome: "missing" });

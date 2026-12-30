@@ -35,6 +35,19 @@ test("each situation has one payment word and one date text", () => {
   assert.deepEqual(words({ ...cancelled, ...debt }), ["Non payé · 200,00 MAD", "Sans abonnement"]);
 });
 
+test("imported coverage keeps its origin and never reads like a sale date", () => {
+  const imported = parseMembershipSummary(summary({ imported: true, payment: "unrecorded" }));
+  assert.equal(imported.imported, true);
+  assert.equal(parseMembershipSummary(summary()).imported, false);
+  assert.equal(parseMembershipSummary(summary({ imported: "yes" })).imported, false);
+  assert.deepEqual([plain(membershipPaymentText(imported)), membershipDateText(imported)],
+    ["Repris de votre ancien fichier", "Valable jusqu’au 31/12/2026"]);
+  const ended = parseMembershipSummary(summary({ imported: true, payment: "unrecorded", membershipEnded: true }));
+  assert.equal(membershipDateText(ended), "Expiré le 31/12/2026");
+  assert.doesNotMatch(membershipDateText(imported), /Du .* au /);
+  assert.equal(membershipPaymentText(parseMembershipSummary(summary({ imported: true, payment: "paid" }))), "Payé");
+});
+
 test("a summary that contradicts itself is refused", () => {
   for (const changes of [
     { payment: "late" }, { payment: "unpaid" }, { dueAmountMinor: "20000" }, { ...debt, dueAmountMinor: 20000 }, { ...debt, duePeriodId: null },

@@ -143,6 +143,14 @@ function actionWords(entry: HistoryEntry, sites: readonly { id: string; name: st
       const reference = memberName(entry);
       return `a ${entry.action === "member.archived" ? "archivé" : "réactivé"} ${reference ? `le membre ${reference}` : "un membre"}`;
     }
+    case "member.auto_archived": {
+      const reference = memberName(entry);
+      return `a archivé automatiquement ${reference ? `le membre ${reference}` : "un membre"}`;
+    }
+    case "member.auto_archive_kept": {
+      const reference = memberName(entry);
+      return `a gardé ${reference ? `le membre ${reference}` : "un membre"} : pas d’archivage automatique avant 6 mois`;
+    }
     case "member_import.cancelled": {
       const summary = entry.importSummary;
       if (!summary) return "a annulé un import de membres";
@@ -161,6 +169,13 @@ function actionWords(entry: HistoryEntry, sites: readonly { id: string; name: st
     }
     case "membership.updated":
       return `a modifié l’abonnement ${ofMember(entry)}`;
+    case "membership.import_corrected": {
+      const change = entry.changes.find((item) => item.field === "endDate");
+      const from = change?.from ? formatSiteDate(change.from) : "";
+      const to = change?.to ? formatSiteDate(change.to) : "";
+      const dates = from && to ? ` : du ${from} au ${to}` : "";
+      return `a corrigé la date reprise de l’abonnement ${ofMember(entry)}${dates}`;
+    }
     case "closure.membership_extended":
       return `a étendu l’abonnement ${ofMember(entry)} après une fermeture`;
     case "closure.membership_undo":
@@ -193,6 +208,8 @@ function actionWords(entry: HistoryEntry, sites: readonly { id: string; name: st
       return `a modifié ${quoted(entry, "le site", "un site")}`;
     case "settings.organization_updated":
       return "a modifié le nom de la salle";
+    case "settings.data_exported":
+      return "a téléchargé les données de la salle";
     case "settings.message_text_updated": {
       const changed = changedMessage(entry);
       return changed ? `a modifié le message ${changed}` : "a modifié un message WhatsApp";
@@ -213,7 +230,8 @@ function actionWords(entry: HistoryEntry, sites: readonly { id: string; name: st
 }
 
 export function historySentence(entry: HistoryEntry, sites: readonly { id: string; name: string }[]): string {
-  return `${cleaned(entry.actor?.name) ?? UNKNOWN_ACTOR_LABEL} ${actionWords(entry, sites)}`;
+  const actor = entry.action === "member.auto_archived" ? "GymTrack" : cleaned(entry.actor?.name) ?? UNKNOWN_ACTOR_LABEL;
+  return `${actor} ${actionWords(entry, sites)}`;
 }
 
 export type HistoryDetail =

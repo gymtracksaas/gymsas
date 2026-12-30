@@ -1,4 +1,5 @@
 import { sessionPlatformFixture } from './session-platform-fixture.ts';
+import inventory from './gym-export.json' with { type: 'json' };
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -147,6 +148,17 @@ check('existing members receive codes from 100 in creation order and the counter
     medium: { existing: codes(200), next: 300 },
     remainingCounters: 0,
   });
+});
+
+check('gym export decisions cover the migrated tables even outside the registered catalog', async () => {
+  const tables = await sql`
+    SELECT n.nspname || '.' || c.relname AS name
+    FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+    WHERE n.nspname IN ('app', 'private', 'realtime_auth', 'app_private', 'public')
+      AND c.relkind IN ('r', 'p') AND NOT c.relispartition
+  `;
+  const decisions = [...Object.keys(inventory.include), ...Object.keys(inventory.exclude)];
+  assert.deepEqual(decisions.sort(), tables.map(row => row.name).sort());
 });
 
 check('catalog preserves customer policies and restricts credential-gated access', async () => {
