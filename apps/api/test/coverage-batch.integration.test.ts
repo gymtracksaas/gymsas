@@ -35,7 +35,8 @@ import { SitesModule } from '../src/sites/sites.module.js';
 import { StaffRolesModule } from '../src/staff-roles/staff-roles.module.js';
 import { StaffModule } from '../src/staff/staff.module.js';
 import { startCustomerPostgres, type CustomerPostgresHarness } from './support/customer-postgres-harness.js';
-import { memberApi } from './support/member-rbac-support.js';
+import { forbiddenBody, memberApi, notFoundBody } from './support/member-rbac-support.js';
+import { overviewSections } from './support/overview-sections.js';
 import { csvRecords, zipEntries } from './support/zip-entries.js';
 
 type Admin = CustomerPostgresHarness['admin'];
@@ -229,6 +230,35 @@ const seedMembership = async (
       ${options.status ?? 'active'}, ${options.imported ?? false}
     )`;
   return membershipId;
+};
+
+type PeriodSeed = {
+  startsOn: string;
+  endsOnExclusive: string;
+  dueDate?: string;
+  priceMinor?: number;
+  status?: 'expected' | 'exempt' | 'cancelled';
+  site?: SiteName;
+};
+
+const seedPeriod = async (
+  admin: Admin,
+  gym: Gym,
+  memberId: string,
+  membershipId: string,
+  options: PeriodSeed,
+): Promise<string> => {
+  const periodId = randomUUID();
+  await admin`INSERT INTO app.membership_periods(
+      id, organization_id, site_id, customer_id, membership_id,
+      starts_on, ends_on_exclusive, due_date, price_minor, status
+    ) VALUES (
+      ${periodId}, ${gym.org}, ${gym.sites[options.site ?? 'casa']}, ${memberId}, ${membershipId},
+      ${options.startsOn}::date, ${options.endsOnExclusive}::date,
+      ${options.dueDate ?? options.startsOn}::date, ${options.priceMinor ?? 20000},
+      ${options.status ?? 'expected'}
+    )`;
+  return periodId;
 };
 
 type MembershipRow = {
@@ -945,5 +975,307 @@ describe('bulk coverage on real PostgreSQL', () => {
       message: 'Operation conflicts with current data',
     });
     expect(await counts(admin, gym)).toEqual(before);
+  });
+
+  it('AC4 keeps cash totals, receipts, debts and reports identical', async () => {
+    const gym = await createGym(admin, 'AC4');
+    const day = await today(admin);
+    const monthEnd = addCalendarDays(calendarAnniversary(day, 1), -1);
+    const paid = await memberApi(app, gym.owner, gym.org)
+      .post('/members/register-and-collect')
+      .set('Idempotency-Key', randomUUID())
+      .send({
+        siteId: gym.sites.casa,
+        firstName: 'Payeur',
+        lastName: 'Caisse',
+        planId: gym.plans.paid,
+        startDate: day,
+        endDate: monthEnd,
+        price: '200.00',
+        payment: 'cash',
+      })
+      .expect(201);
+    const paymentId = String(paid.body.receipt.paymentId);
+    await memberApi(app, gym.owner, gym.org)
+      .post('/members/register-and-collect')
+      .set('Idempotency-Key', randomUUID())
+      .send({
+        siteId: gym.sites.casa,
+        firstName: 'Impaye',
+        lastName: 'Caisse',
+        planId: gym.plans.paid,
+        startDate: day,
+        endDate: monthEnd,
+        price: '200.00',
+        payment: 'later',
+      })
+      .expect(201);
+    const debtor = await addMember(admin, gym, { firstName: 'Ancien', lastName: 'Impaye' });
+    const oldStart = addCalendarDays(day, -40);
+    const oldEnd = addCalendarDays(calendarAnniversary(oldStart, 1), -1);
+    const oldMembership = await seedMembership(admin, gym, debtor.id, {
+      startDate: oldStart,
+      endDate: oldEnd,
+    });
+    await seedPeriod(admin, gym, debtor.id, oldMembership, {
+      startsOn: oldStart,
+      endsOnExclusive: addCalendarDays(oldEnd, 1),
+      dueDate: oldStart,
+      priceMinor: 20000,
+    });
+    const targets = await addMembers(admin, gym, [
+      { firstName: 'Cible', lastName: 'Un' },
+      { firstName: 'Cible', lastName: 'Deux' },
+    ]);
+    const farEnd = addCalendarDays(day, 400);
+
+    const snapshot = async () => {
+      const read = (path: string) => memberApi(app, gym.owner, gym.org).get(path);
+      const summary = await read('/payments/summary').expect(200);
+      const ledger = await read('/payments?view=ledger&limit=50').expect(200);
+      const receipt = await read(`/payments/${paymentId}`).expect(200);
+      const upcoming = await read('/membership-deadlines?view=upcoming&limit=25').expect(200);
+      const overdue = await read('/membership-deadlines?view=overdue&limit=25').expect(200);
+      const expired = await read('/membership-deadlines?view=expired&limit=25').expect(200);
+      const periods = await read('/membership-periods?limit=50').expect(200);
+      const dashboard = await read('/dashboard-overview').expect(200);
+      return {
+        summary: summary.body,
+        ledger: ledger.body,
+        receipt: receipt.body,
+        upcoming: upcoming.body,
+        overdue: overdue.body,
+        expired: expired.body,
+        periods: periods.body,
+        dashboard: overviewSections(dashboard.text),
+      };
+    };
+
+    const before = await snapshot();
+    const saved = await assign(app, gym, {
+      planId: gym.plans.paid,
+      endDate: farEnd,
+      memberIds: targets.map((member) => member.id),
+    }).expect(200);
+    const result: CoverageAssigned = saved.body;
+    expect(result).toEqual({ state: 'assigned', count: 2 });
+    expect(await snapshot()).toEqual(before);
+  });
+
+  it('AC5 selects all 120 members of a filter across five pages and refuses 501 members', async () => {
+    const gym = await createGym(admin, 'AC5');
+    const day = await today(admin);
+    const endDate = addCalendarDays(day, 60);
+    const members = await addMembers(
+      admin,
+      gym,
+      Array.from({ length: 120 }, (_, index) => ({
+        site: index < 100 ? 'casa' : 'rabat',
+        firstName: 'Filtre',
+        lastName: `Membre ${index + 1}`,
+      })),
+    );
+    const covered = await addMember(admin, gym, { firstName: 'Couvert', lastName: 'Filtre' });
+    const coveredUntil = addCalendarDays(day, 30);
+    await seedMembership(admin, gym, covered.id, { startDate: day, endDate: coveredUntil });
+    const archived = await addMember(admin, gym, { firstName: 'Archive', lastName: 'Filtre', archived: true });
+    const allExpected = members.map((member) => member.id).sort();
+
+    const listedIds: string[] = [];
+    for (const offset of [0, 25, 50, 75, 100]) {
+      const response = await memberApi(app, gym.owner, gym.org)
+        .get(`/members?coverage=none&limit=25&offset=${offset}`)
+        .expect(200);
+      const items: Array<{ id: string }> = response.body.items;
+      expect(items).toHaveLength(offset === 100 ? 20 : 25);
+      expect(response.body.hasMore).toBe(offset < 100);
+      listedIds.push(...items.map((item) => item.id));
+    }
+    expect(listedIds).toHaveLength(120);
+    expect(new Set(listedIds).size).toBe(120);
+    expect([...listedIds].sort()).toEqual(allExpected);
+    expect(listedIds).not.toContain(covered.id);
+    expect(listedIds).not.toContain(archived.id);
+
+    const filterPreviewResponse = await preview(app, gym, {
+      planId: gym.plans.paid,
+      endDate,
+      selection: { filter: { coverage: 'none' } },
+    }).expect(200);
+    const filterPreview: CoveragePreview = filterPreviewResponse.body;
+    expect(filterPreview.selected).toBe(120);
+    expect(filterPreview.missing).toBe(0);
+    expect(filterPreview.protected).toEqual([]);
+    expect([...filterPreview.change].sort()).toEqual(allExpected);
+
+    const casaIds = members
+      .filter((member) => member.siteId === gym.sites.casa)
+      .map((member) => member.id)
+      .sort();
+    const casaList = await memberApi(app, gym.owner, gym.org)
+      .get(`/members?coverage=none&siteId=${gym.sites.casa}&status=active&limit=100`)
+      .expect(200);
+    const casaItems: Array<{ id: string }> = casaList.body.items;
+    expect(casaItems).toHaveLength(100);
+    expect(casaItems.map((item) => item.id).sort()).toEqual(casaIds);
+    const casaPreviewResponse = await preview(app, gym, {
+      planId: gym.plans.paid,
+      endDate,
+      selection: { filter: { siteId: gym.sites.casa, status: 'active', coverage: 'none' } },
+    }).expect(200);
+    const casaPreview: CoveragePreview = casaPreviewResponse.body;
+    expect(casaPreview.selected).toBe(100);
+    expect([...casaPreview.change].sort()).toEqual(casaIds);
+
+    const allFilterResponse = await preview(app, gym, {
+      planId: gym.plans.paid,
+      endDate,
+      selection: { filter: {} },
+    }).expect(200);
+    const allFilter: CoveragePreview = allFilterResponse.body;
+    expect(allFilter.selected).toBe(121);
+    expect([...allFilter.change].sort()).toEqual(allExpected);
+    expect(allFilter.protected).toEqual([
+      expect.objectContaining({
+        id: covered.id,
+        reason: 'covered',
+        coveredUntil,
+      }),
+    ]);
+
+    await addMembers(
+      admin,
+      gym,
+      Array.from({ length: 501 }, (_, index) => ({
+        firstName: 'Beaucoup',
+        lastName: `Membre ${index + 1}`,
+      })),
+    );
+    const tooLarge = await preview(app, gym, {
+      planId: gym.plans.paid,
+      endDate,
+      selection: { filter: { coverage: 'none' } },
+    }).expect(409);
+    expect(tooLarge.body).toMatchObject({
+      statusCode: 409,
+      error: 'Conflict',
+      code: 'COVERAGE_BATCH_TOO_LARGE',
+      message: 'Plus de 500 membres',
+    });
+    for (const filter of [{ q: 'A' }, { status: 'archived' }, { coverage: 'all' }]) {
+      const refused = await preview(app, gym, {
+        planId: gym.plans.paid,
+        endDate,
+        selection: { filter },
+      }).expect(400);
+      expect(refused.body).toMatchObject({ statusCode: 400, code: 'VALIDATION_ERROR' });
+    }
+    await memberApi(app, gym.staff.memberDesk, gym.org).get('/members').expect(200);
+    await memberApi(app, gym.staff.memberDesk, gym.org)
+      .get('/members?coverage=none')
+      .expect(403, forbiddenBody);
+  });
+
+  it('AC6 refuses another gym plan and an archived plan, lists an inactive member and reports missing ids', async () => {
+    const gym = await createGym(admin, 'AC6 gym');
+    const other = await createGym(admin, 'AC6 other');
+    const day = await today(admin);
+    const endDate = addCalendarDays(day, 60);
+    const active = await addMember(admin, gym, { firstName: 'Actif', lastName: 'Membre' });
+    const inactive = await addMember(admin, gym, {
+      firstName: 'Inactif',
+      lastName: 'Membre',
+      status: 'inactive',
+    });
+    const selection = { memberIds: [active.id] };
+
+    await preview(app, gym, { planId: other.plans.paid, endDate, selection }).expect(404, notFoundBody);
+    await assign(app, gym, { planId: other.plans.paid, endDate, memberIds: [active.id] })
+      .expect(404, notFoundBody);
+    for (const response of [
+      await preview(app, gym, { planId: gym.plans.archived, endDate, selection }).expect(409),
+      await assign(app, gym, { planId: gym.plans.archived, endDate, memberIds: [active.id] }).expect(409),
+    ]) {
+      expect(response.body).toMatchObject({
+        statusCode: 409,
+        error: 'Conflict',
+        code: 'BUSINESS_CONFLICT',
+      });
+    }
+    expect(await counts(admin, gym)).toMatchObject({ members: 2, memberships: 0, events: 0, requests: 0 });
+
+    const previewResponse = await preview(app, gym, {
+      planId: gym.plans.paid,
+      endDate,
+      selection: { memberIds: [active.id, inactive.id] },
+    }).expect(200);
+    const previewResult: CoveragePreview = previewResponse.body;
+    expect(previewResult).toEqual({
+      selected: 2,
+      change: [active.id],
+      protected: [
+        {
+          id: inactive.id,
+          memberCode: String(inactive.memberCode),
+          fullName: 'Inactif Membre',
+          siteId: gym.sites.casa,
+          reason: 'inactive',
+          coveredUntil: null,
+        },
+      ],
+      missing: 0,
+      plan: { id: gym.plans.paid, name: 'Mensuel' },
+      endDate,
+    });
+
+    const missing = await preview(app, gym, {
+      planId: gym.plans.paid,
+      endDate,
+      selection: { memberIds: [active.id, randomUUID()] },
+    }).expect(200);
+    expect(missing.body).toMatchObject({
+      selected: 2,
+      change: [active.id],
+      protected: [],
+      missing: 1,
+    });
+    const missingSave = await assign(app, gym, {
+      planId: gym.plans.paid,
+      endDate,
+      memberIds: [active.id, randomUUID()],
+    }).expect(200);
+    expect(missingSave.body).toEqual({
+      state: 'changed',
+      change: [active.id],
+      protected: [],
+      missing: 1,
+    });
+    const inactiveSave = await assign(app, gym, {
+      planId: gym.plans.paid,
+      endDate,
+      memberIds: [active.id, inactive.id],
+    }).expect(200);
+    expect(inactiveSave.body).toMatchObject({
+      state: 'changed',
+      change: [active.id],
+      missing: 0,
+      protected: [expect.objectContaining({ id: inactive.id, reason: 'inactive', coveredUntil: null })],
+    });
+    expect(await membershipRows(admin, gym)).toEqual([]);
+
+    const saved = await assign(app, gym, {
+      planId: gym.plans.paid,
+      endDate,
+      memberIds: [active.id],
+    }).expect(200);
+    expect(saved.body).toEqual({ state: 'assigned', count: 1 });
+    expect(await membershipRows(admin, gym)).toEqual([
+      expect.objectContaining({
+        customerId: active.id,
+        imported: true,
+        startDate: day,
+        endDate,
+      }),
+    ]);
   });
 });
