@@ -198,6 +198,65 @@ Owner-only routes (`Cache-Control: private, no-store`):
   audits in the same transaction. The line is visible in
   [Historique](history.md); an edit that changes nothing writes none.
 
+## Suspension and reactivation
+
+A Platform Admin suspends an active gym only with a private reason and reactivates
+it with an optional private note. Both commands lock the organization, compare the
+current status and append one audit event. The reason is never returned by customer
+routes, `/me/context`, history or the gym export. The admin workspace response carries
+`suspension: { reason, suspendedAt, suspendedBy } | null` from the latest
+`organization.suspended` event; old suspensions have `reason: null`. The admin read
+adds no statement because the private lookup joins the existing readiness statement.
+
+`POST /v1/admin/organizations/{id}/suspend` accepts only `{ reason }`, trimmed to 1 to
+500 characters, after platform-admin eligibility and before the lock. The old web
+release sends no reason and receives `400` with a clear English message until it is
+released with the reason field. `POST /v1/admin/organizations/{id}/activate` accepts
+no body, `{}`, a blank `{ note }`, or a trimmed note of at most 500 characters. The
+success status and organization response shape stay the same.
+
+### What still works during a suspension
+
+| Action | During a suspension |
+| --- | --- |
+| Owner reads members, memberships, payments, history, subscription and export | Works with the same access rules as an active gym |
+| Owner downloads the gym export | Works; announcements are empty |
+| Owner and staff list, count and mark notifications as read | Works; the bell is available |
+| Staff reads permitted business data | Works with the same read access as an active gym |
+| Registration, collect, renewal, payment corrections | Refused with `409 ORGANIZATION_NOT_ACTIVE` |
+| Edits to members, memberships, plans, staff, roles, sites, closures, messages, gym details, setup checklist and organization photos | Refused with `409 ORGANIZATION_NOT_ACTIVE` or role denial |
+| Member import, draft edits, continue and import | Refused; an import already running stops before the next group |
+| Import undo | Stops between groups and keeps the remaining rows |
+| Announcements | Closed: publishing, withdrawing, marking read and listing announcement items are refused or hidden; notification items stay available |
+| Automatic archive | Parks the suspended gym; it processes other gyms and asks for a new notice after reactivation |
+| Owner reactivation through the API or runtime SQL | Refused |
+
+Every customer write goes through the same `assertActiveOrganization(scope)` check.
+The table below is the result for each role in a suspended gym:
+
+| Role | Reads | Writes |
+| --- | --- | --- |
+| Owner | Same as active, including export and history | `409 ORGANIZATION_NOT_ACTIVE` |
+| Manager | Same assigned-site reads as active | `409 ORGANIZATION_NOT_ACTIVE` or `403` |
+| Cashier / custom role | Same reads its grants allow | `409 ORGANIZATION_NOT_ACTIVE` or `403` |
+| Limited custom role | Same reads its grants allow | `403` when the role lacks the grant, else `409` |
+
+Reactivation restores exactly the same roles, assignments, members, memberships,
+payments and settings; nothing is deleted or rewritten by a suspension. A person who
+belongs to a suspended gym and an active gym keeps the active gym's full access.
+
+Notifications and announcements in a suspended gym:
+
+- `GET /announcements/count`, `GET /announcements`, `POST /notifications/{id}/read` and
+  `POST /notifications/read-all` are allowed for `active` and `suspended` and refused
+  with `409 ORGANIZATION_NOT_ACTIVE` while `provisioning`.
+- The announcement summary is still an object, with empty announcement counts and the
+  caller's unread notification count. The feed keeps the notification page and returns
+  an empty announcement list.
+- Marking an announcement as read and publishing or managing announcements stay
+  refused while suspended. Staff notification row security allows `active` and
+  `suspended`.
+
 ## Gym data export
 
 `POST /gym-export` with `{ password }` answers with one ZIP of the gym for its Owner.

@@ -48,6 +48,7 @@ export {
   type OrganizationReadiness,
   normalizeAdminOrganization,
   normalizeOrganizationReadiness,
+  type AdminOrganizationSuspension,
   type AdminOrganizationWorkspace,
   type CreateOrganizationInput,
   type UpdateOrganizationInput,

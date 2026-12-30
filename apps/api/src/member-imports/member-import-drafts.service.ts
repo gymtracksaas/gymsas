@@ -8,7 +8,7 @@ import type { AuthenticatedUser } from '../auth/auth-user.js';
 import { CredentialGateService } from '../auth/credential-gate.service.js';
 import { CustomerDomainError, invalidRequest } from '../customer-domain/errors/customer-domain.error.js';
 import { translateCustomerDatabaseError } from '../customer-domain/errors/database-errors.js';
-import { resolveScope, type CustomerScope } from '../customer-domain/scope/customer-scope.js';
+import { assertActiveOrganization, resolveScope, type CustomerScope } from '../customer-domain/scope/customer-scope.js';
 import { organizationHeader, uuid } from '../customer-domain/validation/scalars.js';
 import type { DatabaseTransaction } from '../database/database.service.js';
 import { sites } from '../database/schema/sites.schema.js';
@@ -453,9 +453,7 @@ export class MemberImportDraftsService {
     if (scope.role !== 'owner') {
       throw new CustomerDomainError('FORBIDDEN', 'permission_denied');
     }
-    if (scope.organizationStatus !== 'active') {
-      throw new CustomerDomainError('ORGANIZATION_NOT_ACTIVE');
-    }
+    assertActiveOrganization(scope);
     return scope;
   }
 

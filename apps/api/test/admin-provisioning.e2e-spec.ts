@@ -43,6 +43,7 @@ describe('Admin provisioning routes (e2e)', () => {
         missing: ['site_required', 'active_owner_required'],
       },
       invitations: [],
+      suspension: null,
     }),
     createOrganization: adminOnly({ id: 'org' }),
     getOrganization: adminOnly({ id: 'org' }),
@@ -115,7 +116,7 @@ describe('Admin provisioning routes (e2e)', () => {
       ['patch', '/v1/admin/organizations/org/sites/site', { name: 'Site 2' }],
       ['get', '/v1/admin/organizations/org/readiness'],
       ['post', '/v1/admin/organizations/org/activate'],
-      ['post', '/v1/admin/organizations/org/suspend'],
+      ['post', '/v1/admin/organizations/org/suspend', { reason: 'Maintenance' }],
     ];
     for (const [method, path, body] of cases) {
       const unauth = request(app.getHttpServer())[method as 'get'](path);
@@ -187,6 +188,7 @@ describe('Admin provisioning routes (e2e)', () => {
         missing: ['site_required', 'active_owner_required'],
       },
       invitations: [],
+      suspension: null,
     });
     expect(service.getOrganizationWorkspace).toHaveBeenLastCalledWith(
       expect.objectContaining({ id: 'platform-admin' }),

@@ -4,7 +4,7 @@ import type { Request } from 'express';
 import type { AuthenticatedUser } from '../auth/auth-user.js';
 import { CredentialGateService } from '../auth/credential-gate.service.js';
 import { CustomerDomainError, invalidRequest } from '../customer-domain/errors/customer-domain.error.js';
-import { resolveScope } from '../customer-domain/scope/customer-scope.js';
+import { assertActiveOrganization, resolveScope } from '../customer-domain/scope/customer-scope.js';
 import { organizationHeader, uuid } from '../customer-domain/validation/scalars.js';
 import { sites } from '../database/schema/sites.schema.js';
 import { suggestColumnMapping, type ImportTargetField } from './column-matcher.js';
@@ -63,9 +63,7 @@ export class MemberImportsService {
       if (scope.role !== 'owner') {
         throw new CustomerDomainError('FORBIDDEN', 'permission_denied');
       }
-      if (scope.organizationStatus !== 'active') {
-        throw new CustomerDomainError('ORGANIZATION_NOT_ACTIVE');
-      }
+      assertActiveOrganization(scope);
     });
 
     if (format === 'csv') {
@@ -98,9 +96,7 @@ export class MemberImportsService {
       if (scope.role !== 'owner') {
         throw new CustomerDomainError('FORBIDDEN', 'permission_denied');
       }
-      if (scope.organizationStatus !== 'active') {
-        throw new CustomerDomainError('ORGANIZATION_NOT_ACTIVE');
-      }
+      assertActiveOrganization(scope);
       const [site] = await tx
         .select({ id: sites.id })
         .from(sites)

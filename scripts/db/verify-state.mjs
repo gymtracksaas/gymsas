@@ -1226,6 +1226,14 @@ export async function inspectCatalog(tx, creatorContract = 'dev') {
             AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog']
             AND has_function_privilege('gymtrack_runtime', p.oid, 'EXECUTE')
             AND NOT has_function_privilege('gymtrack_archive', p.oid, 'EXECUTE'))
+          AND NOT (${history.some(row => row.version === '20261230013000')}
+            AND p.proname = 'admin_gym_suspension'
+            AND pg_get_function_identity_arguments(p.oid) = 'p_organization_id uuid'
+            AND p.pronargs = 1 AND p.pronargdefaults = 0 AND p.proretset
+            AND p.prorettype = 'record'::regtype AND p.prosecdef AND p.provolatile = 's'
+            AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog']
+            AND has_function_privilege('gymtrack_runtime', p.oid, 'EXECUTE')
+            AND NOT has_function_privilege('gymtrack_archive', p.oid, 'EXECUTE'))
           AND NOT (p.proname IN (
             'require_credential_gate_transition',
             'require_credential_intent_transition'

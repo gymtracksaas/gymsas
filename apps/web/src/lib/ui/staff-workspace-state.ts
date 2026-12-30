@@ -63,10 +63,10 @@ export function staffWorkspaceStateFor(
     return {
       ...capabilities,
       mode: "read-only",
-      title: "Espace en lecture seule",
+      title: owner ? "Votre salle est suspendue" : "Espace en lecture seule",
       description: owner
-        ? "Cette salle est suspendue. Les modifications sont indisponibles. Les sites et les fiches restent visibles selon votre accès."
-        : "Cette salle est suspendue. Les modifications sont indisponibles. Aucun site n’est affiché, mais vos anciennes fiches peuvent rester visibles selon votre accès.",
+        ? "Les inscriptions, les paiements et les modifications sont arrêtés. Vos membres, vos paiements et votre historique restent visibles. Rien n’a été supprimé."
+        : "Cette salle est en lecture seule pour le moment. Rien ne peut être enregistré. Parlez-en au propriétaire de la salle.",
     };
   }
 

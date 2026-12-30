@@ -340,6 +340,14 @@ export type CustomerPermissionRequest = {
   siteId?: string;
 };
 
+export function assertActiveOrganization(
+  scope: Pick<CustomerScope, 'organizationStatus'>,
+): void {
+  if (scope.organizationStatus !== 'active') {
+    throw new CustomerDomainError('ORGANIZATION_NOT_ACTIVE');
+  }
+}
+
 export function assertCustomerPermission(
   scope: CustomerScope,
   request: CustomerPermissionRequest,
@@ -359,8 +367,7 @@ export function assertCustomerPermission(
     throw new CustomerDomainError('FORBIDDEN', 'permission_denied');
   if (write && request.resource === 'membership-plans' && scope.role !== 'owner')
     throw new CustomerDomainError('FORBIDDEN', 'permission_denied');
-  if (write && scope.organizationStatus !== 'active')
-    throw new CustomerDomainError('ORGANIZATION_NOT_ACTIVE');
+  if (write) assertActiveOrganization(scope);
   if (
     request.resource !== 'membership-plans' &&
     request.siteId !== undefined &&
@@ -435,8 +442,7 @@ function assertCustomRolePermission(
   if (!scope.permissions.has(permission))
     throw new CustomerDomainError('FORBIDDEN', 'permission_denied');
   // Organization lifecycle, same rule as legacy writes.
-  if (write && scope.organizationStatus !== 'active')
-    throw new CustomerDomainError('ORGANIZATION_NOT_ACTIVE');
+  if (write) assertActiveOrganization(scope);
   // Site boundary: a site-scoped action must name one of the assigned sites.
   // No site named means "all assigned sites", which the query predicate already
   // restricts (zero sites yields zero rows).

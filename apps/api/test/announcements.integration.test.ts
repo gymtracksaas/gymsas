@@ -35,8 +35,12 @@ it('isolates active announcements through the restricted login and live customer
   }
   await expect(controller.list({ id: manager }, rif)).rejects.toThrow();
   await expect(controller.count({ id: manager }, rif)).rejects.toThrow();
-  await expect(controller.list({ id: suspendedOwner }, suspendedOrg)).rejects.toThrow();
-  await expect(controller.count({ id: suspendedOwner }, suspendedOrg)).rejects.toThrow();
+  expect(await controller.list({ id: suspendedOwner }, suspendedOrg)).toMatchObject({
+    total: 0, unread: 0, importantAnnouncement: null, items: [],
+  });
+  expect(await controller.count({ id: suspendedOwner }, suspendedOrg)).toEqual({
+    total: 0, unread: 0, unreadNotifications: 0, importantAnnouncement: null,
+  });
   for (const identity of [revoked, platformAdmin]) {
     const rows = await database.withIdentity(identity, tx => tx.execute(sql`SELECT id FROM app.announcements`));
     expect(rows).toHaveLength(0);
@@ -255,8 +259,12 @@ it('projects the same bell summary in the selected workspace as the count route'
   await admin`UPDATE app.staff_memberships SET revoked_at = now() WHERE id = ${id(124)}`;
   expect(await readable(customUser)).toEqual([]);
   await expect(staffFeed.list({ id: customUser }, atlas)).rejects.toMatchObject({ status: 403 });
-  await expect(feed.count({ id: suspendedOwner }, suspendedOrg)).rejects.toThrow();
-  expect(await workspace(suspendedOwner, suspendedOrg)).toBeNull();
+  expect(await feed.count({ id: suspendedOwner }, suspendedOrg)).toEqual({
+    total: 0, unread: 0, unreadNotifications: 0, importantAnnouncement: null,
+  });
+  expect(await workspace(suspendedOwner, suspendedOrg)).toEqual({
+    total: 0, unread: 0, unreadNotifications: 0, importantAnnouncement: null,
+  });
   await admin`UPDATE app.staff_memberships SET revoked_at = now() WHERE id = ${id(33)}`;
   const revokedRows = await database.withIdentity(atlasManager, (tx) => tx.execute(sql`
     SELECT ${announcementSummaryProjection(atlasManager, atlas)} AS summary`));

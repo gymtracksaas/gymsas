@@ -305,6 +305,7 @@ reviewedSelectColumns['20261230003000'] = {
     'last_saved_at', 'undo_started_at', 'undone_at', 'undo_removed_count', 'undo_kept_count',
   ],
 };
+reviewedSelectColumns['20261230013000'] = reviewedSelectColumns['20261230003000'];
 
 /**
  * The reviewed column-scoped SELECT pins of one catalog version.

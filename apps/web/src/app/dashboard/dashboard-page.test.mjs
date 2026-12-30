@@ -120,6 +120,28 @@ test("a suspended gym shows its status first and offers no registration", async 
   assert.doesNotMatch(html, /Nouveau membre et encaissement/);
 });
 
+test("a suspended Owner sees the suspension panel with export, subscription and contact links", async () => {
+  const { html } = await dashboard({ ...owner, status: "suspended" });
+  const section = html.match(/<section aria-labelledby="workspace-state-heading".*?<\/section>/)?.[0] ?? "";
+  assert.match(section, /Votre salle est suspendue/);
+  assert.match(section, /Les inscriptions, les paiements et les modifications sont arrêtés\. Vos membres, vos paiements et votre historique restent visibles\. Rien n’a été supprimé\./);
+  assert.match(section, new RegExp(`href="/dashboard/gym\\?organization=${owner.id}#gym-export"`));
+  assert.match(section, /Télécharger mes données/);
+  assert.match(section, new RegExp(`href="/dashboard/subscription\\?organization=${owner.id}"`));
+  assert.match(section, /Voir mon abonnement/);
+  assert.match(section, /Contactez l’équipe GymTrack\./);
+  assert.doesNotMatch(section, /Impayé|Motif privé/);
+});
+
+test("suspended staff see only the short read-only message, without reason or links", async () => {
+  const { html } = await dashboard({ ...custom(["members.read"], { status: "suspended" }) });
+  const section = html.match(/<section aria-labelledby="workspace-state-heading".*?<\/section>/)?.[0] ?? "";
+  assert.match(section, /Espace en lecture seule/);
+  assert.match(section, /Cette salle est en lecture seule pour le moment\. Rien ne peut être enregistré\. Parlez-en au propriétaire de la salle\./);
+  assert.doesNotMatch(section, /Télécharger mes données|Voir mon abonnement|Contacter GymTrack|Contactez l’équipe GymTrack/);
+  assert.doesNotMatch(section, /Impayé|Motif privé/);
+});
+
 test("a role that only reads cash totals gets the totals and the access details, with no shortcuts", async () => {
   const { html } = await dashboard(custom(["payments.summary.read"]));
   assertOrder(html, ['id="dashboard-heading"', 'id="cash-overview-heading"', 'id="cash-details-heading"', "<details"]);

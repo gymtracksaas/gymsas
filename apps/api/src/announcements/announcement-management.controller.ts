@@ -9,7 +9,7 @@ import { CredentialGateService } from '../auth/credential-gate.service.js';
 import { CurrentUser } from '../auth/current-user.decorator.js';
 import { CustomerDomainHttp } from '../customer-domain/index.js';
 import { CustomerDomainError, invalidRequest } from '../customer-domain/errors/customer-domain.error.js';
-import { deferredInput, readCustomerScope, withCustomerWrite, type CustomerScope } from '../customer-domain/scope/customer-scope.js';
+import { assertActiveOrganization, deferredInput, readCustomerScope, withCustomerWrite, type CustomerScope } from '../customer-domain/scope/customer-scope.js';
 import { bodyRecord } from '../customer-domain/validation/body.js';
 import { pagination, queryRecord, rawCustomerQuery } from '../customer-domain/validation/query.js';
 import { trimmedText, uuid } from '../customer-domain/validation/scalars.js';
@@ -29,7 +29,7 @@ import { announcementReaders, readingCounts } from './announcement-readings.js';
 
 function requireOwner(scope: CustomerScope) {
   if (scope.role !== 'owner') throw new CustomerDomainError('FORBIDDEN', 'permission_denied');
-  if (scope.organizationStatus !== 'active') throw new CustomerDomainError('ORGANIZATION_NOT_ACTIVE');
+  assertActiveOrganization(scope);
 }
 
 async function audiencePeople(tx: DatabaseTransaction, scope: CustomerScope, ids: string[]) {

@@ -196,7 +196,8 @@ it('refuses to add an item outside the actor gym, and refuses direct changes', a
   }
   await expect(items.markRead(owner, atlas, own.id, { read: false })).rejects.toMatchObject({ status: 400 });
   await expect(items.markRead(owner, atlas, 'x', { read: true })).rejects.toMatchObject({ status: 400 });
-  await expect(items.markAllRead({ id: suspendedOwner }, suspendedOrg, { until: until() })).rejects.toMatchObject({ status: 409 });
+  const suspendedUntil = until();
+  expect(await items.markAllRead({ id: suspendedOwner }, suspendedOrg, { until: suspendedUntil })).toEqual({ until: suspendedUntil });
   await expect(feed.list({ id: revokedManager }, atlas)).rejects.toMatchObject({ status: 403 });
   expect(await feed.count({ id: zeroSiteManager }, atlas)).toMatchObject({ unreadNotifications: 0 });
 });

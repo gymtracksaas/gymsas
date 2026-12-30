@@ -23,6 +23,52 @@ function validateUuid(value: string) {
     throw new BadRequestException('Invalid organization identifier');
 }
 
+const MAX_LIFECYCLE_TEXT = 500;
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    !Array.isArray(value) &&
+    (Object.getPrototypeOf(value) === Object.prototype ||
+      Object.getPrototypeOf(value) === null)
+  );
+}
+
+function suspensionReason(raw: unknown): string {
+  if (!isPlainRecord(raw))
+    throw new BadRequestException('A suspension reason is required');
+  if (Object.keys(raw).some((key) => key !== 'reason'))
+    throw new BadRequestException('Suspension request accepts only a reason');
+  if (!Object.hasOwn(raw, 'reason') || typeof raw.reason !== 'string')
+    throw new BadRequestException('A suspension reason is required');
+  const reason = raw.reason.trim();
+  if (reason.length === 0)
+    throw new BadRequestException('A suspension reason is required');
+  if (reason.length > MAX_LIFECYCLE_TEXT)
+    throw new BadRequestException(
+      'Suspension reason must be 500 characters or fewer',
+    );
+  return reason;
+}
+
+function activationNote(raw: unknown): string | undefined {
+  if (raw === undefined) return undefined;
+  if (!isPlainRecord(raw))
+    throw new BadRequestException('Invalid activation request');
+  if (Object.keys(raw).some((key) => key !== 'note'))
+    throw new BadRequestException('Activation request accepts only a note');
+  if (!Object.hasOwn(raw, 'note') || raw.note === undefined) return undefined;
+  if (typeof raw.note !== 'string')
+    throw new BadRequestException('Activation note must be text');
+  const note = raw.note.trim();
+  if (note.length > MAX_LIFECYCLE_TEXT)
+    throw new BadRequestException(
+      'Activation note must be 500 characters or fewer',
+    );
+  return note.length === 0 ? undefined : note;
+}
+
 @Injectable()
 export class AdminLifecycleService {
   constructor(
@@ -49,12 +95,17 @@ export class AdminLifecycleService {
     });
   }
 
-  async activate(user: AuthenticatedUser, organizationId: string) {
+  async activate(
+    user: AuthenticatedUser,
+    organizationId: string,
+    rawInput?: unknown,
+  ) {
     return this.credentialGate.withAllowedIdentityWrite(user, async (tx) => {
       if (!(await this.platformAdmins.isEligible(tx, user.id))) {
         throw new PlatformAdminDenied('Platform Admin access required');
       }
       validateUuid(organizationId);
+      const note = activationNote(rawInput);
       const organization = await lockOrganizationForAdminWrite(tx, organizationId);
       if (!organization) throw new NotFoundException('Organization not found');
       if (organization.status !== 'provisioning' && organization.status !== 'suspended')
@@ -78,18 +129,27 @@ export class AdminLifecycleService {
         organizationId,
         resourceType: 'organization',
         resourceId: organizationId,
-        metadata: { previousStatus: organization.status, status: 'active' },
+        metadata: {
+          previousStatus: organization.status,
+          status: 'active',
+          ...(note === undefined ? {} : { note }),
+        },
       });
       return updated;
     });
   }
 
-  async suspend(user: AuthenticatedUser, organizationId: string) {
+  async suspend(
+    user: AuthenticatedUser,
+    organizationId: string,
+    rawInput?: unknown,
+  ) {
     return this.credentialGate.withAllowedIdentityWrite(user, async (tx) => {
       if (!(await this.platformAdmins.isEligible(tx, user.id))) {
         throw new PlatformAdminDenied('Platform Admin access required');
       }
       validateUuid(organizationId);
+      const reason = suspensionReason(rawInput);
       const organization = await lockOrganizationForAdminWrite(tx, organizationId);
       if (!organization) throw new NotFoundException('Organization not found');
       if (organization.status !== 'active')
@@ -107,7 +167,11 @@ export class AdminLifecycleService {
         organizationId,
         resourceType: 'organization',
         resourceId: organizationId,
-        metadata: { previousStatus: 'active', status: 'suspended' },
+        metadata: {
+          previousStatus: 'active',
+          status: 'suspended',
+          reason,
+        },
       });
       return updated;
     });

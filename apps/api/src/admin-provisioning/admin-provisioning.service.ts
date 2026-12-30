@@ -443,6 +443,9 @@ export class AdminProvisioningService {
           targetRole: string | null;
           expiresAt: string | Date | null;
           createdAt: string | Date | null;
+          suspensionReason: string | null;
+          suspensionSuspendedAt: string | Date | null;
+          suspensionSuspendedBy: string | null;
         }>(sql`
           SELECT
             (SELECT count(*)::int FROM app.staff_memberships
@@ -452,7 +455,10 @@ export class AdminProvisioningService {
             i.target_email AS "targetEmail",
             i.target_role AS "targetRole",
             i.expires_at AS "expiresAt",
-            i.created_at AS "createdAt"
+            i.created_at AS "createdAt",
+            s.reason AS "suspensionReason",
+            s.suspended_at AS "suspensionSuspendedAt",
+            s.suspended_by AS "suspensionSuspendedBy"
           FROM (SELECT 1) AS anchor
           LEFT JOIN LATERAL (
             SELECT id, target_email, target_role, expires_at, created_at
@@ -464,6 +470,7 @@ export class AdminProvisioningService {
               AND expires_at > now()
             LIMIT 1
           ) i ON true
+          LEFT JOIN LATERAL private.admin_gym_suspension(${organizationId}::uuid) s ON true
         `);
         const invitations = readiness?.invitationId
           ? [{
@@ -475,6 +482,13 @@ export class AdminProvisioningService {
             }]
           : [];
         const subscription = await gymSubscriptionSection(tx, organizationId);
+        const suspension = readiness?.suspensionSuspendedAt
+          ? {
+              reason: readiness.suspensionReason ?? null,
+              suspendedAt: new Date(readiness.suspensionSuspendedAt),
+              suspendedBy: readiness.suspensionSuspendedBy ?? null,
+            }
+          : null;
         return {
           organization,
           subscription,
@@ -484,6 +498,7 @@ export class AdminProvisioningService {
             Number(readiness?.activeOwnerCount ?? 0),
           ),
           invitations,
+          suspension,
         };
       },
       undefined,

@@ -311,7 +311,18 @@ test("suspending an organization requires a second, explicit confirmation step",
   // Suspension reveals a confirmation before the submit exists.
   assert.match(lifecycle, /: confirming \? \(/);
   assert.match(lifecycle, /confirmLabel="Confirm suspend"/);
-  assert.match(lifecycle, /title="Confirm suspend organization"/);
+  assert.match(lifecycle, /title=\{`Suspend \$\{organizationName\}\?`\}/);
+  assert.match(lifecycle, /Registrations, payments, edits, imports and automatic archive stop\./);
+  assert.match(lifecycle, /Reading, the owner's data export and subscription dates continue\./);
+  assert.match(lifecycle, /Reason \(private, our team only\)/);
+  assert.match(lifecycle, /name="reason"/);
+  assert.match(lifecycle, /maxLength=\{500\}/);
+  assert.match(lifecycle, /required/);
+  assert.match(lifecycle, /value=\{reason\}/);
+  assert.match(lifecycle, /status === "suspended" \? "Reactivate gym" : "Activate organization"/);
+  assert.match(lifecycle, /suspension\.reason \?\? "No reason was recorded"/);
+  assert.match(lifecycle, /Activation note \(optional, private, our team only\)/);
+  assert.match(lifecycle, /name="note"/);
   // GYM-29 contract wording: suspension restricts *operational* access. Owners
   // keep limited read context, so "closes access for every member" would
   // contradict the backend.
@@ -340,6 +351,9 @@ test("the confirmation prompt is keyboard operable and never colour-only", () =>
   // Announced as a group with a name, so the region is not silent.
   assert.match(prompt, /role="group"/);
   assert.match(prompt, /aria-label=\{title\}/);
+  assert.match(prompt, /event\.key === "Escape"/);
+  assert.match(prompt, /onCancel\(\)/);
+  assert.match(prompt, /\{children\}/);
   // Intent is a sentence, so it survives a monochrome rendering.
   assert.match(prompt, /<p className="text-sm font-semibold text-danger-foreground">\{title\}<\/p>/);
   assert.match(prompt, /\{consequence\}/);
@@ -349,6 +363,7 @@ test("opening a confirmation moves focus to it and cancelling gives focus back",
   const hook = sectionOf(FORMS, "function useDestructiveConfirmation");
 
   assert.match(hook, /if \(confirming\) \{\s*\n\s*confirmRef\.current\?\.focus\(\);/);
+  assert.match(hook, /reasonRef\.current\?\.focus\(\);/);
 
   // Both focus moves happen in the effect, never in the click handler. The trigger
   // is unmounted while the prompt is open, so focusing it from inside `cancel`

@@ -10,7 +10,7 @@ import { CredentialGateService } from '../auth/credential-gate.service.js';
 import { CurrentUser } from '../auth/current-user.decorator.js';
 import { CustomerDomainHttp } from '../customer-domain/index.js';
 import { CustomerDomainError, invalidRequest } from '../customer-domain/errors/customer-domain.error.js';
-import { readCustomerScope } from '../customer-domain/scope/customer-scope.js';
+import { assertActiveOrganization, readCustomerScope } from '../customer-domain/scope/customer-scope.js';
 import { bodyRecord } from '../customer-domain/validation/body.js';
 import { uuid } from '../customer-domain/validation/scalars.js';
 import { announcementReads, announcements } from '../database/schema/announcements.schema.js';
@@ -46,7 +46,8 @@ export class AnnouncementsController {
   count(@CurrentUser() user: AuthenticatedUser, @Headers('x-organization-id') organizationHeader: unknown) {
     return this.gate.withAllowedIdentityRead(user, (tx) =>
       readCustomerScope(tx, user, { organizationHeader, resource: 'announcements', rbacRollout: this.rbacRollout }, async (db, scope) => {
-        if (scope.organizationStatus !== 'active') throw new CustomerDomainError('ORGANIZATION_NOT_ACTIVE');
+        if (scope.organizationStatus === 'provisioning')
+          throw new CustomerDomainError('ORGANIZATION_NOT_ACTIVE');
         const [row] = await db.execute<{ summary: unknown }>(sql`
           SELECT ${announcementSummaryProjection(user.id, scope.organizationId)} AS summary
         `);
@@ -75,11 +76,23 @@ export class AnnouncementsController {
   ) {
     return this.gate.withAllowedIdentityRead(user, (tx) =>
       readCustomerScope(tx, user, { organizationHeader, resource: 'announcements', rbacRollout: this.rbacRollout }, async (db, scope) => {
-        if (scope.organizationStatus !== 'active') throw new CustomerDomainError('ORGANIZATION_NOT_ACTIVE');
+        if (scope.organizationStatus === 'provisioning')
+          throw new CustomerDomainError('ORGANIZATION_NOT_ACTIVE');
         let syncOrganizationId: string | null = null;
         if (checkSubscriptionReminder && scope.role === 'owner') {
           const subscription = await readOwnerSubscription(db, scope.organizationId);
           if (subscription.needsReminderSync) syncOrganizationId = scope.organizationId;
+        }
+        if (scope.organizationStatus !== 'active') {
+          const { unread: unreadNotifications, ...notifications } = await staffNotificationPage(db, scope);
+          return {
+            syncOrganizationId,
+            payload: {
+              ...announcementSummary(undefined, unreadNotifications),
+              notifications,
+              items: [],
+            },
+          };
         }
         const { id, title, body, publishedAt, priority } = announcements;
         const rows = await db.select({ id, title, body, publishedAt, priority, read: readState, ...summaryFields })
@@ -110,7 +123,7 @@ export class AnnouncementsController {
       if (bodyRecord(raw, ['read']).read !== true) invalidRequest();
       const id = uuid(rawId);
       return readCustomerScope(tx, user, { organizationHeader, resource: 'announcements', rbacRollout: this.rbacRollout }, (db, scope) => {
-        if (scope.organizationStatus !== 'active') throw new CustomerDomainError('ORGANIZATION_NOT_ACTIVE');
+        assertActiveOrganization(scope);
         return recordReading(db, scope, id, receivableIn(scope, user.id));
       });
     });

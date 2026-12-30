@@ -5,6 +5,7 @@ import {
   useRef,
   useState,
   type FormEvent,
+  type ReactNode,
   type RefObject,
 } from "react";
 
@@ -85,12 +86,14 @@ export function AdminTimeZoneField({
 export function useDestructiveConfirmation() {
   const [confirming, setConfirming] = useState(false);
   const confirmRef = useRef<HTMLButtonElement | null>(null);
+  const reasonRef = useRef<HTMLTextAreaElement | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const restoreFocusRef = useRef(false);
 
   useEffect(() => {
     if (confirming) {
       confirmRef.current?.focus();
+      reasonRef.current?.focus();
       return;
     }
     if (!restoreFocusRef.current) return;
@@ -101,6 +104,7 @@ export function useDestructiveConfirmation() {
   return {
     confirming,
     confirmRef,
+    reasonRef,
     triggerRef,
     request: () => setConfirming(true),
     reset: () => setConfirming(false),
@@ -118,8 +122,8 @@ export function ConfirmationPrompt({
   confirmButtonClass,
   pending,
   confirmRef,
-  triggerRef,
   onCancel,
+  children,
 }: {
   title: string;
   consequence: string;
@@ -127,8 +131,8 @@ export function ConfirmationPrompt({
   confirmButtonClass: string;
   pending: boolean;
   confirmRef: RefObject<HTMLButtonElement | null>;
-  triggerRef: RefObject<HTMLButtonElement | null>;
   onCancel: () => void;
+  children?: ReactNode;
 }) {
   const consequenceId = useId();
   return (
@@ -136,11 +140,18 @@ export function ConfirmationPrompt({
       role="group"
       aria-label={title}
       className="space-y-2 rounded-lg border border-danger-border bg-danger/40 p-3"
+      onKeyDown={(event) => {
+        if (event.key === "Escape" && !pending) {
+          event.preventDefault();
+          onCancel();
+        }
+      }}
     >
       <p className="text-sm font-semibold text-danger-foreground">{title}</p>
       <p className="text-sm text-foreground" id={consequenceId}>
         {consequence}
       </p>
+      {children}
       <div className="flex flex-wrap items-center gap-2">
         <Button variant="unstyled"
           aria-describedby={consequenceId}
@@ -155,7 +166,6 @@ export function ConfirmationPrompt({
           className={ghostButtonClass}
           disabled={pending}
           onClick={onCancel}
-          ref={triggerRef}
           type="button"
         >
           Cancel

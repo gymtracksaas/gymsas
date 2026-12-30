@@ -149,16 +149,17 @@ export async function setOrganizationLifecycleAction(
   previousState: AdminActionState,
   formData: FormData,
 ): Promise<AdminActionState> {
-  // `useActionState` requires this signature. Neither value is needed: the
-  // command carries no input, and a fresh action state always clears the
-  // previous error.
   void previousState;
-  void formData;
+  const note = command === "activate" ? optionalField(formData, "note") : undefined;
+  const reason = command === "suspend" ? field(formData, "reason") : undefined;
+  if (command === "suspend" && !reason) {
+    return { error: "A suspension reason is required." };
+  }
   try {
     if (command === "activate") {
-      await activateAdminOrganization(organizationId);
+      await activateAdminOrganization(organizationId, note ?? "");
     } else {
-      await suspendAdminOrganization(organizationId);
+      await suspendAdminOrganization(organizationId, reason ?? "");
     }
   } catch (error) {
     redirectOnSessionFailure(error);

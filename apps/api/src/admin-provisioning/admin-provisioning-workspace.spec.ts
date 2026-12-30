@@ -140,6 +140,7 @@ describe('AdminProvisioningService organization workspace round trips', () => {
         expiresAt: invitationExpiresAt,
         createdAt: invitationCreatedAt,
       }],
+      suspension: null,
     });
     expect(execute).toHaveBeenCalledTimes(4);
     const statements = execute.mock.calls.map(([statement]) => statementText(statement));
@@ -148,6 +149,7 @@ describe('AdminProvisioningService organization workspace round trips', () => {
     expect(statements[2]).toContain('activeOwnerCount');
     expect(statements[2]).toContain('staff_invitations');
     expect(statements[2]).not.toContain('app.sites');
+    expect(statements[2]).toContain('admin_gym_suspension');
     expect(statements[3]).toContain('gym_subscriptions');
   });
 

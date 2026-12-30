@@ -317,6 +317,7 @@ selectedColumns['20261230003000'] = {
     'last_saved_at', 'undo_started_at', 'undone_at', 'undo_removed_count', 'undo_kept_count',
   ],
 };
+selectedColumns['20261230013000'] = selectedColumns['20261230003000'];
 
 test('financial indexes and policy changes retain all reviewed column grants', () => {
   const before = reviewedSelectColumnsFor('20261212095226');

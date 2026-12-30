@@ -47,6 +47,13 @@ export function GymtrackWhatsappContact({
   const hintId = useId();
 
   if (!contact) {
+    if (context === "suspension") {
+      return (
+        <p className={cn("text-sm leading-relaxed text-muted-foreground", className)}>
+          Contactez l’équipe GymTrack.
+        </p>
+      );
+    }
     if (!showUnavailableNotice) return null;
     return (
       <p className={cn("text-xs leading-relaxed text-muted-foreground", className)}>
