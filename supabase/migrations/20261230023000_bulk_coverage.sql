@@ -142,7 +142,7 @@ BEGIN
       COALESCE(bool_or(m.reason IS NULL AND p_end_date < m.local_date), false) AS past_date,
       COALESCE(jsonb_agg(jsonb_build_object(
         'id', m.customer_id,
-        'memberCode', m.member_code,
+        'memberCode', m.member_code::text,
         'fullName', m.full_name,
         'siteId', m.site_id,
         'reason', m.reason,
@@ -193,6 +193,7 @@ DECLARE
   protected_members jsonb;
   change_ids jsonb;
   inserted_count integer;
+  shared_site_id uuid;
 BEGIN
   IF actor IS NULL OR NOT private.credential_gate_allows_business_access() THEN
     RETURN jsonb_build_object('state', 'denied');
@@ -248,7 +249,7 @@ BEGIN
       COALESCE(bool_or(m.reason IS NULL AND p_end_date < m.local_date), false) AS past_date,
       COALESCE(jsonb_agg(jsonb_build_object(
         'id', m.customer_id,
-        'memberCode', m.member_code,
+        'memberCode', m.member_code::text,
         'fullName', m.full_name,
         'siteId', m.site_id,
         'reason', m.reason,
@@ -275,30 +276,42 @@ BEGIN
     );
   END IF;
 
-  INSERT INTO app.memberships (
-    organization_id,
-    site_id,
-    customer_id,
-    membership_plan_id,
-    start_date,
-    end_date,
-    status,
-    imported_from_file
+  WITH inserted AS (
+    INSERT INTO app.memberships (
+      organization_id,
+      site_id,
+      customer_id,
+      membership_plan_id,
+      start_date,
+      end_date,
+      status,
+      imported_from_file
+    )
+    SELECT
+      p_organization_id,
+      m.site_id,
+      m.customer_id,
+      p_plan_id,
+      m.local_date,
+      p_end_date,
+      'active',
+      true
+    FROM private.coverage_batch_members(p_organization_id, p_member_ids) m
+    WHERE m.reason IS NULL
+    RETURNING site_id
   )
   SELECT
-    p_organization_id,
-    m.site_id,
-    m.customer_id,
-    p_plan_id,
-    m.local_date,
-    p_end_date,
-    'active',
-    true
-  FROM private.coverage_batch_members(p_organization_id, p_member_ids) m
-  WHERE m.reason IS NULL;
-  GET DIAGNOSTICS inserted_count = ROW_COUNT;
+    count(*)::integer,
+    CASE WHEN count(DISTINCT site_id) = 1 THEN (array_agg(site_id))[1] END
+  INTO inserted_count, shared_site_id
+  FROM inserted;
 
-  RETURN jsonb_build_object('state', 'assigned', 'count', inserted_count);
+  RETURN jsonb_build_object(
+    'state', 'assigned',
+    'count', inserted_count,
+    'planName', plan_record.name,
+    'siteId', shared_site_id
+  );
 END;
 $$;
 
