@@ -361,7 +361,7 @@ describe('offers applied to memberships on real PostgreSQL', () => {
     const membershipId = randomUUID();
     await admin`INSERT INTO app.memberships(id,organization_id,site_id,customer_id,membership_plan_id,start_date,end_date)
       VALUES (${membershipId},${gym.org},${gym.casa},${memberId},${gym.monthly},${NEXT_DATES.startDate},${NEXT_DATES.endDate})`;
-    const direct = (statement: SQL, user = gym.owner) => harness.database.withIdentityWrite(user, (tx) => tx.execute(statement));
+    const direct = (statement: SQL, user: string = gym.owner) => harness.database.withIdentityWrite(user, (tx) => tx.execute(statement));
     const refused = async (statement: SQL, code: string) =>
       expectDatabaseCode(await direct(statement).then(() => undefined, (reason: unknown) => reason), code);
     const insert = (offerId: string | null, price: number) => sql`INSERT INTO app.membership_periods
