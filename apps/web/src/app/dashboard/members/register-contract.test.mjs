@@ -3,6 +3,7 @@ import { acknowledgeRegistrationAttempt, readRegistrationAttempt, saveRegistrati
 import test from "node:test";
 import assert from "node:assert/strict";
 
+import { withConfirmedChange } from "../_lib/membership-creation.ts";
 import { registrationReceiptLookup, authorizedChoice, cashCodeSetupResolved, registerPinRequired, registerCollectBody, registerCollectFailureMessage, registerCollectFields, registerCollectValidator, replayableRegistration, retryBlocked } from "./register-contract.ts";
 
 const id = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -315,4 +316,15 @@ test("registerCollectFields preserves multi-word, single-word, and Arabic fullNa
 
   const tooLong = registerCollectFields(form({ fullName: "a".repeat(201) }));
   assert.equal(tooLong, null);
+});
+
+test("a wrong cash code keeps the new price of a registration until the next change", () => {
+  const change = { planId: id(12), planName: "Mensuel", price: "350.00", startDate: "2026-11-01", endDate: "2026-11-30", planActive: true };
+  const asked = withConfirmedChange({ message: null }, { message: null, membershipChanged: change });
+  const refused = withConfirmedChange(asked, { message: "Code de caisse incorrect.", code: "CASH_CODE_INVALID" });
+  assert.deepEqual(refused.confirmedChange, change);
+  assert.equal(refused.membershipChanged, undefined);
+  const next = { ...change, price: "400.00" };
+  assert.deepEqual(withConfirmedChange(refused, { message: null, membershipChanged: next }).confirmedChange, next);
+  assert.deepEqual(withConfirmedChange({ message: null }, { message: null }), { message: null });
 });

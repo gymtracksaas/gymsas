@@ -341,12 +341,17 @@ describe('unpaid memberships on real PostgreSQL', () => {
     const [gym, other] = [await gymWithStaff(), await gymWithStaff()];
     const { periodId } = await register(gym, 'later');
     const { version } = await periodQuoteOf(gym, periodId);
+    const { version: planVersion } = await planQuoteOf(gym);
+    const movedAway = await addMember(gym);
+    await moveToRabat(gym, movedAway);
     const before = await counts(admin, gym);
     const body = { periodId, amountMinor: '20000', quoteVersion: 'a'.repeat(64) };
     await send(other, other.owner, '/payments', body).expect(404, notFoundBody);
     await send(gym, gym.staff.rabatCashier, '/payments', body).expect(404, notFoundBody);
     await send(gym, gym.staff.desk, '/payments', { ...body, quoteVersion: version }).expect(403, forbiddenBody);
     await memberApi(app, other.owner, other.org).get(`/membership-periods/${periodId}/checkout`).expect(404, notFoundBody);
+    await send(gym, gym.staff.cashier, '/memberships/record',
+      recording(gym, movedAway, 'cash', { quoteVersion: planVersion })).expect(404, notFoundBody);
     expect(await counts(admin, gym)).toEqual(before);
   });
 

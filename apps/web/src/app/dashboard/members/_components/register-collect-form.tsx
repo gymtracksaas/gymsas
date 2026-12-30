@@ -27,6 +27,7 @@ import { membershipWindow, receiptLabels, siteToday } from "../../deadlines/rece
 import { PaymentChoiceField } from "../../_components/payment-choice";
 import { MembershipChangedNotice, QuoteLines } from "../../_components/quote-detail";
 import { freePlanPaymentChoice, paymentSubmitLabel, priceFromMinor, type PaymentChoice } from "../../_lib/membership-payment";
+import { withConfirmedChange } from "../../_lib/membership-creation";
 import type { ReceiptSummary } from "../../deadlines/receipt";
 import { useDialogDismiss } from "../../_components/dashboard-form-dialog";
 import { DuplicateWarningPanel, useDuplicateWarning } from "./duplicate-warning";
@@ -121,7 +122,7 @@ export function RegisterCollectForm({
       setLimitDialogOpen(true);
       setFreshKey(crypto.randomUUID());
     }
-    return next;
+    return withConfirmedChange(previous, next);
   }, { message: null });
   const warning = useDuplicateWarning(state);
   const [lastOutcome, setLastOutcome] = useState<"unknown" | "not-saved">();
@@ -168,7 +169,7 @@ export function RegisterCollectForm({
   const siteId = authorizedChoice(draft.siteId, sites);
   const planId = authorizedChoice(draft.planId, plans);
   const plan = plans.find((item) => item.id === planId);
-  const planChange = state.membershipChanged?.planId.toLowerCase() === planId.toLowerCase() ? state.membershipChanged : null;
+  const planChange = state.confirmedChange?.planId.toLowerCase() === planId.toLowerCase() ? state.confirmedChange : null;
   const changed = planChange?.startDate === draft.startDate ? planChange : null;
   const displayPrice = planChange?.price ?? plan?.price ?? "";
   const quote = planChange ? planChange.quote : plan?.quote;
@@ -533,7 +534,7 @@ export function RegisterCollectForm({
             <p>Montant : <strong>{displayTotal ? formatPrice(displayTotal) : ""}{free ? " (Formule gratuite)" : ""}</strong></p>
           </div>
         ) : null}
-        {changed ? (
+        {changed && state.membershipChanged ? (
           <MembershipChangedNotice change={changed} />
         ) : null}
         {plan ? <PaymentChoiceField canCollect={canCollect} disabled={pending || lookupPending || unresolved} free={free} onChange={setPayment} value={effectivePayment} /> : null}

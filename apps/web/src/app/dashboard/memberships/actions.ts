@@ -6,9 +6,10 @@ import { redirect } from "next/navigation";
 import { createCustomerApiRequester } from "@/lib/api/customer-api";
 import type { MembershipChanged } from "../_lib/membership-creation";
 import { recordMembership, updateMembership } from "./mutations";
-import { membershipCreationFields, membershipFormFields, validUuid } from "./contracts";
+import { keptConfirmation, membershipAttempt, unsavedMembershipState, type MembershipConfirmation } from "./confirmation";
+import { membershipFormFields, validUuid } from "./contracts";
 
-export interface MembershipFormState {
+export interface MembershipFormState extends MembershipConfirmation {
   savedHref?: string;
   refreshOnClose?: boolean;
   message: string | null;
@@ -25,21 +26,13 @@ const value = (data: FormData, key: string): string => {
 
 export async function createMembershipAction(state: MembershipFormState, data: FormData): Promise<MembershipFormState> {
   const organizationId = value(data, "organizationId");
-  const siteId = value(data, "siteId");
   const idempotencyKey = value(data, "idempotencyKey");
-  const fields = membershipCreationFields(data);
-  if (!fields || !validUuid(organizationId) || !validUuid(siteId) || !validUuid(idempotencyKey)) {
-    return { message: "Choisissez un site, un membre actif, une formule active et des dates valides, puis réessayez." };
+  const attempt = membershipAttempt(state, data);
+  if (!attempt || !validUuid(organizationId) || !validUuid(idempotencyKey)) {
+    return { ...keptConfirmation(state), ...(state.unresolved ? { outcomeUnknown: true } : {}), message: "Choisissez un site, un membre actif, une formule active et des dates valides, puis réessayez." };
   }
-  const outcome = await recordMembership(createCustomerApiRequester(), { organizationId, siteId, idempotencyKey, fields });
-  if (!outcome.ok) {
-    return {
-      message: outcome.message,
-      ...(outcome.code ? { code: outcome.code } : {}),
-      ...(outcome.outcomeUnknown ? { outcomeUnknown: true } : {}),
-    };
-  }
-  if (outcome.kind === "changed") return { message: null, membershipChanged: outcome.membershipChanged };
+  const outcome = await recordMembership(createCustomerApiRequester(), { organizationId, idempotencyKey, ...attempt });
+  if (!outcome.ok || outcome.kind === "changed") return unsavedMembershipState(state, attempt, outcome);
   const savedHref = `/dashboard/memberships/${encodeURIComponent(outcome.id)}?organization=${encodeURIComponent(outcome.organizationId)}`;
   const inDialog = data.get("inDialog") === "true";
   if (inDialog && (await headers()).get("next-url")?.toLowerCase() === `/dashboard/members/${outcome.memberId.toLowerCase()}`) {

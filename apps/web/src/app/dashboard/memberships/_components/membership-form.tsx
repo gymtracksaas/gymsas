@@ -11,6 +11,7 @@ import { useSurroundingUnsavedChanges } from "@/components/unsaved-changes";
 import { formatPrice, formatSiteDate } from "@/lib/format";
 import Link from "next/link";
 import type { MembershipFormAction, MembershipFormState } from "../actions";
+import { confirmedChangeFor } from "../confirmation";
 import type { Membership } from "../contracts";
 import { membershipStatusLabel } from "../status-label";
 import { MemberCombobox } from "./member-combobox";
@@ -69,13 +70,15 @@ export function MembershipForm({ action, organizationId, siteId, sites, memberPi
   }
 
   const chosenPlan = plans.find((plan) => plan.id.toLowerCase() === planId.toLowerCase());
-  const samePlanChange = state.membershipChanged?.planId.toLowerCase() === planId.toLowerCase() ? state.membershipChanged : null;
+  const locked = Boolean(state.unresolved);
+  const memberChange = confirmedChangeFor(state, memberId);
+  const samePlanChange = memberChange?.planId.toLowerCase() === planId.toLowerCase() ? memberChange : null;
   const changed = samePlanChange?.startDate === startDate ? samePlanChange : null;
   const displayPrice = editing ? (chosenPlan?.price ?? "") : (samePlanChange?.price ?? chosenPlan?.price ?? "");
   const shownEndDate = editing ? endDate : changed?.endDate ?? (chosenPlan && startDate ? membershipWindow(startDate, chosenPlan.durationMonths).endDate ?? "" : "");
   const quote = samePlanChange ? samePlanChange.quote : chosenPlan?.quote;
   const displayTotal = quote ? priceFromMinor(quote.totalMinor) : displayPrice;
-  const currentSiteId = state.membershipChanged?.siteId ?? siteId;
+  const currentSiteId = memberChange?.siteId ?? siteId;
   const siteName = sites?.find((site) => site.id === currentSiteId)?.name;
   const free = displayPrice === "0.00";
   const effectivePayment = free ? freePlanPaymentChoice(canCollect) : payment;
@@ -83,6 +86,7 @@ export function MembershipForm({ action, organizationId, siteId, sites, memberPi
   const complete = editing || (Boolean(chosenPlan) && Boolean(startDate) && Boolean(shownEndDate) && Boolean(effectivePayment));
   const ready = complete && samePlanChange?.planActive !== false;
   const submitLabel = editing ? "Enregistrer l’abonnement"
+    : locked ? "Vérifier le résultat"
     : complete && effectivePayment && displayTotal ? paymentSubmitLabel(effectivePayment, displayTotal, free) : "Choisir le paiement";
   return <form ref={track} action={formAction} className="space-y-5">
     {state.message && !state.outcomeUnknown ? <p aria-live="polite" className="rounded-lg border border-danger-border bg-danger/50 px-4 py-3 text-sm text-danger-foreground" role="alert">{state.message}</p> : null}
@@ -92,6 +96,7 @@ export function MembershipForm({ action, organizationId, siteId, sites, memberPi
     {editing ? null : <input name="idempotencyKey" type="hidden" value={key} />}
     {selectedMember ? <div><input name="memberId" type="hidden" value={selectedMember.id} /><p className="text-sm text-foreground">Membre : {selectedMember.name}</p></div> : null}
     {membership ? <input name="membershipId" type="hidden" value={membership.id} /> : <input name="siteId" type="hidden" value={currentSiteId ?? ""} />}
+    <fieldset className="space-y-5" disabled={locked}>
     {!membership && siteId && sites ? <p className="rounded-lg border border-border bg-card px-4 py-3 text-sm text-foreground/80">Site : {siteName ?? "Site autorisé"}.</p> : null}
     {!membership && memberPicker && siteId ? <MemberCombobox key={`${organizationId}:${siteId}`} organizationId={organizationId} siteId={siteId} value={memberId} onValueChange={(value) => setMemberId(value ?? "")} /> : null}
     {debtNotice ? <p className="rounded-lg border border-warning-border bg-warning/40 px-4 py-3 text-sm text-warning-foreground" role="status">{debtNotice}</p> : null}
@@ -107,8 +112,9 @@ export function MembershipForm({ action, organizationId, siteId, sites, memberPi
         <QuoteLines quote={quote} />
         <p>Montant : <strong>{displayTotal ? formatPrice(displayTotal) : "À choisir"}{free ? " (Formule gratuite)" : ""}</strong></p>
       </div>}
-    {changed ? <MembershipChangedNotice change={changed} movedTo={currentSiteId === siteId ? undefined : siteName} /> : null}
+    {changed && state.membershipChanged ? <MembershipChangedNotice change={changed} movedTo={currentSiteId === siteId ? undefined : siteName} /> : null}
     {editing ? null : <PaymentChoiceField canCollect={canCollect} disabled={!chosenPlan || !startDate} free={free} onChange={setPayment} value={effectivePayment} />}
+    </fieldset>
     {pinShown ? <div>
       <label className="block text-sm font-medium text-foreground" htmlFor="membership-pin">Code de caisse (4 chiffres)</label>
       <p className="mt-1 text-sm text-muted-foreground">Votre code de caisse personnel confirme cet encaissement.</p>
@@ -116,7 +122,7 @@ export function MembershipForm({ action, organizationId, siteId, sites, memberPi
       <input autoComplete="off" className={INPUT} id="membership-pin" inputMode="numeric" maxLength={4} minLength={4} name="pin" pattern="[0-9]{4}" required type="password" />
     </div> : null}
     {editing ? <div><label className="block text-sm font-medium text-foreground" htmlFor="membership-recorded-status">Statut enregistré</label><NativeSelect aria-describedby="membership-status-help" className={INPUT} id="membership-recorded-status" name="status" onChange={(event: ChangeEvent<HTMLSelectElement>) => { const next = STATUSES.find((known) => known === event.target.value); if (next) setStatus(next); }} value={status}>{STATUSES.map((status) => <option key={status} value={status}>{membershipStatusLabel(status)}</option>)}</NativeSelect><p className="mt-2 text-sm text-muted-foreground" id="membership-status-help">Un abonnement actif s’affiche comme À venir, Actif ou Expiré selon ses dates et le fuseau horaire du site. Un abonnement suspendu, annulé ou marqué expiré garde ce statut.</p></div> : null}
-    <Submit disabled={!ready} label={submitLabel} />
+    <Submit disabled={!ready && !locked} label={submitLabel} />
     </fieldset>
     {state.outcomeUnknown ? <Link className="inline-block text-sm font-semibold text-primary underline" href={`/dashboard/memberships?organization=${encodeURIComponent(organizationId)}`} prefetch={false}>Vérifier les abonnements</Link> : null}
   </form>;

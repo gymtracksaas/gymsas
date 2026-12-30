@@ -15,6 +15,14 @@ export interface MembershipChanged {
   quote?: Quote;
 }
 
+export function withConfirmedChange<State extends { membershipChanged?: MembershipChanged; confirmedChange?: MembershipChanged }>(
+  previous: State,
+  next: State,
+): State {
+  const confirmedChange = next.membershipChanged ?? previous.confirmedChange;
+  return confirmedChange ? { ...next, confirmedChange } : next;
+}
+
 export interface MembershipCreationResult {
   id: string;
   periodId: string;

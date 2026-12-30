@@ -366,6 +366,7 @@ test("mutation response must match the requested membership identity and fields"
 
 test("a lost answer locks the edit form, while a new membership keeps its request key for a safe retry", () => {
   assert.match(form, /disabled=\{editing && Boolean\(state\.outcomeUnknown\)\}/);
+  assert.match(form, /<fieldset className="space-y-5" disabled=\{locked\}>/, "a new membership of unknown result cannot be edited before the retry");
 });
 
 test("a new membership needs a member, a plan, dates, a price and one of the two choices", () => {

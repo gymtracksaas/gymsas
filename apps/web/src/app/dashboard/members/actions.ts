@@ -52,6 +52,7 @@ export interface RegisterCollectFormState {
   receipt?: ReceiptSummary;
   unpaid?: { membership: Membership; price: string };
   membershipChanged?: MembershipChanged;
+  confirmedChange?: MembershipChanged;
   possibleDuplicates?: PossibleDuplicate[];
   limitReached?: boolean;
 }
