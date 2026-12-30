@@ -452,12 +452,14 @@ paths:
         Buckets run in each payment's collected site timezone: Today is the
         site-local calendar day, This Week ISO Monday 00:00 site-local and
         This Month the 1st 00:00 site-local, each to now, grouped on
-        received_at. Reversed payments are excluded from every net total;
-        reversedCount and reversedAmountMinor report the reversals whose
-        reversed_at falls in the bucket, in the same site-local time, so a
-        receipt received before site-local midnight and reversed the next day
-        is accounted for without distorting net cash. Money is a base-10
-        integer string in MAD minor units.
+        received_at. A payment reversed on its received site-local day is not
+        counted. A payment reversed on another day stays in the bucket of its
+        received day, and its amount is taken off the net total of the bucket
+        of its reversal day. reversedCount and reversedAmountMinor report the
+        reversals whose reversed_at falls in the bucket, in the same site-local
+        time. When a bucket takes off more than it received, netAmountMinor is
+        "0" and signedNetAmountMinor holds the negative total; the field is
+        absent otherwise. Money is a base-10 integer string in MAD minor units.
       responses:
         '200':
           description: Net totals for Today, This Week and This Month, per site and per assistant.
@@ -730,6 +732,7 @@ components:
       properties:
         count: {type: integer, minimum: 0}
         netAmountMinor: {$ref: '#/components/schemas/MinorUnits'}
+        signedNetAmountMinor: {type: string, pattern: '^-[1-9][0-9]{0,18}$'}
         reversedCount: {type: integer, minimum: 0}
         reversedAmountMinor: {$ref: '#/components/schemas/MinorUnits'}
     State: {type: string, enum: [paid, unpaid, overdue, exempt, cancelled]}

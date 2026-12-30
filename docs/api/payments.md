@@ -250,15 +250,24 @@ Query rules:
 
 `GET /payments/summary` and the Dashboard read
 `FinancialReadService.readDashboardCashSummary`. Buckets use the collection site's
-timezone. Reversed payments are excluded from net totals. Reversal counts and amounts
-use the reversal date, even for older payments. Groups outside every window still appear
-with zero totals.
+timezone. Groups outside every window still appear with zero totals.
+
+- **Cancelled the same day:** the payment is not counted and its day goes back to what it was.
+- **Cancelled on another day:** the first day never changes. The payment stays in the count and
+  the net total of the day it was received, and the day of the cancellation shows the minus,
+  for the collector and the site that received the money. A week or a month with both days
+  counts one payment and a net effect of zero.
+- **Reversal counts and amounts** use the reversal date, even for older payments.
+- **Below zero:** `netAmountMinor` stays `"0"` and `signedNetAmountMinor` holds the negative
+  total. The field is absent otherwise, so a web version that does not know it keeps working.
 
 - **Projection.** When every visible site is ready, one scoped query reads
   `app.dashboard_cash_collectors` and `app.dashboard_cash_daily` and never scans payment
   or reversal tables. Write triggers maintain both atomically for the original
-  collection site and collector: a receipt counts on its received local day, and a
-  reversal removes it from that day and counts on the reversal day. A per-site advisory
+  collection site and collector: a receipt counts on its received local day and a
+  reversal on its own day. For a reversal on another day, `cancelled_later_*` keeps what the
+  received day must still show and `prior_reversed_amount_minor` what the reversal day takes
+  off; `net_*` alone holds only payments that are still valid. A per-site advisory
   lock orders changes, and a failed write rolls the projection back.
 - **Fallback.** If a visible site is unready or has no readiness row, the projection
   statement scans no projected rows, and the same request rechecks cancellation and

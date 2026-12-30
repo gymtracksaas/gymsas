@@ -233,19 +233,20 @@ function bucketFor(
   let reversedAmount = 0n;
   for (const payment of payments) {
     const boundary = boundaries.get(payment.timezone)![period];
-    if (payment.reversed) {
-      if ((payment.reversedAt ?? payment.receivedAt).getTime() < boundary.getTime()) continue;
+    const cancelledSameDay = payment.reversed && payment.receivedAt >= boundaries.get(payment.timezone)!.day;
+    if (payment.reversed && (payment.reversedAt ?? payment.receivedAt) >= boundary) {
       reversedCount += 1;
       reversedAmount += payment.amountMinor;
-      continue;
+      if (!cancelledSameDay) net -= payment.amountMinor;
     }
-    if (payment.receivedAt.getTime() < boundary.getTime()) continue;
+    if (cancelledSameDay || payment.receivedAt < boundary) continue;
     count += 1;
     net += payment.amountMinor;
   }
   return {
     count,
-    netAmountMinor: net.toString(),
+    netAmountMinor: net < 0n ? '0' : net.toString(),
+    ...(net < 0n ? { signedNetAmountMinor: net.toString() } : {}),
     reversedCount,
     reversedAmountMinor: reversedAmount.toString(),
   };
@@ -1135,22 +1136,15 @@ describe('issue 62 cash summary (AC1, AC2)', () => {
     boundaries.set(TOKYO, await siteBoundaries(TOKYO));
   });
 
-  function netFor(period: 'day' | 'week' | 'month') {
-    return fixturePayments
-      .filter((payment: FixturePayment) =>
-        !payment.reversed &&
-        payment.receivedAt.getTime() >= boundaries.get(payment.timezone)![period].getTime(),
-      )
-      .reduce((sum: bigint, payment: FixturePayment) => sum + payment.amountMinor, 0n)
-      .toString();
-  }
-
   it('serves the Owner the exact day/week/month buckets with site and assistant breakdowns', async () => {
     const response = await api(app, 'owner').get('/payments/summary').expect(200);
     expect(response.body).toMatchObject(expectedSummary(fixturePayments, boundaries, emailOfForOwner));
     expect(response.body.collectors).toHaveLength(response.body.assistants.length);
-    expect(response.body.today.netAmountMinor).toBe(netFor('day'));
-    expect(BigInt(response.body.today.netAmountMinor)).toBeGreaterThan(amountLarge);
+    const receivedToday = fixturePayments
+      .filter((payment) => payment.receivedAt >= boundaries.get(payment.timezone)!.day)
+      .reduce((sum, payment) => sum + payment.amountMinor, 0n);
+    expect(receivedToday).toBeGreaterThan(amountLarge);
+    expect(response.body.today.netAmountMinor).toBe((receivedToday - 25_000n).toString());
     expect(response.body.today.reversedCount).toBe(1);
     expect(response.body.today.reversedAmountMinor).toBe('25000');
     expect(response.body.month.reversedAmountMinor).toBe('25000');

@@ -26,7 +26,7 @@ const roleScoped = id(331);
 const mScoped = id(332);
 const aScoped = id(333);
 
-type Bucket = { count: number; netAmountMinor: string; reversedCount: number; reversedAmountMinor: string };
+type Bucket = { count: number; netAmountMinor: string; signedNetAmountMinor?: string; reversedCount: number; reversedAmountMinor: string };
 type SiteBuckets = { siteId: string; today: Bucket; week: Bucket; month: Bucket };
 
 let harness: CustomerPostgresHarness;
@@ -88,30 +88,43 @@ async function seedStraddlingReversal(siteId: string, customerId: string, member
   return { paymentId: id(3_000 + key), since: row.since };
 }
 
+function bucketOf(count: number, net: bigint, reversedCount: number, reversedAmountMinor: string): Bucket {
+  return {
+    count,
+    netAmountMinor: net < 0n ? '0' : net.toString(),
+    ...(net < 0n ? { signedNetAmountMinor: net.toString() } : {}),
+    reversedCount,
+    reversedAmountMinor,
+  };
+}
+
 async function oracle(siteIds: string[]): Promise<SiteBuckets[]> {
   const rows = await harness.admin<{
     site_id: string; bucket: 'today' | 'week' | 'month';
     count: number; net: string; reversed_count: number; reversed_amount: string;
   }[]>`
     WITH events AS (
-      SELECT p.collected_site_id AS site_id, p.received_at AS event_time, false AS reversed, p.amount_minor AS amount
+      SELECT p.collected_site_id AS site_id, p.received_at AS event_time, r.reversed_at AS other_time,
+        false AS reversed, p.amount_minor AS amount
       FROM app.payments p
+      LEFT JOIN app.payment_reversals r ON r.organization_id = p.organization_id AND r.payment_id = p.id
       WHERE p.organization_id = ${atlas} AND p.received_at >= now() - interval '32 days'
-        AND NOT EXISTS (SELECT 1 FROM app.payment_reversals r
-          WHERE r.organization_id = p.organization_id AND r.payment_id = p.id)
       UNION ALL
-      SELECT p.collected_site_id, r.reversed_at, true, p.amount_minor
+      SELECT p.collected_site_id, r.reversed_at, p.received_at, true, p.amount_minor
       FROM app.payment_reversals r
       JOIN app.payments p ON p.organization_id = r.organization_id AND p.id = r.payment_id
       WHERE r.organization_id = ${atlas} AND r.reversed_at >= now() - interval '32 days'
     ), local AS (
       SELECT events.*, (events.event_time AT TIME ZONE s.timezone)::date AS event_day,
+        (events.event_time AT TIME ZONE s.timezone)::date
+          IS NOT DISTINCT FROM (events.other_time AT TIME ZONE s.timezone)::date AS same_day,
         now() AT TIME ZONE s.timezone AS local_now
       FROM events JOIN app.sites s ON s.organization_id = ${atlas} AND s.id = events.site_id
     ), buckets(bucket, unit) AS (VALUES ('today', 'day'), ('week', 'week'), ('month', 'month'))
     SELECT s.site_id, b.bucket,
-      count(l.*) FILTER (WHERE NOT l.reversed)::int AS count,
-      COALESCE(sum(l.amount) FILTER (WHERE NOT l.reversed), 0)::text AS net,
+      count(l.*) FILTER (WHERE NOT l.reversed AND NOT l.same_day)::int AS count,
+      (COALESCE(sum(l.amount) FILTER (WHERE NOT l.reversed AND NOT l.same_day), 0)
+        - COALESCE(sum(l.amount) FILTER (WHERE l.reversed AND NOT l.same_day), 0))::text AS net,
       count(l.*) FILTER (WHERE l.reversed)::int AS reversed_count,
       COALESCE(sum(l.amount) FILTER (WHERE l.reversed), 0)::text AS reversed_amount
     FROM unnest(${siteIds}::uuid[]) AS s(site_id)
@@ -121,24 +134,20 @@ async function oracle(siteIds: string[]): Promise<SiteBuckets[]> {
   return siteIds.map((siteId) => {
     const bucket = (name: 'today' | 'week' | 'month'): Bucket => {
       const found = rows.find((row) => row.site_id === siteId && row.bucket === name)!;
-      return {
-        count: found.count,
-        netAmountMinor: found.net,
-        reversedCount: found.reversed_count,
-        reversedAmountMinor: found.reversed_amount,
-      };
+      return bucketOf(found.count, BigInt(found.net), found.reversed_count, found.reversed_amount);
     };
     return { siteId, today: bucket('today'), week: bucket('week'), month: bucket('month') };
   });
 }
 
 function total(sites: SiteBuckets[], name: 'today' | 'week' | 'month'): Bucket {
-  return sites.reduce<Bucket>((sum, site) => ({
-    count: sum.count + site[name].count,
-    netAmountMinor: (BigInt(sum.netAmountMinor) + BigInt(site[name].netAmountMinor)).toString(),
-    reversedCount: sum.reversedCount + site[name].reversedCount,
-    reversedAmountMinor: (BigInt(sum.reversedAmountMinor) + BigInt(site[name].reversedAmountMinor)).toString(),
-  }), { count: 0, netAmountMinor: '0', reversedCount: 0, reversedAmountMinor: '0' });
+  const net = ({ netAmountMinor, signedNetAmountMinor }: Bucket) => BigInt(signedNetAmountMinor ?? netAmountMinor);
+  return sites.reduce<Bucket>((sum, site) => bucketOf(
+    sum.count + site[name].count,
+    net(sum) + net(site[name]),
+    sum.reversedCount + site[name].reversedCount,
+    (BigInt(sum.reversedAmountMinor) + BigInt(site[name].reversedAmountMinor)).toString(),
+  ), bucketOf(0, 0n, 0, '0'));
 }
 
 function project(summary: { sites: Array<SiteBuckets & { siteName: string }> }): SiteBuckets[] {
@@ -186,7 +195,7 @@ describe('cash summary window boundaries', () => {
     }
   });
 
-  it('never counts a receipt received in the window but reversed before it starts', async () => {
+  it('counts a receipt on its own day when its cancellation is dated before the window starts', async () => {
     const [fixture] = await harness.admin<{ received_at: Date; reversed_at: Date }[]>`
       SELECT p.received_at, r.reversed_at FROM app.payments p
       JOIN app.payment_reversals r ON r.organization_id = p.organization_id AND r.payment_id = p.id

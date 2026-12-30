@@ -45,24 +45,27 @@ export async function loadSummaryOracle(
     SELECT DISTINCT p.collected_site_id AS site_id, p.recorded_by_auth_user_id AS collector
     FROM app.payments p
     WHERE p.organization_id = ${organizationId} AND p.collected_site_id = ANY(${[...starts.keys()]}::uuid[])`;
-  const events = await admin<{ site_id: string; collector: string; reversed: boolean; day: string; events: string; amount: string }[]>`
+  const events = await admin<{ site_id: string; collector: string; reversed: boolean; same_day: boolean; day: string; events: string; amount: string }[]>`
     WITH site AS (SELECT id, timezone FROM app.sites WHERE id = ANY(${[...starts.keys()]}::uuid[])),
     event AS (
       SELECT p.collected_site_id AS site_id, p.recorded_by_auth_user_id AS collector, false AS reversed, p.amount_minor AS amount,
-        to_char(p.received_at AT TIME ZONE site.timezone, 'YYYY-MM-DD') AS day
+        to_char(p.received_at AT TIME ZONE site.timezone, 'YYYY-MM-DD') AS day,
+        to_char(r.reversed_at AT TIME ZONE site.timezone, 'YYYY-MM-DD') AS other_day
       FROM app.payments p JOIN site ON site.id = p.collected_site_id
+      LEFT JOIN app.payment_reversals r ON r.payment_id = p.id
       WHERE p.organization_id = ${organizationId}
-        AND NOT EXISTS (SELECT 1 FROM app.payment_reversals r WHERE r.payment_id = p.id)
       UNION ALL
       SELECT p.collected_site_id, p.recorded_by_auth_user_id, true, p.amount_minor,
-        to_char(r.reversed_at AT TIME ZONE site.timezone, 'YYYY-MM-DD')
+        to_char(r.reversed_at AT TIME ZONE site.timezone, 'YYYY-MM-DD'),
+        to_char(p.received_at AT TIME ZONE site.timezone, 'YYYY-MM-DD')
       FROM app.payment_reversals r
       JOIN app.payments p ON p.id = r.payment_id
       JOIN site ON site.id = p.collected_site_id
       WHERE p.organization_id = ${organizationId}
     )
-    SELECT site_id, collector, reversed, day, count(*)::text AS events, sum(amount)::text AS amount
-    FROM event GROUP BY site_id, collector, reversed, day`;
+    SELECT site_id, collector, reversed, day, day IS NOT DISTINCT FROM other_day AS same_day,
+      count(*)::text AS events, sum(amount)::text AS amount
+    FROM event GROUP BY site_id, collector, reversed, day, day IS NOT DISTINCT FROM other_day`;
 
   const oracle: SummaryOracle = {
     siteIds: [],
@@ -92,7 +95,8 @@ export async function loadSummaryOracle(
         if (event.reversed) {
           bucket.reversedCount += Number(event.events);
           bucket.reversedAmount += BigInt(event.amount);
-        } else {
+          if (!event.same_day) bucket.net -= BigInt(event.amount);
+        } else if (!event.same_day) {
           bucket.count += Number(event.events);
           bucket.net += BigInt(event.amount);
         }
@@ -102,14 +106,18 @@ export async function loadSummaryOracle(
   return oracle;
 }
 
-type ResponseBucket = { count: unknown; netAmountMinor: unknown; reversedCount: unknown; reversedAmountMinor: unknown };
+type ResponseBucket = { count: unknown; netAmountMinor: unknown; signedNetAmountMinor?: unknown; reversedCount: unknown; reversedAmountMinor: unknown };
+
+function netOf(bucket: ResponseBucket) {
+  return String(bucket.signedNetAmountMinor ?? bucket.netAmountMinor);
+}
 
 function describe(bucket: Bucket) {
   return `${bucket.count}/${bucket.net}/${bucket.reversedCount}/${bucket.reversedAmount}`;
 }
 
 function describeResponse(bucket: ResponseBucket | undefined) {
-  return bucket ? `${String(bucket.count)}/${String(bucket.netAmountMinor)}/${String(bucket.reversedCount)}/${String(bucket.reversedAmountMinor)}` : 'missing';
+  return bucket ? `${String(bucket.count)}/${netOf(bucket)}/${String(bucket.reversedCount)}/${String(bucket.reversedAmountMinor)}` : 'missing';
 }
 
 type CollectorResponse =
@@ -155,7 +163,7 @@ export function compareSummary(response: SummaryResponse, oracle: SummaryOracle)
     for (const period of periods) {
       const combined: Bucket = {
         count: Number(viewerEntry[period].count) + Number(othersEntry[period].count),
-        net: BigInt(String(viewerEntry[period].netAmountMinor)) + BigInt(String(othersEntry[period].netAmountMinor)),
+        net: BigInt(netOf(viewerEntry[period])) + BigInt(netOf(othersEntry[period])),
         reversedCount: Number(viewerEntry[period].reversedCount) + Number(othersEntry[period].reversedCount),
         reversedAmount: BigInt(String(viewerEntry[period].reversedAmountMinor)) + BigInt(String(othersEntry[period].reversedAmountMinor)),
       };

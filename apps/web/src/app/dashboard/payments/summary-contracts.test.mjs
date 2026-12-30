@@ -57,6 +57,13 @@ test("the summary validator reads the exact API shape with collectors", () => {
   assert.equal(parsed.week.count, 2);
 });
 
+test("a day with more cancelled than received keeps its minus, and an unreadable minus is refused", () => {
+  const minus = (signedNetAmountMinor) => summary({ today: bucket({ count: 0, netAmountMinor: "0", signedNetAmountMinor }) });
+  const { today } = cashSummary(minus("-35000"));
+  assert.deepEqual(today, { count: 0, netAmountMinor: "-35000", reversedCount: 1, reversedAmountMinor: "15000" });
+  for (const value of ["35000", "-0", "-", "-3.5", -35000, null]) assert.throws(() => cashSummary(minus(value)));
+});
+
 test("the summary validator stays backward-compatible with an older API without collectors", () => {
   const legacy = summary();
   delete legacy.collectors;

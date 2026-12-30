@@ -47,6 +47,10 @@ export function formatMad(amountMinor: string, currency = "MAD"): string {
   return `${whole},${digits.slice(-2)}\u00a0${currency}`;
 }
 
+export function formatSignedMad(amountMinor: string): string {
+  return amountMinor.startsWith("-") ? `\u2212${formatMad(amountMinor.slice(1))}` : formatMad(amountMinor);
+}
+
 export function formatPrice(price: string, currency?: string): string {
   return /^\d+\.\d{2}$/.test(price) ? formatMad(price.replace(".", ""), currency) : "";
 }

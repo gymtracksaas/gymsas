@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { formatMad, formatPrice, formatSiteDate, formatSiteDateTime } from "./format.ts";
+import { formatMad, formatPrice, formatSignedMad, formatSiteDate, formatSiteDateTime } from "./format.ts";
 
 test("the configured site zone controls the displayed day across host timezones", () => {
   const previous = process.env.TZ;
@@ -50,6 +50,12 @@ test("amounts group thousands without a breaking space", () => {
 test("an invalid amount shows nothing instead of an invented value", () => {
   for (const price of ["", "300", "300.5", "300,00", "300.000", "-300.00", "1e3", "1 000.00", "undefined"]) assert.equal(formatPrice(price), "");
   for (const minor of ["", "-1", "12.50", "12x"]) assert.equal(formatMad(minor), "");
+});
+
+test("a total below zero keeps its minus on the same line as the amount", () => {
+  assert.equal(formatSignedMad("-1235000"), "\u221212\u00a0350,00\u00a0MAD");
+  assert.equal(formatSignedMad("-5"), "\u22120,05\u00a0MAD");
+  for (const minor of ["0", "35000"]) assert.equal(formatSignedMad(minor), formatMad(minor));
 });
 
 test("consecutive ledger timestamps reuse only the matching locale and zone", (t) => {
