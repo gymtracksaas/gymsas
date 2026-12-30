@@ -24,6 +24,7 @@ function validateUuid(value: string) {
 }
 
 const MAX_LIFECYCLE_TEXT = 500;
+const UNSAFE_LIFECYCLE_CHARACTER = /[\0\p{Cs}]/u;
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return (
@@ -42,6 +43,8 @@ function suspensionReason(raw: unknown): string {
     throw new BadRequestException('Suspension request accepts only a reason');
   if (!Object.hasOwn(raw, 'reason') || typeof raw.reason !== 'string')
     throw new BadRequestException('A suspension reason is required');
+  if (UNSAFE_LIFECYCLE_CHARACTER.test(raw.reason))
+    throw new BadRequestException('Invalid suspension reason');
   const reason = raw.reason.trim();
   if (reason.length === 0)
     throw new BadRequestException('A suspension reason is required');
@@ -61,6 +64,8 @@ function activationNote(raw: unknown): string | undefined {
   if (!Object.hasOwn(raw, 'note') || raw.note === undefined) return undefined;
   if (typeof raw.note !== 'string')
     throw new BadRequestException('Activation note must be text');
+  if (UNSAFE_LIFECYCLE_CHARACTER.test(raw.note))
+    throw new BadRequestException('Invalid activation note');
   const note = raw.note.trim();
   if (note.length > MAX_LIFECYCLE_TEXT)
     throw new BadRequestException(

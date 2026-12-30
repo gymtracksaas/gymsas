@@ -220,7 +220,7 @@ success status and organization response shape stay the same.
 | Action | During a suspension |
 | --- | --- |
 | Owner reads members, memberships, payments, history, subscription and export | Works with the same access rules as an active gym |
-| Owner downloads the gym export | Works; announcements are empty |
+| Owner downloads the gym export | Works with the complete data, including announcements |
 | Owner and staff list, count and mark notifications as read | Works; the bell is available |
 | Staff reads permitted business data | Works with the same read access as an active gym |
 | Registration, collect, renewal, payment corrections | Refused with `409 ORGANIZATION_NOT_ACTIVE` |
@@ -276,8 +276,8 @@ Notifications and announcements in a suspended gym:
   Owner prepares the export again, without the removed members.
 - An advisory lock allows one export at a time for each gym (`409 GYM_EXPORT_RUNNING`).
   A ZIP above 50 MB is refused (`413 GYM_EXPORT_TOO_LARGE`).
-- A suspended gym can export. Its announcements stay closed by row security, so that
-  file is empty and `LISEZ-MOI.txt` says so.
+- A suspended gym can export the same complete data as an active gym, including its
+  announcements. Staff announcement row security stays closed while suspended.
 - Managers, custom roles, platform administrators and other gyms get 403 before the
   password is checked.
 - In `paiements.csv`, "Montant net" is zero for a cancelled payment, so its sum for a range

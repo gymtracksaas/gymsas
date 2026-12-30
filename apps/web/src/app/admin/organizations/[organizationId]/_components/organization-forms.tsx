@@ -158,7 +158,7 @@ export function LifecycleCommandForm({
           confirmButtonClass={dangerButtonClass}
           confirmLabel="Confirm suspend"
           confirmRef={confirmRef}
-          consequence="Suspending restricts operational access for this organization. Owners retain limited read access, while Managers cannot use operational sites. Gymtrack keeps the organization data and the Owner membership."
+          consequence="Suspending restricts operational access for this organization. Managers keep reading what their role allows. Gymtrack keeps the organization data and the Owner membership."
           onCancel={confirmation.cancel}
           pending={pending}
           title={`Suspend ${organizationName}?`}

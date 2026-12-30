@@ -50,6 +50,71 @@ REVOKE ALL ON FUNCTION private.admin_gym_suspension(uuid)
 GRANT EXECUTE ON FUNCTION private.admin_gym_suspension(uuid)
   TO gymtrack_runtime;
 
+ALTER POLICY announcements_owner_history ON app.announcements
+  USING (
+    (SELECT private.credential_gate_allows_business_access())
+    AND organization_id = ANY ((SELECT private.actor_owner_organization_ids())::uuid[])
+    AND EXISTS (
+      SELECT 1 FROM app.organizations o
+      WHERE o.id = announcements.organization_id AND o.status IN ('active', 'suspended')
+    )
+  );
+
+ALTER POLICY announcement_sites_read ON app.announcement_sites
+  USING (
+    (SELECT private.credential_gate_allows_business_access())
+    AND (
+      organization_id = ANY ((SELECT private.actor_owner_organization_ids())::uuid[])
+      OR site_id = ANY ((SELECT private.actor_manager_site_ids())::uuid[])
+      OR (
+        site_id = ANY ((SELECT private.actor_visible_assigned_site_ids())::uuid[])
+        AND organization_id IS DISTINCT FROM NULLIF((SELECT current_setting('gymtrack.staff_admin_organization_id', true)), '')::uuid
+      )
+    )
+    AND EXISTS (
+      SELECT 1 FROM app.organizations o
+      WHERE o.id = announcement_sites.organization_id
+        AND (
+          o.status = 'active'
+          OR (o.status = 'suspended' AND announcement_sites.organization_id = ANY ((SELECT private.actor_owner_organization_ids())::uuid[]))
+        )
+    )
+  );
+
+ALTER POLICY announcement_roles_read ON app.announcement_roles
+  USING (
+    (SELECT private.credential_gate_allows_business_access())
+    AND (
+      organization_id = ANY ((SELECT private.actor_owner_organization_ids())::uuid[])
+      OR role_id = ANY ((SELECT private.actor_custom_role_ids())::uuid[])
+    )
+    AND EXISTS (
+      SELECT 1 FROM app.organizations o
+      WHERE o.id = announcement_roles.organization_id
+        AND (
+          o.status = 'active'
+          OR (o.status = 'suspended' AND announcement_roles.organization_id = ANY ((SELECT private.actor_owner_organization_ids())::uuid[]))
+        )
+    )
+  );
+
+ALTER POLICY announcement_people_read ON app.announcement_people
+  USING (
+    (SELECT private.credential_gate_allows_business_access())
+    AND (
+      organization_id = ANY ((SELECT private.actor_owner_organization_ids())::uuid[])
+      OR staff_membership_id = ANY ((SELECT private.actor_staff_membership_ids())::uuid[])
+    )
+    AND EXISTS (
+      SELECT 1 FROM app.organizations o
+      WHERE o.id = announcement_people.organization_id
+        AND (
+          o.status = 'active'
+          OR (o.status = 'suspended' AND announcement_people.organization_id = ANY ((SELECT private.actor_owner_organization_ids())::uuid[]))
+        )
+    )
+  );
+
 ALTER POLICY staff_notifications_own_read ON app.staff_notifications
   USING (
     staff_membership_id = ANY ((SELECT private.actor_staff_membership_ids())::uuid[])

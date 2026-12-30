@@ -58,7 +58,7 @@ const LIFECYCLE_BADGES: Readonly<Record<OrganizationStatus, LifecycleBadgeView>>
     label: "Suspended",
     glyph: "■",
     description:
-      "Operational access is restricted. Owners retain limited read access.",
+      "Operational access is restricted. Owners keep reading and can export their data.",
   },
 };
 

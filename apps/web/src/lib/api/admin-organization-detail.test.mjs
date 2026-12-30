@@ -327,8 +327,7 @@ test("suspending an organization requires a second, explicit confirmation step",
   // keep limited read context, so "closes access for every member" would
   // contradict the backend.
   assert.match(lifecycle, /consequence="Suspending restricts operational access/);
-  assert.match(lifecycle, /Owners retain limited read access/);
-  assert.match(lifecycle, /Managers cannot use operational sites/);
+  assert.match(lifecycle, /Managers keep reading what their role allows/);
   assert.match(lifecycle, /<Button[\s\S]*?onClick=\{confirmation\.request\}[\s\S]*?type="button"/);
   // Suspend has exactly one submit in its own body — the activate branch — so a
   // suspension can never be committed from the first click.

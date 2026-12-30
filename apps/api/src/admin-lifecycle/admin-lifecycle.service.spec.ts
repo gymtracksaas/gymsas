@@ -77,6 +77,8 @@ describe('AdminLifecycleService input validation', () => {
     { reason: 'x'.repeat(501) },
     { reason: 'Valid', extra: true },
     { reason: 42 },
+    { reason: 'Impay\u0000 depuis' },
+    { reason: 'Impay\uD800 depuis' },
     ['Valid'],
     'Valid',
   ])('refuses suspension input %j before locking or writing', async (input) => {
@@ -139,6 +141,8 @@ describe('AdminLifecycleService input validation', () => {
     { note: null },
     { note: 'x'.repeat(501) },
     { note: 'Valid', extra: true },
+    { note: 'Retour\u0000' },
+    { note: 'Retour\uDC00' },
   ])('refuses invalid activation input %j before writing', async (input) => {
     const { service, update, record } = createService({ status: 'suspended' });
     await expect(

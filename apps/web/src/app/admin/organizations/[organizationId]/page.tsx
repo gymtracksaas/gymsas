@@ -332,10 +332,10 @@ export default async function OrganizationDetailPage({
               ) : null}
               {commands.includes("suspend") ? (
                 <p className="text-xs leading-relaxed text-muted-foreground">
-                  Suspending restricts operational access. Owners retain
-                  limited read access, while Managers cannot use operational
-                  sites. Gymtrack keeps the organization data and Owner
-                  membership.
+                  Suspending restricts operational access. Owners keep
+                  reading and can export their data; Managers keep reading
+                  what their role allows. Gymtrack keeps the organization
+                  data and Owner membership.
                 </p>
               ) : null}
             </div>
