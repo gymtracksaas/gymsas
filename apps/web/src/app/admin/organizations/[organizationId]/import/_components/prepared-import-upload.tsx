@@ -87,7 +87,7 @@ export function PreparedImportUpload({ organizationId, organizationName, sites }
     }
     setError(result.message);
     if (action === "check") setCheck(null);
-    if (result.uncertain) router.refresh();
+    if (action === "send") router.refresh();
   }
 
   return (

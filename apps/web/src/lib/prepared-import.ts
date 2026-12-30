@@ -96,7 +96,7 @@ export function parsePreparedImportCheck(value: unknown): PreparedImportCheck | 
   };
 }
 
-export function preparedImportErrorMessage(code: unknown): string {
+function preparedImportErrorMessage(code: unknown): string {
   return label(REQUEST_ERRORS, code) ?? "Gymtrack could not finish this. Try again.";
 }
 
