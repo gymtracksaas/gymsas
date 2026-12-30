@@ -136,6 +136,23 @@ function collectedPredicate(scope: CustomerScope) {
   return customerPredicate(scope, { organizationId: payments.organizationId, siteId: payments.collectedSiteId });
 }
 
+function memberPayments(scope: CustomerScope, memberId: string) {
+  return sql`${payments.id} = ANY(ARRAY(
+    SELECT paid.id FROM ${membershipPeriods}
+    JOIN app.payments AS paid ON paid.organization_id = ${membershipPeriods.organizationId}
+      AND paid.membership_period_id = ${membershipPeriods.id}
+    WHERE ${and(customerPredicate(scope, membershipPeriods), eq(membershipPeriods.customerId, memberId))}
+    UNION ALL
+    SELECT ${payments.id} FROM ${payments}
+    WHERE ${and(collectedPredicate(scope), sql`${payments}.customer_id = ${memberId}::uuid`)}
+  ))`;
+}
+
+function payingMember(payerId: SQL) {
+  return sql`${customers.id} = CASE WHEN ${membershipPeriods.customerId} IS NOT NULL
+    THEN ${membershipPeriods.customerId} ELSE ${payerId} END`;
+}
+
 type PeriodPlan = { id: string; name: string | null } | null;
 
 function periodPlanColumn(included: boolean): SQL<PeriodPlan> {
@@ -243,7 +260,7 @@ function periodRows(
         AND customer.id = ${membershipPeriods.customerId})
       AND NOT EXISTS (SELECT 1 FROM app.member_insurance_periods insurance
         WHERE insurance.organization_id = ${membershipPeriods.organizationId} AND insurance.customer_id = ${membershipPeriods.customerId}
-          AND insurance.cancelled_at IS NULL AND insurance.starts_on <= (now() AT TIME ZONE ${sites.timezone})::date
+          AND insurance.cancelled_at IS NULL
           AND (insurance.ends_on IS NULL OR insurance.ends_on >= (now() AT TIME ZONE ${sites.timezone})::date)
       )` : sql<boolean>`false`,
       state: periodState(),
@@ -323,19 +340,19 @@ async function firstLedgerPage(tx: DatabaseTransaction, scope: CustomerScope, li
 }
 
 function ledgerPage(tx: DatabaseTransaction, scope: CustomerScope, query: PaymentQuery) {
-  const needsPeriodJoin =
-    query.memberId !== undefined ||
+  const filtersPeriod =
     query.membershipId !== undefined ||
     query.dateFrom !== undefined ||
     query.dateTo !== undefined ||
     query.state !== undefined ||
-    (scope.role !== 'owner' && query.periodId !== undefined);
+    (query.periodId !== undefined && (scope.role !== 'owner' || query.memberId !== undefined));
+  const everyMemberPayment = query.memberId !== undefined && !filtersPeriod;
   const filtersReceivedDate = query.receivedFrom !== undefined || query.receivedTo !== undefined;
-  const collectionSiteMayBeHidden = scope.role !== 'owner' && needsPeriodJoin;
+  const collectionSiteMayBeHidden = scope.role !== 'owner' && (filtersPeriod || everyMemberPayment);
   const needsPeriodSiteJoin = query.state === 'overdue' || query.state === 'unpaid' ||
     (collectionSiteMayBeHidden && filtersReceivedDate);
 
-  if (query.view === 'ledger' && scope.role === 'owner' && !needsPeriodJoin && !filtersReceivedDate &&
+  if (query.view === 'ledger' && scope.role === 'owner' && !filtersPeriod && !everyMemberPayment && !filtersReceivedDate &&
       !query.siteId && !query.periodId && !query.recordedByAuthUserId && !query.reversal &&
       !query.afterId && !query.beforeId && query.offset === 0) {
     return firstLedgerPage(tx, scope, query.limit + 1);
@@ -346,24 +363,18 @@ function ledgerPage(tx: DatabaseTransaction, scope: CustomerScope, query: Paymen
     .from(payments)
     .$dynamic();
 
-  if (needsPeriodJoin) {
-    base.innerJoin(
-      membershipPeriods,
-      and(
-        eq(membershipPeriods.organizationId, payments.organizationId),
-        eq(membershipPeriods.id, payments.membershipPeriodId),
-      ),
-    );
-  }
-  if (needsPeriodSiteJoin) {
-    base.innerJoin(
-      sites,
-      and(
-        eq(sites.organizationId, membershipPeriods.organizationId),
-        eq(sites.id, membershipPeriods.siteId),
-      ),
-    );
-  }
+  const ownPeriod = and(
+    eq(membershipPeriods.organizationId, payments.organizationId),
+    eq(membershipPeriods.id, payments.membershipPeriodId),
+  );
+  const periodSite = and(
+    eq(sites.organizationId, membershipPeriods.organizationId),
+    eq(sites.id, membershipPeriods.siteId),
+  );
+  if (filtersPeriod) base.innerJoin(membershipPeriods, ownPeriod);
+  else if (needsPeriodSiteJoin) base.leftJoin(membershipPeriods, ownPeriod);
+  if (filtersPeriod && needsPeriodSiteJoin) base.innerJoin(sites, periodSite);
+  else if (needsPeriodSiteJoin) base.leftJoin(sites, periodSite);
   if (filtersReceivedDate) {
     base.leftJoin(
       collectionSites,
@@ -375,9 +386,9 @@ function ledgerPage(tx: DatabaseTransaction, scope: CustomerScope, query: Paymen
   }
 
   const pageFilters = and(
-    needsPeriodJoin
+    filtersPeriod
       ? and(customerPredicate(scope, membershipPeriods), periodFilters(query))
-      : and(
+      : query.memberId !== undefined ? memberPayments(scope, query.memberId) : and(
           collectedPredicate(scope),
           query.periodId === undefined
             ? undefined
@@ -473,7 +484,7 @@ function ledgerPage(tx: DatabaseTransaction, scope: CustomerScope, query: Paymen
       customers,
       and(
         eq(customers.organizationId, rows.payment.organizationId),
-        sql`${customers.id} = COALESCE(${membershipPeriods.customerId}, ${rows.payerId})`,
+        payingMember(sql`${rows.payerId}`),
       ),
     )
     .leftJoin(listedCorrections(scope, sql`SELECT ${rows.payment.id} FROM ${rows}`), sql`marks.payment_id = ${rows.payment.id}`)
@@ -588,7 +599,7 @@ function paymentRow(
       customers,
       and(
         eq(customers.organizationId, payments.organizationId),
-        sql`${customers.id} = COALESCE(${membershipPeriods.customerId}, ${payments}.customer_id)`,
+        payingMember(sql`${payments}.customer_id`),
       ),
     )
     .leftJoinLateral(collector, sql`true`)

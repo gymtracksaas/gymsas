@@ -4,6 +4,7 @@ import test from "node:test";
 import { insurancePriceMinor, normalizeMoroccanPhoneInput, parseGymDetails, validateGymDetailsInput } from "./contracts.ts";
 import { receiptText } from "../deadlines/receipt.ts";
 import { historySentence } from "../history/sentences.ts";
+import { renderDashboardFile } from "../../../../test-support/page-render.mjs";
 
 const ORG_ID = "11111111-1111-4111-8111-111111111111";
 const LOGO_ID = "22222222-2222-4222-8222-222222222222";
@@ -111,6 +112,17 @@ test("gym details preserve exact insurance terms and reject zero configured pric
   assert.deepEqual(parseGymDetails({ id: ORG_ID, name: "Atlas Gym", insurance: { enabled: false, kind: "once", priceMinor: null, required: false } }).insurance, { enabled: false, kind: "once", priceMinor: null, required: false });
 });
 
+
+test("a refused insurance price is announced and linked to its field", async () => {
+  const field = (error) => renderDashboardFile("gym/insurance-price-field.tsx", "InsurancePriceField", { error, onChange: () => undefined, value: "0" });
+  const refused = await field("Le prix doit être strictement supérieur à 0 MAD.");
+  assert.match(refused, /<input[^>]*aria-describedby="insurance-price-error"/);
+  assert.match(refused, /<input[^>]*aria-invalid="true"/);
+  assert.match(refused, /<p[^>]*id="insurance-price-error"[^>]*role="alert"/);
+  const valid = await field(null);
+  assert.match(valid, /aria-describedby="insurance-price-hint"/);
+  assert.doesNotMatch(valid, /aria-invalid="true"|role="alert"/);
+});
 
 test("insurance price accepts exact dirham amounts without rounding", () => {
   assert.equal(insurancePriceMinor("100,50"), "10050");

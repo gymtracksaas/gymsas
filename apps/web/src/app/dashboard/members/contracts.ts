@@ -43,6 +43,7 @@ export interface MemberPage {
   offset: number;
   hasMore: boolean;
   autoArchive?: true;
+  insuranceEnabled?: true;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -95,7 +96,8 @@ function parseMemberPage(value: unknown, requireMembershipSummary: boolean): Mem
   const record = value as Record<string, unknown>;
   if (!Array.isArray(record.items) || typeof record.limit !== "number" || !Number.isInteger(record.limit) ||
       typeof record.offset !== "number" || !Number.isInteger(record.offset) || typeof record.hasMore !== "boolean" ||
-      (record.autoArchive !== undefined && record.autoArchive !== true)) {
+      (record.autoArchive !== undefined && record.autoArchive !== true) ||
+      (record.insuranceEnabled !== undefined && record.insuranceEnabled !== true)) {
     throw new Error("Invalid member page");
   }
   return {
@@ -104,6 +106,7 @@ function parseMemberPage(value: unknown, requireMembershipSummary: boolean): Mem
     offset: record.offset,
     hasMore: record.hasMore,
     ...(record.autoArchive === true ? { autoArchive: true as const } : {}),
+    ...(record.insuranceEnabled === true ? { insuranceEnabled: true as const } : {}),
   };
 }
 
