@@ -1194,6 +1194,86 @@
         "default": null
       },
       {
+        "name": "member_insurance_periods",
+        "position": 1,
+        "column": "id",
+        "type": "uuid",
+        "required": true,
+        "default": "gen_random_uuid()"
+      },
+      {
+        "name": "member_insurance_periods",
+        "position": 2,
+        "column": "organization_id",
+        "type": "uuid",
+        "required": true,
+        "default": null
+      },
+      {
+        "name": "member_insurance_periods",
+        "position": 3,
+        "column": "customer_id",
+        "type": "uuid",
+        "required": true,
+        "default": null
+      },
+      {
+        "name": "member_insurance_periods",
+        "position": 4,
+        "column": "payment_id",
+        "type": "uuid",
+        "required": true,
+        "default": null
+      },
+      {
+        "name": "member_insurance_periods",
+        "position": 5,
+        "column": "payment_position",
+        "type": "smallint",
+        "required": true,
+        "default": null
+      },
+      {
+        "name": "member_insurance_periods",
+        "position": 6,
+        "column": "kind",
+        "type": "text",
+        "required": true,
+        "default": null
+      },
+      {
+        "name": "member_insurance_periods",
+        "position": 7,
+        "column": "price_minor",
+        "type": "bigint",
+        "required": true,
+        "default": null
+      },
+      {
+        "name": "member_insurance_periods",
+        "position": 8,
+        "column": "starts_on",
+        "type": "date",
+        "required": true,
+        "default": null
+      },
+      {
+        "name": "member_insurance_periods",
+        "position": 9,
+        "column": "ends_on",
+        "type": "date",
+        "required": false,
+        "default": null
+      },
+      {
+        "name": "member_insurance_periods",
+        "position": 10,
+        "column": "cancelled_at",
+        "type": "timestamp with time zone",
+        "required": false,
+        "default": null
+      },
+      {
         "name": "member_reminders",
         "position": 1,
         "column": "id",
@@ -3598,6 +3678,36 @@
         "definition": "CHECK ((state = ANY (ARRAY['ready'::text, 'duplicate'::text, 'error'::text, 'skipped'::text])))"
       },
       {
+        "name": "member_insurance_periods",
+        "constraint_name": "member_insurance_customer_fkey",
+        "definition": "FOREIGN KEY (organization_id, customer_id) REFERENCES app.customers(organization_id, id) ON DELETE RESTRICT"
+      },
+      {
+        "name": "member_insurance_periods",
+        "constraint_name": "member_insurance_line_fkey",
+        "definition": "FOREIGN KEY (organization_id, payment_id, payment_position) REFERENCES app.payment_lines(organization_id, payment_id, \"position\") ON DELETE RESTRICT"
+      },
+      {
+        "name": "member_insurance_periods",
+        "constraint_name": "member_insurance_no_overlap",
+        "definition": "EXCLUDE USING gist (organization_id WITH =, customer_id WITH =, daterange(starts_on, ends_on, '[]'::text) WITH &&) WHERE ((cancelled_at IS NULL))"
+      },
+      {
+        "name": "member_insurance_periods",
+        "constraint_name": "member_insurance_payment_key",
+        "definition": "UNIQUE (organization_id, payment_id)"
+      },
+      {
+        "name": "member_insurance_periods",
+        "constraint_name": "member_insurance_periods_pkey",
+        "definition": "PRIMARY KEY (id)"
+      },
+      {
+        "name": "member_insurance_periods",
+        "constraint_name": "member_insurance_terms_check",
+        "definition": "CHECK (((kind = ANY (ARRAY['once'::text, 'yearly'::text, 'calendar'::text])) AND (price_minor > 0) AND (((kind = 'once'::text) AND (ends_on IS NULL)) OR ((kind <> 'once'::text) AND (ends_on IS NOT NULL) AND (ends_on >= starts_on)))))"
+      },
+      {
         "name": "member_reminders",
         "constraint_name": "member_reminders_customer_fkey",
         "definition": "FOREIGN KEY (organization_id, customer_id) REFERENCES app.customers(organization_id, id) ON DELETE RESTRICT"
@@ -4753,6 +4863,26 @@
         "name": "member_import_rows",
         "index_name": "member_import_rows_pkey",
         "definition": "CREATE UNIQUE INDEX member_import_rows_pkey ON app.member_import_rows USING btree (id)"
+      },
+      {
+        "name": "member_insurance_periods",
+        "index_name": "member_insurance_history_idx",
+        "definition": "CREATE INDEX member_insurance_history_idx ON app.member_insurance_periods USING btree (organization_id, customer_id, starts_on DESC, id DESC)"
+      },
+      {
+        "name": "member_insurance_periods",
+        "index_name": "member_insurance_no_overlap",
+        "definition": "CREATE INDEX member_insurance_no_overlap ON app.member_insurance_periods USING gist (organization_id, customer_id, daterange(starts_on, ends_on, '[]'::text)) WHERE (cancelled_at IS NULL)"
+      },
+      {
+        "name": "member_insurance_periods",
+        "index_name": "member_insurance_payment_key",
+        "definition": "CREATE UNIQUE INDEX member_insurance_payment_key ON app.member_insurance_periods USING btree (organization_id, payment_id)"
+      },
+      {
+        "name": "member_insurance_periods",
+        "index_name": "member_insurance_periods_pkey",
+        "definition": "CREATE UNIQUE INDEX member_insurance_periods_pkey ON app.member_insurance_periods USING btree (id)"
       },
       {
         "name": "member_reminders",
@@ -9264,6 +9394,19 @@
         "runtime_execute": true
       },
       {
+        "name": "cancel_member_insurance_payment",
+        "arguments": "",
+        "returns": "trigger",
+        "source": "\nBEGIN\n  PERFORM 1 FROM app.payments payment\n    WHERE payment.organization_id = NEW.organization_id AND payment.id = NEW.payment_id FOR UPDATE;\n  UPDATE app.member_insurance_periods SET cancelled_at = NEW.reversed_at\n  WHERE organization_id = NEW.organization_id AND payment_id = NEW.payment_id AND cancelled_at IS NULL;\n  RETURN NEW;\nEND;\n",
+        "language": "plpgsql",
+        "security_definer": true,
+        "configuration": [
+          "search_path=pg_catalog"
+        ],
+        "runtime_owned": false,
+        "runtime_execute": false
+      },
+      {
         "name": "cancel_unpaid_membership",
         "arguments": "p_organization_id uuid, p_membership_id uuid, p_cancel_reason text",
         "returns": "jsonb",
@@ -9275,6 +9418,19 @@
         ],
         "runtime_owned": false,
         "runtime_execute": true
+      },
+      {
+        "name": "check_member_insurance_payment",
+        "arguments": "",
+        "returns": "trigger",
+        "source": "\nBEGIN\n  PERFORM 1 FROM app.payments payment\n    WHERE payment.organization_id = NEW.organization_id AND payment.id = NEW.payment_id FOR UPDATE;\n  IF NEW.cancelled_at IS NOT NULL OR NOT EXISTS (\n    SELECT 1 FROM app.payment_lines line\n    JOIN app.payments payment ON payment.organization_id = line.organization_id AND payment.id = line.payment_id\n    LEFT JOIN app.membership_periods period ON period.organization_id = payment.organization_id AND period.id = payment.membership_period_id\n    WHERE line.organization_id = NEW.organization_id AND line.payment_id = NEW.payment_id AND line.position = NEW.payment_position\n      AND line.kind = 'insurance' AND line.amount_minor = NEW.price_minor\n      AND COALESCE(payment.customer_id, period.customer_id) = NEW.customer_id\n      AND NOT EXISTS (SELECT 1 FROM app.payment_reversals reversal WHERE reversal.organization_id = payment.organization_id AND reversal.payment_id = payment.id)\n  ) THEN\n    RAISE EXCEPTION 'invalid paid insurance' USING ERRCODE = '23514';\n  END IF;\n  RETURN NEW;\nEND;\n",
+        "language": "plpgsql",
+        "security_definer": true,
+        "configuration": [
+          "search_path=pg_catalog"
+        ],
+        "runtime_owned": false,
+        "runtime_execute": false
       },
       {
         "name": "check_payment_lines",
@@ -10702,6 +10858,17 @@
         "definition": "CREATE TRIGGER cash_movements_append_only_trigger BEFORE DELETE OR UPDATE ON app.cash_movements FOR EACH ROW EXECUTE FUNCTION private.reject_financial_history_mutation()"
       },
       {
+        "schema": "app",
+        "table": "member_insurance_periods",
+        "name": "check_member_insurance_payment",
+        "function": "check_member_insurance_payment",
+        "before": true,
+        "row_level": true,
+        "on_insert": true,
+        "enabled": "O",
+        "definition": "CREATE TRIGGER check_member_insurance_payment BEFORE INSERT ON app.member_insurance_periods FOR EACH ROW EXECUTE FUNCTION private.check_member_insurance_payment()"
+      },
+      {
         "schema": "private",
         "table": "gym_subscription_payments",
         "name": "convert_approval_trial",
@@ -10975,6 +11142,17 @@
         "on_insert": false,
         "enabled": "O",
         "definition": "CREATE TRIGGER payment_replacements_append_only_trigger BEFORE DELETE OR UPDATE ON app.payment_replacements FOR EACH ROW EXECUTE FUNCTION private.reject_financial_history_mutation()"
+      },
+      {
+        "schema": "app",
+        "table": "payment_reversals",
+        "name": "payment_reversal_cancel_insurance",
+        "function": "cancel_member_insurance_payment",
+        "before": false,
+        "row_level": true,
+        "on_insert": true,
+        "enabled": "O",
+        "definition": "CREATE TRIGGER payment_reversal_cancel_insurance AFTER INSERT ON app.payment_reversals FOR EACH ROW EXECUTE FUNCTION private.cancel_member_insurance_payment()"
       },
       {
         "schema": "app",
@@ -12456,6 +12634,28 @@
       "with_check": "(EXISTS ( SELECT 1\n   FROM app.member_import_drafts draft\n  WHERE ((draft.id = member_import_rows.draft_id) AND (draft.organization_id = member_import_rows.organization_id) AND (draft.created_by_auth_user_id = (NULLIF(( SELECT current_setting('gymtrack.auth_user_id'::text, true) AS current_setting), ''::text))::uuid) AND (draft.organization_id = ANY (( SELECT private.actor_owner_organization_ids() AS actor_owner_organization_ids)::uuid[])))))"
     },
     {
+      "tablename": "member_insurance_periods",
+      "policyname": "credential_gate_business_access",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "gymtrack_runtime"
+      ],
+      "cmd": "ALL",
+      "qual": "( SELECT private.credential_gate_allows_business_access() AS credential_gate_allows_business_access)",
+      "with_check": "( SELECT private.credential_gate_allows_business_access() AS credential_gate_allows_business_access)"
+    },
+    {
+      "tablename": "member_insurance_periods",
+      "policyname": "member_insurance_staff_select",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "gymtrack_runtime"
+      ],
+      "cmd": "SELECT",
+      "qual": "((organization_id = ANY (( SELECT private.actor_owner_organization_ids() AS actor_owner_organization_ids)::uuid[])) OR (EXISTS ( SELECT 1\n   FROM app.customers customer\n  WHERE ((customer.organization_id = member_insurance_periods.organization_id) AND (customer.id = member_insurance_periods.customer_id)))))",
+      "with_check": null
+    },
+    {
       "tablename": "member_reminders",
       "policyname": "credential_gate_business_access",
       "permissive": "RESTRICTIVE",
@@ -13911,6 +14111,15 @@
           "refusal_reason",
           "customer_id"
         ]
+      },
+      {
+        "name": "member_insurance_periods",
+        "select": false,
+        "insert": false,
+        "update": false,
+        "delete": false,
+        "insertColumns": [],
+        "updateColumns": []
       },
       {
         "name": "member_reminders",
