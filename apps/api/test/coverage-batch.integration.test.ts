@@ -1,6 +1,7 @@
 import { type INestApplication } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
+import { sql } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { AdminLifecycleModule } from '../src/admin-lifecycle/admin-lifecycle.module.js';
@@ -34,8 +35,18 @@ import { SetupChecklistModule } from '../src/setup-checklist/setup-checklist.mod
 import { SitesModule } from '../src/sites/sites.module.js';
 import { StaffRolesModule } from '../src/staff-roles/staff-roles.module.js';
 import { StaffModule } from '../src/staff/staff.module.js';
-import { startCustomerPostgres, type CustomerPostgresHarness } from './support/customer-postgres-harness.js';
-import { forbiddenBody, memberApi, notFoundBody } from './support/member-rbac-support.js';
+import { getActiveTelemetryRuntime, setActiveTelemetryRuntime } from '../src/telemetry/telemetry.runtime.js';
+import {
+  expectDatabaseCode,
+  startCustomerPostgres,
+  type CustomerPostgresHarness,
+} from './support/customer-postgres-harness.js';
+import {
+  forbiddenBody,
+  inactiveBody,
+  memberApi,
+  notFoundBody,
+} from './support/member-rbac-support.js';
 import { overviewSections } from './support/overview-sections.js';
 import { csvRecords, zipEntries } from './support/zip-entries.js';
 
@@ -365,6 +376,61 @@ const counts = async (admin: Admin, gym: Gym) => {
       (SELECT count(*)::int FROM private.idempotency_requests WHERE organization_id = ${gym.org}) AS requests`;
   if (!row) throw new Error('Counts fixture query returned no row');
   return row;
+};
+
+type ImportedRow = {
+  customerId: string;
+  fullName: string;
+  memberCode: number;
+};
+
+const csvHeader = ['Nom complet', 'Téléphone', 'Email', 'Formule', 'Date de fin'];
+
+function importCsv(rows: Array<Array<string | null | undefined>>): Buffer {
+  const lines = [csvHeader, ...rows.map((row) => row.map((cell) => cell ?? ''))];
+  return Buffer.from(
+    lines.map((line) => line.map((cell) => `"${String(cell).replaceAll('"', '""')}"`).join(';')).join('\r\n'),
+    'utf8',
+  );
+}
+
+const uploadDraft = (app: INestApplication, gym: Gym, file: Buffer) =>
+  memberApi(app, gym.owner, gym.org)
+    .post(`/member-imports/drafts?siteId=${gym.sites.casa}`)
+    .set('Content-Type', 'text/csv')
+    .set('X-Import-Filename', 'membres.csv')
+    .send(file);
+
+const confirmImport = (app: INestApplication, gym: Gym, draftId: string) =>
+  memberApi(app, gym.owner, gym.org).post(`/member-imports/drafts/${draftId}/import`);
+
+const undoPreview = (app: INestApplication, gym: Gym, draftId: string) =>
+  memberApi(app, gym.owner, gym.org)
+    .get(`/member-imports/drafts/${draftId}/undo-preview?group=kept&after=0`);
+
+const undoImport = (app: INestApplication, gym: Gym, draftId: string) =>
+  memberApi(app, gym.owner, gym.org).post(`/member-imports/drafts/${draftId}/undo`);
+
+const importedRows = (admin: Admin, gym: Gym, draftId: string) => admin<ImportedRow[]>`
+  SELECT r.customer_id AS "customerId", c.full_name AS "fullName", c.member_code AS "memberCode"
+  FROM app.member_import_rows r
+  JOIN app.customers c ON c.organization_id = r.organization_id AND c.id = r.customer_id
+  WHERE r.organization_id = ${gym.org} AND r.draft_id = ${draftId}
+  ORDER BY r.row_number`;
+
+const countStatements = async <T>(work: () => Promise<T>) => {
+  const previous = getActiveTelemetryRuntime();
+  let statements = 0;
+  setActiveTelemetryRuntime({
+    reportUnexpectedError: () => undefined,
+    countDatabaseStatement: () => { statements += 1; },
+    traceDatabaseOperation: async (_operation, run) => run(() => undefined),
+  });
+  try {
+    return { result: await work(), statements };
+  } finally {
+    setActiveTelemetryRuntime(previous);
+  }
 };
 
 const coverageHistory = async (app: INestApplication, gym: Gym): Promise<CoverageHistoryItem[]> => {
@@ -1539,6 +1605,445 @@ describe('bulk coverage on real PostgreSQL', () => {
       memberships: 2,
       periods: 1,
       payments: 0,
+    });
+  });
+
+  it('AC10 keeps an imported member with reason edit when bulk coverage is followed by import undo', async () => {
+    const gym = await createGym(admin, 'AC10');
+    const day = await today(admin);
+    const endDate = addCalendarDays(day, 60);
+    const uploaded = await uploadDraft(
+      app,
+      gym,
+      importCsv([['Membre Importe', nextPhone(), null, null, null]]),
+    ).expect(201);
+    const draftId = String(uploaded.body.id);
+    await confirmImport(app, gym, draftId).expect(200);
+    const imported = await importedRows(admin, gym, draftId);
+    expect(imported).toHaveLength(1);
+    const member = imported[0]!;
+    expect(await membershipRows(admin, gym)).toEqual([]);
+
+    const saved = await assign(app, gym, {
+      planId: gym.plans.paid,
+      endDate,
+      memberIds: [member.customerId],
+    }).expect(200);
+    expect(saved.body).toEqual({ state: 'assigned', count: 1 });
+    expect(await membershipRows(admin, gym)).toEqual([
+      expect.objectContaining({
+        customerId: member.customerId,
+        siteId: gym.sites.casa,
+        planId: gym.plans.paid,
+        startDate: day,
+        endDate,
+        status: 'active',
+        imported: true,
+      }),
+    ]);
+
+    const keptPreview = await undoPreview(app, gym, draftId).expect(200);
+    expect(keptPreview.body).toMatchObject({
+      state: 'available',
+      removable: 0,
+      kept: 1,
+      keptByReason: { payment: 0, archive: 0, move: 0, message: 0, group: 0, edit: 1 },
+      members: [{
+        memberCode: member.memberCode,
+        fullName: member.fullName,
+        reason: 'edit',
+      }],
+    });
+
+    const undone = await undoImport(app, gym, draftId).expect(200);
+    expect(undone.body).toMatchObject({
+      draftId,
+      status: 'imported',
+      undo: { state: 'done', removed: 0, kept: 1 },
+    });
+    const remaining = await admin<{ id: string }[]>`
+      SELECT id FROM app.customers WHERE organization_id = ${gym.org}`;
+    expect(remaining.map((row) => row.id)).toEqual([member.customerId]);
+    expect(await membershipRows(admin, gym)).toEqual([
+      expect.objectContaining({
+        customerId: member.customerId,
+        siteId: gym.sites.casa,
+        planId: gym.plans.paid,
+        startDate: day,
+        endDate,
+        status: 'active',
+        imported: true,
+      }),
+    ]);
+  });
+
+  it('protects free, future, unpaid and closure-extended memberships and refuses yesterday', async () => {
+    const gym = await createGym(admin, 'Protected');
+    const day = await today(admin);
+    const endDate = addCalendarDays(day, 90);
+    const members = await addMembers(admin, gym, [
+      { firstName: 'Libre', lastName: 'Membre' },
+      { firstName: 'Futur', lastName: 'Membre' },
+      { firstName: 'Impaye', lastName: 'Membre' },
+      { firstName: 'Ferme', lastName: 'Membre', site: 'rabat' },
+      { firstName: 'Nouveau', lastName: 'Membre' },
+    ]);
+    const [free, future, unpaid, closed, plain] = members;
+    if (!free || !future || !unpaid || !closed || !plain) throw new Error('Missing protected fixture');
+    const freeEnd = addCalendarDays(day, 20);
+    const futureEnd = addCalendarDays(day, 40);
+    const unpaidPeriodEnd = calendarAnniversary(day, 1);
+    const unpaidEnd = addCalendarDays(unpaidPeriodEnd, -1);
+    await seedMembership(admin, gym, free.id, {
+      planId: gym.plans.free,
+      startDate: day,
+      endDate: freeEnd,
+    });
+    await seedMembership(admin, gym, future.id, {
+      planId: gym.plans.paid,
+      startDate: addCalendarDays(day, 10),
+      endDate: futureEnd,
+    });
+    const unpaidMembership = await seedMembership(admin, gym, unpaid.id, {
+      planId: gym.plans.paid,
+      startDate: day,
+      endDate: unpaidEnd,
+    });
+    await seedPeriod(admin, gym, unpaid.id, unpaidMembership, {
+      startsOn: day,
+      endsOnExclusive: unpaidPeriodEnd,
+      dueDate: day,
+      priceMinor: 20000,
+      status: 'expected',
+    });
+    const closedStart = addCalendarDays(day, 8);
+    const closedClosureEnd = addCalendarDays(day, 12);
+    const oldClosedEnd = addCalendarDays(day, 10);
+    await seedMembership(admin, gym, closed.id, {
+      planId: gym.plans.paid,
+      site: 'rabat',
+      startDate: day,
+      endDate: oldClosedEnd,
+    });
+    const closure = await memberApi(app, gym.owner, gym.org)
+      .post('/closures')
+      .set('Idempotency-Key', randomUUID())
+      .send({
+        siteId: gym.sites.rabat,
+        startsOn: closedStart,
+        endsOn: closedClosureEnd,
+        reason: 'Travaux',
+      })
+      .expect(201);
+    const closureId = String(closure.body.closure.id);
+    const extended = await memberApi(app, gym.owner, gym.org)
+      .post(`/closures/${closureId}/extend`)
+      .set('Idempotency-Key', randomUUID())
+      .send({})
+      .expect(200);
+    const closedEnd = addCalendarDays(oldClosedEnd, 3);
+    expect(extended.body).toMatchObject({
+      extendedCount: 1,
+      alreadyExtended: 0,
+      skippedCount: 0,
+      extended: [{
+        lostDays: 3,
+        beforeEndDate: oldClosedEnd,
+        afterEndDate: closedEnd,
+      }],
+    });
+    const expectedProtected: ProtectedMember[] = [
+      {
+        id: free.id,
+        memberCode: String(free.memberCode),
+        fullName: 'Libre Membre',
+        siteId: gym.sites.casa,
+        reason: 'covered',
+        coveredUntil: freeEnd,
+      },
+      {
+        id: future.id,
+        memberCode: String(future.memberCode),
+        fullName: 'Futur Membre',
+        siteId: gym.sites.casa,
+        reason: 'covered',
+        coveredUntil: futureEnd,
+      },
+      {
+        id: unpaid.id,
+        memberCode: String(unpaid.memberCode),
+        fullName: 'Impaye Membre',
+        siteId: gym.sites.casa,
+        reason: 'covered',
+        coveredUntil: unpaidEnd,
+      },
+      {
+        id: closed.id,
+        memberCode: String(closed.memberCode),
+        fullName: 'Ferme Membre',
+        siteId: gym.sites.rabat,
+        reason: 'covered',
+        coveredUntil: closedEnd,
+      },
+    ].sort((left, right) => Number(left.memberCode) - Number(right.memberCode));
+    const beforeRows = await membershipRows(admin, gym);
+
+    const previewResponse = await preview(app, gym, {
+      planId: gym.plans.paid,
+      endDate,
+      selection: { memberIds: [free.id, future.id, unpaid.id, closed.id, plain.id] },
+    }).expect(200);
+    const previewResult: CoveragePreview = previewResponse.body;
+    expect(previewResult).toEqual({
+      selected: 5,
+      change: [plain.id],
+      protected: expectedProtected,
+      missing: 0,
+      plan: { id: gym.plans.paid, name: 'Mensuel' },
+      endDate,
+    });
+
+    const changedResponse = await assign(app, gym, {
+      planId: gym.plans.paid,
+      endDate,
+      memberIds: [free.id, future.id, unpaid.id, closed.id, plain.id],
+    }).expect(200);
+    const changed: CoverageChanged = changedResponse.body;
+    expect(changed).toEqual({
+      state: 'changed',
+      change: [plain.id],
+      protected: expectedProtected,
+      missing: 0,
+    });
+    expect(await membershipRows(admin, gym)).toEqual(beforeRows);
+
+    const yesterday = addCalendarDays(day, -1);
+    for (const response of [
+      await preview(app, gym, {
+        planId: gym.plans.paid,
+        endDate: yesterday,
+        selection: { memberIds: [plain.id] },
+      }).expect(400),
+      await assign(app, gym, {
+        planId: gym.plans.paid,
+        endDate: yesterday,
+        memberIds: [plain.id],
+      }).expect(400),
+    ]) {
+      expect(response.body).toMatchObject({ statusCode: 400, code: 'VALIDATION_ERROR' });
+    }
+    expect(await membershipRows(admin, gym)).toEqual(beforeRows);
+    expect(await counts(admin, gym)).toMatchObject({
+      members: 5,
+      memberships: 4,
+      periods: 1,
+      payments: 0,
+    });
+  });
+
+  it('assigns 500 members in one request', async () => {
+    const gym = await createGym(admin, '500');
+    const day = await today(admin);
+    const endDate = addCalendarDays(day, 60);
+    const members = await addMembers(
+      admin,
+      gym,
+      Array.from({ length: 500 }, (_, index) => ({
+        firstName: 'Grand',
+        lastName: `Lot ${index + 1}`,
+      })),
+    );
+    const memberIds = members.map((member) => member.id);
+
+    const previewResponse = await preview(app, gym, {
+      planId: gym.plans.paid,
+      endDate,
+      selection: { memberIds },
+    }).expect(200);
+    const previewResult: CoveragePreview = previewResponse.body;
+    expect(previewResult.selected).toBe(500);
+    expect(previewResult.change).toEqual(memberIds);
+    expect(previewResult.protected).toEqual([]);
+    expect(previewResult.missing).toBe(0);
+
+    const saved = await assign(app, gym, {
+      planId: gym.plans.paid,
+      endDate,
+      memberIds,
+    }).expect(200);
+    expect(saved.body).toEqual({ state: 'assigned', count: 500 });
+    const rows = await membershipRows(admin, gym);
+    expect(rows).toHaveLength(500);
+    expect(rows.every((row) =>
+      row.siteId === gym.sites.casa
+      && row.planId === gym.plans.paid
+      && row.startDate === day
+      && row.endDate === endDate
+      && row.status === 'active'
+      && row.imported)).toBe(true);
+    expect(await counts(admin, gym)).toMatchObject({
+      members: 500,
+      memberships: 500,
+      periods: 0,
+      payments: 0,
+      events: 1,
+      requests: 1,
+    });
+  });
+
+  it('AC12 denies staff, other gyms, direct runtime SQL and a suspended gym without writing', async () => {
+    const [gym, other] = [await createGym(admin, 'AC12'), await createGym(admin, 'AC12 other')];
+    const day = await today(admin);
+    const endDate = addCalendarDays(day, 60);
+    const member = await addMember(admin, gym, { firstName: 'Protege', lastName: 'Membre' });
+    const body = { planId: gym.plans.paid, endDate, memberIds: [member.id] };
+    const selection = { memberIds: [member.id] };
+    const before = await counts(admin, gym);
+
+    for (const user of [
+      gym.staff.manager,
+      gym.staff.cashier,
+      gym.staff.desk,
+      gym.staff.rabatDesk,
+      gym.staff.revokedOwner,
+    ]) {
+      await preview(app, gym, { planId: gym.plans.paid, endDate, selection }, { user })
+        .expect(403, forbiddenBody);
+      await assign(app, gym, body, { user }).expect(403, forbiddenBody);
+    }
+    await preview(app, gym, { planId: gym.plans.paid, endDate, selection }, { user: other.owner })
+      .expect(403, forbiddenBody);
+    await assign(app, gym, body, { user: other.owner }).expect(403, forbiddenBody);
+    await preview(
+      app,
+      gym,
+      { planId: gym.plans.paid, endDate, selection },
+      { user: other.owner, org: other.org },
+    ).expect(404, notFoundBody);
+    await assign(
+      app,
+      gym,
+      body,
+      { user: other.owner, org: other.org },
+    ).expect(404, notFoundBody);
+
+    const internalFailure = await database.withIdentityWrite(gym.owner, (tx) => tx.execute(sql`
+      SELECT * FROM private.coverage_batch_members(
+        ${gym.org}::uuid,
+        ARRAY[${member.id}::uuid]
+      )`)).then(() => undefined, (error: unknown) => error);
+    expectDatabaseCode(internalFailure, '42501');
+    const insertFailure = await database.withIdentityWrite(gym.owner, (tx) => tx.execute(sql`
+      INSERT INTO app.memberships (
+        organization_id, site_id, customer_id, membership_plan_id,
+        start_date, end_date, status, imported_from_file
+      ) VALUES (
+        ${gym.org}::uuid, ${gym.sites.casa}::uuid, ${member.id}::uuid,
+        ${gym.plans.paid}::uuid, ${day}::date, ${endDate}::date, 'active', true
+      )`)).then(() => undefined, (error: unknown) => error);
+    expectDatabaseCode(insertFailure, '42501');
+    expect(await counts(admin, gym)).toEqual(before);
+
+    await admin`UPDATE app.organizations SET status = 'suspended' WHERE id = ${gym.org}`;
+    await preview(app, gym, { planId: gym.plans.paid, endDate, selection })
+      .expect(409, inactiveBody);
+    await assign(app, gym, body).expect(409, inactiveBody);
+    expect(await counts(admin, gym)).toEqual(before);
+    expect(await membershipRows(admin, gym)).toEqual([]);
+  });
+
+  it('AC14 stays within the agreed statements and keeps the list cost unchanged by the filter', async () => {
+    const gym = await createGym(admin, 'AC14');
+    const day = await today(admin);
+    const endDate = addCalendarDays(day, 60);
+    const members = await addMembers(admin, gym, [
+      { firstName: 'Premier', lastName: 'Membre' },
+      { firstName: 'Deuxieme', lastName: 'Membre' },
+      { firstName: 'Inactif', lastName: 'Membre', status: 'inactive' },
+    ]);
+    const [first, second, inactive] = members;
+    if (!first || !second || !inactive) throw new Error('Missing statement fixture');
+
+    const unfiltered = await countStatements(() =>
+      memberApi(app, gym.owner, gym.org).get('/members').expect(200));
+    const filtered = await countStatements(() =>
+      memberApi(app, gym.owner, gym.org).get('/members?coverage=none').expect(200));
+    expect(filtered.statements).toBe(unfiltered.statements);
+
+    const previewIds = await countStatements(() =>
+      preview(app, gym, {
+        planId: gym.plans.paid,
+        endDate,
+        selection: { memberIds: [first.id, second.id] },
+      }).expect(200));
+    expect(previewIds.result.body).toMatchObject({
+      selected: 2,
+      change: [first.id, second.id],
+      protected: [],
+      missing: 0,
+    });
+    expect(previewIds.statements).toBe(3);
+
+    const previewFilter = await countStatements(() =>
+      preview(app, gym, {
+        planId: gym.plans.paid,
+        endDate,
+        selection: { filter: { status: 'active', coverage: 'none' } },
+      }).expect(200));
+    expect(previewFilter.result.body).toMatchObject({
+      selected: 2,
+      change: [first.id, second.id],
+      protected: [],
+      missing: 0,
+    });
+    expect(previewFilter.statements).toBe(4);
+
+    const key = randomUUID();
+    const changed = await countStatements(() =>
+      assign(app, gym, {
+        planId: gym.plans.paid,
+        endDate,
+        memberIds: [first.id, inactive.id],
+      }, { key }).expect(200));
+    expect(changed.result.body).toMatchObject({
+      state: 'changed',
+      change: [first.id],
+      missing: 0,
+      protected: [expect.objectContaining({
+        id: inactive.id,
+        memberCode: String(inactive.memberCode),
+        fullName: 'Inactif Membre',
+        siteId: gym.sites.casa,
+        reason: 'inactive',
+        coveredUntil: null,
+      })],
+    });
+    expect(changed.statements).toBe(5);
+
+    const saved = await countStatements(() =>
+      assign(app, gym, {
+        planId: gym.plans.paid,
+        endDate,
+        memberIds: [first.id],
+      }, { key }).expect(200));
+    expect(saved.result.body).toEqual({ state: 'assigned', count: 1 });
+    expect(saved.statements).toBe(6);
+
+    const replayed = await countStatements(() =>
+      assign(app, gym, {
+        planId: gym.plans.paid,
+        endDate,
+        memberIds: [first.id],
+      }, { key }).expect(200));
+    expect(replayed.result.body).toEqual({ state: 'assigned', count: 1 });
+    expect(replayed.statements).toBe(4);
+    expect(await counts(admin, gym)).toMatchObject({
+      members: 3,
+      memberships: 1,
+      periods: 0,
+      payments: 0,
+      events: 1,
+      requests: 1,
     });
   });
 });
