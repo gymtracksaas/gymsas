@@ -28,9 +28,9 @@ test("Owner setup checklist starts empty, follows real data, hides, reopens and 
       await page.goto(`${LOCAL_WEB_URL}/dashboard?organization=${freshOrganizationId}`);
       const checklist = page.getByRole("region", { name: "Bien démarrer votre salle" });
       await expect(checklist).toBeVisible();
-      await expect(checklist.getByRole("status").filter({ hasText: "0 sur 6 étapes terminées" })).toBeVisible();
+      await expect(checklist.getByRole("status").filter({ hasText: "0 sur 7 étapes terminées" })).toBeVisible();
       const steps = checklist.getByRole("listitem");
-      await expect(steps).toHaveCount(6);
+      await expect(steps).toHaveCount(7);
       await expect(steps.first()).toContainText("Informations de la salle");
       await expect(steps.first().getByRole("link", { name: "Ouvrir Ma salle", exact: true }))
         .toHaveAttribute("href", `/dashboard/gym?organization=${freshOrganizationId}`);
@@ -100,6 +100,31 @@ test("Owner setup checklist starts empty, follows real data, hides, reopens and 
         .getByRole("listitem").filter({ hasText: "Équipe et rôles" });
       await expect(staffedItem.getByText("Terminé", { exact: true })).toBeVisible();
       await expect(staffedItem.getByRole("button", { name: "Ignorer cette étape", exact: true })).toHaveCount(0);
+    });
+
+    await test.step("the owner chooses an insurance type, rejects zero and verifies saved terms at 390px", async () => {
+      await page.goto(`${LOCAL_WEB_URL}/dashboard/gym?organization=${returningOrganizationId}`);
+      const insurance = page.getByRole("region", { name: "Assurance" });
+      await insurance.getByRole("checkbox", { name: "Activer l’assurance" }).check();
+      await insurance.getByLabel("Type d’assurance").selectOption("yearly");
+      await expect(insurance.getByText("Début le 15 mars 2027 : valable jusqu’au 14 mars 2028 inclus.")).toBeVisible();
+      await insurance.getByLabel("Prix (MAD)").fill("0");
+      await insurance.getByRole("button", { name: "Confirmer les réglages" }).click();
+      await expect(insurance.getByRole("alert")).toContainText("strictement supérieur");
+      await insurance.getByLabel("Prix (MAD)").fill("100");
+      await insurance.getByLabel("Conditions").selectOption("required");
+      await insurance.getByRole("button", { name: "Confirmer les réglages" }).click();
+      await expect(insurance.getByRole("status")).toContainText("enregistrés");
+      await page.reload();
+      await expect(insurance.getByLabel("Type d’assurance")).toHaveValue("yearly");
+      await expect(insurance.getByLabel("Prix (MAD)")).toHaveValue("100.00");
+      await insurance.getByLabel("Type d’assurance").selectOption("calendar");
+      await expect(insurance.getByText("Payée le 15 mars 2027 : valable jusqu’au 31 décembre 2027 inclus.")).toBeVisible();
+      await insurance.getByLabel("Type d’assurance").selectOption("once");
+      await expect(insurance.getByText("Payée le 15 mars 2027 : valable à vie.")).toBeVisible();
+      await insurance.getByRole("checkbox", { name: "Activer l’assurance" }).uncheck();
+      await insurance.getByRole("button", { name: "Confirmer les réglages" }).click();
+      await expect(insurance.getByRole("status")).toContainText("enregistrés");
     });
 
     await test.step("skipping the optional staff step survives reload and hiding the list keeps it hidden", async () => {

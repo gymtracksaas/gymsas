@@ -119,6 +119,11 @@ export const setupChecklistCopy: {
       },
       action: { fr: "Ouvrir les promotions", darija: "Ft7 les promotions" },
     },
+    insurance: {
+      title: { fr: "Assurance", darija: "L'assurance" },
+      guide: { fr: "Choisissez le type, le prix et les conditions de votre assurance. Cette étape est facultative.", darija: "Khtar no3, taman w chorot dyal l'assurance. Had lkhatwa ikhtiyariya." },
+      action: { fr: "Configurer l'assurance", darija: "Configure l'assurance" },
+    },
     payment: {
       title: { fr: "Premier encaissement", darija: "Awwel khlass" },
       guide: {
@@ -136,6 +141,7 @@ export const setupChecklistStepPaths: Record<SetupChecklistStep, string> = {
   member: "/dashboard/members",
   staff: "/dashboard/staff",
   offers: "/dashboard/promotions",
+  insurance: "/dashboard/gym",
   payment: "/dashboard/payments",
 };
 

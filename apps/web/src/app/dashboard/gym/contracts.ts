@@ -7,6 +7,33 @@ export const GYM_ADDRESS_MAX_LENGTH = 300;
 export const UNCERTAIN_SAVE_MESSAGE =
   "La connexion a été interrompue pendant l’enregistrement. Rechargez la page pour vérifier ce qui a été enregistré.";
 
+export interface InsuranceSettings {
+  enabled: boolean;
+  kind: "once" | "yearly" | "calendar";
+  priceMinor: string | null;
+  required: boolean;
+}
+
+export function parseInsuranceSettings(value: unknown): InsuranceSettings {
+  const row = asRecord(value);
+  if (!row || typeof row.enabled !== "boolean" || typeof row.required !== "boolean"
+    || (row.kind !== "once" && row.kind !== "yearly" && row.kind !== "calendar")) {
+    throw new Error("Invalid insurance settings");
+  }
+  const priceMinor = row.priceMinor;
+  if (priceMinor === null) {
+    if (row.enabled) throw new Error("Invalid insurance price");
+  } else if (typeof priceMinor !== "string" || !/^[1-9][0-9]{0,11}$/.test(priceMinor)) throw new Error("Invalid insurance price");
+  return { enabled: row.enabled, kind: row.kind, priceMinor, required: row.required };
+}
+
+export function insurancePriceMinor(value: string): string | null {
+  const match = /^(0|[1-9][0-9]{0,9})(?:[.,]([0-9]{1,2}))?$/.exec(value.trim());
+  if (!match) return null;
+  const minor = `${match[1]}${(match[2] ?? "").padEnd(2, "0")}`.replace(/^0+/, "");
+  return minor || null;
+}
+
 export interface GymDetails {
   id: string;
   name: string;
@@ -14,6 +41,7 @@ export interface GymDetails {
   email: string | null;
   address: string | null;
   logoVersion: string | null;
+  insurance?: InsuranceSettings;
 }
 
 export interface GymDetailsDraft {
@@ -56,6 +84,7 @@ export function parseGymDetails(value: unknown): GymDetails {
     email: optionalText(row.email),
     address: optionalText(row.address),
     logoVersion: rawLogo,
+    ...(row.insurance === undefined ? {} : { insurance: parseInsuranceSettings(row.insurance) }),
   };
 }
 

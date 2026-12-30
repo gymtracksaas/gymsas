@@ -13,6 +13,7 @@ import { RetryLedger } from "../payments/ledger-retry";
 import { saveGymDetailsAction } from "./actions";
 import { GYM_PATH, parseGymDetails } from "./contracts";
 import { GymDetailsForm } from "./gym-details-form";
+import { InsuranceForm } from "./insurance-form";
 import { GymExportCard } from "./gym-export-card";
 import { GymLogoField } from "./gym-logo-field";
 import { ReopenSetupChecklistButton } from "./reopen-setup-checklist-button";
@@ -79,6 +80,7 @@ export default async function GymPage({
           readOnly={readOnly}
           saveAction={saveGymDetailsAction}
         />
+        {result.data.insurance ? <InsuranceForm key={`insurance-${organizationId}`} initial={result.data.insurance} organizationId={organizationId} readOnly={readOnly} /> : null}
         {!readOnly ? (
           <Card aria-labelledby="room-setup-heading" className="flex flex-col gap-3 rounded-2xl p-5 sm:p-6">
             <div className="flex flex-col gap-1">

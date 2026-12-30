@@ -25,6 +25,16 @@ export class GymDetailsController {
     );
   }
 
+  @Patch('insurance')
+  @CredentialGateInTransaction()
+  updateInsurance(
+    @CurrentUser() user: AuthenticatedUser,
+    @Headers('x-organization-id') organization: unknown,
+    @Body() body: unknown,
+  ) {
+    return this.details.updateInsurance(user, organization, body);
+  }
+
   @Patch()
   @CredentialGateInTransaction()
   update(

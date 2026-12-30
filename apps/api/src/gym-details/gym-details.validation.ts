@@ -1,4 +1,6 @@
 import { CustomerDomainError, invalidRequest } from '../customer-domain/errors/customer-domain.error.js';
+import { bodyRecord } from '../customer-domain/validation/body.js';
+import { boolean, enumValue } from '../customer-domain/validation/scalars.js';
 import { normalizePhone } from '../customer-domain/validation/phone.js';
 
 const GYM_NAME_MIN_LENGTH = 2;
@@ -12,6 +14,7 @@ export type GymDetails = {
   email: string | null;
   address: string | null;
   logoVersion: string | null;
+  insurance?: InsuranceSettings;
 };
 
 export type GymDetailsUpdate = {
@@ -72,4 +75,23 @@ export function parseGymDetailsUpdate(body: unknown): GymDetailsUpdate {
     ...(Object.hasOwn(record, 'phone') ? { phone: normalizeGymPhone(record.phone) } : {}),
     ...(Object.hasOwn(record, 'address') ? { address: normalizeGymAddress(record.address) } : {}),
   };
+}
+
+export type InsuranceSettings = {
+  enabled: boolean;
+  kind: 'once' | 'yearly' | 'calendar';
+  priceMinor: string | null;
+  required: boolean;
+};
+
+export const defaultInsuranceSettings: InsuranceSettings = { enabled: false, kind: 'once', priceMinor: null, required: false };
+
+export function parseInsuranceSettings(value: unknown): InsuranceSettings {
+  const body = bodyRecord(value, ['enabled', 'kind', 'priceMinor', 'required']);
+  const enabled = boolean(body.enabled);
+  const priceMinor = body.priceMinor;
+  if (priceMinor === null) {
+    if (enabled) invalidRequest();
+  } else if (typeof priceMinor !== 'string' || !/^[1-9][0-9]{0,11}$/.test(priceMinor)) invalidRequest();
+  return { enabled, kind: enumValue(['once', 'yearly', 'calendar'])(body.kind), priceMinor, required: boolean(body.required) };
 }

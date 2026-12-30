@@ -158,6 +158,8 @@ describe('gym export on real PostgreSQL', () => {
     const gym = await createGym(admin, 'Atlas Export');
     const other = await createGym(admin, 'Autre Salle');
     await collectAndCancel(gym);
+    await admin`INSERT INTO app.organization_insurance_settings (organization_id, enabled, kind, price_minor, required)
+      VALUES (${gym.org}, true, 'yearly', 12500, true), (${other.org}, true, 'calendar', 9000, false)`;
     const paid = await payGymtrack(admin, gym, 'Pro');
     const otherPaid = await payGymtrack(admin, other, 'Offre Voisine');
 
@@ -168,7 +170,8 @@ describe('gym export on real PostgreSQL', () => {
     expect(headers['cache-control']).toBe('private, no-store');
     expect([...files.keys()]).toEqual(['LISEZ-MOI.txt', ...exportFiles.map((file) => file.name), 'historique.csv']);
     expect(files.get('LISEZ-MOI.txt')).toContain('Atlas Export');
-    expect(records(files, 'salle.csv')).toMatchObject([{ 'Nom': 'Atlas Export', 'État': 'Active' }]);
+    expect(records(files, 'salle.csv')).toMatchObject([{ 'Nom': 'Atlas Export', 'État': 'Active', 'Assurance activée': 'Oui',
+      'Type d’assurance': '12 mois', 'Prix de l’assurance (MAD)': '125,00', 'Assurance obligatoire': 'Oui' }]);
     expect(records(files, 'membres.csv')).toMatchObject([
       { 'Matricule': '100', 'Prénom': "'=1+1", 'Nom': 'سارة', 'Téléphone': "'+212600000001", 'État': 'Actif', 'Archivé le': '' },
       { 'Matricule': '101', 'Prénom': 'Zoé', 'État': 'Archivé', 'Archivé le': expect.stringMatching(/^\d{4}-/) },

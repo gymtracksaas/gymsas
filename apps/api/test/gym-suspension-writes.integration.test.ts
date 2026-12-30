@@ -72,6 +72,7 @@ const BUSINESS_TABLES = [
   'offer_plans',
   'offers',
   'organization_cash_settings',
+  'organization_insurance_settings',
   'organization_message_texts',
   'organization_setup_checklists',
   'organizations',
@@ -550,6 +551,12 @@ const routes: Record<string, RouteCase> = ((): Record<string, RouteCase> => {
     'ProfilePhotosController.removeMember': {
       method: 'delete',
       path: `/profile-photos/members/${otherMemberId}`,
+      expected: 'refused',
+    },
+    'GymDetailsController.updateInsurance': {
+      method: 'patch',
+      path: '/gym-details/insurance',
+      body: { enabled: true, kind: 'yearly', priceMinor: '10000', required: true },
       expected: 'refused',
     },
     'GymDetailsController.update': {

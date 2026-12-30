@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { normalizeMoroccanPhoneInput, parseGymDetails, validateGymDetailsInput } from "./contracts.ts";
+import { insurancePriceMinor, normalizeMoroccanPhoneInput, parseGymDetails, validateGymDetailsInput } from "./contracts.ts";
 import { receiptText } from "../deadlines/receipt.ts";
 import { historySentence } from "../history/sentences.ts";
 
@@ -102,4 +102,19 @@ test("historySentence renders settings.organization_updated in French", () => {
     messageText: null,
   });
   assert.match(sentence, /a modifié le nom de la salle/);
+});
+
+test("gym details preserve exact insurance terms and reject zero configured prices", () => {
+  const insurance = { enabled: true, kind: "yearly", priceMinor: "10000", required: true };
+  assert.deepEqual(parseGymDetails({ id: ORG_ID, name: "Atlas Gym", insurance }).insurance, insurance);
+  assert.throws(() => parseGymDetails({ id: ORG_ID, name: "Atlas Gym", insurance: { ...insurance, priceMinor: "0" } }));
+  assert.deepEqual(parseGymDetails({ id: ORG_ID, name: "Atlas Gym", insurance: { enabled: false, kind: "once", priceMinor: null, required: false } }).insurance, { enabled: false, kind: "once", priceMinor: null, required: false });
+});
+
+
+test("insurance price accepts exact dirham amounts without rounding", () => {
+  assert.equal(insurancePriceMinor("100,50"), "10050");
+  assert.equal(insurancePriceMinor("0.01"), "1");
+  assert.equal(insurancePriceMinor("9999999999.99"), "999999999999");
+  for (const invalid of ["0", "0.00", "-1", "1.123", "1e2", "10000000000"]) assert.equal(insurancePriceMinor(invalid), null);
 });

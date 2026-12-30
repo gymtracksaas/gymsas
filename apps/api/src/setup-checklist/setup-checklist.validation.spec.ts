@@ -10,6 +10,8 @@ describe('parseSetupChecklistUpdate', () => {
     { action: 'unskip', step: 'staff' },
     { action: 'skip', step: 'offers' },
     { action: 'unskip', step: 'offers' },
+    { action: 'skip', step: 'insurance' },
+    { action: 'unskip', step: 'insurance' },
   ])('accepts %j', (body) => {
     expect(parseSetupChecklistUpdate(body)).toEqual(body);
   });
