@@ -193,9 +193,9 @@ export class PreparedImportsService {
     `);
     if (!row) throw new CustomerDomainError('INTERNAL_ERROR');
     const { outcome } = row;
+    if (outcome.state === 'prepared') return outcome;
     if (outcome.state === 'not_found') throw new CustomerDomainError('NOT_FOUND');
     if (outcome.state === 'inactive') throw new CustomerDomainError('ORGANIZATION_NOT_ACTIVE');
-    if (outcome.state === 'waiting') throw new CustomerDomainError('PREPARED_IMPORT_WAITING');
-    return outcome;
+    throw new CustomerDomainError('PREPARED_IMPORT_WAITING');
   }
 }
