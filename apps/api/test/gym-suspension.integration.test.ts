@@ -256,6 +256,7 @@ async function snapshotGym(admin: Admin, organizationId: string) {
     payments: await tableRows('payments'),
     settlements: await tableRows('period_settlements'),
     paymentLines: await tableRows('payment_lines'),
+    replacements: await tableRows('payment_replacements'),
     reversals: await tableRows('payment_reversals'),
     cashMovements: await tableRows('cash_movements'),
     cashSettings: await tableRows('organization_cash_settings'),

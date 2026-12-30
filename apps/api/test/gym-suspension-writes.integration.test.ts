@@ -73,6 +73,7 @@ const BUSINESS_TABLES = [
   'organization_setup_checklists',
   'organizations',
   'payment_lines',
+  'payment_replacements',
   'payment_reversals',
   'payments',
   'period_settlements',
@@ -189,6 +190,12 @@ const routes: Record<string, RouteCase> = ((): Record<string, RouteCase> => {
       method: 'post',
       path: `/payments/${paymentId}/returns`,
       body: { amountMinor: '25000', staffMembershipId, source: 'drawer' },
+      expected: 'refused',
+    },
+    'CashCommandController.replace': {
+      method: 'post',
+      path: `/payments/${paymentId}/replacements`,
+      body: { planId, startDate: '2026-12-01', endDate: '2026-12-31', price: '250.00', heldMinor: '25000' },
       expected: 'refused',
     },
     'CashCommandController.policy': {

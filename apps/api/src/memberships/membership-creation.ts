@@ -174,5 +174,6 @@ export async function recordedMembership(
     return { id: membershipId, periodId: await firstPeriodId(tx, scope, membershipId), receipt: null };
   }
   const { periodId, receipt } = await readCashResult(tx, scope, membershipId);
+  if (!receipt.exempt && receipt.paymentId === null) conflict();
   return { id: membershipId, periodId, receipt };
 }

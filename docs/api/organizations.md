@@ -289,7 +289,8 @@ Notifications and announcements in a suspended gym:
   net (MAD)" has the same total as "Montant net" of `paiements.csv`. It has no "Annulé le", so
   use `paiements.csv` to find a Caisse total.
 - `mouvements-de-caisse.csv` holds every [cash movement](payments.md#cancellation-and-money-given-back).
-  Money given back is negative.
+  Money given back is negative. After a correction only the difference is a movement, and
+  `paiements.csv` names the other payment in "Remplace le paiement" and "Remplacé par le paiement".
 - `abonnements.csv` ends with an `Origine` column: `Repris de votre ancien fichier` for an
   imported membership, `GymTrack` otherwise.
 - What the gym paid to Gymtrack comes from `private.owner_gym_subscription_payments` and

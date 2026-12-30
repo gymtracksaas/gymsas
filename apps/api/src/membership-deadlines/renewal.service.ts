@@ -202,7 +202,7 @@ export class RenewalService {
           if (!collectCash) return { id: next.id, periodId: period.id };
           const payment = free
             ? null
-            : await recordCashPayment(tx, scope.organizationId, period.id, period.priceMinor, user.id, next.siteId, period.createdAt);
+            : await recordCashPayment(tx, scope.organizationId, period.id, period.priceMinor, user.id, next.siteId, { recordedAt: period.createdAt });
           return {
             id: next.id,
             periodId: period.id,
