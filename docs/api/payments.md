@@ -127,7 +127,13 @@ change.
   issue that first sells insurance or a fee adds its own write rule.
 - **Before selling one:** these readers join the period and must learn payments without one:
   `private.payment_ledger_first_page`, `private.payment_receipt_details`, the ledger, member
-  and period filters of `financial-read.service.ts`, and `receipt.ts`.
+  and period filters of `financial-read.service.ts`, `receipt.ts`, the "paid since the
+  notice" checks of the automatic archive jobs, "last payment" in `member-limit.ts`,
+  `correct()` in `cash-command.service.ts`, and the last branch of the
+  `payments_staff_select` policy. Test that such a payment keeps a member after an archive
+  notice, and that the Owner can cancel it.
+- **Older labels:** the migration names the line of an existing payment after its plan on that
+  day. The name at the time of the sale was never saved, so a renamed plan shows its new name.
 - **Release order:** apply the migration before the API that reads `app.payment_lines`. The
   previous API keeps working on the new schema.
 
