@@ -464,6 +464,8 @@ test("the insurance filter and collection appear only when the API says insuranc
     "/memberships": page([]), "/membership-periods": page([]),
   })).text;
   assert.match(await profile({ insuranceDue: true }), /Encaisser l’assurance/);
+  const chained = await profile({ insuranceSummary: { status: "paid", endsOn: "2027-01-10", nextStartsOn: "2027-01-11" } });
+  assert.match(chained, /Assurée jusqu’au 10\/01\/2027 Prochaine assurance dès le (?:<!-- -->)?\s*11\/01\/2027/);
   assert.doesNotMatch(await profile({}), /Encaisser l’assurance/);
 });
 
