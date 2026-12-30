@@ -354,6 +354,7 @@ selectedColumns['20261231073000'] = {
   ...selectedColumns['20261231053000'],
   'app.member_insurance_periods': [...selectedColumns['20261231053000']['app.member_insurance_periods'], 'source_period_id'],
 };
+selectedColumns['20261231073100'] = selectedColumns['20261231073000'];
 
 test('financial indexes and policy changes retain all reviewed column grants', () => {
   const before = reviewedSelectColumnsFor('20261212095226');

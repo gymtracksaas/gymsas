@@ -1346,6 +1346,14 @@ export async function inspectCatalog(tx, creatorContract = 'dev') {
             AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog']
             AND has_function_privilege('gymtrack_runtime', p.oid, 'EXECUTE')
             AND NOT has_function_privilege('gymtrack_archive', p.oid, 'EXECUTE'))
+          AND NOT (${history.some(row => row.version === '20261231073100')}
+            AND p.proname = 'can_read_standalone_payment'
+            AND pg_get_function_identity_arguments(p.oid) = 'p_organization_id uuid, p_customer_id uuid, p_collected_site_id uuid'
+            AND p.pronargs = 3 AND p.pronargdefaults = 0 AND NOT p.proretset
+            AND p.prorettype = 'boolean'::regtype AND p.prosecdef AND p.provolatile = 's'
+            AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog']
+            AND has_function_privilege('gymtrack_runtime', p.oid, 'EXECUTE')
+            AND NOT has_function_privilege('gymtrack_archive', p.oid, 'EXECUTE'))
           AND NOT (${history.some(row => row.version === '20261231013000')}
             AND p.proname = 'member_offers'
             AND pg_get_function_identity_arguments(p.oid) = 'p_organization_id uuid, p_site_id uuid, p_member_id uuid, p_new_membership_id uuid'

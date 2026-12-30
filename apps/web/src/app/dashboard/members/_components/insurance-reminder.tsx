@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { formatSiteDate } from "@/lib/format";
+import { insuranceEnglish } from "../../_components/member-message/english";
 import { whatsappDigits, whatsappHref } from "../../_components/member-message/link";
 
 const languages = ["fr", "darija", "en"] as const;
@@ -12,7 +13,7 @@ export function InsuranceReminder({ name, phone, end }: { name: string; phone: s
   const messages: Record<Language, string> = {
     fr: `Bonjour ${name}, ${date ? `votre assurance arrive ou est arrivée à échéance le ${date}.` : "votre assurance n’est pas encore enregistrée."} Merci de passer à l’accueil pour la régler.`,
     darija: `سلام ${name}، ${date ? `التأمين ديالك كيسالي ولا سالا نهار ${date}.` : "التأمين ديالك مازال ما تسجلش."} عافاك دوز عند الاستقبال باش تخلصو.`,
-    en: `Hello ${name}, ${date ? `your insurance is due or expired on ${date}.` : "your insurance has not been recorded yet."} Please visit reception to arrange payment.`,
+    en: insuranceEnglish.reminder(name, date),
   };
   const validPhone = phone && whatsappDigits(phone);
   return <details className="max-w-md space-y-2 text-sm">

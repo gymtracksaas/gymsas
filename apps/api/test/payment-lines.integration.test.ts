@@ -409,6 +409,13 @@ describe('payment lines on real PostgreSQL', () => {
     const unpaid = await collect(gym.manager, later, false);
     expect(unpaid.status).toBe('recorded');
     expect(await linesOf(admin, unpaid.id)).toMatchObject([{ kind: 'insurance', amount: '10000', period: null }]);
+    const readStandalone = (actor: string) => database.withIdentity(actor, tx => tx.execute(sql`
+      SELECT id FROM app.payments WHERE organization_id = ${gym.org}::uuid AND id = ${unpaid.id}::uuid`));
+    expect(await readStandalone(gym.owner)).toHaveLength(1);
+    expect(await readStandalone(gym.manager)).toHaveLength(1);
+    expect(await readStandalone(other.owner)).toHaveLength(0);
+    expect(await readStandalone(limited)).toHaveLength(0);
+
     expect(await admin`SELECT membership_period_id AS period FROM app.period_settlements WHERE organization_id = ${gym.org}`)
       .toEqual([{ period: cash.period }]);
     expect(await paymentsAndLines(admin, gym)).toEqual({ payments: 2, lines: 3 });

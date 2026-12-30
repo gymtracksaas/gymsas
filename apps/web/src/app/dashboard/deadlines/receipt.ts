@@ -1,6 +1,7 @@
 import { formatMad, formatSiteDate, formatSiteDateTime, MOROCCO_TIME_ZONE } from "../../../lib/format.ts";
 import { memberReference, parseMemberCode } from "../../../lib/member-code.ts";
 import { memberFullName } from "../members/contracts.ts";
+import { insuranceEnglish } from "../_components/member-message/english.ts";
 import { receiptWords, type MessageLanguage } from "../_components/member-message/texts.ts";
 import { paidPricesField, priceDifference, type PaidPrices } from "../_lib/price-change.ts";
 import type { ResponseValidator } from "@/lib/api/customer-api";
@@ -171,9 +172,9 @@ export function receiptAmountLine(receipt: ReceiptSummary, language: MessageLang
 }
 
 export function receiptPriceLines({ priceChange, insurance, amountMinor }: Pick<ReceiptSummary, "priceChange" | "insurance"> & Partial<Pick<ReceiptSummary, "amountMinor">>, language: MessageLanguage = "fr"): Array<[string, string]> {
-  const insuranceLabel = language === "fr" ? "Assurance" : language === "en" ? "Insurance" : "التأمين";
-  const membershipLabel = language === "fr" ? "Abonnement" : language === "en" ? "Membership" : "الاشتراك";
-  const notPaid = language === "fr" ? "Non encaissé dans ce reçu" : language === "en" ? "Not collected in this receipt" : "ما تخلصش فهاد الوصل";
+  const insuranceLabel = language === "fr" ? "Assurance" : language === "en" ? insuranceEnglish.insurance : "التأمين";
+  const membershipLabel = language === "fr" ? "Abonnement" : language === "en" ? insuranceEnglish.membership : "الاشتراك";
+  const notPaid = language === "fr" ? "Non encaissé dans ce reçu" : language === "en" ? insuranceEnglish.notCollected : "ما تخلصش فهاد الوصل";
   const insuranceLines: Array<[string, string]> = insurance ? [
     [insuranceLabel, formatMad(insurance.priceMinor)],
     ...(insurance.membershipPaid && amountMinor && !priceChange ? [[membershipLabel, formatMad((BigInt(amountMinor) - BigInt(insurance.priceMinor)).toString())] as [string, string]] : []),
