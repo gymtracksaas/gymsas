@@ -33,6 +33,7 @@ in [members](members.md#register-and-collect) and renewal in
 | `GET /payments/summary` | `payments.summary.read` | none |
 | `POST /membership-periods` | `periods.generate` | `periods.read`, `memberships.read`, `members.read` |
 | `POST /payments` | `payments.collect` | `periods.read`, `memberships.read`, `members.read` |
+| Any payment with `priceChange` | the action of the payment | `payments.price.change` |
 
 - Custom roles need both the stored grant and activation in `RBAC_CUSTOM_ROLE_ACTIONS`,
   which is empty by default. A missing grant is `403`. Custom roles see only assigned
@@ -134,9 +135,9 @@ change.
 
 ## Payment lines
 
-`app.payment_lines` says what each payment is for: `membership`, `discount`, `insurance` or
-`fee`, with a label and an amount. No screen or API answer shows the lines yet. Only the
-[owner's export](organizations.md#gym-data-export) reads them.
+`app.payment_lines` says what each payment is for: `membership`, `discount`, `supplement`,
+`insurance` or `fee`, with a label and an amount. No screen or API answer shows the lines yet.
+Only the [owner's export](organizations.md#gym-data-export) reads them.
 
 - **Who writes them:** the database. A payment for a period that arrives without lines gets
   one membership line at commit, with the plan name and the full amount. Registration,
@@ -161,6 +162,33 @@ change.
   day. The name at the time of the sale was never saved, so a renamed plan shows its new name.
 - **Release order:** apply the migration before the API that reads `app.payment_lines`. The
   previous API keeps working on the new schema.
+
+## Changed price
+
+The Owner, or a role with `payments.price.change`, can take another price than the normal one
+for one payment. No role has the permission until the Owner adds it, and a legacy Manager never
+has it.
+
+- **Request:** registration, new membership, renewal and settlement with `payment: "cash"`, and
+  `POST /payments`, accept `priceChange: { price, reason }`. `price` or `amountMinor` and
+  `quoteVersion` keep meaning the normal price. Without `priceChange` nothing changes, so the
+  web released before it keeps working.
+- **Refused with 400:** `PRICE_CHANGE_INVALID` for a final price that is not above 0 or equals
+  the normal price, `PRICE_CHANGE_REASON_REQUIRED` without a reason (500 characters at most). A
+  free plan and `payment: "later"` are refused too: an unpaid amount gets its new price when it
+  is collected.
+- **What is saved:** `private.record_changed_price_payment` checks the right again, then writes
+  the payment with the final amount and two lines: the membership at its normal price, and
+  "Réduction" or "Supplément" for the difference. The membership and its period keep the normal
+  price, so the next renewal and a payment after a cancellation use it again.
+- **Never with a promotion:** at commit, the reductions and supplements of such a payment must
+  equal exactly the price change.
+- **What is shown:** receipts and `GET /payments/{id}` add `priceChange: { originalMinor,
+  finalMinor }` only when the price was changed. The history keeps one `payment.price_changed`
+  line with both prices, the person and the reason. The reason is only in the history and the
+  export.
+- **Correction:** a replacement payment always takes the normal price.
+- **Cost:** no extra request. A changed payment runs one more statement, a normal one none.
 
 ## Cancellation and money given back
 

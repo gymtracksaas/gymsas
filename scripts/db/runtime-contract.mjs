@@ -316,6 +316,7 @@ reviewedSelectColumns['20261230183000'] = {
   ...reviewedSelectColumns['20261230163000'],
   'app.member_import_drafts': [...reviewedSelectColumns['20261230163000']['app.member_import_drafts'], 'prepared'],
 };
+reviewedSelectColumns['20261230213000'] = reviewedSelectColumns['20261230183000'];
 
 /**
  * The reviewed column-scoped SELECT pins of one catalog version.

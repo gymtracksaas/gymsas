@@ -81,6 +81,7 @@ export const staffRolePermissionKeys = [
   'periods.generate',
   'payments.read',
   'payments.collect',
+  'payments.price.change',
   'payments.summary.read',
   'closures.manage',
 ] as const;

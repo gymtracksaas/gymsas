@@ -365,6 +365,8 @@ export function assertCustomerPermission(
     scope.role !== 'owner'
   )
     throw new CustomerDomainError('FORBIDDEN', 'permission_denied');
+  if (request.permission === 'payments.price.change' && scope.role !== 'owner')
+    throw new CustomerDomainError('FORBIDDEN', 'permission_denied');
   if (write && request.resource === 'membership-plans' && scope.role !== 'owner')
     throw new CustomerDomainError('FORBIDDEN', 'permission_denied');
   if (write) assertActiveOrganization(scope);

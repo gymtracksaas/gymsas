@@ -141,7 +141,7 @@ export const exportFiles: readonly ExportFile[] = [
     name: 'paiements.csv',
     columns: ['Référence', 'Reçu le', 'Enregistré le', 'Site', 'Matricule', 'Nom complet', 'Période du', 'Période au', 'Montant', 'Montant net',
       'Devise', 'Moyen', 'Encaissé par', 'État', 'Annulé le', 'Annulé par', 'Motif d’annulation', 'Motif de date',
-      'Remplace le paiement', 'Remplacé par le paiement'],
+      'Remplace le paiement', 'Remplacé par le paiement', 'Prix d’origine', 'Prix final', 'Motif du prix'],
     rows: (organizationId) => sql`
       SELECT ${cells(sql`payment.id`, moment(sql`payment.received_at`, sql`site.timezone`), moment(sql`payment.recorded_at`, sql`site.timezone`),
         sql`site.name`, ...member, sql`period.starts_on`, sql`period.ends_on_exclusive - 1`, mad(sql`payment.amount_minor`),
@@ -149,7 +149,8 @@ export const exportFiles: readonly ExportFile[] = [
         sql`payment.currency`, choice(sql`payment.method`, { cash: 'Espèces' }), sql`collector.name`,
         sql`CASE WHEN reversal.payment_id IS NULL THEN 'Valide' ELSE 'Annulé' END`,
         moment(sql`reversal.reversed_at`, sql`site.timezone`), sql`reverser.name`, sql`reversal.reason`, sql`payment.backdate_reason`,
-        sql`replaced.replaces_payment_id`, sql`replacement.payment_id`)}
+        sql`replaced.replaces_payment_id`, sql`replacement.payment_id`,
+        mad(sql`payment.original_price_minor`), mad(sql`payment.changed_price_minor`), sql`payment.price_change_reason`)}
       FROM app.payments AS payment
       LEFT JOIN app.membership_periods AS period
         ON period.organization_id = payment.organization_id AND period.id = payment.membership_period_id
@@ -172,7 +173,7 @@ export const exportFiles: readonly ExportFile[] = [
     columns: ['Paiement', 'Reçu le', 'Ligne', 'Type', 'Libellé', 'Montant (MAD)', 'Montant net (MAD)', 'État'],
     rows: (organizationId) => sql`
       SELECT ${cells(sql`payment.id`, moment(sql`payment.received_at`, sql`site.timezone`), sql`line.position`,
-        choice(sql`line.kind`, { membership: 'Abonnement', discount: 'Remise', insurance: 'Assurance', fee: 'Frais' }),
+        choice(sql`line.kind`, { membership: 'Abonnement', discount: 'Remise', supplement: 'Supplément', insurance: 'Assurance', fee: 'Frais' }),
         sql`line.label`, mad(sql`line.amount_minor`),
         sql`CASE WHEN reversal.payment_id IS NULL THEN ${mad(sql`line.amount_minor`)} ELSE '0,00' END`,
         sql`CASE WHEN reversal.payment_id IS NULL THEN 'Valide' ELSE 'Annulé' END`)}

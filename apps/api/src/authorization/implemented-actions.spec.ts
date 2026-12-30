@@ -85,12 +85,13 @@ describe('implemented actions registry', () => {
         'memberships.read',
         'memberships.update',
         'payments.collect',
+        'payments.price.change',
         'payments.read',
         'payments.summary.read',
         'periods.generate',
         'periods.read',
       ]),
     );
-    expect(implementedActions.length).toBe(gym82Copy.length + 11);
+    expect(implementedActions.length).toBe(gym82Copy.length + 12);
   });
 });

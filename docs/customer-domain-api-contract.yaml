@@ -3088,6 +3088,7 @@ components:
         payment: { $ref: "#/components/schemas/PaymentChoice" }
         pin: { $ref: "./payment-periods-api.yaml#/components/schemas/CashCode" }
         quoteVersion: { $ref: "#/components/schemas/QuoteVersion" }
+        priceChange: { $ref: "#/components/schemas/PriceChange" }
         confirmedDuplicateIds: { $ref: "#/components/schemas/ConfirmedDuplicateIds" }
     RegisterAndCollectResult:
       type: object
@@ -3106,6 +3107,20 @@ components:
       type: string
       enum: [cash, later]
       description: Cash received now, or a membership to be paid later.
+    PriceChange:
+      type: object
+      additionalProperties: false
+      required: [price, reason]
+      description: >-
+        Another price for this payment only, with payment cash and a plan that
+        is not free. Requires payments.price.change. 400 PRICE_CHANGE_INVALID
+        or PRICE_CHANGE_REASON_REQUIRED.
+      properties:
+        price:
+          type: string
+          pattern: "^(0|[1-9][0-9]{0,9})\\.[0-9]{2}$"
+          description: Final price, above 0 and different from the normal price.
+        reason: { type: string, minLength: 1, maxLength: 500 }
     RecordMembership:
       type: object
       additionalProperties: false
@@ -3120,6 +3135,7 @@ components:
         payment: { $ref: "#/components/schemas/PaymentChoice" }
         pin: { $ref: "./payment-periods-api.yaml#/components/schemas/CashCode" }
         quoteVersion: { $ref: "#/components/schemas/QuoteVersion" }
+        priceChange: { $ref: "#/components/schemas/PriceChange" }
     SettleMembership:
       type: object
       additionalProperties: false
@@ -3129,6 +3145,7 @@ components:
         payment: { $ref: "#/components/schemas/PaymentChoice" }
         pin: { $ref: "./payment-periods-api.yaml#/components/schemas/CashCode" }
         quoteVersion: { $ref: "#/components/schemas/QuoteVersion" }
+        priceChange: { $ref: "#/components/schemas/PriceChange" }
     RecordedMembership:
       type: object
       additionalProperties: false
@@ -4287,6 +4304,8 @@ components:
                 NOT_FOUND,
                 ORGANIZATION_NOT_ACTIVE,
                 BUSINESS_CONFLICT,
+                PRICE_CHANGE_INVALID,
+                PRICE_CHANGE_REASON_REQUIRED,
                 COVERAGE_BATCH_TOO_LARGE,
                 MEMBERSHIP_STILL_RUNNING,
                 MEMBER_ARCHIVED,

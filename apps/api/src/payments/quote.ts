@@ -1,7 +1,7 @@
 import { addCalendarDays } from './calendar.js';
 import { payloadHash } from './idempotency.js';
 
-type LineKind = 'membership' | 'discount' | 'insurance' | 'fee';
+type LineKind = 'membership' | 'discount' | 'supplement' | 'insurance' | 'fee';
 
 type QuoteLine = {
   kind: LineKind;

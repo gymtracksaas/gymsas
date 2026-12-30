@@ -206,6 +206,8 @@ function actionWords(entry: HistoryEntry, sites: readonly { id: string; name: st
       return `a annulé le règlement d’un abonnement${termsSuffix(entry)}`;
     case "membership.unpaid_again":
       return `a remis un abonnement en non payé${termsSuffix(entry)}`;
+    case "payment.price_changed":
+      return `a changé le prix d’un paiement ${ofMember(entry)}`;
     case "payment.reverse":
       return `a inversé un paiement ${entry.amountMinor === null ? "" : `de ${formatMad(entry.amountMinor)} `}${ofMember(entry)}`;
     case "payment.return":

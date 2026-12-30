@@ -1324,6 +1324,14 @@ export async function inspectCatalog(tx, creatorContract = 'dev') {
             AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog','plan_cache_mode=force_generic_plan']
             AND has_function_privilege('gymtrack_runtime', p.oid, 'EXECUTE')
             AND NOT has_function_privilege('gymtrack_archive', p.oid, 'EXECUTE'))
+          AND NOT (${history.some(row => row.version === '20261230213000')}
+            AND p.proname = 'record_changed_price_payment'
+            AND pg_get_function_identity_arguments(p.oid) = 'p_organization_id uuid, p_payment_id uuid, p_period_id uuid, p_site_id uuid, p_original_minor bigint, p_changed_minor bigint, p_reason text'
+            AND p.pronargs = 7 AND p.pronargdefaults = 0 AND NOT p.proretset
+            AND p.prorettype = 'text'::regtype AND p.prosecdef AND p.provolatile = 'v'
+            AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog']
+            AND has_function_privilege('gymtrack_runtime', p.oid, 'EXECUTE')
+            AND NOT has_function_privilege('gymtrack_archive', p.oid, 'EXECUTE'))
           AND NOT (${history.some(row => row.version === '20261230143000')}
             AND p.proname = 'link_payment_replacement'
             AND pg_get_function_identity_arguments(p.oid) = 'p_organization_id uuid, p_payment_id uuid, p_replacement_id uuid, p_held_minor bigint'

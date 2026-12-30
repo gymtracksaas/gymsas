@@ -29,6 +29,7 @@ export const permissionKeys = [
   'periods.generate',
   'payments.read',
   'payments.collect',
+  'payments.price.change',
   'payments.summary.read',
   'closures.manage',
 ] as const;
@@ -68,6 +69,7 @@ export const permissionCatalog: Readonly<
   'periods.generate': { grantable: true, boundary: 'site' },
   'payments.read': { grantable: true, boundary: 'site' },
   'payments.collect': { grantable: true, boundary: 'site' },
+  'payments.price.change': { grantable: true, boundary: 'site' },
   'payments.summary.read': { grantable: true, boundary: 'site' },
   'closures.manage': { grantable: true, boundary: 'site' },
 });
@@ -124,6 +126,7 @@ export const resourcePermissions: Readonly<
     'periods.generate',
     'payments.read',
     'payments.collect',
+    'payments.price.change',
   ]),
   'payments-summary': unmodifiable(['payments.summary.read']),
   closures: unmodifiable(['closures.manage']),

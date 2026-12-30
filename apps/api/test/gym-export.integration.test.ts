@@ -253,6 +253,26 @@ describe('gym export on real PostgreSQL', () => {
     expect(lines).toBe(total);
   });
 
+  it('gives both prices and the reason of a changed price, with totals that match the Caisse', async () => {
+    const gym = await createGym(admin, 'Prix changé');
+    const user = { id: gym.owner };
+    const period = await new FinancialWriteService(harness.database)
+      .period(user, gym.org, 'export-price-period', { membershipId: gym.membership, periodIndex: 0 });
+    await new CashCommandService(harness.database, new ConfigService()).collect(user, gym.org, 'export-price-collect', {
+      periodId: period.id, amountMinor: '25000', priceChange: { price: '300.00', reason: 'Vestiaire' },
+    });
+
+    const { files } = await download(gym.owner, gym.org);
+    expect(records(files, 'paiements.csv')).toMatchObject([
+      { 'Montant': '300,00', 'Montant net': '300,00', 'Prix d’origine': '250,00', 'Prix final': '300,00', 'Motif du prix': 'Vestiaire' },
+    ]);
+    expect(records(files, 'lignes-de-paiement.csv').map((line) => [line['Type'], line['Libellé'], line['Montant (MAD)']]))
+      .toEqual([['Abonnement', 'Mensuel', '250,00'], ['Supplément', 'Supplément', '50,00']]);
+    expect(records(files, 'historique.csv').map((row) => row['Action'])).toContain('Prix modifié');
+    const { today } = await new FinancialReadService(harness.database).summary(user, gym.org);
+    expect(today.netAmountMinor).toBe('30000');
+  });
+
   it('AC14 gives the Caisse total of each day when a payment is cancelled on a later day', async () => {
     const gym = await createGym(admin, 'Plus tard');
     const payment = randomUUID();

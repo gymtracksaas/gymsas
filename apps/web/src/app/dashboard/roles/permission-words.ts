@@ -68,6 +68,10 @@ const PERMISSIONS: Readonly<Record<string, PermissionWords>> = {
     label: "Encaisser en espèces",
     explanation: "Enregistrer un paiement en espèces sur un site attribué.",
   },
+  "payments.price.change": {
+    label: "Modifier le prix d’un abonnement",
+    explanation: "Encaisser un autre prix que celui de la formule, avec un motif. Le prochain renouvellement garde le prix de la formule.",
+  },
   "payments.summary.read": {
     label: "Voir les totaux des encaissements",
     explanation: "Voir les totaux encaissés sur les sites attribués.",

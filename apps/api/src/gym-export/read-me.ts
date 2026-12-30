@@ -14,6 +14,7 @@ export function readMe(gymName: string, createdAt: Date): string {
     '  moins la somme de « Montant » avec « Annulé le » dans ces dates.',
     '  « Montant net » est ce qui est encore valide aujourd’hui : 0 pour un paiement annulé.',
     '  « Remplace le paiement » et « Remplacé par le paiement » donnent la référence de l’autre paiement après une correction.',
+    '  « Prix d’origine », « Prix final » et « Motif du prix » sont remplis quand le prix de l’abonnement a été changé.',
     '- lignes-de-paiement : ce que contient chaque encaissement. Les lignes d’un paiement font son montant.',
     '- mouvements-de-caisse : l’argent reçu et l’argent rendu, avec la personne. L’argent rendu est négatif.',
     '  Après une correction, l’argent déjà gardé du premier paiement compte pour le nouveau. Seule la différence est un mouvement.',

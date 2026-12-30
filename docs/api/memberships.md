@@ -56,6 +56,8 @@ Shapes are in [customer-domain-api-contract.yaml](../customer-domain-api-contrac
   longer matches them, the answer is `200 { membershipChanged }` with the current terms.
   Nothing is saved and the `Idempotency-Key` stays free. The optional `quoteVersion` protects
   the [complete detail](payments.md#one-total-before-paying), also the site of the member.
+- **Another price:** `cash` accepts [`priceChange`](payments.md#changed-price) with
+  `payments.price.change`.
 - **`later`** writes the period as expected, no payment and no receipt (`receipt` is null),
   and one `membership.recorded_unpaid` line. The amount is owed from the start date and is
   collected with `POST /payments`. A `pin` is refused.
