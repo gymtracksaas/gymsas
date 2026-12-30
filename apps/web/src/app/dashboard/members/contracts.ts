@@ -2,6 +2,7 @@ import { validUtcTimestamp } from "../../../lib/api/timestamp.ts";
 import { parseMemberCode } from "../../../lib/member-code.ts";
 import type { CustomerFailure, ResponseValidator } from "@/lib/api/customer-api";
 import type { MeContextOrganization } from "@/lib/api/me-context";
+import { parseInsuranceSummary, type InsuranceSummary } from "./insurance-contracts.ts";
 import { memberMembershipSummaryField, type MembershipSummary } from "../_lib/membership-payment.ts";
 
 export const MEMBER_FULL_NAME_MAX_LENGTH = 200;
@@ -33,6 +34,7 @@ export interface Member {
   createdAt: string;
   updatedAt: string;
   membershipSummary?: MembershipSummary | null;
+  insuranceSummary?: InsuranceSummary;
 }
 
 export interface MemberPage {
@@ -82,6 +84,7 @@ function parseMember(value: unknown, requireMembershipSummary: boolean): Member 
     createdAt: record.createdAt,
     updatedAt: record.updatedAt,
     ...(membershipSummary !== undefined ? { membershipSummary } : {}),
+    ...(record.insuranceSummary === undefined ? {} : { insuranceSummary: parseInsuranceSummary(record.insuranceSummary) }),
   } as Member;
 }
 

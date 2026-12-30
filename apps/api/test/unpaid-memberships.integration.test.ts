@@ -562,6 +562,10 @@ describe('unpaid memberships on real PostgreSQL', () => {
     expect(words).toEqual({ [paid.memberId]: 'paid', [unpaid.memberId]: 'unpaid', [alone]: null });
     expect((await list('')).body.items[0]).not.toHaveProperty('membershipSummary');
     expect(await statementsOf(async () => list('?include=membership-summary'))).toBe(await statementsOf(async () => list('')));
+    const searchCount = await statementsOf(async () => list('?include=search&q=A&limit=10'));
+    expect(searchCount).toBe(await statementsOf(async () => list('?q=A&limit=10')));
+    await addMember(gym);
+    expect(await statementsOf(async () => list('?include=search&q=A&limit=10'))).toBe(searchCount);
 
     const single = (query = '') => memberApi(app, gym.owner, gym.org).get(`/members/${unpaid.memberId}${query}`).expect(200);
     expect(await statementsOf(async () => single('?include=profile'))).toBe(await statementsOf(async () => single('?include=reminders')));

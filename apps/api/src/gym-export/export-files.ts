@@ -130,6 +130,20 @@ export const exportFiles: readonly ExportFile[] = [
       ORDER BY member.member_code`,
   },
   {
+    name: 'assurances.csv',
+    columns: ['Référence', 'Matricule', 'Nom complet', 'Type', 'Du', 'Au', 'Montant (MAD)', 'Montant net (MAD)', 'Paiement', 'Ligne de paiement', 'État', 'Annulée le'],
+    rows: (organizationId) => sql`
+      SELECT ${cells(sql`insurance.id`, ...member, choice(sql`insurance.kind`, { once: 'Une seule fois', yearly: '12 mois', calendar: 'Année civile' }),
+        sql`insurance.starts_on`, sql`insurance.ends_on`, mad(sql`insurance.price_minor`),
+        sql`CASE WHEN insurance.cancelled_at IS NULL THEN ${mad(sql`insurance.price_minor`)} ELSE '0,00' END`,
+        sql`insurance.payment_id`, sql`insurance.payment_position`, sql`CASE WHEN insurance.cancelled_at IS NULL THEN 'Payée' ELSE 'Annulée' END`,
+        moment(sql`insurance.cancelled_at`, sql`site.timezone`))}
+      FROM app.member_insurance_periods AS insurance ${joinMember(sql`insurance`)}
+      JOIN app.sites AS site ON site.organization_id = member.organization_id AND site.id = member.site_id
+      WHERE insurance.organization_id = ${organizationId}::uuid
+      ORDER BY insurance.customer_id, insurance.starts_on DESC, insurance.id DESC`,
+  },
+  {
     name: 'abonnements.csv',
     columns: ['Référence', 'Matricule', 'Nom complet', 'Site', 'Formule', 'Début', 'Fin', 'Prix (MAD)', 'État', 'Créé le', 'Origine'],
     rows: (organizationId) => sql`

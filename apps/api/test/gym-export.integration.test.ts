@@ -154,6 +154,27 @@ describe('gym export on real PostgreSQL', () => {
     await admin`UPDATE app.customers SET archived_at = now() WHERE id = ${gym.archived}`;
   }
 
+  it('exports insurance dates, exact paid amount and its immutable payment reference', async () => {
+    const gym = await createGym(admin, 'Assurance Export');
+    const other = await createGym(admin, 'Autre assurance');
+    const payment = randomUUID();
+    await admin.begin(async (tx) => {
+      await tx`INSERT INTO app.payments(id, organization_id, customer_id, line_count, amount_minor, received_at, recorded_by_auth_user_id, collected_site_id)
+        VALUES (${payment}, ${gym.org}, ${gym.member}, 1, 12500, now(), ${gym.owner}, ${gym.site})`;
+      await tx`INSERT INTO app.payment_lines(organization_id, payment_id, position, kind, label, amount_minor)
+        VALUES (${gym.org}, ${payment}, 1, 'insurance', 'Assurance', 12500)`;
+      await tx`INSERT INTO app.member_insurance_periods(organization_id, customer_id, payment_id, payment_position, kind, price_minor, starts_on, ends_on)
+        VALUES (${gym.org}, ${gym.member}, ${payment}, 1, 'yearly', 12500, '2027-03-15', '2028-03-14')`;
+    });
+    const { files } = await download(gym.owner, gym.org);
+    expect(records(files, 'assurances.csv')).toMatchObject([{ 'Du': '2027-03-15', 'Au': '2028-03-14', 'Montant (MAD)': '125,00',
+      'Montant net (MAD)': '125,00', 'Paiement': payment, 'État': 'Payée' }]);
+    expect(records((await download(other.owner, other.org)).files, 'assurances.csv')).toEqual([]);
+    await admin`INSERT INTO app.payment_reversals(organization_id,payment_id,reversed_by_auth_user_id,reason)
+      VALUES (${gym.org},${payment},${gym.owner},'Erreur')`;
+    expect(records((await download(gym.owner, gym.org)).files, 'assurances.csv')).toMatchObject([{ 'Paiement': payment, 'Montant net (MAD)': '0,00', 'État': 'Annulée' }]);
+  });
+
   it('gives the owner every file, with archived members and cancelled payments', async () => {
     const gym = await createGym(admin, 'Atlas Export');
     const other = await createGym(admin, 'Autre Salle');

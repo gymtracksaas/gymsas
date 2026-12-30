@@ -4,6 +4,8 @@ import { randomUUID } from 'node:crypto';
 import type postgres from 'postgres';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { rbacRolloutFromList } from '../src/authorization/rbac-rollout.js';
+import { addCalendarDays } from '../src/payments/calendar.js';
+import { insuranceWindow } from '../src/insurance/insurance-window.js';
 import type { DatabaseService } from '../src/database/database.service.js';
 import { expectDatabaseCode, startCustomerPostgres, type CustomerPostgresHarness } from './support/customer-postgres-harness.js';
 import { applyCustomerMigrations } from './support/isolated-customer-db.js';
@@ -204,6 +206,80 @@ describe('payment lines on real PostgreSQL', () => {
     await admin`DELETE FROM app.period_settlements WHERE payment_id = ${unsettled}`;
     await refused(admin`INSERT INTO app.payment_reversals(organization_id,payment_id,reversed_by_auth_user_id,reason)
       VALUES (${gym.org},${unsettled},${gym.owner},'Erreur')`, '23514');
+  });
+
+  it('keeps paid insurance dates independent from membership, denies overlap and removes only a cancelled payment', async () => {
+    const gym = await createGym(admin);
+    const other = await createGym(admin);
+    const { member } = await createPeriod(admin, gym);
+    const [clock] = await admin<{ today: string }[]>`SELECT (now() AT TIME ZONE 'Africa/Casablanca')::date::text AS today`;
+    if (!clock) throw new Error('Missing calendar day');
+    const paidOn = addCalendarDays(clock.today, -10);
+    const line: Line = { kind: 'insurance', amount: 10000 };
+    const pay = () => payWithLines(admin, gym, 10000, { member }, [line]);
+    const insert = (payment: string, dates: { startsOn: string; endsOn: string | null }, priceMinor = 10000, customerId = member, kind = 'yearly') => admin`
+      INSERT INTO app.member_insurance_periods(organization_id, customer_id, payment_id, payment_position, kind, price_minor, starts_on, ends_on)
+      VALUES (${gym.org}, ${customerId}, ${payment}, 1, ${kind}, ${priceMinor}, ${dates.startsOn}, ${dates.endsOn})`;
+    const profile = (user = gym.owner) => memberApi(app, user, gym.org).get(`/members/${member}?include=profile`);
+    expect((await profile().expect(200)).body.insuranceSummary).toEqual({ status: 'unpaid', endsOn: null });
+    const first = await pay();
+    const firstDates = insuranceWindow('yearly', { paidOn, membershipStartsOn: null });
+    await refused(insert(first, firstDates, 9999), '23514');
+    await refused(insert(first, firstDates, 10000, (await createPeriod(admin, gym)).member), '23514');
+    await insert(first, firstDates);
+    const second = await pay();
+    await refused(insert(second, firstDates), '23P01');
+    const secondDates = insuranceWindow('yearly', { paidOn: clock.today, membershipStartsOn: null, latestEndsOn: firstDates.endsOn });
+    await insert(second, secondDates);
+    expect((await profile().expect(200)).body.insuranceSummary).toEqual({ status: 'paid', endsOn: firstDates.endsOn });
+    const history = (await profile().expect(200)).body.insuranceHistory;
+    expect(history.items).toMatchObject([
+      { paymentId: second, startsOn: secondDates.startsOn, endsOn: secondDates.endsOn, priceMinor: '10000', cancelled: false },
+      { paymentId: first, startsOn: firstDates.startsOn, endsOn: firstDates.endsOn, priceMinor: '10000', cancelled: false },
+    ]);
+    await profile(other.owner).expect(403);
+    const manager = await profile(gym.manager).expect(200);
+    expect(manager.body.insuranceSummary).toEqual({ status: 'paid', endsOn: firstDates.endsOn });
+    expect(manager.body.insuranceHistory.items).toMatchObject([{ paymentId: null, priceMinor: null }, { paymentId: null, priceMinor: null }]);
+    await admin`UPDATE app.customers SET site_id = ${gym.rabat} WHERE organization_id = ${gym.org} AND id = ${member}`;
+    await profile(gym.manager).expect(404);
+    expect(await harness.database.withIdentity(gym.manager, (tx) => tx.execute(sql`SELECT id FROM app.member_insurance_periods WHERE organization_id = ${gym.org} AND customer_id = ${member}`))).toHaveLength(0);
+    await refused(harness.database.withIdentityWrite(gym.owner, (tx) => tx.execute(sql`UPDATE app.member_insurance_periods SET price_minor = 1 WHERE payment_id = ${first}`)), '42501');
+    expect((await profile().expect(200)).body.insuranceSummary).toEqual({ status: 'paid', endsOn: firstDates.endsOn });
+    await admin`UPDATE app.customers SET archived_at = now() WHERE id = ${member}`;
+    expect((await profile().expect(200)).body.insuranceSummary).toEqual({ status: 'paid', endsOn: firstDates.endsOn });
+    await admin`UPDATE app.customers SET archived_at = NULL WHERE id = ${member}`;
+    await admin`INSERT INTO app.payment_reversals(organization_id,payment_id,reversed_by_auth_user_id,reason)
+      VALUES (${gym.org},${first},${gym.owner},'Erreur')`;
+    const cancelled = await profile().expect(200);
+    expect(cancelled.body.insuranceSummary).toEqual({ status: 'unpaid', endsOn: null });
+    expect(cancelled.body.insuranceHistory.items).toMatchObject([
+      { paymentId: second, startsOn: secondDates.startsOn, endsOn: secondDates.endsOn, cancelled: false },
+      { paymentId: first, startsOn: firstDates.startsOn, endsOn: firstDates.endsOn, cancelled: true },
+    ]);
+    const search = await memberApi(app, gym.owner, gym.org).get('/members?include=search&q=Lina&limit=10&offset=0').expect(200);
+    expect(search.body.items).toEqual(expect.arrayContaining([expect.objectContaining({ id: member, insuranceSummary: { status: 'unpaid', endsOn: null } })]));
+  });
+
+  it('calculates lifetime and expired status independently of member archival', async () => {
+    const gym = await createGym(admin);
+    const lifetime = await createPeriod(admin, gym);
+    const expired = await createPeriod(admin, gym);
+    const [clock] = await admin<{ today: string }[]>`SELECT (now() AT TIME ZONE 'Africa/Casablanca')::date::text AS today`;
+    if (!clock) throw new Error('Missing calendar day');
+    for (const [member, kind] of [[lifetime.member, 'once'], [expired.member, 'yearly']] as const) {
+      const payment = await payWithLines(admin, gym, 10000, { member }, [{ kind: 'insurance', amount: 10000 }]);
+      const startsOn = addCalendarDays(clock.today, -800);
+      const dates = insuranceWindow(kind, { paidOn: startsOn, membershipStartsOn: null });
+      await admin`INSERT INTO app.member_insurance_periods(organization_id, customer_id, payment_id, payment_position, kind, price_minor, starts_on, ends_on)
+        VALUES (${gym.org}, ${member}, ${payment}, 1, ${kind}, 10000, ${dates.startsOn}, ${dates.endsOn})`;
+    }
+    await admin`UPDATE app.customers SET archived_at = now() WHERE id = ${lifetime.member}`;
+    const read = (member: string) => memberApi(app, gym.owner, gym.org).get(`/members/${member}?include=profile`).expect(200);
+    expect((await read(lifetime.member)).body.insuranceSummary).toEqual({ status: 'lifetime', endsOn: null });
+    expect((await read(expired.member)).body.insuranceSummary).toMatchObject({ status: 'expired' });
+    await admin`UPDATE app.customers SET archived_at = NULL WHERE id = ${lifetime.member}`;
+    expect((await read(lifetime.member)).body.insuranceSummary).toEqual({ status: 'lifetime', endsOn: null });
   });
 
   it('AC4 ties a membership line to the period of its own payment', async () => {

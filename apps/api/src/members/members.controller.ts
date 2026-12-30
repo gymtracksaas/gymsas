@@ -15,8 +15,10 @@ import { RegisterAndCollectService } from './register-and-collect.service.js';
 import { isMembershipChanged } from '../memberships/membership-creation.js';
 
 function memberInclude(request: Request) {
-  const { include } = queryRecord(rawCustomerQuery(request.originalUrl), ['include']);
-  return include === undefined ? undefined : enumValue(memberIncludes)(include);
+  const { include, insuranceAfterId } = queryRecord(rawCustomerQuery(request.originalUrl), ['include', 'insuranceAfterId']);
+  const selected = include === undefined ? undefined : enumValue(memberIncludes)(include);
+  if (insuranceAfterId !== undefined && selected !== 'profile') throw new CustomerDomainError('VALIDATION_ERROR');
+  return { include: selected, ...(insuranceAfterId === undefined ? {} : { insuranceAfterId: uuid(insuranceAfterId) }) };
 }
 
 async function withWarningStatus<T extends object>(response: Response, saved: Promise<T>): Promise<T> {
@@ -100,7 +102,7 @@ export class MembersController {
     return boundedRead(response, (budget) => this.reads.getForRequest(user, () => ({
       organizationId: organizationHeader(rawOrganizationId),
       memberId: uuid(rawMemberId),
-      include: memberInclude(request),
+      ...memberInclude(request),
     }), budget));
   }
 

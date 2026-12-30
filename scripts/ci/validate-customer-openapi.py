@@ -305,7 +305,7 @@ def validate_customer():
               f"{auto_method.upper()} {auto_path}: incomplete responses")
     check("409" in doc["paths"]["/members/{memberId}/auto-archive/keep"]["post"]["responses"],
           "auto archive keep conflict response")
-    check(params("/members/{memberId}", "get") == ["include"], "member query keys")
+    check(params("/members/{memberId}", "get") == ["include", "insuranceAfterId"], "member query keys")
     check(params("/members/{memberId}/last-reminder", "get") == ["kind"], "last reminder query keys")
     check(params("/membership-plans", "get") == ["include", "isActive", "limit", "memberId", "offset", "q", "siteId"],
           f"plan list query keys: {params('/membership-plans', 'get')}")

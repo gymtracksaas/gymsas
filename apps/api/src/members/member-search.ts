@@ -4,6 +4,7 @@ import { normalizePhone } from '../customer-domain/validation/phone.js';
 import { displayedMemberNumber, literalPrefixPattern, memberCodeTerm, phoneLastDigits } from '../customer-domain/validation/query.js';
 import type { DatabaseTransaction } from '../database/database.service.js';
 import { customers } from '../database/schema/customers.schema.js';
+import type { InsuranceSummary } from '../insurance/insurance-read.js';
 import type { WithMembershipSummary } from './membership-summary.js';
 
 type MembershipSummary = NonNullable<WithMembershipSummary['membershipSummary']>;
@@ -56,7 +57,7 @@ export function memberPageQuery(
   tx: Pick<DatabaseTransaction, 'select'>,
   filters: readonly SQL[],
   page: MemberPage,
-  options?: { membershipSummary?: SQL<MembershipSummary | null>; forPanel?: boolean },
+  options?: { membershipSummary?: SQL<MembershipSummary | null>; insuranceSummary?: SQL<InsuranceSummary>; forPanel?: boolean },
 ) {
   const search = page.q === undefined ? undefined : memberSearch(page.q);
   const predicates = search === undefined ? [...filters] : [...filters, search.match];
@@ -75,6 +76,7 @@ export function memberPageQuery(
   const selection = {
     ...getTableColumns(customers),
     membershipSummary: options?.membershipSummary ?? sql<MembershipSummary | null>`NULL::jsonb`,
+    insuranceSummary: options?.insuranceSummary ?? sql<InsuranceSummary | null>`NULL::jsonb`,
     matchReason: (options?.forPanel ? search?.reason : undefined) ?? sql<MemberMatchReason | null>`NULL::text`,
   };
   return tx.select(selection).from(customers).where(and(...predicates))

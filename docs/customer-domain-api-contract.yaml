@@ -33,7 +33,7 @@ info:
     The one exception is unpaidTotal, the money summary of view=unpaid.
     GET /members allows only limit, offset, q, siteId, status, plus the optional
     autoArchive=true marker for owners when automatic archive is enabled.
-    GET /members/{memberId} allows only include.
+    GET /members/{memberId} allows include and an insurance history cursor only for include=profile.
     GET /members/auto-archive/upcoming allows only limit, after.
     GET /members/auto-archive/archived allows only limit, after, date.
     POST /members/{memberId}/auto-archive/keep accepts no query parameter and an
@@ -180,7 +180,7 @@ paths:
       description: >-
         include=reminders adds the last confirmed reminders of the member,
         include=membership-summary adds the last membership and the oldest
-        unpaid amount, and include=profile adds both. Without include the
+        unpaid amount, and include=profile adds both, insurance status and up to 20 paid insurance records. The insuranceAfterId cursor selects the next page; only the owner receives price and payment references. Without include the
         answer is the plain member. The summary is absent without
         memberships.read and periods.read.
       parameters:
@@ -188,6 +188,10 @@ paths:
         - name: include
           in: query
           schema: { type: string, enum: [reminders, membership-summary, profile] }
+        - name: insuranceAfterId
+          in: query
+          description: Cursor from the previous insurance history page, only with include=profile.
+          schema: { $ref: "#/components/schemas/Uuid" }
       responses:
         "200":
           description: Scoped member
@@ -3792,6 +3796,7 @@ components:
           type: string
           enum: [code, phone, name]
         membershipSummary: *memberSummary
+        insuranceSummary: { $ref: "#/components/schemas/InsuranceSummary" }
     MemberProfile:
       type: object
       additionalProperties: false
@@ -3800,6 +3805,36 @@ components:
         <<: *memberProperties
         reminders: *memberReminders
         membershipSummary: *memberSummary
+        insuranceSummary: { $ref: "#/components/schemas/InsuranceSummary" }
+        insuranceHistory: { $ref: "#/components/schemas/InsuranceHistory" }
+    InsuranceSummary:
+      type: object
+      additionalProperties: false
+      required: [status, endsOn]
+      properties:
+        status: { type: string, enum: [paid, unpaid, expired, lifetime] }
+        endsOn: { type: [string, "null"], format: date }
+    InsuranceHistory:
+      type: object
+      additionalProperties: false
+      required: [items, nextAfterId]
+      properties:
+        items:
+          type: array
+          maxItems: 20
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, kind, startsOn, endsOn, cancelled, paymentId, priceMinor]
+            properties:
+              id: { $ref: "#/components/schemas/Uuid" }
+              kind: { type: string, enum: [once, yearly, calendar] }
+              startsOn: { type: string, format: date }
+              endsOn: { type: [string, "null"], format: date }
+              cancelled: { type: boolean }
+              paymentId: { type: [string, "null"], format: uuid }
+              priceMinor: { type: [string, "null"], pattern: '^[1-9][0-9]{0,18}$' }
+        nextAfterId: { type: [string, "null"], format: uuid }
     ReminderKind:
       type: string
       enum: [expiring, expired, overdue]
