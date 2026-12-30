@@ -167,7 +167,7 @@ export async function buildRbacTestApp(options: {
       { provide: MessageTextsService, useValue: new MessageTextsService(database, new CredentialGateService(database), rollout) },
       { provide: OffersService, useValue: new OffersService(database, new CredentialGateService(database), rollout) },
       { provide: RenewalService, useValue: new RenewalService(database, rollout) },
-      { provide: MembershipPlansReadService, useValue: new MembershipPlansReadService(database) },
+      { provide: MembershipPlansReadService, useValue: new MembershipPlansReadService(database, rollout) },
       { provide: MembershipPlansWriteService, useValue: new MembershipPlansWriteService(database) },
       { provide: MembershipsReadService, useValue: new MembershipsReadService(database, rollout) },
       { provide: MembershipsWriteService, useValue: new MembershipsWriteService(database, rollout, config) },
