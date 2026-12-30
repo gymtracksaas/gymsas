@@ -268,8 +268,8 @@ describe('cash collection of the confirmed detail', () => {
 
   it('refuses an amount changed by hand, with or without the version', async () => {
     const { collect, writes } = setup(collectFixture());
-    for (const quoteVersion of [version, undefined]) {
-      await expect(collect({ periodId, amountMinor: '100', quoteVersion })).rejects.toMatchObject({ response: { code: 'BUSINESS_CONFLICT' } });
+    for (const confirmed of [{ quoteVersion: version }, {}]) {
+      await expect(collect({ periodId, amountMinor: '100', ...confirmed })).rejects.toMatchObject({ response: { code: 'BUSINESS_CONFLICT' } });
     }
     await expect(collect({ periodId, amountMinor: '30000', quoteVersion: 'short' })).rejects.toMatchObject({ response: { code: 'VALIDATION_ERROR' } });
     expect(writes).toEqual([]);
