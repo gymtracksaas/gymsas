@@ -101,4 +101,5 @@ test("only a new list of offers counts as a changed offer", () => {
 test("the notice says whether the offer or the plan changed", () => {
   assert.match(words(createElement(MembershipChangedNotice, { change, offerOnly: true })), /La promotion a changé pendant la saisie\./);
   assert.match(words(createElement(MembershipChangedNotice, { change })), /La formule a changé pendant la saisie\./);
+  assert.match(words(createElement(MembershipChangedNotice, { change, total: "987.00" })), /Prix actuel : 987,00\sMAD/, "the notice follows the offer that staff select after it");
 });
