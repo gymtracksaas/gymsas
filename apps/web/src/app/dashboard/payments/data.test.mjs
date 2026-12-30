@@ -525,7 +525,7 @@ test("an owner fetches all three sections with one overview request", async () =
 test("the owner setup checklist arrives in the existing overview stream and an older response resolves it as null", async () => {
   const workspace = { user: { id: id(10), email: "staff@example.test" }, organization: currentOrganization, organizationCount: 1, platformAdmin: false };
   const frame = { workspace };
-  const checklist = { steps: { gym: false, plan: false, member: false, staff: false, payment: false }, skippedSteps: [] };
+  const checklist = { steps: { gym: false, plan: false, member: false, staff: false, offers: false, payment: false }, skippedSteps: [] };
   const fallback = respond;
   respond = ({ url }) => url.endsWith("/dashboard-overview")
     ? overviewResponse(frame, { setupChecklist: checklist })

@@ -25,7 +25,7 @@ export const routeTemplates = [
   "/dashboard/memberships", "/dashboard/memberships/new",
   "/dashboard/memberships/member-search", "/dashboard/memberships/[membershipId]", "/dashboard/memberships/[membershipId]/edit", "/dashboard/messages",
   "/dashboard/payments", "/dashboard/payments/collector-search", "/dashboard/payments/correction-read", "/dashboard/plans", "/dashboard/plans/new",
-  "/dashboard/plans/[planId]", "/dashboard/plans/[planId]/edit", "/dashboard/roles", "/dashboard/roles/new",
+  "/dashboard/plans/[planId]", "/dashboard/plans/[planId]/edit", "/dashboard/promotions", "/dashboard/roles", "/dashboard/roles/new",
   "/dashboard/roles/[roleId]", "/dashboard/sites", "/dashboard/staff", "/dashboard/staff/[staffMembershipId]", "/dashboard/gym", "/dashboard/gym/export", "/dashboard/subscription",
   "/invite", "/invite/accept", "/invite/account", "/invite/account/eligibility", "/invite/resolve", "/login", "/logout",
   "/no-access", "/no-sites", "/onboarding/first-site", "/select-organization", "/signup", "/start",

@@ -13,7 +13,6 @@ interface SetupChecklistStepCopy {
   title: Localized;
   guide: Localized;
   action: Localized;
-  optional?: boolean;
 }
 
 export const setupChecklistCopy: {
@@ -111,7 +110,14 @@ export const setupChecklistCopy: {
         darija: "Inviti l'équipe dyalek w 3ti l kol wahed role li ynessbo l khdmtou. Had lkhatwa ikhtiyariya.",
       },
       action: { fr: "Ouvrir l’équipe", darija: "Ft7 l'équipe" },
-      optional: true,
+    },
+    offers: {
+      title: { fr: "Promotions", darija: "Les promotions" },
+      guide: {
+        fr: "Préparez une offre avec un prix plus bas pour les nouveaux membres ou les renouvellements. Cette étape est facultative.",
+        darija: "Wejjed offre b taman n9ess l les nouveaux membres wla l renouvellement. Had lkhatwa ikhtiyariya.",
+      },
+      action: { fr: "Ouvrir les promotions", darija: "Ft7 les promotions" },
     },
     payment: {
       title: { fr: "Premier encaissement", darija: "Awwel khlass" },
@@ -129,6 +135,7 @@ export const setupChecklistStepPaths: Record<SetupChecklistStep, string> = {
   plan: "/dashboard/plans",
   member: "/dashboard/members",
   staff: "/dashboard/staff",
+  offers: "/dashboard/promotions",
   payment: "/dashboard/payments",
 };
 

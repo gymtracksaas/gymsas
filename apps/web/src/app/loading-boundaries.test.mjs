@@ -70,6 +70,7 @@ test("payment, deadline, site and form routes have local loading states", () => 
     ["dashboard/history", "OperationalListSkeleton"],
     ["dashboard/messages", "OperationalListSkeleton"],
     ["dashboard/payments", "OperationalListSkeleton"],
+    ["dashboard/promotions", "OperationalListSkeleton"],
     ["dashboard/sites", "OperationalListSkeleton"],
     ["admin/organizations/new", "FormFieldsSkeleton"],
   ]) {

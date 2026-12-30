@@ -478,6 +478,16 @@ Forms ask before discarding typed values, through
 - A refused text stays in the field with the reason next to it. An uncertain save says so and can be repeated.
 - **Rétablir le texte par défaut** appears only for a changed text, asks first, and changes only this message in this language.
 
+## Promotions
+
+- **Promotions**, in **Gestion** after **Formules**, is for the Owner only. It lists the offers in progress, then planned, then ended.
+- One form creates, changes and copies. It shows the old and the new price of each chosen plan while the owner types, with the same
+  rounding as the API. A price that is not above 0 MAD and below the normal price blocks the save and names the plans.
+- Say what an empty date means next to the field. A copy drops the dates that are already past and the inactive plans.
+- **Démarrer**, **Arrêter** and **Supprimer** ask first. Say that a stopped offer cannot start again. An offer in progress is stopped,
+  not deleted.
+- An ended offer shows the names of its plans without prices, because the prices may have changed since.
+
 ## Subscription
 
 - **Mon abonnement** (`/dashboard/subscription`) sits in **Administration** right before **Historique** and is visible to the Owner only. It shows the current GymTrack plan, price in MAD, members used against the plan limit, end date in the gym's time zone, and how to renew.

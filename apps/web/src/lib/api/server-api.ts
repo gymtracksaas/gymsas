@@ -212,6 +212,7 @@ const readCallers = new Map([
   ["history", "web.history"],
   ["message-texts", "web.messagetexts"],
   ["notifications", "web.notifications"],
+  ["offers", "web.offers"],
   ["owner", "web.owneronboarding"],
   ["profile-photos", "web.profilephotos"],
   ["session", "web.session"],
@@ -285,6 +286,10 @@ const actionCallers: readonly ActionCallerRule[] = [
   ["PATCH", /^\/gym-details$/, "web.gymdetails.update"],
   ["PUT", /^\/message-texts\/[^/]+\/[^/]+$/, "web.messagetexts.update"],
   ["DELETE", /^\/message-texts\/[^/]+\/[^/]+$/, "web.messagetexts.delete"],
+  ["POST", /^\/offers$/, "web.offers.create"],
+  ["PUT", /^\/offers\/[^/]+$/, "web.offers.update"],
+  ["PUT", /^\/offers\/[^/]+\/state$/, "web.offers.state"],
+  ["DELETE", /^\/offers\/[^/]+$/, "web.offers.delete"],
   ["PATCH", /^\/setup-checklist$/, "web.setupchecklist.update"],
   ["PUT", /^\/profile-photos\/[^/]+(?:\/[^/]+)?$/, "web.profilephotos.save"],
   ["POST", /^\/profile-photos\/[^/]+(?:\/[^/]+)?$/, "web.profilephotos.save"],
@@ -607,7 +612,7 @@ async function performGymtrackApiRequest<T>(
     response.headers.get(WORKSPACE_PROJECTION_HEADER) === WORKSPACE_PROJECTION_SELECTED;
   let data: unknown;
   try {
-    data = init.method === "DELETE" && response.status === 204 ? null : await response.json();
+    data = (init.method === "DELETE" || init.method === "PUT") && response.status === 204 ? null : await response.json();
   } catch {
     trace?.("body", response.status, callerSignal?.aborted ? "cancelled" : "failed");
     if (signalCancelled(callerSignal, composedSignal)) {

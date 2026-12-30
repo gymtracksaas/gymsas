@@ -78,11 +78,11 @@ test("an Owner starts with the registration and ends with the account details, i
 });
 
 test("a new gym shows the setup checklist with zero steps done and opens gym details first", async () => {
-  const checklist = { steps: { gym: false, plan: false, member: false, staff: false, payment: false }, skippedSteps: [] };
+  const checklist = { steps: { gym: false, plan: false, member: false, staff: false, offers: false, payment: false }, skippedSteps: [] };
   const { html, paths } = await dashboard(owner, {}, empty, checklist);
   assert.match(html, /id="setup-checklist-heading"/);
   assert.match(html, /Bien démarrer votre salle/);
-  assert.match(html, /0 sur 5 étapes terminées/);
+  assert.match(html, /0 sur 6 étapes terminées/);
   assert.match(html, />Français</);
   assert.match(html, />Darija</);
   const gym = html.indexOf(`href="/dashboard/gym?organization=${owner.id}"`);
@@ -92,19 +92,23 @@ test("a new gym shows the setup checklist with zero steps done and opens gym det
   assert.deepEqual(paths, ["/dashboard-overview"]);
 });
 
-test("a skipped staff step stays out of the remaining setup count and can be shown again", async () => {
+test("a skipped optional step stays out of the remaining setup count and can be shown again", async () => {
   const checklist = {
-    steps: { gym: true, plan: true, member: false, staff: false, payment: false },
-    skippedSteps: ["staff"],
+    steps: { gym: true, plan: true, member: false, staff: false, offers: false, payment: false },
+    skippedSteps: ["staff", "offers"],
   };
   const { html } = await dashboard(owner, {}, empty, checklist);
   assert.match(html, /2 sur 4 étapes terminées/);
-  assert.match(html, /Étape facultative ignorée\./);
-  assert.match(html, /Réafficher l’étape/);
+  assert.equal(html.match(/Étape facultative ignorée\./g)?.length, 2);
+  assert.equal(html.match(/Réafficher l’étape/g)?.length, 2);
   assert.doesNotMatch(html, /Ignorer cette étape/);
   const list = html.match(/<section aria-labelledby="setup-checklist-heading".*?<\/section>/)?.[0] ?? "";
   assert.match(list, /Équipe et rôles/);
-  assert.doesNotMatch(list, /\/dashboard\/staff\?organization=/);
+  assert.doesNotMatch(list, /\/dashboard\/(?:staff|promotions)\?organization=/);
+
+  const { html: open } = await dashboard(owner, {}, empty, { ...checklist, skippedSteps: ["staff"] });
+  assert.match(open, /2 sur 5 étapes terminées/);
+  assert.match(open, new RegExp(`/dashboard/promotions\\?organization=${owner.id}`));
 });
 
 test("a cashier without a cash code reads the message above the lists", async () => {

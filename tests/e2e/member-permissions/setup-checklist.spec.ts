@@ -28,9 +28,9 @@ test("Owner setup checklist starts empty, follows real data, hides, reopens and 
       await page.goto(`${LOCAL_WEB_URL}/dashboard?organization=${freshOrganizationId}`);
       const checklist = page.getByRole("region", { name: "Bien démarrer votre salle" });
       await expect(checklist).toBeVisible();
-      await expect(checklist.getByRole("status").filter({ hasText: "0 sur 5 étapes terminées" })).toBeVisible();
+      await expect(checklist.getByRole("status").filter({ hasText: "0 sur 6 étapes terminées" })).toBeVisible();
       const steps = checklist.getByRole("listitem");
-      await expect(steps).toHaveCount(5);
+      await expect(steps).toHaveCount(6);
       await expect(steps.first()).toContainText("Informations de la salle");
       await expect(steps.first().getByRole("link", { name: "Ouvrir Ma salle", exact: true }))
         .toHaveAttribute("href", `/dashboard/gym?organization=${freshOrganizationId}`);

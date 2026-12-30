@@ -77,6 +77,7 @@ const stubs = new Map([
      export const CalendarClock = Icon("CalendarClock");
      export const CalendarX = Icon("CalendarX");
      export const CreditCard = Icon("CreditCard");
+     export const Tag = Icon("Tag");
      export const IdCard = Icon("IdCard");
      export const KeyRound = Icon("KeyRound");
      export const LayoutDashboard = Icon("LayoutDashboard");

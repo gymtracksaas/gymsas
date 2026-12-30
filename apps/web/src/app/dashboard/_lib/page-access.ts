@@ -5,6 +5,7 @@ export const WORKSPACE_PAGE_KEYS = [
   "members",
   "memberships",
   "plans",
+  "promotions",
   "deadlines",
   "payments",
   "sites",
@@ -25,6 +26,7 @@ const WORKSPACE_PAGE_LABELS: Record<WorkspacePageKey, string> = {
   members: "Membres",
   memberships: "Abonnements",
   plans: "Formules",
+  promotions: "Promotions",
   deadlines: "Échéances",
   payments: "Caisse",
   sites: "Sites",
@@ -94,6 +96,7 @@ export function canOpenWorkspacePage(
       return canViewDeadlines(organization);
     case "closures":
       return canViewClosures(organization);
+    case "promotions":
     case "payments":
     case "sites":
     case "staff":

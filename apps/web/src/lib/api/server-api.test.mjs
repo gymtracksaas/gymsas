@@ -188,6 +188,10 @@ test("signed action callers distinguish registration, renewal, collection and st
     ["POST", `/payments/${memberId}/replacements`, "web.payments.replace"],
     ["POST", `/staff/${staffId}/deactivate`, "web.staff.deactivate"],
     ["POST", "/closures/preview?page=1", "web.closures.preview"],
+    ["POST", "/offers", "web.offers.create"],
+    ["PUT", `/offers/${memberId}`, "web.offers.update"],
+    ["PUT", `/offers/${memberId}/state`, "web.offers.state"],
+    ["DELETE", `/offers/${memberId}`, "web.offers.delete"],
     ["POST", `/member-imports/inspect?siteId=${memberId}`, "web.memberimports.inspect"],
     ["POST", `/member-imports/drafts/${memberId}/undo`, "web.memberimports.undo"],
     ["POST", "/memberships/coverage-batch/preview", "web.memberships.coveragebatchpreview"],
@@ -416,7 +420,7 @@ test("a malformed 200 body is an unavailable transport error, not a successful e
   });
 });
 
-test("only a DELETE may be answered without a body", async () => {
+test("only a DELETE or a PUT may be answered without a body", async () => {
   await withApiEnv({ NEXT_PUBLIC_API_URL: "https://api.example.test" }, async () => {
     const answered = (method) => tryRequestGymtrackApi("/message-texts/welcome/fr", {
       method,
@@ -424,12 +428,16 @@ test("only a DELETE may be answered without a body", async () => {
       resolveAuth: authenticated,
       fetcher: async () => new Response(null, { status: 204 }),
     });
-    const deleted = await answered("DELETE");
-    assert.equal(deleted.ok, true);
-    assert.equal(deleted.data, null);
-    const saved = await answered("PUT");
-    assert.equal(saved.ok, false);
-    assert.equal(saved.error.code, MALFORMED_RESPONSE_CODE);
+    for (const method of ["DELETE", "PUT"]) {
+      const empty = await answered(method);
+      assert.equal(empty.ok, true, method);
+      assert.equal(empty.data, null, method);
+    }
+    for (const method of ["GET", "POST", "PATCH"]) {
+      const refused = await answered(method);
+      assert.equal(refused.ok, false, method);
+      assert.equal(refused.error.code, MALFORMED_RESPONSE_CODE, method);
+    }
   });
 });
 

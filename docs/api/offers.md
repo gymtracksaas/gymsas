@@ -52,6 +52,13 @@ The state is calculated at each read. No job changes it.
 Each real change writes one `plan` line: `offer.created`, `offer.updated`, `offer.started`,
 `offer.stopped` or `offer.deleted` ([history](history.md)).
 
+## Web page
+
+`/dashboard/promotions` makes one `GET /offers` read of 25 offers. Opening the form adds one
+`GET /membership-plans` read; prices are calculated in the browser. Saving, starting, stopping or
+deleting is one write, then the page reads its list once more. The two `PUT` routes and `DELETE` answer 204
+without a body, and the web client accepts that.
+
 ## Cost
 
 One request and one transaction for each action, gate and scope included:
