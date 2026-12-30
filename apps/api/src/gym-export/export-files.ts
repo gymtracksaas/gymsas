@@ -179,6 +179,26 @@ export const exportFiles: readonly ExportFile[] = [
       ORDER BY payment.received_at, payment.id, line.position`,
   },
   {
+    name: 'mouvements-de-caisse.csv',
+    columns: ['Paiement', 'Date', 'Site', 'Matricule', 'Nom complet', 'Mouvement', 'Montant (MAD)', 'Personne', 'Origine de l’argent', 'Enregistré par', 'Enregistré le'],
+    rows: (organizationId) => sql`
+      SELECT ${cells(sql`movement.payment_id`, moment(sql`movement.occurred_at`, sql`site.timezone`), sql`site.name`, ...member,
+        choice(sql`movement.kind`, { received: 'Argent reçu', returned: 'Argent rendu' }), mad(sql`movement.amount_minor`),
+        sql`person.name`, choice(sql`movement.source`, { drawer: 'Caisse', other: 'Autre' }), sql`recorder.name`,
+        moment(sql`movement.recorded_at`, sql`site.timezone`))}
+      FROM app.cash_movements AS movement
+      JOIN app.payments AS payment ON payment.organization_id = movement.organization_id AND payment.id = movement.payment_id
+      LEFT JOIN app.membership_periods AS period
+        ON period.organization_id = payment.organization_id AND period.id = payment.membership_period_id
+      JOIN app.customers AS member ON member.organization_id = payment.organization_id
+        AND member.id = COALESCE(period.customer_id, payment.customer_id)
+      JOIN app.sites AS site ON site.organization_id = movement.organization_id AND site.id = movement.site_id
+      LEFT JOIN ${people(organizationId)} AS person ON person.auth_user_id = movement.person_auth_user_id
+      LEFT JOIN ${people(organizationId)} AS recorder ON recorder.auth_user_id = movement.recorded_by_auth_user_id
+      WHERE movement.organization_id = ${organizationId}::uuid
+      ORDER BY movement.occurred_at, movement.id`,
+  },
+  {
     name: 'equipe.csv',
     columns: ['Nom', 'E-mail', 'Rôle', 'Sites', 'Ajouté le', 'Désactivé le'],
     rows: (organizationId) => sql`

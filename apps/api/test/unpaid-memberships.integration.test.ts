@@ -473,13 +473,12 @@ describe('unpaid memberships on real PostgreSQL', () => {
     await cancel(gym, String(again.body.id)).expect(409);
   });
 
-  it('cancels what is left after a payment was cancelled, and a cancelled renewal can be made again', async () => {
+  it('leaves nothing to cancel after the payment of a registration was cancelled, and a cancelled renewal can be made again', async () => {
     const gym = await gymWithStaff();
     const mistake = await register(gym, 'cash');
     await cancel(gym, mistake.membershipId).expect(409);
     await send(gym, gym.owner, `/payments/${mistake.paymentId}/reversals`, { reason: 'Mauvais membre' }).expect(201);
-    expect(await summary(gym, mistake.memberId)).toMatchObject({ payment: 'unpaid', dueAmountMinor: '20000' });
-    await cancel(gym, mistake.membershipId).expect(200);
+    await cancel(gym, mistake.membershipId).expect(409);
     expect(await toCollect(gym)).toEqual([]);
     expect(await cash(gym)).toEqual([0, '0']);
 

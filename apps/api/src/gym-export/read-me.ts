@@ -12,6 +12,7 @@ export function readMe(gymName: string, createdAt: Date): string {
     '- paiements : tous les encaissements, avec les paiements annulés.',
     '  La somme de « Montant net » pour des dates de « Reçu le » est égale au total de la Caisse.',
     '- lignes-de-paiement : ce que contient chaque encaissement. Les lignes d’un paiement font son montant.',
+    '- mouvements-de-caisse : l’argent reçu et l’argent rendu, avec la personne. L’argent rendu est négatif.',
     '- equipe, roles : votre équipe et ses autorisations.',
     '- messages-whatsapp, rappels, annonces : vos textes, les rappels confirmés et les annonces.',
     '- changements-de-site, archivages, fermetures, prolongations : le suivi des membres et des sites.',

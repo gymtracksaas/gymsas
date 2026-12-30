@@ -29,6 +29,7 @@ const historyActions: Record<string, string> = {
   'closure.membership_extended': 'Abonnement prolongé après une fermeture',
   'closure.membership_undo': 'Prolongation annulée',
   'payment.reverse': 'Paiement annulé',
+  'payment.return': 'Argent rendu',
   'membership_plan.created': 'Formule créée',
   'membership_plan.updated': 'Formule modifiée',
   'staff.created': 'Personne ajoutée',

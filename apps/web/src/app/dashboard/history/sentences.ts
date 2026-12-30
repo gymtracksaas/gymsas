@@ -198,6 +198,8 @@ function actionWords(entry: HistoryEntry, sites: readonly { id: string; name: st
       return `a annulé un abonnement non payé${termsSuffix(entry)}`;
     case "payment.reverse":
       return `a inversé un paiement ${entry.amountMinor === null ? "" : `de ${formatMad(entry.amountMinor)} `}${ofMember(entry)}`;
+    case "payment.return":
+      return `a enregistré l’argent rendu ${entry.amountMinor === null ? "" : `(${formatMad(entry.amountMinor)}) `}pour un paiement ${ofMember(entry)}`;
     case "membership_plan.created":
       return `a créé ${quoted(entry, "la formule", "une formule")}`;
     case "membership_plan.updated":

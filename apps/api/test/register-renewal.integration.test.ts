@@ -1002,18 +1002,10 @@ describe('AC4 renewal options and atomic renewal', () => {
       .post('/payments')
       .set('Idempotency-Key', 'ac4-key-recollect-000001')
       .send({ periodId: first.body.periodId, amountMinor: '25000', pin: '4321' })
-      .expect(201);
-    const afterRecollection = await api('owner')
-      .post(`/membership-deadlines/${keyAgreementOne}/renewal`)
-      .set('Idempotency-Key', 'ac4-key-shared-00000001')
-      .send(firstBody)
-      .expect(201);
-    expect(afterRecollection.body.receipt).toMatchObject({
-      paymentId: originalPaymentId, exempt: false, amountMinor: '25000',
-    });
+      .expect(409);
     expect(await businessRowCounts(orgA)).toEqual({
       customers: before.customers, memberships: before.memberships + 2,
-      periods: before.periods + 2, payments: before.payments + 3,
+      periods: before.periods + 2, payments: before.payments + 2,
     });
   });
 

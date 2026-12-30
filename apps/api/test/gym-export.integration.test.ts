@@ -148,6 +148,9 @@ describe('gym export on real PostgreSQL', () => {
     await collect(gym.membership, 'member-1');
     const cancelled = await collect(gym.archivedMembership, 'archived-1');
     await cash.correct(user, gym.org, 'export-cancel-key-1', cancelled.id, { reason: 'Mauvais membre' });
+    const [owner] = await admin<{ id: string }[]>`SELECT id FROM app.staff_memberships
+      WHERE organization_id = ${gym.org} AND auth_user_id = ${gym.owner}`;
+    await cash.giveBack(user, gym.org, 'export-return-key-1', cancelled.id, { amountMinor: '25000', staffMembershipId: owner?.id, source: 'drawer' });
     await admin`UPDATE app.customers SET archived_at = now() WHERE id = ${gym.archived}`;
   }
 
@@ -180,13 +183,22 @@ describe('gym export on real PostgreSQL', () => {
         { 'Ligne': '1', 'Type': 'Abonnement', 'Libellé': 'Mensuel', 'Montant (MAD)': '250,00', 'Montant net (MAD)': '250,00', 'État': 'Valide' },
         { 'Ligne': '1', 'Type': 'Abonnement', 'Libellé': 'Mensuel', 'Montant (MAD)': '250,00', 'Montant net (MAD)': '0,00', 'État': 'Annulé' },
       ]);
+    expect(records(files, 'mouvements-de-caisse.csv').map((row) => [row['Matricule'], row['Mouvement'], row['Montant (MAD)'], row['Personne'], row['Origine de l’argent']]).toSorted())
+      .toEqual([
+        ['100', 'Argent reçu', '250,00', 'Karim Alaoui', ''],
+        ['101', 'Argent rendu', '-250,00', 'Karim Alaoui', 'Caisse'],
+        ['101', 'Argent reçu', '250,00', 'Karim Alaoui', ''],
+      ]);
     expect(records(files, 'periodes.csv').map((period) => period['État']).toSorted()).toEqual(['Payée', 'À payer']);
     expect(records(files, 'equipe.csv').map((person) => [person['Nom'], person['Rôle'], person['Sites']]).toSorted()).toEqual([
       ['Karim Alaoui', 'Propriétaire', ''], ['Nadia', 'Gérant', 'Centre'], ['Omar', 'Caisse', ''],
     ]);
     expect(records(files, 'roles.csv')).toEqual([{ 'Rôle': 'Caisse', 'Autorisation': 'payments.collect' }]);
     expect(records(files, 'annonces.csv')).toMatchObject([{ 'Titre': 'Travaux', 'Destinataires': 'Toute l’équipe' }]);
-    expect(records(files, 'historique.csv')).toMatchObject([{ 'Action': 'Paiement annulé', 'Montant (MAD)': '250,00', 'Site': 'Centre' }]);
+    expect(records(files, 'historique.csv')).toMatchObject([
+      { 'Action': 'Argent rendu', 'Montant (MAD)': '250,00', 'Site': 'Centre' },
+      { 'Action': 'Paiement annulé', 'Montant (MAD)': '250,00', 'Site': 'Centre' },
+    ]);
 
     expect(records(files, 'paiements-gymtrack.csv')).toMatchObject([
       { 'Référence': paid.valid, 'Payé le': '2026-10-02', 'Offre': 'Pro', 'Montant (MAD)': '499,00', 'Période du': '2026-10-01',

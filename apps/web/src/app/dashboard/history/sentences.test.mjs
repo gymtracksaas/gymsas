@@ -53,6 +53,7 @@ test("each action has its own French sentence", () => {
     ["membership.unpaid_cancelled", { member }, "a annulé un abonnement non payé"],
     ["payment.reverse", { member, amountMinor: "20000" }, "a inversé un paiement de 200,00\u00a0MAD du membre 124"],
     ["payment.reverse", { member }, "a inversé un paiement du membre 124"],
+    ["payment.return", { member, amountMinor: "20000" }, "a enregistré l’argent rendu (200,00\u00a0MAD) pour un paiement du membre 124"],
     ["membership_plan.created", named("membership_plan", "Mensuel"), "a créé la formule « Mensuel »"],
     ["membership_plan.updated", named("membership_plan", "Mensuel"), "a modifié la formule « Mensuel »"],
     ["staff.created", named("staff_membership", "Salma"), "a ajouté Salma à l’équipe"],

@@ -529,8 +529,10 @@ paths:
       operationId: correctCashReceipt
       description: |
         Preserves the original receipt and records a reasoned reversal for the
-        current settlement. Owner-only; the Owner's 4-digit PIN is verified when
-        the payment PIN is activated for the organization.
+        current settlement. A period created by this payment is cancelled with
+        it; a period that was already unpaid is unpaid again. Owner-only; the
+        Owner's 4-digit PIN is verified when the payment PIN is activated for
+        the organization.
       parameters: [{$ref: '#/components/parameters/RetryKey'}]
       requestBody:
         required: true
@@ -542,6 +544,32 @@ paths:
               required: [reason]
               properties:
                 reason: {type: string, minLength: 1, maxLength: 500}
+                pin: {$ref: '#/components/schemas/CashCode'}
+      responses:
+        '201': *cashResult
+        default: {$ref: '#/components/responses/Error'}
+  /payments/{id}/returns:
+    parameters: *detailParameters
+    post:
+      operationId: recordCashReturn
+      description: |
+        Records that the money of a cancelled payment was given back, once and
+        for exactly the money still held. Owner-only; the Owner's 4-digit PIN is
+        verified when the payment PIN is activated for the organization. The
+        named person is notified.
+      parameters: [{$ref: '#/components/parameters/RetryKey'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [amountMinor, staffMembershipId, source]
+              properties:
+                amountMinor: {$ref: '#/components/schemas/MinorUnits'}
+                staffMembershipId: {type: string, format: uuid, description: 'Who gave the money: an active Owner, or active staff assigned to the collecting site.'}
+                source: {type: string, enum: [drawer, other]}
                 pin: {$ref: '#/components/schemas/CashCode'}
       responses:
         '201': *cashResult
@@ -789,6 +817,24 @@ components:
             reversedByAuthUserId: {type: string, format: uuid}
             reason: {type: string}
             reversedAt: {type: string, format: date-time}
+        cashReturn:
+          type: [object, 'null']
+          additionalProperties: false
+          description: Only on answers that return one payment. Null for everyone but the Owner and while the payment is not cancelled.
+          required: [status, heldMinor, returned]
+          properties:
+            status: {type: string, enum: [not_recorded, pending, returned], description: not_recorded is a cancellation made before returns were saved.}
+            heldMinor: {type: string, pattern: '^[0-9]+$', description: Money received and not given back.}
+            returned:
+              type: [object, 'null']
+              additionalProperties: false
+              required: [amountMinor, returnedAt, source, personId, personName]
+              properties:
+                amountMinor: {$ref: '#/components/schemas/MinorUnits'}
+                returnedAt: {type: string, format: date-time}
+                source: {type: string, enum: [drawer, other]}
+                personId: {type: string, format: uuid}
+                personName: {type: [string, 'null']}
     HiddenReceiptDetails:
       type: object
       additionalProperties: false

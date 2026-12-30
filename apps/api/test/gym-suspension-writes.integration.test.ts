@@ -54,6 +54,7 @@ const BUSINESS_TABLES = [
   'announcement_roles',
   'announcement_sites',
   'announcements',
+  'cash_movements',
   'customers',
   'dashboard_cash_collectors',
   'dashboard_cash_daily',
@@ -182,6 +183,12 @@ const routes: Record<string, RouteCase> = ((): Record<string, RouteCase> => {
       method: 'post',
       path: `/payments/${paymentId}/reversals`,
       body: { reason: 'Erreur' },
+      expected: 'refused',
+    },
+    'CashCommandController.giveBack': {
+      method: 'post',
+      path: `/payments/${paymentId}/returns`,
+      body: { amountMinor: '25000', staffMembershipId, source: 'drawer' },
       expected: 'refused',
     },
     'CashCommandController.policy': {
