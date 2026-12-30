@@ -93,7 +93,7 @@ function uniquePhone(sequence: number): string {
   return `+2127${String(sequence).padStart(8, '0')}`;
 }
 
-function readyRows(count: number, start = 0): string[][] {
+function readyRows(count: number, start = 0): Array<Array<string | null>> {
   return Array.from({ length: count }, (_, index) => {
     const n = start + index + 1;
     return [`Membre ${n}`, uniquePhone(n), `membre${n}@example.test`, null, null];
