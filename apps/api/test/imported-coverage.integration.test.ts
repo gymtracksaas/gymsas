@@ -9,6 +9,7 @@ import { GymHistoryService } from '../src/gym-history/gym-history.service.js';
 import { addCalendarDays, calendarAnniversary } from '../src/payments/calendar.js';
 import { startCustomerPostgres, expectDatabaseCode, type CustomerPostgresHarness } from './support/customer-postgres-harness.js';
 import { buildRbacTestApp, forbiddenBody, inactiveBody, memberApi, notFoundBody } from './support/member-rbac-support.js';
+import { overviewSections } from './support/overview-sections.js';
 
 const LATER_PERMISSIONS = [
   'members.read', 'members.create', 'plans.read', 'memberships.read', 'memberships.create', 'periods.read', 'periods.generate',
@@ -318,6 +319,16 @@ describe('imported coverage on real PostgreSQL', () => {
       membershipId: seeded.membershipId, imported: true, paymentState: 'review', periodId: null,
       amountMinor: null, date: pastEnd,
     }]);
+    const overview = await memberApi(app, gym.owner, gym.org).get('/dashboard-overview').expect(200);
+    const sections = overviewSections(overview.text);
+    expect(sections.expired).toMatchObject({
+      items: expect.arrayContaining([expect.objectContaining({
+        membershipId: seeded.membershipId, imported: true, paymentState: 'review',
+      })]),
+    });
+    const overdueSection = sections.overdue as { items: unknown[] } | null;
+    expect(overdueSection).not.toBeNull();
+    expect(overdueSection!.items).toEqual([]);
     expect(await renewalOptions(gym, seeded.membershipId)).toMatchObject({
       start: day, isLate: true, expiredOn: pastEnd, defaultStart: day,
       contiguousStart: addCalendarDays(pastEnd, 1), todayStart: day,

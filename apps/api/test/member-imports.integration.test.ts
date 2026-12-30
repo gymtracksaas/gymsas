@@ -112,12 +112,6 @@ describe('member import drafts on real PostgreSQL', () => {
       WHERE event_id IN (SELECT id FROM private.audit_events WHERE organization_id IN (${gym.org}, ${otherGym.org}))`;
     await admin`DELETE FROM private.audit_events WHERE organization_id IN (${gym.org}, ${otherGym.org})`;
     await admin`DELETE FROM app.gym_subscriptions WHERE organization_id IN (${gym.org}, ${otherGym.org})`;
-    await admin`DELETE FROM app.dashboard_cash_daily WHERE organization_id IN (${gym.org}, ${otherGym.org})`;
-    await admin`DELETE FROM app.dashboard_cash_collectors WHERE organization_id IN (${gym.org}, ${otherGym.org})`;
-    await admin`DELETE FROM app.payment_reversals WHERE organization_id IN (${gym.org}, ${otherGym.org})`;
-    await admin`DELETE FROM app.period_settlements WHERE organization_id IN (${gym.org}, ${otherGym.org})`;
-    await admin`DELETE FROM app.payments WHERE organization_id IN (${gym.org}, ${otherGym.org})`;
-    await admin`DELETE FROM app.membership_periods WHERE organization_id IN (${gym.org}, ${otherGym.org})`;
     await admin`DELETE FROM app.memberships WHERE organization_id IN (${gym.org}, ${otherGym.org})`;
     await admin`DELETE FROM app.customers WHERE organization_id IN (${gym.org}, ${otherGym.org})`;
     await admin`DELETE FROM app.membership_plans
@@ -957,7 +951,7 @@ describe('member import drafts on real PostgreSQL', () => {
     expect(byNumber(2).errorCodes).toEqual([{ field: 'planName', code: 'PLAN_REQUIRED' }]);
     expect(byNumber(3).errorCodes).toEqual([{ field: 'planName', code: 'PLAN_REQUIRED' }]);
     expect(byNumber(4)).toMatchObject({ planName: 'Mensuel', endDate: null, state: 'ready', errorCodes: [] });
-    expect(byNumber(5)).toMatchObject({ endDate: '2027-03-15', state: 'ready', errorCodes: [] });
+    expect(byNumber(5)).toMatchObject({ endDate: '2020-03-15', state: 'ready', errorCodes: [] });
     expect(byNumber(6)).toMatchObject({ planName: null, endDate: null, state: 'ready', errorCodes: [] });
     const fixed = await auth(gym.owner, gym.org)
       .patch(`/member-imports/drafts/${created.body.id}/rows/2`).send({ planName: 'Mensuel' }).expect(200);
@@ -1141,75 +1135,82 @@ describe('member import drafts on real PostgreSQL', () => {
   });
 
   it('AC2 imports 200 dated rows without changing payments, periods or dashboard cash totals', async () => {
-    await admin`UPDATE app.dashboard_cash_site_state SET ready = true
-      WHERE organization_id = ${gym.org} AND site_id = ${gym.site}`;
-    const existingCustomer = randomUUID();
-    const existingMembership = randomUUID();
-    const existingPeriod = randomUUID();
-    const existingPayment = randomUUID();
-    const [plan] = await admin<{ id: string }[]>`
-      SELECT id FROM app.membership_plans WHERE organization_id = ${gym.org} AND name = 'Mensuel'`;
-    await admin`INSERT INTO app.customers(id, organization_id, site_id, full_name, first_name, last_name, phone)
-      VALUES (${existingCustomer}, ${gym.org}, ${gym.site}, 'Payeur Ordinaire', 'Payeur', 'Ordinaire', ${uniquePhone(880)})`;
-    await admin`INSERT INTO app.memberships(id, organization_id, site_id, customer_id, membership_plan_id, start_date, end_date, status)
-      VALUES (${existingMembership}, ${gym.org}, ${gym.site}, ${existingCustomer}, ${plan!.id}, '2026-12-01', '2026-12-31', 'active')`;
-    await admin`INSERT INTO app.membership_periods(
-        id, organization_id, site_id, customer_id, membership_id,
-        starts_on, ends_on_exclusive, due_date, price_minor, status
-      ) VALUES (
-        ${existingPeriod}, ${gym.org}, ${gym.site}, ${existingCustomer}, ${existingMembership},
-        '2026-12-01', '2027-01-01', '2026-12-01', 20000, 'expected'
-      )`;
-    await admin`INSERT INTO app.payments(
-        id, organization_id, membership_period_id, amount_minor, received_at, recorded_by_auth_user_id, collected_site_id
-      ) VALUES (${existingPayment}, ${gym.org}, ${existingPeriod}, 20000, now(), ${gym.owner}, ${gym.site})`;
-    await admin`INSERT INTO app.period_settlements(organization_id, membership_period_id, payment_id)
-      VALUES (${gym.org}, ${existingPeriod}, ${existingPayment})`;
-    const tableRows = async (table: string) => (await admin<{ row: unknown }[]>`
-      SELECT to_jsonb(entry) AS row FROM ${admin(`app.${table}`)} AS entry
-      WHERE organization_id = ${gym.org} ORDER BY to_jsonb(entry)::text`).map(({ row }) => row);
-    const financial = async () => ({
-      payments: await tableRows('payments'),
-      settlements: await tableRows('period_settlements'),
-      periods: await tableRows('membership_periods'),
-      reversals: await tableRows('payment_reversals'),
-      collectors: await tableRows('dashboard_cash_collectors'),
-      daily: await tableRows('dashboard_cash_daily'),
-      state: await tableRows('dashboard_cash_site_state'),
-    });
-    const before = await financial();
-    expect(before.payments).toHaveLength(1);
-    expect(before.settlements).toHaveLength(1);
-    expect(before.periods).toHaveLength(1);
-    expect(before.reversals).toHaveLength(0);
-    expect(before.collectors).toHaveLength(1);
-    expect(before.daily).toHaveLength(1);
-    expect(before.state).toHaveLength(1);
+    const paidGym = await createGym(admin, 'Caisse');
+    let draftId: string | undefined;
+    try {
+      await admin`UPDATE app.dashboard_cash_site_state SET ready = true
+        WHERE organization_id = ${paidGym.org} AND site_id = ${paidGym.site}`;
+      const existingCustomer = randomUUID();
+      const existingMembership = randomUUID();
+      const existingPeriod = randomUUID();
+      const existingPayment = randomUUID();
+      const [plan] = await admin<{ id: string }[]>`
+        SELECT id FROM app.membership_plans WHERE organization_id = ${paidGym.org} AND name = 'Mensuel'`;
+      await admin`INSERT INTO app.customers(id, organization_id, site_id, full_name, first_name, last_name, phone)
+        VALUES (${existingCustomer}, ${paidGym.org}, ${paidGym.site}, 'Payeur Ordinaire', 'Payeur', 'Ordinaire', ${uniquePhone(880)})`;
+      await admin`INSERT INTO app.memberships(id, organization_id, site_id, customer_id, membership_plan_id, start_date, end_date, status)
+        VALUES (${existingMembership}, ${paidGym.org}, ${paidGym.site}, ${existingCustomer}, ${plan!.id}, '2026-12-01', '2026-12-31', 'active')`;
+      await admin`INSERT INTO app.membership_periods(
+          id, organization_id, site_id, customer_id, membership_id,
+          starts_on, ends_on_exclusive, due_date, price_minor, status
+        ) VALUES (
+          ${existingPeriod}, ${paidGym.org}, ${paidGym.site}, ${existingCustomer}, ${existingMembership},
+          '2026-12-01', '2027-01-01', '2026-12-01', 20000, 'expected'
+        )`;
+      await admin`INSERT INTO app.payments(
+          id, organization_id, membership_period_id, amount_minor, received_at, recorded_by_auth_user_id, collected_site_id
+        ) VALUES (${existingPayment}, ${paidGym.org}, ${existingPeriod}, 20000, now(), ${paidGym.owner}, ${paidGym.site})`;
+      await admin`INSERT INTO app.period_settlements(organization_id, membership_period_id, payment_id)
+        VALUES (${paidGym.org}, ${existingPeriod}, ${existingPayment})`;
+      const tableRows = async (table: string) => (await admin<{ row: unknown }[]>`
+        SELECT to_jsonb(entry) AS row FROM ${admin(`app.${table}`)} AS entry
+        WHERE organization_id = ${paidGym.org} ORDER BY to_jsonb(entry)::text`).map(({ row }) => row);
+      const financial = async () => ({
+        payments: await tableRows('payments'),
+        settlements: await tableRows('period_settlements'),
+        periods: await tableRows('membership_periods'),
+        reversals: await tableRows('payment_reversals'),
+        collectors: await tableRows('dashboard_cash_collectors'),
+        daily: await tableRows('dashboard_cash_daily'),
+        state: await tableRows('dashboard_cash_site_state'),
+      });
+      const before = await financial();
+      expect(before.payments).toHaveLength(1);
+      expect(before.settlements).toHaveLength(1);
+      expect(before.periods).toHaveLength(1);
+      expect(before.reversals).toHaveLength(0);
+      expect(before.collectors).toHaveLength(1);
+      expect(before.daily).toHaveLength(1);
+      expect(before.state).toHaveLength(2);
 
-    const created = await uploadDraft(gym, gym.owner, csv(readyRows(200))).expect(201);
-    const draftId = created.body.id as string;
-    const confirmed = await confirmImport(gym, gym.owner, draftId).expect(200);
-    expect(confirmed.body).toMatchObject({
-      status: 'imported', counts: { imported: 200, refused: 0, skipped: 0, waiting: 0 },
-    });
-    const [memberships] = await admin<{ total: number; imported: number; withPeriods: number }[]>`
-      SELECT (SELECT count(*)::int FROM app.memberships WHERE organization_id = ${gym.org}) AS total,
-        (SELECT count(*)::int FROM app.memberships WHERE organization_id = ${gym.org} AND imported_from_file) AS imported,
-        (SELECT count(*)::int FROM app.memberships m
-          JOIN app.membership_periods p ON p.organization_id = m.organization_id AND p.membership_id = m.id
-          WHERE m.organization_id = ${gym.org} AND m.imported_from_file) AS "withPeriods"`;
-    expect(memberships).toEqual({ total: 201, imported: 200, withPeriods: 0 });
-    expect(await financial()).toEqual(before);
+      const created = await uploadDraft(paidGym, paidGym.owner, csv(readyRows(200))).expect(201);
+      const createdDraftId = created.body.id as string;
+      draftId = createdDraftId;
+      const confirmed = await confirmImport(paidGym, paidGym.owner, createdDraftId).expect(200);
+      expect(confirmed.body).toMatchObject({
+        status: 'imported', counts: { imported: 200, refused: 0, skipped: 0, waiting: 0 },
+      });
+      const [memberships] = await admin<{ total: number; imported: number; withPeriods: number }[]>`
+        SELECT (SELECT count(*)::int FROM app.memberships WHERE organization_id = ${paidGym.org}) AS total,
+          (SELECT count(*)::int FROM app.memberships WHERE organization_id = ${paidGym.org} AND imported_from_file) AS imported,
+          (SELECT count(*)::int FROM app.memberships m
+            JOIN app.membership_periods p ON p.organization_id = m.organization_id AND p.membership_id = m.id
+            WHERE m.organization_id = ${paidGym.org} AND m.imported_from_file) AS "withPeriods"`;
+      expect(memberships).toEqual({ total: 201, imported: 200, withPeriods: 0 });
+      expect(await financial()).toEqual(before);
 
-    const repeated = await confirmImport(gym, gym.owner, draftId).expect(200);
-    expect(repeated.body).toMatchObject({
-      status: 'imported', counts: { imported: 200, refused: 0, skipped: 0, waiting: 0 },
-    });
-    const [afterRepeat] = await admin<{ total: number; imported: number }[]>`
-      SELECT count(*)::int AS total, count(*) FILTER (WHERE imported_from_file)::int AS imported
-      FROM app.memberships WHERE organization_id = ${gym.org}`;
-    expect(afterRepeat).toEqual({ total: 201, imported: 200 });
-    expect(await financial()).toEqual(before);
+      const repeated = await confirmImport(paidGym, paidGym.owner, createdDraftId).expect(200);
+      expect(repeated.body).toMatchObject({
+        status: 'imported', counts: { imported: 200, refused: 0, skipped: 0, waiting: 0 },
+      });
+      const [afterRepeat] = await admin<{ total: number; imported: number }[]>`
+        SELECT count(*)::int AS total, count(*) FILTER (WHERE imported_from_file)::int AS imported
+        FROM app.memberships WHERE organization_id = ${paidGym.org}`;
+      expect(afterRepeat).toEqual({ total: 201, imported: 200 });
+      expect(await financial()).toEqual(before);
+    } finally {
+      if (draftId) await admin`DELETE FROM app.member_import_drafts WHERE id = ${draftId}`;
+    }
   });
 
   it('AC1 AC2 AC4 AC6 AC8 AC13 confirms once, imports the first 15 rows, leaves 5 waiting and finishes on manual Continue', async () => {

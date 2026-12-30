@@ -45,6 +45,7 @@ import {
   type CustomerPostgresHarness,
 } from './support/customer-postgres-harness.js';
 import { forbiddenBody, memberApi } from './support/member-rbac-support.js';
+import { overviewSections } from './support/overview-sections.js';
 import {
   compareLedgerPage,
   expectedLedgerPage,
@@ -566,11 +567,6 @@ const emailOfForOwner = (authUserId: string) =>
     : authUserId === uAssistantB
       ? emailAssistantB
       : null;
-
-function overviewSections(text: string): Record<string, unknown> {
-  const lines = text.trim().split('\n').filter(Boolean);
-  return Object.assign({}, ...lines.map((line) => JSON.parse(line)));
-}
 
 describe('dashboard overview', () => {
   beforeEach(async ({ onTestFinished }) => {
