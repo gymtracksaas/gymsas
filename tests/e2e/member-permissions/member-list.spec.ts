@@ -428,7 +428,9 @@ test('the owner gives a plan and an end date to members chosen across pages and 
     FROM app.memberships WHERE membership_plan_id = '${planId}' AND customer_id <> '${coveredId}'
     ORDER BY customer_id`);
   const moneyRows = () => acceptance.harness.queryRows(`
-    SELECT (SELECT count(*)::int FROM app.payments WHERE customer_id IN (${idList})) AS payments,
+    SELECT (SELECT count(*)::int FROM app.payments AS payment
+        JOIN app.membership_periods AS period ON period.id = payment.membership_period_id
+        WHERE period.customer_id IN (${idList})) AS payments,
       (SELECT count(*)::int FROM app.membership_periods WHERE customer_id IN (${idList})) AS periods`);
   const expectNoHorizontalOverflow = () => expect
     .poll(() => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth))
