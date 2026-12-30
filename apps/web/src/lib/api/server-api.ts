@@ -284,6 +284,7 @@ const actionCallers: readonly ActionCallerRule[] = [
   ["POST", /^\/closures\/[^/]+\/extend$/, "web.closures.extend"],
   ["POST", /^\/closures\/[^/]+\/undo$/, "web.closures.undo"],
   ["PATCH", /^\/gym-details$/, "web.gymdetails.update"],
+  ["PATCH", /^\/gym-details\/insurance$/, "web.gymdetails.insurance"],
   ["PUT", /^\/message-texts\/[^/]+\/[^/]+$/, "web.messagetexts.update"],
   ["DELETE", /^\/message-texts\/[^/]+\/[^/]+$/, "web.messagetexts.delete"],
   ["POST", /^\/offers$/, "web.offers.create"],

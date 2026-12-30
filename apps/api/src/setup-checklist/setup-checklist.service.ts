@@ -15,6 +15,7 @@ type SetupChecklistStateRow = {
   hidden: boolean;
   skippedStaff: boolean;
   skippedOffers: boolean;
+  skippedInsurance: boolean;
 };
 
 type SetupChecklistState = {
@@ -22,8 +23,8 @@ type SetupChecklistState = {
   skippedSteps: OptionalSetupStep[];
 };
 
-const skippedColumns = { staff: sql`skipped_staff`, offers: sql`skipped_offers` } as const;
-const returnedState = sql`hidden, skipped_staff AS "skippedStaff", skipped_offers AS "skippedOffers"`;
+const skippedColumns = { staff: sql`skipped_staff`, offers: sql`skipped_offers`, insurance: sql`skipped_insurance` } as const;
+const returnedState = sql`hidden, skipped_staff AS "skippedStaff", skipped_offers AS "skippedOffers", skipped_insurance AS "skippedInsurance"`;
 
 @Injectable()
 export class SetupChecklistService {

@@ -405,3 +405,8 @@ redirects to `/invite/account`, which verifies a pending token with the submitte
 recipient email before calling publishable-key Auth signup. That creates an identity
 only; acceptance by the confirmed account separately grants Owner access. Creating an
 identity directly at the provider grants no organization access.
+
+
+## Insurance settings
+
+`GET /gym-details` adds an `insurance` object for the owner, with `enabled`, `kind` (`once`, `yearly`, `calendar`), `priceMinor` (positive MAD minor-unit string or null only while disabled) and `required`. An unconfigured gym is disabled. `PATCH /gym-details/insurance` accepts exactly these four fields and returns the saved terms. The active owner is resolved in the existing identity-bound transaction; the organization mutex serializes changes, including retries, and an actual change records old/new values in gym history atomically. Existing payments are untouched. Migration `20261231033000_insurance_settings.sql` is additive and must be applied before the new API; existing rows are not rewritten. The owner export includes these terms in `salle.csv`. The dashboard setup checklist can skip insurance without enabling it.

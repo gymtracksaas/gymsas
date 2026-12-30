@@ -350,6 +350,7 @@ type SetupChecklistRow = {
   member: boolean;
   staff: boolean;
   offers: boolean;
+  insurance: boolean;
   payment: boolean;
 };
 
@@ -360,6 +361,7 @@ type SetupChecklist = {
     member: boolean;
     staff: boolean;
     offers: boolean;
+    insurance: boolean;
     payment: boolean;
   };
   skippedSteps: OptionalSetupStep[];
@@ -405,6 +407,8 @@ async function readSetupChecklist(
         WHERE offer.organization_id = ${organizationId}
         LIMIT 1
       ) AS offers,
+      EXISTS (SELECT 1 FROM app.organization_insurance_settings AS insurance
+        WHERE insurance.organization_id = ${organizationId} AND insurance.enabled) AS insurance,
       EXISTS (
         SELECT 1 FROM app.payments AS payment
         WHERE payment.organization_id = ${organizationId}
@@ -419,6 +423,7 @@ async function readSetupChecklist(
       member: row.member === true,
       staff: row.staff === true,
       offers: row.offers === true,
+      insurance: row.insurance === true,
       payment: row.payment === true,
     },
     skippedSteps,

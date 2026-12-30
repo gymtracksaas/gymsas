@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CustomerDomainError } from '../customer-domain/errors/customer-domain.error.js';
-import { parseGymDetailsUpdate } from './gym-details.validation.js';
+import { parseGymDetailsUpdate, parseInsuranceSettings } from './gym-details.validation.js';
 
 describe('parseGymDetailsUpdate', () => {
   it.each([
@@ -59,5 +59,21 @@ describe('parseGymDetailsUpdate', () => {
     { name: 'Atlas\u0000Gym' },
   ])('rejects invalid payload %p', (payload) => {
     expect(() => parseGymDetailsUpdate(payload)).toThrow(CustomerDomainError);
+  });
+});
+
+
+describe('insurance settings', () => {
+  const settings = { enabled: true, kind: 'yearly', priceMinor: '10000', required: true };
+  it('accepts exact minor units and all supported coverage types', () => {
+    for (const kind of ['once', 'yearly', 'calendar']) expect(parseInsuranceSettings({ ...settings, kind })).toEqual({ ...settings, kind });
+    expect(parseInsuranceSettings({ ...settings, enabled: false, priceMinor: null })).toEqual({ ...settings, enabled: false, priceMinor: null });
+  });
+  it.each(['0', '-100', '1.5', 100, null, '1000000000000'])('refuses invalid enabled insurance price %p', (priceMinor) => {
+    expect(() => parseInsuranceSettings({ ...settings, priceMinor })).toThrow(CustomerDomainError);
+  });
+  it('rejects unknown fields and coverage types', () => {
+    expect(() => parseInsuranceSettings({ ...settings, organizationId: 'other' })).toThrow(CustomerDomainError);
+    expect(() => parseInsuranceSettings({ ...settings, kind: 'monthly' })).toThrow(CustomerDomainError);
   });
 });

@@ -51,6 +51,7 @@ const historyActions: Record<string, string> = {
   'staff_role.permissions_updated': 'Autorisations modifiées',
   'site.created': 'Site ajouté',
   'site.updated': 'Site modifié',
+  'settings.insurance_updated': 'Assurance modifiée',
   'settings.organization_updated': 'Nom de la salle modifié',
   'settings.message_text_updated': 'Message WhatsApp modifié',
   'settings.message_text_restored': 'Message WhatsApp rétabli',
@@ -64,6 +65,7 @@ const fields: Record<string, string> = {
   price: 'Prix', currency: 'Devise', isActive: 'Active', roleName: 'Rôle', timezone: 'Fuseau horaire',
   cashPinRequired: 'Code de caisse exigé', audience: 'Pour', offerPrice: 'Prix spécial (MAD)', amountOff: 'Réduction (MAD)',
   percentOff: 'Réduction (%)', startsOn: 'Premier jour', endsOn: 'Dernier jour', offerPlans: 'Formules',
+  insuranceEnabled: 'Assurance activée', insuranceKind: 'Type d’assurance', insurancePriceMinor: 'Prix assurance (MAD)', insuranceRequired: 'Assurance obligatoire',
 };
 
 export function dirhams(minor: string): string {
@@ -78,6 +80,14 @@ const messages: Record<string, string> = {
 const audiences: Record<string, string> = { new: 'Nouveaux membres', renewal: 'Renouvellements', all: 'Tous' };
 
 function changedValue(field: string, value: string | null): string {
+  if (field === 'insurancePriceMinor' && value !== null) return dirhams(value);
+  if (field === 'insuranceKind' && value !== null) {
+    if (value === 'once') return 'Une seule fois';
+    if (value === 'yearly') return '12 mois';
+    if (value === 'calendar') return 'Année civile';
+  }
+  if (field === 'insuranceEnabled' && value !== null) return value === 'true' ? 'Activée' : 'Désactivée';
+  if (field === 'insuranceRequired' && value !== null) return value === 'true' ? 'Obligatoire' : 'Facultative';
   if (value === null) return '-';
   return field === 'audience' ? audiences[value] ?? value : value;
 }

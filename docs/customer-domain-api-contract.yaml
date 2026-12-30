@@ -1814,6 +1814,50 @@ paths:
           description: Service unavailable or CREDENTIAL_STATUS_UNAVAILABLE
           headers: *cache
           content: *overviewErrors
+  /gym-details:
+    parameters:
+      - $ref: "#/components/parameters/Organization"
+    get:
+      operationId: readGymDetails
+      description: Owner-only gym details and saved insurance terms. Existing gyms default to disabled insurance.
+      responses:
+        "200":
+          description: Gym details
+          headers: *cache
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/GymDetailsWithInsurance" }
+        "400": *bad
+        "401": *unauth
+        "403": *forbidden
+        "404": *missing
+        "500": *internal
+        "503": *unavailable
+  /gym-details/insurance:
+    parameters:
+      - $ref: "#/components/parameters/Organization"
+    patch:
+      operationId: updateInsuranceSettings
+      description: Update the organization-wide insurance terms for future payments only. Active Owner only. A disabled setting may have no price; all configured prices must be positive.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/InsuranceSettings" }
+      responses:
+        "200":
+          description: Updated insurance terms
+          headers: *cache
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/InsuranceSettings" }
+        "400": *bad
+        "401": *unauth
+        "403": *forbidden
+        "404": *missing
+        "409": *conflict
+        "500": *internal
+        "503": *unavailable
   /setup-checklist:
     parameters:
       - $ref: "#/components/parameters/Organization"
@@ -1822,7 +1866,7 @@ paths:
       description: >-
         Owner-only state of the dashboard setup checklist. hide and reopen
         change visibility without changing skipped steps; skip and unskip
-        change only one optional step, staff or offers. Each action is idempotent and
+        change only one optional step: staff, offers or insurance. Each action is idempotent and
         returns the resulting state directly, never wrapped in a workspace
         envelope. Active Owners may call it; Managers, custom roles, foreign
         Owners and suspended organizations are refused.
@@ -2670,7 +2714,7 @@ components:
             properties:
               field:
                 type: string
-                enum: [fullName, firstName, lastName, phone, email, status, planName, startDate, endDate, name, description, durationMonths, price, currency, isActive, roleName, timezone, cashPinRequired, audience, offerPrice, amountOff, percentOff, startsOn, endsOn, offerPlans]
+                enum: [fullName, firstName, lastName, phone, email, status, planName, startDate, endDate, name, description, durationMonths, price, currency, isActive, roleName, timezone, cashPinRequired, audience, offerPrice, amountOff, percentOff, startsOn, endsOn, offerPlans, insuranceEnabled, insuranceKind, insurancePriceMinor, insuranceRequired]
               from: { type: [string, "null"] }
               to: { type: [string, "null"] }
         erasedFields:
@@ -2878,6 +2922,36 @@ components:
           oneOf:
             - $ref: "./payment-periods-api.yaml#/components/schemas/CashSummary"
             - { type: "null" }
+    GymDetailsWithInsurance:
+      type: object
+      additionalProperties: false
+      required: [id, name, phone, email, address, logoVersion, insurance]
+      properties:
+        id: { $ref: "#/components/schemas/Uuid" }
+        name: { type: string }
+        phone: { type: [string, "null"] }
+        email: { type: [string, "null"] }
+        address: { type: [string, "null"] }
+        logoVersion: { type: [string, "null"] }
+        insurance: { $ref: "#/components/schemas/InsuranceSettings" }
+    InsuranceSettings:
+      type: object
+      additionalProperties: false
+      required: [enabled, kind, priceMinor, required]
+      properties:
+        enabled: { type: boolean }
+        kind: { type: string, enum: [once, yearly, calendar] }
+        priceMinor:
+          oneOf:
+            - { type: string, pattern: '^[1-9][0-9]{0,11}$' }
+            - { type: "null" }
+        required: { type: boolean }
+      if:
+        properties:
+          enabled: { const: true }
+      then:
+        properties:
+          priceMinor: { type: string, pattern: '^[1-9][0-9]{0,11}$' }
     SetupChecklist:
       type: object
       additionalProperties: false
@@ -2886,26 +2960,27 @@ components:
         steps:
           type: object
           additionalProperties: false
-          required: [gym, plan, member, staff, offers, payment]
+          required: [gym, plan, member, staff, offers, insurance, payment]
           properties:
             gym: { type: boolean }
             plan: { type: boolean }
             member: { type: boolean }
             staff: { type: boolean }
             offers: { type: boolean }
+            insurance: { type: boolean }
             payment: { type: boolean }
         skippedSteps:
           type: array
           uniqueItems: true
-          maxItems: 2
-          items: { type: string, enum: [staff, offers] }
+          maxItems: 3
+          items: { type: string, enum: [staff, offers, insurance] }
     SetupChecklistUpdate:
       type: object
       additionalProperties: false
       required: [action]
       properties:
         action: { type: string, enum: [hide, reopen, skip, unskip] }
-        step: { type: string, enum: [staff, offers] }
+        step: { type: string, enum: [staff, offers, insurance] }
       oneOf:
         - properties: { action: { const: hide } }
           not: { required: [step] }
@@ -2924,8 +2999,8 @@ components:
         skippedSteps:
           type: array
           uniqueItems: true
-          maxItems: 2
-          items: { type: string, enum: [staff, offers] }
+          maxItems: 3
+          items: { type: string, enum: [staff, offers, insurance] }
     CredentialGateError:
       type: object
       additionalProperties: false

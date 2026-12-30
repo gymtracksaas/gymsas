@@ -9,6 +9,8 @@ import { SupabaseJwtGuard } from '../src/auth/supabase-jwt.guard.js';
 import { SupabaseJwtService } from '../src/auth/supabase-jwt.service.js';
 import { DashboardOverviewController } from '../src/dashboard-overview/dashboard-overview.controller.js';
 import { DashboardOverviewService } from '../src/dashboard-overview/dashboard-overview.service.js';
+import { GymDetailsController } from '../src/gym-details/gym-details.controller.js';
+import { GymDetailsService } from '../src/gym-details/gym-details.service.js';
 import { DatabaseService } from '../src/database/database.service.js';
 import { MembershipDeadlinesService } from '../src/membership-deadlines/membership-deadlines.service.js';
 import { FinancialReadService } from '../src/payments/financial-read.service.js';
@@ -99,11 +101,12 @@ beforeAll(async () => {
   admin = harness.admin;
   const gate = new CredentialGateService(harness.database);
   const module = await Test.createTestingModule({
-    controllers: [DashboardOverviewController, SetupChecklistController],
+    controllers: [DashboardOverviewController, SetupChecklistController, GymDetailsController],
     providers: [
       SupabaseJwtGuard,
       DashboardOverviewService,
       SetupChecklistService,
+      GymDetailsService,
       { provide: DatabaseService, useValue: harness.database },
       { provide: CredentialGateService, useValue: gate },
       { provide: RbacRolloutState, useValue: rollout },
@@ -128,13 +131,57 @@ afterAll(async () => {
 });
 
 describe('setup checklist on real PostgreSQL', () => {
+  it('keeps insurance off until the owner sets it, records changes once and rejects foreign and staff writes', async () => {
+    const gym = await createGym();
+    const other = await createGym();
+    const manager = await addStaff(gym, 'manager');
+    const cashier = await addStaff(gym, 'cashier');
+    const details = (user: string = gym.owner) => memberApi(app, user, gym.org).get('/gym-details');
+    const save = (body: object, user: string = gym.owner) => memberApi(app, user, gym.org).patch('/gym-details/insurance').send(body);
+    const off = { enabled: false, kind: 'once', priceMinor: null, required: false };
+    const yearly = { enabled: true, kind: 'yearly', priceMinor: '10000', required: true };
+    expect((await details().expect(200)).body.insurance).toEqual(off);
+    await patch(gym, gym.owner, { action: 'skip', step: 'insurance' }).expect(200);
+    expect((await details().expect(200)).body.insurance).toEqual(off);
+    for (const user of [manager, cashier, other.owner]) {
+      await details(user).expect(403);
+      await save(yearly, user).expect(403);
+    }
+    for (const priceMinor of ['0', '-1', null]) await save({ ...yearly, priceMinor }).expect(400);
+    const before = captureStatements();
+    try { await save(yearly).expect(200).expect(yearly); } finally { before.restore(); }
+    expect((await details().expect(200)).body.insurance).toEqual(yearly);
+    await save(yearly).expect(200).expect(yearly);
+    const after = captureStatements();
+    const calendar = { ...yearly, kind: 'calendar', priceMinor: '12000' };
+    try { await save(calendar).expect(200).expect(calendar); } finally { after.restore(); }
+    expect(after.count()).toBe(before.count());
+    expect(after.count()).toBe(6);
+    for (const caller of [manager, cashier, other.owner]) {
+      expect(await harness.database.withIdentity(caller, (tx) => tx.execute(sql`
+        SELECT organization_id FROM app.organization_insurance_settings WHERE organization_id = ${gym.org}`))).toHaveLength(0);
+      expect(await harness.database.withIdentityWrite(caller, (tx) => tx.execute(sql`
+        UPDATE app.organization_insurance_settings SET price_minor = 1 WHERE organization_id = ${gym.org} RETURNING organization_id`))).toHaveLength(0);
+    }
+    const read = captureStatements();
+    try { await details().expect(200); } finally { read.restore(); }
+    expect(read.count()).toBe(3);
+    const events = await admin`SELECT metadata FROM private.audit_events
+      WHERE organization_id = ${gym.org} AND event_type = 'settings.insurance_updated' ORDER BY created_at`;
+    expect(events).toHaveLength(2);
+    expect(events[1]?.metadata).toMatchObject({ changes: { insurancePriceMinor: { from: '10000', to: '12000' }, insuranceKind: { from: 'yearly', to: 'calendar' } } });
+    await save({ ...calendar, enabled: false }).expect(200);
+    expect((await details().expect(200)).body.insurance).toEqual({ ...calendar, enabled: false });
+    expect((await memberApi(app, other.owner, other.org).get('/gym-details').expect(200)).body.insurance).toEqual(off);
+  });
+
   it('starts a new gym at zero steps and derives each step from saved data', async () => {
     const gym = await createGym();
     const initial = await dashboard(gym, gym.owner);
     expect(initial[0]?.[0]).toBe('workspace');
     expect(initial[1]).toEqual([
       'setupChecklist',
-      { steps: { gym: false, plan: false, member: false, staff: false, offers: false, payment: false }, skippedSteps: [] },
+      { steps: { gym: false, plan: false, member: false, staff: false, offers: false, insurance: false, payment: false }, skippedSteps: [] },
     ]);
 
     const planId = randomUUID();
@@ -163,7 +210,7 @@ describe('setup checklist on real PostgreSQL', () => {
     const completed = await dashboard(gym, gym.owner);
     expect(completed[1]).toEqual([
       'setupChecklist',
-      { steps: { gym: true, plan: true, member: true, staff: true, offers: true, payment: true }, skippedSteps: [] },
+      { steps: { gym: true, plan: true, member: true, staff: true, offers: true, insurance: false, payment: true }, skippedSteps: [] },
     ]);
   });
 
@@ -208,7 +255,7 @@ describe('setup checklist on real PostgreSQL', () => {
     });
     expect((await dashboard(gym, gym.owner))[1]).toEqual([
       'setupChecklist',
-      { steps: { gym: false, plan: false, member: false, staff: false, offers: false, payment: false }, skippedSteps: ['staff'] },
+      { steps: { gym: false, plan: false, member: false, staff: false, offers: false, insurance: false, payment: false }, skippedSteps: ['staff'] },
     ]);
 
     const hiddenWithSkip = await patch(gym, gym.owner, { action: 'hide' }).expect(200);

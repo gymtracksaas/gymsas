@@ -30,6 +30,10 @@ const changeFields = [
   'startsOn',
   'endsOn',
   'offerPlans',
+  'insuranceEnabled',
+  'insuranceKind',
+  'insurancePriceMinor',
+  'insuranceRequired',
 ] as const;
 
 const targetTypes = [

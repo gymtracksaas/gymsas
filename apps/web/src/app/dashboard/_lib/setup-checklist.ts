@@ -1,9 +1,9 @@
 import { asRecord } from "../../../lib/record.ts";
 
-export const setupChecklistSteps = ["gym", "plan", "member", "staff", "offers", "payment"] as const;
+export const setupChecklistSteps = ["gym", "plan", "member", "staff", "offers", "insurance", "payment"] as const;
 export type SetupChecklistStep = (typeof setupChecklistSteps)[number];
 
-const optionalSetupChecklistSteps = ["staff", "offers"] as const;
+const optionalSetupChecklistSteps = ["staff", "offers", "insurance"] as const;
 type SetupChecklistSkippedStep = (typeof optionalSetupChecklistSteps)[number];
 
 export interface SetupChecklistState {
@@ -39,7 +39,7 @@ export function parseSetupChecklist(value: unknown): SetupChecklistState {
   if (!row || !steps) throw new Error("Invalid setup checklist");
   const parsedSteps = {} as Record<SetupChecklistStep, boolean>;
   for (const step of setupChecklistSteps) {
-    const done = steps[step];
+    const done = step === "insurance" && steps[step] === undefined ? false : steps[step];
     if (typeof done !== "boolean") throw new Error("Invalid setup checklist step");
     parsedSteps[step] = done;
   }

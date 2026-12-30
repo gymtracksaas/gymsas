@@ -32,6 +32,10 @@ const FIELD_LABELS: Readonly<Record<string, string>> = {
   roleName: "Rôle",
   timezone: "Fuseau horaire",
   cashPinRequired: "Code de caisse",
+  insuranceEnabled: "Assurance",
+  insuranceKind: "Type d’assurance",
+  insurancePriceMinor: "Prix de l’assurance",
+  insuranceRequired: "Assurance obligatoire",
   reason: "Motif",
   audience: "Pour qui",
   offerPrice: "Prix spécial",
@@ -80,6 +84,13 @@ function fieldValue(field: string, value: string | null): string {
       return known(audienceLabels, value) ?? "Public inconnu";
     case "isActive":
       return value === "true" ? "Active" : "Inactive";
+    case "insuranceEnabled":
+      return value === "true" ? "Activée" : "Désactivée";
+    case "insuranceKind":
+      return known({ once: "Une seule fois", yearly: "12 mois", calendar: "Année civile" }, value) ?? value;
+    case "insurancePriceMinor":
+      return formatMad(value);
+    case "insuranceRequired":
     case "cashPinRequired":
       return value === "true" ? "Obligatoire" : "Facultatif";
     default:
@@ -260,6 +271,8 @@ function actionWords(entry: HistoryEntry, sites: readonly { id: string; name: st
       return `a ajouté ${quoted(entry, "le site", "un site")}`;
     case "site.updated":
       return `a modifié ${quoted(entry, "le site", "un site")}`;
+    case "settings.insurance_updated":
+      return "a modifié les réglages de l’assurance";
     case "settings.organization_updated":
       return "a modifié le nom de la salle";
     case "settings.data_exported":

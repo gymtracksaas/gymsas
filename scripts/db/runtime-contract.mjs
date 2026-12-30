@@ -329,6 +329,11 @@ reviewedSelectColumns['20261230233000'] = {
   ],
 };
 reviewedSelectColumns['20261231013000'] = reviewedSelectColumns['20261230233000'];
+reviewedSelectColumns['20261231033000'] = {
+  ...reviewedSelectColumns['20261231013000'],
+  'app.organization_insurance_settings': ['organization_id', 'enabled', 'kind', 'price_minor', 'required'],
+  'app.organization_setup_checklists': [...reviewedSelectColumns['20261231013000']['app.organization_setup_checklists'], 'skipped_insurance'],
+};
 
 /**
  * The reviewed column-scoped SELECT pins of one catalog version.

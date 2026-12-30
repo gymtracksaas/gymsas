@@ -32,13 +32,16 @@ const languages = { fr: 'Français', darija: 'Darija', en: 'Anglais' };
 export const exportFiles: readonly ExportFile[] = [
   {
     name: 'salle.csv',
-    columns: ['Nom', 'Téléphone', 'E-mail', 'Adresse', 'Devise', 'Fuseau horaire', 'État', 'Créée le', 'Code de caisse exigé'],
+    columns: ['Nom', 'Téléphone', 'E-mail', 'Adresse', 'Devise', 'Fuseau horaire', 'État', 'Créée le', 'Code de caisse exigé', 'Assurance activée', 'Type d’assurance', 'Prix de l’assurance (MAD)', 'Assurance obligatoire'],
     rows: (organizationId) => sql`
       SELECT ${cells(sql`gym.name`, sql`gym.phone`, sql`gym.email`, sql`gym.address`, sql`gym.currency`, sql`gym.timezone`,
         choice(sql`gym.status`, { active: 'Active', suspended: 'Suspendue', provisioning: 'En préparation' }),
-        moment(sql`gym.created_at`, sql`gym.timezone`), yesNo(sql`cash.cash_pin_required`))}
+        moment(sql`gym.created_at`, sql`gym.timezone`), yesNo(sql`cash.cash_pin_required`), yesNo(sql`insurance.enabled`),
+        choice(sql`insurance.kind`, { once: 'Une seule fois', yearly: '12 mois', calendar: 'Année civile' }),
+        mad(sql`insurance.price_minor`), yesNo(sql`insurance.required`))}
       FROM app.organizations AS gym
       LEFT JOIN app.organization_cash_settings AS cash ON cash.organization_id = gym.id
+      LEFT JOIN app.organization_insurance_settings AS insurance ON insurance.organization_id = gym.id
       WHERE gym.id = ${organizationId}::uuid`,
   },
   {

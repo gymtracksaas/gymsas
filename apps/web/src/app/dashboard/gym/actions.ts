@@ -3,6 +3,8 @@
 import { createCustomerApiRequester, type CustomerFailure } from "@/lib/api/customer-api";
 import {
   parseGymDetails,
+  parseInsuranceSettings,
+  type InsuranceSettings,
   UNCERTAIN_SAVE_MESSAGE,
   validateGymDetailsInput,
   type GymDetailsDraft,
@@ -49,4 +51,24 @@ export async function saveGymDetailsAction(
         ? UNCERTAIN_SAVE_MESSAGE
         : refusals[result.failure] ?? FAILED_MESSAGE,
   };
+}
+
+export async function saveInsuranceAction(organizationId: string, body: unknown): Promise<
+  { ok: true; settings: InsuranceSettings } | { ok: false; message: string; uncertain?: boolean }
+> {
+  let settings: InsuranceSettings;
+  try {
+    settings = parseInsuranceSettings(body);
+  } catch {
+    return { ok: false, message: "Indiquez un prix strictement positif et un type d’assurance valide." };
+  }
+  const result = await createCustomerApiRequester().mutate({
+    path: "/gym-details/insurance",
+    organizationId,
+    method: "PATCH",
+    body: settings,
+    validateResponse: parseInsuranceSettings,
+  });
+  if (result.ok) return { ok: true, settings: result.data };
+  return { ok: false, uncertain: result.failure === "uncertain-mutation", message: result.failure === "uncertain-mutation" ? UNCERTAIN_SAVE_MESSAGE : refusals[result.failure] ?? FAILED_MESSAGE };
 }
