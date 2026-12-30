@@ -1,6 +1,7 @@
 import { and, asc, desc, eq, sql } from 'drizzle-orm';
 import { conflict } from './calendar.js';
 import { paidPricesColumn, type PaidPrices } from './price-change.js';
+import { paidOfferColumn, type PaidOffer } from '../offers/plan-offers.js';
 import { readReceiptDetails } from './receipt-details.js';
 import type { DatabaseTransaction } from '../database/database.service.js';
 import {
@@ -50,6 +51,7 @@ export type CashReceipt = {
   currency: 'MAD';
   recordedAt: string;
   priceChange?: PaidPrices;
+  offer?: PaidOffer;
 };
 
 export function buildImmediateCashReceipt(input: {
@@ -65,7 +67,7 @@ export function buildImmediateCashReceipt(input: {
   site: { id: string; name: string };
   plan: { id: string; name: string; durationMonths: number };
   membership: { id: string; startDate: string; endDate: string };
-  period: { status: string; createdAt: Date };
+  period: { status: string; createdAt: Date; offer?: PaidOffer };
   payment: { id: string; amountMinor: string | bigint; recordedAt: Date; priceChange?: PaidPrices } | null;
 }): CashReceipt {
   const exempt = input.period.status === 'exempt';
@@ -93,6 +95,7 @@ export function buildImmediateCashReceipt(input: {
     currency: 'MAD',
     recordedAt: (exempt || !input.payment ? input.period.createdAt : input.payment.recordedAt).toISOString(),
     ...(!exempt && input.payment?.priceChange ? { priceChange: input.payment.priceChange } : {}),
+    ...(!exempt && input.payment && input.period.offer ? { offer: input.period.offer } : {}),
   };
 }
 
@@ -110,6 +113,7 @@ export async function readCashResult(tx: DatabaseTransaction, scope: CustomerSco
     period: { id: membershipPeriods.id, status: membershipPeriods.status, createdAt: membershipPeriods.createdAt },
     payment: { id: payments.id, amountMinor: payments.amountMinor, recordedAt: payments.recordedAt },
     priceChange: paidPricesColumn(),
+    offer: paidOfferColumn(),
   }).from(memberships)
     .innerJoin(customers, and(customerPredicate(scope, customers), eq(customers.id, memberships.customerId)))
     .innerJoin(membershipPlans, and(eq(membershipPlans.organizationId, memberships.organizationId),
@@ -123,7 +127,7 @@ export async function readCashResult(tx: DatabaseTransaction, scope: CustomerSco
     .orderBy(...currentPeriodFirst(), asc(payments.recordedAt), asc(payments.id))
     .limit(1);
   if (!row) throw new CustomerDomainError('NOT_FOUND');
-  const { membership, member, site, plan, period, payment, priceChange } = row;
+  const { membership, member, site, plan, period, payment, priceChange, offer } = row;
   if (!period) conflict();
   const siteName = site.name
     ?? (payment ? (await readReceiptDetails(tx, scope.organizationId, [payment.id])).get(payment.id)?.siteName : undefined);
@@ -147,6 +151,7 @@ export async function readCashResult(tx: DatabaseTransaction, scope: CustomerSco
     currency: 'MAD',
     recordedAt: (exempt || !payment ? period.createdAt : payment.recordedAt).toISOString(),
     ...(priceChange ? { priceChange } : {}),
+    ...(payment && offer ? { offer } : {}),
   };
   return { membership, member, periodId: period.id, receipt };
 }

@@ -58,6 +58,8 @@ Shapes are in [customer-domain-api-contract.yaml](../customer-domain-api-contrac
   the [complete detail](payments.md#one-total-before-paying), also the site of the member.
 - **Another price:** `cash` accepts [`priceChange`](payments.md#changed-price) with
   `payments.price.change`.
+- **Offer:** `offerId` applies one [offer](offers.md#at-the-payment), with `cash` or `later`. A
+  settlement has none.
 - **`later`** writes the period as expected, no payment and no receipt (`receipt` is null),
   and one `membership.recorded_unpaid` line. The amount is owed from the start date and is
   collected with `POST /payments`. A `pin` is refused.

@@ -38,6 +38,7 @@ import { bindStaffAdminScope } from '../staff/staff-scope.js';
 import { runObservedDatabaseTransaction } from '../telemetry/telemetry.database.js';
 import { readReceiptDetails, type ReceiptDetails } from './receipt-details.js';
 import { readCorrection, type PaymentCorrection } from './payment-correction.js';
+import { paidOfferColumn } from '../offers/plan-offers.js';
 import { paidPricesColumn, type PaidPrices } from './price-change.js';
 import { periodQuote } from './quote.js';
 import type { FinancialQuery, PaymentQuery, PaymentState } from './validation.js';
@@ -521,6 +522,7 @@ function paymentRow(
       reversal: paymentReversals,
       cashReturn: cashReturnColumn(scope),
       priceChange: paidPricesColumn(),
+      offer: paidOfferColumn(),
       replacesPaymentId: replacesColumn(),
       replacedByPaymentId: replacedByColumn(),
       recordedByEmail: collector.contactEmail,
@@ -603,7 +605,7 @@ type PaymentRow = {
 };
 
 function periodResource(row: PeriodRow) {
-  const { customerId, priceMinor, createdAt, ...fields } = row.period;
+  const { customerId, priceMinor, createdAt, offerId, offerName, normalPriceMinor, ...fields } = row.period;
   return {
     ...fields,
     memberId: customerId,
@@ -613,6 +615,7 @@ function periodResource(row: PeriodRow) {
     paymentId: row.paymentId,
     timezone: row.timezone,
     localDate: row.localDate,
+    ...(offerId && offerName && normalPriceMinor ? { offer: { name: offerName, originalMinor: normalPriceMinor.toString() } } : {}),
   };
 }
 
@@ -725,6 +728,7 @@ export async function readPayment(
   return {
     ...payment,
     ...paidPrices(rows[0]?.priceChange),
+    ...(rows[0]?.offer ? { offer: rows[0].offer } : {}),
     cashReturn: cashReturnResource(rows[0]?.cashReturn),
     replacesPaymentId: rows[0]?.replacesPaymentId ?? null,
     replacedByPaymentId: rows[0]?.replacedByPaymentId ?? null,
@@ -1626,6 +1630,7 @@ export class FinancialReadService {
           receivedAt: receipt.payment.receivedAt.toISOString(), reversed: receipt.payment.reversalId !== null,
           site: receipt.site,
           ...paidPrices(receipt.payment.priceChange),
+          ...(period.offer ? { offer: period.offer } : {}),
         } : null, quote };
       }, budget);
     } catch (error) {

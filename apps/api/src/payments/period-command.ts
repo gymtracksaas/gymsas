@@ -10,6 +10,7 @@ import { CustomerDomainError } from '../customer-domain/errors/customer-domain.e
 import { addCalendarDays, calendarAnniversary, conflict } from './calendar.js';
 import { payloadHash, recordCommands, replay, type CommandIdentity, type CommandRecord } from './idempotency.js';
 import { readPeriod } from './financial-read.service.js';
+import type { PaidOffer, PlanOffer } from '../offers/plan-offers.js';
 import type { CreatePeriod } from './validation.js';
 
 export async function generatePeriod(
@@ -53,10 +54,11 @@ export async function createInitialPeriod(
   memberStatus: string,
   exemptReason: string | null,
   alsoRecord: readonly CommandRecord[] = [],
+  offer?: PlanOffer,
 ) {
   const periodCommand = { ...command, key: randomUUID(), operation: 'membership-period.create' };
   const input = { membershipId: membership.id, periodIndex: 0, exemptReason };
-  return insertPeriod(tx, scope, periodCommand, input, payloadHash(input), membership, memberStatus, true, alsoRecord);
+  return insertPeriod(tx, scope, periodCommand, input, payloadHash(input), membership, memberStatus, true, alsoRecord, offer);
 }
 
 async function insertPeriod(
@@ -69,6 +71,7 @@ async function insertPeriod(
   memberStatus: string | undefined,
   newMembership: boolean,
   alsoRecord: readonly CommandRecord[] = [],
+  offer?: PlanOffer,
 ) {
   if (membership.importedFromFile) conflict();
   if (
@@ -104,19 +107,23 @@ async function insertPeriod(
     conflict();
   const zeroPrice = membership.priceMinor === 0n;
   if (zeroPrice !== (input.exemptReason !== null)) conflict();
+  const normalMinor = membership.priceMinor.toString();
+  const priceMinor = offer?.priceMinor ?? normalMinor;
+  const paidOffer: PaidOffer | undefined = offer && { name: offer.name, originalMinor: normalMinor };
   const [row] = await tx.execute<{ id: string; status: string; createdAt: Date | string }>(sql`
     INSERT INTO app.membership_periods (organization_id,site_id,customer_id,membership_id,
-      starts_on,ends_on_exclusive,due_date,price_minor,status,exempt_reason)
+      starts_on,ends_on_exclusive,due_date,price_minor,status,exempt_reason,offer_id)
     VALUES (${scope.organizationId},${membership.siteId},${membership.customerId},${membership.id},
-      ${startsOn},${endsOnExclusive},${startsOn},${membership.priceMinor.toString()},
-      ${zeroPrice ? 'exempt' : 'expected'},${input.exemptReason})
+      ${startsOn},${endsOnExclusive},${startsOn},${priceMinor},
+      ${zeroPrice ? 'exempt' : 'expected'},${input.exemptReason},${offer?.id ?? null})
     RETURNING id, status, created_at AS "createdAt"
   `);
   await recordCommands(tx, [{ command, hash, resourceType: 'membership_period', resourceId: row.id }, ...alsoRecord]);
   return {
     id: row.id,
     status: row.status,
-    priceMinor: membership.priceMinor.toString(),
+    priceMinor,
     createdAt: row.createdAt instanceof Date ? row.createdAt : new Date(row.createdAt),
+    ...(paidOffer ? { offer: paidOffer } : {}),
   };
 }

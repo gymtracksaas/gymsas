@@ -79,6 +79,7 @@ new membership, renewal, settlement and late payment use it, and the web only sh
 - `quoteVersion` is optional, so the web released before it keeps working. It is not part of
   the replay comparison: a retry finds the first payment.
 - A saved **Non payé** amount uses its saved price and dates, never the plan price of today.
+- An [offer](offers.md#at-the-payment) is one more line, of kind `discount` with its name.
 - A percentage gives a final price rounded down to a centime (`priceAfterPercentOff`): 15%
   off 199.99 is 169.99.
 
@@ -181,7 +182,7 @@ has it.
   the payment with the final amount and two lines: the membership at its normal price, and
   "Réduction" or "Supplément" for the difference. The membership and its period keep the normal
   price, so the next renewal and a payment after a cancellation use it again.
-- **Never with a promotion:** at commit, the reductions and supplements of such a payment must
+- **Never with a promotion:** an amount with an [offer](offers.md#at-the-payment) answers 409. At commit, the reductions and supplements of such a payment must
   equal exactly the price change.
 - **What is shown:** receipts and `GET /payments/{id}` add `priceChange: { originalMinor,
   finalMinor }` only when the price was changed. The history keeps one `payment.price_changed`

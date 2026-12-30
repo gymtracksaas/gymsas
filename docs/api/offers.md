@@ -2,8 +2,7 @@
 
 An offer lowers the price of chosen membership plans for new members, renewals or both. The
 shape is in the [contract](../customer-domain-api-contract.yaml); shared rules are in
-[Domain API notes](../api-notes.md). Applying an offer at the payment is
-[#828](https://github.com/gymtracksaas/gymsas/issues/828).
+[Domain API notes](../api-notes.md).
 
 ## Routes
 
@@ -47,6 +46,32 @@ The state is calculated at each read. No job changes it.
   above no longer holds.
 - An offer has 1 to 50 plans of the same gym. A plan of another gym is a 404.
 
+## At the payment
+
+- **Proposed:** `GET /membership-plans?siteId=&memberId=` and the renewal options give each plan
+  its `offers`, each with its own [quote](payments.md#one-total-before-paying). Only offers
+  active today at the site, for this plan and this member, with a price above 0 MAD and below
+  the normal one.
+- **Order:** the lowest price first, then the one that ends first, then the oldest. The first is
+  the best one.
+- **New or renewal:** a member with another membership that is not cancelled, or created by an
+  [import](member-imports.md), is a renewal. Everyone else is new, also after a first membership
+  cancelled by mistake.
+- **Chosen:** registration, a new membership and a renewal accept `offerId` with the
+  `quoteVersion` of that offer. `price` keeps meaning the normal price. `offerId` with
+  `priceChange`, or without `quoteVersion`, is a 400.
+- **Checked again:** when the offer no longer gives the confirmed total, nothing is saved and
+  `200 { membershipChanged }` gives the current total and the offers left.
+- **Saved:** `membership_periods` keeps the reduced price, the offer, its name and the normal
+  price. The trigger calculates them again and refuses any other price. The membership keeps the
+  normal price, so the next one starts from it.
+- **Non payé:** the reduced amount stays owed after the offer ends, and is collected as it is. An
+  amount recorded without an offer never gets one, and a price cannot be changed on top of an
+  offer (409).
+- **Result:** the Owner reads `uses` and `collectedMinor`: the payments of the offer that are not
+  cancelled, and their money. An amount still unpaid is not a use.
+- An offer that was applied can be stopped, not deleted (409).
+
 ## History
 
 Each real change writes one `plan` line: `offer.created`, `offer.updated`, `offer.started`,
@@ -70,5 +95,7 @@ One request and one transaction for each action, gate and scope included:
 | Change | 7, or 6 without a real change (`offer_read`, `offer_plans_read`, `offer_save`) |
 | Start or stop | 6, or 4 when already done (`offer_read`, `offer_state_save`) |
 | Delete | 5 (`offer_delete`) |
+| Read the plans or the renewal options with offers | no extra statement |
+| Pay with an offer, or answer `membershipChanged` | 1 more (`plan_offers_read`) |
 
-Migration `20261230233000` must be applied before the API that uses it.
+Migrations `20261230233000` and `20261231013000` must be applied before the API that uses them.

@@ -26,7 +26,7 @@ import { agreementQuote, minorUnits, quoteDiffers, type QuoteChanged } from '../
 import { buildImmediateCashReceipt } from '../payments/receipt.js';
 import { idempotencyKey } from '../payments/validation.js';
 import {
-  changedMembership,
+  confirmTerms,
   cashCoGrants,
   FREE_PLAN_REASON,
   FREE_PRICE,
@@ -75,7 +75,9 @@ type ImportCorrectionResult =
 type MembershipRequest = { organizationHeader: unknown; membershipId: unknown; key: unknown; body: unknown };
 
 function recordInput(value: unknown) {
-  const body = bodyRecord(value, ['memberId', 'siteId', 'planId', 'startDate', 'endDate', 'price', 'payment', 'pin', 'quoteVersion', 'priceChange']);
+  const body = bodyRecord(value, [
+    'memberId', 'siteId', 'planId', 'startDate', 'endDate', 'price', 'payment', 'pin', 'quoteVersion', 'priceChange', 'offerId',
+  ]);
   required(body, ['memberId', 'siteId', 'planId', 'startDate', 'endDate', 'price', 'payment']);
   const { pin, confirmedVersion, ...paid } = paymentChoice(body);
   const payload = {
@@ -101,11 +103,12 @@ async function agreement(tx: DatabaseTransaction, scope: CustomerScope, membersh
     memberStatus: customers.status,
     archivedAt: customers.archivedAt,
     planName: membershipPlans.name,
-    hasAmount: sql<boolean>`EXISTS (
-      SELECT 1 FROM app.membership_periods AS period
+    owedMinor: sql<string | null>`(
+      SELECT period.price_minor::text FROM app.membership_periods AS period
       WHERE period.organization_id = ${memberships.organizationId}
         AND period.membership_id = ${memberships.id}
         AND period.status <> 'cancelled'
+      ORDER BY period.starts_on, period.id LIMIT 1
     )`,
   }).from(memberships)
     .innerJoin(customers, and(
@@ -155,7 +158,7 @@ export class MembershipPaymentService {
           requireActiveMember(member, moved ? member.siteId : siteId);
           const plan = gatePlan ?? await readPlan(tx, scope, planId);
           if (!plan) throw new CustomerDomainError('NOT_FOUND');
-          const changed = changedMembership(plan, payload, { siteId: member.siteId, moved, confirmedVersion });
+          const { changed, offer } = await confirmTerms(tx, plan, payload, { memberId, siteId: member.siteId, moved, confirmedVersion });
           if (changed) return changed;
           await refuseOverlap(tx, scope, payload);
 
@@ -163,9 +166,9 @@ export class MembershipPaymentService {
           const free = plan.price === FREE_PRICE;
           const period = await createInitialPeriod(tx, scope, command, membership, member.status,
             free ? FREE_PLAN_REASON : null,
-            [{ command, hash, resourceType: 'membership', resourceId: membership.id }]);
+            [{ command, hash, resourceType: 'membership', resourceId: membership.id }], offer);
           if (payment === 'later') {
-            if (!free) await recordUnpaidMembership(tx, user.id, plan.name, membership);
+            if (!free) await recordUnpaidMembership(tx, user.id, plan.name, membership, period.priceMinor);
             return { id: membership.id, periodId: period.id, receipt: null };
           }
           const paid = free ? null : await recordCashPayment(
@@ -214,9 +217,9 @@ export class MembershipPaymentService {
           });
           if (resourceId !== undefined) return recordedMembership(tx, scope, resourceId, payment);
 
-          const { membership, memberStatus, archivedAt, planName, hasAmount } = await agreement(tx, scope, membershipId);
+          const { membership, memberStatus, archivedAt, planName, owedMinor } = await agreement(tx, scope, membershipId);
           if (archivedAt) throw new CustomerDomainError('MEMBER_ARCHIVED');
-          if (hasAmount ||
+          if (owedMinor !== null ||
             membership.endDate !== membershipEndDate(membership.startDate, membership.intervalMonths)) conflict();
           const quote = agreementQuote(membership, planName);
           if (quoteDiffers(quote, confirmedVersion)) {
@@ -229,7 +232,7 @@ export class MembershipPaymentService {
             free ? FREE_PLAN_REASON : null,
             [{ command, hash, resourceType: 'membership', resourceId: membership.id }]);
           if (payment === 'later') {
-            if (!free) await recordUnpaidMembership(tx, user.id, planName, membership);
+            if (!free) await recordUnpaidMembership(tx, user.id, planName, membership, period.priceMinor);
           } else if (!free) {
             await recordCashPayment(
               tx, scope.organizationId, period.id, period.priceMinor, user.id, membership.siteId, {
@@ -265,7 +268,7 @@ export class MembershipPaymentService {
         };
         const { resourceId, hash } = await replay(tx, command, payload);
         if (resourceId === undefined) {
-          const { membership, planName } = await agreement(tx, scope, membershipId);
+          const { membership, planName, owedMinor } = await agreement(tx, scope, membershipId);
           const [row] = await tx.execute<{ result: CancellationResult }>(sql`
             SELECT private.cancel_unpaid_membership(
               ${scope.organizationId}::uuid, ${membershipId}::uuid, ${reason}::text
@@ -275,7 +278,7 @@ export class MembershipPaymentService {
           if (row.result.state !== 'cancelled') throw new CustomerDomainError(cancellationErrors[row.result.state]);
           await recordCommands(tx, [{
             command, hash, resourceType: 'membership', resourceId: membershipId,
-            metadata: membershipTerms(planName, membership),
+            metadata: membershipTerms(planName, membership, owedMinor ?? undefined),
             history: {
               category: 'membership', siteId: membership.siteId, memberId: membership.customerId, personal: { reason },
             },

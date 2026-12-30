@@ -205,7 +205,7 @@ export class CashCommandService {
           siteId: period.siteId, startDate: period.startsOn, endDate: addCalendarDays(period.endsOnExclusive, -1), quote,
         } };
       }
-      if (quote.totalMinor !== payload.amountMinor) conflict();
+      if (quote.totalMinor !== payload.amountMinor || (period.offer && payload.priceChange)) conflict();
       const payment = await recordCashPayment(tx, scope.organizationId, period.id, period.priceMinor, user.id, period.siteId, {
         priceChange: payload.priceChange && {
           ...payload.priceChange, memberId: period.memberId, membershipId: period.membershipId,

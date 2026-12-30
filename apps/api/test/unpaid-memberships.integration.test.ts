@@ -221,7 +221,7 @@ describe('unpaid memberships on real PostgreSQL', () => {
     await admin`UPDATE app.membership_plans SET price = 250 WHERE id = ${gym.plans.paid}`;
     const before = await counts(admin, gym);
     const changed = (dates: typeof DATES, planActive = true) => ({ membershipChanged: {
-      planId: gym.plans.paid, planName: 'Mensuel', price: '250.00', ...dates, planActive, siteId: gym.sites.casa,
+      planId: gym.plans.paid, planName: 'Mensuel', price: '250.00', ...dates, planActive, siteId: gym.sites.casa, offerId: null, offers: [],
       quote: {
         version: expect.stringMatching(/^[0-9a-f]{64}$/), totalMinor: '25000',
         lines: [{ kind: 'membership', label: 'Mensuel', quantity: 1, unitMinor: '25000', amountMinor: '25000' }],

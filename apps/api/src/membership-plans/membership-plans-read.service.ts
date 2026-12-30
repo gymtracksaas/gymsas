@@ -1,7 +1,7 @@
 import { CredentialGateService } from '../auth/credential-gate.service.js';
 import { organizationHeader } from '../customer-domain/validation/scalars.js';
 import { Injectable } from '@nestjs/common';
-import { and, desc, eq, sql, type SQL } from 'drizzle-orm';
+import { and, desc, eq, getTableColumns, sql, type SQL } from 'drizzle-orm';
 import type { AuthenticatedUser } from '../auth/auth-user.js';
 import { RbacRolloutState } from '../authorization/rbac-rollout.js';
 import { DatabaseService, type IdentityReadBudget } from '../database/database.service.js';
@@ -10,11 +10,14 @@ import { membershipPlans } from '../database/schema/membership-plans.schema.js';
 import type { MembershipPlanQuery } from '../customer-domain/contracts/requests.js';
 import { type MembershipPlan, type Page, toMembershipPlan } from '../customer-domain/contracts/resources.js';
 import { CustomerDomainError } from '../customer-domain/errors/customer-domain.error.js';
-import { customerPredicate, readCustomerScope } from '../customer-domain/scope/customer-scope.js';
+import { customerPredicate, readCustomerScope, type CustomerPermissionCoGrant } from '../customer-domain/scope/customer-scope.js';
+import { planOffersColumn, quotedOffers, type PlanOffer, type QuotedOffer } from '../offers/plan-offers.js';
 import { planQuote, type Quote } from '../payments/quote.js';
 import { literalPrefixPattern } from '../customer-domain/validation/query.js';
 
-type QuotedPlan = MembershipPlan & { quote: Quote };
+type QuotedPlan = MembershipPlan & { quote: Quote; offers?: QuotedOffer[] };
+
+const offerCoGrants: readonly CustomerPermissionCoGrant[] = [{ resource: 'memberships', permission: 'memberships.create' }];
 
 /**
  * `plans.read` is the GYM-91 binding for membership plans. Both Plan reads are
@@ -44,10 +47,15 @@ export class MembershipPlansReadService {
     return this.gate.withAllowedIdentityRead(user, (tx) => {
       const organizationId = organizationHeader(header);
       const query = parse();
+      const { offersFor } = query;
       return readCustomerScope(tx, user, {
         organizationHeader: organizationId, resource: 'membership-plans',
         permission: 'plans.read', rbacRollout: this.rbacRollout,
+        alsoRequireAcross: offersFor ? offerCoGrants : [],
       }, async (tx, scope) => {
+        if (offersFor && scope.role !== 'owner' && !scope.siteIds.includes(offersFor.siteId)) {
+          throw new CustomerDomainError('FORBIDDEN', 'site_denied');
+        }
         await reserveReadStatement(tx, budget);
         const predicates: SQL[] = [customerPredicate(scope, membershipPlans)];
         if (query.isActive !== undefined) predicates.push(eq(membershipPlans.isActive, query.isActive));
@@ -55,10 +63,18 @@ export class MembershipPlansReadService {
           const pattern = literalPrefixPattern(query.q);
           predicates.push(sql`${membershipPlans.name} ILIKE ${pattern} ESCAPE '!'`);
         }
-        const rows = await tx.select().from(membershipPlans).where(and(...predicates))
+        const rows = await tx.select({
+          ...getTableColumns(membershipPlans),
+          offers: offersFor
+            ? planOffersColumn({ organizationId: scope.organizationId, ...offersFor }, membershipPlans.id)
+            : sql<PlanOffer[] | null>`NULL`,
+        }).from(membershipPlans).where(and(...predicates))
           .orderBy(desc(membershipPlans.createdAt), desc(membershipPlans.id))
           .limit(query.limit + 1).offset(query.offset);
-        return { items: rows.slice(0, query.limit).map((row) => ({ ...toMembershipPlan(row), quote: planQuote(row) })), limit: query.limit,
+        return { items: rows.slice(0, query.limit).map((row) => ({
+          ...toMembershipPlan(row), quote: planQuote(row),
+          ...(offersFor ? { offers: quotedOffers(row, undefined, row.offers) } : {}),
+        })), limit: query.limit,
           offset: query.offset, hasMore: rows.length > query.limit };
       });
     }, budget);

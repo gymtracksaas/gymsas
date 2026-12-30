@@ -1,4 +1,5 @@
 import { sql, type SQL } from 'drizzle-orm';
+import { offerResult } from '../offers/plan-offers.js';
 
 export type ExportFile = {
   name: string;
@@ -96,7 +97,7 @@ export const exportFiles: readonly ExportFile[] = [
   {
     name: 'promotions.csv',
     columns: ['Nom', 'Pour', 'Formules', 'Prix spécial (MAD)', 'Réduction (MAD)', 'Réduction (%)', 'Premier jour', 'Dernier jour',
-      'Arrêtée le', 'Créée le'],
+      'Arrêtée le', 'Créée le', 'Utilisations', 'Encaissé (MAD)'],
     rows: (organizationId) => sql`
       SELECT ${cells(sql`offer.name`,
         choice(sql`offer.audience`, { new: 'Nouveaux membres', renewal: 'Renouvellements', all: 'Tous' }),
@@ -107,8 +108,9 @@ export const exportFiles: readonly ExportFile[] = [
         sql`CASE WHEN offer.reduction = 'price' THEN ${mad(sql`offer.amount_minor`)} END`,
         sql`CASE WHEN offer.reduction = 'amount' THEN ${mad(sql`offer.amount_minor`)} END`,
         sql`offer.percent_off`, sql`offer.starts_on`, sql`offer.ends_on`,
-        moment(sql`offer.stopped_at`, sql`gym.timezone`), moment(sql`offer.created_at`, sql`gym.timezone`))}
-      FROM app.offers AS offer ${joinGym(sql`offer`)}
+        moment(sql`offer.stopped_at`, sql`gym.timezone`), moment(sql`offer.created_at`, sql`gym.timezone`),
+        sql`result.uses`, mad(sql`result.collected_minor`))}
+      FROM app.offers AS offer ${joinGym(sql`offer`)} CROSS JOIN ${offerResult}
       WHERE offer.organization_id = ${organizationId}::uuid
       ORDER BY offer.created_at, offer.id`,
   },
@@ -142,13 +144,14 @@ export const exportFiles: readonly ExportFile[] = [
   {
     name: 'periodes.csv',
     columns: ['Référence', 'Abonnement', 'Matricule', 'Nom complet', 'Du', 'Au', 'À payer le', 'Montant dû (MAD)', 'État',
-      'Paiement', 'Motif d’exonération', 'Annulée le', 'Motif d’annulation'],
+      'Paiement', 'Motif d’exonération', 'Annulée le', 'Motif d’annulation', 'Promotion', 'Prix normal (MAD)'],
     rows: (organizationId) => sql`
       SELECT ${cells(sql`period.id`, sql`period.membership_id`, ...member, sql`period.starts_on`, sql`period.ends_on_exclusive - 1`,
         sql`period.due_date`, mad(sql`period.price_minor`),
         sql`CASE WHEN period.status = 'cancelled' THEN 'Annulée' WHEN period.status = 'exempt' THEN 'Exonérée'
           WHEN settlement.payment_id IS NOT NULL THEN 'Payée' ELSE 'À payer' END`,
-        sql`settlement.payment_id`, sql`period.exempt_reason`, moment(sql`period.cancelled_at`, sql`site.timezone`), sql`period.cancel_reason`)}
+        sql`settlement.payment_id`, sql`period.exempt_reason`, moment(sql`period.cancelled_at`, sql`site.timezone`), sql`period.cancel_reason`,
+        sql`period.offer_name`, mad(sql`period.normal_price_minor`))}
       FROM app.membership_periods AS period ${joinMember(sql`period`)}
       JOIN app.sites AS site ON site.organization_id = period.organization_id AND site.id = period.site_id
       LEFT JOIN app.period_settlements AS settlement
@@ -160,7 +163,8 @@ export const exportFiles: readonly ExportFile[] = [
     name: 'paiements.csv',
     columns: ['Référence', 'Reçu le', 'Enregistré le', 'Site', 'Matricule', 'Nom complet', 'Période du', 'Période au', 'Montant', 'Montant net',
       'Devise', 'Moyen', 'Encaissé par', 'État', 'Annulé le', 'Annulé par', 'Motif d’annulation', 'Motif de date',
-      'Remplace le paiement', 'Remplacé par le paiement', 'Prix d’origine', 'Prix final', 'Motif du prix'],
+      'Remplace le paiement', 'Remplacé par le paiement', 'Prix d’origine', 'Prix final', 'Motif du prix',
+      'Promotion', 'Prix normal', 'Réduction'],
     rows: (organizationId) => sql`
       SELECT ${cells(sql`payment.id`, moment(sql`payment.received_at`, sql`site.timezone`), moment(sql`payment.recorded_at`, sql`site.timezone`),
         sql`site.name`, ...member, sql`period.starts_on`, sql`period.ends_on_exclusive - 1`, mad(sql`payment.amount_minor`),
@@ -169,7 +173,8 @@ export const exportFiles: readonly ExportFile[] = [
         sql`CASE WHEN reversal.payment_id IS NULL THEN 'Valide' ELSE 'Annulé' END`,
         moment(sql`reversal.reversed_at`, sql`site.timezone`), sql`reverser.name`, sql`reversal.reason`, sql`payment.backdate_reason`,
         sql`replaced.replaces_payment_id`, sql`replacement.payment_id`,
-        mad(sql`payment.original_price_minor`), mad(sql`payment.changed_price_minor`), sql`payment.price_change_reason`)}
+        mad(sql`payment.original_price_minor`), mad(sql`payment.changed_price_minor`), sql`payment.price_change_reason`,
+        sql`period.offer_name`, mad(sql`period.normal_price_minor`), mad(sql`(period.normal_price_minor - period.price_minor)`))}
       FROM app.payments AS payment
       LEFT JOIN app.membership_periods AS period
         ON period.organization_id = payment.organization_id AND period.id = payment.membership_period_id

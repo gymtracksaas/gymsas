@@ -137,6 +137,7 @@ paths:
                       receivedAt: {type: string, format: date-time}
                       reversed: {type: boolean}
                       priceChange: {$ref: '#/components/schemas/PaidPrices'}
+                      offer: {$ref: '#/components/schemas/PaidOffer'}
                       site:
                         type: object
                         additionalProperties: false
@@ -237,6 +238,7 @@ paths:
                     pin: {$ref: '#/components/schemas/CashCode'}
                     quoteVersion: {$ref: './customer-domain-api-contract.yaml#/components/schemas/QuoteVersion'}
                     priceChange: {$ref: './customer-domain-api-contract.yaml#/components/schemas/PriceChange'}
+                    offerId: {$ref: './customer-domain-api-contract.yaml#/components/schemas/OfferId'}
       responses:
         '200':
           description: Current terms of a changed plan, only when payment was sent. Nothing was recorded.
@@ -827,6 +829,7 @@ components:
         paymentId: {type: [string, 'null'], format: uuid}
         timezone: {type: string}
         localDate: {type: string, format: date}
+        offer: {$ref: '#/components/schemas/PaidOffer'}
     Receipt:
       type: object
       additionalProperties: false
@@ -882,6 +885,7 @@ components:
             reason: {type: string}
             reversedAt: {type: string, format: date-time}
         priceChange: {$ref: '#/components/schemas/PaidPrices'}
+        offer: {$ref: '#/components/schemas/PaidOffer'}
         cashReturn:
           type: [object, 'null']
           additionalProperties: false
@@ -1008,13 +1012,14 @@ components:
           items:
             type: object
             additionalProperties: false
-            required: [id, name, price, months, quote]
+            required: [id, name, price, months, quote, offers]
             properties:
               id: {type: string, format: uuid}
               name: {type: string}
               price: {$ref: '#/components/schemas/PlanPrice'}
               months: {type: integer, minimum: 1}
               quote: {$ref: './customer-domain-api-contract.yaml#/components/schemas/Quote'}
+              offers: {$ref: './customer-domain-api-contract.yaml#/components/schemas/PlanOffers'}
     RenewalSummary:
       type: object
       additionalProperties: false
@@ -1143,6 +1148,16 @@ components:
       properties:
         originalMinor: {$ref: '#/components/schemas/MinorUnits'}
         finalMinor: {$ref: '#/components/schemas/MinorUnits'}
+    PaidOffer:
+      type: object
+      additionalProperties: false
+      required: [name, originalMinor]
+      description: |
+        Only when an offer was applied. The name and the normal price of that
+        day; amountMinor or priceMinor is the reduced price.
+      properties:
+        name: {type: string}
+        originalMinor: {$ref: '#/components/schemas/MinorUnits'}
     ReceiptSummary:
       type: object
       additionalProperties: false
@@ -1188,6 +1203,7 @@ components:
             name: {type: string}
             durationMonths: {type: integer, minimum: 1}
         priceChange: {$ref: '#/components/schemas/PaidPrices'}
+        offer: {$ref: '#/components/schemas/PaidOffer'}
         startDate: {type: string, format: date}
         endDate: {type: string, format: date}
         nextPaymentDate:

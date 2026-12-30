@@ -236,7 +236,8 @@ export function coverageAssignInput(value: unknown) {
 // GYM-42 owns the plan search SQL. Plan lists are organization-scoped, so there
 // is no siteId key.
 export function planQuery(value: unknown) {
-  const query = queryRecord(value, ['limit', 'offset', 'q', 'isActive']);
+  const query = queryRecord(value, ['limit', 'offset', 'q', 'isActive', 'siteId', 'memberId']);
+  if (query.memberId !== undefined && query.siteId === undefined) invalidRequest();
   const isActive =
     query.isActive === undefined
       ? undefined
@@ -245,6 +246,9 @@ export function planQuery(value: unknown) {
     ...pagination(query),
     ...searchField(query),
     ...(isActive === undefined ? {} : { isActive }),
+    ...(query.siteId === undefined ? {} : {
+      offersFor: { siteId: scalar.uuid(query.siteId), memberId: query.memberId === undefined ? null : scalar.uuid(query.memberId) },
+    }),
   };
 }
 // Relations are an opt-in read projection. Mutation contracts stay separate.

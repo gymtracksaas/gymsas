@@ -282,6 +282,9 @@ describe('request contracts', () => {
       offset: 100000,
     });
     expect(planQuery({ isActive: 'false' })).toMatchObject({ isActive: false });
+    expect(planQuery({ siteId: id })).toMatchObject({ offersFor: { siteId: id, memberId: null } });
+    expect(planQuery({ siteId: id, memberId: id })).toMatchObject({ offersFor: { siteId: id, memberId: id } });
+    expect(() => planQuery({ memberId: id })).toThrow();
     expect(
       membershipQuery({ memberId: id, status: 'expired' }),
     ).toMatchObject({ memberId: id, status: 'expired' });

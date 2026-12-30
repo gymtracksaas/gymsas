@@ -66,6 +66,7 @@ export type DatabaseOperationName =
   | 'message_text_restore'
   | 'offers_list'
   | 'offer_read'
+  | 'plan_offers_read'
   | 'offer_plans_read'
   | 'offer_save'
   | 'offer_state_save'
