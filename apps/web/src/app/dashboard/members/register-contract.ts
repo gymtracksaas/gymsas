@@ -1,3 +1,4 @@
+import { feeFields } from "../_lib/fee-confirmation.ts";
 import type { CustomerFailure, ResponseValidator } from "@/lib/api/customer-api";
 
 import { INVALID_MEMBER_PHONE_MESSAGE, validateMember, type Member } from "./contracts.ts";
@@ -77,7 +78,7 @@ export function registerCollectValidator(organizationId: string, payment?: Payme
       throw new Error("Invalid registration scope");
     }
     const receipt = payment === "later" && row.receipt === null ? null : parseReceiptSummary(row.receipt);
-    if (payment === "later" && receipt && (!receipt.insurance || receipt.insurance.membershipPaid)) throw new Error("Unexpected registration receipt");
+    if (payment === "later" && receipt && (!(receipt.insurance || receipt.fees?.length) || receipt.insurance?.membershipPaid || receipt.membershipPaid === true)) throw new Error("Unexpected registration receipt");
     return { kind: "saved", member, membership, periodId: row.periodId, receipt };
   };
 }
@@ -114,7 +115,7 @@ export function registerCollectFields(data: FormData): RegisterCollectFields | n
     payment = parsePaymentChoice(paymentValue);
     if (!payment) return null;
     if (!DATE.test(startDate) || !DATE.test(endDate) || endDate < startDate || !PRICE.test(price)) return null;
-    if (payment === "later" && pin && insurance.includeInsurance !== true) return null;
+    if (payment === "later" && pin && insurance.includeInsurance !== true && !insurance.feeSelections?.length) return null;
   } else if (endDate || price) {
     return null;
   }
@@ -135,7 +136,7 @@ export function registerCollectFields(data: FormData): RegisterCollectFields | n
     endDate: payment ? endDate : null,
     price: payment ? price : null,
     payment,
-    pin: payment === "later" && insurance.includeInsurance !== true ? null : pin || null,
+    pin: payment === "later" && insurance.includeInsurance !== true && !insurance.feeSelections?.length ? null : pin || null,
     ...(payment ? insurance : {}),
     idempotencyKey,
     confirmedDuplicateIds,
@@ -158,6 +159,7 @@ export function registerCollectBody(fields: RegisterCollectFields): Record<strin
     ...(fields.quoteVersion ? { quoteVersion: fields.quoteVersion } : {}),
     ...(fields.includeInsurance === undefined ? {} : { includeInsurance: fields.includeInsurance }),
     ...(fields.insuranceVersion ? { insuranceVersion: fields.insuranceVersion } : {}),
+    ...feeFields(fields),
     ...(fields.priceChange ? { priceChange: fields.priceChange } : {}),
     ...(fields.offerId ? { offerId: fields.offerId } : {}),
     confirmedDuplicateIds: fields.confirmedDuplicateIds,

@@ -360,6 +360,11 @@ selectedColumns['20261231093000'] = {
   'app.organization_fees': ['id', 'organization_id', 'name', 'price_minor', 'required', 'repeatable', 'active', 'created_at', 'updated_at'],
   'app.organization_setup_checklists': [...selectedColumns['20261231073100']['app.organization_setup_checklists'], 'skipped_fees'],
 };
+selectedColumns['20261231113000'] = {
+  ...selectedColumns['20261231093000'],
+  'app.member_fee_payments': ['id','organization_id','customer_id','fee_id','payment_id','payment_position','name','quantity','unit_minor','amount_minor','once_only','source_period_id','recorded_at','cancelled_at'],
+};
+
 
 test('financial indexes and policy changes retain all reviewed column grants', () => {
   const before = reviewedSelectColumnsFor('20261212095226');

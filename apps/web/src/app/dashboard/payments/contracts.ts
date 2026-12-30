@@ -1,3 +1,4 @@
+import { feesTotal, parsePaidFees, type PaidFee } from "../_lib/fee-confirmation.ts";
 import type { ResponseValidator } from "@/lib/api/customer-api";
 import type { MeContextOrganization } from "@/lib/api/me-context";
 import { parseMemberCode } from "../../../lib/member-code.ts";
@@ -6,6 +7,7 @@ import { parseListedCorrection, type ListedCorrection } from "./correction-contr
 export interface LedgerPayment {  id: string;
   membershipId: string | null;
   insuranceAmountMinor?: string;
+  fees?: PaidFee[];
   memberCode: string | null;
   siteId: string;
   collectedSiteId: string;
@@ -88,7 +90,7 @@ function payment(value: unknown): LedgerPayment {
   const recordedBy = row.recordedBy as Record<string, unknown> | null | undefined;
   const reversal = row.reversal as Record<string, unknown> | null | undefined;
   if (!isText(row.id) || !UUID.test(row.id) ||
-      !(row.membershipId === null ? typeof row.insuranceAmountMinor === "string" : isText(row.membershipId) && UUID.test(row.membershipId)) ||
+      !(row.membershipId === null ? (typeof row.insuranceAmountMinor === "string" || Array.isArray(row.fees) && row.fees.length > 0) : isText(row.membershipId) && UUID.test(row.membershipId)) ||
       !isText(row.siteId) || !UUID.test(row.siteId) ||
       !isText(row.collectedSiteId) || !UUID.test(row.collectedSiteId) ||
       !isText(row.amountMinor) || !MINOR.test(row.amountMinor) ||
@@ -101,9 +103,11 @@ function payment(value: unknown): LedgerPayment {
       !(recordedBy.identified === undefined || typeof recordedBy.identified === "boolean")) {
     throw new Error("Invalid ledger payment");
   }
+  const fees = row.fees === undefined ? undefined : parsePaidFees(row.fees);
   const insuranceAmountMinor = row.insuranceAmountMinor;
+  if (feesTotal(fees) > BigInt(row.amountMinor)) throw Error("Invalid fee amount");
   if (insuranceAmountMinor !== undefined && (typeof insuranceAmountMinor !== "string" || !/^[1-9][0-9]{0,11}$/.test(insuranceAmountMinor) ||
-    BigInt(insuranceAmountMinor) > BigInt(row.amountMinor))) throw new Error("Invalid insurance amount");
+    BigInt(insuranceAmountMinor) + feesTotal(fees) > BigInt(row.amountMinor))) throw new Error("Invalid insurance amount");
   let reversalView: LedgerPayment["reversal"] = null;
   if (reversal !== null) {
     if (!reversal || Array.isArray(reversal) ||
@@ -116,6 +120,7 @@ function payment(value: unknown): LedgerPayment {
     id: row.id,
     membershipId: row.membershipId as string | null,
     ...(insuranceAmountMinor ? { insuranceAmountMinor } : {}),
+    ...(fees?.length ? { fees } : {}),
     memberCode: parseMemberCode(row.memberCode),
     siteId: row.siteId,
     collectedSiteId: row.collectedSiteId,

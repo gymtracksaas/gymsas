@@ -1,3 +1,5 @@
+import { FeeTotals } from "./fee-totals";
+import { feesTotal } from "../_lib/fee-confirmation";
 import { Button } from "@/components/ui/button";
 import { LedgerShortcuts } from "./ledger-shortcuts";
 import { Pagination } from "@/components/pagination";
@@ -138,6 +140,7 @@ export default async function PaymentsPage({ searchParams }: PageParams) {
             {dateIssue ? <DateIssueMessage issue={dateIssue} /> : null}
           </LiveFilterForm>
 
+          {organization.role === "owner" ? <FeeTotals organizationId={organizationId} /> : null}
           {ledgerRequest ? (
             <Suspense fallback={<ListRowsSkeleton label="Chargement des encaissements" table />}>
               <LedgerRows ledgerRequest={ledgerRequest} organizationId={organizationId} organization={organization} filters={filters} offset={offset} />
@@ -165,8 +168,9 @@ function LedgerRow({ item, organizationId, siteName, timeZone, canReverse }: {
       <td className={`${phoneRows.cell} font-semibold tabular-nums max-sm:order-first max-sm:text-base sm:text-right sm:whitespace-nowrap`}>{formatMad(item.amountMinor)}
         {item.insuranceAmountMinor ? <span className="block text-xs font-normal text-muted-foreground">
           Assurance : {formatMad(item.insuranceAmountMinor)}
-          {item.membershipId ? <> · Abonnement : {formatMad((BigInt(item.amountMinor) - BigInt(item.insuranceAmountMinor)).toString())}</> : null}
+          {item.membershipId ? <> · Abonnement : {formatMad((BigInt(item.amountMinor) - BigInt(item.insuranceAmountMinor) - feesTotal(item.fees)).toString())}</> : null}
         </span> : null}
+        {item.fees?.map(fee => <span key={fee.id} className="block text-xs font-normal text-muted-foreground">{fee.name} · {fee.quantity} × {formatMad(fee.unitMinor)} · {formatMad(fee.amountMinor)}</span>)}
       </td>
       {item.memberCode ? (
         <td className={`${phoneRows.cell} ${phoneRows.wide} tabular-nums`}><span className={phoneRows.label}>Membre </span>{item.memberCode}</td>

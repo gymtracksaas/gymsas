@@ -1990,3 +1990,35 @@ test("required insurance is quoted before payment, supports a separate receipt a
   await expect.poll(() => harness.queryRows(`SELECT id FROM app.memberships WHERE organization_id='${organization}' AND customer_id='${standaloneMember}'`)).toHaveLength(0);
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
 });
+
+test("required and repeatable fees share one cash payment on a phone", async ({ page, acceptance }, testInfo) => {
+  const { harness } = acceptance;
+  const owner = JOURNEY_FIXTURES.owner;
+  const organization = randomUUID(), site = randomUUID(), plan = randomUUID();
+  harness.adminSql(`
+    INSERT INTO app.organizations(id,name,slug,status) VALUES ('${organization}','Fee test','fee-${organization}','active');
+    INSERT INTO app.staff_memberships(organization_id,auth_user_id,role) VALUES ('${organization}','${owner.userId}','owner');
+    INSERT INTO app.sites(id,organization_id,name,timezone) VALUES ('${site}','${organization}','Fee site','Africa/Casablanca');
+    INSERT INTO app.membership_plans(id,organization_id,name,duration_months,price) VALUES ('${plan}','${organization}','Mensuel',1,200);
+    INSERT INTO app.organization_fees(organization_id,name,price_minor,required,repeatable,active)
+      VALUES ('${organization}','Inscription',5000,true,false,true),('${organization}','Casier',3000,false,true,true);
+  `);
+  await signIn(page, owner);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`/dashboard/members/register?organization=${organization}`);
+  await page.getByLabel("Formule", { exact: true }).selectOption(plan);
+  await page.getByLabel("Nom complet", { exact: true }).fill("Membre Frais");
+  await choosePayment(page, "Encaisser");
+  await page.getByRole("button", { name: "Encaisser · 200,00 MAD", exact: true }).click();
+  const fees = page.getByRole("group", { name: "Frais", exact: true });
+  await expect(fees.getByRole("checkbox", { name: /Inscription/ })).toBeChecked();
+  await fees.getByRole("checkbox", { name: /Casier/ }).check();
+  await fees.getByLabel("Quantité · Casier").fill("2");
+  await expect(fees).toContainText("110,00 MAD");
+  await captureProofScreenshot(page, testInfo, "fee-checkout-phone");
+  await page.getByRole("button", { name: "Encaisser · 310,00 MAD", exact: true }).press("Enter");
+  await expect.poll(() => harness.queryRows(`SELECT amount_minor::text AS total FROM app.payments WHERE organization_id='${organization}'`)).toEqual([{ total: "31000" }]);
+  await expect.poll(() => harness.queryRows(`SELECT quantity::int AS quantity, amount_minor::text AS amount FROM app.member_fee_payments WHERE organization_id='${organization}' ORDER BY quantity`))
+    .toEqual([{ quantity: 1, amount: "5000" }, { quantity: 2, amount: "6000" }]);
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
+});

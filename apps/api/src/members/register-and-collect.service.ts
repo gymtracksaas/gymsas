@@ -38,6 +38,7 @@ import {
   recordUnpaidMembership,
   type MembershipChanged,
 } from '../memberships/membership-creation.js';
+import { feeChoices, feeDecisionColumn, hasSelectedFees } from '../fees/fee-collection.js';
 import { decideInsuranceCollection, insuranceDecisionColumn, recordCollectedInsurance, requireInsuranceCollector } from '../insurance/insurance-payment.js';
 import { runObservedDatabaseTransaction } from '../telemetry/telemetry.database.js';
 import {
@@ -50,7 +51,7 @@ import {
 function registrationPayment(body: Record<string, unknown>) {
   if (Object.hasOwn(body, 'payment')) {
     required(body, ['price', 'startDate', 'endDate']);
-    const { pin, price, payment, confirmedVersion, priceChange, offerId, includeInsurance, insuranceVersion } = paymentChoice(body);
+    const { pin, price, payment, confirmedVersion, priceChange, offerId, includeInsurance, insuranceVersion, feeSelections, feeVersion, feeAmountMinor } = paymentChoice(body);
     return {
       pin,
       confirmedVersion,
@@ -60,17 +61,18 @@ function registrationPayment(body: Record<string, unknown>) {
         ...(offerId ? { offerId } : {}),
         ...(includeInsurance === undefined ? {} : { includeInsurance }),
         ...(insuranceVersion === undefined ? {} : { insuranceVersion }),
+        ...(feeSelections === undefined ? {} : { feeSelections }), ...(feeVersion === undefined ? {} : { feeVersion, feeAmountMinor }),
       },
     };
   }
-  if (['price', 'endDate', 'quoteVersion', 'priceChange', 'offerId', 'includeInsurance', 'insuranceVersion'].some((key) => Object.hasOwn(body, key))) throw new CustomerDomainError('VALIDATION_ERROR');
+  if (['price', 'endDate', 'quoteVersion', 'priceChange', 'offerId', 'includeInsurance', 'insuranceVersion', 'feeSelections', 'feeVersion', 'feeAmountMinor'].some((key) => Object.hasOwn(body, key))) throw new CustomerDomainError('VALIDATION_ERROR');
   return { pin: body.pin === undefined ? null : cashPin(body.pin), confirmedVersion: undefined, asked: undefined };
 }
 
 function registerAndCollectBody(value: unknown) {
   const body = bodyRecord(value, [
     'siteId', 'fullName', 'firstName', 'lastName', 'phone', 'email', 'planId', 'startDate', 'endDate',
-    'price', 'payment', 'pin', 'confirmedDuplicateIds', 'quoteVersion', 'priceChange', 'offerId', 'includeInsurance', 'insuranceVersion',
+    'price', 'payment', 'pin', 'confirmedDuplicateIds', 'quoteVersion', 'priceChange', 'offerId', 'includeInsurance', 'insuranceVersion', 'feeSelections', 'feeVersion', 'feeAmountMinor',
   ]);
   required(body, ['siteId', 'planId']);
   const names = createMemberNames(body);
@@ -139,6 +141,7 @@ async function registerSelection(tx: DatabaseTransaction, scope: CustomerScope, 
     siteName: sites.name,
     timezone: sites.timezone,
     plan: membershipPlans,
+    feeDecision: feeDecisionColumn(organizationId, body.siteId, null),
     insuranceDecision: insuranceDecisionColumn(organizationId, { memberId: null, siteId: body.siteId, membershipStartsOn: body.startDate ?? null }),
   }).from(sites)
     .leftJoin(membershipPlans, and(eq(membershipPlans.organizationId, sites.organizationId),
@@ -168,7 +171,7 @@ export class RegisterAndCollectService {
       alsoRequire: 'members.read',
       alsoRequireAcross: () => {
         const { asked } = deferred.value().body;
-        if (asked?.payment === 'later' && asked.includeInsurance !== true) return registerLaterCoGrants;
+        if (asked?.payment === 'later' && asked.includeInsurance !== true && !hasSelectedFees(asked)) return registerLaterCoGrants;
         return asked?.priceChange ? [...registerCoGrants, priceChangeCoGrant] : registerCoGrants;
       },
       rbacRollout: this.rbacRollout,
@@ -185,7 +188,7 @@ export class RegisterAndCollectService {
               && duplicateWarning(selection.duplicates, body.confirmedDuplicateIds) !== undefined;
             return {
               pinRequired: selection?.cashPinRequired === true,
-              applies: !warned && selection?.plan?.isActive === true && (selection.plan.price !== '0.00' || body.asked?.includeInsurance === true),
+              applies: !warned && selection?.plan?.isActive === true && (selection.plan.price !== '0.00' || body.asked?.includeInsurance === true || hasSelectedFees(body.asked)),
               value: selection ?? null,
             };
           },
@@ -200,7 +203,7 @@ export class RegisterAndCollectService {
           const previous = selection
             ? replayDecision(selection.previous, payload)
             : await runObservedDatabaseTransaction('idempotency_replay', () => replay(tx, cmd, payload));
-          if (previous.resourceId) return this.assemble(tx, scope, previous.resourceId, body.asked?.payment === 'later', body.asked?.includeInsurance === true);
+          if (previous.resourceId) return this.assemble(tx, scope, previous.resourceId, body.asked?.payment === 'later', body.asked?.includeInsurance === true || hasSelectedFees(body.asked));
           if (!selection) throw new CustomerDomainError('FORBIDDEN');
           const { plan } = selection;
           if (!plan || (!body.asked && !plan.isActive)) conflict();
@@ -210,12 +213,13 @@ export class RegisterAndCollectService {
           const insuranceDecision = decideInsuranceCollection(selection.insuranceDecision, {
             membershipStartsOn: startDate, selected: body.asked?.includeInsurance === true });
           if (!body.asked && insuranceDecision.status === 'due' && insuranceDecision.required) conflict();
-          const { changed, offer, insurance } = body.asked ? await confirmTerms(tx, plan, body.asked, {
-            memberId: null, siteId: body.siteId, confirmedVersion: body.confirmedVersion, insurance: insuranceDecision,
+          if (!body.asked && feeChoices(selection.feeDecision?.candidates ?? [], true, 'membership').some(fee => fee.required)) conflict();
+          const { changed, offer, insurance, fees = [] } = body.asked ? await confirmTerms(tx, plan, body.asked, {
+            memberId: null, siteId: body.siteId, confirmedVersion: body.confirmedVersion, insurance: insuranceDecision, feeDecision: selection.feeDecision,
           }) : {};
           if (changed) return changed;
           const collectInsurance = insurance?.status === 'due' && insurance.selected ? insurance : null;
-          if (collectInsurance) requireInsuranceCollector(scope, body.siteId, this.rbacRollout);
+          if (collectInsurance || fees.length) requireInsuranceCollector(scope, body.siteId, this.rbacRollout);
           const endDate = membershipEndDate(startDate, plan.durationMonths);
           const values = memberInsert(organizationId, {
             siteId: body.siteId,
@@ -280,13 +284,13 @@ export class RegisterAndCollectService {
               [{ command: cmd, hash: previous.hash, resourceType: 'membership', resourceId: membership.id }], offer));
           if (body.asked?.payment === 'later') {
             if (!free) await recordUnpaidMembership(tx, user.id, plan.name, membership, period.priceMinor);
-            if (!collectInsurance) return { member: toMember(member), membership: toMembership(membership), periodId: period.id, receipt: null };
+            if (!collectInsurance && !fees.length) return { member: toMember(member), membership: toMembership(membership), periodId: period.id, receipt: null };
           }
           const priceChange = body.asked?.priceChange;
-          const payment = collectInsurance ? await recordCollectedInsurance(tx, scope, {
+          const payment = collectInsurance || fees.length ? await recordCollectedInsurance(tx, scope, {
             memberId, siteId: body.siteId, periodId: period.id, membershipId: membership.id,
             membershipMinor: period.priceMinor, payMembership: body.asked?.payment === 'cash' && !free,
-            insurance: collectInsurance, actorId: user.id, priceChange,
+            insurance: collectInsurance, fees, actorId: user.id, priceChange,
           }) : free
             ? null
             : await recordCashPayment(tx, organizationId, period.id, period.priceMinor, user.id, body.siteId, {

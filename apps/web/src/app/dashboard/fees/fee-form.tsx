@@ -63,6 +63,7 @@ export function FeeForm({ initial, organizationId, readOnly }: { initial?: Fee; 
         </NativeSelect>
       </label> : null}
     </fieldset>
+    {required ? <p className="text-sm text-muted-foreground">Un frais obligatoire est ajouté au premier abonnement d’un nouveau membre inscrit dans GymTrack.</p> : null}
     {!readOnly ? <Button type="submit" size="operational" disabled={pending}>{pending ? "Enregistrement…" : feeSubmitLabel(initial?.active, active)}</Button> : null}
     {notice ? <p className={notice.error ? "text-sm text-danger-foreground" : "text-sm text-muted-foreground"} role={notice.error ? "alert" : "status"}>{notice.text}</p> : null}
   </form>;

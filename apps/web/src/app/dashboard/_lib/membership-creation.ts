@@ -1,3 +1,4 @@
+import { parseFeeConfirmation, type FeeConfirmation } from './fee-confirmation.ts';
 import { validCalendarDate } from "../../../lib/api/timestamp.ts";
 import { parseReceiptSummary, type ReceiptSummary } from "../deadlines/receipt.ts";
 import type { PaymentChoice } from "./membership-payment.ts";
@@ -17,6 +18,7 @@ export interface MembershipChanged {
   quote?: Quote;
   offerId?: string | null;
   offers?: PlanOffer[];
+  feeConfirmation?: FeeConfirmation;
   insuranceConfirmation?: InsuranceConfirmation;
 }
 
@@ -60,6 +62,7 @@ export function parseMembershipChanged(value: unknown): MembershipChanged {
     planId, planName, price, startDate, endDate, planActive,
     ...(siteId === undefined ? {} : { siteId }), ...quoteField(row.quote),
     ...(offerId === undefined ? {} : { offerId }), ...offersField(row.offers),
+    ...(row.feeConfirmation === undefined ? {} : { feeConfirmation: parseFeeConfirmation(row.feeConfirmation) }),
     ...(row.insuranceConfirmation === undefined ? {} : { insuranceConfirmation: parseInsuranceConfirmation(row.insuranceConfirmation) }),
   };
 }
@@ -70,7 +73,7 @@ function receiptFor(value: unknown, payment: PaymentChoice | null): ReceiptSumma
     return null;
   }
   const receipt = parseReceiptSummary(value);
-  if (payment === "later" && (!receipt.insurance || receipt.insurance.membershipPaid)) throw new Error("Unexpected payment receipt");
+  if (payment === "later" && (!(receipt.insurance || receipt.fees?.length) || receipt.insurance?.membershipPaid || receipt.membershipPaid === true)) throw new Error("Unexpected payment receipt");
   return receipt;
 }
 

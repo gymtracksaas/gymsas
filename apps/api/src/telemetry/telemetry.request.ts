@@ -84,6 +84,8 @@ const allowedCallers = new Set([
   'web.deadlines.messagecheck',
   'web.payments',
   'web.payments.collect',
+  'web.payments.fees',
+  'web.payments.insurance',
   'web.payments.reverse',
   'web.payments.return',
   'web.payments.replace',

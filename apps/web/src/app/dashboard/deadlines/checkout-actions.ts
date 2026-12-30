@@ -1,5 +1,6 @@
 "use server";
 
+import { feeFields, type FeeFields } from '../_lib/fee-confirmation.ts';
 import { requestCustomerApi, type CustomerApiResult } from "@/lib/api/customer-api";
 import type { MeContextOrganization } from "@/lib/api/me-context";
 import { validCalendarDate } from "../../../lib/api/timestamp.ts";
@@ -44,9 +45,9 @@ function timedSummary(receipt: ReceiptSummary, organization: MeContextOrganizati
 }
 
 export async function collectCash(org: string, key: string, periodId: string, amountMinor: string, pin: string | null,
-  quoteVersion?: string, priceChange?: PriceChange): Promise<CheckoutOutcome<PaymentReceipt>> {
+  quoteVersion?: string, priceChange?: PriceChange, fees?: FeeFields): Promise<CheckoutOutcome<PaymentReceipt>> {
   const result = await requestCustomerApi({ organizationId: org, authorizeOrganization: canCollectCash, path: "/payments", method: "POST",
-    idempotencyKey: key, body: { periodId, amountMinor, ...(quoteVersion ? { quoteVersion } : {}), ...(priceChange ? { priceChange } : {}), ...(pin === null ? {} : { pin }) },
+    idempotencyKey: key, body: { periodId, amountMinor, ...feeFields(fees ?? {}), ...(quoteVersion ? { quoteVersion } : {}), ...(priceChange ? { priceChange } : {}), ...(pin === null ? {} : { pin }) },
     validateResponse: (value) => {
       const change = parseQuoteChange(value);
       return change ? { change } : { change, receipt: sitedReceipt(value) };
@@ -114,7 +115,7 @@ export async function renew(org: string, key: string, id: string, attempt: Renew
   if (!safeId(id) || !UUID.test(key)) return invalid;
   const result = await requestCustomerApi({
     organizationId: org,
-    authorizeOrganization: attempt.payment === "cash" || attempt.includeInsurance === true ? canRenewWithCollect : canRenewWithoutCollect,
+    authorizeOrganization: attempt.payment === "cash" || attempt.includeInsurance === true || !!attempt.feeSelections?.length ? canRenewWithCollect : canRenewWithoutCollect,
     path: "/membership-deadlines/" + id + "/renewal",
     method: "POST",
     idempotencyKey: key,

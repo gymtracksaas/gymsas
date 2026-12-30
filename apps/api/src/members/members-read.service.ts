@@ -21,6 +21,8 @@ import {
   type Reminder,
   type ReminderKind,
 } from '../member-reminders/member-reminders.js';
+import { feeHistoryColumn, type FeeHistory } from '../fees/fee-history.js';
+import { feeDecisionColumn } from '../fees/fee-collection.js';
 import { insuranceSummaryColumn, insuranceHistoryColumn, insuranceDuePredicate, insuranceEnabledColumn, type InsuranceHistory, type WithInsuranceSummary } from '../insurance/insurance-read.js';
 import { memberArchived } from './member-archive.js';
 import { requireMemberSite } from './member-site-access.js';
@@ -122,12 +124,12 @@ export class MembersReadService {
 
   async getForRequest(
     user: AuthenticatedUser,
-    input: () => { organizationId: string; memberId: string; include?: MemberInclude; insuranceAfterId?: string },
+    input: () => { organizationId: string; memberId: string; include?: MemberInclude; insuranceAfterId?: string; feeAfterId?: string },
     budget?: IdentityReadBudget,
   ): Promise<Member & { reminders?: Reminder[] | null; insuranceHistory?: InsuranceHistory } & WithMembershipSummary & WithInsuranceSummary> {
     try {
       return await this.credentialGate.withAllowedIdentityRead(user, async (tx) => {
-        const { organizationId, memberId, include, insuranceAfterId } = input();
+        const { organizationId, memberId, include, insuranceAfterId, feeAfterId } = input();
         return readCustomerScope(tx, user, {
           organizationHeader: organizationId, resource: 'members',
           permission: 'members.read',
@@ -136,7 +138,7 @@ export class MembersReadService {
           await reserveReadStatement(tx, budget);
           const readsSummary = (include === 'membership-summary' || include === 'profile')
             && canReadMembershipSummary(scope, this.rbacRollout);
-          const member = await this.findMember(tx, scope, memberId, readsSummary, include === 'profile', insuranceAfterId);
+          const member = await this.findMember(tx, scope, memberId, readsSummary, include === 'profile', insuranceAfterId, feeAfterId);
           if (include !== 'reminders' && include !== 'profile') return member;
           if (!canReadReminders(scope, this.rbacRollout)) return { ...member, reminders: null };
           await reserveReadStatement(tx, budget);
@@ -149,8 +151,8 @@ export class MembersReadService {
     }
   }
 
-  private async findMember(tx: DatabaseTransaction, scope: CustomerScope, memberId: string, readsSummary: boolean, readsInsurance: boolean, insuranceAfterId: string | undefined):
-    Promise<Member & WithMembershipSummary & WithInsuranceSummary & { insuranceHistory?: InsuranceHistory; insuranceDue?: true }> {
+  private async findMember(tx: DatabaseTransaction, scope: CustomerScope, memberId: string, readsSummary: boolean, readsInsurance: boolean, insuranceAfterId: string | undefined, feeAfterId: string | undefined):
+    Promise<Member & WithMembershipSummary & WithInsuranceSummary & { insuranceHistory?: InsuranceHistory; insuranceDue?: true; feeHistory?: FeeHistory; feesAvailable?: boolean }> {
     const chosen = and(customerPredicate(scope, customers), eq(customers.id, memberId));
     if (!readsSummary && !readsInsurance) {
       const [row] = await tx.select().from(customers).where(chosen);
@@ -160,11 +162,14 @@ export class MembersReadService {
     const [row] = await tx.select({ customer: customers,
       membershipSummary: readsSummary ? membershipSummaryColumn() : sql<null>`NULL::jsonb`,
       insuranceSummary: readsInsurance ? insuranceSummaryColumn() : sql<null>`NULL::jsonb`,
+      feeHistory: readsInsurance ? feeHistoryColumn(feeAfterId) : sql<null>`NULL::jsonb`,
+      feeDecision: readsInsurance ? feeDecisionColumn(customers.organizationId, customers.siteId, customers.id) : sql<null>`NULL::jsonb`,
       insuranceHistory: readsInsurance ? insuranceHistoryColumn(insuranceAfterId, scope.role === 'owner') : sql<null>`NULL::jsonb`,
       insuranceDue: readsInsurance ? insuranceDuePredicate() : sql<null>`NULL::boolean` })
       .from(customers).where(chosen);
     if (!row) throw new CustomerDomainError('NOT_FOUND');
     return { ...toMember(row.customer), ...(readsSummary ? { membershipSummary: row.membershipSummary } : {}),
+      ...(readsInsurance && row.feeHistory ? { feeHistory: row.feeHistory, feesAvailable: row.feeDecision?.candidates.some(fee => fee.repeatable || !fee.paid) === true } : {}),
       ...(readsInsurance && row.insuranceSummary !== null && row.insuranceHistory !== null ? { insuranceSummary: row.insuranceSummary, insuranceHistory: row.insuranceHistory, ...(row.insuranceDue === true ? { insuranceDue: true } : {}) } : {}) };
   }
 

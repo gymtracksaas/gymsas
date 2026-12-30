@@ -64,6 +64,7 @@ const presentationModules = new Map([
   ["./dashboard-shell", "export const WorkspaceScopeClear = () => null"],
   ["./dashboard-form-dialog", "export const FormDialogBody = ({ children }) => children"],
   ["../_components/dashboard-shell", "export const WorkspaceScopeClear = () => null"],
+  ["./fee-totals", "export const FeeTotals = () => null"],
   ["./ledger-shortcuts", "export const LedgerShortcuts = () => null"],
   ["./ledger-retry", "export const RetryLedger = () => 'Réessayer'"],
   ["./collector-combobox", "export const LedgerCollectorCombobox = ({ selectedLabel }) => selectedLabel"],

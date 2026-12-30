@@ -1,3 +1,4 @@
+import { feeDecisionColumn, type PaidFee } from '../fees/fee-collection.js';
 import { Injectable } from '@nestjs/common';
 import { and, asc, desc, eq, getTableColumns, inArray, lte, or, sql, type SQL } from 'drizzle-orm';
 import { alias, type AnyPgColumn } from 'drizzle-orm/pg-core';
@@ -253,6 +254,7 @@ function periodRows(
     .select({
       period: membershipPeriods,
       plan: periodPlanColumn(includePlan),
+      feeDecision: includePlan ? feeDecisionColumn(membershipPeriods.organizationId, membershipPeriods.siteId, membershipPeriods.customerId) : sql<null>`NULL::jsonb`,
       insuranceDue: includePlan ? sql<boolean>`EXISTS (
         SELECT 1 FROM app.organization_insurance_settings insurance_settings
         WHERE insurance_settings.organization_id = ${membershipPeriods.organizationId} AND insurance_settings.enabled
@@ -286,6 +288,11 @@ function periodRows(
     .where(filters(scope, query));
 }
 
+function paidFeesColumn(paymentId: SQL | AnyPgColumn, organizationId: SQL | AnyPgColumn) {
+  return sql<PaidFee[] | null>`(SELECT jsonb_agg(jsonb_build_object('id',fee.fee_id,'name',fee.name,'quantity',fee.quantity,'unitMinor',fee.unit_minor::text,'amountMinor',fee.amount_minor::text) ORDER BY fee.payment_position)
+    FROM app.member_fee_payments fee WHERE fee.organization_id = ${organizationId} AND fee.payment_id = ${paymentId})`;
+}
+
 function insuranceAmountColumn(paymentId: SQL | AnyPgColumn, organizationId: SQL | AnyPgColumn) {
   return sql<string | null>`(SELECT insurance.price_minor::text FROM app.member_insurance_periods insurance
     WHERE insurance.organization_id = ${organizationId} AND insurance.payment_id = ${paymentId})`;
@@ -310,6 +317,7 @@ async function firstLedgerPage(tx: DatabaseTransaction, scope: CustomerScope, li
     membershipId: sql<string>`ledger.membership_id`,
     memberCode: customers.memberCode,
     insuranceAmountMinor: insuranceAmountColumn(sql`ledger.id`, sql`ledger.organization_id`),
+    fees: paidFeesColumn(sql`ledger.id`, sql`ledger.organization_id`),
     state: sql<PaymentState>`ledger.period_state`,
     reversal: {
       id: sql<string>`ledger.reversal_id`,
@@ -436,6 +444,7 @@ function ledgerPage(tx: DatabaseTransaction, scope: CustomerScope, query: Paymen
       membershipId: membershipPeriods.membershipId,
       memberCode: customers.memberCode,
       insuranceAmountMinor: insuranceAmountColumn(rows.payment.id, rows.payment.organizationId),
+      fees: paidFeesColumn(rows.payment.id, rows.payment.organizationId),
       state: sql<PaymentState | null>`CASE WHEN ${rows.payerId} IS NOT NULL THEN CASE WHEN ${paymentReversals.id} IS NULL THEN 'paid' ELSE 'cancelled' END ELSE ${visiblePeriodState()} END`,
       reversal: paymentReversals,
       correction: listedCorrection,
@@ -547,6 +556,7 @@ function paymentRow(
       membershipId: membershipPeriods.membershipId,
       memberCode: customers.memberCode,
       insuranceAmountMinor: insuranceAmountColumn(payments.id, payments.organizationId),
+      fees: paidFeesColumn(payments.id, payments.organizationId),
       state: sql<PaymentState | null>`CASE WHEN ${payments}.customer_id IS NOT NULL THEN CASE WHEN ${paymentReversals.id} IS NULL THEN 'paid' ELSE 'cancelled' END ELSE ${visiblePeriodState()} END`,
       reversal: paymentReversals,
       cashReturn: cashReturnColumn(scope),
@@ -629,6 +639,7 @@ type PaymentRow = {
   reversal: typeof paymentReversals.$inferSelect | null;
   correction?: ListedCorrection | null;
   insuranceAmountMinor?: string | null;
+  fees?: PaidFee[] | null;
   recordedByEmail: string | null;
   recordedByName: string | null;
   recordedByRole: 'owner' | 'manager' | null;
@@ -700,6 +711,7 @@ function paymentResource(row: PaymentRow, receiptDetails: ReceiptDetails | null)
     memberCode: row.memberCode?.toString() ?? receiptDetails?.memberCode ?? null,
     periodState: row.state,
     ...(row.insuranceAmountMinor ? { insuranceAmountMinor: row.insuranceAmountMinor } : {}),
+    ...(row.fees?.length ? { fees: row.fees } : {}),
     receiptDetails,
     reversal:
       row.reversal === null
@@ -742,7 +754,7 @@ export async function readPayablePeriod(tx: DatabaseTransaction, scope: Customer
   const row = await periodRow(tx, scope, id, true);
   const period = periodResource(row);
   const payable = period.state === 'unpaid' || period.state === 'overdue';
-  return { period, quote: payable ? periodQuote(period, row.plan ?? null) : null };
+  return { period, feeDecision: row.feeDecision, quote: payable ? periodQuote(period, row.plan ?? null) : null };
 }
 
 function paidPrices(priceChange: PaidPrices | null | undefined): { priceChange?: PaidPrices } {
@@ -1644,6 +1656,7 @@ export class FinancialReadService {
             reversalId: paymentReversals.id, collectedSiteId: payments.collectedSiteId,
             siteName: sites.name, timezone: sites.timezone, priceChange: paidPricesColumn(),
             insuranceAmountMinor: insuranceAmountColumn(payments.id, payments.organizationId),
+            fees: paidFeesColumn(payments.id, payments.organizationId),
           }).from(payments)
             .leftJoin(sites, and(eq(sites.organizationId, payments.organizationId), eq(sites.id, payments.collectedSiteId)))
             .leftJoin(paymentReversals, and(eq(paymentReversals.organizationId, payments.organizationId),
@@ -1665,6 +1678,7 @@ export class FinancialReadService {
           site: receipt.site,
           ...paidPrices(receipt.payment.priceChange),
           ...(receipt.payment.insuranceAmountMinor ? { insuranceAmountMinor: receipt.payment.insuranceAmountMinor } : {}),
+          ...(receipt.payment.fees?.length ? { fees: receipt.payment.fees } : {}),
           ...(period.offer ? { offer: period.offer } : {}),
         } : null, quote };
       }, budget);

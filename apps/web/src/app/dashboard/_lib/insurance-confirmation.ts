@@ -1,3 +1,4 @@
+import { postedFees, type FeeFields } from './fee-confirmation.ts';
 import { validCalendarDate } from "../../../lib/api/timestamp.ts";
 import { isQuoteVersion, parseQuote, type Quote } from "./quote.ts";
 
@@ -17,7 +18,7 @@ export interface InsuranceSelection {
 }
 
 export type InsuranceConfirmation = InsuranceSelection & { alternative?: InsuranceSelection };
-export type InsuranceFields = { includeInsurance?: boolean; insuranceVersion?: string };
+export type InsuranceFields = FeeFields & { includeInsurance?: boolean; insuranceVersion?: string };
 const POSITIVE_MINOR = /^[1-9][0-9]{0,11}$/;
 
 function object(value: unknown): Record<string, unknown> {
@@ -61,10 +62,12 @@ export function parseInsuranceConfirmation(value: unknown): InsuranceConfirmatio
 }
 
 export function postedInsurance(data: FormData): InsuranceFields | null {
+  const fees = postedFees(data);
+  if (!fees) return null;
   const include = data.get("includeInsurance");
   const version = data.get("insuranceVersion");
-  if ((include === null || include === "") && (version === null || version === "")) return {};
+  if ((include === null || include === "") && (version === null || version === "")) return fees;
   if (include !== "true" && include !== "false") return null;
   if (version !== null && version !== "" && !isQuoteVersion(version)) return null;
-  return { includeInsurance: include === "true", ...(isQuoteVersion(version) ? { insuranceVersion: version } : {}) };
+  return { ...fees, includeInsurance: include === "true", ...(isQuoteVersion(version) ? { insuranceVersion: version } : {}) };
 }

@@ -159,12 +159,28 @@ describe('gym export on real PostgreSQL', () => {
     const other = await createGym(admin, 'Autres frais');
     await admin`INSERT INTO app.organization_fees(organization_id,name,price_minor,required,repeatable,active)
       VALUES (${gym.org},'Inscription',5000,true,false,true),(${gym.org},'Carte',2500,false,true,false)`;
+    const [fee] = await admin<{id:string}[]>`SELECT id FROM app.organization_fees WHERE organization_id=${gym.org} AND name='Inscription'`;
+    const payment = randomUUID();
+    await admin.begin(async tx => {
+      await tx`INSERT INTO app.payments(id,organization_id,customer_id,line_count,amount_minor,received_at,recorded_by_auth_user_id,collected_site_id)
+        VALUES (${payment},${gym.org},${gym.member},1,5000,now(),${gym.owner},${gym.site})`;
+      await tx`INSERT INTO app.payment_lines(organization_id,payment_id,position,kind,label,amount_minor)
+        VALUES (${gym.org},${payment},1,'fee','Inscription',5000)`;
+      await tx`INSERT INTO app.member_fee_payments(organization_id,customer_id,fee_id,payment_id,payment_position,name,quantity,unit_minor,amount_minor,once_only)
+        VALUES (${gym.org},${gym.member},${fee!.id},${payment},1,'Inscription',1,5000,5000,true)`;
+    });
     const { files } = await download(gym.owner, gym.org);
+    expect(records(files, 'frais-payes.csv')).toMatchObject([{ Frais:'Inscription', Quantité:'1', 'Montant (MAD)':'50,00', 'Net (MAD)':'50,00', Paiement:payment }]);
     expect(records(files, 'frais.csv')).toMatchObject([
       { Nom: 'Inscription', 'Prix (MAD)': '50,00', Obligatoire: 'Oui', Fréquence: 'Une seule fois', État: 'Actif' },
       { Nom: 'Carte', 'Prix (MAD)': '25,00', Obligatoire: 'Non', Fréquence: 'Répétable', État: 'Arrêté' },
     ]);
-    expect(records((await download(other.owner, other.org)).files, 'frais.csv')).toEqual([]);
+    const foreign = await download(other.owner, other.org);
+    expect(records(foreign.files, 'frais.csv')).toEqual([]);
+    expect(records(foreign.files, 'frais-payes.csv')).toEqual([]);
+    await admin`INSERT INTO app.payment_reversals(organization_id,payment_id,reversed_by_auth_user_id,reason)
+      VALUES (${gym.org},${payment},${gym.owner},'Erreur')`;
+    expect(records((await download(gym.owner, gym.org)).files, 'frais-payes.csv')).toMatchObject([{ Paiement:payment,'Net (MAD)':'0,00',Statut:'Annulé' }]);
   });
 
   it('exports insurance dates, exact paid amount and its immutable payment reference', async () => {

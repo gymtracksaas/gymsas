@@ -1,3 +1,4 @@
+import { parseFeeConfirmation, type FeeConfirmation } from './fee-confirmation.ts';
 import { validCalendarDate } from "../../../lib/api/timestamp.ts";
 
 export interface QuoteLine {
@@ -19,6 +20,7 @@ export interface QuoteChange {
   startDate: string;
   endDate: string;
   quote: Quote;
+  feeConfirmation?: FeeConfirmation;
 }
 
 const VERSION = /^[0-9a-f]{64}$/;
@@ -56,10 +58,10 @@ export function quoteField(value: unknown): { quote?: Quote } {
 
 export function parseQuoteChange(value: unknown): QuoteChange | null {
   if (typeof value !== "object" || value === null || !("quoteChanged" in value)) return null;
-  const { siteId, startDate, endDate, quote } = object(value.quoteChanged);
+  const { siteId, startDate, endDate, quote, feeConfirmation } = object(value.quoteChanged);
   if (typeof siteId !== "string" || !UUID.test(siteId) || !validCalendarDate(startDate) ||
     !validCalendarDate(endDate) || endDate < startDate) throw new Error("Invalid quote change");
-  return { siteId, startDate, endDate, quote: parseQuote(quote) };
+  return { siteId, startDate, endDate, quote: parseQuote(quote), ...(feeConfirmation === undefined ? {} : { feeConfirmation: parseFeeConfirmation(feeConfirmation) }) };
 }
 
 export function quoteLineLabel(line: QuoteLine): string {

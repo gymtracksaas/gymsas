@@ -1,3 +1,5 @@
+import { FeesController } from '../../src/fees/fees.controller.js';
+import { FeesService } from '../../src/fees/fees.service.js';
 import { CredentialGateService } from '../../src/auth/credential-gate.service.js';
 /**
  * Shared setup for the custom-role acceptance suites.
@@ -147,6 +149,7 @@ export async function buildRbacTestApp(options: {
       CashCommandController,
       MessageTextsController,
       OffersController,
+      FeesController,
       StaffController,
       MeController,
     ],
@@ -165,6 +168,7 @@ export async function buildRbacTestApp(options: {
       { provide: MemberAutoArchiveService, useValue: new MemberAutoArchiveService(database, config) },
       { provide: MembershipDeadlinesService, useValue: new MembershipDeadlinesService(database, rollout) },
       { provide: MessageTextsService, useValue: new MessageTextsService(database, new CredentialGateService(database), rollout) },
+      { provide: FeesService, useValue: new FeesService(database, rollout) },
       { provide: OffersService, useValue: new OffersService(database, new CredentialGateService(database), rollout) },
       { provide: RenewalService, useValue: new RenewalService(database, rollout) },
       { provide: MembershipPlansReadService, useValue: new MembershipPlansReadService(database, rollout) },

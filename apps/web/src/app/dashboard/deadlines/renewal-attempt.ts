@@ -1,3 +1,4 @@
+import { feeFields } from "../_lib/fee-confirmation.ts";
 import type { InsuranceFields } from "../_lib/insurance-confirmation.ts";
 import type { PaymentChoice } from "../_lib/membership-payment.ts";
 import type { PriceChange } from "../_lib/price-change.ts";
@@ -46,6 +47,7 @@ export function renewalAttemptBody(attempt: RenewalAttempt, pin: string | null):
     ...(attempt.offerId ? { offerId: attempt.offerId } : {}),
     ...(attempt.includeInsurance === undefined ? {} : { includeInsurance: attempt.includeInsurance }),
     ...(attempt.insuranceVersion ? { insuranceVersion: attempt.insuranceVersion } : {}),
-    ...(pin && (attempt.payment === "cash" || attempt.includeInsurance === true) ? { pin } : {}),
+    ...feeFields(attempt),
+    ...(pin && (attempt.payment === "cash" || attempt.includeInsurance === true || !!attempt.feeSelections?.length) ? { pin } : {}),
   };
 }

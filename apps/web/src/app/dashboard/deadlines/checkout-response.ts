@@ -1,3 +1,4 @@
+import { feesTotal, parsePaidFees } from '../_lib/fee-confirmation.ts';
 import type { CustomerApiResult, CustomerFailure } from "@/lib/api/customer-api";
 import type { MeContextOrganization } from "@/lib/api/me-context";
 import { MEMBER_GONE_MESSAGE, MEMBER_GONE_UNSAVED_MESSAGE } from "../members/contracts.ts";
@@ -59,9 +60,11 @@ function membershipReceiptAmount(amount: string, insurance: unknown): { membersh
 }
 function receiptFields(row: Record<string, unknown>, reversed: boolean) {
   const amount = string(row.amountMinor);
-  const { membershipAmount, insuranceAmountMinor } = membershipReceiptAmount(amount, row.insuranceAmountMinor);
+  const fees = row.fees === undefined ? undefined : parsePaidFees(row.fees);
+  if (feesTotal(fees) > BigInt(amount)) throw Error("Invalid fee amount");
+  const { membershipAmount, insuranceAmountMinor } = membershipReceiptAmount((BigInt(amount) - feesTotal(fees)).toString(), row.insuranceAmountMinor);
   return { id: string(row.id), amount, receivedAt: string(row.receivedAt), reversed, ...paidPricesField(row.priceChange, membershipAmount, row.offer),
-    ...(insuranceAmountMinor ? { insuranceAmountMinor } : {}) };
+    ...(insuranceAmountMinor ? { insuranceAmountMinor } : {}), ...(fees?.length ? { fees } : {}) };
 }
 
 interface ReceiptSite {
@@ -129,11 +132,13 @@ function checkoutReceipt(value: unknown) {
   if (typeof data.reversed !== "boolean") throw Error("Invalid receipt reversal status");
   const site = data.site ? record(data.site) : null;
   const amount = string(data.amount);
-  const { membershipAmount, insuranceAmountMinor } = membershipReceiptAmount(amount, data.insuranceAmountMinor);
+  const fees = data.fees === undefined ? undefined : parsePaidFees(data.fees);
+  if (feesTotal(fees) > BigInt(amount)) throw Error("Invalid fee amount");
+  const { membershipAmount, insuranceAmountMinor } = membershipReceiptAmount((BigInt(amount) - feesTotal(fees)).toString(), data.insuranceAmountMinor);
   const saved: PaymentReceipt = {
     id: string(data.id), amount, receivedAt: string(data.receivedAt), reversed: data.reversed,
     ...paidPricesField(data.priceChange, membershipAmount),
-    ...(insuranceAmountMinor ? { insuranceAmountMinor } : {}),
+    ...(insuranceAmountMinor ? { insuranceAmountMinor } : {}), ...(fees?.length ? { fees } : {}),
     ...(typeof data.receivedAtText === "string" ? { receivedAtText: data.receivedAtText } : {}),
     ...(site ? { site: { id: string(site.id), name: string(site.name) } } : {}),
   };

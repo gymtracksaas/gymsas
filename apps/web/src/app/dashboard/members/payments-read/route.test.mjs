@@ -59,7 +59,7 @@ test("one bounded read returns only the allowed fields with the time of the coll
   const body = await response.text();
   assert.doesNotMatch(body, /collector|Collector|recordedBy|Erreur|membershipId/);
   const answer = JSON.parse(body);
-  assert.deepEqual(Object.keys(answer.payments[0]).sort(), ["amountMinor", "correction", "id", "insuranceAmountMinor", "periodId", "receivedAtText", "reversed"]);
+  assert.deepEqual(Object.keys(answer.payments[0]).sort(), ["amountMinor", "correction", "feesAmountMinor", "id", "insuranceAmountMinor", "periodId", "receivedAtText", "reversed"]);
   assert.match(answer.payments[0].receivedAtText, /01\/12\/2026.*06:00:00/);
   assert.deepEqual(answer.payments.map(({ reversed }) => reversed), [false, true]);
   assert.equal(answer.hasMore, true);
@@ -74,6 +74,15 @@ test("insurance paid alone stays in the list without a period", async () => {
   respond = () => Response.json({ items: [payment({ insuranceAmountMinor: "10000" }), alone], limit: 25, offset: 0, hasMore: false });
   const answer = await (await send(request)).json();
   assert.deepEqual(answer.payments.map((entry) => [entry.periodId, entry.insuranceAmountMinor]), [[id(21), "10000"], [null, "10000"]]);
+  assert.deepEqual(parseMemberPaymentsOutcome(answer), answer);
+});
+
+test("fees paid alone or with a membership reach the profile as one amount", async () => {
+  const fees = [{ id: id(31), name: "Casier", quantity: 2, unitMinor: "3000", amountMinor: "6000" }, { id: id(32), name: "Carte", quantity: 1, unitMinor: "2000", amountMinor: "2000" }];
+  const alone = payment({ id: id(25), membershipPeriodId: null, membershipId: null, amountMinor: "8000", fees });
+  respond = () => Response.json({ items: [payment({ fees }), alone, payment({ id: id(26) })], limit: 25, offset: 0, hasMore: false });
+  const answer = await (await send(request)).json();
+  assert.deepEqual(answer.payments.map((entry) => [entry.periodId, entry.feesAmountMinor]), [[id(21), "8000"], [null, "8000"], [id(21), null]]);
   assert.deepEqual(parseMemberPaymentsOutcome(answer), answer);
 });
 

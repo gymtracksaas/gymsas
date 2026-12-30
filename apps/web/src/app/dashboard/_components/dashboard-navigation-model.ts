@@ -223,7 +223,7 @@ export function activeKeyFor(pathname: string): DashboardNavKey {
   if (pathname.startsWith("/dashboard/closures")) return "closures";
   if (pathname.startsWith("/dashboard/roles")) return "roles";
   if (pathname.startsWith("/dashboard/messages")) return "messages";
-  if (pathname.startsWith("/dashboard/gym")) return "gym";
+  if (pathname.startsWith("/dashboard/gym") || pathname.startsWith("/dashboard/fees")) return "gym";
   if (pathname.startsWith("/dashboard/subscription")) return "subscription";
   if (pathname.startsWith("/dashboard/history")) return "history";
   return "dashboard";

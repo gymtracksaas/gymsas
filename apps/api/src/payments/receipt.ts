@@ -1,4 +1,5 @@
 import { and, asc, desc, eq, sql } from 'drizzle-orm';
+import type { PaidFee } from '../fees/fee-collection.js';
 import { conflict } from './calendar.js';
 import { paidPricesColumn, type PaidPrices } from './price-change.js';
 import { paidOfferColumn, type PaidOffer } from '../offers/plan-offers.js';
@@ -57,6 +58,8 @@ export type CashReceipt = {
   priceChange?: PaidPrices;
   offer?: PaidOffer;
   insurance?: ReceiptInsurance;
+  fees?: PaidFee[];
+  membershipPaid?: boolean;
 };
 
 export function buildImmediateCashReceipt(input: {
@@ -74,13 +77,14 @@ export function buildImmediateCashReceipt(input: {
   membership: { id: string; startDate: string; endDate: string };
   period: { status: string; createdAt: Date; offer?: PaidOffer };
   payment: { id: string; amountMinor: string | bigint; recordedAt: Date; priceChange?: PaidPrices;
-    insurance?: Omit<ReceiptInsurance, 'membershipPaid'>; membershipPaid?: boolean } | null;
+    insurance?: Omit<ReceiptInsurance, 'membershipPaid'>; fees?: PaidFee[]; membershipPaid?: boolean } | null;
 }): CashReceipt {
   const insurance = input.payment?.insurance && {
     priceMinor: input.payment.insurance.priceMinor, kind: input.payment.insurance.kind,
     startsOn: input.payment.insurance.startsOn, endsOn: input.payment.insurance.endsOn, membershipPaid: input.payment.membershipPaid === true,
   };
-  const exempt = input.period.status === 'exempt' && !insurance;
+  const fees = input.payment?.fees;
+  const exempt = input.period.status === 'exempt' && !insurance && !fees?.length;
   return {
     membershipId: input.membership.id,
     paymentId: exempt ? null : input.payment?.id ?? null,
@@ -105,8 +109,9 @@ export function buildImmediateCashReceipt(input: {
     currency: 'MAD',
     recordedAt: (exempt || !input.payment ? input.period.createdAt : input.payment.recordedAt).toISOString(),
     ...(!exempt && input.payment?.priceChange ? { priceChange: input.payment.priceChange } : {}),
-    ...(!exempt && input.payment && input.period.offer && (!insurance || insurance.membershipPaid) ? { offer: input.period.offer } : {}),
+    ...(!exempt && input.payment && input.period.offer && (!insurance && !fees?.length || input.payment.membershipPaid === true) ? { offer: input.period.offer } : {}),
     ...(insurance ? { insurance } : {}),
+    ...(fees?.length ? { fees, membershipPaid: input.payment?.membershipPaid === true } : {}),
   };
 }
 
@@ -124,6 +129,9 @@ export async function readCashResult(tx: DatabaseTransaction, scope: CustomerSco
     SELECT candidate.payment_id FROM (${periodPayments}
       SELECT insurance.payment_id, 1 AS rank, NULL::timestamptz AS recorded_at FROM app.member_insurance_periods AS insurance
       WHERE insurance.organization_id = ${memberships.organizationId} AND insurance.source_period_id = ${membershipPeriods.id}
+      UNION ALL
+      SELECT fee.payment_id, 1 AS rank, NULL::timestamptz AS recorded_at FROM app.member_fee_payments AS fee
+      WHERE fee.organization_id = ${memberships.organizationId} AND fee.source_period_id = ${membershipPeriods.id}
     ) AS candidate
     ORDER BY candidate.rank, candidate.recorded_at, candidate.payment_id LIMIT 1
   ) AS cash_source`;
@@ -136,6 +144,8 @@ export async function readCashResult(tx: DatabaseTransaction, scope: CustomerSco
     payment: { id: payments.id, amountMinor: payments.amountMinor, recordedAt: payments.recordedAt },
     priceChange: paidPricesColumn(),
     offer: paidOfferColumn(),
+    fees: sql<PaidFee[] | null>`(SELECT jsonb_agg(jsonb_build_object('id',fee.fee_id,'name',fee.name,'quantity',fee.quantity,'unitMinor',fee.unit_minor::text,'amountMinor',fee.amount_minor::text) ORDER BY fee.payment_position) FROM app.member_fee_payments fee WHERE fee.organization_id = ${memberships.organizationId} AND fee.payment_id = ${payments.id})`,
+    membershipPaid: sql<boolean>`${payments.membershipPeriodId} IS NOT NULL`,
     insurance: sql<ReceiptInsurance | null>`(SELECT jsonb_build_object(
       'priceMinor', insurance.price_minor::text, 'kind', insurance.kind, 'startsOn', insurance.starts_on::text,
       'endsOn', insurance.ends_on::text, 'membershipPaid', ${payments.membershipPeriodId} IS NOT NULL)
@@ -154,12 +164,12 @@ export async function readCashResult(tx: DatabaseTransaction, scope: CustomerSco
     .orderBy(...currentPeriodFirst())
     .limit(1);
   if (!row) throw new CustomerDomainError('NOT_FOUND');
-  const { membership, member, site, plan, period, payment, priceChange, offer, insurance } = row;
+  const { membership, member, site, plan, period, payment, priceChange, offer, insurance, fees, membershipPaid } = row;
   if (!period) conflict();
   const siteName = site.name
     ?? (payment ? (await readReceiptDetails(tx, scope.organizationId, [payment.id])).get(payment.id)?.siteName : undefined);
   if (siteName === undefined) throw new CustomerDomainError('NOT_FOUND');
-  const exempt = period.status === 'exempt' && !insurance;
+  const exempt = period.status === 'exempt' && !insurance && !fees?.length;
   const receipt: CashReceipt = {
     membershipId: membership.id,
     paymentId: exempt ? null : payment?.id ?? null,
@@ -178,8 +188,9 @@ export async function readCashResult(tx: DatabaseTransaction, scope: CustomerSco
     currency: 'MAD',
     recordedAt: (exempt || !payment ? period.createdAt : payment.recordedAt).toISOString(),
     ...(priceChange ? { priceChange } : {}),
-    ...(payment && offer && (!insurance || insurance.membershipPaid) ? { offer } : {}),
+    ...(payment && offer && (!insurance && !fees?.length || membershipPaid) ? { offer } : {}),
     ...(insurance ? { insurance } : {}),
+    ...(fees?.length ? { fees, membershipPaid } : {}),
   };
   return { membership, member, periodId: period.id, receipt };
 }

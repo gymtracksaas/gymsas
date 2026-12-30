@@ -180,6 +180,8 @@ test("signed action callers distinguish registration, renewal, collection and st
     ["POST", "/members/register-and-collect", "web.members.register"],
     ["POST", `/membership-deadlines/${memberId}/renewal`, "web.deadlines.renew"],
     ["POST", "/payments", "web.payments.collect"],
+    ["POST", "/payments/fees", "web.payments.fees"],
+    ["POST", "/payments/insurance", "web.payments.insurance"],
     ["POST", "/staff", "web.staff.create"],
     ["POST", "/members", "web.members.create"],
     ["PATCH", `/members/${memberId}`, "web.members.update"],

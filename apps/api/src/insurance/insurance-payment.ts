@@ -9,6 +9,7 @@ import { defaultInsuranceSettings, type InsuranceSettings } from '../gym-details
 import type { RecordedCashPayment } from '../payments/cash-code.js';
 import type { PriceChange } from '../payments/price-change.js';
 import { minorUnits } from '../payments/quote.js';
+import type { PaidFee } from '../fees/fee-collection.js';
 import { insuranceCollection, type InsuranceCollection } from './insurance-collection.js';
 
 type Coverage = { startsOn: string; endsOn: string | null; cancelled: boolean };
@@ -58,22 +59,24 @@ export function requireInsuranceCollector(scope: CustomerScope, siteId: string, 
   assertCustomerPermission(scope, { resource: 'memberships', permission: 'payments.collect', siteId }, true, rollout);
 }
 
-export type InsurancePayment = RecordedCashPayment & { insurance: DueInsurance; membershipPaid: boolean };
+export type InsurancePayment = RecordedCashPayment & { insurance?: DueInsurance; fees?: PaidFee[]; membershipPaid: boolean };
 
 export async function recordCollectedInsurance(tx: DatabaseTransaction, scope: CustomerScope, input: {
   memberId: string; siteId: string; periodId: string | null; membershipId: string | null;
-  membershipMinor: string; payMembership: boolean; insurance: DueInsurance;
+  membershipMinor: string; payMembership: boolean; insurance: DueInsurance | null; fees?: PaidFee[]; mode?: 'membership' | 'debt' | 'standalone';
   actorId: string; priceChange?: PriceChange | undefined;
 }): Promise<InsurancePayment> {
-  const { memberId, membershipId, siteId, periodId, membershipMinor, payMembership, insurance, actorId, priceChange } = input;
+  const { memberId, membershipId, siteId, periodId, membershipMinor, payMembership, insurance, actorId, priceChange, fees = [], mode = 'membership' } = input;
   const id = randomUUID();
   const changedMinor = priceChange ? minorUnits(priceChange.price).toString() : null;
+  const termArgs = sql`${scope.organizationId}::uuid, ${memberId}::uuid, ${siteId}::uuid, ${id}::uuid,
+      ${periodId}::uuid, ${payMembership}::boolean, ${insurance?.kind ?? null}::text, ${insurance?.priceMinor ?? null}::bigint,
+      ${insurance?.startsOn ?? null}::date, ${insurance?.endsOn ?? null}::date, ${changedMinor}::bigint, ${priceChange?.reason ?? null}::text`;
+  const collect = fees.length
+    ? sql`private.record_fee_collection(${termArgs}, ${JSON.stringify(fees)}::jsonb,${mode}::text)`
+    : sql`private.record_insurance_collection(${termArgs})`;
   const [result] = await tx.execute<{ state: 'recorded' | 'denied' | 'conflict'; recordedAt: string | Date }>(sql`
-    SELECT private.record_insurance_collection(
-      ${scope.organizationId}::uuid, ${memberId}::uuid, ${siteId}::uuid, ${id}::uuid,
-      ${periodId}::uuid, ${payMembership}::boolean, ${insurance.kind}::text, ${insurance.priceMinor}::bigint,
-      ${insurance.startsOn}::date, ${insurance.endsOn}::date, ${changedMinor}::bigint, ${priceChange?.reason ?? null}::text
-    ) AS state, now() AS "recordedAt"`);
+    SELECT ${collect} AS state, now() AS "recordedAt"`);
   if (result?.state !== 'recorded') {
     throw new CustomerDomainError(result?.state === 'denied' ? 'FORBIDDEN' : result?.state === 'conflict' ? 'BUSINESS_CONFLICT' : 'INTERNAL_ERROR');
   }
@@ -89,8 +92,8 @@ export async function recordCollectedInsurance(tx: DatabaseTransaction, scope: C
   }
   const recorded = result.recordedAt instanceof Date ? result.recordedAt : new Date(result.recordedAt);
   return {
-    id, receivedAt: recorded, recordedAt: recorded, insurance, membershipPaid: payMembership,
-    amountMinor: (BigInt(insurance.priceMinor) + (payMembership ? BigInt(changedMinor ?? membershipMinor) : 0n)).toString(),
+    id, receivedAt: recorded, recordedAt: recorded, ...(insurance ? { insurance } : {}), ...(fees.length ? { fees } : {}), membershipPaid: payMembership,
+    amountMinor: (BigInt(insurance?.priceMinor ?? '0') + fees.reduce((sum, fee) => sum + BigInt(fee.amountMinor), 0n) + (payMembership ? BigInt(changedMinor ?? membershipMinor) : 0n)).toString(),
     ...(changedMinor === null ? {} : { priceChange: { originalMinor: membershipMinor, finalMinor: changedMinor } }),
   };
 }

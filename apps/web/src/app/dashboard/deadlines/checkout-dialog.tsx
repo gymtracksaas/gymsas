@@ -1,5 +1,6 @@
 "use client";
 
+import { feesTotal } from "../_lib/fee-confirmation";
 import { NativeSelect } from "@/components/ui/select";
 import { Dialog, DialogActions, DialogContent, DialogHeader } from "@/components/ui/dialog";
 import { useEffect, useRef, useState, useTransition, type FormEvent } from "react";
@@ -31,7 +32,7 @@ import { onlyOffersChanged } from "../_lib/offers";
 import { PriceChangeField } from "../_components/price-change-field";
 import { finalPrice, PRICE_FORBIDDEN_MESSAGE, priceDecision, type PriceDraft } from "../_lib/price-change";
 import { dayAfter, type Quote, type QuoteChange } from "../_lib/quote";
-import { InsuranceChoice, useInsuranceChoice } from "../_components/insurance-choice";
+import { extrasSubmitLabel, InsuranceChoice, useInsuranceChoice } from "../_components/insurance-choice";
 import { MembershipChangedNotice, QuoteChangedNotice, QuoteLines } from "../_components/quote-detail";
 
 type Loaded<F extends (...args: never[]) => Promise<unknown>> =
@@ -103,7 +104,9 @@ export default function CheckoutDialog({ capabilities, task, dismiss, onCloseAut
     : effectivePayment === "cash" && (task.kind === "renew" ? !!plan && !free && !offer : !!settlement && !settleFree && !importedSettlement));
   const decision = priceDecision(priceOffered ? priceDraft : null, normalPrice);
   const amountToPay = finalPrice(decision, task.kind === "renew" ? displayTotal : normalPrice);
-  const insuranceChoice = useInsuranceChoice(changedMatch?.insuranceConfirmation, `${effectivePayment}:${amountToPay}:${offer?.id ?? ""}`);
+  const insuranceChoice = useInsuranceChoice(changedMatch?.insuranceConfirmation, { payment: task.kind === "cash" ? "cash" : effectivePayment, amount: amountToPay, offerId: offer?.id },
+    changedMatch?.feeConfirmation ?? quoteChange?.feeConfirmation);
+  const extrasLabel = task.kind === "renew" ? extrasSubmitLabel(insuranceChoice) : task.kind === "cash" ? extrasSubmitLabel(insuranceChoice, "Confirmer les ") : null;
   const debtNotice = membershipDebtNotice(debtSummary);
   const showCode = task.kind === "code" || codeMode;
   const permissionDenied = recovery === "permission";
@@ -239,7 +242,7 @@ export default function CheckoutDialog({ capabilities, task, dismiss, onCloseAut
       });
       return;
     }
-    const fields = checkoutMutationFields(data, pinShown, lockedFields, decision.change);
+    const fields = checkoutMutationFields(data, pinShown, lockedFields, decision.change, insuranceChoice.fee.fields);
     const { pin } = fields;
     form.querySelectorAll<HTMLInputElement>('input[type="password"]').forEach(input => { input.value = ""; });
     setNotice("");
@@ -294,7 +297,7 @@ export default function CheckoutDialog({ capabilities, task, dismiss, onCloseAut
             ? "Abonnement enregistré non payé du " + formatSiteDate(settlement.startDate) + " au " + formatSiteDate(settlement.endDate) + "."
             : "Paiement enregistré pour l’abonnement du " + formatSiteDate(settlement.startDate) + " au " + formatSiteDate(settlement.endDate) + ".");
         } else if (operation === "collection" && task.kind === "cash" && task.row.periodId && period) {
-          const result = await collectCash(org, key, task.row.periodId, period.amount, pin, periodQuote?.version, fields.priceChange);
+          const result = await collectCash(org, key, task.row.periodId, period.amount, pin, periodQuote?.version, fields.priceChange, fields);
           if (!result.ok) {
             handleFailure(fields, result);
             return;
@@ -331,11 +334,11 @@ export default function CheckoutDialog({ capabilities, task, dismiss, onCloseAut
     receipt ? "Reçu d’encaissement" : "Confirmer l’encaissement";
   const submitLabel = showCode ? cashCodeCopy.save : lockedFields ? "Vérifier le résultat" : !decision.ready ? "Compléter le nouveau prix" :
     task.kind === "renew" || task.kind === "settle"
-      ? (task.kind === "renew" && insuranceChoice.submitLabel ? insuranceChoice.submitLabel
+      ? (extrasLabel ? extrasLabel
         : effectivePayment && displayTotal && task.kind === "renew" ? paymentSubmitLabel(effectivePayment, amountToPay, free)
         : effectivePayment && settlePrice && task.kind === "settle" ? paymentSubmitLabel(effectivePayment, amountToPay, settleFree)
           : "Choisir le paiement")
-      : "Confirmer les " + formatPrice(amountToPay);
+      : extrasLabel ?? "Confirmer les " + formatPrice(amountToPay);
   return <Dialog open onOpenChange={open => { if (!open && !pending && !lockedFields) close(); }}>
     <DialogContent onCloseAutoFocus={onCloseAutoFocus} lang="fr-MA" className="sm:max-w-md">
       <DialogHeader
@@ -361,7 +364,8 @@ export default function CheckoutDialog({ capabilities, task, dismiss, onCloseAut
       </p>}
       {!showCode && summary && <ReceiptSummaryCard className="my-3" operation={task.kind === "renew" ? "renewal" : "late-payment"} receipt={summary} timeZone={timeZone} />}
       {!showCode && receipt?.priceChange && !summary && <div className="px-4 pt-3"><QuoteLines paid={receipt.priceChange} /></div>}
-      {!showCode && receipt?.insuranceAmountMinor && !summary && <p className="px-4 pt-3 text-sm">Assurance : <strong>{formatMad(receipt.insuranceAmountMinor)}</strong> · Abonnement : {formatMad((BigInt(receipt.amount) - BigInt(receipt.insuranceAmountMinor)).toString())}</p>}
+      {!showCode && receipt?.insuranceAmountMinor && !summary && <p className="px-4 pt-3 text-sm">Assurance : <strong>{formatMad(receipt.insuranceAmountMinor)}</strong> · Abonnement : {formatMad((BigInt(receipt.amount) - BigInt(receipt.insuranceAmountMinor) - feesTotal(receipt.fees)).toString())}</p>}
+      {!showCode && !summary && receipt?.fees?.map(fee => <p key={fee.id} className="px-4 pt-2 text-sm">{fee.name} · {fee.quantity} × {formatMad(fee.unitMinor)} = {formatMad(fee.amountMinor)}</p>)}
       {!showCode && receipt && !summary && <p className="my-3 break-all text-sm tabular-nums">Reçu {receipt.id}<br/>{receipt.receivedAtText || formatSiteDateTime(receipt.receivedAt, timeZone)}</p>}
       {!showCode && sendable && <PrepareReceipt organizationId={org} membershipId={sendable.membershipId}
         onReady={membership => setSummary(collectionReceipt({ membership, target: sendable, payment: sendable.payment, period: sendable.period }))}
@@ -400,7 +404,7 @@ export default function CheckoutDialog({ capabilities, task, dismiss, onCloseAut
           {end && <QuoteLines paid={decision.paid} quote={renewalQuote} />}
           {end && <p>Montant : <strong>{formatPrice(amountToPay)}</strong> · Fin de validité le <strong>{formatSiteDate(end)}</strong></p>}
         </>}
-        {!showCode && task.kind === "renew" && !done && <InsuranceChoice choice={insuranceChoice} canCollect={capabilities.canRenewWithCollect} disabled={frozen} />}
+        {!showCode && (task.kind === "renew" || task.kind === "cash") && !done && <InsuranceChoice choice={insuranceChoice} canCollect={task.kind === "cash" ? capabilities.canCollect : capabilities.canRenewWithCollect} disabled={frozen} />}
         {!showCode && task.kind === "renew" && options && !done && plan && <PaymentChoiceField canCollect={capabilities.canRenewWithCollect}
           disabled={frozen || (planChange !== null && !planChange.planActive)} free={free} onChange={setPayment} value={effectivePayment} />}
         {!showCode && task.kind === "settle" && settlement && !done && !importedSettlement && <PaymentChoiceField canCollect={capabilities.canSettleWithCollect}
