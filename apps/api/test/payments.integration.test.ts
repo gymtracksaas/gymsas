@@ -15,6 +15,7 @@ import { MembershipsController } from '../src/memberships/memberships.controller
 import { MembershipsReadService } from '../src/memberships/memberships-read.service.js';
 import { MembershipsWriteService } from '../src/memberships/memberships-write.service.js';
 import { MembershipPaymentService } from '../src/memberships/membership-payment.service.js';
+import { CoverageBatchService } from '../src/memberships/coverage-batch.service.js';
 import {
   MembershipPeriodsController,
   PaymentsController,
@@ -66,6 +67,7 @@ beforeAll(async () => {
       MembershipsReadService,
       MembershipsWriteService,
       MembershipPaymentService,
+      CoverageBatchService,
       FinancialReadService,
       FinancialWriteService,
     ],
