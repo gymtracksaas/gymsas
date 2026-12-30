@@ -218,7 +218,7 @@ export const exportFiles: readonly ExportFile[] = [
         sql`receipt.gym_name`,sql`receipt.site_name`,sql`receipt.member_name`,sql`receipt.member_code`,sql`receipt.collector_name`,
         sql`receipt.plan_name`,sql`receipt.period_start`,sql`receipt.period_end`,sql`receipt.names_copied_on`)}
       FROM app.payments AS payment
-      JOIN app.payment_receipts receipt ON receipt.organization_id=payment.organization_id AND receipt.payment_id=payment.id
+      LEFT JOIN app.payment_receipts receipt ON receipt.organization_id=payment.organization_id AND receipt.payment_id=payment.id
       LEFT JOIN app.membership_periods AS period
         ON period.organization_id = payment.organization_id AND period.id = payment.membership_period_id
       JOIN app.customers AS member ON member.organization_id = payment.organization_id

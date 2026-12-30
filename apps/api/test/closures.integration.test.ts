@@ -1333,6 +1333,7 @@ describe('gym closures on real PostgreSQL', () => {
         25000, 'expected'
       FROM generate_series(2, 2000, 2) AS g
     `;
+    await admin`ANALYZE app.customers, app.memberships, app.membership_periods`;
     await admin`
       WITH inserted_payments AS (
         INSERT INTO app.payments(

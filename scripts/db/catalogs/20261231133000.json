@@ -2426,6 +2426,150 @@
         "default": null
       },
       {
+        "name": "payment_receipts",
+        "position": 1,
+        "column": "organization_id",
+        "type": "uuid",
+        "required": true,
+        "default": null
+      },
+      {
+        "name": "payment_receipts",
+        "position": 2,
+        "column": "payment_id",
+        "type": "uuid",
+        "required": true,
+        "default": null
+      },
+      {
+        "name": "payment_receipts",
+        "position": 3,
+        "column": "receipt_number",
+        "type": "bigint",
+        "required": true,
+        "default": null
+      },
+      {
+        "name": "payment_receipts",
+        "position": 4,
+        "column": "member_id",
+        "type": "uuid",
+        "required": true,
+        "default": null
+      },
+      {
+        "name": "payment_receipts",
+        "position": 5,
+        "column": "member_name",
+        "type": "text",
+        "required": true,
+        "default": null
+      },
+      {
+        "name": "payment_receipts",
+        "position": 6,
+        "column": "member_first_name",
+        "type": "text",
+        "required": false,
+        "default": null
+      },
+      {
+        "name": "payment_receipts",
+        "position": 7,
+        "column": "member_last_name",
+        "type": "text",
+        "required": false,
+        "default": null
+      },
+      {
+        "name": "payment_receipts",
+        "position": 8,
+        "column": "member_code",
+        "type": "integer",
+        "required": true,
+        "default": null
+      },
+      {
+        "name": "payment_receipts",
+        "position": 9,
+        "column": "gym_name",
+        "type": "text",
+        "required": true,
+        "default": null
+      },
+      {
+        "name": "payment_receipts",
+        "position": 10,
+        "column": "collected_site_id",
+        "type": "uuid",
+        "required": true,
+        "default": null
+      },
+      {
+        "name": "payment_receipts",
+        "position": 11,
+        "column": "site_name",
+        "type": "text",
+        "required": true,
+        "default": null
+      },
+      {
+        "name": "payment_receipts",
+        "position": 12,
+        "column": "collector_name",
+        "type": "text",
+        "required": true,
+        "default": null
+      },
+      {
+        "name": "payment_receipts",
+        "position": 13,
+        "column": "source_period_id",
+        "type": "uuid",
+        "required": false,
+        "default": null
+      },
+      {
+        "name": "payment_receipts",
+        "position": 14,
+        "column": "plan_name",
+        "type": "text",
+        "required": false,
+        "default": null
+      },
+      {
+        "name": "payment_receipts",
+        "position": 15,
+        "column": "period_start",
+        "type": "date",
+        "required": false,
+        "default": null
+      },
+      {
+        "name": "payment_receipts",
+        "position": 16,
+        "column": "period_end",
+        "type": "date",
+        "required": false,
+        "default": null
+      },
+      {
+        "name": "payment_receipts",
+        "position": 17,
+        "column": "membership_free",
+        "type": "boolean",
+        "required": true,
+        "default": "false"
+      },
+      {
+        "name": "payment_receipts",
+        "position": 18,
+        "column": "names_copied_on",
+        "type": "date",
+        "required": false,
+        "default": null
+      },
+      {
         "name": "payment_replacements",
         "position": 1,
         "column": "organization_id",
@@ -4431,6 +4575,46 @@
         "definition": "UNIQUE (organization_id, payment_id, \"position\")"
       },
       {
+        "name": "payment_receipts",
+        "constraint_name": "payment_receipts_member_fkey",
+        "definition": "FOREIGN KEY (organization_id, member_id) REFERENCES app.customers(organization_id, id) ON DELETE RESTRICT"
+      },
+      {
+        "name": "payment_receipts",
+        "constraint_name": "payment_receipts_org_number_key",
+        "definition": "UNIQUE (organization_id, receipt_number)"
+      },
+      {
+        "name": "payment_receipts",
+        "constraint_name": "payment_receipts_payment_fkey",
+        "definition": "FOREIGN KEY (organization_id, payment_id) REFERENCES app.payments(organization_id, id) ON DELETE RESTRICT"
+      },
+      {
+        "name": "payment_receipts",
+        "constraint_name": "payment_receipts_period_fkey",
+        "definition": "FOREIGN KEY (organization_id, source_period_id) REFERENCES app.membership_periods(organization_id, id) ON DELETE RESTRICT"
+      },
+      {
+        "name": "payment_receipts",
+        "constraint_name": "payment_receipts_period_terms_check",
+        "definition": "CHECK ((((source_period_id IS NULL) AND (plan_name IS NULL) AND (period_start IS NULL) AND (period_end IS NULL) AND (NOT membership_free)) OR ((source_period_id IS NOT NULL) AND (plan_name IS NOT NULL) AND (period_start IS NOT NULL) AND (period_end IS NOT NULL) AND (period_end >= period_start))))"
+      },
+      {
+        "name": "payment_receipts",
+        "constraint_name": "payment_receipts_pkey",
+        "definition": "PRIMARY KEY (organization_id, payment_id)"
+      },
+      {
+        "name": "payment_receipts",
+        "constraint_name": "payment_receipts_receipt_number_check",
+        "definition": "CHECK ((receipt_number >= 100))"
+      },
+      {
+        "name": "payment_receipts",
+        "constraint_name": "payment_receipts_site_fkey",
+        "definition": "FOREIGN KEY (organization_id, collected_site_id) REFERENCES app.sites(organization_id, id) ON DELETE RESTRICT"
+      },
+      {
         "name": "payment_replacements",
         "constraint_name": "payment_replacements_created_by_fkey",
         "definition": "FOREIGN KEY (created_by_auth_user_id) REFERENCES auth.users(id) ON DELETE RESTRICT"
@@ -5453,6 +5637,21 @@
         "definition": "CREATE UNIQUE INDEX payment_lines_position_key ON app.payment_lines USING btree (organization_id, payment_id, \"position\")"
       },
       {
+        "name": "payment_receipts",
+        "index_name": "payment_receipts_member_idx",
+        "definition": "CREATE INDEX payment_receipts_member_idx ON app.payment_receipts USING btree (organization_id, member_id, receipt_number DESC)"
+      },
+      {
+        "name": "payment_receipts",
+        "index_name": "payment_receipts_org_number_key",
+        "definition": "CREATE UNIQUE INDEX payment_receipts_org_number_key ON app.payment_receipts USING btree (organization_id, receipt_number)"
+      },
+      {
+        "name": "payment_receipts",
+        "index_name": "payment_receipts_pkey",
+        "definition": "CREATE UNIQUE INDEX payment_receipts_pkey ON app.payment_receipts USING btree (organization_id, payment_id)"
+      },
+      {
         "name": "payment_replacements",
         "index_name": "payment_replacements_pkey",
         "definition": "CREATE UNIQUE INDEX payment_replacements_pkey ON app.payment_replacements USING btree (organization_id, payment_id)"
@@ -5875,6 +6074,13 @@
       },
       {
         "name": "member_code_counters",
+        "schema": "private",
+        "owner": "postgres",
+        "rls": true,
+        "force_rls": true
+      },
+      {
+        "name": "organization_receipt_counters",
         "schema": "private",
         "owner": "postgres",
         "rls": true,
@@ -7098,6 +7304,22 @@
         "position": 2,
         "column": "last_code",
         "type": "integer",
+        "required": true,
+        "default": null
+      },
+      {
+        "name": "organization_receipt_counters",
+        "position": 1,
+        "column": "organization_id",
+        "type": "uuid",
+        "required": true,
+        "default": null
+      },
+      {
+        "name": "organization_receipt_counters",
+        "position": 2,
+        "column": "next_number",
+        "type": "bigint",
         "required": true,
         "default": null
       },
@@ -8575,6 +8797,21 @@
         "definition": "PRIMARY KEY (organization_id)"
       },
       {
+        "name": "organization_receipt_counters",
+        "constraint_name": "organization_receipt_counters_next_number_check",
+        "definition": "CHECK ((next_number >= 100))"
+      },
+      {
+        "name": "organization_receipt_counters",
+        "constraint_name": "organization_receipt_counters_organization_id_fkey",
+        "definition": "FOREIGN KEY (organization_id) REFERENCES app.organizations(id) ON DELETE RESTRICT"
+      },
+      {
+        "name": "organization_receipt_counters",
+        "constraint_name": "organization_receipt_counters_pkey",
+        "definition": "PRIMARY KEY (organization_id)"
+      },
+      {
         "name": "owner_cash_codes",
         "constraint_name": "owner_cash_codes_auth_user_id_fkey",
         "definition": "FOREIGN KEY (auth_user_id) REFERENCES auth.users(id) ON DELETE CASCADE"
@@ -9217,6 +9454,11 @@
         "definition": "CREATE UNIQUE INDEX member_code_counters_pkey ON private.member_code_counters USING btree (organization_id)"
       },
       {
+        "name": "organization_receipt_counters",
+        "index_name": "organization_receipt_counters_pkey",
+        "definition": "CREATE UNIQUE INDEX organization_receipt_counters_pkey ON private.organization_receipt_counters USING btree (organization_id)"
+      },
+      {
         "name": "owner_cash_codes",
         "index_name": "owner_cash_codes_pkey",
         "definition": "CREATE UNIQUE INDEX owner_cash_codes_pkey ON private.owner_cash_codes USING btree (auth_user_id)"
@@ -9713,6 +9955,32 @@
         "runtime_execute": false
       },
       {
+        "name": "assign_payment_receipts",
+        "arguments": "",
+        "returns": "trigger",
+        "source": "\nBEGIN\n  WITH counted AS (\n    SELECT organization_id,count(*) AS quantity FROM new_payments GROUP BY organization_id\n  ), allocated AS (\n    INSERT INTO private.organization_receipt_counters AS counter (organization_id,next_number)\n    SELECT organization_id,100+quantity FROM counted ORDER BY organization_id\n    ON CONFLICT (organization_id) DO UPDATE SET next_number=counter.next_number+EXCLUDED.next_number-100\n    RETURNING organization_id,next_number\n  ), numbered AS (\n    SELECT p.*, allocated.next_number-counted.quantity+row_number() OVER (\n      PARTITION BY p.organization_id ORDER BY p.recorded_at,p.id)-1 AS receipt_number\n    FROM new_payments p JOIN counted ON counted.organization_id=p.organization_id\n    JOIN allocated ON allocated.organization_id=p.organization_id\n  )\n  INSERT INTO app.payment_receipts(organization_id,payment_id,receipt_number,member_id,member_name,member_first_name,member_last_name,\n    member_code,gym_name,collected_site_id,site_name,collector_name,source_period_id,plan_name,period_start,period_end,membership_free)\n  SELECT payment.organization_id,payment.id,payment.receipt_number,member.id,member.full_name,member.first_name,member.last_name,\n    member.member_code,gym.name,site.id,site.name,COALESCE(NULLIF(btrim(collector.display_name),''),CASE WHEN collector.role='owner' THEN 'Propriétaire' WHEN collector.role='manager' THEN 'Gestionnaire' WHEN collector.id IS NOT NULL THEN 'Assistant' ELSE 'Auteur inconnu' END),\n    period.id,CASE WHEN period.id IS NOT NULL THEN COALESCE(plan.name,'Abonnement') END,period.starts_on,period.ends_on_exclusive-1,COALESCE(period.price_minor=0,false)\n  FROM numbered payment\n  JOIN app.organizations gym ON gym.id=payment.organization_id\n  JOIN app.sites site ON site.organization_id=payment.organization_id AND site.id=payment.collected_site_id\n  LEFT JOIN app.membership_periods period ON period.organization_id=payment.organization_id AND period.id=payment.membership_period_id\n  JOIN app.customers member ON member.organization_id=payment.organization_id AND member.id=COALESCE(payment.customer_id,period.customer_id)\n  LEFT JOIN app.memberships membership ON membership.organization_id=period.organization_id AND membership.id=period.membership_id\n  LEFT JOIN app.membership_plans plan ON plan.organization_id=membership.organization_id AND plan.id=membership.membership_plan_id\n  LEFT JOIN LATERAL (SELECT staff.id,staff.display_name,staff.role FROM app.staff_memberships staff WHERE staff.organization_id=payment.organization_id\n    AND staff.auth_user_id=payment.recorded_by_auth_user_id ORDER BY (staff.revoked_at IS NULL) DESC,staff.created_at DESC,staff.id DESC LIMIT 1) collector ON true;\n  RETURN NULL;\nEND;\n",
+        "language": "plpgsql",
+        "security_definer": true,
+        "configuration": [
+          "search_path=pg_catalog"
+        ],
+        "runtime_owned": false,
+        "runtime_execute": false
+      },
+      {
+        "name": "attach_receipt_period",
+        "arguments": "",
+        "returns": "trigger",
+        "source": "\nBEGIN\n  IF NEW.source_period_id IS NOT NULL THEN\n    UPDATE app.payment_receipts receipt SET source_period_id=period.id,\n      plan_name=COALESCE(plan.name,'Abonnement'),period_start=period.starts_on,period_end=period.ends_on_exclusive-1,membership_free=period.price_minor=0\n    FROM app.membership_periods period\n    JOIN app.memberships membership ON membership.organization_id=period.organization_id AND membership.id=period.membership_id\n    JOIN app.membership_plans plan ON plan.organization_id=membership.organization_id AND plan.id=membership.membership_plan_id\n    WHERE receipt.organization_id=NEW.organization_id AND receipt.payment_id=NEW.payment_id\n      AND receipt.source_period_id IS NULL AND receipt.names_copied_on IS NULL\n      AND period.organization_id=NEW.organization_id AND period.id=NEW.source_period_id AND period.customer_id=receipt.member_id;\n  END IF;\n  RETURN NEW;\nEND;\n",
+        "language": "plpgsql",
+        "security_definer": true,
+        "configuration": [
+          "search_path=pg_catalog"
+        ],
+        "runtime_owned": false,
+        "runtime_execute": false
+      },
+      {
         "name": "bootstrap_identity_read",
         "arguments": "p_auth_user_id uuid, p_statement_timeout_ms integer, p_lock_timeout_ms integer",
         "returns": "TABLE(\"authUserId\" uuid, generation integer, state text, \"organizationId\" uuid, \"operationId\" uuid, \"staffOperationId\" uuid, \"issuedAt\" timestamp with time zone, \"expiresAt\" timestamp with time zone, \"invalidBefore\" timestamp with time zone, \"completedAt\" timestamp with time zone, \"revokedAt\" timestamp with time zone, \"mutationId\" uuid, \"mutationKind\" text, \"mutationStatus\" text, \"mutationGeneration\" integer, allowed boolean, \"organizationStatus\" text)",
@@ -10146,6 +10414,19 @@
         "arguments": "",
         "returns": "trigger",
         "source": "\nBEGIN\n  IF current_user = 'gymtrack_runtime'\n    AND (NEW.start_date, NEW.end_date, NEW.membership_plan_id)\n      IS DISTINCT FROM (OLD.start_date, OLD.end_date, OLD.membership_plan_id)\n  THEN\n    RAISE EXCEPTION 'Imported membership requires an owner correction' USING ERRCODE = '23514';\n  END IF;\n  RETURN NEW;\nEND;\n",
+        "language": "plpgsql",
+        "security_definer": false,
+        "configuration": [
+          "search_path=pg_catalog"
+        ],
+        "runtime_owned": false,
+        "runtime_execute": false
+      },
+      {
+        "name": "guard_payment_receipt",
+        "arguments": "",
+        "returns": "trigger",
+        "source": "\nBEGIN\n  IF TG_OP = 'UPDATE' AND current_user = 'postgres' AND OLD.source_period_id IS NULL AND OLD.names_copied_on IS NULL\n    AND NEW.source_period_id IS NOT NULL AND\n    (to_jsonb(OLD)-ARRAY['source_period_id','plan_name','period_start','period_end','membership_free']) =\n    (to_jsonb(NEW)-ARRAY['source_period_id','plan_name','period_start','period_end','membership_free'])\n  THEN RETURN NEW; END IF;\n  RAISE EXCEPTION 'receipt number and snapshot are immutable' USING ERRCODE='23514';\nEND;\n",
         "language": "plpgsql",
         "security_definer": false,
         "configuration": [
@@ -11296,6 +11577,39 @@
         "definition": "CREATE TRIGGER assign_organization_fee_slot BEFORE INSERT OR UPDATE OF active ON app.organization_fees FOR EACH ROW EXECUTE FUNCTION private.assign_organization_fee_slot()"
       },
       {
+        "schema": "app",
+        "table": "payments",
+        "name": "assign_payment_receipts",
+        "function": "assign_payment_receipts",
+        "before": false,
+        "row_level": false,
+        "on_insert": true,
+        "enabled": "O",
+        "definition": "CREATE TRIGGER assign_payment_receipts AFTER INSERT ON app.payments REFERENCING NEW TABLE AS new_payments FOR EACH STATEMENT EXECUTE FUNCTION private.assign_payment_receipts()"
+      },
+      {
+        "schema": "app",
+        "table": "member_fee_payments",
+        "name": "attach_fee_receipt_period",
+        "function": "attach_receipt_period",
+        "before": false,
+        "row_level": true,
+        "on_insert": true,
+        "enabled": "O",
+        "definition": "CREATE TRIGGER attach_fee_receipt_period AFTER INSERT ON app.member_fee_payments FOR EACH ROW EXECUTE FUNCTION private.attach_receipt_period()"
+      },
+      {
+        "schema": "app",
+        "table": "member_insurance_periods",
+        "name": "attach_insurance_receipt_period",
+        "function": "attach_receipt_period",
+        "before": false,
+        "row_level": true,
+        "on_insert": true,
+        "enabled": "O",
+        "definition": "CREATE TRIGGER attach_insurance_receipt_period AFTER INSERT ON app.member_insurance_periods FOR EACH ROW EXECUTE FUNCTION private.attach_receipt_period()"
+      },
+      {
         "schema": "private",
         "table": "audit_events",
         "name": "audit_events_assign_member_code",
@@ -11602,6 +11916,17 @@
         "on_insert": true,
         "enabled": "O",
         "definition": "CREATE CONSTRAINT TRIGGER payment_lines_check_trigger AFTER INSERT ON app.payment_lines DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION private.check_payment_lines()"
+      },
+      {
+        "schema": "app",
+        "table": "payment_receipts",
+        "name": "payment_receipts_immutable",
+        "function": "guard_payment_receipt",
+        "before": true,
+        "row_level": true,
+        "on_insert": false,
+        "enabled": "O",
+        "definition": "CREATE TRIGGER payment_receipts_immutable BEFORE DELETE OR UPDATE ON app.payment_receipts FOR EACH ROW EXECUTE FUNCTION private.guard_payment_receipt()"
       },
       {
         "schema": "app",
@@ -13776,6 +14101,28 @@
       "with_check": null
     },
     {
+      "tablename": "payment_receipts",
+      "policyname": "credential_gate_business_access",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "gymtrack_runtime"
+      ],
+      "cmd": "ALL",
+      "qual": "( SELECT private.credential_gate_allows_business_access() AS credential_gate_allows_business_access)",
+      "with_check": "( SELECT private.credential_gate_allows_business_access() AS credential_gate_allows_business_access)"
+    },
+    {
+      "tablename": "payment_receipts",
+      "policyname": "payment_receipts_visible_select",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "gymtrack_runtime"
+      ],
+      "cmd": "SELECT",
+      "qual": "((organization_id = ANY (( SELECT private.actor_owner_organization_ids() AS actor_owner_organization_ids)::uuid[])) OR ((EXISTS ( SELECT 1\n   FROM app.customers member\n  WHERE ((member.organization_id = payment_receipts.organization_id) AND (member.id = payment_receipts.member_id)))) AND ((collected_site_id = ANY (( SELECT private.actor_manager_site_ids() AS actor_manager_site_ids)::uuid[])) OR (collected_site_id = ANY (( SELECT private.actor_permission_site_ids('{payments.collect,payments.read}'::text[]) AS actor_permission_site_ids)::uuid[])))))",
+      "with_check": null
+    },
+    {
       "tablename": "payment_replacements",
       "policyname": "credential_gate_business_access",
       "permissive": "RESTRICTIVE",
@@ -14982,6 +15329,15 @@
         "updateColumns": []
       },
       {
+        "name": "payment_receipts",
+        "select": false,
+        "insert": false,
+        "update": false,
+        "delete": false,
+        "insertColumns": [],
+        "updateColumns": []
+      },
+      {
         "name": "payment_replacements",
         "select": true,
         "insert": false,
@@ -15460,6 +15816,15 @@
       },
       {
         "name": "member_code_counters",
+        "select": false,
+        "insert": false,
+        "update": false,
+        "delete": false,
+        "insertColumns": [],
+        "updateColumns": []
+      },
+      {
+        "name": "organization_receipt_counters",
         "select": false,
         "insert": false,
         "update": false,

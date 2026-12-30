@@ -219,6 +219,7 @@ describe('AC1 atomic register-and-collect for a paid plan', () => {
     expect(receipt).toEqual({
       membershipId: membership.id,
       paymentId: receipt.paymentId,
+      receiptNumber:'100', gymName:'Atlas', collectorName:'Propriétaire',
       exempt: false,
       member: {
         id: member.id,

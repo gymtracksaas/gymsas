@@ -166,7 +166,7 @@ export async function readCashResult(tx: DatabaseTransaction, scope: CustomerSco
   if (!row) throw new CustomerDomainError('NOT_FOUND');
   const { membership, member, site, plan, period, payment, priceChange, offer, insurance, fees, membershipPaid, snapshot } = row;
   if (!period) conflict();
-  const siteName = site.name
+  const siteName = snapshot?.siteName ?? site.name
     ?? (payment ? (await readReceiptDetails(tx, scope.organizationId, [payment.id])).get(payment.id)?.siteName : undefined);
   if (siteName === undefined) throw new CustomerDomainError('NOT_FOUND');
   const exempt = period.status === 'exempt' && !insurance && !fees?.length;
@@ -182,7 +182,7 @@ export async function readCashResult(tx: DatabaseTransaction, scope: CustomerSco
       memberCode: snapshot?.memberCode ?? String(member.memberCode),
     },
     site: { id: site.id, name: siteName },
-    plan: { id: plan.id, name: plan.name, durationMonths: plan.durationMonths },
+    plan: { id: plan.id, name: snapshot?.planName ?? plan.name, durationMonths: plan.durationMonths },
     startDate: snapshot?.periodStart ?? membership.startDate,
     endDate: snapshot?.periodEnd ?? membership.endDate,
     nextPaymentDate: snapshot?.periodEnd ?? membership.endDate,

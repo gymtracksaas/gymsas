@@ -503,7 +503,7 @@ describe('gym export on real PostgreSQL', () => {
 
   describe('with 10,000 members and 100,000 payments', () => {
     beforeAll(async () => {
-      await seedPayments(admin, new Date(), { members: 10_000, payments: 100_000 });
+      await seedPayments(admin, new Date(), { members: 10_000, payments: 100_000 }, undefined, true);
       await admin`ANALYZE`;
     }, 120_000);
 
@@ -524,6 +524,8 @@ describe('gym export on real PostgreSQL', () => {
       const lines = records(files, 'lignes-de-paiement.csv');
       expect(records(files, 'membres.csv')).toHaveLength(expected?.members ?? -1);
       expect(payments).toHaveLength(expected?.payments ?? -1);
+      expect(new Set(payments.map(payment=>payment['Numéro de reçu'])).size).toBe(expected?.payments);
+      expect(payments.every(payment=>/^[1-9][0-9]{2,}$/.test(payment['Numéro de reçu'] ?? ''))).toBe(true);
       expect(String(payments.reduce((sum, payment) => sum + amount(payment['Montant net']), 0))).toBe(expected?.net);
       expect(lines).toHaveLength(expected?.payments ?? -1);
       expect(String(lines.reduce((sum, line) => sum + amount(line['Montant net (MAD)']), 0))).toBe(expected?.net);
