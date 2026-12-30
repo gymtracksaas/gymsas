@@ -434,7 +434,7 @@ describe('payment lines on real PostgreSQL', () => {
     await memberApi(app,gym.manager,gym.org).get('/fees/totals?limit=25&offset=0').expect(403);
   });
 
-  it('keeps the promotion when fees are added, and staff of an old site still read what a payment contains', async () => {
+  it('keeps the promotion when fees are added, and hides the details from staff of an old site', async () => {
     const gym = await createGym(admin);
     const [offer, fee] = [randomUUID(), randomUUID()];
     await admin`INSERT INTO app.organization_fees(id,organization_id,name,price_minor,required,repeatable)
@@ -464,9 +464,12 @@ describe('payment lines on real PostgreSQL', () => {
     await admin`UPDATE app.customers SET site_id = ${gym.rabat} WHERE id = ${saved.member.id}`;
     const manager = memberApi(app, gym.manager, gym.org);
     await manager.get(`/members/${saved.member.id}`).expect(404);
-    expect((await manager.get(`/payments/${saved.receipt.paymentId}`).expect(200)).body)
-      .toMatchObject({ amountMinor: '40000', insuranceAmountMinor: '10000', fees: [{ id: fee, amountMinor: '5000' }] });
-    expect((await manager.get(`/payments/${alone.id}`).expect(200)).body).toMatchObject({ amountMinor: '10000', fees: [{ id: fee, quantity: 2 }] });
+    for (const [id, amountMinor] of [[saved.receipt.paymentId, '40000'], [alone.id, '10000']]) {
+      const { body } = await manager.get(`/payments/${id}`).expect(200);
+      expect(body).toMatchObject({ amountMinor });
+      expect(body).not.toHaveProperty('fees');
+      expect(body).not.toHaveProperty('insuranceAmountMinor');
+    }
   });
 
   it('collects required fee and insurance now without collecting free or deferred membership, and leaves prior debt unchanged', async () => {

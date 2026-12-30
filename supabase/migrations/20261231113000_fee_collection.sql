@@ -48,14 +48,7 @@ CREATE POLICY credential_gate_business_access ON app.member_fee_payments AS REST
   USING ((SELECT private.credential_gate_allows_business_access())) WITH CHECK ((SELECT private.credential_gate_allows_business_access()));
 CREATE POLICY member_fee_select ON app.member_fee_payments FOR SELECT TO gymtrack_runtime
   USING (organization_id = ANY ((SELECT private.actor_owner_organization_ids())::uuid[])
-    OR EXISTS (SELECT 1 FROM app.customers customer WHERE customer.organization_id = member_fee_payments.organization_id AND customer.id = member_fee_payments.customer_id)
-    OR EXISTS (SELECT 1 FROM app.payments payment WHERE payment.organization_id = member_fee_payments.organization_id AND payment.id = member_fee_payments.payment_id));
-ALTER POLICY member_insurance_staff_select ON app.member_insurance_periods
-  USING (organization_id = ANY ((SELECT private.actor_owner_organization_ids())::uuid[])
-    OR EXISTS (SELECT 1 FROM app.customers AS customer
-      WHERE customer.organization_id = member_insurance_periods.organization_id AND customer.id = member_insurance_periods.customer_id)
-    OR EXISTS (SELECT 1 FROM app.payments AS payment
-      WHERE payment.organization_id = member_insurance_periods.organization_id AND payment.id = member_insurance_periods.payment_id));
+    OR EXISTS (SELECT 1 FROM app.customers customer WHERE customer.organization_id = member_fee_payments.organization_id AND customer.id = member_fee_payments.customer_id));
 
 CREATE FUNCTION private.check_member_fee_payment() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog AS $$
 BEGIN
