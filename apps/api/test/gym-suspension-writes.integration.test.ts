@@ -350,6 +350,12 @@ const routes: Record<string, RouteCase> = ((): Record<string, RouteCase> => {
       body: { name: 'Formule' },
       expected: 'refused',
     },
+    'MembershipsController.assignCoverageBatch': {
+      method: 'post',
+      path: '/memberships/coverage-batch',
+      body: { planId, endDate: '2027-04-30', memberIds: [memberId] },
+      expected: 'refused',
+    },
     'MembershipsController.cancelUnpaid': {
       method: 'post',
       path: `/memberships/${membershipId}/cancel-unpaid`,
