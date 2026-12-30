@@ -51,6 +51,8 @@ const emptyLists = {
   renewal: { title: "Aucun abonnement à renouveler", description: "Aucun abonnement qui se termine bientôt ou qui est terminé ne correspond à ces filtres." },
 } as const satisfies Record<DeadlineView, object>;
 
+const emptyLaterPage = { title: "Aucune ligne sur cette page", description: "Revenez à la page précédente pour voir la liste." } as const;
+
 export default async function DeadlinesPage({ searchParams }: { searchParams: Promise<DeadlineSearch> }) {
   const params = await searchParams;
   const request = createCustomerApiRequester();
@@ -218,7 +220,7 @@ function DeadlineRows({ result, organizationId, filters, offset, canOperate }: {
             </tbody>
           </Table>
         </Card>
-      ) : <EmptyState {...emptyLists[filters.view]} />}
+      ) : <EmptyState {...(offset > 0 ? emptyLaterPage : emptyLists[filters.view])} />}
 
       {offset || data.hasMore ? (
         <Pagination

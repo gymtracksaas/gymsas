@@ -216,7 +216,7 @@ Dashboard and the previous web version.
 | `overdue` | Unsettled periods with `dueDate < site today` | same |
 | `expired` | Manually expired or past-end recorded-active agreements, unless another recorded-active agreement for the same organization, site and member ends today or later | `date`, `membershipId` descending, then `periodId` ascending |
 | `unpaid` | Every unsettled `expected` period, late, due today or due later, one line per period. `late` keeps 1 to 7, 8 to 30 or more than 30 days after `dueDate` | `date`, `membershipId`, then `periodId` ascending |
-| `renewal` | Recorded-active agreements ending today through +7 days, and those of `expired`, unless the member has a later active agreement at the site. `ends` keeps today, tomorrow through +7 days (`soon`) or `ended` | As `expired`; `soon` is ascending |
+| `renewal` | Recorded-active agreements ending today through +7 days, unless the member has a later active agreement at the site, and those of `expired`, only the last one of each member at the site (greatest `date`, then `membershipId`; cancelled agreements do not count). `ends` keeps today, tomorrow through +7 days (`soon`) or `ended` | As `expired`; `soon` is ascending |
 
 An amount in `unpaid` is the one saved when staff recorded the period. A period is there again
 after its payment is cancelled only if it was recorded as unpaid before that payment

@@ -1864,7 +1864,8 @@ paths:
         lists every unpaid period that staff recorded, due or not yet due,
         with the same right, and adds the total of the whole filter. The
         renewal view lists memberships that end today through +7 days or have
-        ended, without a later active membership at the same site. The plan name and
+        ended, without a later active membership at the same site. A member
+        whose memberships have all ended is listed once, on the last one. The plan name and
         the period projection are gated on the effective plans.read and
         periods.read actions (stored on the role AND activated in the
         deployment): a caller without one of them receives plan: null, or

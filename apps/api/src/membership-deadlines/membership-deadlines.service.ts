@@ -95,6 +95,20 @@ function expiredWithoutSuccessor() {
   );
 }
 
+function latestEnded() {
+  return and(
+    expiredWithoutSuccessor(),
+    sql`NOT EXISTS (
+      SELECT 1 FROM app.memberships newer
+      WHERE newer.organization_id = ${memberships.organizationId}
+        AND newer.site_id = ${memberships.siteId}
+        AND newer.customer_id = ${memberships.customerId}
+        AND newer.status IN ('active', 'expired')
+        AND (newer.end_date, newer.id) > (${memberships.endDate}, ${memberships.id})
+    )`,
+  );
+}
+
 function endingSoon() {
   const today = sql`(now() AT TIME ZONE ${sites.timezone})::date`;
   const utcDay = sql`(now() AT TIME ZONE 'UTC')::date`;
@@ -105,7 +119,7 @@ function endingSoon() {
 }
 
 function toRenew(ends: DeadlineFilters['ends']) {
-  if (ends === 'ended') return expiredWithoutSuccessor();
+  if (ends === 'ended') return latestEnded();
   const endsToday = sql`${memberships.endDate} = (now() AT TIME ZONE ${sites.timezone})::date`;
   const days = { today: endsToday, soon: endingSoon() };
   const running = and(
@@ -113,7 +127,7 @@ function toRenew(ends: DeadlineFilters['ends']) {
     ends ? days[ends] : or(days.today, days.soon),
     sql`NOT ${activeSuccessor('renewal')}`,
   );
-  return ends ? running : or(running, expiredWithoutSuccessor());
+  return ends ? running : or(running, latestEnded());
 }
 
 function lateBy(range: DeadlineFilters['late']) {
@@ -572,7 +586,7 @@ export class MembershipDeadlinesService {
         }, false, this.rbacRollout);
         assertCustomerCoGrant(scope, deadlineMemberPermission, this.rbacRollout);
         await reserveReadStatement(tx, budget);
-        return this.readPage(tx, scope, filters, page);
+        return this.readPage(tx, scope, filters, page, false, budget);
       }, budget);
     } catch (error) {
       if (error instanceof CredentialGateReadException) throw error;
@@ -718,6 +732,7 @@ export class MembershipDeadlinesService {
     filters: DeadlineFilters,
     page: Pagination,
     preview = false,
+    budget?: IdentityReadBudget,
   ): Promise<DeadlinePreviewPage> {
     if (filters.siteId) {
       await runObservedDatabaseTransaction('membership_deadline_site', () => this.assertSite(tx, scope, filters));
@@ -736,8 +751,10 @@ export class MembershipDeadlinesService {
     const rows = await read(page.limit + 1, page.offset);
     const result = deadlinePage(rows.map(({ totalCount: _count, totalMinor: _minor, ...item }) => item), page);
     if (!totals) return result;
-    const [counted] = rows.length || page.offset === 0 ? rows : await read(1, 0);
-    return { ...result, unpaidTotal: totalOf(counted) };
+    if (rows.length || page.offset === 0) return { ...result, unpaidTotal: totalOf(rows[0]) };
+    await reserveReadStatement(tx, budget);
+    const [first] = await read(1, 0);
+    return { ...result, unpaidTotal: totalOf(first) };
   }
 
   async exportForRequest(

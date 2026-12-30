@@ -110,6 +110,9 @@ test("À encaisser shows who owes, how much and since when, with the total of th
   assert.match(html, /Total à encaisser.*12.000,00\u00a0MAD.*60 paiements/);
   assert.match(html, /<option value="1-7" selected="">1 à 7 jours/);
   assert.match(await screen("deadlines/page.tsx", owner, [], query, { count: 0, amountMinor: "0" }), /Rien à encaisser/);
+  const emptied = await screen("deadlines/page.tsx", owner, [], { ...query, offset: "25" }, { count: 25, amountMinor: "500000" });
+  assert.match(emptied, /Total à encaisser.*25 paiements.*Aucune ligne sur cette page.*Revenez à la page précédente/);
+  assert.doesNotMatch(emptied, /Rien à encaisser/);
 });
 
 test("À renouveler never shows a total, and staff without periods do not see À encaisser", async () => {

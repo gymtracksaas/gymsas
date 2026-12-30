@@ -284,6 +284,27 @@ describe('money to collect and memberships to renew on real PostgreSQL', () => {
     expect(body.items.map((person: { membershipId: string }) => person.membershipId)).toEqual([soon.membershipId, limit.membershipId]);
   });
 
+  it('lists a member who left once, on the last membership, and keeps an older debt to collect', async () => {
+    const gym = await createGym();
+    const { memberId, membershipId: oldest, periodId } = await addUnpaid(gym, -100);
+    const middle = await addMembership(gym, memberId, await day(-65), await day(-36));
+    const latest = await addMembership(gym, memberId, await day(-35), await day(-6));
+    const cancelled = await addMembership(gym, memberId, await day(-5), await day(20));
+    await admin`UPDATE app.memberships SET status = 'cancelled' WHERE id = ${cancelled}`;
+    const twin = await endingIn(gym, -10);
+    await admin`UPDATE app.memberships SET status = 'expired' WHERE id = ${twin.membershipId}`;
+    const other = await addMembership(gym, twin.memberId, await day(-40), await day(-10));
+    const lastTwin = [twin.membershipId, other].sort((a, b) => (a < b ? -1 : 1))[1];
+
+    const shown = async (query: string) => (await list(gym, query)).items.map(({ membershipId }) => membershipId);
+    expect(await shown('view=renewal')).toEqual([latest, lastTwin]);
+    expect(await shown('view=renewal&ends=ended')).toEqual([latest, lastTwin]);
+    const { text } = await memberApi(app, gym.owner, gym.org).get('/membership-deadlines/export?view=renewal&ends=ended').expect(200);
+    expect(text.trimEnd().split('\r\n')).toHaveLength(3);
+    expect((await list(gym, 'view=unpaid')).items.map((item) => item.periodId)).toEqual([periodId]);
+    expect(new Set(await shown('view=expired'))).toEqual(new Set([oldest, middle, latest, twin.membershipId, other]));
+  });
+
   it('exports the amount and the days late of the same filter', async () => {
     const gym = await createGym();
     await addUnpaid(gym, 0);
