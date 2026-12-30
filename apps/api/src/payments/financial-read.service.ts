@@ -37,6 +37,7 @@ import type { SelectedWorkspace } from '../me/selected-workspace.js';
 import { bindStaffAdminScope } from '../staff/staff-scope.js';
 import { runObservedDatabaseTransaction } from '../telemetry/telemetry.database.js';
 import { readReceiptDetails, type ReceiptDetails } from './receipt-details.js';
+import { readCorrection, type PaymentCorrection } from './payment-correction.js';
 import { periodQuote } from './quote.js';
 import type { FinancialQuery, PaymentQuery, PaymentState } from './validation.js';
 
@@ -195,6 +196,38 @@ function cashReturnColumn(scope: CustomerScope): SQL<CashReturn | null> {
   ) END`;
 }
 
+type ListedCorrection = {
+  replacesPaymentId: string | null;
+  replacedByPaymentId: string | null;
+  cashDueMinor: string;
+  cashReturnTracked: boolean;
+};
+
+function listedCorrectionColumn(
+  scope: CustomerScope,
+  payment: { organizationId: SQL | AnyPgColumn; id: SQL | AnyPgColumn },
+): SQL<ListedCorrection | null> {
+  if (scope.role !== 'owner') return sql<ListedCorrection | null>`NULL::jsonb`;
+  return sql<ListedCorrection | null>`(
+    SELECT jsonb_build_object(
+      'replacesPaymentId', earlier.replaces_payment_id,
+      'replacedByPaymentId', later.payment_id,
+      'cashDueMinor', CASE WHEN cancelled.id IS NOT NULL THEN (
+        SELECT cash.due_minor::text FROM private.payment_cash_position(${payment.organizationId}, ${payment.id}) AS cash
+      ) ELSE '0' END,
+      'cashReturnTracked', COALESCE(cancelled.cash_return_tracked, true) OR later.payment_id IS NOT NULL
+    )
+    FROM (SELECT 1) AS always
+    LEFT JOIN app.payment_replacements AS earlier
+      ON earlier.organization_id = ${payment.organizationId} AND earlier.payment_id = ${payment.id}
+    LEFT JOIN app.payment_replacements AS later
+      ON later.organization_id = ${payment.organizationId} AND later.replaces_payment_id = ${payment.id}
+    LEFT JOIN app.payment_reversals AS cancelled
+      ON cancelled.organization_id = ${payment.organizationId} AND cancelled.payment_id = ${payment.id}
+    WHERE earlier.payment_id IS NOT NULL OR cancelled.id IS NOT NULL
+  )`;
+}
+
 function cashReturnResource(cashReturn: CashReturn | null | undefined): CashReturn | null {
   if (!cashReturn) return null;
   const { returned } = cashReturn;
@@ -234,7 +267,7 @@ function periodRows(
     .where(filters(scope, query));
 }
 
-async function firstLedgerPage(tx: DatabaseTransaction, organizationId: string, limit: number): Promise<PaymentRow[]> {
+async function firstLedgerPage(tx: DatabaseTransaction, scope: CustomerScope, limit: number): Promise<PaymentRow[]> {
   const rows = await tx.select({
     payment: {
       id: sql<string>`ledger.id`,
@@ -261,11 +294,12 @@ async function firstLedgerPage(tx: DatabaseTransaction, organizationId: string, 
       reason: sql<string>`ledger.reason`,
       reversedAt: sql`ledger.reversed_at`.mapWith(paymentReversals.reversedAt),
     },
+    correction: listedCorrectionColumn(scope, { organizationId: sql`ledger.organization_id`, id: sql`ledger.id` }),
     recordedByEmail: sql<string | null>`ledger.contact_email`,
     recordedByName: sql<string | null>`ledger.display_name`,
     recordedByRole: sql<'owner' | 'manager' | null>`ledger.collector_role`,
     recordedByMembershipId: sql<string | null>`ledger.collector_id`,
-  }).from(sql`(SELECT * FROM private.payment_ledger_first_page(${organizationId}::uuid, ${limit}::integer) LIMIT ${limit}::integer) AS ledger`)
+  }).from(sql`(SELECT * FROM private.payment_ledger_first_page(${scope.organizationId}::uuid, ${limit}::integer) LIMIT ${limit}::integer) AS ledger`)
     .leftJoin(customers, and(
       sql`${customers.organizationId} = ledger.organization_id`,
       sql`${customers.id} = ledger.member_id`,
@@ -290,7 +324,7 @@ function ledgerPage(tx: DatabaseTransaction, scope: CustomerScope, query: Paymen
   if (query.view === 'ledger' && scope.role === 'owner' && !needsPeriodJoin && !filtersReceivedDate &&
       !query.siteId && !query.periodId && !query.recordedByAuthUserId && !query.reversal &&
       !query.afterId && !query.beforeId && query.offset === 0) {
-    return firstLedgerPage(tx, scope.organizationId, query.limit + 1);
+    return firstLedgerPage(tx, scope, query.limit + 1);
   }
 
   const base = tx
@@ -378,6 +412,7 @@ function ledgerPage(tx: DatabaseTransaction, scope: CustomerScope, query: Paymen
       memberCode: customers.memberCode,
       state: visiblePeriodState(),
       reversal: paymentReversals,
+      correction: listedCorrectionColumn(scope, rows.payment),
       recordedByEmail: collector.contactEmail,
       recordedByName: collector.displayName,
       recordedByRole: collector.role,
@@ -561,6 +596,7 @@ type PaymentRow = {
   memberCode: number | null;
   state: PaymentState | null;
   reversal: typeof paymentReversals.$inferSelect | null;
+  correction?: ListedCorrection | null;
   recordedByEmail: string | null;
   recordedByName: string | null;
   recordedByRole: 'owner' | 'manager' | null;
@@ -597,6 +633,17 @@ async function paymentResources(
     readReceiptDetails(tx, scope.organizationId, hidden),
   );
   return rows.map((row) => paymentResource(row, receipts.get(row.payment.id) ?? null));
+}
+
+async function listedPayments(
+  tx: DatabaseTransaction,
+  scope: CustomerScope,
+  rows: PaymentRow[],
+  limit: number,
+  budget?: IdentityReadBudget,
+) {
+  const resources = await paymentResources(tx, scope, rows, limit, budget);
+  return resources.map((resource, index) => ({ ...resource, correction: rows[index]?.correction ?? null }));
 }
 
 function paymentResource(row: PaymentRow, receiptDetails: ReceiptDetails | null) {
@@ -1410,7 +1457,7 @@ export class FinancialReadService {
           const pageRows = await runObservedDatabaseTransaction('payments_ledger_page', async () =>
             ledgerPage(tx, scope, query),
           );
-          const rows = await paymentResources(tx, scope, pageRows, query.limit, budget);
+          const rows = await listedPayments(tx, scope, pageRows, query.limit, budget);
           if (collectorId === undefined) return { rows, selectedCollector: undefined };
           const first = rows[0]?.recordedBy;
           if (first) return { rows, selectedCollector: first.identified ? ledgerCollector(collectorId, first) : null };
@@ -1584,6 +1631,26 @@ export class FinancialReadService {
 
   async payment(user: AuthenticatedUser, organizationId: string, id: string) {
     return this.paymentForRequest(user, () => ({ organizationId: organizationHeader(organizationId), id: uuid(id) }));
+  }
+
+  async correctionForRequest(
+    user: AuthenticatedUser,
+    input: () => { organizationId: string; id: string },
+    budget?: IdentityReadBudget,
+  ): Promise<{ payment: Awaited<ReturnType<typeof readPayment>> } & PaymentCorrection> {
+    try {
+      return await this.credentialGate.withAllowedIdentityRead(user, async (tx) => {
+        const { organizationId, id } = input();
+        const scope = await resolveScope(tx, user.id, organizationId);
+        await bindStaffAdminScope(tx, scope);
+        const payment = await readPayment(tx, scope, id, budget);
+        await reserveReadStatement(tx, budget);
+        return { payment, ...await readCorrection(tx, scope, user.id, payment) };
+      }, budget);
+    } catch (error) {
+      if (error instanceof CredentialGateReadException) throw error;
+      throw translateCustomerDatabaseError(error);
+    }
   }
 
   async paymentForRequest(

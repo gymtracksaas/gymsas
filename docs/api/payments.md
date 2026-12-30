@@ -18,6 +18,8 @@ in [members](members.md#register-and-collect) and renewal in
 | `POST /payments` | Collects the full price in cash with an `Idempotency-Key`, and the cash PIN when required |
 | `POST /payments/:id/reversals` | Owner-only. [Cancels a whole payment](#cancellation-and-money-given-back) with a reason, an `Idempotency-Key`, and the cash PIN when required |
 | `POST /payments/:id/returns` | Owner-only. Records the money given back for a cancelled payment, with an `Idempotency-Key`, and the cash PIN when required |
+| `POST /payments/:id/replacements` | Owner-only. Records the correct payment of a cancelled one and links both |
+| `GET /payments/:id/correction` | Owner-only. What a cancellation undoes or undid, how the payment can be replaced, and who can give the money back |
 | `POST /payments/cash-code` | Creates or replaces the caller's personal cash PIN after a fresh password check |
 | `PATCH /payments/cash-pin-policy` | Owner-only. Sets whether collection requires a personal cash PIN |
 
@@ -207,7 +209,19 @@ Cancelling a payment and giving its money back are two separate facts.
   | The membership is cancelled | A new membership at the member's site, at today's price of the plan. A changed plan, price or end date answers `200` with `membershipChanged` and saves nothing |
 
   Refused with `409`: a payment that is not cancelled, already replaced, or without a period, a
-  free plan, an overlapping membership of the same plan, and a `heldMinor` that changed.
+  free plan, an overlapping membership of the same plan, and a `heldMinor` that changed. Money
+  still held stays at the site that received it: when the new payment would be at another site
+  because the member moved, the Owner first records the return, then replaces with `heldMinor` `0`.
+- **`GET /payments/:id/correction`** gives the correction popup all it needs in one request and
+  two payment statements: the payment, `effect` (`membership_cancelled`, `period_cancelled`,
+  `unpaid_again`, or null without a period), the first `terms`, `replacement` and `people`.
+  - `replacement` is null until the payment is cancelled and once it is replaced. `terms` is
+    `same` when the first plan, dates and price stay, `new` when the Owner chooses among `plans`
+    (active, not free, at most 200). `blocked` says why it is not possible now: `paid_again`,
+    `has_amount`, `member_inactive` or `return_first`.
+  - `people` lists who can give the money back (Owners and the active staff of the collecting
+    site, at most 200, the caller first), only while money is due.
+  - It is a preview. Each command checks the same rules again under the organization lock.
 - **`app.payment_replacements`** links the new payment, the payment it replaces and the first
   payment of the chain. Its day decides the offers, insurance and fees still allowed, for the
   issues that sell them. `replacesPaymentId` and `replacedByPaymentId` are on `GET /payments/:id`
@@ -247,6 +261,11 @@ page shape.
 - **Member code:** each payment carries the member's short `memberCode`, joined in the
   same statement. RLS on `app.customers` decides: a caller who cannot read the member
   gets `null`, never an error.
+- **Correction:** for the Owner, each item of `GET /payments` and of the stream has `correction`:
+  the two payment links, `cashDueMinor` (still to give back on this payment) and
+  `cashReturnTracked` (false when nobody noted the money of an older cancellation). It is null
+  for other staff and for a payment that is neither cancelled nor a replacement. It is read in
+  the page statement: primary or unique key lookups per row, and the money only for cancelled rows.
 - **Site:** each item carries `collectedSiteId`. The Caisse shows received and reversal
   times in that site's timezone. `siteId` is the same site.
 

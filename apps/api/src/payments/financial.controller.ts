@@ -169,6 +169,20 @@ export class PaymentsController {
     }, { ...budget, lane: 'heavy' }));
   }
 
+  @Get(':id/correction')
+  @CredentialGateInService()
+  correction(
+    @CurrentUser() user: AuthenticatedUser,
+    @Headers('x-organization-id') org: unknown,
+    @Param('id') id: unknown,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    return boundedRead(response, (budget) => this.reads.correctionForRequest(user, () => ({
+      organizationId: organizationHeader(org),
+      id: uuid(id),
+    }), budget));
+  }
+
   @Get(':id')
   @CredentialGateInService()
   get(

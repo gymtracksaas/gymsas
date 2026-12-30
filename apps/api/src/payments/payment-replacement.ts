@@ -161,10 +161,11 @@ export async function replacePayment(
   { command, hash, payload }: { command: CommandIdentity; hash: string; payload: ReplacementPayload },
 ): Promise<PaymentReplacement | MembershipChanged> {
   const first = await readPayment(tx, scope, payload.paymentId);
-  const { memberId, membershipPeriodId, reversal, replacedByPaymentId } = first;
+  const { memberId, membershipPeriodId, reversal, replacedByPaymentId, collectedSiteId } = first;
   if (!reversal || replacedByPaymentId !== null || memberId === null || membershipPeriodId === null) conflict();
   const period = await payAgain(tx, scope, command, { payload, memberId, periodId: membershipPeriodId });
   if (isMembershipChanged(period)) return period;
+  if (payload.heldMinor !== '0' && period.siteId !== collectedSiteId) conflict();
 
   const id = await linkReplacement(tx, scope.organizationId, payload);
   await recordCashPayment(tx, scope.organizationId, period.id, period.priceMinor, command.actorAuthUserId, period.siteId,
