@@ -10,7 +10,8 @@ export type GymtrackContactContext =
   | "subscription"
   | "subscription_ending_soon"
   | "subscription_expired"
-  | "suspension";
+  | "suspension"
+  | "member_import";
 
 export interface GymtrackWhatsappContact {
   readonly phone: string;
@@ -84,6 +85,10 @@ export function buildGymtrackWhatsappMessage(input: {
         ? `Bonjour l\u2019\u00e9quipe GymTrack, je vous contacte au sujet de l\u2019abonnement GymTrack${planSuffix} de ${gym}.`
         : `Bonjour l\u2019\u00e9quipe GymTrack, je vous contacte au sujet de mon abonnement GymTrack${planSuffix}.`;
     }
+    case "member_import":
+      return gym
+        ? `Bonjour l’équipe GymTrack, pouvez-vous préparer le fichier des membres de ${gym} ?`
+        : "Bonjour l’équipe GymTrack, pouvez-vous préparer le fichier de mes membres ?";
     case "suspension":
       return gym
         ? `Bonjour l\u2019\u00e9quipe GymTrack, la salle ${gym} est suspendue et j\u2019aimerais \u00e9changer avec vous.`

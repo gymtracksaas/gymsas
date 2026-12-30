@@ -164,6 +164,14 @@ test("a line links only to records that still exist", () => {
   assert.ok(historyLinks(entry("member.updated", { member }), ORG, sites).every((link) => link.href.includes(`organization=${ORG}`)));
 });
 
+test("a prepared import names the GymTrack team, never the administrator", () => {
+  const target = { type: "member_import", id: id(5), name: null };
+  const actor = { authUserId: id(10), name: null };
+  assert.equal(historySentence(entry("member_import.prepared", { actor, target, importSummary }), sites),
+    "L’équipe GymTrack a préparé un import de 200 lignes");
+  assert.equal(historySentence(entry("member_import.prepared", { actor, target }), sites), "L’équipe GymTrack a préparé un import de membres");
+});
+
 test("a cancelled import shows its counts and no personal content", () => {
   const cancelled = entry("member_import.cancelled", {
     target: { type: "member_import", id: id(5), name: null }, importSummary,

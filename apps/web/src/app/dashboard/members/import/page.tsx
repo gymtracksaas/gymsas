@@ -94,6 +94,7 @@ export default async function MemberImportPage({ searchParams }: { searchParams:
         initialDraftId={initialDraftId}
         initialResultId={initialResultId}
         organizationId={organizationId}
+        organizationName={organization.name}
         sites={organization.sites.map(({ id, name, timezone }) => ({ id, name, timezone }))}
       />
     </MembersWorkspace>

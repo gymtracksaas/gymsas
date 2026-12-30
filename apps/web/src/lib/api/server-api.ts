@@ -881,6 +881,21 @@ export async function tryRequestGymtrackImportCreateDraft<T = unknown>(
   }
 }
 
+export async function tryRequestGymtrackPreparedImport<T = unknown>(
+  organizationId: string,
+  siteId: string,
+  action: "check" | "send",
+  init: Pick<GymtrackApiRequestInit, "binaryBody" | "importFilename" | "resolveAuth" | "fetcher" | "signal">,
+): Promise<GymtrackApiResult<T>> {
+  if (!UUID_PATTERN.test(organizationId) || !UUID_PATTERN.test(siteId)) {
+    return { ok: false, error: new GymtrackApiError("validation", "Invalid gym or site.", { status: 400, code: "VALIDATION_ERROR" }) };
+  }
+  return tryRequestGymtrackApi<T>(
+    `/v1/admin/organizations/${organizationId}/member-imports${action === "check" ? "/check" : ""}?siteId=${siteId}`,
+    { ...init, method: "POST", binaryContentType: "application/octet-stream", maxBinaryBytes: 5_242_880 },
+  );
+}
+
 export async function tryRequestGymtrackImportDrafts<T = unknown>(
   organizationId: string,
   page: number | undefined,

@@ -9,6 +9,10 @@ export function organizationDetailHref(organizationId: string): string {
   return `${ORGANIZATION_DETAIL_PATH_PREFIX}/${encodeURIComponent(organizationId)}`;
 }
 
+export function preparedImportHref(organizationId: string): string {
+  return `${organizationDetailHref(organizationId)}/import`;
+}
+
 // ---------------------------------------------------------------------------
 // Row projection
 //

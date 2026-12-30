@@ -18,6 +18,7 @@ import { LifecycleCommandForm, UpdateOrganizationForm } from "./_components/orga
 import { RevokeOwnerInvitationForm } from "./_components/revoke-owner-invitation-form";
 import { CreateSiteForm, UpdateSiteForm } from "./_components/site-forms";
 import { LifecycleStatusBadge, ReadinessBadge } from "../../_components/admin-badge";
+import { preparedImportHref } from "../_components/organization-directory.ts";
 import { SectionNav } from "./_components/section-nav";
 import { FirstOwnerForm } from "./_components/first-owner-form";
 import { getFirstOwner } from "./_components/first-owner-data";
@@ -178,6 +179,9 @@ export default async function OrganizationDetailPage({
             <span className="font-mono">{organization.slug}</span>{" "}
             · {describeAdminSiteState(sites.length)} · {ownerState.label}
           </p>
+          <Link className={`${outlinedLinkClass} mt-4`} href={preparedImportHref(organization.id)} prefetch={false}>
+            Prepared import
+          </Link>
         </div>
         <div className="rounded-xl border border-border bg-card px-4 py-3">
           <p className="text-xs font-medium text-muted-foreground">

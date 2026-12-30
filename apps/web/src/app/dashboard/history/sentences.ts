@@ -151,6 +151,10 @@ function actionWords(entry: HistoryEntry, sites: readonly { id: string; name: st
       const reference = memberName(entry);
       return `a gardé ${reference ? `le membre ${reference}` : "un membre"} : pas d’archivage automatique avant 6 mois`;
     }
+    case "member_import.prepared": {
+      const total = entry.importSummary?.totalRows;
+      return total ? `a préparé un import de ${total} ligne${total > 1 ? "s" : ""}` : "a préparé un import de membres";
+    }
     case "member_import.cancelled": {
       const summary = entry.importSummary;
       if (!summary) return "a annulé un import de membres";
@@ -252,7 +256,8 @@ function actionWords(entry: HistoryEntry, sites: readonly { id: string; name: st
 }
 
 export function historySentence(entry: HistoryEntry, sites: readonly { id: string; name: string }[]): string {
-  const actor = entry.action === "member.auto_archived" ? "GymTrack" : cleaned(entry.actor?.name) ?? UNKNOWN_ACTOR_LABEL;
+  const actor = entry.action === "member.auto_archived" ? "GymTrack"
+    : entry.action === "member_import.prepared" ? "L’équipe GymTrack" : cleaned(entry.actor?.name) ?? UNKNOWN_ACTOR_LABEL;
   return `${actor} ${actionWords(entry, sites)}`;
 }
 
