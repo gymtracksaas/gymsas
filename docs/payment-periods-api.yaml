@@ -620,6 +620,20 @@ paths:
                   payment: {$ref: '#/components/schemas/Receipt'}
                   replaced: {$ref: '#/components/schemas/Receipt'}
         default: {$ref: '#/components/responses/Error'}
+  /payments/{id}/correction:
+    parameters: *detailParameters
+    get:
+      operationId: getPaymentCorrection
+      description: |
+        Owner-only. What a cancellation of this payment undoes or undid, how a
+        cancelled payment can be replaced, and who can give its money back.
+        It is a preview; each command checks the same rules again.
+      responses:
+        '200':
+          description: The payment and its correction choices.
+          headers: *cacheHeaders
+          content: {application/json: {schema: {$ref: '#/components/schemas/PaymentCorrection'}}}
+        default: {$ref: '#/components/responses/Error'}
   /payments/{id}:
     parameters: *detailParameters
     get:
@@ -891,6 +905,66 @@ components:
           type: [string, 'null']
           format: uuid
           description: Only on answers that return one payment. The payment that replaces this one, when the caller sees both.
+        correction:
+          type: [object, 'null']
+          additionalProperties: false
+          description: Only on lists, for the Owner. Null for other staff and for a payment that is neither cancelled nor a replacement.
+          required: [replacesPaymentId, replacedByPaymentId, cashDueMinor, cashReturnTracked]
+          properties:
+            replacesPaymentId: {type: [string, 'null'], format: uuid}
+            replacedByPaymentId: {type: [string, 'null'], format: uuid}
+            cashDueMinor: {type: string, pattern: '^[0-9]+$', description: Still to give back on this payment.}
+            cashReturnTracked: {type: boolean, description: False when nobody noted the money of a cancellation made before returns were saved.}
+    PaymentCorrection:
+      type: object
+      additionalProperties: false
+      required: [payment, effect, terms, replacement, people]
+      properties:
+        payment: {$ref: '#/components/schemas/Receipt'}
+        effect: {type: [string, 'null'], enum: [membership_cancelled, period_cancelled, unpaid_again, null], description: Null for a payment without a period.}
+        terms:
+          type: [object, 'null']
+          additionalProperties: false
+          required: [planId, planName, startDate, endDate, priceMinor]
+          properties:
+            planId: {type: string, format: uuid}
+            planName: {type: string}
+            startDate: {type: string, format: date}
+            endDate: {type: string, format: date}
+            priceMinor: {type: string, pattern: '^[0-9]+$'}
+        replacement:
+          type: [object, 'null']
+          additionalProperties: false
+          description: Null until the payment is cancelled, once it is replaced, and without a period.
+          required: [terms, blocked, plans]
+          properties:
+            terms: {type: string, enum: [same, new], description: 'same keeps the first plan, dates and price.'}
+            blocked: {type: [string, 'null'], enum: [paid_again, member_inactive, has_amount, dates_changed, return_first, null]}
+            plans:
+              type: array
+              maxItems: 200
+              items:
+                type: object
+                additionalProperties: false
+                required: [id, name, price, months]
+                properties:
+                  id: {type: string, format: uuid}
+                  name: {type: string}
+                  price: {type: string, pattern: '^(0|[1-9][0-9]{0,9})\.[0-9]{2}$'}
+                  months: {type: integer, minimum: 1}
+        people:
+          type: array
+          maxItems: 200
+          description: Who can give the money back, the caller first. Empty when no money is due.
+          items:
+            type: object
+            additionalProperties: false
+            required: [staffMembershipId, name, role, self]
+            properties:
+              staffMembershipId: {type: string, format: uuid}
+              name: {type: [string, 'null']}
+              role: {type: [string, 'null'], enum: [owner, manager, null]}
+              self: {type: boolean}
     HiddenReceiptDetails:
       type: object
       additionalProperties: false

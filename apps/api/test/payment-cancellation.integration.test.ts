@@ -22,10 +22,10 @@ async function createGym(admin: Admin) {
   const gym = {
     org: randomUUID(), owner: randomUUID(), casa: randomUUID(), rabat: randomUUID(), plan: randomUUID(),
     hamza: randomUUID(), hamzaStaff: randomUUID(), fatima: randomUUID(), fatimaStaff: randomUUID(),
-    rabatStaff: randomUUID(), ownerStaff: randomUUID(),
+    rabatStaff: randomUUID(), ownerStaff: randomUUID(), nadia: randomUUID(),
   };
-  const [rabatManager, cashierRole] = [randomUUID(), randomUUID()];
-  await admin`INSERT INTO auth.users(id) VALUES (${gym.owner}), (${gym.hamza}), (${gym.fatima}), (${rabatManager})`;
+  const cashierRole = randomUUID();
+  await admin`INSERT INTO auth.users(id) VALUES (${gym.owner}), (${gym.hamza}), (${gym.fatima}), (${gym.nadia})`;
   await admin`INSERT INTO app.organizations(id,name,slug,status) VALUES (${gym.org},'Cancel gym',${`cancel-${gym.org}`},'active')`;
   await admin`INSERT INTO app.sites(id,organization_id,name) VALUES (${gym.casa},${gym.org},'Casa'), (${gym.rabat},${gym.org},'Rabat')`;
   await admin`INSERT INTO app.membership_plans(id,organization_id,name,duration_months,price) VALUES (${gym.plan},${gym.org},'Mensuel',1,350)`;
@@ -37,7 +37,7 @@ async function createGym(admin: Admin) {
     (${gym.ownerStaff},${gym.org},${gym.owner},'owner',NULL,'Karim'),
     (${gym.hamzaStaff},${gym.org},${gym.hamza},NULL,${cashierRole},'Hamza'),
     (${gym.fatimaStaff},${gym.org},${gym.fatima},'manager',NULL,'Fatima'),
-    (${gym.rabatStaff},${gym.org},${rabatManager},'manager',NULL,'Nadia')`;
+    (${gym.rabatStaff},${gym.org},${gym.nadia},'manager',NULL,'Nadia')`;
   await admin`INSERT INTO app.site_assignments(organization_id,staff_membership_id,site_id) VALUES
     (${gym.org},${gym.hamzaStaff},${gym.casa}), (${gym.org},${gym.fatimaStaff},${gym.casa}), (${gym.org},${gym.rabatStaff},${gym.rabat})`;
   return gym;
@@ -588,6 +588,206 @@ describe('payment cancellation and returns on real PostgreSQL', () => {
     expectDatabaseCode(await failure(database.withIdentityWrite(gym.owner, (tx) =>
       tx.execute(sql`DELETE FROM app.payment_replacements WHERE replaces_payment_id = ${paymentId}::uuid`))), '42501');
     await expect(admin`DELETE FROM app.payment_replacements WHERE replaces_payment_id = ${paymentId}`).rejects.toMatchObject({ code: '55000' });
+  });
+
+  const correction = (gym: Gym, paymentId: string, user?: string) => read(gym, `/payments/${paymentId}/correction`, user);
+  const moveToRabat = (gym: Gym, memberId: string) =>
+    send(gym, `/members/${memberId}/site`, { fromSiteId: gym.casa, toSiteId: gym.rabat }).expect(200);
+  const listed = async (gym: Gym, paymentId: string, path = '/payments?view=ledger') =>
+    ((await read(gym, path)).items as { id: string; correction: unknown }[]).find(({ id }) => id === paymentId)?.correction;
+
+  it('says what a cancellation will undo, then what it undid, for each origin', async () => {
+    const gym = await createGym(admin);
+    const terms = { planId: gym.plan, planName: 'Mensuel', priceMinor: PRICE, ...DATES };
+    const registered = await register(gym);
+    const unpaid = await register(gym, 'later');
+    const [memberId, membershipId] = [randomUUID(), randomUUID()];
+    await admin`INSERT INTO app.customers(id,organization_id,site_id,first_name,last_name) VALUES (${memberId},${gym.org},${gym.casa},'Lina','Fassi')`;
+    await admin`INSERT INTO app.memberships(id,organization_id,site_id,customer_id,membership_plan_id,start_date,end_date)
+      VALUES (${membershipId},${gym.org},${gym.casa},${memberId},${gym.plan},${DATES.startDate},${DATES.endDate})`;
+    const settled = await send(gym, `/memberships/${membershipId}/settlement`, { price: '350.00', payment: 'cash' }).expect(201);
+    for (const [paymentId, effect, replacement] of [
+      [registered.paymentId, 'membership_cancelled', 'new'],
+      [await collect(gym, unpaid.periodId), 'unpaid_again', 'same'],
+      [String(settled.body.receipt.paymentId), 'period_cancelled', 'same'],
+    ] as const) {
+      expect(await correction(gym, paymentId)).toMatchObject({
+        payment: { id: paymentId, reversal: null }, effect, terms, replacement: null, people: [],
+      });
+      await cancel(gym, paymentId).expect(201);
+      const after = await correction(gym, paymentId);
+      expect(after).toMatchObject({ payment: { cashReturn: { status: 'pending', dueMinor: PRICE } }, effect, terms });
+      expect(after.replacement).toEqual({
+        terms: replacement, blocked: null,
+        plans: replacement === 'new' ? [{ id: gym.plan, name: 'Mensuel', price: '350.00', months: 1 }] : [],
+      });
+      expect(after.people).toEqual([
+        { staffMembershipId: gym.ownerStaff, name: 'Karim', role: 'owner', self: true },
+        { staffMembershipId: gym.fatimaStaff, name: 'Fatima', role: 'manager', self: false },
+        { staffMembershipId: gym.hamzaStaff, name: 'Hamza', role: null, self: false },
+      ]);
+      await replace(gym, paymentId).expect(201);
+      expect((await correction(gym, paymentId)).replacement).toBeNull();
+    }
+  });
+
+  it('gives the reason when an old membership has an amount again or its dates moved, and the replacement is refused', async () => {
+    const gym = await createGym(admin);
+    const cancelledSettlement = async () => {
+      const [memberId, membershipId] = [randomUUID(), randomUUID()];
+      await admin`INSERT INTO app.customers(id,organization_id,site_id,first_name,last_name) VALUES (${memberId},${gym.org},${gym.casa},'Lina','Fassi')`;
+      await admin`INSERT INTO app.memberships(id,organization_id,site_id,customer_id,membership_plan_id,start_date,end_date)
+        VALUES (${membershipId},${gym.org},${gym.casa},${memberId},${gym.plan},${DATES.startDate},${DATES.endDate})`;
+      const settle = (payment: 'cash' | 'later') =>
+        send(gym, `/memberships/${membershipId}/settlement`, { price: '350.00', payment }).expect(201);
+      const paymentId = String((await settle('cash')).body.receipt.paymentId);
+      await cancel(gym, paymentId).expect(201);
+      return { membershipId, paymentId, settle };
+    };
+    const owed = await cancelledSettlement();
+    await owed.settle('later');
+    const extended = await cancelledSettlement();
+    await admin.begin(async (tx) => {
+      await tx`SET LOCAL session_replication_role = replica`;
+      await tx`UPDATE app.memberships SET end_date = '2027-01-05' WHERE id = ${extended.membershipId}`;
+    });
+    for (const [{ paymentId }, blocked] of [[owed, 'has_amount'], [extended, 'dates_changed']] as const) {
+      expect((await correction(gym, paymentId)).replacement).toEqual({ terms: 'same', blocked, plans: [] });
+      await replace(gym, paymentId).expect(409);
+    }
+    await replace(gym, extended.paymentId, { endDate: '2027-01-05' }).expect(409);
+  });
+
+  it('keeps the chains of one page apart', async () => {
+    const gym = await createGym(admin);
+    const [lower, higher] = [await planAt(gym, 300), await planAt(gym, 400)];
+    const start = async () => {
+      const { paymentId } = await register(gym);
+      await cancel(gym, paymentId).expect(201);
+      return paymentId;
+    };
+    const next = async (paymentId: string, terms: object) =>
+      String((await replace(gym, paymentId, terms).expect(201)).body.payment.id);
+    const [valid, waiting, lowered, twice, raised, returned] = [
+      (await register(gym)).paymentId, await start(), await start(), await start(), await start(), await start(),
+    ];
+    const second = await next(lowered, lower);
+    const middle = await next(twice, higher);
+    await cancel(gym, middle).expect(201);
+    const last = await next(middle, { ...lower, heldMinor: '40000' });
+    const cancelledLast = await next(raised, higher);
+    await cancel(gym, cancelledLast).expect(201);
+    await giveBack(gym, returned).expect(201);
+
+    const mark = (cashDueMinor: string, replacesPaymentId: string | null = null, replacedByPaymentId: string | null = null) =>
+      ({ replacesPaymentId, replacedByPaymentId, cashDueMinor, cashReturnTracked: true });
+    const expected = new Map([
+      [valid, null], [waiting, mark(PRICE)], [lowered, mark('5000', null, second)], [second, mark('0', lowered)],
+      [twice, mark('0', null, middle)], [middle, mark('10000', twice, last)], [last, mark('0', middle)],
+      [raised, mark('0', null, cancelledLast)], [cancelledLast, mark('40000', raised)], [returned, mark('0')],
+    ]);
+    const page = async (path: string) => (await read(gym, path)).items as { id: string; correction: unknown }[];
+    for (const path of ['/payments?view=ledger&limit=50', `/payments?view=ledger&limit=50&siteId=${gym.casa}`]) {
+      expect(new Map((await page(path)).map((item) => [item.id, item.correction]))).toEqual(expected);
+    }
+    const reversed = await page('/payments?view=ledger&limit=50&reversal=reversed');
+    expect(reversed).toHaveLength(7);
+    for (const { id, correction: seen } of reversed) {
+      expect(seen).toEqual(expected.get(id));
+      expect(seen).toMatchObject({ cashDueMinor: (await read(gym, `/payments/${id}`)).cashReturn.dueMinor });
+    }
+    for (const { id } of reversed) {
+      expect((await page(`/payments?view=ledger&limit=1&siteId=${gym.casa}&reversal=reversed&offset=${reversed.findIndex((item) => item.id === id)}`)))
+        .toMatchObject([{ id, correction: expected.get(id) }]);
+    }
+  });
+
+  it('says why a cancelled payment cannot be replaced', async () => {
+    const [gym, other] = [await createGym(admin), await createGym(admin)];
+    const unpaid = await register(gym, 'later');
+    const first = await collect(gym, unpaid.periodId);
+    await cancel(gym, first).expect(201);
+    await collect(gym, unpaid.periodId);
+    expect((await correction(gym, first)).replacement).toMatchObject({ terms: 'same', blocked: 'paid_again' });
+
+    const archived = await register(gym);
+    await cancel(gym, archived.paymentId).expect(201);
+    await admin`UPDATE app.customers SET archived_at = now() WHERE id = ${archived.memberId}`;
+    expect((await correction(gym, archived.paymentId)).replacement).toMatchObject({ terms: 'new', blocked: 'member_inactive' });
+
+    for (const user of [gym.hamza, gym.fatima, other.owner]) {
+      await memberApi(app, user, gym.org).get(`/payments/${first}/correction`).expect(403);
+    }
+    await memberApi(app, other.owner, other.org).get(`/payments/${first}/correction`).expect(404);
+  });
+
+  it('keeps the money at the site that received it when the member moved', async () => {
+    const gym = await createGym(admin);
+    const { memberId, paymentId } = await register(gym);
+    await cancel(gym, paymentId).expect(201);
+    await moveToRabat(gym, memberId);
+    expect((await correction(gym, paymentId)).replacement).toMatchObject({ blocked: 'return_first' });
+    await replace(gym, paymentId).expect(409);
+    expect(await admin`SELECT 1 FROM app.payments WHERE organization_id = ${gym.org}`).toHaveLength(1);
+
+    await giveBack(gym, paymentId).expect(201);
+    expect((await correction(gym, paymentId)).replacement).toMatchObject({ blocked: null });
+    const { body } = await replace(gym, paymentId, { heldMinor: '0' }).expect(201);
+    const second = String(body.payment.id);
+    await cancel(gym, second).expect(201);
+    await giveBack(gym, second, { staffMembershipId: gym.rabatStaff }).expect(201);
+    expect((await movements(admin, gym)).map(({ site, amount }) => ({ site, amount }))).toEqual([
+      { site: gym.casa, amount: PRICE }, { site: gym.casa, amount: `-${PRICE}` },
+      { site: gym.rabat, amount: PRICE }, { site: gym.rabat, amount: `-${PRICE}` },
+    ]);
+
+    const links = (user: string) => database.withIdentity(user, (tx) =>
+      tx.execute(sql`SELECT 1 FROM app.payment_replacements WHERE organization_id = ${gym.org}::uuid`));
+    expect(await read(gym, `/payments/${paymentId}`, gym.fatima)).toMatchObject({ replacedByPaymentId: null, cashReturn: null });
+    await memberApi(app, gym.fatima, gym.org).get(`/payments/${second}`).expect(404);
+    expect(await links(gym.fatima)).toHaveLength(0);
+    expect(await read(gym, `/payments/${second}`, gym.nadia)).toMatchObject({ replacesPaymentId: paymentId, cashReturn: null });
+    expect(await links(gym.nadia)).toHaveLength(1);
+  });
+
+  it.each([true, false])('replaces a payment cancelled before returns were saved (money noted as given back: %s)', async (noted) => {
+    const gym = await createGym(admin);
+    const { paymentId } = await register(gym);
+    await cancel(gym, paymentId).expect(201);
+    await admin.begin(async (tx) => {
+      await tx`SET LOCAL session_replication_role = replica`;
+      await tx`UPDATE app.payment_reversals SET cash_return_tracked = false WHERE payment_id = ${paymentId}`;
+    });
+    expect((await correction(gym, paymentId)).payment.cashReturn).toMatchObject({ status: 'not_recorded', dueMinor: PRICE });
+    expect(await listed(gym, paymentId)).toMatchObject({ cashDueMinor: PRICE, cashReturnTracked: false });
+    if (noted) await giveBack(gym, paymentId).expect(201);
+    const { body } = await replace(gym, paymentId, { heldMinor: noted ? '0' : PRICE }).expect(201);
+    expect(body.replaced.cashReturn).toMatchObject({ status: noted ? 'returned' : 'none', heldMinor: PRICE, dueMinor: '0' });
+    expect(await cashOf(gym, String(body.payment.id))).toEqual(noted ? [PRICE] : []);
+  });
+
+  it('AC3 and AC11 mark the payments in the owner lists until the money is given back', async () => {
+    const gym = await createGym(admin);
+    const { memberId, paymentId } = await register(gym);
+    const everywhere = async (id: string) => {
+      const [first, ...others] = await Promise.all([
+        '/payments?view=ledger', `/payments?view=ledger&siteId=${gym.casa}`, `/payments?memberId=${memberId}`,
+      ].map((path) => listed(gym, id, path)));
+      for (const other of others) expect(other).toEqual(first);
+      return first;
+    };
+    expect(await everywhere(paymentId)).toBeNull();
+    await cancel(gym, paymentId).expect(201);
+    const pending = { replacesPaymentId: null, replacedByPaymentId: null, cashDueMinor: PRICE, cashReturnTracked: true };
+    expect(await everywhere(paymentId)).toEqual(pending);
+    const { body } = await replace(gym, paymentId, await planAt(gym, 300)).expect(201);
+    const second = String(body.payment.id);
+    expect(await everywhere(paymentId)).toEqual({ ...pending, replacedByPaymentId: second, cashDueMinor: '5000' });
+    expect(await everywhere(second)).toEqual({ ...pending, replacesPaymentId: paymentId, cashDueMinor: '0' });
+    await giveBack(gym, paymentId, { amountMinor: '5000' }).expect(201);
+    expect(await everywhere(paymentId)).toMatchObject({ cashDueMinor: '0' });
+    const staff = (await read(gym, `/payments?memberId=${memberId}`, gym.fatima)).items as { correction: unknown }[];
+    expect(staff.map((item) => item.correction)).toEqual([null, null]);
   });
 
   describe('totals of the day', () => {

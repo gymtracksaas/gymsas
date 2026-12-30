@@ -37,6 +37,7 @@ import type { SelectedWorkspace } from '../me/selected-workspace.js';
 import { bindStaffAdminScope } from '../staff/staff-scope.js';
 import { runObservedDatabaseTransaction } from '../telemetry/telemetry.database.js';
 import { readReceiptDetails, type ReceiptDetails } from './receipt-details.js';
+import { readCorrection, type PaymentCorrection } from './payment-correction.js';
 import { periodQuote } from './quote.js';
 import type { FinancialQuery, PaymentQuery, PaymentState } from './validation.js';
 
@@ -195,6 +196,28 @@ function cashReturnColumn(scope: CustomerScope): SQL<CashReturn | null> {
   ) END`;
 }
 
+type ListedCorrection = {
+  replacesPaymentId: string | null;
+  replacedByPaymentId: string | null;
+  cashDueMinor: string;
+  cashReturnTracked: boolean;
+};
+
+const listedCorrection = sql<ListedCorrection | null>`marks.correction`;
+
+function listedCorrections(scope: CustomerScope, pageIds: SQL): SQL {
+  if (scope.role !== 'owner') return sql`(SELECT NULL::uuid AS payment_id, NULL::jsonb AS correction WHERE false) AS marks`;
+  return sql`(
+    SELECT mark.payment_id, jsonb_build_object(
+      'replacesPaymentId', mark.replaces_payment_id,
+      'replacedByPaymentId', mark.replaced_by_payment_id,
+      'cashDueMinor', mark.cash_due_minor::text,
+      'cashReturnTracked', mark.cash_return_tracked
+    ) AS correction
+    FROM private.payment_corrections(${scope.organizationId}::uuid, ARRAY(${pageIds})) AS mark
+  ) AS marks`;
+}
+
 function cashReturnResource(cashReturn: CashReturn | null | undefined): CashReturn | null {
   if (!cashReturn) return null;
   const { returned } = cashReturn;
@@ -234,7 +257,7 @@ function periodRows(
     .where(filters(scope, query));
 }
 
-async function firstLedgerPage(tx: DatabaseTransaction, organizationId: string, limit: number): Promise<PaymentRow[]> {
+async function firstLedgerPage(tx: DatabaseTransaction, scope: CustomerScope, limit: number): Promise<PaymentRow[]> {
   const rows = await tx.select({
     payment: {
       id: sql<string>`ledger.id`,
@@ -261,11 +284,18 @@ async function firstLedgerPage(tx: DatabaseTransaction, organizationId: string, 
       reason: sql<string>`ledger.reason`,
       reversedAt: sql`ledger.reversed_at`.mapWith(paymentReversals.reversedAt),
     },
+    correction: sql<ListedCorrection | null>`ledger.correction`,
     recordedByEmail: sql<string | null>`ledger.contact_email`,
     recordedByName: sql<string | null>`ledger.display_name`,
     recordedByRole: sql<'owner' | 'manager' | null>`ledger.collector_role`,
     recordedByMembershipId: sql<string | null>`ledger.collector_id`,
-  }).from(sql`(SELECT * FROM private.payment_ledger_first_page(${organizationId}::uuid, ${limit}::integer) LIMIT ${limit}::integer) AS ledger`)
+  }).from(sql`(
+    WITH page AS MATERIALIZED (
+      SELECT * FROM private.payment_ledger_first_page(${scope.organizationId}::uuid, ${limit}::integer) LIMIT ${limit}::integer
+    )
+    SELECT page.*, marks.correction FROM page
+    LEFT JOIN ${listedCorrections(scope, sql`SELECT page.id FROM page`)} ON marks.payment_id = page.id
+  ) AS ledger`)
     .leftJoin(customers, and(
       sql`${customers.organizationId} = ledger.organization_id`,
       sql`${customers.id} = ledger.member_id`,
@@ -290,7 +320,7 @@ function ledgerPage(tx: DatabaseTransaction, scope: CustomerScope, query: Paymen
   if (query.view === 'ledger' && scope.role === 'owner' && !needsPeriodJoin && !filtersReceivedDate &&
       !query.siteId && !query.periodId && !query.recordedByAuthUserId && !query.reversal &&
       !query.afterId && !query.beforeId && query.offset === 0) {
-    return firstLedgerPage(tx, scope.organizationId, query.limit + 1);
+    return firstLedgerPage(tx, scope, query.limit + 1);
   }
 
   const base = tx
@@ -355,7 +385,7 @@ function ledgerPage(tx: DatabaseTransaction, scope: CustomerScope, query: Paymen
     where ${paymentReversals.organizationId} = ${payments.organizationId}
       and ${paymentReversals.paymentId} = ${payments.id}
   )`;
-  const rows = base
+  const rows = tx.$with('ledger_page').as(base
     .where(and(
       pageFilters,
       query.reversal === undefined ? undefined : query.reversal === 'reversed' ? reversed : sql`not ${reversed}`,
@@ -366,10 +396,10 @@ function ledgerPage(tx: DatabaseTransaction, scope: CustomerScope, query: Paymen
     ))
     .orderBy(direction(payments.recordedAt), direction(payments.id))
     .limit(query.limit + 1)
-    .offset(query.offset)
-    .as('ledger_page');
+    .offset(query.offset));
   const collector = paymentCollector(tx, rows.payment);
   return tx
+    .with(rows)
     .select({
       payment: { ...rows.payment },
       collectionSiteId: collectionSites.id,
@@ -378,6 +408,7 @@ function ledgerPage(tx: DatabaseTransaction, scope: CustomerScope, query: Paymen
       memberCode: customers.memberCode,
       state: visiblePeriodState(),
       reversal: paymentReversals,
+      correction: listedCorrection,
       recordedByEmail: collector.contactEmail,
       recordedByName: collector.displayName,
       recordedByRole: collector.role,
@@ -426,6 +457,7 @@ function ledgerPage(tx: DatabaseTransaction, scope: CustomerScope, query: Paymen
         eq(customers.id, membershipPeriods.customerId),
       ),
     )
+    .leftJoin(listedCorrections(scope, sql`SELECT ${rows.payment.id} FROM ${rows}`), sql`marks.payment_id = ${rows.payment.id}`)
     .leftJoinLateral(collector, sql`true`)
     .orderBy(direction(rows.payment.recordedAt), direction(rows.payment.id));
 }
@@ -561,6 +593,7 @@ type PaymentRow = {
   memberCode: number | null;
   state: PaymentState | null;
   reversal: typeof paymentReversals.$inferSelect | null;
+  correction?: ListedCorrection | null;
   recordedByEmail: string | null;
   recordedByName: string | null;
   recordedByRole: 'owner' | 'manager' | null;
@@ -597,6 +630,17 @@ async function paymentResources(
     readReceiptDetails(tx, scope.organizationId, hidden),
   );
   return rows.map((row) => paymentResource(row, receipts.get(row.payment.id) ?? null));
+}
+
+async function listedPayments(
+  tx: DatabaseTransaction,
+  scope: CustomerScope,
+  rows: PaymentRow[],
+  limit: number,
+  budget?: IdentityReadBudget,
+) {
+  const resources = await paymentResources(tx, scope, rows, limit, budget);
+  return resources.map((resource, index) => ({ ...resource, correction: rows[index]?.correction ?? null }));
 }
 
 function paymentResource(row: PaymentRow, receiptDetails: ReceiptDetails | null) {
@@ -1410,7 +1454,7 @@ export class FinancialReadService {
           const pageRows = await runObservedDatabaseTransaction('payments_ledger_page', async () =>
             ledgerPage(tx, scope, query),
           );
-          const rows = await paymentResources(tx, scope, pageRows, query.limit, budget);
+          const rows = await listedPayments(tx, scope, pageRows, query.limit, budget);
           if (collectorId === undefined) return { rows, selectedCollector: undefined };
           const first = rows[0]?.recordedBy;
           if (first) return { rows, selectedCollector: first.identified ? ledgerCollector(collectorId, first) : null };
@@ -1584,6 +1628,26 @@ export class FinancialReadService {
 
   async payment(user: AuthenticatedUser, organizationId: string, id: string) {
     return this.paymentForRequest(user, () => ({ organizationId: organizationHeader(organizationId), id: uuid(id) }));
+  }
+
+  async correctionForRequest(
+    user: AuthenticatedUser,
+    input: () => { organizationId: string; id: string },
+    budget?: IdentityReadBudget,
+  ): Promise<{ payment: Awaited<ReturnType<typeof readPayment>> } & PaymentCorrection> {
+    try {
+      return await this.credentialGate.withAllowedIdentityRead(user, async (tx) => {
+        const { organizationId, id } = input();
+        const scope = await resolveScope(tx, user.id, organizationId);
+        await bindStaffAdminScope(tx, scope);
+        const payment = await readPayment(tx, scope, id, budget);
+        await reserveReadStatement(tx, budget);
+        return { payment, ...await readCorrection(tx, scope, user.id, payment) };
+      }, budget);
+    } catch (error) {
+      if (error instanceof CredentialGateReadException) throw error;
+      throw translateCustomerDatabaseError(error);
+    }
   }
 
   async paymentForRequest(
