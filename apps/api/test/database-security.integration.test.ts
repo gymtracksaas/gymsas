@@ -661,6 +661,7 @@ it('returns the organization workspace with exact detail-read parity in one snap
       memberCount: 0,
       lastActivityAt: null,
     },
+    suspension: null,
   });
 });
 
