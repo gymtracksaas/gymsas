@@ -1234,6 +1234,30 @@ export async function inspectCatalog(tx, creatorContract = 'dev') {
             AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog']
             AND has_function_privilege('gymtrack_runtime', p.oid, 'EXECUTE')
             AND NOT has_function_privilege('gymtrack_archive', p.oid, 'EXECUTE'))
+          AND NOT (${history.some(row => row.version === '20261230023000')}
+            AND p.proname = 'coverage_batch_members'
+            AND pg_get_function_identity_arguments(p.oid) = 'p_organization_id uuid, p_member_ids uuid[]'
+            AND p.pronargs = 2 AND p.pronargdefaults = 0 AND p.proretset
+            AND p.prorettype = 'record'::regtype AND NOT p.prosecdef AND p.provolatile = 's'
+            AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog']
+            AND NOT has_function_privilege('gymtrack_runtime', p.oid, 'EXECUTE')
+            AND NOT has_function_privilege('gymtrack_archive', p.oid, 'EXECUTE'))
+          AND NOT (${history.some(row => row.version === '20261230023000')}
+            AND p.proname = 'preview_coverage_batch'
+            AND pg_get_function_identity_arguments(p.oid) = 'p_organization_id uuid, p_plan_id uuid, p_end_date date, p_member_ids uuid[]'
+            AND p.pronargs = 4 AND p.pronargdefaults = 0 AND NOT p.proretset
+            AND p.prorettype = 'jsonb'::regtype AND p.prosecdef AND p.provolatile = 's'
+            AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog']
+            AND has_function_privilege('gymtrack_runtime', p.oid, 'EXECUTE')
+            AND NOT has_function_privilege('gymtrack_archive', p.oid, 'EXECUTE'))
+          AND NOT (${history.some(row => row.version === '20261230023000')}
+            AND p.proname = 'assign_coverage_batch'
+            AND pg_get_function_identity_arguments(p.oid) = 'p_organization_id uuid, p_plan_id uuid, p_end_date date, p_member_ids uuid[]'
+            AND p.pronargs = 4 AND p.pronargdefaults = 0 AND NOT p.proretset
+            AND p.prorettype = 'jsonb'::regtype AND p.prosecdef AND p.provolatile = 'v'
+            AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog']
+            AND has_function_privilege('gymtrack_runtime', p.oid, 'EXECUTE')
+            AND NOT has_function_privilege('gymtrack_archive', p.oid, 'EXECUTE'))
           AND NOT (p.proname IN (
             'require_credential_gate_transition',
             'require_credential_intent_transition'
