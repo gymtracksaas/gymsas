@@ -30,6 +30,7 @@ info:
     Core customer-domain list responses are {items, limit, offset, hasMore} (the
     membership-deadlines list in docs/api/memberships.md returns {items, hasMore}).
     There is no total: hasMore is computed by fetching one extra authorized row.
+    The one exception is unpaidTotal, the money summary of view=unpaid.
     GET /members allows only limit, offset, q, siteId, status, plus the optional
     autoArchive=true marker for owners when automatic archive is enabled.
     GET /members/{memberId} allows only include.
@@ -2943,7 +2944,7 @@ components:
           type: array
           items: { $ref: "#/components/schemas/MembershipDeadline" }
         hasMore: { type: boolean }
-        total:
+        unpaidTotal:
           description: Number and amount of every row of the filter, not only of this page. Sent only with view=unpaid.
           type: object
           additionalProperties: false
@@ -4294,7 +4295,8 @@ components:
       description: >-
         True when at least one further authorized row exists beyond limit+offset,
         computed by fetching one extra authorized row under the same authorized
-        predicate. There is deliberately no total count in any list response.
+        predicate. There is deliberately no total count in any list response,
+        except the money summary unpaidTotal of the unpaid membership deadlines.
     MemberPage:
       type: object
       additionalProperties: false

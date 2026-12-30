@@ -180,7 +180,7 @@ Migration `20261230023000` must be applied before the API that uses it.
 
 ## Deadlines list
 
-`GET /membership-deadlines` returns `200 { items, hasMore }`, plus `total` for `unpaid`.
+`GET /membership-deadlines` returns `200 { items, hasMore }`, plus `unpaidTotal` for `unpaid`.
 
 Two lists serve the Échéances screen. **À encaisser** (`unpaid`) holds money: only unpaid
 periods that staff recorded. **À renouveler** (`renewal`) holds memberships that end soon or
@@ -201,7 +201,7 @@ Dashboard and the previous web version.
   `imported: true`, `paymentState: "review"`, `periodId: null` and `amountMinor: null`.
 - **`unpaid` and `renewal`** also send `ended` and `daysPast`: the days from `date` to the
   site's current date, 0 today and negative in the future.
-- **Total:** `total: { count, amountMinor }` covers the whole filter and only the sites of the
+- **Total:** `unpaidTotal: { count, amountMinor }` covers the whole filter and only the sites of the
   caller. The same statement computes it. Only an empty page after the first one, such as after
   the last line of a page was paid, reads it with one more statement.
 - **Independent gates:** plan name needs effective `plans.read` and the period

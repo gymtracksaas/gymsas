@@ -177,7 +177,7 @@ export function deadlinePage(value: unknown): { items: Deadline[]; hasMore: bool
 
 export function deadlineList(value: unknown): { items: Deadline[]; hasMore: boolean; total: DeadlineTotal | null } {
   const page = deadlinePage(value);
-  const { total } = value as Record<string, unknown>;
+  const { unpaidTotal: total } = value as Record<string, unknown>;
   if (total === undefined) return { ...page, total: null };
   if (!total || typeof total !== "object") throw new Error("Invalid deadline total");
   const { count, amountMinor } = total as Record<string, unknown>;

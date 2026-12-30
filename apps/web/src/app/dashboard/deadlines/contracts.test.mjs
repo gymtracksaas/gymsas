@@ -229,7 +229,7 @@ test("deadline rows need the member, the site and an exact amount still owed", (
 });
 
 test("the total of the list is exact, and an API without a total stays valid", () => {
-  const read = (total) => deadlineList({ items: [], hasMore: false, ...(total === undefined ? {} : { total }) }).total;
+  const read = (total) => deadlineList({ items: [], hasMore: false, ...(total === undefined ? {} : { unpaidTotal: total }) }).total;
   assert.deepEqual(read({ count: 60, amountMinor: "1200000" }), { count: 60, amountMinor: "1200000" });
   assert.equal(read(), null);
   for (const wrong of [null, 60, {}, { count: "60", amountMinor: "1" }, { count: -1, amountMinor: "1" }, { count: 1, amountMinor: 1 }, { count: 1, amountMinor: "1.5" }]) {

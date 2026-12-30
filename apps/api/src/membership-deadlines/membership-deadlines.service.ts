@@ -50,7 +50,7 @@ export type DeadlineRow = {
 export type DeadlinePreviewPage = {
   items: DeadlineRow[];
   hasMore: boolean;
-  total?: DeadlineTotal;
+  unpaidTotal?: DeadlineTotal;
 };
 
 type DeadlineTotal = { count: number; amountMinor: string };
@@ -162,14 +162,6 @@ function deadlineRows(
   const byPeriod = showsUnpaidPeriods(filters.view);
   const latestFirst = filters.view === 'expired' || (filters.view === 'renewal' && filters.ends !== 'soon');
   const date = byPeriod ? membershipPeriods.dueDate : memberships.endDate;
-  const dayColumns = {
-    daysPast: sql<number>`(${today} - ${date})`.as('days_past'),
-    ended: membershipEnded().as('ended'),
-  };
-  const totalColumns = {
-    totalCount: sql<number>`(count(*) OVER ())::int`.as('total_count'),
-    totalMinor: sql<string>`(sum(${membershipPeriods.priceMinor}) OVER ())::text`.as('total_minor'),
-  };
   const planEffective = isCustomerPermissionEffective(
     scope,
     { resource: 'membership-plans', permission: 'plans.read' },
@@ -198,8 +190,14 @@ function deadlineRows(
     memberId: memberships.customerId,
     siteId: memberships.siteId,
     amountMinor: sql<string | null>`CASE WHEN ${membershipPeriods.status} = 'expected' AND ${periodSettlements.id} IS NULL THEN ${membershipPeriods.priceMinor}::text END`,
-    ...(filters.view === 'unpaid' || filters.view === 'renewal' ? dayColumns : {} as typeof dayColumns),
-    ...(totals ? totalColumns : {} as typeof totalColumns),
+    ...(filters.view === 'unpaid' || filters.view === 'renewal' ? {
+      daysPast: sql<number>`(${today} - ${date})`.as('days_past'),
+      ended: membershipEnded().as('ended'),
+    } : {}),
+    ...(totals ? {
+      totalCount: sql<number>`(count(*) OVER ())::int`.as('total_count'),
+      totalMinor: sql<string>`(sum(${membershipPeriods.priceMinor}) OVER ())::text`.as('total_minor'),
+    } : {}),
   })
     .from(memberships)
     .innerJoin(sites, and(eq(sites.organizationId, memberships.organizationId), eq(sites.id, memberships.siteId)))
@@ -739,7 +737,7 @@ export class MembershipDeadlinesService {
     const result = deadlinePage(rows.map(({ totalCount: _count, totalMinor: _minor, ...item }) => item), page);
     if (!totals) return result;
     const [counted] = rows.length || page.offset === 0 ? rows : await read(1, 0);
-    return { ...result, total: totalOf(counted) };
+    return { ...result, unpaidTotal: totalOf(counted) };
   }
 
   async exportForRequest(

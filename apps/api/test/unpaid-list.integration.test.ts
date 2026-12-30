@@ -92,7 +92,7 @@ describe('money to collect and memberships to renew on real PostgreSQL', () => {
     (await memberApi(app, user, gym.org).get(`/membership-deadlines?${query}`).expect(200)).body;
   const send = (gym: Gym, path: string, body: object) =>
     memberApi(app, gym.owner, gym.org).post(path).set('Idempotency-Key', randomUUID()).send(body);
-  const total = async (gym: Gym) => (await list(gym, 'view=unpaid')).total;
+  const total = async (gym: Gym) => (await list(gym, 'view=unpaid')).unpaidTotal;
   const register = async (gym: Gym, payment: 'cash' | 'later') => {
     const { body } = await send(gym, '/members/register-and-collect', {
       siteId: gym.sites.casa, firstName: 'Omar', lastName: 'Alami', planId: gym.plan, price: '200.00', payment, ...oneMonth(await day(-3)),
@@ -121,17 +121,17 @@ describe('money to collect and memberships to renew on real PostgreSQL', () => {
   it('AC1, AC2, AC3 and AC12 separate an ended membership from the amounts that staff recorded', async () => {
     const gym = await createGym();
     const ended = await endingIn(gym, -5);
-    expect(await list(gym, 'view=unpaid')).toEqual({ items: [], hasMore: false, total: { count: 0, amountMinor: '0' } });
+    expect(await list(gym, 'view=unpaid')).toEqual({ items: [], hasMore: false, unpaidTotal: { count: 0, amountMinor: '0' } });
     const renewal = await list(gym, 'view=renewal');
     expect(renewal.items).toMatchObject([{ membershipId: ended.membershipId, amountMinor: null, ended: true, daysPast: 5 }]);
-    expect(renewal).not.toHaveProperty('total');
+    expect(renewal).not.toHaveProperty('unpaidTotal');
 
     const today = await addUnpaid(gym, 0);
     expect(await total(gym)).toEqual({ count: 1, amountMinor: '20000' });
     const yesterday = await addUnpaid(gym, -1);
     const later = await addUnpaid(gym, 5);
     await admin`UPDATE app.membership_plans SET price = 250 WHERE id = ${gym.plan}`;
-    const { items, total: all } = await list(gym, 'view=unpaid');
+    const { items, unpaidTotal: all } = await list(gym, 'view=unpaid');
     expect(items.map(({ periodId, daysPast, paymentState, amountMinor }) => [periodId, daysPast, paymentState, amountMinor])).toEqual([
       [yesterday.periodId, 1, 'overdue', '20000'], [today.periodId, 0, 'unpaid', '20000'], [later.periodId, -5, 'unpaid', '20000'],
     ]);
@@ -142,7 +142,7 @@ describe('money to collect and memberships to renew on real PostgreSQL', () => {
     const gym = await createGym();
     for (const dueIn of [3, 0, -1, -7, -8, -30, -31]) await addUnpaid(gym, dueIn);
     for (const [late, days] of [['1-7', [7, 1]], ['8-30', [30, 8]], ['over-30', [31]]] as const) {
-      const { items, total: filtered } = await list(gym, `view=unpaid&late=${late}`);
+      const { items, unpaidTotal: filtered } = await list(gym, `view=unpaid&late=${late}`);
       expect(items.map(({ daysPast }) => daysPast), late).toEqual(days);
       expect(filtered, late).toEqual({ count: days.length, amountMinor: String(days.length * PRICE) });
     }
@@ -170,7 +170,7 @@ describe('money to collect and memberships to renew on real PostgreSQL', () => {
     const seen = new Set<string | null>();
     for (const [offset, size] of [[0, 25], [25, 25], [50, 10], [75, 0]]) {
       const page = await list(gym, `view=unpaid&limit=25&offset=${offset}`);
-      expect([page.items.length, page.total], String(offset)).toEqual([size, all]);
+      expect([page.items.length, page.unpaidTotal], String(offset)).toEqual([size, all]);
       for (const item of page.items) {
         expect(item).not.toHaveProperty('totalCount');
         seen.add(item.periodId);
@@ -232,7 +232,7 @@ describe('money to collect and memberships to renew on real PostgreSQL', () => {
     expect(await total(gym)).toEqual({ count: 0, amountMinor: '0' });
     await send(gym, `/members/${memberId}/return`, {}).expect(200);
     expect(await list(gym, 'view=unpaid')).toEqual(before);
-    expect(before.total).toEqual({ count: 1, amountMinor: '20000' });
+    expect(before.unpaidTotal).toEqual({ count: 1, amountMinor: '20000' });
   });
 
   it('AC8 and AC14 count only the sites of the caller and refuse everyone else', async () => {
@@ -243,9 +243,9 @@ describe('money to collect and memberships to renew on real PostgreSQL', () => {
     expect(await total(gym)).toEqual({ count: 2, amountMinor: '40000' });
     const one = { count: 1, amountMinor: '20000' };
     for (const [user, periodId] of [[gym.staff.desk, casa.periodId], [gym.staff.rabatDesk, rabat.periodId]]) {
-      expect(await list(gym, 'view=unpaid', user)).toMatchObject({ items: [{ periodId }], total: one });
+      expect(await list(gym, 'view=unpaid', user)).toMatchObject({ items: [{ periodId }], unpaidTotal: one });
     }
-    expect(await list(gym, `view=unpaid&siteId=${gym.sites.rabat}`)).toMatchObject({ items: [{ periodId: rabat.periodId }], total: one });
+    expect(await list(gym, `view=unpaid&siteId=${gym.sites.rabat}`)).toMatchObject({ items: [{ periodId: rabat.periodId }], unpaidTotal: one });
     for (const [user, query] of [
       [gym.staff.withoutPeriods, 'view=unpaid'], [neighbour.owner, 'view=unpaid'], [neighbour.owner, 'view=renewal'],
       [gym.staff.desk, `view=unpaid&siteId=${gym.sites.rabat}`], [gym.owner, `view=unpaid&siteId=${neighbour.sites.casa}`],

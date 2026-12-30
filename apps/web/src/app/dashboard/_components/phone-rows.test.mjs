@@ -42,7 +42,7 @@ async function screen(file, organization, items, query = {}, total = undefined) 
       return new Response([{ workspace }, { ledger: { items, hasMore: false } }].map((frame) => `${JSON.stringify(frame)}\n`).join(""),
         { headers: { "content-type": "application/x-ndjson" } });
     }
-    return Response.json({ data: { items, hasMore: false, total }, workspace }, { headers: { "x-gymtrack-workspace": "selected" } });
+    return Response.json({ data: { items, hasMore: false, unpaidTotal: total }, workspace }, { headers: { "x-gymtrack-workspace": "selected" } });
   };
   const html = await renderDashboardFile(file, "default", { searchParams: Promise.resolve({ organization: organization.id, ...query }) });
   assert.equal(requests.length, 1, "phone and desktop share one read");
