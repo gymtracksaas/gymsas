@@ -1,3 +1,4 @@
+import { receiptSnapshotColumn, type ReceiptSnapshot } from './receipt-snapshot.js';
 import { randomBytes, randomUUID, scrypt, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
 import { and, eq, sql } from 'drizzle-orm';
@@ -98,6 +99,7 @@ export type RecordedCashPayment = {
   receivedAt: Date;
   recordedAt: Date;
   priceChange?: PaidPrices;
+  snapshot?: ReceiptSnapshot;
 };
 
 type PaymentPriceChange = PriceChange & { memberId: string; membershipId: string };
@@ -147,14 +149,16 @@ export async function recordCashPayment(tx: DatabaseTransaction, organizationId:
     (id,organization_id,membership_period_id,amount_minor,received_at,recorded_by_auth_user_id,collected_site_id)
     VALUES (${id},${organizationId},${periodId},${amountMinor},now(),${actorId},${siteId})`));
   }
-  await runObservedDatabaseTransaction('settlement_insert', () => tx.execute(sql`INSERT INTO app.period_settlements
-    (organization_id,membership_period_id,payment_id) VALUES (${organizationId},${periodId},${id})`));
+  const [settled] = await runObservedDatabaseTransaction('settlement_insert', () => tx.execute<{ snapshot: ReceiptSnapshot | null }>(sql`INSERT INTO app.period_settlements
+    (organization_id,membership_period_id,payment_id) VALUES (${organizationId},${periodId},${id})
+    RETURNING ${receiptSnapshotColumn(organizationId,id)} AS snapshot`));
   return {
     id,
     amountMinor: paidPrices?.finalMinor ?? String(amountMinor),
     receivedAt: recordedAt,
     recordedAt,
     ...(paidPrices ? { priceChange: paidPrices } : {}),
+    ...(settled?.snapshot ? { snapshot: settled.snapshot } : {}),
   };
 }
 

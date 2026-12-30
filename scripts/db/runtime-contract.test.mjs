@@ -364,6 +364,11 @@ selectedColumns['20261231113000'] = {
   ...selectedColumns['20261231093000'],
   'app.member_fee_payments': ['id','organization_id','customer_id','fee_id','payment_id','payment_position','name','quantity','unit_minor','amount_minor','once_only','source_period_id','recorded_at','cancelled_at'],
 };
+selectedColumns['20261231133000'] = {
+  ...selectedColumns['20261231113000'],
+  'app.payment_receipts': ['organization_id','payment_id','receipt_number','member_id','member_name','member_first_name','member_last_name','member_code','gym_name','collected_site_id','site_name','collector_name','source_period_id','plan_name','period_start','period_end','membership_free','names_copied_on'],
+};
+
 
 
 test('financial indexes and policy changes retain all reviewed column grants', () => {

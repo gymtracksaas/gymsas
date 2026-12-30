@@ -166,6 +166,7 @@ function LedgerRow({ item, organizationId, siteName, timeZone, canReverse }: {
     <tr aria-label={`${formatMad(item.amountMinor)} · ${received}`} className={phoneRows.row}>
       <td className={`${phoneRows.cell} ${phoneRows.wide} sm:whitespace-nowrap`}><time dateTime={item.receivedAt}>{received}</time></td>
       <td className={`${phoneRows.cell} font-semibold tabular-nums max-sm:order-first max-sm:text-base sm:text-right sm:whitespace-nowrap`}>{formatMad(item.amountMinor)}
+        {item.receiptNumber ? <span className="block text-xs font-normal text-muted-foreground">Reçu {item.receiptNumber}</span> : null}
         {item.insuranceAmountMinor ? <span className="block text-xs font-normal text-muted-foreground">
           Assurance : {formatMad(item.insuranceAmountMinor)}
           {item.membershipId ? <> · Abonnement : {formatMad((BigInt(item.amountMinor) - BigInt(item.insuranceAmountMinor) - feesTotal(item.fees)).toString())}</> : null}

@@ -1,3 +1,4 @@
+import { readReceiptSnapshot } from '../payments/receipt-snapshot.js';
 import { randomUUID } from 'node:crypto';
 import { sql, type SQL, type SQLWrapper } from 'drizzle-orm';
 import { recordAuditEvent } from '../admin-provisioning/admin-audit.service.js';
@@ -90,9 +91,10 @@ export async function recordCollectedInsurance(tx: DatabaseTransaction, scope: C
       history: { category: 'payment', siteId, memberId, personal: { reason: priceChange.reason } },
     });
   }
+  const snapshot = await readReceiptSnapshot(tx, scope.organizationId, id);
   const recorded = result.recordedAt instanceof Date ? result.recordedAt : new Date(result.recordedAt);
   return {
-    id, receivedAt: recorded, recordedAt: recorded, ...(insurance ? { insurance } : {}), ...(fees.length ? { fees } : {}), membershipPaid: payMembership,
+    id, receivedAt: recorded, recordedAt: recorded, ...(snapshot ? { snapshot } : {}), ...(insurance ? { insurance } : {}), ...(fees.length ? { fees } : {}), membershipPaid: payMembership,
     amountMinor: (BigInt(insurance?.priceMinor ?? '0') + fees.reduce((sum, fee) => sum + BigInt(fee.amountMinor), 0n) + (payMembership ? BigInt(changedMinor ?? membershipMinor) : 0n)).toString(),
     ...(changedMinor === null ? {} : { priceChange: { originalMinor: membershipMinor, finalMinor: changedMinor } }),
   };

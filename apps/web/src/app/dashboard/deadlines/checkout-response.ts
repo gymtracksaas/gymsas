@@ -1,3 +1,4 @@
+import { parseReceiptSnapshot, receiptSnapshotFields } from './receipt-number.ts';
 import { feesTotal, parsePaidFees } from '../_lib/fee-confirmation.ts';
 import type { CustomerApiResult, CustomerFailure } from "@/lib/api/customer-api";
 import type { MeContextOrganization } from "@/lib/api/me-context";
@@ -63,7 +64,7 @@ function receiptFields(row: Record<string, unknown>, reversed: boolean) {
   const fees = row.fees === undefined ? undefined : parsePaidFees(row.fees);
   if (feesTotal(fees) > BigInt(amount)) throw Error("Invalid fee amount");
   const { membershipAmount, insuranceAmountMinor } = membershipReceiptAmount((BigInt(amount) - feesTotal(fees)).toString(), row.insuranceAmountMinor);
-  return { id: string(row.id), amount, receivedAt: string(row.receivedAt), reversed, ...paidPricesField(row.priceChange, membershipAmount, row.offer),
+  return { ...receiptSnapshotFields(row), ...(row.receiptSnapshot ? { receiptSnapshot: parseReceiptSnapshot(row.receiptSnapshot) } : {}), id: string(row.id), amount, receivedAt: string(row.receivedAt), reversed, ...paidPricesField(row.priceChange, membershipAmount, row.offer),
     ...(insuranceAmountMinor ? { insuranceAmountMinor } : {}), ...(fees?.length ? { fees } : {}) };
 }
 
@@ -136,6 +137,7 @@ function checkoutReceipt(value: unknown) {
   if (feesTotal(fees) > BigInt(amount)) throw Error("Invalid fee amount");
   const { membershipAmount, insuranceAmountMinor } = membershipReceiptAmount((BigInt(amount) - feesTotal(fees)).toString(), data.insuranceAmountMinor);
   const saved: PaymentReceipt = {
+    ...receiptSnapshotFields(data), ...(data.receiptSnapshot ? { receiptSnapshot: parseReceiptSnapshot(data.receiptSnapshot) } : {}),
     id: string(data.id), amount, receivedAt: string(data.receivedAt), reversed: data.reversed,
     ...paidPricesField(data.priceChange, membershipAmount),
     ...(insuranceAmountMinor ? { insuranceAmountMinor } : {}), ...(fees?.length ? { fees } : {}),

@@ -1,4 +1,5 @@
 import { and, asc, desc, eq, sql } from 'drizzle-orm';
+import { receiptSnapshotColumn, receiptSnapshotFields, type ReceiptSnapshot } from './receipt-snapshot.js';
 import type { PaidFee } from '../fees/fee-collection.js';
 import { conflict } from './calendar.js';
 import { paidPricesColumn, type PaidPrices } from './price-change.js';
@@ -37,6 +38,10 @@ export type ReceiptInsurance = {
 export type CashReceipt = {
   membershipId: string;
   paymentId: string | null;
+  receiptNumber?: string;
+  gymName?: string;
+  collectorName?: string;
+  namesCopiedOn?: string;
   exempt: boolean;
   member: {
     id: string;
@@ -77,34 +82,37 @@ export function buildImmediateCashReceipt(input: {
   membership: { id: string; startDate: string; endDate: string };
   period: { status: string; createdAt: Date; offer?: PaidOffer };
   payment: { id: string; amountMinor: string | bigint; recordedAt: Date; priceChange?: PaidPrices;
-    insurance?: Omit<ReceiptInsurance, 'membershipPaid'>; fees?: PaidFee[]; membershipPaid?: boolean } | null;
+    insurance?: Omit<ReceiptInsurance, 'membershipPaid'>; fees?: PaidFee[]; membershipPaid?: boolean; snapshot?: ReceiptSnapshot } | null;
 }): CashReceipt {
   const insurance = input.payment?.insurance && {
     priceMinor: input.payment.insurance.priceMinor, kind: input.payment.insurance.kind,
     startsOn: input.payment.insurance.startsOn, endsOn: input.payment.insurance.endsOn, membershipPaid: input.payment.membershipPaid === true,
   };
   const fees = input.payment?.fees;
+  const snapshot = input.payment?.snapshot;
   const exempt = input.period.status === 'exempt' && !insurance && !fees?.length;
   return {
     membershipId: input.membership.id,
     paymentId: exempt ? null : input.payment?.id ?? null,
     exempt,
+    ...receiptSnapshotFields(snapshot),
     member: {
       id: input.member.id,
       ...publicMemberNames(input.member),
+      ...(snapshot ? { fullName: snapshot.memberName, firstName: snapshot.memberFirstName ?? '', lastName: snapshot.memberLastName ?? '' } : {}),
       phone: input.member.phone,
       memberNumber: formatMemberNumber(input.member.memberNumber),
-      memberCode: String(input.member.memberCode),
+      memberCode: snapshot?.memberCode ?? String(input.member.memberCode),
     },
-    site: { id: input.site.id, name: input.site.name },
+    site: { id: input.site.id, name: snapshot?.siteName ?? input.site.name },
     plan: {
       id: input.plan.id,
-      name: input.plan.name,
+      name: snapshot?.planName ?? input.plan.name,
       durationMonths: input.plan.durationMonths,
     },
-    startDate: input.membership.startDate,
-    endDate: input.membership.endDate,
-    nextPaymentDate: input.membership.endDate,
+    startDate: snapshot?.periodStart ?? input.membership.startDate,
+    endDate: snapshot?.periodEnd ?? input.membership.endDate,
+    nextPaymentDate: snapshot?.periodEnd ?? input.membership.endDate,
     amountMinor: exempt || !input.payment ? '0' : String(input.payment.amountMinor),
     currency: 'MAD',
     recordedAt: (exempt || !input.payment ? input.period.createdAt : input.payment.recordedAt).toISOString(),
@@ -133,6 +141,7 @@ export async function readCashResult(tx: DatabaseTransaction, scope: CustomerSco
     plan: { id: membershipPlans.id, name: membershipPlans.name, durationMonths: membershipPlans.durationMonths },
     period: { id: membershipPeriods.id, status: membershipPeriods.status, createdAt: membershipPeriods.createdAt },
     payment: { id: payments.id, amountMinor: payments.amountMinor, recordedAt: payments.recordedAt },
+    snapshot: receiptSnapshotColumn(memberships.organizationId,payments.id),
     priceChange: paidPricesColumn(),
     offer: paidOfferColumn(),
     fees: sql<PaidFee[] | null>`(SELECT jsonb_agg(jsonb_build_object('id',fee.fee_id,'name',fee.name,'quantity',fee.quantity,'unitMinor',fee.unit_minor::text,'amountMinor',fee.amount_minor::text) ORDER BY fee.payment_position) FROM app.member_fee_payments fee WHERE fee.organization_id = ${memberships.organizationId} AND fee.payment_id = ${payments.id})`,
@@ -155,7 +164,7 @@ export async function readCashResult(tx: DatabaseTransaction, scope: CustomerSco
     .orderBy(...currentPeriodFirst(), asc(payments.recordedAt), asc(payments.id))
     .limit(1);
   if (!row) throw new CustomerDomainError('NOT_FOUND');
-  const { membership, member, site, plan, period, payment, priceChange, offer, insurance, fees, membershipPaid } = row;
+  const { membership, member, site, plan, period, payment, priceChange, offer, insurance, fees, membershipPaid, snapshot } = row;
   if (!period) conflict();
   const siteName = site.name
     ?? (payment ? (await readReceiptDetails(tx, scope.organizationId, [payment.id])).get(payment.id)?.siteName : undefined);
@@ -165,16 +174,18 @@ export async function readCashResult(tx: DatabaseTransaction, scope: CustomerSco
     membershipId: membership.id,
     paymentId: exempt ? null : payment?.id ?? null,
     exempt,
+    ...receiptSnapshotFields(snapshot),
     member: {
       id: member.id, ...publicMemberNames(member),
+      ...(snapshot ? { fullName: snapshot.memberName, firstName: snapshot.memberFirstName ?? '', lastName: snapshot.memberLastName ?? '' } : {}),
       phone: member.phone, memberNumber: formatMemberNumber(member.memberNumber),
-      memberCode: String(member.memberCode),
+      memberCode: snapshot?.memberCode ?? String(member.memberCode),
     },
     site: { id: site.id, name: siteName },
     plan: { id: plan.id, name: plan.name, durationMonths: plan.durationMonths },
-    startDate: membership.startDate,
-    endDate: membership.endDate,
-    nextPaymentDate: membership.endDate,
+    startDate: snapshot?.periodStart ?? membership.startDate,
+    endDate: snapshot?.periodEnd ?? membership.endDate,
+    nextPaymentDate: snapshot?.periodEnd ?? membership.endDate,
     amountMinor: exempt || !payment ? '0' : payment.amountMinor.toString(),
     currency: 'MAD',
     recordedAt: (exempt || !payment ? period.createdAt : payment.recordedAt).toISOString(),

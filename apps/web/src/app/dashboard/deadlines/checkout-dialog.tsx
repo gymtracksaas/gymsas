@@ -364,7 +364,7 @@ export default function CheckoutDialog({ capabilities, task, dismiss, onCloseAut
       {!showCode && receipt?.priceChange && !summary && <div className="px-4 pt-3"><QuoteLines paid={receipt.priceChange} /></div>}
       {!showCode && receipt?.insuranceAmountMinor && !summary && <p className="px-4 pt-3 text-sm">Assurance : <strong>{formatMad(receipt.insuranceAmountMinor)}</strong> · Abonnement : {formatMad((BigInt(receipt.amount) - BigInt(receipt.insuranceAmountMinor) - feesTotal(receipt.fees)).toString())}</p>}
       {!showCode && !summary && receipt?.fees?.map(fee => <p key={fee.id} className="px-4 pt-2 text-sm">{fee.name} · {fee.quantity} × {formatMad(fee.unitMinor)} = {formatMad(fee.amountMinor)}</p>)}
-      {!showCode && receipt && !summary && <p className="my-3 break-all text-sm tabular-nums">Reçu {receipt.id}<br/>{receipt.receivedAtText || formatSiteDateTime(receipt.receivedAt, timeZone)}</p>}
+      {!showCode && receipt && !summary && <p className="my-3 break-all text-sm tabular-nums">Reçu {receipt.receiptNumber ?? receipt.id}<br/>{receipt.receivedAtText || formatSiteDateTime(receipt.receivedAt, timeZone)}</p>}
       {!showCode && sendable && <PrepareReceipt organizationId={org} membershipId={sendable.membershipId}
         onReady={membership => setSummary(collectionReceipt({ membership, target: sendable, payment: sendable.payment, period: sendable.period }))}
         onRefused={() => { accessRefused.current = true; }} />}

@@ -167,6 +167,52 @@ describe('payment lines on real PostgreSQL', () => {
     expect(await paymentsAndLines(admin, gym)).toEqual({ payments: 0, lines: 0 });
   });
 
+  it('numbers every gym from 100 and keeps receipt names through retries, changes and cancellation', async () => {
+    const gym = await createGym(admin), other = await createGym(admin);
+    await admin`UPDATE app.staff_memberships SET display_name='Karim' WHERE organization_id=${gym.org} AND auth_user_id=${gym.owner}`;
+    const key = randomUUID(), original = registration(gym,'cash');
+    const first = await send(gym,'/members/register-and-collect',original,key).expect(201);
+    const separate = await send(other,'/members/register-and-collect',registration(other,'cash')).expect(201);
+    expect(first.body.receipt).toMatchObject({ receiptNumber:'100', gymName:'Lines gym', collectorName:'Karim', member:{fullName:'Salma Idrissi'},site:{name:'Casa'},plan:{name:'Mensuel'} });
+    expect(separate.body.receipt.receiptNumber).toBe('100');
+    await admin`UPDATE app.organizations SET name='Nouvelle salle' WHERE id=${gym.org}`;
+    await admin`UPDATE app.sites SET name='Nouveau site' WHERE id=${gym.casa}`;
+    await admin`UPDATE app.customers SET full_name='Nouveau membre' WHERE id=${first.body.member.id}`;
+    await admin`UPDATE app.membership_plans SET name='Nouvelle formule' WHERE id=${gym.paid}`;
+    await admin`UPDATE app.staff_memberships SET display_name='Nouveau collecteur' WHERE organization_id=${gym.org} AND auth_user_id=${gym.owner}`;
+    const retry = await send(gym,'/members/register-and-collect',original,key).expect(201);
+    expect(retry.body.receipt).toMatchObject({ receiptNumber:'100',gymName:'Lines gym',collectorName:'Karim',member:{fullName:'Salma Idrissi'},site:{name:'Casa'},plan:{name:'Mensuel'} });
+    await send(gym,`/payments/${first.body.receipt.paymentId}/reversals`,{reason:'Erreur'}).expect(201);
+    const next=await send(gym,'/members/register-and-collect',registration(gym,'cash',{lastName:'Autre'})).expect(201);
+    expect(next.body.receipt.receiptNumber).toBe('101');
+    expect(await admin`SELECT receipt_number::text AS number FROM app.payment_receipts WHERE organization_id=${gym.org} ORDER BY receipt_number`).toEqual([{number:'100'},{number:'101'}]);
+    await refused(database.withIdentityWrite(gym.owner,tx=>tx.execute(sql`UPDATE app.payment_receipts SET receipt_number=999 WHERE organization_id=${gym.org}::uuid`)),'42501');
+    const foreign = await database.withIdentity(other.owner,tx=>tx.execute(sql`SELECT receipt_number FROM app.payment_receipts WHERE organization_id=${gym.org}::uuid`));
+    expect(foreign).toEqual([]);
+  });
+
+  it('allocates twenty distinct numbers for parallel payments and rolls back a refused payment', async () => {
+    const gym=await createGym(admin);
+    const periods=[];
+    for(let index=0;index<20;index++) periods.push((await createPeriod(admin,gym)).period);
+    const started=performance.now();
+    await Promise.all(periods.map(period=>admin.begin(tx=>payOldWay(tx,gym,period))));
+    const elapsed=performance.now()-started;
+    console.log(`receipt allocator: 20 parallel payments in ${elapsed.toFixed(1)} ms`);
+    expect(await admin`SELECT receipt_number::int AS number FROM app.payment_receipts WHERE organization_id=${gym.org} ORDER BY receipt_number`)
+      .toEqual(Array.from({length:20},(_,index)=>({number:100+index})));
+    const target=await createPeriod(admin,gym);
+    const invalid=randomUUID();
+    await refused(admin.begin(async tx=>{
+      await tx`INSERT INTO app.payments(id,organization_id,membership_period_id,amount_minor,line_count,received_at,recorded_by_auth_user_id,collected_site_id)
+        VALUES (${invalid},${gym.org},${target.period},30000,1,now(),${gym.owner},${gym.casa})`;
+      await addLines(tx,gym,invalid,[{kind:'membership',amount:100,period:target.period}]);
+    }),'23514');
+    expect(await admin`SELECT receipt_number FROM app.payment_receipts WHERE payment_id=${invalid}`).toEqual([]);
+    const valid=await payOldWay(admin,gym,target.period);
+    expect(await admin`SELECT receipt_number::int AS number FROM app.payment_receipts WHERE payment_id=${valid}`).toEqual([{number:120}]);
+  });
+
   it('AC2 refuses lines that do not make the payment', async () => {
     const gym = await createGym(admin);
     const { member, period } = await createPeriod(admin, gym);
@@ -573,5 +619,34 @@ describe('the migration on a gym that already collects', () => {
       WHERE line.membership_period_id <> payment.membership_period_id OR line.amount_minor <> payment.amount_minor`).toHaveLength(0);
     const next = await payOldWay(admin, gym, (await createPeriod(admin, gym)).period);
     expect(await linesOf(admin, next)).toHaveLength(1);
+  });
+});
+
+describe('receipt numbering migration on existing payments', () => {
+  let harness: CustomerPostgresHarness;
+  const BEFORE='20261231113000', AFTER='20261231133000';
+  beforeAll(async()=>{harness=await startCustomerPostgres({isolation:'cluster',throughVersion:BEFORE});},180000);
+  afterAll(async()=>harness?.close());
+  it('orders tied timestamps by technical ID, reconstructs available name history and marks copied names', async()=>{
+    const {admin}=harness;
+    const gym=await createGym(admin), other=await createGym(admin);
+    const a=await createPeriod(admin,gym), b=await createPeriod(admin,gym), c=await createPeriod(admin,other);
+    const [p1,p2]=await admin.begin(async tx=>[await payOldWay(tx,gym,a.period),await payOldWay(tx,gym,b.period)]);
+    const p3=await payOldWay(admin,other,c.period);
+    const before=await admin`SELECT id,amount_minor::text AS amount FROM app.payments ORDER BY id`;
+    await admin`UPDATE app.customers SET full_name='Nouveau nom' WHERE id=${a.member}`;
+    const event=randomUUID();
+    await admin`INSERT INTO private.audit_events(id,event_type,actor_auth_user_id,organization_id,resource_type,resource_id,metadata,history_category,site_id,member_id,created_at)
+      VALUES (${event},'member.updated',${gym.owner},${gym.org},'member',${a.member},'{}','member',${gym.casa},${a.member},now()+interval '1 second')`;
+    await admin`INSERT INTO private.audit_event_personal_values(event_id,organization_id,member_id,personal_values)
+      VALUES (${event},${gym.org},${a.member},'{"fullName":{"from":"Lina Fassi","to":"Nouveau nom"}}'::jsonb)`;
+    await applyCustomerMigrations(admin,{afterVersion:BEFORE,throughVersion:AFTER});
+    expect(await admin`SELECT id,amount_minor::text AS amount FROM app.payments ORDER BY id`).toEqual(before);
+    expect(await admin`SELECT payment_id AS id,receipt_number::int AS number FROM app.payment_receipts WHERE organization_id=${gym.org} ORDER BY receipt_number`)
+      .toEqual([p1,p2].sort().map((id,index)=>({id,number:100+index})));
+    expect(await admin`SELECT receipt_number::int AS number FROM app.payment_receipts WHERE payment_id=${p3}`).toEqual([{number:100}]);
+    expect(await admin`SELECT member_name AS name,names_copied_on IS NOT NULL AS copied FROM app.payment_receipts WHERE payment_id=${p1}`).toEqual([{name:'Lina Fassi',copied:true}]);
+    const next=await payOldWay(admin,gym,(await createPeriod(admin,gym)).period);
+    expect(await admin`SELECT receipt_number::int AS number,names_copied_on AS copied FROM app.payment_receipts WHERE payment_id=${next}`).toEqual([{number:102,copied:null}]);
   });
 });

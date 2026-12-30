@@ -272,3 +272,13 @@ test("insurance receipts show exact separate cash and never imply a deferred mem
   assert.match(receiptText(mixed), /Abonnement.*300/);
   assert.equal(mixed.amountMinor, "40000");
 });
+
+test("a historical numbered receipt labels copied names and shares the short reference, not the UUID", () => {
+  const original = parseReceiptSummary({ ...receipt, receiptNumber:"100", collectorName:"Karim", gymName:"Salle ancienne", namesCopiedOn:"2026-12-30" });
+  const text = receiptText(original, "Africa/Casablanca");
+  assert.match(text,/Reçu 100/);
+  assert.match(text,/Noms repris le.*30\/12\/2026/);
+  assert.match(text,/Karim/);
+  assert.doesNotMatch(text,new RegExp(receipt.paymentId));
+  assert.throws(()=>parseReceiptSummary({...receipt,receiptNumber:"10"}));
+});

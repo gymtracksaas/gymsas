@@ -40,7 +40,7 @@ export function CollectInsurance({ organizationId, memberId, siteId, cashPinRequ
     {receipt ? <div role="status" className="space-y-1 text-sm">
       <p className="font-semibold">Reçu d’assurance · {formatMad(receipt.amountMinor)}</p>
       <p>Du {formatSiteDate(receipt.startsOn)} {receipt.endsOn ? `au ${formatSiteDate(receipt.endsOn)}` : "à vie"}</p>
-      <p className="break-all">Paiement {receipt.paymentId}</p>
+      <p className="break-all">Reçu {receipt.receiptNumber ?? receipt.paymentId}</p>
       <Button type="button" size="operational" onClick={() => router.refresh()}>Terminer</Button>
     </div> : <>
       {quote && <div className="space-y-2 text-sm">

@@ -2,7 +2,8 @@ import { feesTotal, parsePaidFees, type PaidFee } from '../_lib/fee-confirmation
 import { formatMad, formatSiteDate, formatSiteDateTime, MOROCCO_TIME_ZONE } from "../../../lib/format.ts";
 import { memberReference, parseMemberCode } from "../../../lib/member-code.ts";
 import { memberFullName } from "../members/contracts.ts";
-import { insuranceEnglish } from "../_components/member-message/english.ts";
+import { receiptSnapshotFields } from './receipt-number.ts';
+import { insuranceEnglish, receiptSnapshotEnglish } from "../_components/member-message/english.ts";
 import { receiptWords, type MessageLanguage } from "../_components/member-message/texts.ts";
 import { paidPricesField, priceDifference, type PaidPrices } from "../_lib/price-change.ts";
 import type { ResponseValidator } from "@/lib/api/customer-api";
@@ -12,6 +13,9 @@ import { createResponseReaders, DATE, UUID } from "./response-fields.ts";
 export interface ReceiptSummary {
   membershipId: string;
   gymName?: string;
+  receiptNumber?: string;
+  collectorName?: string;
+  namesCopiedOn?: string;
   paymentId: string | null;
   exempt: boolean;
   member: { id: string; fullName: string; firstName: string; lastName: string; phone: string | null; memberCode: string | null; memberNumber: string };
@@ -81,6 +85,7 @@ export const parseReceiptSummary: ResponseValidator<ReceiptSummary> = (value) =>
   const gymName = typeof row.gymName === "string" && row.gymName.trim() !== "" ? row.gymName.trim() : undefined;
   return {
     membershipId: uuid(row.membershipId),
+    ...receiptSnapshotFields(row),
     ...(gymName ? { gymName } : {}),
     paymentId: paymentId === null ? null : uuid(paymentId),
     exempt: row.exempt,
@@ -226,11 +231,13 @@ export function receiptText(
   const title = receipt.exempt ? copy.freeTitle : copy.title;
   const recordedLabel = receipt.exempt ? copy.recordedFree : copy.recorded;
   const reference = receipt.paymentId
-    ? `${copy.receipt} ${receipt.paymentId}`
+    ? `${copy.receipt} ${receipt.receiptNumber ?? receipt.paymentId}`
     : `${copy.exempt} · ${receipt.exempt ? copy.free : receiptLabels.cash}`;
   return [
     `${title} — ${(() => { const gym = (gymName ?? receipt.gymName)?.trim(); return gym && gym !== receipt.site.name ? `${gym} · ${receipt.site.name}` : gym || receipt.site.name; })()}`,
     ...(cancelled ? [copy.cancelled] : []),
+    ...(receipt.namesCopiedOn ? [line(language === "fr" ? "Noms repris le" : language === "en" ? receiptSnapshotEnglish.namesCopiedOn : "الأسماء تسجلات نهار", formatSiteDate(receipt.namesCopiedOn))] : []),
+    ...(receipt.collectorName ? [line(language === "fr" ? "Encaissé par" : language === "en" ? receiptSnapshotEnglish.collector : "تخلص عند", receipt.collectorName)] : []),
     line(copy.member, `${memberFullName(receipt.member)} (${memberReference(receipt.member)})`),
     line(copy.plan, `${receipt.plan.name} · ${receipt.plan.durationMonths} ${copy.months(receipt.plan.durationMonths)}`),
     line(copy.period, receiptPeriodLine(receipt)),

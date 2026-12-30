@@ -13,6 +13,7 @@ export function readMe(gymName: string, createdAt: Date): string {
     '- frais : les tarifs et les conditions des frais, actifs ou arrêtés.',
     '- assurances : les périodes payées et annulées, avec les lignes de paiement correspondantes.',
     '- abonnements, periodes : les abonnements et ce qui est dû pour chaque période.',
+    '- paiements : le numéro court, les noms et dates du reçu sont également conservés. Les noms recopiés sont datés.',
     '- paiements : tous les encaissements, avec les paiements annulés.',
     '  Total de la Caisse pour des dates : la somme de « Montant » avec « Reçu le » dans ces dates,',
     '  moins la somme de « Montant » avec « Annulé le » dans ces dates.',
