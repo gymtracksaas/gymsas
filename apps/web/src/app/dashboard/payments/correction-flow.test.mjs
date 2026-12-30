@@ -36,11 +36,14 @@ module.registerHooks({
 });
 
 const {
+  correctionAnswered,
   correctionDisplayNotice,
+  correctionLoaded,
   correctionMayClose,
   correctionPinDemandResolved,
   correctionPinSetupNeeded,
   correctionPinShown,
+  correctionRetry,
   effectText,
   initialCorrectionState,
   submitCorrection,
@@ -283,12 +286,63 @@ test("a refusal during reconciliation preserves the original uncertain attempt",
   assert.equal(initial.kind, "uncertain");
 
   respond = (call) => call.url.includes("/reversals")
-    ? Response.json({ code: "CASH_CODE_REQUIRED" }, { status: 403 })
+    ? Response.json({ code: "FORBIDDEN" }, { status: 403 })
     : defaultResponse(call);
   const retry = await submit({ lockedAttempt: initial.attempt, cashPinRequired: true });
   assert.equal(retry.kind, "uncertain");
   assert.equal(retry.attempt, initial.attempt);
   assert.equal(dispatchedReversals().length, 2);
+});
+
+test("a retry refused for its code keeps the key and the data, and a new code records it", async () => {
+  for (const [code, notice, pinDemanded] of [
+    ["CASH_CODE_INVALID", /incorrect/, false], ["CASH_CODE_LOCKED", /15 minutes/, false], ["CASH_CODE_REQUIRED", /pas configuré/, true],
+  ]) {
+    calls.length = 0;
+    const accepted = respond;
+    const reversal = (answer) => { respond = (call) => call.url.includes("/reversals") ? answer() : accepted(call); };
+    reversal(() => { throw new TypeError("fetch failed"); });
+    let state = correctionAnswered(initialCorrectionState, await submit({ pin: "1111", cashPinRequired: true }), 0);
+    assert.equal(correctionPinShown(state, true), false, "a lost answer asks for nothing");
+    assert.equal(correctionRetry(state, "9999"), state.attempt, "without a refused code the retry is identical");
+
+    reversal(() => Response.json({ code }, { status: 403 }));
+    state = correctionAnswered(state, await submit({ lockedAttempt: correctionRetry(state, null) }), 0);
+    assert.match(state.notice, notice, code);
+    assert.equal(state.pinDemanded, pinDemanded, code);
+    assert.equal(correctionPinShown(state, false), true, code);
+    assert.equal(correctionPinSetupNeeded(state, false, true), pinDemanded, code);
+    assert.equal(correctionMayClose(state, false), false, "the first result is still unknown");
+
+    reversal(() => { throw new TypeError("fetch failed"); });
+    state = correctionAnswered(state, await submit({ lockedAttempt: correctionRetry(state, "5614") }), 1);
+    assert.equal(correctionPinShown(state, true), false, "the new code stays with the attempt after another lost answer");
+
+    respond = accepted;
+    state = correctionAnswered(state, await submit({ lockedAttempt: correctionRetry(state, null) }), 1);
+    assert.match(state.notice, /Paiement annulé/, code);
+    assert.equal(state.attempt, null);
+    const posts = dispatchedReversals();
+    assert.deepEqual(posts.map((post) => post.headers["idempotency-key"]), [KEY, KEY, KEY, KEY]);
+    assert.deepEqual(posts.map((post) => JSON.parse(post.body)), ["1111", "1111", "5614", "5614"].map((pin) => ({ reason: "Erreur de montage", pin })));
+  }
+});
+
+test("the page behind is refreshed after a recorded change, a conflict or a cancellation it did not show", async () => {
+  const read = (reversal) => ({ result: "ready", timeZone: "Africa/Casablanca", correction: { payment: { reversal } } });
+  const cancelled = read({ reason: "Erreur" });
+  assert.equal(correctionLoaded(initialCorrectionState, cancelled, false).changed, true);
+  for (const [outcome, listed] of [[cancelled, true], [read(null), false], [{ result: "denied" }, false], [{ result: "unavailable" }, false]]) {
+    assert.equal(correctionLoaded(initialCorrectionState, outcome, listed).changed, false);
+  }
+
+  assert.equal(correctionAnswered(initialCorrectionState, await submit(), 0).changed, true);
+  assert.equal(correctionAnswered(initialCorrectionState, await submit({ reason: " " }), 0).changed, false);
+  answering("/returns", () => Response.json({ code: "BUSINESS_CONFLICT" }, { status: 409 }));
+  const stale = correctionAnswered(initialCorrectionState, await submit({ command: given }), 0);
+  assert.equal(stale.changed, true);
+  assert.equal(correctionLoaded(stale, { result: "unavailable" }, true).changed, true, "a failed reload keeps the request");
+  assert.equal(correctionAnswered(stale, await submit({ reason: " " }), 0).changed, true, "a later refusal keeps the request");
 });
 
 test("a response without a reversal cannot confirm the correction", async () => {

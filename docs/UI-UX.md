@@ -270,7 +270,9 @@ Forms ask before discarding typed values, through
   before saving. When a correction is not possible, a sentence says why and what to do. A cancelled payment
   keeps **Voir la correction**. Both payments name each other by the first 8 characters of their receipt; the
   popup shows the full reference. A payment cancelled before returns were recorded is not marked in the list;
-  its popup asks the question. After a lost answer the popup stays open with **Vérifier le résultat**.
+  its popup asks the question. After a lost answer the popup stays open with **Vérifier le résultat**. When that
+  retry is refused for its cash code, the popup asks only for the code and repeats the same operation. After a
+  conflict, or when the payment was already cancelled elsewhere, closing the popup refreshes the page once.
 - In a suspended gym the Owner's Dashboard status panel says **Votre salle est
   suspendue** with "Les inscriptions, les paiements et les modifications sont
   arrêtés. Vos membres, vos paiements et votre historique restent visibles.

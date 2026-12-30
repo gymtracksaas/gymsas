@@ -20,8 +20,8 @@ import {
   type CashSource, type CorrectionReadOutcome, type CorrectionTerms, type PaymentCorrection,
 } from "./correction-contract";
 import {
-  blockTexts, correctionDisplayNotice, correctionMayClose, correctionPinDemandResolved, correctionPinSetupNeeded, correctionPinShown,
-  effectText, initialCorrectionState, submitCorrection, type CorrectionCommand, type CorrectionState,
+  blockTexts, correctionAnswered, correctionDisplayNotice, correctionLoaded, correctionMayClose, correctionPinDemandResolved,
+  correctionPinSetupNeeded, correctionPinShown, correctionRetry, effectText, initialCorrectionState, submitCorrection, type CorrectionCommand, type CorrectionState,
 } from "./correction-flow";
 
 type Step = "overview" | "return" | "replace";
@@ -124,22 +124,25 @@ export default function CorrectionDialog({ capabilities, codeSavedVersion, targe
   const terms = replacementTerms();
   const commandStep = correction !== null && (!cancelled || step !== "overview");
   const pinShown = commandStep && correctionPinShown(state, cashPinRequired);
-  const needsSetup = commandStep && !attempt && correctionPinSetupNeeded(state, cashPinRequired, hasCashPin, codeSavedVersion);
+  const needsSetup = commandStep && correctionPinSetupNeeded(state, cashPinRequired, hasCashPin, codeSavedVersion);
   const demandResolved = correctionPinDemandResolved(state, codeSavedVersion);
+  const refusedAttempt = state.codeAsked ? attempt : null;
   const notice = correctionDisplayNotice(state, codeSavedVersion);
 
   useEffect(() => {
     const controller = new AbortController();
     void readCorrection(organizationId, paymentId, controller.signal).then((next) => {
-      if (!controller.signal.aborted) setRead({ version, outcome: next });
+      if (controller.signal.aborted) return;
+      setRead({ version, outcome: next });
+      setState(current => correctionLoaded(current, next, target.cancelled));
     });
     return () => controller.abort();
-  }, [organizationId, paymentId, version]);
+  }, [organizationId, paymentId, target.cancelled, version]);
 
   useEffect(() => {
-    if (!demandResolved) return;
+    if (!demandResolved && !refusedAttempt) return;
     return focusWhenEnabled(pinRef.current);
-  }, [demandResolved]);
+  }, [demandResolved, refusedAttempt]);
 
   function replacementTerms(): Terms | null {
     if (!correction?.terms || !replacement) return null;
@@ -164,7 +167,7 @@ export default function CorrectionDialog({ capabilities, codeSavedVersion, targe
   }
 
   function close() {
-    if (correctionMayClose(state, pending)) onClose(saved);
+    if (correctionMayClose(state, pending)) onClose(state.changed);
   }
 
   function reload() {
@@ -185,19 +188,14 @@ export default function CorrectionDialog({ capabilities, codeSavedVersion, targe
     if (pending || !correction) return;
     const form = event.currentTarget;
     const data = new FormData(form);
+    const pin = pinShown ? String(data.get("pin") ?? "") : null;
     const command = attempt?.command ?? commandFrom(data);
     if (!command) return;
-    const active = attempt ?? { command, key: keys[command.kind], pin: pinShown ? String(data.get("pin") ?? "") : null };
+    const active = correctionRetry(state, pin) ?? { command, key: keys[command.kind], pin };
     form.querySelectorAll<HTMLInputElement>('input[type="password"]').forEach(input => { input.value = ""; });
     startTransition(async () => {
       const result = await submitCorrection({ organizationId, paymentId, attempt: active, pinShown, retry: attempt !== null });
-      const pinDemanded = result.kind === "refused" && result.pinDemanded;
-      setState(current => ({
-        attempt: result.kind === "uncertain" ? result.attempt : null,
-        notice: result.kind === "changed" ? "" : result.notice,
-        pinDemanded: current.pinDemanded || pinDemanded,
-        pinDemandVersion: pinDemanded ? codeSavedVersion : current.pinDemandVersion,
-      }));
+      setState(current => correctionAnswered(current, result, codeSavedVersion));
       if (result.kind === "changed") setChanged(result.change);
       if (result.kind !== "recorded" && result.kind !== "stale") return;
       if (result.kind === "recorded") {
@@ -286,14 +284,14 @@ export default function CorrectionDialog({ capabilities, codeSavedVersion, targe
               {!cancelled ? <label className={labelClass}><span className="block">Motif de l’annulation</span>
                 <Input className={operationalFieldClass} name="reason" required maxLength={500} readOnly={pending} />
               </label> : null}
-              {needsSetup ? <div className="flex min-w-0 flex-col items-start gap-2">
-                <p className="text-sm text-muted-foreground">Aucun code de caisse n’est encore enregistré pour votre compte.</p>
-                <CodeButton />
-              </div> : null}
-              {pinShown ? <label className={labelClass}><span className="block">Code de caisse</span>
-                <Input className={operationalFieldClass} name="pin" ref={pinRef} type="password" inputMode="numeric" pattern="[0-9]{4}" minLength={4} maxLength={4} autoComplete="off" required readOnly={pending} />
-              </label> : null}
             </> : null}
+            {needsSetup ? <div className="flex min-w-0 flex-col items-start gap-2">
+              <p className="text-sm text-muted-foreground">Aucun code de caisse n’est encore enregistré pour votre compte.</p>
+              <CodeButton />
+            </div> : null}
+            {pinShown ? <label className={labelClass}><span className="block">Code de caisse</span>
+              <Input className={operationalFieldClass} name="pin" ref={pinRef} type="password" inputMode="numeric" pattern="[0-9]{4}" minLength={4} maxLength={4} autoComplete="off" required readOnly={pending} />
+            </label> : null}
             {outcome?.result === "denied" ? <p className="text-sm" role="alert">Ce paiement n’est plus accessible. Fermez cette fenêtre et vérifiez votre accès.</p> : null}
             {outcome?.result === "unavailable" ? <div className="flex flex-wrap items-center gap-3">
               <p className="text-sm text-danger-foreground" role="alert">Les détails du paiement n’ont pas pu être chargés.</p>
