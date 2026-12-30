@@ -187,8 +187,8 @@ describe('offers of a gym on real PostgreSQL', () => {
     await act(gym, id, 'stop').expect(204);
     expect(await states(gym)).toEqual({ 'Rentrée': 'ended' });
     expect(await states(gym, `?siteId=${gym.casa}`, gym.cashier)).toEqual({});
-    await act(gym, id, 'start').expect(409).expect(customerHttpErrors.conflict);
-    await update(gym, id).expect(409).expect(customerHttpErrors.conflict);
+    await act(gym, id, 'start').expect(409).expect(customerHttpErrors.businessConflict);
+    await update(gym, id).expect(409).expect(customerHttpErrors.businessConflict);
 
     const early = await created(gym, { name: 'early', startsOn: tomorrow });
     await act(gym, early, 'start').expect(204);

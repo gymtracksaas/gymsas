@@ -47,7 +47,7 @@ export class SetupChecklistService {
         async (tx, scope) => {
           if (scope.role !== 'owner') throw new CustomerDomainError('FORBIDDEN');
           const input = deferred.value();
-          const rows = input.action === 'hide' || input.action === 'reopen'
+          const rows = !('step' in input)
             ? await runObservedDatabaseTransaction('setup_checklist_update', () => tx.execute<SetupChecklistStateRow>(sql`
                 INSERT INTO app.organization_setup_checklists (organization_id, hidden)
                 VALUES (${scope.organizationId}, ${input.action === 'hide'})

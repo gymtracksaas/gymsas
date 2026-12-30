@@ -1674,6 +1674,118 @@
         "default": "false"
       },
       {
+        "name": "offer_plans",
+        "position": 1,
+        "column": "organization_id",
+        "type": "uuid",
+        "required": true,
+        "default": null
+      },
+      {
+        "name": "offer_plans",
+        "position": 2,
+        "column": "offer_id",
+        "type": "uuid",
+        "required": true,
+        "default": null
+      },
+      {
+        "name": "offer_plans",
+        "position": 3,
+        "column": "membership_plan_id",
+        "type": "uuid",
+        "required": true,
+        "default": null
+      },
+      {
+        "name": "offers",
+        "position": 1,
+        "column": "id",
+        "type": "uuid",
+        "required": true,
+        "default": null
+      },
+      {
+        "name": "offers",
+        "position": 2,
+        "column": "organization_id",
+        "type": "uuid",
+        "required": true,
+        "default": null
+      },
+      {
+        "name": "offers",
+        "position": 3,
+        "column": "name",
+        "type": "text",
+        "required": true,
+        "default": null
+      },
+      {
+        "name": "offers",
+        "position": 4,
+        "column": "audience",
+        "type": "text",
+        "required": true,
+        "default": null
+      },
+      {
+        "name": "offers",
+        "position": 5,
+        "column": "reduction",
+        "type": "text",
+        "required": true,
+        "default": null
+      },
+      {
+        "name": "offers",
+        "position": 6,
+        "column": "amount_minor",
+        "type": "bigint",
+        "required": false,
+        "default": null
+      },
+      {
+        "name": "offers",
+        "position": 7,
+        "column": "percent_off",
+        "type": "smallint",
+        "required": false,
+        "default": null
+      },
+      {
+        "name": "offers",
+        "position": 8,
+        "column": "starts_on",
+        "type": "date",
+        "required": false,
+        "default": null
+      },
+      {
+        "name": "offers",
+        "position": 9,
+        "column": "ends_on",
+        "type": "date",
+        "required": false,
+        "default": null
+      },
+      {
+        "name": "offers",
+        "position": 10,
+        "column": "stopped_at",
+        "type": "timestamp with time zone",
+        "required": false,
+        "default": null
+      },
+      {
+        "name": "offers",
+        "position": 11,
+        "column": "created_at",
+        "type": "timestamp with time zone",
+        "required": true,
+        "default": "now()"
+      },
+      {
         "name": "organization_cash_settings",
         "position": 1,
         "column": "organization_id",
@@ -1784,6 +1896,14 @@
         "type": "timestamp with time zone",
         "required": true,
         "default": "now()"
+      },
+      {
+        "name": "organization_setup_checklists",
+        "position": 5,
+        "column": "skipped_offers",
+        "type": "boolean",
+        "required": true,
+        "default": "false"
       },
       {
         "name": "organizations",
@@ -3641,6 +3761,56 @@
         "definition": "CHECK ((status = ANY (ARRAY['active'::text, 'expired'::text, 'cancelled'::text, 'suspended'::text])))"
       },
       {
+        "name": "offer_plans",
+        "constraint_name": "offer_plans_offer_fkey",
+        "definition": "FOREIGN KEY (organization_id, offer_id) REFERENCES app.offers(organization_id, id) ON DELETE CASCADE"
+      },
+      {
+        "name": "offer_plans",
+        "constraint_name": "offer_plans_pkey",
+        "definition": "PRIMARY KEY (organization_id, offer_id, membership_plan_id)"
+      },
+      {
+        "name": "offer_plans",
+        "constraint_name": "offer_plans_plan_fkey",
+        "definition": "FOREIGN KEY (organization_id, membership_plan_id) REFERENCES app.membership_plans(organization_id, id) ON DELETE RESTRICT"
+      },
+      {
+        "name": "offers",
+        "constraint_name": "offers_audience_check",
+        "definition": "CHECK ((audience = ANY (ARRAY['new'::text, 'renewal'::text, 'all'::text])))"
+      },
+      {
+        "name": "offers",
+        "constraint_name": "offers_dates_check",
+        "definition": "CHECK (((starts_on IS NULL) OR (ends_on IS NULL) OR (starts_on <= ends_on)))"
+      },
+      {
+        "name": "offers",
+        "constraint_name": "offers_name_check",
+        "definition": "CHECK (((btrim(name) <> ''::text) AND (char_length(name) <= 100)))"
+      },
+      {
+        "name": "offers",
+        "constraint_name": "offers_org_id_key",
+        "definition": "UNIQUE (organization_id, id)"
+      },
+      {
+        "name": "offers",
+        "constraint_name": "offers_organization_fkey",
+        "definition": "FOREIGN KEY (organization_id) REFERENCES app.organizations(id) ON DELETE RESTRICT"
+      },
+      {
+        "name": "offers",
+        "constraint_name": "offers_pkey",
+        "definition": "PRIMARY KEY (id)"
+      },
+      {
+        "name": "offers",
+        "constraint_name": "offers_reduction_check",
+        "definition": "CHECK (\nCASE reduction\n    WHEN 'percent'::text THEN ((amount_minor IS NULL) AND (percent_off IS NOT NULL) AND ((percent_off >= 1) AND (percent_off <= 99)))\n    WHEN 'price'::text THEN ((percent_off IS NULL) AND (amount_minor IS NOT NULL) AND (amount_minor > 0))\n    WHEN 'amount'::text THEN ((percent_off IS NULL) AND (amount_minor IS NOT NULL) AND (amount_minor > 0))\n    ELSE false\nEND)"
+      },
+      {
         "name": "organization_cash_settings",
         "constraint_name": "organization_cash_settings_organization_id_fkey",
         "definition": "FOREIGN KEY (organization_id) REFERENCES app.organizations(id) ON DELETE CASCADE"
@@ -4601,6 +4771,26 @@
         "name": "memberships",
         "index_name": "memberships_site_closure_active_idx",
         "definition": "CREATE INDEX memberships_site_closure_active_idx ON app.memberships USING btree (organization_id, site_id, start_date, end_date) WHERE (status = 'active'::text)"
+      },
+      {
+        "name": "offer_plans",
+        "index_name": "offer_plans_pkey",
+        "definition": "CREATE UNIQUE INDEX offer_plans_pkey ON app.offer_plans USING btree (organization_id, offer_id, membership_plan_id)"
+      },
+      {
+        "name": "offer_plans",
+        "index_name": "offer_plans_plan_idx",
+        "definition": "CREATE INDEX offer_plans_plan_idx ON app.offer_plans USING btree (organization_id, membership_plan_id)"
+      },
+      {
+        "name": "offers",
+        "index_name": "offers_org_id_key",
+        "definition": "CREATE UNIQUE INDEX offers_org_id_key ON app.offers USING btree (organization_id, id)"
+      },
+      {
+        "name": "offers",
+        "index_name": "offers_pkey",
+        "definition": "CREATE UNIQUE INDEX offers_pkey ON app.offers USING btree (id)"
       },
       {
         "name": "organization_cash_settings",
@@ -12317,6 +12507,105 @@
       "with_check": "(((EXISTS ( SELECT 1\n   FROM app.staff_memberships m\n  WHERE ((m.organization_id = memberships.organization_id) AND (m.auth_user_id = (NULLIF(( SELECT current_setting('gymtrack.auth_user_id'::text, true) AS current_setting), ''::text))::uuid) AND (m.revoked_at IS NULL) AND ((m.role = 'owner'::text) OR ((m.role = 'manager'::text) AND (EXISTS ( SELECT 1\n           FROM app.site_assignments a\n          WHERE ((a.organization_id = memberships.organization_id) AND (a.staff_membership_id = m.id) AND (a.site_id = memberships.site_id) AND (a.revoked_at IS NULL))))))))) AND (EXISTS ( SELECT 1\n   FROM app.organizations o\n  WHERE ((o.id = memberships.organization_id) AND ((o.status)::text = 'active'::text))))) OR ((EXISTS ( SELECT 1\n   FROM app.staff_memberships m\n  WHERE ((m.organization_id = memberships.organization_id) AND (m.auth_user_id = (NULLIF(( SELECT current_setting('gymtrack.auth_user_id'::text, true) AS current_setting), ''::text))::uuid) AND (m.revoked_at IS NULL) AND (m.custom_role_id IS NOT NULL) AND (EXISTS ( SELECT 1\n           FROM app.site_assignments a\n          WHERE ((a.organization_id = memberships.organization_id) AND (a.staff_membership_id = m.id) AND (a.site_id = memberships.site_id) AND (a.revoked_at IS NULL)))) AND (EXISTS ( SELECT 1\n           FROM app.staff_role_permissions p\n          WHERE ((p.staff_role_id = m.custom_role_id) AND (p.permission_key = 'memberships.update'::text))))))) AND (EXISTS ( SELECT 1\n   FROM app.organizations o\n  WHERE ((o.id = memberships.organization_id) AND ((o.status)::text = 'active'::text))))))"
     },
     {
+      "tablename": "offer_plans",
+      "policyname": "credential_gate_business_access",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "gymtrack_runtime"
+      ],
+      "cmd": "ALL",
+      "qual": "( SELECT private.credential_gate_allows_business_access() AS credential_gate_allows_business_access)",
+      "with_check": "( SELECT private.credential_gate_allows_business_access() AS credential_gate_allows_business_access)"
+    },
+    {
+      "tablename": "offer_plans",
+      "policyname": "offer_plans_owner_delete",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "gymtrack_runtime"
+      ],
+      "cmd": "DELETE",
+      "qual": "((organization_id = ANY (( SELECT private.actor_owner_organization_ids() AS actor_owner_organization_ids)::uuid[])) AND (EXISTS ( SELECT 1\n   FROM app.organizations organization\n  WHERE ((organization.id = offer_plans.organization_id) AND ((organization.status)::text = 'active'::text)))))",
+      "with_check": null
+    },
+    {
+      "tablename": "offer_plans",
+      "policyname": "offer_plans_owner_insert",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "gymtrack_runtime"
+      ],
+      "cmd": "INSERT",
+      "qual": null,
+      "with_check": "((organization_id = ANY (( SELECT private.actor_owner_organization_ids() AS actor_owner_organization_ids)::uuid[])) AND (EXISTS ( SELECT 1\n   FROM app.organizations organization\n  WHERE ((organization.id = offer_plans.organization_id) AND ((organization.status)::text = 'active'::text)))))"
+    },
+    {
+      "tablename": "offer_plans",
+      "policyname": "offer_plans_staff_select",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "gymtrack_runtime"
+      ],
+      "cmd": "SELECT",
+      "qual": "(organization_id = ANY (( SELECT private.actor_member_organization_ids() AS actor_member_organization_ids)::uuid[]))",
+      "with_check": null
+    },
+    {
+      "tablename": "offers",
+      "policyname": "credential_gate_business_access",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "gymtrack_runtime"
+      ],
+      "cmd": "ALL",
+      "qual": "( SELECT private.credential_gate_allows_business_access() AS credential_gate_allows_business_access)",
+      "with_check": "( SELECT private.credential_gate_allows_business_access() AS credential_gate_allows_business_access)"
+    },
+    {
+      "tablename": "offers",
+      "policyname": "offers_owner_delete",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "gymtrack_runtime"
+      ],
+      "cmd": "DELETE",
+      "qual": "((organization_id = ANY (( SELECT private.actor_owner_organization_ids() AS actor_owner_organization_ids)::uuid[])) AND (EXISTS ( SELECT 1\n   FROM app.organizations organization\n  WHERE ((organization.id = offers.organization_id) AND ((organization.status)::text = 'active'::text)))))",
+      "with_check": null
+    },
+    {
+      "tablename": "offers",
+      "policyname": "offers_owner_insert",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "gymtrack_runtime"
+      ],
+      "cmd": "INSERT",
+      "qual": null,
+      "with_check": "((organization_id = ANY (( SELECT private.actor_owner_organization_ids() AS actor_owner_organization_ids)::uuid[])) AND (EXISTS ( SELECT 1\n   FROM app.organizations organization\n  WHERE ((organization.id = offers.organization_id) AND ((organization.status)::text = 'active'::text)))))"
+    },
+    {
+      "tablename": "offers",
+      "policyname": "offers_owner_update",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "gymtrack_runtime"
+      ],
+      "cmd": "UPDATE",
+      "qual": "((organization_id = ANY (( SELECT private.actor_owner_organization_ids() AS actor_owner_organization_ids)::uuid[])) AND (EXISTS ( SELECT 1\n   FROM app.organizations organization\n  WHERE ((organization.id = offers.organization_id) AND ((organization.status)::text = 'active'::text)))))",
+      "with_check": "((organization_id = ANY (( SELECT private.actor_owner_organization_ids() AS actor_owner_organization_ids)::uuid[])) AND (EXISTS ( SELECT 1\n   FROM app.organizations organization\n  WHERE ((organization.id = offers.organization_id) AND ((organization.status)::text = 'active'::text)))))"
+    },
+    {
+      "tablename": "offers",
+      "policyname": "offers_staff_select",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "gymtrack_runtime"
+      ],
+      "cmd": "SELECT",
+      "qual": "(organization_id = ANY (( SELECT private.actor_member_organization_ids() AS actor_member_organization_ids)::uuid[]))",
+      "with_check": null
+    },
+    {
       "tablename": "organization_cash_settings",
       "policyname": "credential_gate_business_access",
       "permissive": "RESTRICTIVE",
@@ -13551,6 +13840,47 @@
         ]
       },
       {
+        "name": "offer_plans",
+        "select": false,
+        "insert": false,
+        "update": false,
+        "delete": true,
+        "insertColumns": [
+          "organization_id",
+          "offer_id",
+          "membership_plan_id"
+        ],
+        "updateColumns": []
+      },
+      {
+        "name": "offers",
+        "select": false,
+        "insert": false,
+        "update": false,
+        "delete": true,
+        "insertColumns": [
+          "id",
+          "organization_id",
+          "name",
+          "audience",
+          "reduction",
+          "amount_minor",
+          "percent_off",
+          "starts_on",
+          "ends_on"
+        ],
+        "updateColumns": [
+          "name",
+          "audience",
+          "reduction",
+          "amount_minor",
+          "percent_off",
+          "starts_on",
+          "ends_on",
+          "stopped_at"
+        ]
+      },
+      {
         "name": "organization_cash_settings",
         "select": true,
         "insert": false,
@@ -13595,12 +13925,14 @@
         "insertColumns": [
           "organization_id",
           "hidden",
-          "skipped_staff"
+          "skipped_staff",
+          "skipped_offers"
         ],
         "updateColumns": [
           "hidden",
           "skipped_staff",
-          "updated_at"
+          "updated_at",
+          "skipped_offers"
         ]
       },
       {
