@@ -616,7 +616,8 @@ describe('bulk coverage on real PostgreSQL', () => {
         reason: 'inactive',
         coveredUntil: null,
       },
-    ].sort((left, right) => Number(left.memberCode) - Number(right.memberCode));
+    ];
+    expectedProtected.sort((left, right) => Number(left.memberCode) - Number(right.memberCode));
 
     const selectedIds = created.map((member) => member.id);
     const previewResponse = await preview(app, gym, {
@@ -1785,7 +1786,8 @@ describe('bulk coverage on real PostgreSQL', () => {
         reason: 'covered',
         coveredUntil: closedEnd,
       },
-    ].sort((left, right) => Number(left.memberCode) - Number(right.memberCode));
+    ];
+    expectedProtected.sort((left, right) => Number(left.memberCode) - Number(right.memberCode));
     const beforeRows = await membershipRows(admin, gym);
 
     const previewResponse = await preview(app, gym, {
