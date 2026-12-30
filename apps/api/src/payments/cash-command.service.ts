@@ -26,11 +26,13 @@ import { addStaffNotification } from '../notifications/notification-items.js';
 import { bindStaffAdminScope } from '../staff/staff-scope.js';
 import { cashPin, newVerifier, recordCashPayment, withCashGate } from './cash-code.js';
 import { readPayablePeriod, readPayment } from './financial-read.service.js';
-import { recordCommand, recordCommands, replay, type CommandIdentity } from './idempotency.js';
+import { payloadHash, recordCommand, recordCommands, replay, type CommandIdentity } from './idempotency.js';
 import { readReplacement, replacementInput, replacePayment, type PaymentReplacement } from './payment-replacement.js';
 import { priceChangeCoGrant, priceChangeInput } from './price-change.js';
 import { quoteDiffers, type QuoteChanged } from './quote.js';
 import { idempotencyKey, moneyMinor, quoteVersion } from './validation.js';
+import { decideInsuranceCollection, recordCollectedInsurance } from '../insurance/insurance-payment.js';
+import { membershipMember, requireActiveMember } from '../memberships/memberships-write.service.js';
 import { addCalendarDays, conflict } from './calendar.js';
 
 function ownerScope(organizationHeader: unknown) {
@@ -214,6 +216,58 @@ export class CashCommandService {
       await recordCommand(tx, cmd, previous.hash, 'payment', payment.id);
       return readPayment(tx, scope, payment.id);
     }, () => deferred.value().pin, deferred.validate);
+  }
+
+  async collectInsurance(user: AuthenticatedUser, organizationHeader: unknown, rawKey: unknown, input: unknown) {
+    const deferred = deferredInput(() => {
+      const body = bodyRecord(input, ['memberId', 'siteId', 'quoteVersion', 'pin']);
+      const version = quoteVersion(body.quoteVersion);
+      return {
+        key: idempotencyKey(rawKey), memberId: uuid(body.memberId), siteId: uuid(body.siteId), version,
+        pin: version === undefined ? undefined : body.pin === undefined ? null : cashPin(body.pin),
+      };
+    });
+    try {
+      return await withCashGate(this.database, user, {
+        organizationHeader, resource: 'memberships', permission: 'payments.collect',
+        alsoRequireAcross: [{ resource: 'members', permission: 'members.read' }],
+        rbacRollout: this.rbacRollout, resolveSiteId: () => deferred.value().siteId,
+      }, () => deferred.value().pin, async () => ({ applies: true }), async (tx, scope) => {
+        const { key, memberId, siteId, version } = deferred.value();
+        const command = { organizationId: scope.organizationId, actorAuthUserId: user.id, key, operation: 'insurance.collect' };
+        const member = await membershipMember(tx, scope, memberId, null);
+        requireActiveMember(member, siteId);
+        const payload = { memberId, siteId, version };
+        const previous = await replay(tx, command, payload);
+        if (previous.resourceId) {
+          const [receipt] = await tx.execute<{ paymentId: string; memberId: string; siteId: string; amountMinor: string;
+            startsOn: string; endsOn: string | null; kind: string; recordedAt: string }>(sql`
+            SELECT insurance.payment_id AS "paymentId", insurance.customer_id AS "memberId",
+              payment.collected_site_id AS "siteId", insurance.price_minor::text AS "amountMinor",
+              insurance.starts_on::text AS "startsOn", insurance.ends_on::text AS "endsOn", insurance.kind,
+              payment.recorded_at::text AS "recordedAt"
+            FROM app.member_insurance_periods insurance JOIN app.payments payment
+              ON payment.organization_id = insurance.organization_id AND payment.id = insurance.payment_id
+            WHERE insurance.organization_id = ${scope.organizationId}::uuid AND insurance.payment_id = ${previous.resourceId}::uuid
+              AND insurance.customer_id = ${memberId}::uuid`);
+          if (!receipt) throw new CustomerDomainError('NOT_FOUND');
+          return { receipt: { ...receipt, recordedAt: new Date(receipt.recordedAt).toISOString() } };
+        }
+        const insurance = decideInsuranceCollection(member.insuranceDecision, { membershipStartsOn: null, selected: true });
+        if (insurance.status !== 'due') return { status: insurance.status };
+        const currentVersion = payloadHash({ memberId, siteId, insurance });
+        if (version !== currentVersion) return { quote: { ...insurance, version: currentVersion } };
+        const paid = await recordCollectedInsurance(tx, scope, {
+          memberId, siteId, periodId: null, membershipId: null, membershipMinor: '0', payMembership: false,
+          insurance, actorId: user.id,
+        });
+        await recordCommand(tx, command, previous.hash, 'payment', paid.id);
+        return { receipt: { paymentId: paid.id, memberId, siteId, amountMinor: insurance.priceMinor, startsOn: insurance.startsOn,
+          endsOn: insurance.endsOn, kind: insurance.kind, recordedAt: paid.recordedAt.toISOString() } };
+      }, deferred.validate);
+    } catch (error) {
+      throw translateCustomerDatabaseError(error);
+    }
   }
 
   correct(user: AuthenticatedUser, organizationHeader: unknown, rawKey: unknown, rawId: unknown, input: unknown) {

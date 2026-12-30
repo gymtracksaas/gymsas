@@ -32,6 +32,9 @@ export function QuoteLines({ quote, paid }: { quote?: Quote; paid?: PaidPrices }
 
 export function MembershipChangedNotice({ change, movedTo, offerOnly = false, total }: { change: MembershipChanged; movedTo?: string; offerOnly?: boolean; total?: string }) {
   const answered = change.quote ? formatMad(change.quote.totalMinor) : formatPrice(change.price);
+  if (change.insuranceConfirmation && !movedTo) return <div aria-live="polite" className={NOTICE} role="status">
+    Une assurance est proposée avec cet abonnement. Rien n’a été enregistré. Vérifiez l’assurance et le total, puis confirmez.
+  </div>;
   return <div aria-live="polite" className={NOTICE} role="status">
     {movedTo ? <>Le membre est maintenant au site <strong>{movedTo}</strong>.</> : offerOnly ? "La promotion a changé pendant la saisie." : "La formule a changé pendant la saisie."} Rien n’a été enregistré. Prix actuel : <strong>{total ? formatPrice(total) : answered}</strong> · Fin : <strong>{formatSiteDate(change.endDate)}</strong>.{change.planActive ? " Confirmez de nouveau." : " Cette formule est inactive : choisissez une autre formule."}
   </div>;

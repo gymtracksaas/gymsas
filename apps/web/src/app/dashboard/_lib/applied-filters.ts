@@ -1,5 +1,5 @@
 const FILTER_NAMES = [
-  "q", "siteId", "status", "coverage", "memberId", "memberQ", "reversal", "recordedByAuthUserId", "receivedFrom", "receivedTo",
+  "q", "siteId", "status", "coverage", "insurance", "memberId", "memberQ", "reversal", "recordedByAuthUserId", "receivedFrom", "receivedTo",
   "actorAuthUserId", "category", "from", "to", "member",
 ] as const;
 

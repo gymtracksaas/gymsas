@@ -20,6 +20,8 @@ import { WorkspaceRefusal, resolveRefusedWorkspace } from "../_components/worksp
 import { canReadMembers, pageRefusalMessage } from "../_lib/page-access";
 import { hasAppliedFilter } from "../_lib/applied-filters";
 import { filterBarClass, InitialsMark, recordInnerLinkClass, RecordLink, recordListClass, recordRowClass } from "../_components/record-ui";
+import { InsuranceReminder } from "./_components/insurance-reminder";
+import { insuranceStatusText } from "./insurance-contracts";
 import { MemberPaymentActions } from "./_components/member-membership-summary";
 import { CoverageSelectionBar, CoverageSelectionButton, CoverageSelectionProvider, CoverageSelectMember } from "./_components/coverage-selection";
 import type { CoverageBatchFilter } from "./coverage-batch";
@@ -59,11 +61,13 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
   const siteId = typeof params.siteId === "string" ? params.siteId : "";
   const status = typeof params.status === "string" ? params.status : "";
   const coverage = typeof params.coverage === "string" ? params.coverage : "";
+  const insurance = typeof params.insurance === "string" ? params.insurance : "";
   const offsetRaw = typeof params.offset === "string" ? params.offset : "0";
   const offset = /^\d+$/.test(offsetRaw) ? Number(offsetRaw) : -1;
   if ((params.q !== undefined && typeof params.q !== "string") || (params.siteId !== undefined && typeof params.siteId !== "string") ||
       (params.status !== undefined && typeof params.status !== "string") || (params.coverage !== undefined && typeof params.coverage !== "string") ||
       (params.offset !== undefined && typeof params.offset !== "string") ||
+      (params.insurance !== undefined && typeof params.insurance !== "string") || (insurance !== "" && insurance !== "due") ||
       q.length > 100 || (siteId && !validUuid(siteId)) || (status && status !== "active" && status !== "inactive" && status !== "archived") ||
       (coverage && coverage !== "none") ||
       (params.afterId !== undefined && (typeof params.afterId !== "string" || !validUuid(params.afterId))) ||
@@ -78,6 +82,7 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
   if (status === "archived") query.set("archived", "true");
   else if (status) query.set("status", status);
   if (coverage === "none") query.set("coverage", "none");
+  if (insurance === "due") query.set("insurance", "due");
   const selectedId = selection.organizationId.toLowerCase();
   query.set("include", "membership-summary");
   const result = await request<MemberPage>({
@@ -109,9 +114,9 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
   const importHref = organization.role === "owner" && !readOnly
     ? `/dashboard/members/import?organization=${encodeURIComponent(organizationId)}`
     : null;
-  const filters = { q: q || undefined, siteId: siteId || undefined, status: status || undefined, coverage: coverage || undefined };
+  const filters = { q: q || undefined, siteId: siteId || undefined, status: status || undefined, coverage: coverage || undefined, insurance: insurance || undefined };
   const canReadSummary = canReadMembershipSummary(organization);
-  const canOfferSelection = canAssignCoverageBatch(organization) && status !== "archived";
+  const canOfferSelection = canAssignCoverageBatch(organization) && status !== "archived" && insurance !== "due";
   const coverageFilter: CoverageBatchFilter = {};
   if (q) coverageFilter.q = q;
   if (siteId) coverageFilter.siteId = siteId.toLowerCase();
@@ -225,6 +230,13 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
               </NativeSelect>
             </div>
           ) : null}
+          {insurance === "due" || result.data.insuranceEnabled ? <div className="flex min-w-36 flex-1 flex-col gap-1.5">
+            <Label htmlFor="member-insurance">Assurance</Label>
+            <NativeSelect defaultValue={insurance} id="member-insurance" name="insurance">
+              <option value="">Tous</option>
+              <option value="due">À renouveler / non payée</option>
+            </NativeSelect>
+          </div> : null}
           {clearHref ? (
             <div className="basis-full">
               <Link data-clear-filters className={workspaceLinkClass} href={clearHref} prefetch={false}>
@@ -256,13 +268,13 @@ function MemberRows({ page, organization, canCreate, filters, offset }: { page: 
     {page.items.length === 0 ? (
       <EmptyState
         description={
-          filters.q || filters.siteId || filters.status || filters.coverage
+          filters.q || filters.siteId || filters.status || filters.coverage || filters.insurance
             ? "Modifiez ou réinitialisez les filtres pour voir d’autres membres."
             : canCreate
               ? "Créez un membre pour commencer."
               : "Les fiches autorisées apparaîtront ici."
         }
-        title={filters.q || filters.siteId || filters.status || filters.coverage ? "Aucun membre ne correspond" : "Aucun membre pour le moment"}
+        title={filters.q || filters.siteId || filters.status || filters.coverage || filters.insurance ? "Aucun membre ne correspond" : "Aucun membre pour le moment"}
       />
     ) : (
       <ul className={recordListClass}>
@@ -287,6 +299,10 @@ function MemberRows({ page, organization, canCreate, filters, offset }: { page: 
                   {member.phone ?? "Sans téléphone"} · {memberSiteName(organization, member.siteId)}
                 </p>
               </div>
+              {filters.insurance === "due" && member.insuranceSummary ? <div className="mt-2 space-y-2">
+                <StatusPill label={insuranceStatusText(member.insuranceSummary)} tone="caution" />
+                <InsuranceReminder name={memberFullName(member)} phone={member.phone} end={member.insuranceSummary.endsOn} />
+              </div> : null}
               <MemberSummaryFacts
                 canCreateMembership={canCreateMembership(organization) && member.status === "active" && !member.archivedAt}
                 member={member}

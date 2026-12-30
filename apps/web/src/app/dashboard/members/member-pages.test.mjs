@@ -449,6 +449,26 @@ test("a search result mentions insurance only when the API reports one", async (
   assert.match(await row({ insuranceSummary: { status: "unpaid", endsOn: null } }), /Non assurée aujourd’hui/);
 });
 
+test("the insurance filter and collection appear only when the API says insurance is on or due", async () => {
+  const list = (extra, query) => render("members/page.tsx", { "/members": { ...page([member(1)]), ...extra } }, { query });
+  assert.doesNotMatch((await list({})).text, /assurance/i);
+  assert.match((await list({ insuranceEnabled: true })).text, /Assurance Tous À renouveler \/ non payée/);
+  const filtered = await list({}, { insurance: "due" });
+  assert.match(filtered.text, /À renouveler \/ non payée/);
+  assert.equal(filtered.queries["/members"].insurance, "due");
+
+  const profile = async (insuranceDue) => (await render("members/[memberId]/page.tsx", {
+    [`/members/${id(51)}`]: member(1, {
+      insuranceSummary: { status: "paid", endsOn: "2027-01-10", nextStartsOn: null }, insuranceHistory: { items: [], nextAfterId: null }, ...insuranceDue,
+    }),
+    "/memberships": page([]), "/membership-periods": page([]),
+  })).text;
+  assert.match(await profile({ insuranceDue: true }), /Encaisser l’assurance/);
+  const chained = await profile({ insuranceSummary: { status: "paid", endsOn: "2027-01-10", nextStartsOn: "2027-01-11" } });
+  assert.match(chained, /Assurée jusqu’au 10\/01\/2027 Prochaine assurance dès le (?:<!-- -->)?\s*11\/01\/2027/);
+  assert.doesNotMatch(await profile({}), /Encaisser l’assurance/);
+});
+
 test("the paid insurance history appears on a profile with no extra API request", async () => {
   const data = member(1, {
     insuranceSummary: { status: "lifetime", endsOn: null },

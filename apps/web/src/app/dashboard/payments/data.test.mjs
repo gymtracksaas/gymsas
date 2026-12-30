@@ -50,6 +50,7 @@ const presentationModules = new Map([
   ["./reminder-selection", "export const ReminderSelection = ({ children }) => children; export const SelectDeadline = () => null"],
   ["./_components/add-member-dialog", "export const AddMemberDialog = () => null"],
   ["./_components/member-form", "export const MemberForm = () => null"],
+  ["./_components/insurance-reminder", "export const InsuranceReminder = () => null"],
   ["./_components/member-membership-summary", "export const MemberPaymentActions = () => null"],
   ["./_components/members-workspace", "export const MembersWorkspace = ({ children }) => children"],
   ["./_components/coverage-selection", "export const CoverageSelectionBar = () => null; export const CoverageSelectionButton = () => null; export const CoverageSelectionProvider = ({ children }) => children; export const CoverageSelectMember = () => null"],

@@ -203,6 +203,8 @@ export type FinancialFixture = {
   customerRows?: FakeCustomerRow[];
   duplicates?: FoundDuplicate[];
   cashPinRequired?: boolean;
+  insuranceDecision?: { settings: import('../gym-details/gym-details.validation.js').InsuranceSettings | null; paidOn: string;
+    coverage: { startsOn: string; endsOn: string | null; cancelled: boolean }[] };
   staffCashPin?: { verifier: string; failures: number; blockedUntil: Date | null } | null;
   /** A table whose insert fails, to model a failing receipt or audit write. */
   failInsertTable: string | null;
@@ -475,7 +477,9 @@ export function financialHarness(fixture: FinancialFixture): FinancialHarness {
     select: (projection?: Record<string, unknown>) =>
       selectBuilder((table, params) => {
         if (table !== null) selects.push(table);
-        const rows = rowsFor(fixture, table, params);
+        const insuranceDecision = fixture.insuranceDecision ?? { settings: null, paidOn: '2026-01-15', coverage: [] };
+        const rows = rowsFor(fixture, table, params).map(row => projection?.insuranceDecision === undefined
+          ? row : { ...(row as Record<string, unknown>), insuranceDecision });
         if (table === 'sites' && projection?.plan) {
           const plan = fixture.plans?.find(item => params.includes(item.id));
           const previous = projection.previous === undefined
@@ -485,6 +489,7 @@ export function financialHarness(fixture: FinancialFixture): FinancialHarness {
             ...(projection.cashPinRequired === undefined ? {} : { cashPinRequired: fixture.cashPinRequired === true }),
             ...(previous === undefined ? {} : { previous }),
             ...(projection.duplicates === undefined ? {} : { duplicates: fixture.duplicates ?? null }),
+            ...(projection.insuranceDecision === undefined ? {} : { insuranceDecision }),
             siteName: (site as FakeSite).name,
             timezone: (site as FakeSite).timezone,
             plan,

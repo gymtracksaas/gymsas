@@ -57,7 +57,7 @@ export function memberPageQuery(
   tx: Pick<DatabaseTransaction, 'select'>,
   filters: readonly SQL[],
   page: MemberPage,
-  options?: { membershipSummary?: SQL<MembershipSummary | null>; insuranceSummary?: SQL<InsuranceSummary | null>; forPanel?: boolean },
+  options?: { membershipSummary?: SQL<MembershipSummary | null>; insuranceSummary?: SQL<InsuranceSummary | null>; insuranceEnabled?: SQL<boolean>; forPanel?: boolean },
 ) {
   const search = page.q === undefined ? undefined : memberSearch(page.q);
   const predicates = search === undefined ? [...filters] : [...filters, search.match];
@@ -77,6 +77,7 @@ export function memberPageQuery(
     ...getTableColumns(customers),
     membershipSummary: options?.membershipSummary ?? sql<MembershipSummary | null>`NULL::jsonb`,
     insuranceSummary: options?.insuranceSummary ?? sql<InsuranceSummary | null>`NULL::jsonb`,
+    insuranceEnabled: options?.insuranceEnabled ?? sql<boolean | null>`NULL::boolean`,
     matchReason: (options?.forPanel ? search?.reason : undefined) ?? sql<MemberMatchReason | null>`NULL::text`,
   };
   return tx.select(selection).from(customers).where(and(...predicates))

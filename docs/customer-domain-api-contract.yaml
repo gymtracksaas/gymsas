@@ -100,6 +100,10 @@ paths:
             none lists only members with no membership whose status is not
             cancelled. A caller who may not read membership summaries is 403.
           schema: { type: string, enum: [none] }
+        - name: insurance
+          in: query
+          description: Active members with unpaid, expired or soon-expiring insurance (30 days).
+          schema: { type: string, enum: [due] }
       responses:
         "200":
           description: Members in the authorized organization/site scope
@@ -3370,6 +3374,8 @@ components:
         quoteVersion: { $ref: "#/components/schemas/QuoteVersion" }
         priceChange: { $ref: "#/components/schemas/PriceChange" }
         offerId: { $ref: "#/components/schemas/OfferId" }
+        includeInsurance: { type: boolean, description: Explicit selection, required insurance cannot be removed. }
+        insuranceVersion: { $ref: "#/components/schemas/QuoteVersion" }
         confirmedDuplicateIds: { $ref: "#/components/schemas/ConfirmedDuplicateIds" }
     RegisterAndCollectResult:
       type: object
@@ -3380,7 +3386,7 @@ components:
         membership: { $ref: "#/components/schemas/Membership" }
         periodId: { $ref: "#/components/schemas/Uuid" }
         receipt:
-          description: Null when payment is later.
+          description: Null when payment is later unless insurance alone was collected.
           anyOf:
             - $ref: "./payment-periods-api.yaml#/components/schemas/ReceiptSummary"
             - { type: "null" }
@@ -3418,6 +3424,8 @@ components:
         quoteVersion: { $ref: "#/components/schemas/QuoteVersion" }
         priceChange: { $ref: "#/components/schemas/PriceChange" }
         offerId: { $ref: "#/components/schemas/OfferId" }
+        includeInsurance: { type: boolean, description: Explicit selection, required insurance cannot be removed. }
+        insuranceVersion: { $ref: "#/components/schemas/QuoteVersion" }
     SettleMembership:
       type: object
       additionalProperties: false
@@ -3465,6 +3473,36 @@ components:
                 - $ref: "#/components/schemas/Uuid"
                 - { type: "null" }
             offers: { $ref: "#/components/schemas/PlanOffers" }
+            insuranceConfirmation:
+              $ref: "#/components/schemas/InsuranceConfirmation"
+    InsuranceTerms:
+      type: object
+      additionalProperties: false
+      required: [status, required, selected, kind, priceMinor, startsOn, endsOn]
+      properties:
+        status: { type: string, const: due }
+        required: { type: boolean }
+        selected: { type: boolean }
+        kind: { type: string, enum: [once, yearly, calendar] }
+        priceMinor: { type: string, pattern: "^[1-9][0-9]{0,11}$" }
+        startsOn: { $ref: "#/components/schemas/Date" }
+        endsOn: { type: [string, "null"], format: date }
+    InsuranceConfirmation:
+      type: object
+      additionalProperties: false
+      required: [insurance, quote, version]
+      properties:
+        insurance: { $ref: "#/components/schemas/InsuranceTerms" }
+        quote: { $ref: "#/components/schemas/Quote" }
+        version: { $ref: "#/components/schemas/QuoteVersion" }
+        alternative:
+          type: object
+          additionalProperties: false
+          required: [insurance, quote, version]
+          properties:
+            insurance: { $ref: "#/components/schemas/InsuranceTerms" }
+            quote: { $ref: "#/components/schemas/Quote" }
+            version: { $ref: "#/components/schemas/QuoteVersion" }
     OfferId:
       type: string
       format: uuid
@@ -3737,6 +3775,7 @@ components:
           updatedAt,
         ]
       properties: &memberProperties
+        insuranceSummary: { $ref: "#/components/schemas/InsuranceSummary" }
         siteId: { $ref: "#/components/schemas/Uuid" }
         memberNumber: { type: string, pattern: '^GT-[0-9]{6,}$' }
         memberCode: { $ref: "#/components/schemas/MemberCode" }
@@ -3780,6 +3819,7 @@ components:
       required: [id, organizationId, siteId, memberNumber, memberCode, fullName, firstName, lastName, phone, email, status, photoVersion, archivedAt, createdAt, updatedAt, membershipSummary]
       properties:
         <<: *memberProperties
+        insuranceSummary: { $ref: "#/components/schemas/InsuranceSummary" }
         membershipSummary: &memberSummary
           description: Null when the member never had a membership.
           anyOf:
@@ -3807,11 +3847,15 @@ components:
         membershipSummary: *memberSummary
         insuranceSummary: { $ref: "#/components/schemas/InsuranceSummary" }
         insuranceHistory: { $ref: "#/components/schemas/InsuranceHistory" }
+        insuranceDue:
+          type: boolean
+          const: true
+          description: Present while insurance is on and the member is not insured on the 30th day from today.
     InsuranceSummary:
       type: object
       additionalProperties: false
       required: [status, endsOn, nextStartsOn]
-      description: Omitted while the member has no insurance record.
+      description: Omitted while insurance is off and the member has no insurance record.
       properties:
         status: { type: string, enum: [paid, unpaid, expired, lifetime] }
         endsOn: { type: [string, "null"], format: date }
@@ -4427,6 +4471,10 @@ components:
         limit: { type: integer, minimum: 1, maximum: 100 }
         offset: { type: integer, minimum: 0, maximum: 100000 }
         hasMore: { $ref: "#/components/schemas/HasMore" }
+        insuranceEnabled:
+          type: boolean
+          const: true
+          description: Present with include=membership-summary while insurance is on and the page is not empty.
         autoArchive:
           type: boolean
           const: true

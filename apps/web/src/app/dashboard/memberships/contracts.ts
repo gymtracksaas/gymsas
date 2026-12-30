@@ -1,3 +1,4 @@
+import { postedInsurance, type InsuranceFields } from "../_lib/insurance-confirmation.ts";
 import { validCalendarDate, validTimestamp } from "../../../lib/api/timestamp.ts";
 import type { CustomerFailure, ResponseValidator } from "@/lib/api/customer-api";
 import type { MeContextOrganization } from "@/lib/api/me-context";
@@ -447,7 +448,7 @@ export function membershipPlanOptions(plans: Plan[], currentPlanId: string): Pla
   return plans.filter((plan) => plan.isActive || plan.id.toLowerCase() === currentPlanId.toLowerCase());
 }
 
-export interface MembershipCreationFields {
+export interface MembershipCreationFields extends InsuranceFields {
   planId: string;
   startDate: string;
   endDate: string;
@@ -475,7 +476,8 @@ export function membershipCreationFields(data: FormData): MembershipCreationFiel
   if (!uuid(memberId) || !uuid(planId) || !validCalendarDate(startDate) || !validCalendarDate(endDate) || endDate < startDate ||
       !/^(0|[1-9]\d{0,9})\.\d{2}$/.test(price) || (payment !== "cash" && payment !== "later")) return null;
   if (pin && !/^[0-9]{4}$/.test(pin)) return null;
-  if (payment === "later" && pin) return null;
+  const insurance = postedInsurance(data);
+  if (insurance === null || (payment === "later" && pin && insurance.includeInsurance !== true)) return null;
   const quoteVersion = value("quoteVersion");
   if (quoteVersion && !isQuoteVersion(quoteVersion)) return null;
   const priceChange = postedPriceChange(data, payment);
@@ -483,7 +485,8 @@ export function membershipCreationFields(data: FormData): MembershipCreationFiel
   const offerId = postedOffer(data);
   if (offerId === null) return null;
   return {
-    planId, startDate, endDate, price, payment, pin: payment === "cash" && pin ? pin : null, memberId,
+    planId, startDate, endDate, price, payment, pin: (payment === "cash" || insurance.includeInsurance === true) && pin ? pin : null, memberId,
+    ...insurance,
     ...(quoteVersion ? { quoteVersion } : {}),
     ...(priceChange ? { priceChange } : {}),
     ...(offerId ? { offerId } : {}),

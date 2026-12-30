@@ -61,7 +61,10 @@ export function paidOfferColumn() {
 }
 
 export const offerResult = sql`LATERAL (
-  SELECT count(*)::integer AS uses, COALESCE(sum(payment.amount_minor), 0) AS collected_minor
+  SELECT count(*)::integer AS uses, COALESCE(sum(payment.amount_minor - COALESCE((
+    SELECT sum(line.amount_minor) FROM app.payment_lines AS line
+    WHERE line.organization_id = payment.organization_id AND line.payment_id = payment.id AND line.kind IN ('insurance', 'fee')
+  ), 0)), 0) AS collected_minor
   FROM app.membership_periods AS period
   JOIN app.payments AS payment
     ON payment.organization_id = period.organization_id AND payment.membership_period_id = period.id

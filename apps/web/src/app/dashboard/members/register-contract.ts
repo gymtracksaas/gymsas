@@ -10,6 +10,7 @@ import { parseMembershipChanged, type MembershipChanged } from "../_lib/membersh
 import { parsePaymentChoice, type PaymentChoice } from "../_lib/membership-payment.ts";
 import { postedOffer } from "../_lib/offers.ts";
 import { postedPriceChange, priceChangeRefusal, type PriceChange } from "../_lib/price-change.ts";
+import { postedInsurance, type InsuranceFields } from "../_lib/insurance-confirmation.ts";
 import { isQuoteVersion } from "../_lib/quote.ts";
 
 export const REGISTER_COLLECT_LABEL = "Nouveau membre et encaissement";
@@ -34,7 +35,7 @@ export function registrationReceiptLookup(value: unknown): RegistrationReceiptLo
 export const REGISTRATION_INACCESSIBLE_MESSAGE =
   "Une demande d’inscription existe déjà, mais ce membre n’est plus accessible depuis vos sites. N’encaissez pas de nouveau. Demandez au propriétaire de la salle de vérifier.";
 
-export interface RegisterCollectFields {
+export interface RegisterCollectFields extends InsuranceFields {
   organizationId: string;
   siteId: string;
   fullName: string;
@@ -75,8 +76,8 @@ export function registerCollectValidator(organizationId: string, payment?: Payme
         membership.memberId.toLowerCase() !== member.id.toLowerCase()) {
       throw new Error("Invalid registration scope");
     }
-    const receipt = payment === "later" ? null : parseReceiptSummary(row.receipt);
-    if (payment === "later" && row.receipt !== null) throw new Error("Unexpected registration receipt");
+    const receipt = payment === "later" && row.receipt === null ? null : parseReceiptSummary(row.receipt);
+    if (payment === "later" && receipt && (!receipt.insurance || receipt.insurance.membershipPaid)) throw new Error("Unexpected registration receipt");
     return { kind: "saved", member, membership, periodId: row.periodId, receipt };
   };
 }
@@ -102,6 +103,8 @@ export function registerCollectFields(data: FormData): RegisterCollectFields | n
   const price = value("price");
   const paymentValue = value("payment");
   const pin = value("pin");
+  const insurance = postedInsurance(data);
+  if (insurance === null) return null;
   const quoteVersion = value("quoteVersion");
   if (startDate && !DATE.test(startDate)) return null;
   if (quoteVersion && !isQuoteVersion(quoteVersion)) return null;
@@ -111,7 +114,7 @@ export function registerCollectFields(data: FormData): RegisterCollectFields | n
     payment = parsePaymentChoice(paymentValue);
     if (!payment) return null;
     if (!DATE.test(startDate) || !DATE.test(endDate) || endDate < startDate || !PRICE.test(price)) return null;
-    if (payment === "later" && pin) return null;
+    if (payment === "later" && pin && insurance.includeInsurance !== true) return null;
   } else if (endDate || price) {
     return null;
   }
@@ -132,7 +135,8 @@ export function registerCollectFields(data: FormData): RegisterCollectFields | n
     endDate: payment ? endDate : null,
     price: payment ? price : null,
     payment,
-    pin: payment === "later" ? null : pin || null,
+    pin: payment === "later" && insurance.includeInsurance !== true ? null : pin || null,
+    ...(payment ? insurance : {}),
     idempotencyKey,
     confirmedDuplicateIds,
     ...(payment && quoteVersion ? { quoteVersion } : {}),
@@ -152,6 +156,8 @@ export function registerCollectBody(fields: RegisterCollectFields): Record<strin
     ...(fields.payment ? { endDate: fields.endDate, price: fields.price, payment: fields.payment } : {}),
     ...(fields.pin ? { pin: fields.pin } : {}),
     ...(fields.quoteVersion ? { quoteVersion: fields.quoteVersion } : {}),
+    ...(fields.includeInsurance === undefined ? {} : { includeInsurance: fields.includeInsurance }),
+    ...(fields.insuranceVersion ? { insuranceVersion: fields.insuranceVersion } : {}),
     ...(fields.priceChange ? { priceChange: fields.priceChange } : {}),
     ...(fields.offerId ? { offerId: fields.offerId } : {}),
     confirmedDuplicateIds: fields.confirmedDuplicateIds,

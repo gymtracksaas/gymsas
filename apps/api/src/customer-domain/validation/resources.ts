@@ -158,6 +158,7 @@ export function memberQuery(value: unknown) {
     'status',
     'archived',
     'coverage',
+    'insurance',
     'include',
   ]);
   const search = searchField(query);
@@ -178,6 +179,7 @@ export function memberQuery(value: unknown) {
     ...(query.archived === undefined
       ? {}
       : { archived: scalar.enumValue(['true', 'false'] as const)(query.archived) === 'true' }),
+    ...(query.insurance === undefined ? {} : { insurance: scalar.enumValue(['due'] as const)(query.insurance) }),
     ...(query.coverage === undefined
       ? {}
       : { coverage: scalar.enumValue(['none'] as const)(query.coverage) }),

@@ -1,4 +1,5 @@
 import { sql, type SQL } from 'drizzle-orm';
+import { INSURANCE_RENEWAL_DAYS } from './insurance-collection.js';
 
 export type InsuranceSummary = { status: 'paid' | 'unpaid' | 'expired' | 'lifetime'; endsOn: string | null; nextStartsOn: string | null };
 export type InsuranceHistoryRow = {
@@ -8,6 +9,11 @@ export type InsuranceHistoryRow = {
 export type InsuranceHistory = { items: InsuranceHistoryRow[]; nextAfterId: string | null };
 export type WithInsuranceSummary = { insuranceSummary?: InsuranceSummary };
 const HISTORY_LIMIT = 20;
+
+export function insuranceEnabledColumn(): SQL<boolean> {
+  return sql<boolean>`EXISTS (SELECT 1 FROM app.organization_insurance_settings AS settings
+    WHERE settings.organization_id = customers.organization_id AND settings.enabled)`;
+}
 
 export function insuranceSummaryColumn(): SQL<InsuranceSummary | null> {
   return sql<InsuranceSummary | null>`(
@@ -24,7 +30,7 @@ export function insuranceSummaryColumn(): SQL<InsuranceSummary | null> {
       WHERE insurance.organization_id = customers.organization_id AND insurance.customer_id = customers.id
         AND insurance.cancelled_at IS NULL AND insurance.starts_on <= clock.today
       ORDER BY insurance.starts_on DESC, insurance.id DESC LIMIT 1) AS started ON true
-    WHERE EXISTS (SELECT 1 FROM app.member_insurance_periods AS insurance
+    WHERE ${insuranceEnabledColumn()} OR EXISTS (SELECT 1 FROM app.member_insurance_periods AS insurance
       WHERE insurance.organization_id = customers.organization_id AND insurance.customer_id = customers.id)
   )`;
 }
@@ -46,4 +52,16 @@ export function insuranceHistoryColumn(afterId: string | undefined, showPayment:
       WHERE insurance.organization_id = customers.organization_id AND insurance.customer_id = customers.id AND ${after}
       ORDER BY insurance.starts_on DESC, insurance.id DESC LIMIT ${HISTORY_LIMIT + 1}) AS page
   )`;
+}
+
+export function insuranceDuePredicate(): SQL<boolean> {
+  return sql<boolean>`${insuranceEnabledColumn()}
+    AND customers.status = 'active' AND customers.archived_at IS NULL
+    AND NOT EXISTS (
+      SELECT 1 FROM app.member_insurance_periods insurance
+      JOIN app.sites site ON site.organization_id = insurance.organization_id AND site.id = customers.site_id
+      WHERE insurance.organization_id = customers.organization_id AND insurance.customer_id = customers.id
+        AND insurance.cancelled_at IS NULL AND insurance.starts_on <= (now() AT TIME ZONE site.timezone)::date + ${INSURANCE_RENEWAL_DAYS}::integer
+        AND (insurance.ends_on IS NULL OR insurance.ends_on > (now() AT TIME ZONE site.timezone)::date + ${INSURANCE_RENEWAL_DAYS}::integer)
+    )`;
 }

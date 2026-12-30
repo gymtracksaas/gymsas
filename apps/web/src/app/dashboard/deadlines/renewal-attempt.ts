@@ -1,8 +1,9 @@
+import type { InsuranceFields } from "../_lib/insurance-confirmation.ts";
 import type { PaymentChoice } from "../_lib/membership-payment.ts";
 import type { PriceChange } from "../_lib/price-change.ts";
 import { membershipWindow } from "./receipt.ts";
 
-export interface RenewalAttempt {
+export interface RenewalAttempt extends InsuranceFields {
   planId: string;
   startDate: string;
   endDate: string;
@@ -43,6 +44,8 @@ export function renewalAttemptBody(attempt: RenewalAttempt, pin: string | null):
     ...(attempt.quoteVersion ? { quoteVersion: attempt.quoteVersion } : {}),
     ...(attempt.priceChange ? { priceChange: attempt.priceChange } : {}),
     ...(attempt.offerId ? { offerId: attempt.offerId } : {}),
-    ...(pin && attempt.payment === "cash" ? { pin } : {}),
+    ...(attempt.includeInsurance === undefined ? {} : { includeInsurance: attempt.includeInsurance }),
+    ...(attempt.insuranceVersion ? { insuranceVersion: attempt.insuranceVersion } : {}),
+    ...(pin && (attempt.payment === "cash" || attempt.includeInsurance === true) ? { pin } : {}),
   };
 }

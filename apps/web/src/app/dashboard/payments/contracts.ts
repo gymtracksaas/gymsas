@@ -4,7 +4,8 @@ import { parseMemberCode } from "../../../lib/member-code.ts";
 import { parseListedCorrection, type ListedCorrection } from "./correction-contract.ts";
 
 export interface LedgerPayment {  id: string;
-  membershipId: string;
+  membershipId: string | null;
+  insuranceAmountMinor?: string;
   memberCode: string | null;
   siteId: string;
   collectedSiteId: string;
@@ -87,7 +88,7 @@ function payment(value: unknown): LedgerPayment {
   const recordedBy = row.recordedBy as Record<string, unknown> | null | undefined;
   const reversal = row.reversal as Record<string, unknown> | null | undefined;
   if (!isText(row.id) || !UUID.test(row.id) ||
-      !isText(row.membershipId) || !UUID.test(row.membershipId) ||
+      !(row.membershipId === null ? typeof row.insuranceAmountMinor === "string" : isText(row.membershipId) && UUID.test(row.membershipId)) ||
       !isText(row.siteId) || !UUID.test(row.siteId) ||
       !isText(row.collectedSiteId) || !UUID.test(row.collectedSiteId) ||
       !isText(row.amountMinor) || !MINOR.test(row.amountMinor) ||
@@ -100,6 +101,9 @@ function payment(value: unknown): LedgerPayment {
       !(recordedBy.identified === undefined || typeof recordedBy.identified === "boolean")) {
     throw new Error("Invalid ledger payment");
   }
+  const insuranceAmountMinor = row.insuranceAmountMinor;
+  if (insuranceAmountMinor !== undefined && (typeof insuranceAmountMinor !== "string" || !/^[1-9][0-9]{0,11}$/.test(insuranceAmountMinor) ||
+    BigInt(insuranceAmountMinor) > BigInt(row.amountMinor))) throw new Error("Invalid insurance amount");
   let reversalView: LedgerPayment["reversal"] = null;
   if (reversal !== null) {
     if (!reversal || Array.isArray(reversal) ||
@@ -110,7 +114,8 @@ function payment(value: unknown): LedgerPayment {
   }
   return {
     id: row.id,
-    membershipId: row.membershipId,
+    membershipId: row.membershipId as string | null,
+    ...(insuranceAmountMinor ? { insuranceAmountMinor } : {}),
     memberCode: parseMemberCode(row.memberCode),
     siteId: row.siteId,
     collectedSiteId: row.collectedSiteId,
