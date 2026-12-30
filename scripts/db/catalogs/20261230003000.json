@@ -410,6 +410,14 @@
         "default": null
       },
       {
+        "name": "customers",
+        "position": 18,
+        "column": "import_draft_id",
+        "type": "uuid",
+        "required": false,
+        "default": null
+      },
+      {
         "name": "dashboard_cash_collectors",
         "position": 1,
         "column": "organization_id",
@@ -837,6 +845,46 @@
         "name": "member_import_drafts",
         "position": 18,
         "column": "waiting_count",
+        "type": "integer",
+        "required": true,
+        "default": "0"
+      },
+      {
+        "name": "member_import_drafts",
+        "position": 19,
+        "column": "last_saved_at",
+        "type": "timestamp with time zone",
+        "required": false,
+        "default": null
+      },
+      {
+        "name": "member_import_drafts",
+        "position": 20,
+        "column": "undo_started_at",
+        "type": "timestamp with time zone",
+        "required": false,
+        "default": null
+      },
+      {
+        "name": "member_import_drafts",
+        "position": 21,
+        "column": "undone_at",
+        "type": "timestamp with time zone",
+        "required": false,
+        "default": null
+      },
+      {
+        "name": "member_import_drafts",
+        "position": 22,
+        "column": "undo_removed_count",
+        "type": "integer",
+        "required": true,
+        "default": "0"
+      },
+      {
+        "name": "member_import_drafts",
+        "position": 23,
+        "column": "undo_kept_count",
         "type": "integer",
         "required": true,
         "default": "0"
@@ -2699,6 +2747,11 @@
       },
       {
         "name": "customers",
+        "constraint_name": "customers_import_draft_fkey",
+        "definition": "FOREIGN KEY (organization_id, import_draft_id) REFERENCES app.member_import_drafts(organization_id, id) ON DELETE RESTRICT"
+      },
+      {
+        "name": "customers",
         "constraint_name": "customers_last_name_check",
         "definition": "CHECK (((last_name IS NULL) OR (btrim((last_name)::text) <> ''::text)))"
       },
@@ -2936,6 +2989,21 @@
         "name": "member_import_drafts",
         "constraint_name": "member_import_drafts_total_rows_check",
         "definition": "CHECK (((total_rows >= 1) AND (total_rows <= 2000)))"
+      },
+      {
+        "name": "member_import_drafts",
+        "constraint_name": "member_import_drafts_undo_kept_count_check",
+        "definition": "CHECK ((undo_kept_count >= 0))"
+      },
+      {
+        "name": "member_import_drafts",
+        "constraint_name": "member_import_drafts_undo_removed_count_check",
+        "definition": "CHECK ((undo_removed_count >= 0))"
+      },
+      {
+        "name": "member_import_drafts",
+        "constraint_name": "member_import_drafts_undo_started_check",
+        "definition": "CHECK (((undone_at IS NULL) OR (undo_started_at IS NOT NULL)))"
       },
       {
         "name": "member_import_drafts",
@@ -3806,6 +3874,11 @@
       },
       {
         "name": "customers",
+        "index_name": "customers_import_draft_idx",
+        "definition": "CREATE INDEX customers_import_draft_idx ON app.customers USING btree (organization_id, import_draft_id, member_code) WHERE (import_draft_id IS NOT NULL)"
+      },
+      {
+        "name": "customers",
         "index_name": "customers_member_number_key",
         "definition": "CREATE UNIQUE INDEX customers_member_number_key ON app.customers USING btree (member_number)"
       },
@@ -3963,6 +4036,11 @@
         "name": "member_reminders",
         "index_name": "member_reminders_customer_idx",
         "definition": "CREATE INDEX member_reminders_customer_idx ON app.member_reminders USING btree (organization_id, customer_id, sent_at DESC)"
+      },
+      {
+        "name": "member_reminders",
+        "index_name": "member_reminders_membership_idx",
+        "definition": "CREATE INDEX member_reminders_membership_idx ON app.member_reminders USING btree (membership_id) WHERE (membership_id IS NOT NULL)"
       },
       {
         "name": "member_reminders",
@@ -8496,6 +8574,32 @@
         "runtime_execute": true
       },
       {
+        "name": "import_undo_members",
+        "arguments": "p_organization_id uuid, p_draft_id uuid, p_customer_ids uuid[]",
+        "returns": "TABLE(customer_id uuid, member_code integer, full_name text, saved_at timestamp with time zone, reason text)",
+        "source": "\n  SELECT c.id, c.member_code, c.full_name::text, c.created_at,\n    CASE\n      WHEN EXISTS (\n        SELECT 1 FROM app.membership_periods p\n        WHERE p.organization_id = p_organization_id\n          AND p.customer_id = c.id\n      ) OR EXISTS (\n        SELECT 1 FROM app.membership_periods p\n        JOIN app.payments pay\n          ON pay.organization_id = p.organization_id AND pay.membership_period_id = p.id\n        WHERE p.organization_id = p_organization_id\n          AND p.customer_id = c.id\n      ) THEN 'payment'\n      WHEN c.archived_at IS NOT NULL OR EXISTS (\n        SELECT 1 FROM app.member_archive_events a\n        WHERE a.organization_id = p_organization_id\n          AND a.customer_id = c.id\n      ) THEN 'archive'\n      WHEN EXISTS (\n        SELECT 1 FROM app.member_site_moves m\n        WHERE m.organization_id = p_organization_id\n          AND m.customer_id = c.id\n      ) THEN 'move'\n      WHEN EXISTS (\n        SELECT 1 FROM app.member_reminders r\n        WHERE r.organization_id = p_organization_id\n          AND r.customer_id = c.id\n      ) THEN 'message'\n      WHEN EXISTS (\n        SELECT 1 FROM app.site_closure_extensions e\n        WHERE e.organization_id = p_organization_id\n          AND e.customer_id = c.id\n      ) THEN 'group'\n      WHEN c.updated_at <> c.created_at\n        OR c.photo_version IS NOT NULL\n        OR EXISTS (\n          SELECT 1 FROM private.audit_events a\n          WHERE a.organization_id = p_organization_id\n            AND a.member_id = c.id\n            AND a.history_category IS NOT NULL\n        )\n        OR EXISTS (\n          SELECT 1 FROM app.memberships m\n          WHERE m.organization_id = p_organization_id\n            AND m.customer_id = c.id\n            AND NOT (\n              m.imported_from_file\n              AND m.status = 'active'\n              AND m.updated_at = m.created_at\n              AND m.created_at = c.created_at\n            )\n        )\n        OR EXISTS (\n          SELECT 1 FROM app.memberships m\n          WHERE m.organization_id = p_organization_id\n            AND m.customer_id = c.id\n            AND m.imported_from_file\n            AND m.status = 'active'\n            AND m.updated_at = m.created_at\n            AND m.created_at = c.created_at\n          OFFSET 1\n        )\n      THEN 'edit'\n    END\n  FROM app.customers c\n  WHERE c.organization_id = p_organization_id\n    AND c.import_draft_id = p_draft_id\n    AND (p_customer_ids IS NULL OR c.id = ANY (p_customer_ids))\n  ORDER BY c.member_code\n",
+        "language": "sql",
+        "security_definer": false,
+        "configuration": [
+          "search_path=pg_catalog"
+        ],
+        "runtime_owned": false,
+        "runtime_execute": false
+      },
+      {
+        "name": "import_undo_preview",
+        "arguments": "p_organization_id uuid, p_draft_id uuid, p_group text, p_after integer",
+        "returns": "jsonb",
+        "source": "\nDECLARE\n  actor uuid := NULLIF(current_setting('gymtrack.auth_user_id', true), '')::uuid;\n  owner_live boolean;\n  organization_status text;\n  draft app.member_import_drafts%ROWTYPE;\n  preview_state text;\n  kept_count integer;\n  removable_count integer;\n  kept_by_reason jsonb;\n  members_json jsonb;\nBEGIN\n  IF actor IS NULL OR NOT private.credential_gate_allows_business_access() THEN\n    RETURN jsonb_build_object('state', 'not_found');\n  END IF;\n\n  SELECT EXISTS (\n    SELECT 1 FROM app.staff_memberships m\n    WHERE m.organization_id = p_organization_id\n      AND m.auth_user_id = actor\n      AND m.role = 'owner'\n      AND m.revoked_at IS NULL\n  ) INTO owner_live;\n  IF NOT owner_live THEN\n    RETURN jsonb_build_object('state', 'not_found');\n  END IF;\n\n  SELECT * INTO draft FROM app.member_import_drafts d\n    WHERE d.organization_id = p_organization_id\n      AND d.id = p_draft_id\n      AND d.created_by_auth_user_id = actor\n      AND d.status IN ('importing', 'imported')\n      AND d.confirmed_at IS NOT NULL;\n  IF NOT FOUND THEN\n    RETURN jsonb_build_object('state', 'not_found');\n  END IF;\n\n  SELECT o.status INTO organization_status FROM app.organizations o\n    WHERE o.id = p_organization_id;\n  IF organization_status IS DISTINCT FROM 'active' THEN\n    RETURN jsonb_build_object('state', 'inactive');\n  END IF;\n\n  IF draft.undone_at IS NOT NULL THEN\n    preview_state := 'done';\n  ELSIF draft.last_saved_at IS NULL\n    OR least(draft.last_saved_at + interval '24 hours', draft.confirmed_at + interval '192 hours') <= statement_timestamp()\n  THEN\n    RETURN jsonb_build_object('state', 'expired');\n  ELSIF draft.undo_started_at IS NOT NULL THEN\n    preview_state := 'started';\n  ELSE\n    preview_state := 'available';\n  END IF;\n\n  WITH evaluated AS MATERIALIZED (\n    SELECT * FROM private.import_undo_members(p_organization_id, p_draft_id, NULL)\n  ), counted AS (\n    SELECT\n      (count(*) FILTER (WHERE reason IS NOT NULL))::integer AS kept,\n      (count(*) FILTER (WHERE reason IS NULL))::integer AS removable,\n      jsonb_build_object(\n        'payment', (count(*) FILTER (WHERE reason = 'payment'))::integer,\n        'archive', (count(*) FILTER (WHERE reason = 'archive'))::integer,\n        'move', (count(*) FILTER (WHERE reason = 'move'))::integer,\n        'message', (count(*) FILTER (WHERE reason = 'message'))::integer,\n        'group', (count(*) FILTER (WHERE reason = 'group'))::integer,\n        'edit', (count(*) FILTER (WHERE reason = 'edit'))::integer\n      ) AS kept_by_reason\n    FROM evaluated\n  ), page AS (\n    SELECT member_code, full_name, saved_at, reason\n    FROM evaluated\n    WHERE member_code > p_after\n      AND (\n        (p_group = 'kept' AND reason IS NOT NULL)\n        OR (p_group = 'removable' AND reason IS NULL)\n      )\n    ORDER BY member_code\n    LIMIT 51\n  )\n  SELECT counted.kept, counted.removable, counted.kept_by_reason,\n    COALESCE((\n      SELECT jsonb_agg(jsonb_build_object(\n        'memberCode', page.member_code,\n        'fullName', page.full_name,\n        'savedAt', to_char(page.saved_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"'),\n        'reason', page.reason\n      ) ORDER BY page.member_code)\n      FROM page\n    ), '[]'::jsonb)\n  INTO kept_count, removable_count, kept_by_reason, members_json\n  FROM counted;\n\n  RETURN jsonb_build_object(\n    'state', preview_state,\n    'removable', removable_count,\n    'kept', kept_count,\n    'keptByReason', kept_by_reason,\n    'members', members_json\n  );\nEND;\n",
+        "language": "plpgsql",
+        "security_definer": true,
+        "configuration": [
+          "search_path=pg_catalog"
+        ],
+        "runtime_owned": false,
+        "runtime_execute": true
+      },
+      {
         "name": "keep_member_from_auto_archive",
         "arguments": "p_organization_id uuid, p_customer_id uuid, p_kept_until date",
         "returns": "jsonb",
@@ -9260,6 +9364,19 @@
         "returns": "date",
         "source": "\n  SELECT min(p.paid_on) FROM private.gym_subscription_payments p\n  WHERE p.subscription_id = p_id AND p.cancelled_at IS NULL\n    AND (SELECT private.actor_is_platform_admin()) AND (SELECT private.credential_gate_allows_business_access())\n    AND EXISTS (SELECT FROM private.approval_trials WHERE subscription_id = p_id)\n",
         "language": "sql",
+        "security_definer": true,
+        "configuration": [
+          "search_path=pg_catalog"
+        ],
+        "runtime_owned": false,
+        "runtime_execute": true
+      },
+      {
+        "name": "undo_member_import_group",
+        "arguments": "p_organization_id uuid, p_draft_id uuid, p_after integer",
+        "returns": "jsonb",
+        "source": "\nDECLARE\n  actor uuid := NULLIF(current_setting('gymtrack.auth_user_id', true), '')::uuid;\n  staff app.staff_memberships%ROWTYPE;\n  organization_status text;\n  draft app.member_import_drafts%ROWTYPE;\n  deadline_at timestamptz;\n  locked_count integer;\n  last_code integer;\n  customer_ids uuid[];\n  removable_ids uuid[];\n  removed integer := 0;\n  removed_total integer;\n  kept_count integer;\nBEGIN\n  IF actor IS NULL OR NOT private.credential_gate_allows_business_access() THEN\n    RETURN jsonb_build_object('state', 'denied');\n  END IF;\n\n  PERFORM pg_advisory_xact_lock(hashtextextended(p_organization_id::text, 230026));\n  PERFORM pg_advisory_xact_lock(hashtextextended(p_organization_id::text, 230031));\n\n  SELECT * INTO staff FROM app.staff_memberships m\n    WHERE m.organization_id = p_organization_id\n      AND m.auth_user_id = actor\n      AND m.revoked_at IS NULL\n    FOR SHARE;\n  IF NOT FOUND OR staff.role IS DISTINCT FROM 'owner' THEN\n    RETURN jsonb_build_object('state', 'denied');\n  END IF;\n\n  SELECT o.status INTO organization_status FROM app.organizations o\n    WHERE o.id = p_organization_id\n    FOR SHARE;\n  IF organization_status IS DISTINCT FROM 'active' THEN\n    RETURN jsonb_build_object('state', 'inactive');\n  END IF;\n\n  SELECT * INTO draft FROM app.member_import_drafts d\n    WHERE d.organization_id = p_organization_id\n      AND d.id = p_draft_id\n    FOR UPDATE;\n  IF NOT FOUND\n    OR draft.created_by_auth_user_id IS DISTINCT FROM actor\n    OR draft.status NOT IN ('importing', 'imported')\n    OR draft.confirmed_at IS NULL\n  THEN\n    RETURN jsonb_build_object('state', 'not_found');\n  END IF;\n\n  IF draft.undone_at IS NOT NULL THEN\n    RETURN jsonb_build_object(\n      'state', 'done',\n      'removed', draft.undo_removed_count,\n      'kept', draft.undo_kept_count,\n      'finished', false\n    );\n  END IF;\n\n  IF draft.run_lease_until > now() THEN\n    RETURN jsonb_build_object('state', 'running');\n  END IF;\n\n  IF draft.last_saved_at IS NULL THEN\n    RETURN jsonb_build_object('state', 'expired');\n  END IF;\n  deadline_at := least(draft.last_saved_at + interval '24 hours', draft.confirmed_at + interval '192 hours');\n  IF deadline_at <= statement_timestamp() THEN\n    RETURN jsonb_build_object('state', 'expired');\n  END IF;\n\n  IF draft.undo_started_at IS NULL THEN\n    DELETE FROM app.member_import_rows r\n      WHERE r.organization_id = p_organization_id AND r.draft_id = p_draft_id;\n    UPDATE app.member_import_drafts d\n      SET status = 'imported', waiting_count = 0,\n        run_token = NULL, run_lease_until = NULL,\n        undo_started_at = now(), updated_at = now()\n      WHERE d.organization_id = p_organization_id AND d.id = p_draft_id;\n  END IF;\n\n  WITH locked AS (\n    SELECT c.id, c.member_code\n    FROM app.customers c\n    WHERE c.organization_id = p_organization_id\n      AND c.import_draft_id = p_draft_id\n      AND c.member_code > p_after\n    ORDER BY c.member_code\n    LIMIT 200\n    FOR UPDATE\n  )\n  SELECT (count(*))::integer, max(member_code),\n    COALESCE(array_agg(id ORDER BY member_code), ARRAY[]::uuid[])\n  INTO locked_count, last_code, customer_ids\n  FROM locked;\n\n  SELECT COALESCE(array_agg(customer_id), ARRAY[]::uuid[]) INTO removable_ids\n  FROM private.import_undo_members(p_organization_id, p_draft_id, customer_ids)\n  WHERE reason IS NULL;\n\n  IF cardinality(removable_ids) > 0 THEN\n    DELETE FROM app.memberships m\n      WHERE m.organization_id = p_organization_id AND m.customer_id = ANY (removable_ids);\n    DELETE FROM app.customers c\n      WHERE c.organization_id = p_organization_id AND c.id = ANY (removable_ids);\n    GET DIAGNOSTICS removed = ROW_COUNT;\n  END IF;\n\n  IF removed > 0 THEN\n    WITH removed_text AS (\n      SELECT ARRAY(SELECT unnest(removable_ids)::text) AS ids\n    ), targets AS (\n      SELECT r.id, r.duplicate_matches\n      FROM app.member_import_rows r\n      JOIN app.member_import_drafts d\n        ON d.organization_id = r.organization_id AND d.id = r.draft_id\n      CROSS JOIN removed_text x\n      WHERE r.organization_id = p_organization_id\n        AND d.status = 'draft'\n        AND EXISTS (\n          SELECT 1 FROM jsonb_array_elements(r.duplicate_matches) item\n          WHERE item->>'kind' = 'member' AND item->>'id' = ANY (x.ids)\n        )\n    ), cleaned AS (\n      SELECT t.id,\n        COALESCE(jsonb_agg(item.value ORDER BY item.ordinality) FILTER (\n          WHERE NOT (item.value->>'kind' = 'member' AND item.value->>'id' = ANY (x.ids))\n        ), '[]'::jsonb) AS matches\n      FROM targets t\n      CROSS JOIN removed_text x\n      CROSS JOIN LATERAL jsonb_array_elements(t.duplicate_matches)\n        WITH ORDINALITY AS item(value, ordinality)\n      GROUP BY t.id\n    )\n    UPDATE app.member_import_rows target\n      SET duplicate_matches = cleaned.matches,\n        state = CASE\n          WHEN target.state = 'duplicate' AND jsonb_array_length(cleaned.matches) = 0 THEN 'ready'\n          ELSE target.state\n        END,\n        updated_at = now()\n      FROM cleaned\n      WHERE target.organization_id = p_organization_id AND target.id = cleaned.id;\n  END IF;\n\n  removed_total := draft.undo_removed_count + removed;\n\n  IF locked_count < 200 THEN\n    SELECT (count(*))::integer INTO kept_count FROM app.customers c\n      WHERE c.organization_id = p_organization_id AND c.import_draft_id = p_draft_id;\n    UPDATE app.member_import_drafts d\n      SET undo_removed_count = removed_total,\n        undo_kept_count = kept_count,\n        undone_at = now(),\n        updated_at = now()\n      WHERE d.organization_id = p_organization_id AND d.id = p_draft_id;\n\n    RETURN jsonb_build_object(\n      'state', 'done',\n      'removed', removed_total,\n      'kept', kept_count,\n      'finished', true\n    );\n  END IF;\n\n  UPDATE app.member_import_drafts d\n    SET undo_removed_count = removed_total, updated_at = now()\n    WHERE d.organization_id = p_organization_id AND d.id = p_draft_id;\n  RETURN jsonb_build_object('state', 'continue', 'lastCode', last_code);\nEND;\n",
+        "language": "plpgsql",
         "security_definer": true,
         "configuration": [
           "search_path=pg_catalog"
@@ -12111,7 +12228,8 @@
           "phone",
           "email",
           "status",
-          "full_name"
+          "full_name",
+          "import_draft_id"
         ],
         "updateColumns": [
           "first_name",
@@ -12210,7 +12328,12 @@
           "imported_count",
           "refused_count",
           "skipped_count",
-          "waiting_count"
+          "waiting_count",
+          "last_saved_at",
+          "undo_started_at",
+          "undone_at",
+          "undo_removed_count",
+          "undo_kept_count"
         ],
         "updateColumns": [
           "id",
@@ -12230,7 +12353,12 @@
           "imported_count",
           "refused_count",
           "skipped_count",
-          "waiting_count"
+          "waiting_count",
+          "last_saved_at",
+          "undo_started_at",
+          "undone_at",
+          "undo_removed_count",
+          "undo_kept_count"
         ]
       },
       {

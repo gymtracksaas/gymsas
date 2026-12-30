@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { customers } from '../../database/schema/index.js';
-import type { Member } from './resources.js';
+import type { Member, MemberRow } from './resources.js';
 import { toMember } from './resources.js';
 import { formatMemberNumber } from './member-number.js';
 import { displayedMemberNumber, memberCodeTerm } from '../validation/query.js';
@@ -28,9 +27,7 @@ type PublicMemberKey =
   | 'updatedAt';
 const memberKeysAreExact: ExactKeys<Member, PublicMemberKey> = true;
 
-type CustomerRow = typeof customers.$inferSelect;
-
-const memberRow: CustomerRow = {
+const memberRow: MemberRow = {
   memberNumber: 1n,
   memberCode: 124,
   id: '00000000-0000-4000-8000-000000000001',

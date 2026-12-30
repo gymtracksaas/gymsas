@@ -265,6 +265,7 @@ test("owner imports a dated row as previous-file coverage and corrects its date"
     await expectNoHorizontalOverflow(page);
   } finally {
     const cleanupDraft = draftId ? `
+      DELETE FROM app.member_import_rows WHERE organization_id = '${owner.organizationId}' AND draft_id = '${draftId}';
       DELETE FROM app.staff_notifications WHERE organization_id = '${owner.organizationId}' AND event_key = 'member_import.completed:${draftId}';
     ` : "";
     const deleteDraft = draftId ? `
@@ -474,6 +475,7 @@ test("AC14 owner edits one imported member then undoes the import from the resul
     `)).toEqual([{ count: 0 }]);
   } finally {
     const cleanupDraft = draftId ? `
+      DELETE FROM app.member_import_rows WHERE organization_id = '${owner.organizationId}' AND draft_id = '${draftId}';
       DELETE FROM app.staff_notifications
         WHERE organization_id = '${owner.organizationId}'
           AND event_key IN ('member_import.completed:${draftId}', 'member_import.undone:${draftId}');

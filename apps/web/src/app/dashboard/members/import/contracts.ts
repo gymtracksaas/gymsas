@@ -437,7 +437,7 @@ export const MEMBER_IMPORT_UNDO_REASON_LABELS: Record<MemberImportUndoReason, st
   edit: "Modifié",
 };
 
-export const MEMBER_IMPORT_UNDO_REASONS = Object.keys(MEMBER_IMPORT_UNDO_REASON_LABELS) as MemberImportUndoReason[];
+const MEMBER_IMPORT_UNDO_REASONS = Object.keys(MEMBER_IMPORT_UNDO_REASON_LABELS) as MemberImportUndoReason[];
 
 export interface MemberImportUndo {
   state: MemberImportUndoState;

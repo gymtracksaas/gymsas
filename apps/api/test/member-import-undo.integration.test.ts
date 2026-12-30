@@ -1417,5 +1417,5 @@ describe('member import undo on real PostgreSQL', () => {
         AND usename = 'gymtrack_runtime'
         AND xact_start IS NOT NULL`;
     expect(activity!.count).toBe(0);
-  }, 60_000);
+  });
 });

@@ -106,14 +106,15 @@ describe('member import drafts on real PostgreSQL', () => {
   }, 180_000);
 
   afterEach(async () => {
+    await admin`DELETE FROM app.member_import_rows WHERE organization_id IN (${gym.org}, ${otherGym.org})`;
     await admin`DELETE FROM app.staff_notifications WHERE organization_id IN (${gym.org}, ${otherGym.org})`;
-    await admin`DELETE FROM app.member_import_drafts WHERE organization_id IN (${gym.org}, ${otherGym.org})`;
     await admin`DELETE FROM private.audit_event_personal_values
       WHERE event_id IN (SELECT id FROM private.audit_events WHERE organization_id IN (${gym.org}, ${otherGym.org}))`;
     await admin`DELETE FROM private.audit_events WHERE organization_id IN (${gym.org}, ${otherGym.org})`;
     await admin`DELETE FROM app.gym_subscriptions WHERE organization_id IN (${gym.org}, ${otherGym.org})`;
     await admin`DELETE FROM app.memberships WHERE organization_id IN (${gym.org}, ${otherGym.org})`;
     await admin`DELETE FROM app.customers WHERE organization_id IN (${gym.org}, ${otherGym.org})`;
+    await admin`DELETE FROM app.member_import_drafts WHERE organization_id IN (${gym.org}, ${otherGym.org})`;
     await admin`DELETE FROM app.membership_plans
       WHERE organization_id IN (${gym.org}, ${otherGym.org}) AND lower(btrim(name)) <> 'mensuel'`;
   });
@@ -1211,7 +1212,13 @@ describe('member import drafts on real PostgreSQL', () => {
       expect(afterRepeat).toEqual({ total: 201, imported: 200 });
       expect(await financial()).toEqual(before);
     } finally {
-      if (draftId) await admin`DELETE FROM app.member_import_drafts WHERE id = ${draftId}`;
+      if (draftId) {
+        await admin`DELETE FROM app.member_import_rows WHERE draft_id = ${draftId}`;
+        await admin`DELETE FROM app.memberships
+          WHERE customer_id IN (SELECT id FROM app.customers WHERE import_draft_id = ${draftId})`;
+        await admin`DELETE FROM app.customers WHERE import_draft_id = ${draftId}`;
+        await admin`DELETE FROM app.member_import_drafts WHERE id = ${draftId}`;
+      }
     }
   });
 

@@ -466,6 +466,7 @@ test("member import confirmation pauses on the member limit, resumes manually an
     stop();
     apiSink.recorder = undefined;
     const cleanupDraft = draftId ? `
+      DELETE FROM app.member_import_rows WHERE organization_id = '${owner.organizationId}' AND draft_id = '${draftId}';
       DELETE FROM app.staff_notifications WHERE organization_id = '${owner.organizationId}' AND event_key = 'member_import.completed:${draftId}';
       DELETE FROM private.audit_event_personal_values WHERE event_id IN (SELECT id FROM private.audit_events WHERE organization_id = '${owner.organizationId}' AND resource_type = 'member_import' AND resource_id = '${draftId}');
       DELETE FROM private.audit_events WHERE organization_id = '${owner.organizationId}' AND resource_type = 'member_import' AND resource_id = '${draftId}';
