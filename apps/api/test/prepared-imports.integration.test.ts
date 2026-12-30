@@ -257,11 +257,10 @@ describe('imports prepared by the GymTrack team on real PostgreSQL', () => {
   });
 
   it('refuses direct runtime access to the follow-up table and functions', async () => {
-    const as = <T>(user: string, statement: ReturnType<typeof sql>) =>
-      harness.database.withIdentity(user, (tx) => tx.execute(statement)) as Promise<T>;
+    const as = (user: string, statement: ReturnType<typeof sql>) =>
+      harness.database.withIdentity(user, (tx) => tx.execute(statement));
     const refused = async (attempt: Promise<unknown>) => {
-      const failure = await attempt.then(() => null, (error: { code?: string; cause?: { code?: string } }) => error);
-      expect(failure?.cause?.code ?? failure?.code).toBe('42501');
+      await expect(attempt).rejects.toMatchObject({ cause: { code: '42501' } });
     };
     await refused(as(team, sql`SELECT 1 FROM private.prepared_member_imports`));
     await refused(as(gym.owner, sql`SELECT private.prepared_member_import_page(${gym.org}::uuid)`));
