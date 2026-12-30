@@ -30,7 +30,9 @@ export class NotificationsController {
       const until = shownUntil(bodyRecord(raw, ['until']).until);
       return async (tx, scope) => {
         await readStaffNotificationsUntil(tx, scope, until);
-        await readTrackedAnnouncementsUntil(tx, scope, user.id, until);
+        if (scope.organizationStatus === 'active') {
+          await readTrackedAnnouncementsUntil(tx, scope, user.id, until);
+        }
         return { until };
       };
     });
@@ -60,7 +62,8 @@ export class NotificationsController {
     return this.gate.withAllowedIdentityWrite(user, (tx) => {
       const work = prepare();
       return readCustomerScope(tx, user, { organizationHeader, resource: 'announcements', rbacRollout: this.rbacRollout }, (db, scope) => {
-        if (scope.organizationStatus !== 'active') throw new CustomerDomainError('ORGANIZATION_NOT_ACTIVE');
+        if (scope.organizationStatus === 'provisioning')
+          throw new CustomerDomainError('ORGANIZATION_NOT_ACTIVE');
         return work(db, scope);
       });
     });

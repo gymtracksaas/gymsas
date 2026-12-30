@@ -1,4 +1,4 @@
-export function readMe(gymName: string, createdAt: Date, suspended: boolean): string {
+export function readMe(gymName: string, createdAt: Date): string {
   return [
     `Données de ${gymName}`,
     `Export GymTrack du ${createdAt.toISOString().slice(0, 16).replace('T', ' ')} (UTC)`,
@@ -17,7 +17,6 @@ export function readMe(gymName: string, createdAt: Date, suspended: boolean): st
     '- historique : les actions sensibles faites dans la salle, sans les anciennes valeurs personnelles.',
     '',
     'Les photos ne sont pas incluses. Les mots de passe et les codes de caisse ne sont jamais exportés.',
-    ...(suspended ? ['Votre salle est suspendue : le fichier des annonces est vide.'] : []),
     'Une apostrophe avant +, -, = ou @ empêche Excel de lire le texte comme une formule.',
     '',
     'Ce fichier contient des données personnelles. Gardez-le dans un endroit sûr.',

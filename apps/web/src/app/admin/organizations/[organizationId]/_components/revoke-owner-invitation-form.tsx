@@ -30,7 +30,6 @@ export function RevokeOwnerInvitationForm({
           onCancel={confirmation.cancel}
           pending={pending}
           title="Confirm revoke invitation"
-          triggerRef={triggerRef}
         />
       ) : (
         <Button variant="unstyled"

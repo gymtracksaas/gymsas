@@ -661,6 +661,7 @@ it('returns the organization workspace with exact detail-read parity in one snap
       memberCount: 0,
       lastActivityAt: null,
     },
+    suspension: null,
   });
 });
 
@@ -1048,11 +1049,11 @@ it('counts active Owners for readiness and commits lifecycle status with audit a
   await expect(adminLifecycle.activate({ id: platformAdmin }, organization.id)).rejects.toThrow(
     'Only provisioning or suspended organizations can be activated',
   );
-  await adminLifecycle.suspend({ id: platformAdmin }, organization.id);
+  await adminLifecycle.suspend({ id: platformAdmin }, organization.id, { reason: 'Lifecycle security test' });
   await adminLifecycle.activate({ id: platformAdmin }, organization.id);
   await admin`UPDATE app.staff_memberships SET revoked_at = now()
     WHERE organization_id = ${organization.id} AND auth_user_id = ${activationOwner}`;
-  await adminLifecycle.suspend({ id: platformAdmin }, organization.id);
+  await adminLifecycle.suspend({ id: platformAdmin }, organization.id, { reason: 'Lifecycle security test' });
   expect(await adminLifecycle.getReadiness({ id: platformAdmin }, organization.id)).toMatchObject({
     activeOwnerCount: 0,
     ready: false,

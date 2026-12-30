@@ -598,6 +598,7 @@ test("the workspace loads organization, sites, readiness and invitations in one 
         readiness: READY,
         invitations: [INVITATION],
         subscription: { current: null, items: [], plans: [], payments: [], extensions: [], memberCount: 0, lastActivityAt: null },
+        suspension: null,
       },
     });
     assert.equal(calls.length, 1);
@@ -619,6 +620,62 @@ test("a malformed workspace response is unavailable instead of a partial workspa
       resolveAuth: async () => authenticated,
     });
     assert.equal(state.kind, "unavailable");
+  });
+});
+
+test("the workspace parses a recorded suspension and a missing suspension field", async () => {
+  await withEnv(API_ENV, async () => {
+    const suspension = {
+      reason: "Impayé",
+      suspendedAt: "2026-12-30T10:00:00.000Z",
+      suspendedBy: "admin@example.test",
+    };
+    const { fetcher } = recorder({
+      [`https://api.example.test${ORG_PATH}/workspace`]: json({
+        organization: { ...ORGANIZATION, status: "suspended" },
+        sites: [SITE],
+        readiness: READY,
+        invitations: [],
+        subscription: { current: null, items: [], plans: [] },
+        suspension,
+      }),
+    });
+    const state = await loadAdminOrganizationWorkspace("org-1", {
+      fetcher,
+      resolveAuth: async () => authenticated,
+    });
+    assert.equal(state.kind, "loaded");
+    assert.deepEqual(state.workspace.suspension, suspension);
+
+    const legacy = await loadAdminOrganizationWorkspace("org-1", {
+      fetcher: recorder({
+        [`https://api.example.test${ORG_PATH}/workspace`]: json({
+          organization: ORGANIZATION,
+          sites: [SITE],
+          readiness: READY,
+          invitations: [],
+          subscription: { current: null, items: [], plans: [] },
+        }),
+      }).fetcher,
+      resolveAuth: async () => authenticated,
+    });
+    assert.equal(legacy.kind, "loaded");
+    assert.equal(legacy.workspace.suspension, null);
+
+    const malformed = await loadAdminOrganizationWorkspace("org-1", {
+      fetcher: recorder({
+        [`https://api.example.test${ORG_PATH}/workspace`]: json({
+          organization: ORGANIZATION,
+          sites: [SITE],
+          readiness: READY,
+          invitations: [],
+          subscription: { current: null, items: [], plans: [] },
+          suspension: { reason: 4, suspendedAt: "2026-12-30T10:00:00.000Z", suspendedBy: null },
+        }),
+      }).fetcher,
+      resolveAuth: async () => authenticated,
+    });
+    assert.equal(malformed.kind, "unavailable");
   });
 });
 
@@ -776,6 +833,55 @@ test("suspending posts the suspend command", async () => {
     });
     assert.equal(result.status, "suspended");
     assert.equal(calls[0].url, `https://api.example.test${ORG_PATH}/suspend`);
+  });
+});
+
+test("suspending sends the trimmed required reason and activating sends only a non-blank note", async () => {
+  await withEnv(API_ENV, async () => {
+    const suspended = { ...ORGANIZATION, status: "suspended" };
+    const { fetcher, calls } = recorder({
+      [`https://api.example.test${ORG_PATH}/suspend`]: json(suspended),
+      [`https://api.example.test${ORG_PATH}/activate`]: () => json(ORGANIZATION),
+    });
+    await suspendAdminOrganization("org-1", "  Impayé depuis novembre  ", {
+      fetcher,
+      resolveAuth: async () => authenticated,
+    });
+    assert.deepEqual(JSON.parse(calls[0].init.body), { reason: "Impayé depuis novembre" });
+
+    await activateAdminOrganization("org-1", "  Retour après paiement  ", {
+      fetcher,
+      resolveAuth: async () => authenticated,
+    });
+    assert.deepEqual(JSON.parse(calls[1].init.body), { note: "Retour après paiement" });
+
+    await activateAdminOrganization("org-1", "   ", {
+      fetcher,
+      resolveAuth: async () => authenticated,
+    });
+    assert.equal(calls[2].init.body, undefined);
+
+    await assert.rejects(
+      () => suspendAdminOrganization("org-1", "x".repeat(501), {
+        fetcher,
+        resolveAuth: async () => authenticated,
+      }),
+      (error) =>
+        error instanceof AdminApiError &&
+        error.status === 400 &&
+        error.code === "INVALID_ADMIN_INPUT",
+    );
+    await assert.rejects(
+      () => activateAdminOrganization("org-1", "x".repeat(501), {
+        fetcher,
+        resolveAuth: async () => authenticated,
+      }),
+      (error) =>
+        error instanceof AdminApiError &&
+        error.status === 400 &&
+        error.code === "INVALID_ADMIN_INPUT",
+    );
+    assert.equal(calls.length, 3, "refusals send nothing");
   });
 });
 

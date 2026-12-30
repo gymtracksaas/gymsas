@@ -104,4 +104,25 @@ test("renders gracefully when unconfigured", () => {
     }),
   );
   assert.match(notice, /Contact WhatsApp momentanément indisponible\./);
+
+  const suspension = renderToStaticMarkup(
+    createElement(GymtrackWhatsappContact, {
+      context: "suspension",
+      gymName: "Atlas Gym",
+      contactOverride: null,
+    }),
+  );
+  assert.equal(suspension, '<p class="text-sm leading-relaxed text-muted-foreground">Contactez l’équipe GymTrack.</p>');
+});
+
+test("renders the suspension contact action with the gym name after configuration", () => {
+  const html = renderToStaticMarkup(
+    createElement(GymtrackWhatsappContact, {
+      context: "suspension",
+      gymName: "Atlas Gym",
+      contactOverride: TEST_CONTACT,
+    }),
+  );
+  assert.match(html, /Contacter GymTrack sur WhatsApp/);
+  assert.match(html, /\+212 6 12 34 56 78/);
 });

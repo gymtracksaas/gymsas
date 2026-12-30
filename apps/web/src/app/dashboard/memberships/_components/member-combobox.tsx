@@ -22,11 +22,15 @@ export function MembershipMemberSearch({ children, initialQuery }: { children: R
 export function MemberCombobox({
   organizationId,
   siteId,
+  value,
+  onValueChange,
   disabled = false,
   required = true,
 }: {
   organizationId: string;
   siteId: string;
+  value?: string;
+  onValueChange?: (value: string | null) => void;
   disabled?: boolean;
   required?: boolean;
 }) {
@@ -53,6 +57,8 @@ export function MemberCombobox({
   return (
     <AsyncCombobox
       name="memberId"
+      value={value}
+      onValueChange={onValueChange}
       picker
       label="Membre actif"
       placeholder="Rechercher par nom ou téléphone"

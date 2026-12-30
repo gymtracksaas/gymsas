@@ -134,12 +134,34 @@ export function normalizeOrganizationReadiness(
   };
 }
 
+export interface AdminOrganizationSuspension {
+  readonly reason: string | null;
+  readonly suspendedAt: string;
+  readonly suspendedBy: string | null;
+}
+
 export interface AdminOrganizationWorkspace {
   readonly organization: AdminOrganization;
   readonly sites: readonly AdminSite[];
   readonly readiness: OrganizationReadiness;
   readonly invitations: readonly OwnerInvitation[];
   readonly subscription: GymSubscriptionSection | null;
+  readonly suspension: AdminOrganizationSuspension | null;
+}
+
+function normalizeAdminSuspension(value: unknown): AdminOrganizationSuspension | null {
+  if (value === undefined || value === null) return null;
+  const context = "organization workspace suspension";
+  const record = contractObject(value, context);
+  const reason = record["reason"];
+  if (reason !== null && typeof reason !== "string") {
+    contractFail("organization workspace suspension has a non-text reason.");
+  }
+  return {
+    reason,
+    suspendedAt: contractTimestamp(record, "suspendedAt", context),
+    suspendedBy: contractNullableText(record, "suspendedBy", context),
+  };
 }
 
 function normalizeAdminOrganizationWorkspace(
@@ -153,6 +175,7 @@ function normalizeAdminOrganizationWorkspace(
     readiness: normalizeOrganizationReadiness(record["readiness"]),
     invitations: normalizeOwnerInvitations(record["invitations"]),
     subscription: record["subscription"] === undefined ? null : normalizeGymSubscriptionSection(record["subscription"]),
+    suspension: normalizeAdminSuspension(record["suspension"]),
   };
 }
 
@@ -348,24 +371,44 @@ async function getAdminOrganizationWorkspace(
 
 export async function activateAdminOrganization(
   organizationId: string,
+  inputOrDeps: string | AdminRequestDependencies = {},
   deps: AdminRequestDependencies = {},
 ): Promise<AdminOrganization> {
+  const note = typeof inputOrDeps === "string" ? inputOrDeps.trim() : "";
+  const requestDeps = typeof inputOrDeps === "string" ? deps : inputOrDeps;
+  if (note.length > 500) {
+    throw adminFormError("Activation note must be 500 characters or fewer.");
+  }
   return normalizeAdminOrganization(
     await requestAdminApi<unknown>(
       `${adminOrganizationPath(organizationId)}/activate`,
-      { ...deps, method: "POST" },
+      {
+        ...requestDeps,
+        method: "POST",
+        ...(note.length > 0 ? { body: { note } } : {}),
+      },
     ),
   );
 }
 
 export async function suspendAdminOrganization(
   organizationId: string,
+  reasonOrDeps: string | AdminRequestDependencies = "",
   deps: AdminRequestDependencies = {},
 ): Promise<AdminOrganization> {
+  const reason = typeof reasonOrDeps === "string" ? reasonOrDeps.trim() : "";
+  const requestDeps = typeof reasonOrDeps === "string" ? deps : reasonOrDeps;
+  if (reason.length > 500) {
+    throw adminFormError("Suspension reason must be 500 characters or fewer.");
+  }
   return normalizeAdminOrganization(
     await requestAdminApi<unknown>(
       `${adminOrganizationPath(organizationId)}/suspend`,
-      { ...deps, method: "POST" },
+      {
+        ...requestDeps,
+        method: "POST",
+        ...(reason.length > 0 ? { body: { reason } } : {}),
+      },
     ),
   );
 }

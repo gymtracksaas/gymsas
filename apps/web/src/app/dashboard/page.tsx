@@ -21,6 +21,7 @@ import { resolveStaffOrganization } from "@/lib/ui/staff-workspace-routing";
 import { directLoginRedirect, toStartRoutingContext } from "@/lib/auth/start-routing";
 import { WorkspaceScopeClear } from "./_components/dashboard-shell";
 import { WorkspaceShell } from "./_components/workspace-shell";
+import { GymtrackWhatsappContact } from "@/components/gymtrack-whatsapp-contact";
 import { canOpenWorkspacePage } from "./_lib/page-access";
 import { DirectLoginCanonicalUrl, DirectLoginInvitation, DirectLoginOverview } from "./_components/direct-login-invitation";
 import DashboardLoading from "./loading";
@@ -323,6 +324,27 @@ async function renderReadyWorkspace({
                   <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
                     {view.workspace.description}
                   </p>
+                  {organization.status === "suspended" && isOwner ? (
+                    <div className="mt-4 flex flex-col gap-3">
+                      <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+                        <Link
+                          className={DASHBOARD_LINK_CLASS}
+                          href={`/dashboard/gym?organization=${organizationQuery}#gym-export`}
+                          prefetch={false}
+                        >
+                          Télécharger mes données
+                        </Link>
+                        <Link
+                          className={DASHBOARD_LINK_CLASS}
+                          href={`/dashboard/subscription?organization=${organizationQuery}`}
+                          prefetch={false}
+                        >
+                          Voir mon abonnement
+                        </Link>
+                      </div>
+                      <GymtrackWhatsappContact context="suspension" gymName={organization.name} />
+                    </div>
+                  ) : null}
                 </section>
               ) : null}
 

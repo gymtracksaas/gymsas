@@ -56,7 +56,10 @@ export function MembershipForm({ action, organizationId, siteId, sites, memberPi
   const workspace = useCheckoutWorkspace();
   const [key] = useState(() => crypto.randomUUID());
   const planId = planChoice.value;
+  const [memberId, setMemberId] = useState(selectedMember?.id ?? "");
   const [startDate, setStartDate] = useState(membership?.startDate ?? "");
+  const [endDate, setEndDate] = useState(membership?.endDate ?? "");
+  const [status, setStatus] = useState(membership?.status ?? "active");
   const [payment, setPayment] = useState<PaymentChoice | null>(null);
   const [pinDemanded, setPinDemanded] = useState(false);
   if (state.code === "CASH_CODE_REQUIRED" || state.code === "CASH_CODE_INVALID" || state.code === "CASH_CODE_LOCKED") {
@@ -67,11 +70,11 @@ export function MembershipForm({ action, organizationId, siteId, sites, memberPi
   const samePlanChange = state.membershipChanged?.planId.toLowerCase() === planId.toLowerCase() ? state.membershipChanged : null;
   const changed = samePlanChange?.startDate === startDate ? samePlanChange : null;
   const displayPrice = editing ? (chosenPlan?.price ?? "") : (samePlanChange?.price ?? chosenPlan?.price ?? "");
-  const endDate = changed?.endDate ?? (chosenPlan && startDate ? membershipWindow(startDate, chosenPlan.durationMonths).endDate ?? "" : "");
+  const shownEndDate = editing ? endDate : changed?.endDate ?? (chosenPlan && startDate ? membershipWindow(startDate, chosenPlan.durationMonths).endDate ?? "" : "");
   const free = displayPrice === "0.00";
   const effectivePayment = free ? freePlanPaymentChoice(canCollect) : payment;
   const pinShown = !editing && effectivePayment === "cash" && !free && (cashPinRequired || pinDemanded);
-  const complete = editing || (Boolean(chosenPlan) && Boolean(startDate) && Boolean(endDate) && Boolean(effectivePayment));
+  const complete = editing || (Boolean(chosenPlan) && Boolean(startDate) && Boolean(shownEndDate) && Boolean(effectivePayment));
   const ready = complete && samePlanChange?.planActive !== false;
   const submitLabel = editing ? "Enregistrer l’abonnement"
     : complete && effectivePayment && displayPrice ? paymentSubmitLabel(effectivePayment, displayPrice, free) : "Choisir le paiement";
@@ -84,16 +87,16 @@ export function MembershipForm({ action, organizationId, siteId, sites, memberPi
     {selectedMember ? <div><input name="memberId" type="hidden" value={selectedMember.id} /><p className="text-sm text-foreground">Membre : {selectedMember.name}</p></div> : null}
     {membership ? <input name="membershipId" type="hidden" value={membership.id} /> : <input name="siteId" type="hidden" value={siteId ?? ""} />}
     {!membership && siteId && sites ? <p className="rounded-lg border border-border bg-card px-4 py-3 text-sm text-foreground/80">Site : {sites.find((site) => site.id === siteId)?.name ?? "Site autorisé"}.</p> : null}
-    {!membership && memberPicker && siteId ? <MemberCombobox key={`${organizationId}:${siteId}`} organizationId={organizationId} siteId={siteId} /> : null}
+    {!membership && memberPicker && siteId ? <MemberCombobox key={`${organizationId}:${siteId}`} organizationId={organizationId} siteId={siteId} value={memberId} onValueChange={(value) => setMemberId(value ?? "")} /> : null}
     {debtNotice ? <p className="rounded-lg border border-warning-border bg-warning/40 px-4 py-3 text-sm text-warning-foreground" role="status">{debtNotice}</p> : null}
     {editing && agreementLocked && membership ? <div><input name="planId" type="hidden" value={membership.planId} /><p className="text-sm text-foreground">Formule : {plans.find((plan) => plan.id.toLowerCase() === membership.planId.toLowerCase())?.name ?? "Formule actuelle"}</p></div> :
       <div><label className="block text-sm font-medium text-foreground" htmlFor="planId">Formule</label><NativeSelect className={INPUT} {...planChoice} id="planId" name="planId" required><option disabled value="">Choisir une formule</option>{plans.map((plan) => <option key={plan.id} value={plan.id}>{plan.name} · {formatPrice(plan.price, plan.currency)}{plan.isActive ? "" : " · inactive"}</option>)}</NativeSelect></div>}
-    <div><label className="block text-sm font-medium text-foreground" htmlFor="startDate">Date de début</label><input className={INPUT} id="startDate" name="startDate" readOnly={Boolean(agreementLocked)} required type="date" {...(editing ? { defaultValue: membership?.startDate } : { value: startDate, onChange: (event: ChangeEvent<HTMLInputElement>) => setStartDate(event.target.value) })} /></div>
-    {editing ? <div><label className="block text-sm font-medium text-foreground" htmlFor="endDate">Date de fin</label><input className={INPUT} defaultValue={membership?.endDate ?? ""} id="endDate" name="endDate" readOnly={Boolean(agreementLocked)} required type="date" /></div>
+    <div><label className="block text-sm font-medium text-foreground" htmlFor="startDate">Date de début</label><input className={INPUT} id="startDate" name="startDate" onChange={(event: ChangeEvent<HTMLInputElement>) => setStartDate(event.target.value)} readOnly={Boolean(agreementLocked)} required type="date" value={startDate} /></div>
+    {editing ? <div><label className="block text-sm font-medium text-foreground" htmlFor="endDate">Date de fin</label><input className={INPUT} id="endDate" name="endDate" onChange={(event: ChangeEvent<HTMLInputElement>) => setEndDate(event.target.value)} readOnly={Boolean(agreementLocked)} required type="date" value={endDate} /></div>
       : <div className="rounded-xl border border-border bg-background px-4 py-3 text-sm tabular-nums" data-testid="membership-preview">
-        <input name="endDate" type="hidden" value={endDate} />
+        <input name="endDate" type="hidden" value={shownEndDate} />
         <input name="price" type="hidden" value={displayPrice} />
-        <p>Fin de l’abonnement : <strong>{endDate ? formatSiteDate(endDate) : "À choisir"}</strong></p>
+        <p>Fin de l’abonnement : <strong>{shownEndDate ? formatSiteDate(shownEndDate) : "À choisir"}</strong></p>
         <p>Montant : <strong>{displayPrice ? formatPrice(displayPrice) : "À choisir"}{free ? " (Formule gratuite)" : ""}</strong></p>
       </div>}
     {changed ? <div aria-live="polite" className="rounded-lg border border-warning-border bg-warning/40 px-4 py-3 text-sm text-warning-foreground" role="status">
@@ -106,7 +109,7 @@ export function MembershipForm({ action, organizationId, siteId, sites, memberPi
       {workspace && !workspace.hasCashPin ? <CodeButton /> : null}
       <input autoComplete="off" className={INPUT} id="membership-pin" inputMode="numeric" maxLength={4} minLength={4} name="pin" pattern="[0-9]{4}" required type="password" />
     </div> : null}
-    {editing ? <div><label className="block text-sm font-medium text-foreground" htmlFor="membership-recorded-status">Statut enregistré</label><NativeSelect aria-describedby="membership-status-help" className={INPUT} defaultValue={membership?.status ?? "active"} id="membership-recorded-status" name="status">{STATUSES.map((status) => <option key={status} value={status}>{membershipStatusLabel(status)}</option>)}</NativeSelect><p className="mt-2 text-sm text-muted-foreground" id="membership-status-help">Un abonnement actif s’affiche comme À venir, Actif ou Expiré selon ses dates et le fuseau horaire du site. Un abonnement suspendu, annulé ou marqué expiré garde ce statut.</p></div> : null}
+    {editing ? <div><label className="block text-sm font-medium text-foreground" htmlFor="membership-recorded-status">Statut enregistré</label><NativeSelect aria-describedby="membership-status-help" className={INPUT} id="membership-recorded-status" name="status" onChange={(event: ChangeEvent<HTMLSelectElement>) => { const next = STATUSES.find((known) => known === event.target.value); if (next) setStatus(next); }} value={status}>{STATUSES.map((status) => <option key={status} value={status}>{membershipStatusLabel(status)}</option>)}</NativeSelect><p className="mt-2 text-sm text-muted-foreground" id="membership-status-help">Un abonnement actif s’affiche comme À venir, Actif ou Expiré selon ses dates et le fuseau horaire du site. Un abonnement suspendu, annulé ou marqué expiré garde ce statut.</p></div> : null}
     <Submit disabled={!ready} label={submitLabel} />
     </fieldset>
     {state.outcomeUnknown ? <Link className="inline-block text-sm font-semibold text-primary underline" href={`/dashboard/memberships?organization=${encodeURIComponent(organizationId)}`} prefetch={false}>Vérifier les abonnements</Link> : null}

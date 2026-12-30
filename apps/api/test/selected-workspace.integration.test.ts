@@ -124,7 +124,7 @@ describe('selected-workspace projection on customer reads', () => {
     { token: 'manager', organizationId: atlas, announcementSummary: { total: 0, unread: 0, unreadNotifications: 0, importantAnnouncement: null } },
     { token: 'manager', organizationId: customerFixture.rif, announcementSummary: { total: 0, unread: 0, unreadNotifications: 0, importantAnnouncement: null } },
     { token: 'restricted', organizationId: atlas, announcementSummary: { total: 0, unread: 0, unreadNotifications: 0, importantAnnouncement: null } },
-    { token: 'suspendedOwner', organizationId: customerFixture.suspendedOrg, announcementSummary: null },
+    { token: 'suspendedOwner', organizationId: customerFixture.suspendedOrg, announcementSummary: { total: 0, unread: 0, unreadNotifications: 0, importantAnnouncement: null } },
   ])('wraps the same $token read for $organizationId with the workspace that /v1/me/context reports', async ({ token, organizationId, announcementSummary }) => {
     const plain = await api(token, false, organizationId).get('/members?limit=5&offset=0');
     expect(plain.status).toBe(200);
@@ -334,7 +334,7 @@ describe('combined scope and workspace projection', () => {
       state: rollout,
       expected: {
         kind: 'visible', role: 'owner', permissions: [], siteIds: [], organizationStatus: 'suspended',
-        displaySites: [customerFixture.suspendedSite], announcementSummary: null,
+        displaySites: [customerFixture.suspendedSite], announcementSummary: { total: 0, unread: 0, unreadNotifications: 0, importantAnnouncement: null },
       },
     },
     {
@@ -365,7 +365,7 @@ describe('combined scope and workspace projection', () => {
       state: rollout,
       expected: {
         kind: 'visible', role: 'manager', permissions: [], siteIds: [customerFixture.suspendedSite],
-        organizationStatus: 'suspended', displaySites: [], announcementSummary: null,
+        organizationStatus: 'suspended', displaySites: [], announcementSummary: { total: 0, unread: 0, unreadNotifications: 0, importantAnnouncement: null },
       },
     },
     {

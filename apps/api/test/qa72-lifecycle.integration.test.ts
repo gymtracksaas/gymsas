@@ -153,7 +153,7 @@ it('ORG-06 suspended Owner cannot directly reactivate through runtime SQL', asyn
   const org = await organization();
   await historicalSite(org.id);
   await lifecycle.activate(actor, org.id);
-  await lifecycle.suspend(actor, org.id);
+  await lifecycle.suspend(actor, org.id, { reason: 'QA suspension' });
   await expect(
     harness.database.withIdentity(owner, (tx) =>
       tx.execute(sql`

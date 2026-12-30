@@ -503,7 +503,12 @@ paths:
         - $ref: "#/components/parameters/WorkspaceProjection"
       responses:
         "200":
-          description: Latest active announcements visible to the caller. Owners read every announcement; other active staff read those for everyone, for one of their current sites, for their current role, or addressed to them.
+          description: >-
+            Latest active announcements visible to the caller. Owners read every
+            announcement; other active staff read those for everyone, for one of
+            their current sites, for their current role, or addressed to them.
+            In a suspended gym the announcement list is empty and only the
+            caller's notification page is returned. Publishing remains closed.
           headers: *cache
           content:
             application/json:
@@ -592,7 +597,11 @@ paths:
         - $ref: "#/components/parameters/WorkspaceProjection"
       responses:
         "200":
-          description: Active and unread announcement totals for the caller's bell, with the same audience rule as the feed
+          description: >-
+            Active and unread announcement totals for the caller's bell, with the
+            same audience rule as the feed. Allowed for active and suspended gyms;
+            in a suspended gym announcement counts are zero while unread
+            notification counts remain. Provisioning gyms are refused.
           headers: *cache
           content:
             application/json:
@@ -617,7 +626,8 @@ paths:
       operationId: markNotificationRead
       description: >-
         Records that the caller opened one of their own items. Repeating it
-        keeps the first time. 404 covers an item that is unknown, belongs to
+        keeps the first time. Allowed for active and suspended gyms; refused
+        for a provisioning gym. 404 covers an item that is unknown, belongs to
         another person or gym, or is about a site the caller no longer has.
       requestBody:
         required: true
@@ -656,7 +666,9 @@ paths:
       description: >-
         Marks the caller's own items and the tracked announcements they can
         receive now as read, up to the time of the list they saw. Later ones
-        stay unread.
+        stay unread. Allowed for active and suspended gyms; a suspended gym
+        marks only notification items because announcements stay closed.
+        Provisioning gyms are refused.
       requestBody:
         required: true
         content:
@@ -725,7 +737,8 @@ paths:
       operationId: markAnnouncementRead
       description: >-
         Records that the caller opened the full text of an announcement they can
-        receive now. Repeating it keeps the first time. 404 covers an
+        receive now. Repeating it keeps the first time. Refused with
+        ORGANIZATION_NOT_ACTIVE while the gym is suspended. 404 covers an
         announcement that is unknown, withdrawn, expired, outside the caller's
         audience or published before readings were recorded.
       requestBody:

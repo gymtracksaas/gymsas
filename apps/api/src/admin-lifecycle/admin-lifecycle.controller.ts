@@ -1,4 +1,4 @@
-import { Controller, Get, Header, Param, Post, UseFilters, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Header, Param, Post, UseFilters, UseGuards } from '@nestjs/common';
 import { CurrentUser } from '../auth/current-user.decorator.js';
 import type { AuthenticatedUser } from '../auth/auth-user.js';
 import { CredentialGateInService } from '../auth/auth.module.js';
@@ -27,8 +27,9 @@ export class AdminLifecycleController {
   activate(
     @CurrentUser() user: AuthenticatedUser,
     @Param('organizationId') organizationId: string,
+    @Body() raw: unknown,
   ) {
-    return this.service.activate(user, organizationId);
+    return this.service.activate(user, organizationId, raw);
   }
 
   @Post(':organizationId/suspend')
@@ -36,7 +37,8 @@ export class AdminLifecycleController {
   suspend(
     @CurrentUser() user: AuthenticatedUser,
     @Param('organizationId') organizationId: string,
+    @Body() raw: unknown,
   ) {
-    return this.service.suspend(user, organizationId);
+    return this.service.suspend(user, organizationId, raw);
   }
 }

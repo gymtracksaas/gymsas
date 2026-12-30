@@ -284,8 +284,8 @@ paths:
       operationId: getAdminOrganizationWorkspace
       description: >
         Platform Admin only. One read for the whole gym page. The organization,
-        sites, readiness and pending invitations come with the GymTrack
-        subscription section.
+        sites, readiness, pending invitations and latest suspension record come
+        with the GymTrack subscription section.
       parameters:
         - *organizationIdParameter
       responses:
@@ -298,7 +298,7 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [organization, sites, readiness, invitations, subscription]
+                required: [organization, sites, readiness, invitations, subscription, suspension]
                 properties:
                   organization: {$ref: '#/components/schemas/Organization'}
                   sites:
@@ -309,9 +309,101 @@ paths:
                     type: array
                     items: {type: object}
                   subscription: {$ref: '#/components/schemas/GymSubscriptionSection'}
+                  suspension:
+                    description: >
+                      Latest recorded suspension for a suspended organization, or
+                      null. The reason is private to the platform team and never
+                      appears in customer routes, history or exports.
+                    oneOf:
+                      - type: 'null'
+                      - type: object
+                        additionalProperties: false
+                        required: [reason, suspendedAt, suspendedBy]
+                        properties:
+                          reason: {type: [string, 'null'], maxLength: 500, description: Null for suspensions recorded before reasons were stored.}
+                          suspendedAt: {type: string, format: date-time}
+                          suspendedBy: {type: [string, 'null'], maxLength: 255}
         '401': {description: Authentication required}
         '403': {description: Platform Admin access required}
         '404': {description: Organization not found}
+  /admin/organizations/{organizationId}/suspend:
+    post:
+      operationId: suspendOrganization
+      description: >
+        Platform Admin only. Moves an active organization to suspended, keeping
+        its data, roles and owner membership. The request body accepts exactly
+        one key, reason, trimmed to 1 to 500 characters. The reason is stored in
+        the private lifecycle audit event. The older web release sends no body
+        or an empty body; it receives 400 with a clear English message until the
+        web release adds the required reason.
+      parameters:
+        - name: organizationId
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [reason]
+              properties:
+                reason: {type: string, minLength: 1, maxLength: 500}
+      responses:
+        '201':
+          description: Updated organization with status suspended
+          headers:
+            Cache-Control:
+              schema: {type: string, const: 'private, no-store'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Organization'}
+        '400': {description: Missing, blank, over 500 characters, non-text or extra keys in the suspension reason}
+        '401': {description: Authentication required}
+        '403': {description: Platform Admin access required}
+        '404': {description: Organization not found}
+        '409': {description: Organization is not active or its lifecycle state changed}
+        '503': {description: Credential status unavailable}
+  /admin/organizations/{organizationId}/activate:
+    post:
+      operationId: activateOrganization
+      description: >
+        Platform Admin only. Moves a provisioning or suspended organization to
+        active when it has one site and exactly one active Owner. The body is
+        optional: no body, {}, { note } with a blank note, and { note } with 1
+        to 500 trimmed characters are valid. The note is stored in the private
+        lifecycle audit event when present and never returned.
+      parameters:
+        - name: organizationId
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                note: {type: string, maxLength: 500}
+      responses:
+        '201':
+          description: Updated organization with status active
+          headers:
+            Cache-Control:
+              schema: {type: string, const: 'private, no-store'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Organization'}
+        '400': {description: Invalid activation body or note over 500 characters}
+        '401': {description: Authentication required}
+        '403': {description: Platform Admin access required}
+        '404': {description: Organization not found}
+        '409': {description: Organization is not provisioning or suspended, lacks a site or lacks exactly one active Owner}
+        '503': {description: Credential status unavailable}
   /admin/organizations/{organizationId}/subscriptions:
     post:
       operationId: assignGymSubscription

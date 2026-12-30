@@ -46,10 +46,10 @@ describe('gym export files', () => {
   });
 
   it('describes every file and says that photos are not included', () => {
-    const guide = readMe('Atlas', new Date('2026-12-29T10:20:30Z'), false);
+    const guide = readMe('Atlas', new Date('2026-12-29T10:20:30Z'));
     for (const name of [...exportFiles.map((file) => file.name), HISTORY_FILE]) expect(guide).toContain(name.replace('.csv', ''));
     expect(guide).toContain('Les photos ne sont pas incluses');
     expect(guide).not.toContain('suspendue');
-    expect(readMe('Atlas', new Date(), true)).toContain('Votre salle est suspendue');
+    expect(guide).not.toContain('annonces est vide');
   });
 });

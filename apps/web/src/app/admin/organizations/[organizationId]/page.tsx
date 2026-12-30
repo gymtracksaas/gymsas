@@ -140,10 +140,17 @@ export default async function OrganizationDetailPage({
     return <UnavailableState message={state.message} />;
   }
 
-  const { organization, sites, readiness, invitations, subscription } = state.workspace;
+  const { organization, sites, readiness, invitations, subscription, suspension } = state.workspace;
   const setupState = describeAdminSetupState(readiness);
   const ownerState = describeAdminOwnerState(readiness, invitations);
   const status = organization.status;
+  const suspensionDetails = suspension
+    ? {
+        reason: suspension.reason,
+        suspendedAt: formatAdminTimestamp(suspension.suspendedAt),
+        suspendedBy: suspension.suspendedBy,
+      }
+    : null;
   const commands = adminLifecycleCommands(status);
   const { overview, sites: sitesSection, subscription: subscriptionSection, readiness: readinessSection, ownerInvitation: ownerSection } =
     WORKSPACE_SECTIONS;
@@ -306,7 +313,10 @@ export default async function OrganizationDetailPage({
                 <LifecycleCommandForm
                   key={command}
                   organizationId={organization.id}
+                  organizationName={organization.name}
                   command={command}
+                  status={status}
+                  suspension={suspensionDetails}
                   disabled={
                     command === "activate" &&
                     !canRequestAdminActivation(status, readiness)
@@ -322,10 +332,10 @@ export default async function OrganizationDetailPage({
               ) : null}
               {commands.includes("suspend") ? (
                 <p className="text-xs leading-relaxed text-muted-foreground">
-                  Suspending restricts operational access. Owners retain
-                  limited read access, while Managers cannot use operational
-                  sites. Gymtrack keeps the organization data and Owner
-                  membership.
+                  Suspending restricts operational access. Owners keep
+                  reading and can export their data; Managers keep reading
+                  what their role allows. Gymtrack keeps the organization
+                  data and Owner membership.
                 </p>
               ) : null}
             </div>

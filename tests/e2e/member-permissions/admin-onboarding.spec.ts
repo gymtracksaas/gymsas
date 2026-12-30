@@ -19,7 +19,7 @@ const test = journeyTest.extend<{}, { contextRequests: string[]; contextCompleti
     });
   },
 });
-import { JOURNEY_FIXTURES, LOCAL_API_URL, type MemberAcceptanceHarness } from "./local-harness.ts";
+import { JOURNEY_FIXTURES, LOCAL_API_URL, LOCAL_WEB_URL, type MemberAcceptanceHarness } from "./local-harness.ts";
 import { escapeRegExp } from "../escape-regexp.ts";
 
 // quarantine: #109 existing multi-step journey timeout override
@@ -785,17 +785,178 @@ test.describe("admin onboarding from public trial request to owner workspace", (
       ]);
     });
 
-    await test.step("the Owner of the gym still opens its workspace", async () => {
-      const ownerContext = await browser.newContext(identityContextOptions());
-      try {
+    const suspensionTag = randomUUID().slice(0, 8);
+    const suspensionReason = `Payment overdue ${suspensionTag}`;
+    const activationNote = `Paid after review ${suspensionTag}`;
+    const staff = JOURNEY_FIXTURES.manager;
+    const memberId = randomUUID();
+    const staffMembershipId = randomUUID();
+    const staffAssignmentId = randomUUID();
+    const originalName = `Read Only ${suspensionTag}`;
+    const changedName = `Suspended edit ${suspensionTag}`;
+    const siteRowsForStaff = acceptance.harness.queryRows(
+      `SELECT id FROM app.sites WHERE organization_id = '${organizationId}' ORDER BY name LIMIT 1`,
+    );
+    const staffSiteId = asString(rowField(siteRowsForStaff[0], "id"), "id");
+    acceptance.harness.adminSql(`
+      INSERT INTO app.staff_memberships (id, organization_id, auth_user_id, role)
+        VALUES ('${staffMembershipId}', '${organizationId}', '${staff.userId}', 'manager');
+      INSERT INTO app.site_assignments (id, organization_id, staff_membership_id, site_id)
+        VALUES ('${staffAssignmentId}', '${organizationId}', '${staffMembershipId}', '${staffSiteId}');
+      INSERT INTO app.customers (id, organization_id, site_id, first_name, last_name, status)
+        VALUES ('${memberId}', '${organizationId}', '${staffSiteId}', 'Read', 'Only ${suspensionTag}', 'active');
+    `);
+
+    const staffContext = await browser.newContext(identityContextOptions());
+    const ownerContext = await browser.newContext(identityContextOptions());
+    try {
+      await test.step("the Owner opens the workspace before suspension", async () => {
         const ownerPage = await ownerContext.newPage();
         await signIn(ownerPage, owner.email, FIXTURE_PASSWORD);
         await expect(ownerPage.getByRole("heading", { level: 1, name: "Choisissez une organisation", exact: true }), "sign-in settles on the organization chooser").toBeVisible();
         await ownerPage.goto(`/dashboard?organization=${organizationId}`);
         await expect(ownerPage.locator("#dashboard-heading")).toContainText(renamed);
-      } finally {
-        await ownerContext.close();
-      }
-    });
+      });
+
+      await test.step("staff edits a member before the admin suspends the gym", async () => {
+        const staffPage = await staffContext.newPage();
+        await signIn(staffPage, staff.email, FIXTURE_PASSWORD);
+        await staffPage.goto(`${LOCAL_WEB_URL}/dashboard/members/${memberId}/edit?organization=${organizationId}`);
+        const fullName = staffPage.getByLabel("Nom complet", { exact: true });
+        await expect(fullName).toHaveValue(originalName);
+        await fullName.fill(changedName);
+        await expect(fullName).toHaveValue(changedName);
+      });
+
+      await test.step("the admin suspends at 390px with the keyboard and a required reason", async () => {
+        await page.setViewportSize({ width: 390, height: 844 });
+        const trigger = page.getByRole("button", { name: "Suspend organization", exact: true });
+        await expect(trigger).toBeVisible();
+        await trigger.focus();
+        await page.keyboard.press("Enter");
+        const confirmation = page.getByRole("group", { name: `Suspend ${renamed}?`, exact: true });
+        const reason = confirmation.getByRole("textbox", { name: "Reason (private, our team only)", exact: true });
+        await expect(confirmation).toBeVisible();
+        await expect(reason, "the confirmation moves keyboard focus to the reason").toBeFocused();
+        await expect(confirmation.getByText("Registrations, payments, edits, imports and automatic archive stop.", { exact: true })).toBeVisible();
+        await expect(confirmation.getByText("Reading, the owner's data export and subscription dates continue.", { exact: true })).toBeVisible();
+        await page.keyboard.press("Escape");
+        await expect(confirmation).toHaveCount(0);
+        await expect(trigger).toBeFocused();
+
+        await page.keyboard.press("Enter");
+        await expect(confirmation).toBeVisible();
+        await expect(reason).toBeFocused();
+        await page.keyboard.type(suspensionReason);
+        await expect(reason).toHaveValue(suspensionReason);
+        const confirmButton = confirmation.getByRole("button", { name: "Confirm suspend", exact: true });
+        await confirmButton.focus();
+        await page.keyboard.press("Enter");
+        await expect(page.getByRole("heading", { level: 1, name: renamed, exact: true })).toBeVisible();
+        await expect(page.getByText(suspensionReason, { exact: true })).toBeVisible();
+        await expect(page.getByRole("button", { name: "Reactivate gym", exact: true })).toBeVisible();
+        await expect(page.getByText("No reason was recorded", { exact: true })).toHaveCount(0);
+        expect(
+          await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1),
+          "the suspended organization page fits a 390px phone",
+        ).toBe(true);
+        expect(acceptance.harness.queryRows(
+          `SELECT status FROM app.organizations WHERE id = '${organizationId}'`,
+        )).toEqual([{ status: "suspended" }]);
+        expect(acceptance.harness.queryRows(
+          `SELECT metadata->>'reason' AS reason FROM private.audit_events
+           WHERE organization_id = '${organizationId}' AND event_type = 'organization.suspended'`,
+        )).toEqual([{ reason: suspensionReason }]);
+      });
+
+      await test.step("the staff member's save is refused and the typed value stays", async () => {
+        const staffPages = staffContext.pages();
+        const staffPage = staffPages[0];
+        if (!staffPage) throw new Error("Expected an open staff page");
+        await staffPage.getByRole("button", { name: "Enregistrer le membre", exact: true }).click();
+        await expect(
+          staffPage.getByRole("main").getByRole("alert"),
+          "the suspended gym refuses the save in French",
+        ).toHaveText("Cette salle est en lecture seule tant qu’elle n’est pas active.", { timeout: 30_000 });
+        await expect(staffPage.getByLabel("Nom complet", { exact: true })).toHaveValue(changedName);
+        await expect(staffPage.getByText(suspensionReason)).toHaveCount(0);
+        expect(acceptance.harness.queryRows(
+          `SELECT full_name FROM app.customers WHERE id = '${memberId}'`,
+        )).toEqual([{ full_name: originalName }]);
+      });
+
+      await test.step("the Owner sees the suspension panel and opens the export", async () => {
+        const ownerPage = ownerContext.pages()[0];
+        if (!ownerPage) throw new Error("Expected an open owner page");
+        await ownerPage.setViewportSize({ width: 390, height: 844 });
+        await ownerPage.goto(`${LOCAL_WEB_URL}/dashboard?organization=${organizationId}`);
+        const panel = ownerPage.getByRole("region", { name: "Votre salle est suspendue", exact: true });
+        await expect(panel).toBeVisible();
+        await expect(panel.getByText("Les inscriptions, les paiements et les modifications sont arrêtés. Vos membres, vos paiements et votre historique restent visibles. Rien n’a été supprimé.", { exact: true })).toBeVisible();
+        await expect(panel.getByRole("link", { name: "Télécharger mes données", exact: true })).toBeVisible();
+        await expect(panel.getByRole("link", { name: "Voir mon abonnement", exact: true })).toBeVisible();
+        await expect(
+          panel.getByText("Contactez l’équipe GymTrack.", { exact: true }).or(
+            panel.getByRole("button", { name: "Contacter GymTrack sur WhatsApp", exact: true }),
+          ),
+        ).toBeVisible();
+        await expect(ownerPage.getByText(suspensionReason)).toHaveCount(0);
+        expect(
+          await ownerPage.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1),
+          "the suspended Owner panel fits a 390px phone",
+        ).toBe(true);
+        await panel.getByRole("link", { name: "Télécharger mes données", exact: true }).click();
+        await expect(ownerPage).toHaveURL((url) =>
+          url.pathname === "/dashboard/gym" &&
+          url.searchParams.get("organization") === organizationId &&
+          url.hash === "#gym-export",
+        );
+        await expect(ownerPage.getByRole("region", { name: "Exporter mes données", exact: true })).toBeVisible();
+      });
+
+      await test.step("the admin reactivates the gym and access returns", async () => {
+        const note = page.getByRole("textbox", { name: "Activation note (optional, private, our team only)", exact: true });
+        await note.fill(activationNote);
+        await expect(note).toHaveValue(activationNote);
+        const reactivate = page.getByRole("button", { name: "Reactivate gym", exact: true });
+        await reactivate.focus();
+        await page.keyboard.press("Enter");
+        await expect(page.getByRole("button", { name: "Suspend organization", exact: true })).toBeVisible();
+        await expect(page.getByRole("button", { name: "Reactivate gym", exact: true })).toHaveCount(0);
+        expect(acceptance.harness.queryRows(
+          `SELECT status FROM app.organizations WHERE id = '${organizationId}'`,
+        )).toEqual([{ status: "active" }]);
+        expect(acceptance.harness.queryRows(
+          `SELECT metadata->>'note' AS note FROM private.audit_events
+           WHERE organization_id = '${organizationId}' AND event_type = 'organization.activated'
+           ORDER BY created_at DESC, id DESC LIMIT 1`,
+        )).toEqual([{ note: activationNote }]);
+
+        const ownerPage = ownerContext.pages()[0];
+        if (!ownerPage) throw new Error("Expected the open owner page");
+        await ownerPage.goto(`${LOCAL_WEB_URL}/dashboard?organization=${organizationId}`);
+        await expect(ownerPage.getByRole("region", { name: "Votre salle est suspendue", exact: true })).toHaveCount(0);
+        await expect(ownerPage.locator("#dashboard-heading")).toContainText(renamed);
+
+        const staffPage = staffContext.pages()[0];
+        if (!staffPage) throw new Error("Expected the open staff page");
+        await staffPage.reload();
+        const fullName = staffPage.getByLabel("Nom complet", { exact: true });
+        await expect(fullName).toHaveValue(originalName);
+        await fullName.fill(changedName);
+        await staffPage.getByRole("button", { name: "Enregistrer le membre", exact: true }).click();
+        await expect(staffPage).toHaveURL((url) => url.pathname === `/dashboard/members/${memberId}`, { timeout: 30_000 });
+        expect(acceptance.harness.queryRows(
+          `SELECT full_name FROM app.customers WHERE id = '${memberId}'`,
+        )).toEqual([{ full_name: changedName }]);
+      });
+    } finally {
+      await Promise.all([staffContext.close(), ownerContext.close()]);
+      acceptance.harness.adminSql(`
+        DELETE FROM app.customers WHERE id = '${memberId}';
+        DELETE FROM app.site_assignments WHERE id = '${staffAssignmentId}';
+        DELETE FROM app.staff_memberships WHERE id = '${staffMembershipId}';
+      `);
+    }
   });
 });

@@ -113,7 +113,7 @@ export class GymExportService {
 
     const createdAt = new Date(started.createdAt);
     const archive = new ZipArchive(createdAt, MAX_ZIP_BYTES);
-    await archive.add('LISEZ-MOI.txt', [BYTE_ORDER_MARK + readMe(started.gymName, createdAt, scope.organizationStatus === 'suspended')]);
+    await archive.add('LISEZ-MOI.txt', [BYTE_ORDER_MARK + readMe(started.gymName, createdAt)]);
     for (const file of exportFiles) {
       await archive.add(file.name, csv(file.columns, this.rows(tx, file.rows(organizationId), budget)));
     }

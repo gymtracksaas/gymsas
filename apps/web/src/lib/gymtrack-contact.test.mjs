@@ -87,6 +87,17 @@ test("pre-fills French messages with the gym name across trial and subscription 
   const withoutGym = buildGymtrackWhatsappMessage({ context: "trial_confirmation" });
   assert.match(withoutGym, /demande d’essai gratuit/);
   assert.equal(withoutGym.includes("undefined"), false);
+
+  const suspension = buildGymtrackWhatsappMessage({
+    context: "suspension",
+    gymName: "  Atlas   Gym  ",
+  });
+  assert.match(suspension, /Atlas Gym/);
+  assert.match(suspension, /est suspendue/);
+  assert.equal(suspension.includes("Impayé"), false);
+  const suspensionWithoutGym = buildGymtrackWhatsappMessage({ context: "suspension" });
+  assert.match(suspensionWithoutGym, /ma salle est suspendue/);
+  assert.equal(suspensionWithoutGym.includes("undefined"), false);
 });
 
 test("builds a wa.me link with encoded text and detects overly long messages", () => {

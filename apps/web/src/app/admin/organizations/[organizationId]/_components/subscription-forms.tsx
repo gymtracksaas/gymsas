@@ -138,7 +138,7 @@ function RemoveForm({ organizationId, subscription }: { organizationId: string; 
       {confirmation.confirming ? (
         <ConfirmationPrompt title={`Remove ${subscription.planName}`} confirmLabel="Remove" confirmButtonClass={dangerButtonClass}
           consequence="This subscription has not started. It stays in the list as removed." pending={pending}
-          confirmRef={confirmation.confirmRef} triggerRef={confirmation.triggerRef} onCancel={confirmation.cancel} />
+          confirmRef={confirmation.confirmRef} onCancel={confirmation.cancel} />
       ) : (
         <Button variant="unstyled" className={dangerButtonClass} type="button" ref={confirmation.triggerRef} onClick={confirmation.request}
           aria-label={`Remove ${subscription.planName}`}>

@@ -58,6 +58,11 @@ test("active unassigned Managers keep organization Plan-read entry", () => {
 test("suspended Owners retain read context but no mutable site choices", () => {
   const result = staffWorkspaceStateFor(organization("owner", "suspended", [site("s1")]));
   assert.equal(result.mode, "read-only");
+  assert.equal(result.title, "Votre salle est suspendue");
+  assert.equal(
+    result.description,
+    "Les inscriptions, les paiements et les modifications sont arrêtés. Vos membres, vos paiements et votre historique restent visibles. Rien n’a été supprimé.",
+  );
   assert.deepEqual(result.readContextSites, [site("s1")]);
   assert.deepEqual(result.operationalSiteChoices, []);
   assert.equal(result.mayOfferSiteScopedWrites, false);
@@ -67,12 +72,15 @@ test("suspended Owners retain read context but no mutable site choices", () => {
 test("suspended Managers expose no operational sites and make no historical read claim", () => {
   const result = staffWorkspaceStateFor(organization("manager", "suspended"));
   assert.equal(result.mode, "read-only");
+  assert.equal(result.title, "Espace en lecture seule");
+  assert.equal(
+    result.description,
+    "Cette salle est en lecture seule pour le moment. Rien ne peut être enregistré. Parlez-en au propriétaire de la salle.",
+  );
   assert.deepEqual(result.operationalSiteChoices, []);
   assert.deepEqual(result.readContextSites, []);
   assert.equal(result.mayOfferSiteScopedWrites, false);
   assert.equal(result.mayOfferPlanWrites, false);
-  assert.match(result.description, /Aucun site n’est affiché/i);
-  assert.match(result.description, /peuvent rester visibles selon votre accès/i);
 });
 
 test("provisioning Owners and Managers await activation without writes", () => {

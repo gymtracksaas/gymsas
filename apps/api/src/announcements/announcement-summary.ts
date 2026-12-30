@@ -32,7 +32,7 @@ export function announcementSummary(row?: SummaryRow, unreadNotifications = 0): 
 }
 
 export function membershipAnnouncementSummary() {
-  return sql`CASE WHEN o.status = 'active' THEN (
+  return sql`CASE WHEN o.status IN ('active', 'suspended') THEN (
       SELECT jsonb_build_object(
         'total', count(*),
         'unread', count(*) FILTER (WHERE a.reads_tracked AND own.announcement_id IS NULL),
@@ -48,6 +48,7 @@ export function membershipAnnouncementSummary() {
       LEFT JOIN app.announcement_reads AS own ON own.organization_id = m.organization_id
         AND own.staff_membership_id = m.id AND own.announcement_id = a.id
       WHERE a.organization_id = m.organization_id
+        AND o.status = 'active'
         AND a.withdrawn_at IS NULL
         AND a.published_at <= now()
         AND (a.expires_at IS NULL OR a.expires_at > now())

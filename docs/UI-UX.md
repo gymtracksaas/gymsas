@@ -262,6 +262,17 @@ Forms ask before discarding typed values, through
   Owner instead of asking for a code. The same applies to an Owner reversal
   whose code was reset after the ledger page loaded: the refusal, not the
   loaded page, decides whether setup is offered.
+- In a suspended gym the Owner's Dashboard status panel says **Votre salle est
+  suspendue** with "Les inscriptions, les paiements et les modifications sont
+  arrêtés. Vos membres, vos paiements et votre historique restent visibles.
+  Rien n’a été supprimé.", links **Télécharger mes données** to the export card
+  anchor (`/dashboard/gym?organization=…#gym-export`) and **Voir mon
+  abonnement**, and shows the suspension WhatsApp contact with the gym name in
+  its message. Without a configured number it says "Contactez l’équipe
+  GymTrack." without a link. No suspension reason appears. Staff see only "Cette
+  salle est en lecture seule pour le moment. Rien ne peut être enregistré.
+  Parlez-en au propriétaire de la salle." with no contact, export,
+  subscription link or reason.
 
 ### Member search
 
@@ -435,7 +446,7 @@ Forms ask before discarding typed values, through
 ## Subscription
 
 - **Mon abonnement** (`/dashboard/subscription`) sits in **Administration** right before **Historique** and is visible to the Owner only. It shows the current GymTrack plan, price in MAD, members used against the plan limit, end date in the gym's time zone, and how to renew.
-- When `NEXT_PUBLIC_GYMTRACK_WHATSAPP_PHONE` is configured, the public free-trial form, confirmation, error state, **Mon abonnement**, and the Dashboard expiry reminder banner all show the same **Contacter GymTrack sur WhatsApp** action with the readable number next to it. Selecting it opens a shared popup with an editable message pre-filled with the gym name (no API request, no visitor phone or email in the link) and lets the visitor copy the number or message or open WhatsApp.
+- When `NEXT_PUBLIC_GYMTRACK_WHATSAPP_PHONE` is configured, the public free-trial form, confirmation, error state, **Mon abonnement**, the Dashboard expiry reminder banner and the suspended Owner panel all show the same **Contacter GymTrack sur WhatsApp** action with the readable number next to it. Selecting it opens a shared popup with an editable message pre-filled with the gym name (no API request, no visitor phone or email in the link) and lets the visitor copy the number or message or open WhatsApp.
 - Five days before a paid subscription ends, and after it ends, the Owner sees a short dismissible reminder banner at the top of the Dashboard (in addition to one notification in the bell). Dismissing the banner hides it for the current local day in the gym's time zone; it returns the next day until renewed. Non-owners never see the page, price, or reminder, and gym operations are never blocked.
 
 - When adding or returning a member hits the plan limit (`MEMBER_LIMIT_REACHED`), the form keeps all typed fields intact and opens **Limite atteinte**. Owners see unpaid members with their last payment date, can archive a selection in one batch to free places, or follow the link to **Mon abonnement** to contact GymTrack. Non-owners never see other members or counts; they see a short French notice and **Prévenir le propriétaire**, which sends one notification per day.
@@ -470,6 +481,8 @@ Forms ask before discarding typed values, through
 The Platform Admin organization detail offers **Create Owner account** while the organization is in setup and has no active Owner. The panel shows provisioning and credential delivery status and offers recovery for a pending operation. An existing email returns a conflict. The new Owner completes the temporary-password flow before setting up the first site.
 
 **GymTrack plans** (`/admin/plans`) lists what gyms pay Gymtrack for. The **Subscription** section of a gym shows its plan, dates, member limit and state, gives it a plan, changes an end date and removes a subscription that has not started. Dates use the gym's time zone. See the [rules](api/organizations.md#gymtrack-plans-and-gym-subscriptions).
+
+Suspending a gym opens a confirmation titled **Suspend <name>?** that states the consequence once (operational access is restricted; Managers keep reading what their role allows; organization data and the Owner membership are kept), lists what stops (registrations, payments, edits, imports, automatic archive) and what continues (reading, the owner's data export, subscription dates), and requires **Reason (private, our team only)** up to 500 characters. The reason stays controlled after an error; pending disables the buttons; **Escape** or **Cancel** returns focus to the trigger, and opening the dialog focuses the reason field. A suspended gym shows the reason (or **No reason was recorded** for old suspensions), date and person above the activate button, an optional private note, and the button reads **Reactivate gym**.
 
 ## Optional Impeccable workflow
 

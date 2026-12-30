@@ -232,9 +232,10 @@ describe('gym export on real PostgreSQL', () => {
     const gym = await createGym(admin, 'Suspendue');
     await admin`UPDATE app.organizations SET status = 'suspended' WHERE id = ${gym.org}`;
     const { files } = await download(gym.owner, gym.org);
-    expect(files.get('LISEZ-MOI.txt')).toContain('Votre salle est suspendue');
+    expect(files.get('LISEZ-MOI.txt')).not.toContain('annonces est vide');
     expect(records(files, 'salle.csv')).toMatchObject([{ 'État': 'Suspendue' }]);
     expect(records(files, 'membres.csv')).toHaveLength(2);
+    expect(records(files, 'annonces.csv')).toMatchObject([{ 'Titre': 'Travaux' }]);
     expect(await exportLines(gym)).toHaveLength(1);
   });
 
