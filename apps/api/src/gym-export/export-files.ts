@@ -140,6 +140,19 @@ export const exportFiles: readonly ExportFile[] = [
       ORDER BY fee.active DESC, fee.created_at DESC, fee.id DESC`,
   },
   {
+    name: 'frais-payes.csv',
+    columns: ['Identifiant', 'Matricule', 'Nom complet', 'Frais', 'Quantité', 'Prix unitaire (MAD)', 'Montant (MAD)', 'Net (MAD)', 'Paiement', 'Date', 'Statut', 'Annulé le'],
+    rows: (organizationId) => sql`
+      SELECT ${cells(sql`fee.id`, ...member, sql`fee.name`, sql`fee.quantity`, mad(sql`fee.unit_minor`), mad(sql`fee.amount_minor`),
+        sql`CASE WHEN fee.cancelled_at IS NULL THEN ${mad(sql`fee.amount_minor`)} ELSE '0,00' END`,
+        sql`fee.payment_id`, moment(sql`fee.recorded_at`, sql`site.timezone`),
+        sql`CASE WHEN fee.cancelled_at IS NULL THEN 'Payé' ELSE 'Annulé' END`, moment(sql`fee.cancelled_at`, sql`site.timezone`))}
+      FROM app.member_fee_payments fee ${joinMember(sql`fee`)}
+      JOIN app.payments payment ON payment.organization_id = fee.organization_id AND payment.id = fee.payment_id
+      JOIN app.sites site ON site.organization_id = fee.organization_id AND site.id = payment.collected_site_id
+      WHERE fee.organization_id = ${organizationId}::uuid ORDER BY fee.customer_id, fee.recorded_at DESC, fee.id DESC`,
+  },
+  {
     name: 'assurances.csv',
     columns: ['Référence', 'Matricule', 'Nom complet', 'Type', 'Du', 'Au', 'Montant (MAD)', 'Montant net (MAD)', 'Paiement', 'Ligne de paiement', 'État', 'Annulée le'],
     rows: (organizationId) => sql`

@@ -1,3 +1,4 @@
+import { feeFields } from "../_lib/fee-confirmation.ts";
 import type { CustomerApiRequester } from "@/lib/api/customer-api";
 import { parseMembershipCreationAnswer, type MembershipChanged } from "../_lib/membership-creation.ts";
 import { priceChangeRefusal } from "../_lib/price-change.ts";
@@ -61,6 +62,7 @@ export async function recordMembership(
       ...(fields.quoteVersion ? { quoteVersion: fields.quoteVersion } : {}),
       ...(fields.includeInsurance === undefined ? {} : { includeInsurance: fields.includeInsurance }),
       ...(fields.insuranceVersion ? { insuranceVersion: fields.insuranceVersion } : {}),
+    ...feeFields(fields),
       ...(fields.priceChange ? { priceChange: fields.priceChange } : {}),
       ...(fields.offerId ? { offerId: fields.offerId } : {}),
     },

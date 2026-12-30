@@ -15,10 +15,10 @@ import { RegisterAndCollectService } from './register-and-collect.service.js';
 import { isMembershipChanged } from '../memberships/membership-creation.js';
 
 function memberInclude(request: Request) {
-  const { include, insuranceAfterId } = queryRecord(rawCustomerQuery(request.originalUrl), ['include', 'insuranceAfterId']);
+  const { include, insuranceAfterId, feeAfterId } = queryRecord(rawCustomerQuery(request.originalUrl), ['include', 'insuranceAfterId', 'feeAfterId']);
   const selected = include === undefined ? undefined : enumValue(memberIncludes)(include);
-  if (insuranceAfterId !== undefined && selected !== 'profile') throw new CustomerDomainError('VALIDATION_ERROR');
-  return { include: selected, ...(insuranceAfterId === undefined ? {} : { insuranceAfterId: uuid(insuranceAfterId) }) };
+  if ((insuranceAfterId !== undefined || feeAfterId !== undefined) && selected !== 'profile') throw new CustomerDomainError('VALIDATION_ERROR');
+  return { include: selected, ...(insuranceAfterId === undefined ? {} : { insuranceAfterId: uuid(insuranceAfterId) }), ...(feeAfterId === undefined ? {} : { feeAfterId: uuid(feeAfterId) }) };
 }
 
 async function withWarningStatus<T extends object>(response: Response, saved: Promise<T>): Promise<T> {

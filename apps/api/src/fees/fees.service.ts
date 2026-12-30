@@ -56,6 +56,28 @@ export class FeesService {
     }
   }
 
+  async totals(user: AuthenticatedUser, organizationHeader: unknown, input: () => Pagination, budget?: IdentityReadBudget) {
+    try {
+      return await this.credentialGate.withAllowedIdentityRead(user, tx => readCustomerScope(tx, user, {
+        organizationHeader, resource: 'sites', rbacRollout: this.rollout,
+      }, async (tx, scope) => {
+        owner(scope);
+        const { limit, offset } = input();
+        await reserveReadStatement(tx, budget);
+        const rows = await tx.execute<{ id: string; name: string; totalMinor: string }>(sql`
+          SELECT fee.id, fee.name, COALESCE(sum(paid.amount_minor) FILTER (WHERE paid.cancelled_at IS NULL),0)::text AS "totalMinor"
+          FROM app.organization_fees fee JOIN app.member_fee_payments paid
+            ON paid.organization_id = fee.organization_id AND paid.fee_id = fee.id
+          WHERE fee.organization_id = ${scope.organizationId}::uuid
+          GROUP BY fee.id,fee.name ORDER BY fee.id LIMIT ${limit+1} OFFSET ${offset}`);
+        return { items: rows.slice(0, limit), limit, offset, hasMore: rows.length > limit };
+      }), budget);
+    } catch (error) {
+      if (error instanceof CredentialGateReadException) throw error;
+      throw translateCustomerDatabaseError(error);
+    }
+  }
+
   async create(user: AuthenticatedUser, organizationHeader: unknown, raw: unknown): Promise<Fee> {
     const deferred = deferredInput(() => parseFee(raw));
     try {

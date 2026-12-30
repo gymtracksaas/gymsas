@@ -1,3 +1,4 @@
+import { formatMad } from "@/lib/format";
 import { Suspense } from "react";
 
 import { ActionLink } from "@/components/actions";
@@ -36,6 +37,7 @@ import { CheckoutWorkspace } from "../../deadlines/checkout-workspace";
 import { CodeButton, PeriodCashButton, RenewButton } from "../../deadlines/checkout-triggers";
 import { canReadPayments, canReadPeriods } from "../../deadlines/contracts";
 import { ReminderButtons } from "../../deadlines/reminder-buttons";
+import { CollectFees } from '../_components/collect-fees';
 import { CollectInsurance } from "../_components/collect-insurance";
 import { canCollectCash } from "../../deadlines/contracts";
 import { MemberInsurance } from "../_components/member-insurance";
@@ -44,7 +46,7 @@ import { MemberMembershipSummary } from "../_components/member-membership-summar
 export async function MemberProfileScreen({ params, searchParams, inDialog = false }: {
   inDialog?: boolean;
   params: Promise<{ memberId: string }>;
-  searchParams: Promise<MemberListFilters & { organization?: string | string[]; membershipOffset?: string | string[]; periodOffset?: string | string[]; insuranceAfterId?: string | string[] }>;
+  searchParams: Promise<MemberListFilters & { organization?: string | string[]; membershipOffset?: string | string[]; periodOffset?: string | string[]; insuranceAfterId?: string | string[]; feeAfterId?: string | string[] }>;
 }) {
   const ProfileWorkspace = inDialog ? FormDialogBody : MembersWorkspace;
   const [{ memberId }, query] = await Promise.all([params, searchParams]);
@@ -52,10 +54,11 @@ export async function MemberProfileScreen({ params, searchParams, inDialog = fal
   if ("failure" in selection) return <MemberFailure failure={selection.failure} inDialog={inDialog} />;
   if (typeof selection.organizationId !== "string") return <MemberFailure failure="validation" inDialog={inDialog} />;
   if (!validUuid(memberId)) return <MemberFailure failure="not-found" inDialog={inDialog} />;
+  const feeAfterId = typeof query.feeAfterId === 'string' && validUuid(query.feeAfterId) ? query.feeAfterId : undefined;
   const insuranceAfterId = typeof query.insuranceAfterId === "string" && validUuid(query.insuranceAfterId) ? query.insuranceAfterId : undefined;
   const request = createCustomerApiRequester();
   const result = await request<MemberProfile>({
-    path: `/members/${memberId.toLowerCase()}?include=profile${insuranceAfterId ? `&insuranceAfterId=${encodeURIComponent(insuranceAfterId)}` : ""}`,
+    path: `/members/${memberId.toLowerCase()}?include=profile${insuranceAfterId ? `&insuranceAfterId=${encodeURIComponent(insuranceAfterId)}` : ""}${feeAfterId ? `&feeAfterId=${encodeURIComponent(feeAfterId)}` : ""}`,
     organizationId: selection.organizationId,
     authorizeOrganization: canReadMembers,
     validateResponse: memberProfileValidator(selection.organizationId, memberId),
@@ -159,6 +162,17 @@ export async function MemberProfileScreen({ params, searchParams, inDialog = fal
     {member.insuranceEnabled && !isArchived && member.status === "active" && canCollectCash(organization)
       && (member.insuranceSummary?.status === "unpaid" || member.insuranceSummary?.status === "expired")
       ? <CollectInsurance organizationId={organizationId} memberId={member.id} siteId={member.siteId} cashPinRequired={organization.cashPinRequired} /> : null}
+    {member.feeHistory && (member.feesAvailable || member.feeHistory.items.length > 0 || feeAfterId) ? <section className="space-y-2 rounded-lg border p-3" aria-label="Frais payés">
+      <h2 className="font-semibold">Frais payés</h2>
+      {member.feeHistory.items.length ? member.feeHistory.items.map(fee => <div key={fee.id} className="flex flex-wrap justify-between gap-2 text-sm">
+        <span>{fee.name} · {fee.quantity} × {formatMad(fee.unitMinor)} · {fee.cancelled ? "Annulé" : "Payé"}</span>
+        <span>{formatMad(fee.amountMinor)}</span>
+      </div>) : <p className="text-sm text-muted-foreground">Aucun paiement enregistré.</p>}
+      {feeAfterId ? <ActionLink emphasis="secondary" href={sectionHref(membershipOffset, periodOffset)}>Première page</ActionLink> : null}
+      {member.feeHistory.nextAfterId ? <ActionLink emphasis="secondary" href={`${sectionHref(membershipOffset, periodOffset)}&feeAfterId=${encodeURIComponent(member.feeHistory.nextAfterId)}`}>Page suivante</ActionLink> : null}
+    </section> : null}
+    {member.feesAvailable && !isArchived && member.status === "active" && canCollectCash(organization)
+      ? <CollectFees organizationId={organizationId} memberId={member.id} siteId={member.siteId} cashPinRequired={organization.cashPinRequired} /> : null}
     <section aria-labelledby="member-memberships-title" className="flex min-w-0 flex-col gap-3">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="text-lg font-semibold" id="member-memberships-title">Abonnements</h2>

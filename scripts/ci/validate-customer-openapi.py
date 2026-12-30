@@ -225,7 +225,7 @@ def validate_customer():
         "/memberships/coverage-batch", "/memberships/coverage-batch/preview",
         "/memberships/{membershipId}/settlement", "/memberships/{membershipId}/cancel-unpaid",
         "/memberships/{membershipId}/correct-import",
-        "/dashboard-overview", "/gym-details", "/gym-details/insurance", "/fees", "/fees/{id}", "/setup-checklist", "/membership-deadlines", "/membership-deadlines/export", "/membership-deadlines/reminder-queue",
+        "/dashboard-overview", "/gym-details", "/gym-details/insurance", "/fees", "/fees/{id}", "/fees/totals", "/setup-checklist", "/membership-deadlines", "/membership-deadlines/export", "/membership-deadlines/reminder-queue",
         "/membership-deadlines/{membershipId}/reminder-state", "/history", "/gym-export",
         "/message-texts", "/message-texts/{message}/{language}",
         "/closures", "/closures/preview", "/closures/{id}", "/closures/{id}/extend", "/closures/{id}/undo",
@@ -271,7 +271,7 @@ def validate_customer():
             if method in ("post", "patch", "put"):
                 check(op["requestBody"]["required"] is True,
                       f"{label}: requestBody not required")
-    check(ops == 68, f"expected 68 operations, found {ops}")
+    check(ops == 69, f"expected 69 operations, found {ops}")
 
     # --- query allowlists --------------------------------------------------------
     def params(path, method, location="query"):
@@ -305,7 +305,7 @@ def validate_customer():
               f"{auto_method.upper()} {auto_path}: incomplete responses")
     check("409" in doc["paths"]["/members/{memberId}/auto-archive/keep"]["post"]["responses"],
           "auto archive keep conflict response")
-    check(params("/members/{memberId}", "get") == ["include", "insuranceAfterId"], "member query keys")
+    check(params("/members/{memberId}", "get") == ["feeAfterId", "include", "insuranceAfterId"], "member query keys")
     check(params("/members/{memberId}/last-reminder", "get") == ["kind"], "last reminder query keys")
     check(params("/membership-plans", "get") == ["include", "isActive", "limit", "memberId", "offset", "q", "siteId"],
           f"plan list query keys: {params('/membership-plans', 'get')}")

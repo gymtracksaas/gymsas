@@ -241,6 +241,9 @@ paths:
                     offerId: {$ref: './customer-domain-api-contract.yaml#/components/schemas/OfferId'}
                     includeInsurance: {type: boolean}
                     insuranceVersion: {$ref: './customer-domain-api-contract.yaml#/components/schemas/QuoteVersion'}
+                    feeSelections: {$ref: './customer-domain-api-contract.yaml#/components/schemas/FeeSelections'}
+                    feeVersion: {$ref: './customer-domain-api-contract.yaml#/components/schemas/QuoteVersion'}
+                    feeAmountMinor: {type: string, pattern: '^(0|[1-9][0-9]{0,18})$'}
       responses:
         '200':
           description: Current terms of a changed plan, only when payment was sent. Nothing was recorded.
@@ -396,6 +399,9 @@ paths:
                 pin: {$ref: '#/components/schemas/CashCode'}
                 quoteVersion: {$ref: './customer-domain-api-contract.yaml#/components/schemas/QuoteVersion'}
                 priceChange: {$ref: './customer-domain-api-contract.yaml#/components/schemas/PriceChange'}
+                feeSelections: {$ref: './customer-domain-api-contract.yaml#/components/schemas/FeeSelections'}
+                feeVersion: {$ref: './customer-domain-api-contract.yaml#/components/schemas/QuoteVersion'}
+                feeAmountMinor: {type: string, pattern: '^(0|[1-9][0-9]{0,18})$'}
       responses:
         '200':
           description: Current detail, only when quoteVersion is no longer current. Nothing was recorded.
@@ -581,6 +587,37 @@ paths:
                       endsOn: {type: [string, 'null'], format: date}
                       kind: {type: string, enum: [once, yearly, calendar]}
                       recordedAt: {type: string, format: date-time}
+        default: {$ref: '#/components/responses/Error'}
+  /payments/fees:
+    parameters: [{$ref: '#/components/parameters/Organization'}]
+    post:
+      operationId: collectStandaloneFees
+      description: Preview or confirm selected fees alone for an authorized member at the current site.
+      parameters: [{$ref: '#/components/parameters/RetryKey'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [memberId, siteId]
+              properties:
+                memberId: {type: string, format: uuid}
+                siteId: {type: string, format: uuid}
+                feeSelections: {$ref: './customer-domain-api-contract.yaml#/components/schemas/FeeSelections'}
+                feeVersion: {$ref: './customer-domain-api-contract.yaml#/components/schemas/QuoteVersion'}
+                feeAmountMinor: {type: string, pattern: '^(0|[1-9][0-9]{0,18})$'}
+                pin: {$ref: '#/components/schemas/CashCode'}
+      responses:
+        '200':
+          description: Current fee choices; no payment recorded.
+          headers: *cacheHeaders
+          content: {application/json: {schema: {type: object, properties: {feeConfirmation: {$ref: './customer-domain-api-contract.yaml#/components/schemas/FeeConfirmation'}}}}}
+        '201':
+          description: Confirmed fee payment.
+          headers: *cacheHeaders
+          content: {application/json: {schema: {type: object, properties: {receipt: {$ref: '#/components/schemas/Receipt'}}}}}
         default: {$ref: '#/components/responses/Error'}
   /payments/{id}/reversals:
     parameters: *detailParameters
@@ -893,6 +930,7 @@ components:
         membershipPeriodId: {type: [string, 'null'], format: uuid}
         amountMinor: {$ref: '#/components/schemas/MinorUnits'}
         insuranceAmountMinor: {$ref: '#/components/schemas/MinorUnits'}
+        fees: {$ref: './customer-domain-api-contract.yaml#/components/schemas/PaidFees'}
         currency: {type: string, const: MAD}
         method: {type: string, const: cash}
         receivedAt: {type: string, format: date-time}
@@ -1256,6 +1294,8 @@ components:
             id: {type: string, format: uuid}
             name: {type: string}
             durationMonths: {type: integer, minimum: 1}
+        fees: {$ref: './customer-domain-api-contract.yaml#/components/schemas/PaidFees'}
+        membershipPaid: {type: boolean}
         insurance:
           type: object
           additionalProperties: false

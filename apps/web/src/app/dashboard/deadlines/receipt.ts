@@ -1,3 +1,4 @@
+import { feesTotal, parsePaidFees, type PaidFee } from '../_lib/fee-confirmation.ts';
 import { formatMad, formatSiteDate, formatSiteDateTime, MOROCCO_TIME_ZONE } from "../../../lib/format.ts";
 import { memberReference, parseMemberCode } from "../../../lib/member-code.ts";
 import { memberFullName } from "../members/contracts.ts";
@@ -22,6 +23,8 @@ export interface ReceiptSummary {
   nextPaymentDate: string;
   amountMinor: string;
   priceChange?: PaidPrices;
+  fees?: PaidFee[];
+  membershipPaid?: boolean;
   insurance?: { priceMinor: string; kind: "once" | "yearly" | "calendar"; startsOn: string; endsOn: string | null; membershipPaid: boolean };
   currency: "MAD";
   recordedAt: string;
@@ -59,18 +62,22 @@ export const parseReceiptSummary: ResponseValidator<ReceiptSummary> = (value) =>
     typeof plan.durationMonths !== "number" || !Number.isSafeInteger(plan.durationMonths) || plan.durationMonths < 1) {
     throw new Error("Invalid receipt summary");
   }
+  const fees = row.fees === undefined ? undefined : parsePaidFees(row.fees);
+  const feeMinor = feesTotal(fees);
+  if (fees?.length && (!paymentId || row.exempt || typeof row.membershipPaid !== "boolean" || feeMinor > BigInt(amountMinor))) throw Error("Invalid paid fees");
   let insurance: ReceiptSummary["insurance"];
   if (row.insurance !== undefined) {
     const item = record(row.insurance);
     const { kind, priceMinor, membershipPaid } = item;
     if ((kind !== "once" && kind !== "yearly" && kind !== "calendar") || typeof priceMinor !== "string" ||
       !/^[1-9][0-9]{0,11}$/.test(priceMinor) || typeof membershipPaid !== "boolean" || row.exempt === true ||
-      !paymentId || BigInt(priceMinor) > BigInt(amountMinor) || (!membershipPaid && priceMinor !== amountMinor)) throw new Error("Invalid insurance receipt");
+      !paymentId || BigInt(priceMinor) > BigInt(amountMinor) || (!membershipPaid && BigInt(priceMinor) + feeMinor !== BigInt(amountMinor))) throw new Error("Invalid insurance receipt");
     const startsOn = date(item.startsOn);
     const endsOn = item.endsOn === null ? null : date(item.endsOn);
     if ((kind === "once") !== (endsOn === null) || (endsOn !== null && endsOn < startsOn)) throw new Error("Invalid insurance dates");
     insurance = { kind, priceMinor, startsOn, endsOn, membershipPaid };
   }
+  if (fees?.length && row.membershipPaid === false && feeMinor + BigInt(insurance?.priceMinor ?? "0") !== BigInt(amountMinor)) throw Error("Invalid fee receipt total");
   const gymName = typeof row.gymName === "string" && row.gymName.trim() !== "" ? row.gymName.trim() : undefined;
   return {
     membershipId: uuid(row.membershipId),
@@ -92,7 +99,8 @@ export const parseReceiptSummary: ResponseValidator<ReceiptSummary> = (value) =>
     endDate: date(row.endDate),
     nextPaymentDate: date(row.nextPaymentDate),
     amountMinor,
-    ...paidPricesField(row.priceChange, insurance ? (BigInt(amountMinor) - BigInt(insurance.priceMinor)).toString() : amountMinor, row.offer),
+    ...paidPricesField(row.priceChange, (BigInt(amountMinor) - BigInt(insurance?.priceMinor ?? "0") - feeMinor).toString(), row.offer),
+    ...(fees?.length ? { fees, membershipPaid: row.membershipPaid === true } : {}),
     ...(insurance ? { insurance } : {}),
     currency: "MAD",
     recordedAt: string(row.recordedAt),
@@ -136,11 +144,11 @@ export function siteToday(timezone: string, instant: Date = new Date()): string 
 export type ReceiptOperation = "registration" | "renewal" | "late-payment";
 
 export function receiptRenewalFrom(
-  receipt: Pick<ReceiptSummary, "endDate" | "recordedAt" | "insurance">,
+  receipt: Pick<ReceiptSummary, "endDate" | "recordedAt" | "insurance" | "membershipPaid">,
   operation: ReceiptOperation,
   timeZone = MOROCCO_TIME_ZONE,
 ): string | undefined {
-  if (operation === "late-payment" || (receipt.insurance && !receipt.insurance.membershipPaid)) return undefined;
+  if (operation === "late-payment" || (receipt.insurance && !receipt.insurance.membershipPaid) || receipt.membershipPaid === false) return undefined;
   const candidate = dayAfter(receipt.endDate);
   if (!candidate) return undefined;
   const recordedInstant = new Date(receipt.recordedAt);
@@ -171,14 +179,16 @@ export function receiptAmountLine(receipt: ReceiptSummary, language: MessageLang
   return receipt.exempt ? `${amount} (${receiptWords[language].free})` : amount;
 }
 
-export function receiptPriceLines({ priceChange, insurance, amountMinor }: Pick<ReceiptSummary, "priceChange" | "insurance"> & Partial<Pick<ReceiptSummary, "amountMinor">>, language: MessageLanguage = "fr"): Array<[string, string]> {
+export function receiptPriceLines({ priceChange, insurance, amountMinor, fees, membershipPaid }: Pick<ReceiptSummary, "priceChange" | "insurance" | "fees" | "membershipPaid"> & Partial<Pick<ReceiptSummary, "amountMinor">>, language: MessageLanguage = "fr"): Array<[string, string]> {
   const insuranceLabel = language === "fr" ? "Assurance" : language === "en" ? insuranceEnglish.insurance : "التأمين";
   const membershipLabel = language === "fr" ? "Abonnement" : language === "en" ? insuranceEnglish.membership : "الاشتراك";
   const notPaid = language === "fr" ? "Non encaissé dans ce reçu" : language === "en" ? insuranceEnglish.notCollected : "ما تخلصش فهاد الوصل";
-  const insuranceLines: Array<[string, string]> = insurance ? [
-    [insuranceLabel, formatMad(insurance.priceMinor)],
-    ...(insurance.membershipPaid && amountMinor && !priceChange ? [[membershipLabel, formatMad((BigInt(amountMinor) - BigInt(insurance.priceMinor)).toString())] as [string, string]] : []),
-    ...(!insurance.membershipPaid ? [[membershipLabel, notPaid] as [string, string]] : []),
+  const feeLines: Array<[string,string]> = (fees ?? []).map(fee => [fee.quantity > 1 ? `${fee.name} · ${fee.quantity} × ${formatMad(fee.unitMinor)}` : fee.name, formatMad(fee.amountMinor)]);
+  const insuranceLines: Array<[string, string]> = insurance || fees?.length ? [
+    ...(insurance ? [[insuranceLabel, formatMad(insurance.priceMinor)] as [string,string]] : []),
+    ...feeLines,
+    ...((insurance?.membershipPaid ?? membershipPaid) && amountMinor && !priceChange ? [[membershipLabel, formatMad((BigInt(amountMinor) - BigInt(insurance?.priceMinor ?? "0") - feesTotal(fees)).toString())] as [string, string]] : []),
+    ...(!(insurance?.membershipPaid ?? membershipPaid) ? [[membershipLabel, notPaid] as [string, string]] : []),
   ] : [];
   if (!priceChange) return insuranceLines;
   const { lowered, amountMinor: differenceMinor } = priceDifference(priceChange);

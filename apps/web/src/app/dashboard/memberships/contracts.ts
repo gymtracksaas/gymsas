@@ -477,7 +477,7 @@ export function membershipCreationFields(data: FormData): MembershipCreationFiel
       !/^(0|[1-9]\d{0,9})\.\d{2}$/.test(price) || (payment !== "cash" && payment !== "later")) return null;
   if (pin && !/^[0-9]{4}$/.test(pin)) return null;
   const insurance = postedInsurance(data);
-  if (insurance === null || (payment === "later" && pin && insurance.includeInsurance !== true)) return null;
+  if (insurance === null || (payment === "later" && pin && insurance.includeInsurance !== true && !insurance.feeSelections?.length)) return null;
   const quoteVersion = value("quoteVersion");
   if (quoteVersion && !isQuoteVersion(quoteVersion)) return null;
   const priceChange = postedPriceChange(data, payment);
@@ -485,7 +485,7 @@ export function membershipCreationFields(data: FormData): MembershipCreationFiel
   const offerId = postedOffer(data);
   if (offerId === null) return null;
   return {
-    planId, startDate, endDate, price, payment, pin: (payment === "cash" || insurance.includeInsurance === true) && pin ? pin : null, memberId,
+    planId, startDate, endDate, price, payment, pin: (payment === "cash" || insurance.includeInsurance === true || !!insurance.feeSelections?.length) && pin ? pin : null, memberId,
     ...insurance,
     ...(quoteVersion ? { quoteVersion } : {}),
     ...(priceChange ? { priceChange } : {}),

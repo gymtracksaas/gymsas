@@ -1,3 +1,4 @@
+import { feeChoices, feeDecisionColumn } from '../fees/fee-collection.js';
 import { decideInsuranceCollection, insuranceDecisionColumn } from '../insurance/insurance-payment.js';
 import { Injectable, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -75,6 +76,7 @@ export async function membershipMember(tx: DatabaseTransaction, scope: CustomerS
       phone: customers.phone,
       memberNumber: customers.memberNumber,
       memberCode: customers.memberCode,
+      feeDecision: membershipStartsOn === undefined ? sql<null>`NULL::jsonb` : feeDecisionColumn(scope.organizationId, customers.siteId, memberId),
       insuranceDecision: membershipStartsOn === undefined ? sql<null>`NULL::jsonb` : insuranceDecisionColumn(scope.organizationId, { memberId, siteId: customers.siteId, membershipStartsOn }),
       siteName: sql<string>`(SELECT s.name FROM app.sites s
         WHERE s.organization_id = customers.organization_id AND s.id = customers.site_id)`,
@@ -118,6 +120,7 @@ export function requireActiveMember(
 async function createScopedMembership(tx: DatabaseTransaction, scope: CustomerScope, input: CreateMembership) {
   const member = await membershipMember(tx, scope, input.memberId, input.startDate);
   requireActiveMember(member, input.siteId);
+  if (feeChoices(member.feeDecision?.candidates ?? [], member.feeDecision?.first === true, 'membership').some(fee => fee.required)) throw new CustomerDomainError('BUSINESS_CONFLICT');
   const insurance = decideInsuranceCollection(member.insuranceDecision, { membershipStartsOn: input.startDate, selected: false });
   if (insurance.status === 'due' && insurance.required) throw new CustomerDomainError('BUSINESS_CONFLICT');
   const [plan] = await tx

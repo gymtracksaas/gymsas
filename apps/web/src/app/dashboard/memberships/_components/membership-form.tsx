@@ -19,7 +19,8 @@ import { PaymentChoiceField } from "../../_components/payment-choice";
 import { CodeButton } from "../../deadlines/checkout-triggers";
 import { useCheckoutWorkspace } from "../../deadlines/checkout-workspace";
 import { membershipWindow } from "../../deadlines/receipt";
-import { InsuranceChoice, useInsuranceChoice } from "../../_components/insurance-choice";
+import { FeeFieldsInput } from "../../_components/fee-choice";
+import { extrasTotal, InsuranceChoice, useInsuranceChoice } from "../../_components/insurance-choice";
 import { MembershipChangedNotice, QuoteLines } from "../../_components/quote-detail";
 import { freePlanPaymentChoice, paymentSubmitLabel, priceFromMinor, type PaymentChoice } from "../../_lib/membership-payment";
 import { OfferChoiceField, useOfferChoice } from "../../_components/offer-choice";
@@ -115,13 +116,13 @@ export function MembershipForm({ action, organizationId, siteId, sites, memberPi
   const priceOffered = !editing && Boolean(chosenPlan) && (workspace?.canChangePrice === true || priceDraft !== null) && effectivePayment === "cash" && !free && !offer;
   const decision = priceDecision(priceOffered ? priceDraft : null, displayPrice);
   const amountToPay = finalPrice(decision, displayTotal);
-  const insuranceChoice = useInsuranceChoice(changed?.insuranceConfirmation);
+  const insuranceChoice = useInsuranceChoice(changed?.insuranceConfirmation, changed?.feeConfirmation);
   const pinShown = !editing && (insuranceChoice.selected || (effectivePayment === "cash" && !free)) && (cashPinRequired || pinDemanded);
   const complete = editing || (Boolean(chosenPlan) && Boolean(startDate) && Boolean(shownEndDate) && Boolean(effectivePayment) && decision.ready);
   const ready = complete && samePlanChange?.planActive !== false && !memberOffers.loading && (!insuranceChoice.selected || canCollect);
   const submitLabel = editing ? "Enregistrer l’abonnement"
     : locked ? "Vérifier le résultat"
-    : insuranceChoice.selected && insuranceChoice.current ? `Encaisser · ${formatPrice(priceFromMinor(insuranceChoice.current.quote.totalMinor))}`
+    : insuranceChoice.selected ? `Encaisser · ${formatPrice(extrasTotal(insuranceChoice, amountToPay, effectivePayment))}`
     : complete && effectivePayment && displayTotal ? paymentSubmitLabel(effectivePayment, amountToPay, free)
     : decision.ready ? "Choisir le paiement" : "Compléter le nouveau prix";
   return <form ref={track} action={formAction} className="space-y-5">
@@ -155,6 +156,7 @@ export function MembershipForm({ action, organizationId, siteId, sites, memberPi
         <input name="quoteVersion" type="hidden" value={quote?.version ?? ""} />
         <input name="includeInsurance" type="hidden" value={String(insuranceChoice.fields.includeInsurance)} />
         <input name="insuranceVersion" type="hidden" value={insuranceChoice.fields.insuranceVersion ?? ""} />
+        <FeeFieldsInput fields={insuranceChoice.fee.fields} />
         <input name="offerId" type="hidden" value={offer?.id ?? ""} />
         <p>Fin de l’abonnement : <strong>{shownEndDate ? formatSiteDate(shownEndDate) : "À choisir"}</strong></p>
         <QuoteLines paid={decision.paid} quote={quote} />

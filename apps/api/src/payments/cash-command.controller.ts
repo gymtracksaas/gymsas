@@ -44,6 +44,15 @@ export class CashCommandController {
   }
 
   @CredentialGateInTransaction()
+  @Post('fees')
+  async collectFees(@CurrentUser() user: AuthenticatedUser, @Headers('x-organization-id') org: unknown,
+    @Headers('idempotency-key') key: unknown, @Body() body: unknown, @Res({ passthrough: true }) response: Response) {
+    const answer = await this.cash.collectFees(user, org, key, body);
+    if (!('receipt' in answer)) response.status(HttpStatus.OK);
+    return answer;
+  }
+
+  @CredentialGateInTransaction()
   @Post(':id/reversals')
   correct(@CurrentUser() user: AuthenticatedUser, @Headers('x-organization-id') org: unknown, @Param('id') id: unknown,
     @Headers('idempotency-key') key: unknown, @Body() body: unknown) {

@@ -9,7 +9,7 @@ import { describeError } from './redact.mjs';
 
 const migrations = new URL('../../supabase/migrations/', import.meta.url);
 export const businessTables = ['organizations', 'site_assignments', 'sites', 'staff_memberships'];
-export const inspectedBusinessTables = ['announcement_people', 'announcement_reads', 'announcement_roles', 'announcement_sites', 'announcements', 'cash_movements', 'customers', 'dashboard_cash_collectors', 'dashboard_cash_daily', 'dashboard_cash_site_state', 'gym_subscriptions', 'member_archive_events', 'member_import_drafts', 'member_import_rows', 'member_insurance_periods', 'member_reminders', 'member_site_moves', 'membership_periods', 'membership_plans', 'memberships', 'offer_plans', 'offers', 'organization_cash_settings', 'organization_fees', 'organization_insurance_settings', 'organization_message_texts', 'organization_setup_checklists', 'payment_lines', 'payment_replacements', 'payment_reversals', 'payments', 'period_settlements', 'site_closure_extension_days', 'site_closure_extension_periods', 'site_closure_extensions', 'site_closures', 'staff_notifications', 'staff_roles', 'staff_role_permissions', ...businessTables].sort((a, b) => a.localeCompare(b));
+export const inspectedBusinessTables = ['announcement_people', 'announcement_reads', 'announcement_roles', 'announcement_sites', 'announcements', 'cash_movements', 'customers', 'dashboard_cash_collectors', 'dashboard_cash_daily', 'dashboard_cash_site_state', 'gym_subscriptions', 'member_archive_events', 'member_import_drafts', 'member_import_rows', 'member_fee_payments', 'member_insurance_periods', 'member_reminders', 'member_site_moves', 'membership_periods', 'membership_plans', 'memberships', 'offer_plans', 'offers', 'organization_cash_settings', 'organization_fees', 'organization_insurance_settings', 'organization_message_texts', 'organization_setup_checklists', 'payment_lines', 'payment_replacements', 'payment_reversals', 'payments', 'period_settlements', 'site_closure_extension_days', 'site_closure_extension_periods', 'site_closure_extensions', 'site_closures', 'staff_notifications', 'staff_roles', 'staff_role_permissions', ...businessTables].sort((a, b) => a.localeCompare(b));
 export const expectedPolicies = JSON.parse(readFileSync(new URL('./context-policies.json', import.meta.url), 'utf8'));
 export const expectedBusinessCatalog = JSON.parse(readFileSync(new URL('./business-catalog.json', import.meta.url), 'utf8'));
 // Operator-supplied authorized read-only DEV audit captured 2026-10-01.
@@ -1344,6 +1344,17 @@ export async function inspectCatalog(tx, creatorContract = 'dev') {
             AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog']
             AND has_function_privilege('gymtrack_runtime', p.oid, 'EXECUTE')
             AND NOT has_function_privilege('gymtrack_archive', p.oid, 'EXECUTE'))
+          AND NOT (${history.some(row => row.version === '20261231113000')}
+            AND ((p.proname = 'record_fee_collection'
+              AND pg_get_function_identity_arguments(p.oid) = 'p_organization_id uuid, p_member_id uuid, p_site_id uuid, p_payment_id uuid, p_period_id uuid, p_pay_membership boolean, p_kind text, p_price_minor bigint, p_starts_on date, p_ends_on date, p_changed_minor bigint, p_reason text, p_fees jsonb, p_mode text'
+              AND p.pronargs = 14 AND p.prorettype = 'text'::regtype AND p.provolatile = 'v')
+              OR (p.proname = 'fee_candidates'
+              AND pg_get_function_identity_arguments(p.oid) = 'p_organization_id uuid, p_site_id uuid, p_member_id uuid, p_current_membership_id uuid'
+              AND p.pronargs = 4 AND p.prorettype = 'jsonb'::regtype AND p.provolatile = 's'))
+            AND p.pronargdefaults = 0 AND NOT p.proretset AND p.prosecdef
+            AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog']
+            AND has_function_privilege('gymtrack_runtime',p.oid,'EXECUTE')
+            AND NOT has_function_privilege('gymtrack_archive',p.oid,'EXECUTE'))
           AND NOT (${history.some(row => row.version === '20261231073000')}
             AND p.proname = 'record_insurance_collection'
             AND pg_get_function_identity_arguments(p.oid) = 'p_organization_id uuid, p_member_id uuid, p_site_id uuid, p_payment_id uuid, p_period_id uuid, p_pay_membership boolean, p_kind text, p_price_minor bigint, p_starts_on date, p_ends_on date, p_changed_minor bigint, p_reason text'

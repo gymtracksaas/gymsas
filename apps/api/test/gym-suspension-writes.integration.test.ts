@@ -66,6 +66,7 @@ const BUSINESS_TABLES = [
   'member_import_drafts',
   'member_import_rows',
   'member_insurance_periods',
+  'member_fee_payments',
   'member_reminders',
   'member_site_moves',
   'membership_periods',
@@ -188,6 +189,7 @@ const routes: Record<string, RouteCase> = ((): Record<string, RouteCase> => {
       body: { memberId, siteId: gym.site },
       expected: 'refused',
     },
+    'CashCommandController.collectFees': { method: 'post', path: '/payments/fees', body: { memberId, siteId: gym.site, feeSelections: [] }, expected: 'refused' },
     'CashCommandController.configure': {
       method: 'post',
       path: '/payments/cash-code',

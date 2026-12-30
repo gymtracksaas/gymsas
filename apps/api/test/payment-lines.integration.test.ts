@@ -368,6 +368,70 @@ describe('payment lines on real PostgreSQL', () => {
     ]));
   });
 
+  it('collects selected fees in one payment, preserves snapshots, and permits a cancelled once fee again', async () => {
+    const gym = await createGym(admin);
+    const once = randomUUID(), keyFee = randomUUID();
+    await admin`INSERT INTO app.organization_fees(id,organization_id,name,price_minor,required,repeatable,active)
+      VALUES (${once},${gym.org},'Inscription',5000,true,false,true),(${keyFee},${gym.org},'Casier',3000,false,true,true)`;
+    const register = registration(gym, 'cash', { feeSelections: [] });
+    const key = randomUUID();
+    const preview = await send(gym, '/members/register-and-collect', register, key).expect(200);
+    const terms = preview.body.membershipChanged.feeConfirmation;
+    expect(terms.choices).toEqual(expect.arrayContaining([expect.objectContaining({ id: once, required: true }), expect.objectContaining({ id: keyFee, repeatable: true })]));
+    const body = { ...register, feeSelections: [{ id: once, quantity: 1 }, { id: keyFee, quantity: 2 }], feeVersion: terms.version, feeAmountMinor: '11000' };
+    const saved = await send(gym, '/members/register-and-collect', body, key).expect(201);
+    expect(saved.body.receipt).toMatchObject({ amountMinor: '41000', membershipPaid: true });
+    expect(await linesOf(admin, saved.body.receipt.paymentId)).toHaveLength(3);
+    expect((await send(gym, '/members/register-and-collect', body, key).expect(201)).body.receipt).toEqual(saved.body.receipt);
+    const target = { memberId: saved.body.member.id, siteId: gym.casa, feeSelections: [] };
+    const quote = await send(gym, '/payments/fees', target).expect(200);
+    expect(quote.body.feeConfirmation.choices.map((fee: { id: string }) => fee.id)).toEqual([keyFee]);
+    await admin`UPDATE app.organization_fees SET price_minor=4000,name='Clé' WHERE id=${keyFee}`;
+    expect(await admin`SELECT name,quantity,unit_minor::text AS price FROM app.member_fee_payments WHERE fee_id=${keyFee}`).toEqual([{ name: 'Casier', quantity: 2, price: '3000' }]);
+    await send(gym, `/payments/${saved.body.receipt.paymentId}/reversals`, { reason: 'Erreur' }).expect(201);
+    const refreshed = await send(gym, '/payments/fees', target).expect(200);
+    expect(refreshed.body.feeConfirmation.choices).toEqual(expect.arrayContaining([expect.objectContaining({ id: once, required: false })]));
+    const purchase = { ...target, feeSelections: [{ id: once, quantity: 1 }], feeVersion: refreshed.body.feeConfirmation.version, feeAmountMinor: '5000' };
+    const results = await Promise.all([send(gym, '/payments/fees', purchase), send(gym, '/payments/fees', purchase)]);
+    expect(results.filter(result => result.status === 201)).toHaveLength(1);
+    expect(await admin`SELECT count(*)::int AS count FROM app.member_fee_payments WHERE fee_id=${once} AND cancelled_at IS NULL`).toEqual([{ count: 1 }]);
+    const profile = await memberApi(app,gym.owner,gym.org).get(`/members/${saved.body.member.id}?include=profile`).expect(200);
+    expect(profile.body.feeHistory.items).toHaveLength(3);
+    const totals = await memberApi(app,gym.owner,gym.org).get('/fees/totals?limit=25&offset=0').expect(200);
+    expect(totals.body.items).toEqual(expect.arrayContaining([expect.objectContaining({ id: once,totalMinor:'5000' })]));
+    await memberApi(app,gym.manager,gym.org).get('/fees/totals?limit=25&offset=0').expect(403);
+  });
+
+  it('collects required fee and insurance now without collecting free or deferred membership, and leaves prior debt unchanged', async () => {
+    const gym = await createGym(admin);
+    const old = await send(gym, '/members/register-and-collect', registration(gym, 'later')).expect(201);
+    const fee = randomUUID();
+    await admin`INSERT INTO app.organization_fees(id,organization_id,name,price_minor,required,repeatable,active)
+      VALUES (${fee},${gym.org},'Inscription',5000,true,false,true)`;
+    await admin`INSERT INTO app.organization_insurance_settings(organization_id,enabled,kind,price_minor,required)
+      VALUES (${gym.org},true,'yearly',10000,true)`;
+    for (const [payment, price, planId, name] of [['cash','0.00',gym.free,'Gratuit'],['later','300.00',gym.paid,'Différé']] as const) {
+      const key = randomUUID();
+      const initial = registration(gym,payment,{ lastName: name, price, planId, includeInsurance:false,feeSelections:[] });
+      const preview = await send(gym,'/members/register-and-collect',initial,key).expect(200);
+      const change = preview.body.membershipChanged;
+      const body = { ...initial, includeInsurance:true, insuranceVersion:change.insuranceConfirmation.version,
+        feeSelections:[{id:fee,quantity:1}],feeVersion:change.feeConfirmation.version,feeAmountMinor:'5000' };
+      const saved = await send(gym,'/members/register-and-collect',body,key).expect(201);
+      expect(saved.body.receipt).toMatchObject({ amountMinor:'15000',membershipPaid:false,insurance:{membershipPaid:false} });
+      expect(await linesOf(admin,saved.body.receipt.paymentId)).toMatchObject([{kind:'insurance',amount:'10000'},{kind:'fee',amount:'5000'}]);
+      expect((await send(gym,'/members/register-and-collect',body,key).expect(201)).body.receipt).toEqual(saved.body.receipt);
+      await send(gym,`/payments/${saved.body.receipt.paymentId}/reversals`,{reason:'Erreur'}).expect(201);
+      expect(await admin`SELECT status FROM app.membership_periods WHERE id=${saved.body.periodId}`).toEqual([{status:price==='0.00'?'exempt':'expected'}]);
+    }
+    const previous = await send(gym,'/payments',{periodId:old.body.periodId,amountMinor:'30000'}).expect(201);
+    expect(previous.body.amountMinor).toBe('30000');
+    expect(await linesOf(admin,previous.body.id)).toHaveLength(1);
+    const foreign = await createGym(admin);
+    await memberApi(app,foreign.owner,foreign.org).post('/payments/fees').set('Idempotency-Key',randomUUID())
+      .send({memberId:old.body.member.id,siteId:foreign.casa,feeSelections:[]}).expect(404);
+  });
+
   it('collects required insurance atomically through the scoped runtime, without paying a deferred membership', async () => {
     const [gym, other] = await Promise.all([createGym(admin), createGym(admin)]);
     const [cash, later, forbidden] = await Promise.all([createPeriod(admin, gym), createPeriod(admin, gym), createPeriod(admin, gym, gym.rabat)]);

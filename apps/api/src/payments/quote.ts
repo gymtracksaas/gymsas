@@ -1,3 +1,4 @@
+import type { FeeConfirmation } from '../fees/fee-collection.js';
 import { addCalendarDays } from './calendar.js';
 import { payloadHash } from './idempotency.js';
 
@@ -16,7 +17,7 @@ export type Quote = { version: string; lines: QuoteLine[]; totalMinor: string };
 type QuotedReduction = { name: string; priceMinor: string };
 
 export type QuoteChanged = {
-  quoteChanged: { siteId: string; startDate: string; endDate: string; quote: Quote };
+  quoteChanged: { siteId: string; startDate: string; endDate: string; quote: Quote; feeConfirmation?: FeeConfirmation };
 };
 
 type QuoteTerms = {

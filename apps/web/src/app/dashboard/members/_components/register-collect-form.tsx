@@ -25,7 +25,8 @@ import { useCheckoutWorkspace } from "../../deadlines/checkout-workspace";
 import { formatPrice, formatSiteDate, MOROCCO_TIME_ZONE } from "@/lib/format";
 import { membershipWindow, receiptLabels, siteToday } from "../../deadlines/receipt";
 import { PaymentChoiceField } from "../../_components/payment-choice";
-import { InsuranceChoice, useInsuranceChoice } from "../../_components/insurance-choice";
+import { FeeFieldsInput } from "../../_components/fee-choice";
+import { extrasTotal, InsuranceChoice, useInsuranceChoice } from "../../_components/insurance-choice";
 import { MembershipChangedNotice, QuoteLines } from "../../_components/quote-detail";
 import { freePlanPaymentChoice, paymentSubmitLabel, priceFromMinor, type PaymentChoice } from "../../_lib/membership-payment";
 import { OfferChoiceField, useOfferChoice } from "../../_components/offer-choice";
@@ -178,7 +179,7 @@ export function RegisterCollectForm({
   const plan = plans.find((item) => item.id === planId);
   const planChange = state.confirmedChange?.planId.toLowerCase() === planId.toLowerCase() ? state.confirmedChange : null;
   const changed = planChange?.startDate === draft.startDate ? planChange : null;
-  const insuranceChoice = useInsuranceChoice(changed?.insuranceConfirmation);
+  const insuranceChoice = useInsuranceChoice(changed?.insuranceConfirmation, changed?.feeConfirmation);
   const displayPrice = planChange?.price ?? plan?.price ?? "";
   const { offer, offers, pickOffer, quote } = useOfferChoice({ change: planChange, plan });
   const displayTotal = quote ? priceFromMinor(quote.totalMinor) : displayPrice;
@@ -540,6 +541,7 @@ export function RegisterCollectForm({
         <input name="quoteVersion" type="hidden" value={quote?.version ?? ""} />
         <input name="includeInsurance" type="hidden" value={String(insuranceChoice.fields.includeInsurance)} />
         <input name="insuranceVersion" type="hidden" value={insuranceChoice.fields.insuranceVersion ?? ""} />
+        <FeeFieldsInput fields={insuranceChoice.fee.fields} />
         <input name="offerId" type="hidden" value={offer?.id ?? ""} />
         {plan ? <OfferChoiceField canChangePrice={workspace?.canChangePrice === true} normalPrice={displayPrice} offer={offer} offers={offers} onPick={(offerId) => {
           pickOffer(offerId);
@@ -594,7 +596,7 @@ export function RegisterCollectForm({
         </Link>
 
         {warning.duplicates ? null : <Button variant="unstyled" className={FORM_SUBMIT_CLASS + " sm:w-auto"} disabled={!hydrated || !storageReady || pending || retryPending || lookupPending || unresolved || !plan || !effectivePayment || !decision.ready || planChange?.planActive === false || (insuranceChoice.selected && !canCollect)} type="submit">
-          {pending ? "Enregistrement…" : recovering ? "Reprendre l’inscription précédente" : !decision.ready ? "Compléter le nouveau prix" : insuranceChoice.selected && insuranceChoice.current ? `Encaisser · ${formatPrice(priceFromMinor(insuranceChoice.current.quote.totalMinor))}` : effectivePayment && displayTotal ? paymentSubmitLabel(effectivePayment, amountToPay, free) : "Choisir le paiement"}
+          {pending ? "Enregistrement…" : recovering ? "Reprendre l’inscription précédente" : !decision.ready ? "Compléter le nouveau prix" : insuranceChoice.selected ? `Encaisser · ${formatPrice(extrasTotal(insuranceChoice, amountToPay, effectivePayment))}` : effectivePayment && displayTotal ? paymentSubmitLabel(effectivePayment, amountToPay, free) : "Choisir le paiement"}
         </Button>}
       </div>
       {unresolved && attempt ? (

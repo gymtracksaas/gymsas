@@ -21,6 +21,14 @@ export class FeesController {
       () => pagination(queryRecord(rawCustomerQuery(request.originalUrl), ['limit', 'offset'])), budget));
   }
 
+  @Get('totals')
+  @CredentialGateInService()
+  totals(@CurrentUser() user: AuthenticatedUser, @Headers('x-organization-id') org: unknown,
+    @Req() request: Request, @Res({ passthrough: true }) response: Response) {
+    return boundedRead(response, budget => this.fees.totals(user, org,
+      () => pagination(queryRecord(rawCustomerQuery(request.originalUrl), ['limit', 'offset'])), budget));
+  }
+
   @Post()
   @CredentialGateInTransaction()
   create(@CurrentUser() user: AuthenticatedUser, @Headers('x-organization-id') org: unknown, @Body() body: unknown) {

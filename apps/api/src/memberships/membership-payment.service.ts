@@ -24,6 +24,7 @@ import { recordCommands, replay } from '../payments/idempotency.js';
 import { createInitialPeriod } from '../payments/period-command.js';
 import { agreementQuote, minorUnits, quoteDiffers, type QuoteChanged } from '../payments/quote.js';
 import { buildImmediateCashReceipt } from '../payments/receipt.js';
+import { hasSelectedFees } from '../fees/fee-collection.js';
 import { decideInsuranceCollection, recordCollectedInsurance, requireInsuranceCollector } from '../insurance/insurance-payment.js';
 import { idempotencyKey } from '../payments/validation.js';
 import {
@@ -77,7 +78,7 @@ type MembershipRequest = { organizationHeader: unknown; membershipId: unknown; k
 
 function recordInput(value: unknown) {
   const body = bodyRecord(value, [
-    'memberId', 'siteId', 'planId', 'startDate', 'endDate', 'price', 'payment', 'pin', 'quoteVersion', 'priceChange', 'offerId', 'includeInsurance', 'insuranceVersion',
+    'memberId', 'siteId', 'planId', 'startDate', 'endDate', 'price', 'payment', 'pin', 'quoteVersion', 'priceChange', 'offerId', 'includeInsurance', 'insuranceVersion', 'feeSelections', 'feeVersion', 'feeAmountMinor',
   ]);
   required(body, ['memberId', 'siteId', 'planId', 'startDate', 'endDate', 'price', 'payment']);
   const { pin, confirmedVersion, ...paid } = paymentChoice(body);
@@ -137,7 +138,7 @@ export class MembershipPaymentService {
     const operation: CustomerOperation = {
       ...membershipCreationOperation(organizationHeader, () => {
         const { payment, priceChange, includeInsurance } = deferred.value().payload;
-        return { cash: payment === 'cash' || includeInsurance === true, priceChanged: priceChange !== undefined };
+        return { cash: payment === 'cash' || includeInsurance === true || hasSelectedFees(deferred.value().payload), priceChanged: priceChange !== undefined };
       }, this.rbacRollout),
       resolveSiteId: () => deferred.value().payload.siteId,
     };
@@ -145,7 +146,7 @@ export class MembershipPaymentService {
       return await withCashGate(this.database, user, operation, () => deferred.value().pin,
         async (tx) => {
           const gate = await cashGatePlan(tx, uuid(organizationHeader), deferred.value().payload.planId);
-          return { ...gate, applies: gate.applies || (gate.value?.isActive === true && deferred.value().payload.includeInsurance === true) };
+          return { ...gate, applies: gate.applies || (gate.value?.isActive === true && (deferred.value().payload.includeInsurance === true || hasSelectedFees(deferred.value().payload))) };
         },
         async (tx, scope, gatePlan) => {
           const { key, payload, confirmedVersion } = deferred.value();
@@ -154,7 +155,7 @@ export class MembershipPaymentService {
             organizationId: scope.organizationId, actorAuthUserId: user.id, operation: 'membership.record', key,
           };
           const { resourceId, hash } = await replay(tx, command, payload);
-          if (resourceId !== undefined) return recordedMembership(tx, scope, resourceId, payment, payload.includeInsurance === true);
+          if (resourceId !== undefined) return recordedMembership(tx, scope, resourceId, payment, payload.includeInsurance === true || hasSelectedFees(payload));
 
           const asked = { memberId, siteId, planId, startDate, endDate, status: 'active' } as const;
           const member = await membershipMember(tx, scope, memberId, startDate);
@@ -164,10 +165,10 @@ export class MembershipPaymentService {
           if (!plan) throw new CustomerDomainError('NOT_FOUND');
           const insuranceDecision = decideInsuranceCollection(member.insuranceDecision, {
             membershipStartsOn: startDate, selected: payload.includeInsurance === true });
-          const { changed, offer, insurance } = await confirmTerms(tx, plan, payload, { memberId, siteId: member.siteId, moved, confirmedVersion, insurance: insuranceDecision });
+          const { changed, offer, insurance, fees = [] } = await confirmTerms(tx, plan, payload, { memberId, siteId: member.siteId, moved, confirmedVersion, insurance: insuranceDecision, feeDecision: member.feeDecision });
           if (changed) return changed;
           const collectInsurance = insurance?.status === 'due' && insurance.selected ? insurance : null;
-          if (collectInsurance) requireInsuranceCollector(scope, member.siteId, this.rbacRollout);
+          if (collectInsurance || fees.length) requireInsuranceCollector(scope, member.siteId, this.rbacRollout);
           await refuseOverlap(tx, scope, payload);
 
           const membership = await insertScopedMembership(tx, scope, asked);
@@ -177,12 +178,12 @@ export class MembershipPaymentService {
             [{ command, hash, resourceType: 'membership', resourceId: membership.id }], offer);
           if (payment === 'later') {
             if (!free) await recordUnpaidMembership(tx, user.id, plan.name, membership, period.priceMinor);
-            if (!collectInsurance) return { id: membership.id, periodId: period.id, receipt: null };
+            if (!collectInsurance && !fees.length) return { id: membership.id, periodId: period.id, receipt: null };
           }
-          const paid = collectInsurance ? await recordCollectedInsurance(tx, scope, {
+          const paid = collectInsurance || fees.length ? await recordCollectedInsurance(tx, scope, {
             memberId, siteId, periodId: period.id, membershipId: membership.id,
             membershipMinor: period.priceMinor, payMembership: payment === 'cash' && !free,
-            insurance: collectInsurance, actorId: user.id, priceChange,
+            insurance: collectInsurance, fees, actorId: user.id, priceChange,
           }) : free ? null : await recordCashPayment(
             tx, scope.organizationId, period.id, period.priceMinor, user.id, siteId, {
               recordedAt: period.createdAt,

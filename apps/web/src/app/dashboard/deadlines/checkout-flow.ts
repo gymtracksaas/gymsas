@@ -1,3 +1,4 @@
+import type { FeeFields } from '../_lib/fee-confirmation.ts';
 import type { PaymentChoice } from "../_lib/membership-payment.ts";
 import type { PriceChange } from "../_lib/price-change.ts";
 
@@ -17,20 +18,21 @@ export function checkoutOperation(task: CheckoutTask): CheckoutOperation {
   return "none";
 }
 
-export type CheckoutMutationFields = { pin: string | null; payment: PaymentChoice | null; priceChange?: PriceChange };
+export type CheckoutMutationFields = FeeFields & { pin: string | null; payment: PaymentChoice | null; priceChange?: PriceChange };
 
 export function checkoutMutationFields(
   data: FormData,
   pinShown: boolean,
   locked: CheckoutMutationFields | null,
   priceChange?: PriceChange,
+  fees?: FeeFields,
 ): CheckoutMutationFields {
   if (locked) return locked;
   const rawPayment = data.get("payment");
   const payment = rawPayment === "cash" || rawPayment === "later" ? rawPayment : null;
   return {
     pin: pinShown ? String(data.get("pin") ?? "") : null,
-    payment,
+    payment, ...fees,
     ...(priceChange ? { priceChange } : {}),
   };
 }

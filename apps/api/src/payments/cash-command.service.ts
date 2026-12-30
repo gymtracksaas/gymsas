@@ -31,6 +31,7 @@ import { readReplacement, replacementInput, replacePayment, type PaymentReplacem
 import { priceChangeCoGrant, priceChangeInput } from './price-change.js';
 import { quoteDiffers, type QuoteChanged } from './quote.js';
 import { idempotencyKey, moneyMinor, quoteVersion } from './validation.js';
+import { decideFees, parseFeeSelection } from '../fees/fee-collection.js';
 import { decideInsuranceCollection, recordCollectedInsurance } from '../insurance/insurance-payment.js';
 import { membershipMember, requireActiveMember } from '../memberships/memberships-write.service.js';
 import { addCalendarDays, conflict } from './calendar.js';
@@ -182,11 +183,11 @@ export class CashCommandService {
   collect(user: AuthenticatedUser, organizationHeader: unknown, rawKey: unknown, input: unknown):
     Promise<Awaited<ReturnType<typeof readPayment>> | QuoteChanged> {
     const deferred = deferredInput(() => {
-      const body = bodyRecord(input, ['pin', 'periodId', 'amountMinor', 'quoteVersion', 'priceChange']);
+      const body = bodyRecord(input, ['pin', 'periodId', 'amountMinor', 'quoteVersion', 'priceChange', 'feeSelections', 'feeVersion', 'feeAmountMinor']);
       const amountMinor = moneyMinor(body.amountMinor);
       return {
         key: idempotencyKey(rawKey),
-        payload: { periodId: uuid(body.periodId), amountMinor, ...priceChangeInput(body, BigInt(amountMinor)) },
+        payload: { periodId: uuid(body.periodId), amountMinor, ...priceChangeInput(body, BigInt(amountMinor)), ...parseFeeSelection(body) },
         confirmedVersion: quoteVersion(body.quoteVersion),
         pin: body.pin === undefined ? null : cashPin(body.pin),
       };
@@ -200,7 +201,7 @@ export class CashCommandService {
       const cmd: CommandIdentity = { organizationId: scope.organizationId, actorAuthUserId: user.id, key, operation: 'payment.record' };
       const previous = await replay(tx, cmd, payload);
       if (previous.resourceId) return readPayment(tx, scope, previous.resourceId);
-      const { period, quote } = await readPayablePeriod(tx, scope, payload.periodId);
+      const { period, quote, feeDecision } = await readPayablePeriod(tx, scope, payload.periodId);
       if (quote === null) conflict();
       if (quoteDiffers(quote, confirmedVersion)) {
         return { quoteChanged: {
@@ -208,7 +209,14 @@ export class CashCommandService {
         } };
       }
       if (quote.totalMinor !== payload.amountMinor || (period.offer && payload.priceChange)) conflict();
-      const payment = await recordCashPayment(tx, scope.organizationId, period.id, period.priceMinor, user.id, period.siteId, {
+      const fees = decideFees(feeDecision, 'debt', { periodId: period.id, quoteVersion: quote.version, priceChange: payload.priceChange }, payload);
+      if ('changed' in fees) return { quoteChanged: { siteId: period.siteId, startDate: period.startsOn,
+        endDate: addCalendarDays(period.endsOnExclusive, -1), quote, feeConfirmation: fees.changed } };
+      const payment = fees.lines.length ? await recordCollectedInsurance(tx, scope, {
+        memberId: period.memberId, siteId: period.siteId, periodId: period.id, membershipId: period.membershipId,
+        membershipMinor: period.priceMinor, payMembership: true, insurance: null, fees: fees.lines, mode: 'debt',
+        actorId: user.id, priceChange: payload.priceChange,
+      }) : await recordCashPayment(tx, scope.organizationId, period.id, period.priceMinor, user.id, period.siteId, {
         priceChange: payload.priceChange && {
           ...payload.priceChange, memberId: period.memberId, membershipId: period.membershipId,
         },
@@ -268,6 +276,38 @@ export class CashCommandService {
     } catch (error) {
       throw translateCustomerDatabaseError(error);
     }
+  }
+
+  async collectFees(user: AuthenticatedUser, organizationHeader: unknown, rawKey: unknown, input: unknown) {
+    const deferred = deferredInput(() => {
+      const body = bodyRecord(input, ['memberId', 'siteId', 'feeSelections', 'feeVersion', 'feeAmountMinor', 'pin']);
+      const fees = parseFeeSelection(body);
+      return { key: idempotencyKey(rawKey), memberId: uuid(body.memberId), siteId: uuid(body.siteId), fees,
+        pin: fees.feeVersion === undefined ? undefined : body.pin === undefined ? null : cashPin(body.pin) };
+    });
+    try {
+      return await withCashGate(this.database, user, {
+        organizationHeader, resource: 'memberships', permission: 'payments.collect',
+        alsoRequireAcross: [{ resource: 'members', permission: 'members.read' }],
+        rbacRollout: this.rbacRollout, resolveSiteId: () => deferred.value().siteId,
+      }, () => deferred.value().pin, async () => ({ applies: true }), async (tx, scope) => {
+        const { key, memberId, siteId, fees } = deferred.value();
+        const command = { organizationId: scope.organizationId, actorAuthUserId: user.id, key, operation: 'fee.collect' };
+        const member = await membershipMember(tx, scope, memberId, null);
+        requireActiveMember(member, siteId);
+        const previous = await replay(tx, command, { memberId, siteId, fees });
+        if (previous.resourceId) return { receipt: await readPayment(tx, scope, previous.resourceId) };
+        const selected = decideFees(member.feeDecision, 'standalone', { memberId, siteId }, fees);
+        if ('changed' in selected) return { feeConfirmation: selected.changed };
+        if (!selected.lines.length) return { feeConfirmation: { choices: [], version: payloadHash({ memberId, siteId, empty: true }) } };
+        const payment = await recordCollectedInsurance(tx, scope, {
+          memberId, siteId, periodId: null, membershipId: null, membershipMinor: '0', payMembership: false,
+          insurance: null, fees: selected.lines, mode: 'standalone', actorId: user.id,
+        });
+        await recordCommand(tx, command, previous.hash, 'payment', payment.id);
+        return { receipt: await readPayment(tx, scope, payment.id) };
+      }, deferred.validate);
+    } catch (error) { throw translateCustomerDatabaseError(error); }
   }
 
   correct(user: AuthenticatedUser, organizationHeader: unknown, rawKey: unknown, rawId: unknown, input: unknown) {
