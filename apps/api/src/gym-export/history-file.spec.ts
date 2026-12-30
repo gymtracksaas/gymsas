@@ -30,6 +30,16 @@ describe('history file', () => {
     expect(cells({ action: 'member.later_action', metadata: {} })).toMatchObject({ 'Action': 'member.later_action' });
   });
 
+  it('labels an imported date correction with both dates', () => {
+    expect(cells({
+      action: 'membership.import_corrected', category: 'membership', resourceType: 'membership',
+      resourceId: memberId, metadata: { membershipId: memberId, changes: { endDate: { from: '2026-12-31', to: '2027-01-31' } } },
+    })).toMatchObject({
+      'Catégorie': 'Abonnements', 'Action': 'Date reprise corrigée',
+      'Détails': 'Fin : 2026-12-31 → 2027-01-31',
+    });
+  });
+
   it('names a changed personal field without its values', () => {
     const change = { from: '+212600000001', to: '+212600000002' };
     const line = cells({ metadata: { fields: ['phone', 'reason'] }, personal: { changes: { phone: change }, reason: 'Privé' } });

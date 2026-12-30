@@ -160,10 +160,11 @@ describe('automatic archive storage', () => {
     startDate: string,
     endDate: string,
     status = 'active',
+    imported = false,
   ) {
     const [row] = await admin<{ id: string }[]>`
-      INSERT INTO app.memberships(organization_id, site_id, customer_id, membership_plan_id, start_date, end_date, status)
-      VALUES (${gym.org}, ${gym.site}, ${memberId}, ${gym.plan}, ${startDate}::date, ${endDate}::date, ${status})
+      INSERT INTO app.memberships(organization_id, site_id, customer_id, membership_plan_id, start_date, end_date, status, imported_from_file)
+      VALUES (${gym.org}, ${gym.site}, ${memberId}, ${gym.plan}, ${startDate}::date, ${endDate}::date, ${status}, ${imported})
       RETURNING id`;
     return String(row?.id);
   }
@@ -243,6 +244,27 @@ describe('automatic archive storage', () => {
       await expect(database.withIdentityWrite(atlasOwner, (tx) => tx.execute(query)))
         .rejects.toMatchObject({ cause: { code: '42501' } });
     }
+  });
+
+  it('AC10 notices an imported membership that ended eight months ago before archiving it', async () => {
+    await cleanArchiveQueue();
+    const day = await casablancaToday();
+    const gym = await createAutoGym();
+    const member = await addAutoMember(gym, '2024-01-10T12:00:00.000Z');
+    const endedOn = addCalendarDays(day, -240);
+    const membershipId = await addCoverage(gym, member.id, addCalendarDays(day, -270), endedOn, 'active', true);
+
+    const first = await runBatch();
+    expect(first).toMatchObject({ outcome: 'drained', claimed: 1, deferred: 0, noticed: 1, archived: 0 });
+    expect(await archivedAt(member.id)).toBeNull();
+    const work = await workRow(member.id);
+    expect(work).toMatchObject({ notice_reason: 'coverage_ended', notice_anchor_on: endedOn, kept_on: null });
+    expect(work?.notice_revision).toBe(work?.revision);
+    expect(await admin`SELECT 1 FROM app.member_archive_events WHERE organization_id = ${gym.org}`).toHaveLength(0);
+    expect(await admin`SELECT 1 FROM app.staff_notifications WHERE organization_id = ${gym.org}`).toHaveLength(1);
+    const [stored] = await admin<{ imported_from_file: boolean }[]>`
+      SELECT imported_from_file FROM app.memberships WHERE id = ${membershipId}`;
+    expect(stored?.imported_from_file).toBe(true);
   });
 
   it('notifies before archiving, runs twice without a second effect, and records the automatic history', async () => {

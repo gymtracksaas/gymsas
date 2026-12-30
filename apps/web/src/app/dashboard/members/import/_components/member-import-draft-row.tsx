@@ -409,6 +409,13 @@ export function MemberImportDraftRowCard({
           <div className="flex flex-col">
             <dt className="text-xs text-muted-foreground">Formule</dt>
             <dd className="[overflow-wrap:anywhere]">{row.planName ?? "—"}</dd>
+            {!row.endDate
+              ? <dd>{row.planName ? "Formule ignorée car la date de fin manque. " : ""}Sans abonnement · 0 MAD à encaisser</dd>
+              : row.state === "ready"
+                ? <dd>Repris de votre ancien fichier · 0 MAD à encaisser</dd>
+                : row.errorCodes.some((error) => error.code === "PLAN_REQUIRED")
+                  ? <dd>Date sans formule active unique : choisissez une formule ou retirez la date.</dd>
+                  : null}
           </div>
           <div className="flex flex-col">
             <dt className="text-xs text-muted-foreground">Date de fin</dt>

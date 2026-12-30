@@ -31,7 +31,7 @@ import { viewReminderKind } from "./reminder";
 import { ReminderButtons } from "./reminder-buttons";
 import { deadlineRowKey } from "./reminder-rows";
 import { ReminderSelection, SelectDeadline } from "./reminder-selection";
-import { canCollectCash, canReadCashReceipts, canRenewWithoutCollect, canSettleMembershipWithoutCollect, deadlineDateLabels, paymentLabels, paymentTones, PLAN_UNKNOWN_LABEL, views } from "./contracts";
+import { canCollectCash, canReadCashReceipts, canRenewWithoutCollect, canSettleMembershipWithoutCollect, deadlineDateLabels, deadlinePaymentLabel, paymentTones, PLAN_UNKNOWN_LABEL, views } from "./contracts";
 import { DEADLINE_PAGE_SIZE, DEADLINES_PATH, deadlineExportHref, deadlineFilters, deadlinesHref, listDeadlines, type DeadlineSearch } from "./data";
 
 export const dynamic = "force-dynamic";
@@ -152,7 +152,7 @@ function DeadlineRows({ result, organizationId, filters, offset, canOperate }: {
                     <time dateTime={item.date}>{formatSiteDate(item.date)}</time>
                   </td>
                   <td className={`${phoneRows.cell} whitespace-nowrap max-sm:-order-1`}>
-                    <StatusPill label={paymentLabels[item.paymentState]} tone={paymentTones[item.paymentState]} />
+                    <StatusPill label={deadlinePaymentLabel(item)} tone={paymentTones[item.paymentState]} />
                   </td>
                   <ActionCells
                     reminder={<td className={`${phoneRows.cell} ${phoneRows.actions} max-sm:order-last`}>

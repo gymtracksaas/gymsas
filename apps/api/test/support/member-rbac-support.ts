@@ -14,6 +14,8 @@ import request from 'supertest';
 
 import { RbacRolloutState } from '../../src/authorization/rbac-rollout.js';
 import { SupabaseJwtGuard } from '../../src/auth/supabase-jwt.guard.js';
+import { DashboardOverviewController } from '../../src/dashboard-overview/dashboard-overview.controller.js';
+import { DashboardOverviewService } from '../../src/dashboard-overview/dashboard-overview.service.js';
 import { SupabaseJwtService } from '../../src/auth/supabase-jwt.service.js';
 import { DatabaseService } from '../../src/database/database.service.js';
 import { realCredentialGateProvider } from './credential-gate-test-double.js';
@@ -132,6 +134,7 @@ export async function buildRbacTestApp(options: {
   const module = await Test.createTestingModule({
     controllers: [
       ClosuresController,
+      DashboardOverviewController,
       MembersController,
       MembershipDeadlinesController,
       MembershipPlansController,
@@ -145,6 +148,7 @@ export async function buildRbacTestApp(options: {
     ],
     providers: [
       SupabaseJwtGuard,
+      DashboardOverviewService,
       PlatformAdminService,
       { provide: DatabaseService, useValue: database },
       realCredentialGateProvider(database),

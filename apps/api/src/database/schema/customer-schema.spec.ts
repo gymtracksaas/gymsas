@@ -70,6 +70,7 @@ describe('canonical customer SQL mapping', () => {
         'calendar_rule_id',
         'currency',
         'status',
+        'imported_from_file',
         'created_at',
         'updated_at',
       ],
@@ -230,6 +231,7 @@ describe('canonical customer SQL mapping', () => {
       currency: 'MAD',
       calendarRuleId: 'calendar_anniversary_v1',
       status: 'active',
+      importedFromFile: false,
     });
     expect(publicMembership).toMatchObject({
       memberId: 'customer',
@@ -241,5 +243,6 @@ describe('canonical customer SQL mapping', () => {
     expect(publicMembership).not.toHaveProperty('intervalMonths');
     expect(publicMembership).not.toHaveProperty('calendarRuleId');
     expect(publicMembership).not.toHaveProperty('currency');
+    expect(publicMembership).not.toHaveProperty('importedFromFile');
   });
 });

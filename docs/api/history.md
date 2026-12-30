@@ -14,7 +14,7 @@ announcements and normal daily work (payments, paid registrations and renewals).
 | Category | Actions |
 | --- | --- |
 | `member` | `member.updated`, `member.duplicate_confirmed`, `member.site_moved`, `member_import.imported`, `member_import.cancelled` |
-| `membership` | `membership.updated`, `membership.recorded_unpaid`, `membership.unpaid_cancelled`, `closure.membership_extended`, `closure.membership_undo` |
+| `membership` | `membership.updated`, `membership.import_corrected`, `membership.recorded_unpaid`, `membership.unpaid_cancelled`, `closure.membership_extended`, `closure.membership_undo` |
 | `payment` | `payment.reverse` |
 | `staff` | `staff.created`, `staff_membership.deactivated`, `staff.assignment_changed`, `staff.cash_pin_reset` |
 | `role` | `staff_role.created`, `staff_role.permissions_updated` |
@@ -48,6 +48,9 @@ announcements and normal daily work (payments, paid registrations and renewals).
 - `membership.recorded_unpaid` and `membership.unpaid_cancelled` carry the plan name, price and
   dates in `membershipTerms` ([rules](memberships.md#paid-or-not-paid)). It is null for other
   actions. The reason of a cancellation is a personal value.
+- `membership.import_corrected` carries the old and new end dates in `changes`, with the
+  site, the member and the Owner. Its reason is a personal value. It records no cash
+  movement and the exported history labels it `Date reprise corrigée`.
 - `closure.membership_extended` and `closure.membership_undo` carry the membership end-date
   change in `changes` and the before/after dates of each affected period in the private
   metadata ([rules](closures.md#extend)).

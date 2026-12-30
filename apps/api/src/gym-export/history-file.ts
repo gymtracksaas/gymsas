@@ -23,6 +23,7 @@ const historyActions: Record<string, string> = {
   'membership.updated': 'Abonnement modifié',
   'membership.recorded_unpaid': 'Abonnement non payé enregistré',
   'membership.unpaid_cancelled': 'Abonnement non payé annulé',
+  'membership.import_corrected': 'Date reprise corrigée',
   'closure.membership_extended': 'Abonnement prolongé après une fermeture',
   'closure.membership_undo': 'Prolongation annulée',
   'payment.reverse': 'Paiement annulé',

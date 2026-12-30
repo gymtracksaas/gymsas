@@ -41,6 +41,8 @@ test("each action has its own French sentence", () => {
     ["member_import.imported", { target: { type: "member_import", id: id(5), name: null }, importResult: { imported: 0, refused: 0, skipped: 0, waiting: 0 } }, "a importé 0 membre"],
     ["member_import.imported", { target: { type: "member_import", id: id(5), name: null } }, "a terminé un import de membres"],
     ["membership.updated", { member }, "a modifié l’abonnement du membre 124"],
+    ["membership.import_corrected", { member, membershipId: id(5), target: { type: "membership", id: id(5), name: null }, changes: [change("endDate", "2026-12-31", "2027-01-31")] }, "a corrigé la date reprise de l’abonnement du membre 124 : du 31/12/2026 au 31/01/2027"],
+    ["membership.import_corrected", { member }, "a corrigé la date reprise de l’abonnement du membre 124"],
     ["closure.membership_extended", { member }, "a étendu l’abonnement du membre 124 après une fermeture"],
     ["closure.membership_undo", { member }, "a annulé l’extension de l’abonnement du membre 124 après une fermeture"],
     ["membership.recorded_unpaid", { member, membershipTerms }, "a enregistré un abonnement non payé : Mensuel, 200,00\u00a0MAD, du 01/12/2026 au 31/12/2026"],
@@ -172,6 +174,15 @@ test("a completed import shows its counts without personal content", () => {
   assert.deepEqual(texts(imported), [
     "Membres importés : 185", "Lignes refusées : 7", "Lignes ignorées : 3", "Lignes en attente : 0",
   ]);
+});
+
+test("an imported date correction shows both dates and its reason", () => {
+  const corrected = entry("membership.import_corrected", {
+    member, membershipId: id(5), target: { type: "membership", id: id(5), name: null },
+    reason: "Date du papier", changes: [change("endDate", "2026-12-31", "2027-01-31")],
+  });
+  assert.equal(historySentence(corrected, sites), "Karim Alaoui a corrigé la date reprise de l’abonnement du membre 124 : du 31/12/2026 au 31/01/2027");
+  assert.deepEqual(texts(corrected), ["Fin d’abonnement : 31/12/2026 → 31/01/2027", "Motif : Date du papier"]);
 });
 
 test("a move shows only its reason below the sentence", () => {

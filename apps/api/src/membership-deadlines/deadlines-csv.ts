@@ -16,7 +16,7 @@ const deadlineCsvDateHeaders = {
   overdue: 'Paiement d\u00fb le',
 } as const satisfies Record<DeadlineFilters['view'], string>;
 
-export type CsvRow = Pick<DeadlineRow, 'name' | 'memberCode' | 'site' | 'plan' | 'date' | 'paymentState'>;
+export type CsvRow = Pick<DeadlineRow, 'name' | 'memberCode' | 'site' | 'plan' | 'date' | 'paymentState' | 'imported'>;
 
 export function* deadlinesCsvChunks(rows: Iterable<CsvRow>, view: DeadlineFilters['view'], header = true) {
   const columns = ['Nom complet', 'Matricule', 'Site', 'Formule', deadlineCsvDateHeaders[view], 'R\u00e8glement'];
@@ -24,8 +24,11 @@ export function* deadlinesCsvChunks(rows: Iterable<CsvRow>, view: DeadlineFilter
   let chunk = '';
   let bytes = 0;
   for (const row of rows) {
+    const reviewLabel = row.imported && row.paymentState === 'review'
+      ? 'Repris de votre ancien fichier'
+      : statusLabels[row.paymentState];
     const line = csvLine([
-      row.name, row.memberCode, row.site, row.plan ?? '', row.date, statusLabels[row.paymentState],
+      row.name, row.memberCode, row.site, row.plan ?? '', row.date, reviewLabel,
     ]);
     const size = Buffer.byteLength(line);
     if (chunk && bytes + size > 64 * 1024) {

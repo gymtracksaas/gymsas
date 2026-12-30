@@ -1118,6 +1118,26 @@ export async function inspectCatalog(tx, creatorContract = 'dev') {
                 AND p.prorettype = 'date'::regtype AND p.provolatile = 's'
                 AND has_function_privilege('gymtrack_runtime', p.oid, 'EXECUTE')
                 AND NOT has_function_privilege('gymtrack_archive', p.oid, 'EXECUTE'))))
+          AND NOT (${history.some(row => row.version === '20261229233000')}
+            AND (p.proname, pg_get_function_identity_arguments(p.oid)) IN (
+              ('record_imported_coverage', 'p_organization_id uuid, p_draft_id uuid, p_row_ids uuid[]'),
+              ('correct_imported_coverage', 'p_organization_id uuid, p_membership_id uuid, p_expected_end_date date, p_end_date date')
+            )
+            AND p.pronargs = CASE WHEN p.proname = 'record_imported_coverage' THEN 3 ELSE 4 END
+            AND p.pronargdefaults = 0 AND NOT p.proretset
+            AND p.prorettype = CASE WHEN p.proname = 'record_imported_coverage' THEN 'integer'::regtype ELSE 'jsonb'::regtype END
+            AND p.prosecdef AND p.provolatile = 'v'
+            AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog']
+            AND has_function_privilege('gymtrack_runtime', p.oid, 'EXECUTE')
+            AND NOT has_function_privilege('gymtrack_archive', p.oid, 'EXECUTE'))
+          AND NOT (${history.some(row => row.version === '20261229233000')}
+            AND p.proname = 'guard_imported_membership'
+            AND pg_get_function_identity_arguments(p.oid) = ''
+            AND p.pronargs = 0 AND p.pronargdefaults = 0 AND p.prorettype = 'trigger'::regtype
+            AND NOT p.prosecdef AND p.provolatile = 'v'
+            AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog']
+            AND NOT has_function_privilege('gymtrack_runtime', p.oid, 'EXECUTE')
+            AND NOT has_function_privilege('gymtrack_archive', p.oid, 'EXECUTE'))
           AND NOT (${history.some(row => row.version === '20261229160000')}
             AND p.proname = 'reset_member_auto_archive_on_reactivation'
             AND pg_get_function_identity_arguments(p.oid) = ''

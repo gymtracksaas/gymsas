@@ -19,7 +19,7 @@ const GUIDE_ROWS: ReadonlyArray<readonly [string, string]> = [
   ['Nom complet', 'Obligatoire. Écrivez le nom tel qu’il figure dans votre liste, en une seule colonne (ex. Fatima Zahra El Alami).'],
   ['Téléphone', 'Format marocain ou international (0600000001, 600000001 ou +212600000001). Si Excel supprime le zéro initial, GymTrack ajoute +212 automatiquement.'],
   ['Email', 'Optionnel. Laissez vide si le membre n’a pas d’adresse email.'],
-  ['Formule et Date de fin', 'Si vous indiquez une Formule ET une Date de fin, le membre est importé avec cette formule active jusqu’à cette date. Si vous indiquez uniquement la Formule, GymTrack calcule la fin selon la durée de la formule. Si vous laissez les deux vides, le membre est importé sans abonnement actif. Une Date de fin sans Formule sera signalée comme erreur.'],
+  ['Formule et Date de fin', 'Formule active et date : reprise sans encaissement. Sans date, la formule est ignorée et le membre reste sans abonnement. Sans formule, retirez la date ou ajoutez une formule.'],
   ['Format des dates', 'Utilisez JJ/MM/AAAA (ex. 15/03/2027), AAAA-MM-JJ (ex. 2027-03-15) ou une vraie date Excel. Une date ambiguë est refusée.'],
   ['Limites du fichier', 'Formats acceptés : CSV, XLSX et XLS. Maximum 5 Mo et 2 000 lignes par fichier.'],
 ];
@@ -169,7 +169,7 @@ export function buildImportTemplateCsv(): Buffer {
     ],
     [
       ...(TEMPLATE_EXAMPLES[2] ?? []),
-      'Formule sans Date de fin = durée par défaut. Les deux vides = sans abonnement actif.',
+      'Formule sans Date de fin = formule ignorée, sans abonnement. Les deux vides = sans abonnement actif.',
     ],
   ];
   const body = rows.map((row) => row.map(escapeCsvCell).join(';')).join('\r\n') + '\r\n';

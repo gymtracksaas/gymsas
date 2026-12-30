@@ -198,6 +198,26 @@ describe('gym export on real PostgreSQL', () => {
     expect(await exportLines(other)).toEqual([]);
   });
 
+  it('AC7 marks imported memberships with their origin', async () => {
+    const gym = await createGym(admin, 'Origines');
+    const importedCustomer = randomUUID();
+    const importedMembership = randomUUID();
+    await admin`INSERT INTO app.customers(id,organization_id,site_id,first_name,last_name)
+      VALUES (${importedCustomer},${gym.org},${gym.site},'Salma','Importée')`;
+    await admin`INSERT INTO app.memberships(
+        id,organization_id,site_id,customer_id,membership_plan_id,start_date,end_date,imported_from_file
+      ) VALUES (${importedMembership},${gym.org},${gym.site},${importedCustomer},${gym.plan},'2026-10-01','2026-12-31',true)`;
+    const { files } = await download(gym.owner, gym.org);
+    const rows = records(files, 'abonnements.csv');
+    expect(rows).toHaveLength(3);
+    expect(rows.map((row) => row['Origine']).toSorted()).toEqual([
+      'GymTrack', 'GymTrack', 'Repris de votre ancien fichier',
+    ]);
+    expect(rows.find((row) => row['Origine'] === 'Repris de votre ancien fichier')).toMatchObject({
+      'Nom complet': 'Salma Importée', 'Formule': 'Mensuel', 'État': 'Actif',
+    });
+  });
+
   it('has the same payment total as Caisse for the same day', async () => {
     const gym = await createGym(admin, 'Total');
     await collectAndCancel(gym);

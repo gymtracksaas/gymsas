@@ -263,7 +263,7 @@ export function hasRequiredNameMapping(mapping: ReadonlyArray<ImportTargetField 
 export type ImportDraftRowErrorCode =
   | ImportCellErrorCode
   | "NAME_REQUIRED"
-  | "PLAN_NAME_TOO_LONG";
+  | "PLAN_NAME_TOO_LONG" | "PLAN_REQUIRED";
 
 export interface ImportDraftRowError {
   field: ImportTargetField;
@@ -277,6 +277,7 @@ const IMPORT_DRAFT_ROW_ERROR_LABELS: Record<ImportDraftRowErrorCode, string> = {
   UNCLEAR_DATE: "Date ambiguë ou invalide",
   NAME_REQUIRED: "Nom manquant",
   PLAN_NAME_TOO_LONG: "Formule trop longue (150 caractères max)",
+  PLAN_REQUIRED: "Indiquez une formule active unique ou retirez la date de fin.",
 };
 
 export function importDraftRowErrorLabel(error: ImportDraftRowError): string {

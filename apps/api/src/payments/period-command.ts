@@ -69,6 +69,7 @@ async function insertPeriod(
   newMembership: boolean,
   alsoRecord: readonly CommandRecord[] = [],
 ) {
+  if (membership.importedFromFile) conflict();
   if (
     memberStatus !== 'active' ||
     membership.status === 'cancelled' ||

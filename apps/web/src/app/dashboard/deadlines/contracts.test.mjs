@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { canCollectCash, canReadCashReceipts, canReadCashSummary, canReadPayments, canReadPeriods, canRegisterWithoutCollect, canRenewWithCollect, canReverseCash, canViewDeadlines, canViewOverduePayments, cashSetupNeeded, deadlinePage, memberPeriodsPage, membershipPeriodsPage } from "./contracts.ts";
+import { canCollectCash, canCorrectImportedCoverage, canReadCashReceipts, canReadCashSummary, canReadPayments, canReadPeriods, canRegisterWithoutCollect, canRenewWithCollect, canReverseCash, canViewDeadlines, canViewOverduePayments, cashSetupNeeded, deadlinePage, deadlinePaymentLabel, IMPORTED_COVERAGE_LABEL, memberPeriodsPage, membershipPeriodsPage } from "./contracts.ts";
 
 const id = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 
@@ -157,6 +157,25 @@ test("deadline rows carry the member phone for the WhatsApp reminder", () => {
   }), "a non-string phone invalidates the payload");
 });
 
+test("imported coverage keeps its origin label and only the owner corrects it", () => {
+  const row = {
+    membershipId: id(70), memberId: id(72), siteId: id(2), periodId: null, name: "Amina Idrissi", memberNumber: "GT-000123",
+    phone: null, site: "Centre", plan: "Mensuel", date: "2026-11-30", amountMinor: null, paymentState: "review",
+  };
+  const legacy = deadlinePage({ items: [row], hasMore: false }).items[0];
+  assert.equal(legacy.imported, false);
+  assert.equal(deadlinePaymentLabel(legacy), "Règlement non enregistré");
+  const imported = deadlinePage({ items: [{ ...row, imported: true }], hasMore: false }).items[0];
+  assert.equal(imported.imported, true);
+  assert.equal(IMPORTED_COVERAGE_LABEL, "Repris de votre ancien fichier");
+  assert.equal(deadlinePaymentLabel(imported), "Repris de votre ancien fichier");
+  assert.equal(deadlinePaymentLabel({ ...imported, paymentState: "paid" }), "Payé");
+  assert.equal(canCorrectImportedCoverage(organization()), true);
+  for (const refused of [
+    organization({ role: "manager" }), custom(["members.read"]), organization({ status: "suspended" }),
+  ]) assert.equal(canCorrectImportedCoverage(refused), false);
+});
+
 test("a row without plans.read keeps its plan empty instead of rejecting the page", () => {
   const page = deadlinePage({
     items: [{
@@ -202,7 +221,7 @@ test("deadline rows need the member, the site and an exact amount still owed", (
     membershipId: id(70), memberId: id(72), siteId: id(2), periodId: id(71), name: "Amina Idrissi", memberCode: "124", memberNumber: "GT-000123",
     phone: null, site: "Centre", plan: null, date: "2026-11-30", amountMinor: "20000", paymentState: "unpaid",
   };
-  assert.deepEqual(deadlinePage({ items: [{ ...row, firstName: "Amina" }], hasMore: false }).items, [{ ...row, firstName: "Amina" }]);
+  assert.deepEqual(deadlinePage({ items: [{ ...row, firstName: "Amina" }], hasMore: false }).items, [{ ...row, firstName: "Amina", imported: false }]);
   assert.equal(deadlinePage({ items: [row], hasMore: false }).items[0].firstName, null, "an API without first names stays valid");
   for (const wrong of [{ firstName: 7 }, { memberId: undefined }, { memberId: "x" }, { siteId: null }, { amountMinor: undefined }, { amountMinor: 20000 }, { amountMinor: "200.00" }, { amountMinor: "-1" }]) {
     assert.throws(() => deadlinePage({ items: [{ ...row, ...wrong }], hasMore: false }), JSON.stringify(wrong));
@@ -216,7 +235,7 @@ test("deadline rows keep the short code, and an API without codes stays valid", 
   };
   const read = (row) => deadlinePage({ items: [row], hasMore: false }).items[0];
   assert.equal(read({ ...previous, memberCode: "124" }).memberCode, "124");
-  for (const row of [previous, { ...previous, memberCode: null }]) assert.deepEqual(read(row), { ...previous, firstName: null, memberCode: null });
+  for (const row of [previous, { ...previous, memberCode: null }]) assert.deepEqual(read(row), { ...previous, firstName: null, memberCode: null, imported: false });
   for (const memberCode of ["099", "GT-1", 124, ""]) assert.throws(() => read({ ...previous, memberCode }), JSON.stringify(memberCode));
 });
 

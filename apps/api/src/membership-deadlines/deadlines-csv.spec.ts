@@ -15,6 +15,7 @@ const row: DeadlineRow = {
   planId: 'plan-1',
   date: '2026-11-23',
   paymentState: 'review',
+  imported: false,
   memberId: 'member-1',
   siteId: 'site-1',
   amountMinor: null,
@@ -40,6 +41,12 @@ describe('deadlines CSV', () => {
     ['review', 'À vérifier'],
   ] as const)('exports the French label for %s', (paymentState, label) => {
     expect(deadlinesCsv([{ ...row, paymentState }])).toContain(`;"${label}"\r\n`);
+  });
+
+  it('exports the imported coverage label only for a reviewed imported row', () => {
+    expect(deadlinesCsv([{ ...row, imported: true }])).toContain(';"Repris de votre ancien fichier"\r\n');
+    expect(deadlinesCsv([{ ...row, imported: true, paymentState: 'paid' }])).toContain(';"Payé"\r\n');
+    expect(deadlinesCsv([{ ...row, imported: true, paymentState: 'unpaid' }])).toContain(';"À payer"\r\n');
   });
 
   it.each([

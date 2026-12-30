@@ -13,7 +13,7 @@ export type MemberImportRowState = (typeof memberImportRowStates)[number];
 const memberImportRefusalReasons = ['DUPLICATE_MEMBER', 'DUPLICATE_ROW', 'INVALID_ROW'] as const;
 export type MemberImportRefusalReason = (typeof memberImportRefusalReasons)[number];
 
-export type ImportDraftRowErrorCode = ImportCellErrorCode | 'NAME_REQUIRED' | 'PLAN_NAME_TOO_LONG';
+export type ImportDraftRowErrorCode = ImportCellErrorCode | 'NAME_REQUIRED' | 'PLAN_NAME_TOO_LONG' | 'PLAN_REQUIRED';
 export type ImportDraftRowError = {
   field: ImportTargetField;
   code: ImportDraftRowErrorCode;

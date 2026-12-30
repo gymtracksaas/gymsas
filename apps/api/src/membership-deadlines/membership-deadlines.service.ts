@@ -43,6 +43,7 @@ export type DeadlineRow = {
   planId: string;
   date: string;
   paymentState: Exclude<PaymentState, 'cancelled'> | 'review';
+  imported: boolean;
   memberId: string;
   siteId: string;
   amountMinor: string | null;
@@ -118,6 +119,7 @@ function deadlineRows(
     planId: memberships.membershipPlanId,
     date: sql<string>`${date}::text`,
     paymentState: sql<DeadlineRow['paymentState']>`CASE WHEN ${membershipPeriods.id} IS NULL THEN 'review' ELSE ${periodState()} END`,
+    imported: memberships.importedFromFile,
     memberId: memberships.customerId,
     siteId: memberships.siteId,
     amountMinor: sql<string | null>`CASE WHEN ${membershipPeriods.status} = 'expected' AND ${periodSettlements.id} IS NULL THEN ${membershipPeriods.priceMinor}::text END`,
@@ -270,6 +272,7 @@ function membershipPageRows(scope: CustomerScope, filters: PreviewFilters, perio
         ${memberships.customerId} AS customer_id,
         ${memberships.membershipPlanId} AS membership_plan_id,
         ${memberships.endDate} AS date,
+        ${memberships.importedFromFile} AS imported,
         ${sites.name} AS site_name,
         ${sites.timezone} AS site_timezone${pagePeriodColumns}
       FROM app.memberships
@@ -325,6 +328,7 @@ function overduePageTables(scope: CustomerScope, filters: PreviewFilters, page: 
         ${memberships.customerId} AS customer_id,
         ${memberships.membershipPlanId} AS membership_plan_id,
         late.due_date AS date,
+        ${memberships.importedFromFile} AS imported,
         late.site_name,
         late.site_timezone,
         late.period_id,
@@ -382,6 +386,7 @@ function previewDetails(planEffective: boolean, periodEffective: boolean) {
       page.membership_plan_id AS "planId",
       page.date::text AS date,
       ${paymentStateSelect},
+      page.imported AS imported,
       page.customer_id AS "memberId",
       page.site_id AS "siteId",
       ${amountSelect}`,
@@ -659,10 +664,10 @@ export class MembershipDeadlinesService {
           const query = deadlineRows(tx, scope, filters, this.rbacRollout).limit(DEADLINE_EXPORT_MAX_ROWS + 1);
           await reserveReadStatement(tx, budget);
           await tx.execute(sql`DECLARE deadline_export NO SCROLL CURSOR FOR
-            SELECT name, "memberCode", site, plan, date, "paymentState"
+            SELECT name, "memberCode", site, plan, date, "paymentState", imported
             FROM (${query.getSQL()}) AS deadlines(
               membership_id, period_id, name, first_name, "memberNumber", "memberCode", phone, site, plan, plan_id, date, "paymentState",
-              member_id, site_id, amount_minor
+              imported, member_id, site_id, amount_minor
             )`);
           return boundedDeadlineExport(async () => {
             await reserveReadStatement(tx, budget);
