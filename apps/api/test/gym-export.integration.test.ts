@@ -195,8 +195,11 @@ describe('gym export on real PostgreSQL', () => {
     ]);
     expect(records(files, 'roles.csv')).toEqual([{ 'Rôle': 'Caisse', 'Autorisation': 'payments.collect' }]);
     expect(records(files, 'annonces.csv')).toMatchObject([{ 'Titre': 'Travaux', 'Destinataires': 'Toute l’équipe' }]);
-    expect(records(files, 'historique.csv')).toMatchObject([
-      { 'Action': 'Argent rendu', 'Montant (MAD)': '250,00', 'Site': 'Centre' },
+    const [returned, ...cancellation] = records(files, 'historique.csv');
+    expect(returned).toMatchObject({ 'Action': 'Argent rendu', 'Montant (MAD)': '250,00', 'Site': 'Centre' });
+    expect(cancellation.toSorted((one, other) => one['Action'].localeCompare(other['Action']))).toMatchObject([
+      { 'Action': 'Abonnement de nouveau non payé', 'Montant (MAD)': '', 'Site': 'Centre',
+        'Détails': expect.stringContaining('Formule : Mensuel ; Prix : 250,00 MAD ; Du 2026-10-01 au 2026-10-31') },
       { 'Action': 'Paiement annulé', 'Montant (MAD)': '250,00', 'Site': 'Centre' },
     ]);
 
