@@ -96,3 +96,12 @@ test("an unpaid renewal never shows a receipt, and changed terms are read as suc
     assert.throws(() => parseRenewalResult({ membershipChanged: { ...membershipChanged, ...bad } }, "later"), JSON.stringify(bad));
   }
 });
+
+test("each renewal plan keeps its offers", () => {
+  const offer = { id: id(40), name: "Rentrée", endsOn: null, priceMinor: "25000",
+    quote: { version: "a".repeat(64), lines: [{ kind: "membership", label: "Mensuel", quantity: 1, amountMinor: "25000" }], totalMinor: "25000" } };
+  const options = { start: "2026-02-01", isLate: false, expiredOn: null, defaultStart: "2026-02-01", contiguousStart: "2026-02-01", todayStart: "2026-01-29", planId: id(4) };
+  const plan = { id: id(4), name: "Mensuel", price: "300.00", months: 1, offers: [offer] };
+  assert.deepEqual(parseRenewalOptions({ ...options, plans: [plan] }).plans[0].offers, [offer]);
+  assert.throws(() => parseRenewalOptions({ ...options, plans: [{ ...plan, offers: [{ ...offer, priceMinor: "1" }] }] }));
+});

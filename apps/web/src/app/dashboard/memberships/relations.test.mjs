@@ -70,6 +70,7 @@ test("prefill derives the site from the authorized member and loads only active 
   assert.equal(calls.length, 2);
   assert.match(calls[0], /include=membership-summary/);
   assert.match(calls[1], /isActive=true/);
+  assert.match(calls[1], /memberId=/, "the offers of the member come with the plans");
 });
 
 test("prefill starts the member and plan reads together and keeps member failure precedence", async () => {

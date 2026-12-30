@@ -508,3 +508,11 @@ test("collecting, renewing or opening a payment for a member who left never asks
   }))).json());
   assert.deepEqual(read, { ok: false, message: "Ce membre n’est plus accessible depuis vos sites.", failure: "not-found" });
 });
+
+test("a paid period with an offer opens its receipt with the offer name", () => {
+  const row = { id: id(41), amountMinor: "25000", receivedAt: "2026-11-01T10:30:00.000Z", reversed: false, site, offer: { name: "Rentrée", originalMinor: "30000" } };
+  const data = linkedReceipt(row, id(41), site.timezone);
+  assert.deepEqual(data.priceChange, { originalMinor: "30000", finalMinor: "25000", offerName: "Rentrée" });
+  const period = { timeZone: site.timezone, amount: "25000", from: "2026-11-01", until: "2026-12-01", paymentId: id(41), state: "paid" };
+  assert.deepEqual(parseCheckoutRead({ ok: true, kind: "cash", period, receipt: { ok: true, data } }).receipt.data, data);
+});

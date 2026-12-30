@@ -1,6 +1,7 @@
 import { validCalendarDate } from "../../../lib/api/timestamp.ts";
 import { parseReceiptSummary, type ReceiptSummary } from "../deadlines/receipt.ts";
 import type { PaymentChoice } from "./membership-payment.ts";
+import { offersField, type PlanOffer } from "./offers.ts";
 import { quoteField, type Quote } from "./quote.ts";
 
 export interface MembershipChanged {
@@ -13,6 +14,8 @@ export interface MembershipChanged {
   siteId?: string;
   siteName?: string;
   quote?: Quote;
+  offerId?: string | null;
+  offers?: PlanOffer[];
 }
 
 export function withConfirmedChange<State extends { membershipChanged?: MembershipChanged; confirmedChange?: MembershipChanged }>(
@@ -43,16 +46,18 @@ function object(value: unknown, message: string): Record<string, unknown> {
 
 export function parseMembershipChanged(value: unknown): MembershipChanged {
   const row = object(value, "invalid-changed-membership");
-  const { planId, planName, price, startDate, endDate, planActive, siteId } = row;
+  const { planId, planName, price, startDate, endDate, planActive, siteId, offerId } = row;
   if (typeof planId !== "string" || !UUID.test(planId) || typeof planName !== "string" || !planName.trim() ||
     typeof price !== "string" || !PRICE.test(price) || !validCalendarDate(startDate) || !validCalendarDate(endDate) ||
     endDate < startDate || typeof planActive !== "boolean" ||
-    (siteId !== undefined && (typeof siteId !== "string" || !UUID.test(siteId)))) {
+    (siteId !== undefined && (typeof siteId !== "string" || !UUID.test(siteId))) ||
+    (offerId !== undefined && offerId !== null && (typeof offerId !== "string" || !UUID.test(offerId)))) {
     throw new Error("invalid-changed-membership");
   }
   return {
     planId, planName, price, startDate, endDate, planActive,
     ...(siteId === undefined ? {} : { siteId }), ...quoteField(row.quote),
+    ...(offerId === undefined ? {} : { offerId }), ...offersField(row.offers),
   };
 }
 

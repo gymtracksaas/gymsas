@@ -1,6 +1,7 @@
 import type { ResponseValidator } from "@/lib/api/customer-api";
 
 import { validatePlanPage } from "../memberships/contracts.ts";
+import { offersField, sameOffers, type PlanOffer } from "../_lib/offers.ts";
 import { parseQuote, type Quote } from "../_lib/quote.ts";
 import type { ReceiptSummary } from "../deadlines/receipt.ts";
 
@@ -10,6 +11,7 @@ export interface RegistrationPlanOption {
   price: string;
   durationMonths: number;
   quote?: Quote;
+  offers?: PlanOffer[];
 }
 
 export const PLAN_OPTIONS_FRESH_MS = 300_000;
@@ -18,6 +20,15 @@ export const PLAN_OPTIONS_LIMIT = 100;
 
 const PRICE = /^\d+\.\d{2}$/;
 const MINOR = /^\d+$/;
+
+function readableOffers(value: unknown): boolean {
+  try {
+    offersField(value);
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 function readableQuote(value: unknown): boolean {
   if (value === undefined) return true;
@@ -35,11 +46,12 @@ export function isRegistrationPlanOptions(value: unknown): value is Registration
     && "name" in item && typeof item.name === "string"
     && "price" in item && typeof item.price === "string"
     && "durationMonths" in item && typeof item.durationMonths === "number"
-    && (!("quote" in item) || readableQuote(item.quote)));
+    && (!("quote" in item) || readableQuote(item.quote))
+    && (!("offers" in item) || readableOffers(item.offers)));
 }
 
-export function registrationPlanOption({ id, name, price, durationMonths, quote }: RegistrationPlanOption): RegistrationPlanOption {
-  return { id, name, price, durationMonths, ...(quote ? { quote } : {}) };
+export function registrationPlanOption({ id, name, price, durationMonths, quote, offers }: RegistrationPlanOption): RegistrationPlanOption {
+  return { id, name, price, durationMonths, ...(quote ? { quote } : {}), ...(offers ? { offers } : {}) };
 }
 
 export function registrationPlanOptionsValidator(organizationId: string): ResponseValidator<RegistrationPlanOption[]> {
@@ -61,7 +73,7 @@ export function samePlanOptions(
     const other = next[index];
     return other !== undefined && plan.id.toLowerCase() === other.id.toLowerCase() && plan.name === other.name
       && plan.price === other.price && plan.durationMonths === other.durationMonths
-      && plan.quote?.version === other.quote?.version;
+      && plan.quote?.version === other.quote?.version && sameOffers(plan.offers, other.offers);
   });
 }
 

@@ -339,3 +339,15 @@ test("a registration sends the changed price with its reason, and only for a pay
   assert.match(registerCollectFailureMessage("forbidden", "FORBIDDEN", "price"), /prix modifié/);
   assert.match(registerCollectFailureMessage("validation", "PRICE_CHANGE_INVALID"), /au-dessus de 0 MAD/);
 });
+
+test("a registration sends the chosen offer with its version, paid now or later", () => {
+  const offerId = "00000000-0000-4000-8000-000000000040";
+  const chosen = { endDate: "2026-11-30", price: "300.00", offerId, quoteVersion: "a".repeat(64) };
+  for (const payment of [{ payment: "cash" }, { payment: "later", pin: undefined }]) {
+    const body = registerCollectBody(registerCollectFields(form({ ...chosen, ...payment })));
+    assert.deepEqual([body.price, body.offerId, body.quoteVersion], ["300.00", offerId, chosen.quoteVersion]);
+  }
+  assert.equal("offerId" in registerCollectBody(registerCollectFields(form({ ...chosen, payment: "cash", offerId: "" }))), false);
+  assert.equal(registerCollectFields(form({ ...chosen, payment: "cash", quoteVersion: "" })), null);
+  assert.equal(registerCollectFields(form({ ...chosen, payment: "cash", finalPrice: "250", priceReason: "Coach" })), null);
+});

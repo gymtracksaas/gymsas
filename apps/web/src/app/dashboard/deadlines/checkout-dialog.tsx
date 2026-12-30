@@ -26,6 +26,8 @@ import { markDashboardDataChanged } from "@/lib/view-data/route-freshness";
 import { PaymentChoiceField } from "../_components/payment-choice";
 import { freePlanPaymentChoice, membershipDebtNotice, paymentSubmitLabel, priceFromMinor, type MembershipSummary, type PaymentChoice } from "../_lib/membership-payment";
 import type { MembershipChanged } from "../_lib/membership-creation";
+import { OfferChoiceField, useOfferChoice } from "../_components/offer-choice";
+import { onlyOffersChanged } from "../_lib/offers";
 import { PriceChangeField } from "../_components/price-change-field";
 import { finalPrice, PRICE_FORBIDDEN_MESSAGE, priceDecision, type PriceDraft } from "../_lib/price-change";
 import { dayAfter, type Quote, type QuoteChange } from "../_lib/quote";
@@ -80,7 +82,7 @@ export default function CheckoutDialog({ capabilities, task, dismiss, onCloseAut
   const planChange = changed?.planId.toLowerCase() === planId.toLowerCase() ? changed : null;
   const changedMatch = planChange?.startDate === start ? planChange : null;
   const displayPrice = planChange?.price ?? plan?.price ?? "";
-  const renewalQuote = planChange ? planChange.quote : plan?.quote;
+  const { offer, offers, pickOffer, quote: renewalQuote } = useOfferChoice({ change: planChange, plan });
   const displayTotal = renewalQuote ? priceFromMinor(renewalQuote.totalMinor) : displayPrice;
   const newSite = changed?.siteName ?? quoteChange?.siteName;
   const movedTo = task.kind !== "code" && task.row.site && newSite && newSite !== task.row.site ? newSite : undefined;
@@ -96,8 +98,8 @@ export default function CheckoutDialog({ capabilities, task, dismiss, onCloseAut
   const canCollectPeriod = capabilities.canCollect && period && !receipt && !period.paymentId && ["unpaid", "overdue"].includes(period.state);
   const importedSettlement = task.kind === "settle" && debtSummary?.imported === true;
   const normalPrice = task.kind === "renew" ? displayPrice : task.kind === "settle" ? settlePrice : period ? priceFromMinor(period.amount) : "";
-  const priceOffered = !done && (capabilities.canChangePrice || priceDraft !== null) && (task.kind === "cash" ? !!canCollectPeriod
-    : effectivePayment === "cash" && (task.kind === "renew" ? !!plan && !free : !!settlement && !settleFree && !importedSettlement));
+  const priceOffered = !done && (capabilities.canChangePrice || priceDraft !== null) && (task.kind === "cash" ? !!canCollectPeriod && !periodQuote?.lines.some(({ kind }) => kind === "discount")
+    : effectivePayment === "cash" && (task.kind === "renew" ? !!plan && !free && !offer : !!settlement && !settleFree && !importedSettlement));
   const decision = priceDecision(priceOffered ? priceDraft : null, normalPrice);
   const amountToPay = finalPrice(decision, task.kind === "renew" ? displayTotal : normalPrice);
   const debtNotice = membershipDebtNotice(debtSummary);
@@ -247,9 +249,10 @@ export default function CheckoutDialog({ capabilities, task, dismiss, onCloseAut
           if (!chosenPayment) return;
           const active = attempt ?? (changedMatch
             ? { planId: changedMatch.planId, startDate: changedMatch.startDate, endDate: changedMatch.endDate, price: changedMatch.price, payment: chosenPayment,
-              ...(changedMatch.quote ? { quoteVersion: changedMatch.quote.version } : {}),
-              ...(decision.change ? { priceChange: decision.change } : {}) }
-            : captureRenewalAttempt({ ...plan, price: displayPrice, quote: renewalQuote }, start, chosenPayment, decision.change));
+              ...(renewalQuote ? { quoteVersion: renewalQuote.version } : {}),
+              ...(decision.change ? { priceChange: decision.change } : {}),
+              ...(offer ? { offerId: offer.id } : {}) }
+            : captureRenewalAttempt({ ...plan, price: displayPrice, quote: renewalQuote }, start, chosenPayment, decision.change, offer?.id));
           if (!active) return;
           if (attempt === undefined) setAttempt(active);
           const result = await renew(org, key, task.row.membershipId, active, pin);
@@ -380,6 +383,10 @@ export default function CheckoutDialog({ capabilities, task, dismiss, onCloseAut
           <label className="block space-y-1.5 text-sm font-medium"><span className="block">Formule</span><NativeSelect required value={planId} disabled={frozen} onChange={e => { setPlan(e.target.value); setPriceDraft(null); }}>
             <option value="">Choisir une formule</option>{options.plans.map(p => <option key={p.id} value={p.id}>{p.name} · {formatPrice(p.id.toLowerCase() === planId.toLowerCase() && planChange ? planChange.price : p.price)}</option>)}</NativeSelect></label>
           <label className="block space-y-1.5 text-sm font-medium"><span className="block">Date de début</span><Input className={operationalFieldClass} type="date" min={options.contiguousStart} required value={start} disabled={frozen} onChange={e=>setStart(e.target.value)} /></label>
+          {plan && <OfferChoiceField canChangePrice={capabilities.canChangePrice} disabled={frozen} normalPrice={displayPrice} offer={offer} offers={offers} onPick={offerId => {
+            pickOffer(offerId);
+            setPriceDraft(null);
+          }} />}
           {end && <QuoteLines paid={decision.paid} quote={renewalQuote} />}
           {end && <p>Montant : <strong>{formatPrice(amountToPay)}</strong> · Fin de validité le <strong>{formatSiteDate(end)}</strong></p>}
         </>}
@@ -389,7 +396,7 @@ export default function CheckoutDialog({ capabilities, task, dismiss, onCloseAut
           disabled={frozen} free={settleFree} onChange={setPayment} value={effectivePayment} />}
         {!showCode && priceOffered && <PriceChangeField disabled={frozen} draft={priceDraft} onChange={setPriceDraft} problem={decision.problem} />}
         {!showCode && choiceReady && debtNotice && !done && <p className="rounded-lg border border-warning-border bg-warning/40 px-3 py-2 text-sm text-warning-foreground" role="status">{debtNotice}</p>}
-        {!showCode && task.kind === "renew" && changedMatch && !done && <MembershipChangedNotice change={changedMatch} movedTo={movedTo} />}
+        {!showCode && task.kind === "renew" && changedMatch && !done && <MembershipChangedNotice change={changedMatch} movedTo={movedTo} offerOnly={onlyOffersChanged(changedMatch, plan)} />}
         {!showCode && quoteChange && !done && <QuoteChangedNotice change={quoteChange} movedTo={movedTo} />}
         {!showCode && ready && pinShown && !lockedFields && !permissionDenied && <label className="block space-y-1.5 text-sm font-medium"><span className="block">Code de caisse</span>
           <Input className={operationalFieldClass} ref={pinRef} name="pin" type="password" inputMode="numeric" pattern="[0-9]{4}" minLength={4} maxLength={4} autoComplete="off" required /></label>}

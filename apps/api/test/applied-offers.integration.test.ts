@@ -340,8 +340,11 @@ describe('offers applied to memberships on real PostgreSQL', () => {
     for (const [user, query] of forbidden) {
       await memberApi(app, user, gym.org).get(`/membership-plans?${query}`).expect(403, forbiddenBody);
     }
-    await memberApi(app, gym.owner, gym.org).get(`/membership-plans?memberId=${memberId}`).expect(400).expect(customerHttpErrors.validation);
-    for (const query of [`siteId=${neighbour.casa}`, `siteId=${gym.casa}&memberId=${other}`, `siteId=${gym.rabat}&memberId=${memberId}`]) {
+    for (const query of ['include=offers', `memberId=${memberId}`]) {
+      await memberApi(app, gym.reader, gym.org).get(`/membership-plans?${query}`).expect(403, forbiddenBody);
+    }
+    await memberApi(app, gym.owner, gym.org).get('/membership-plans?include=relations').expect(400).expect(customerHttpErrors.validation);
+    for (const query of [`memberId=${other}`, `siteId=${neighbour.casa}`, `siteId=${gym.casa}&memberId=${other}`, `siteId=${gym.rabat}&memberId=${memberId}`]) {
       const { items } = await read(gym, `/membership-plans?${query}`);
       expect(items.flatMap(({ offers }: QuotedPlan) => offers)).toEqual([]);
     }
@@ -351,6 +354,24 @@ describe('offers applied to memberships on real PostgreSQL', () => {
     const { body } = await send(gym, '/members/register-and-collect', registration(gym, { ...choice, offerId: foreign })).expect(200);
     expect(body.membershipChanged).toMatchObject({ offerId: null, offers: [{ id }] });
     expect([await saved(gym), await saved(neighbour)]).toEqual(before);
+  });
+
+  it('reads the offers before a site is chosen, and those of one member at their own site', async () => {
+    const gym = await createGym(admin);
+    await addOffer(gym, 'welcome', { audience: 'new' });
+    await addOffer(gym, 'loyal', { audience: 'renewal' });
+    const { memberId } = await register(gym);
+    const { memberId: away } = await register(gym, { siteId: gym.rabat });
+    const seen = async (query: string, user?: string) =>
+      monthly((await read(gym, `/membership-plans?isActive=true&${query}`, user)).items, gym).offers.map(({ name }) => name);
+    for (const user of [gym.owner, gym.cashier]) {
+      expect(await seen('include=offers', user)).toEqual(['welcome']);
+      expect(await seen(`memberId=${memberId}`, user)).toEqual(['loyal']);
+    }
+    expect(await seen(`memberId=${away}`)).toEqual(['loyal']);
+    expect(await seen(`memberId=${away}`, gym.cashier)).toEqual([]);
+    const count = (query: string) => countStatements(() => read(gym, `/membership-plans?isActive=true${query}`));
+    expect(await count('&include=offers')).toBe(await count(''));
   });
 
   it('protects the offer of an amount when SQL runs directly as the runtime role', async () => {

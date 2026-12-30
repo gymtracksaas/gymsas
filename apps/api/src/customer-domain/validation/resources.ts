@@ -236,8 +236,8 @@ export function coverageAssignInput(value: unknown) {
 // GYM-42 owns the plan search SQL. Plan lists are organization-scoped, so there
 // is no siteId key.
 export function planQuery(value: unknown) {
-  const query = queryRecord(value, ['limit', 'offset', 'q', 'isActive', 'siteId', 'memberId']);
-  if (query.memberId !== undefined && query.siteId === undefined) invalidRequest();
+  const query = queryRecord(value, ['limit', 'offset', 'q', 'isActive', 'siteId', 'memberId', 'include']);
+  if (query.include !== undefined) scalar.enumValue(['offers'] as const)(query.include);
   const isActive =
     query.isActive === undefined
       ? undefined
@@ -246,8 +246,11 @@ export function planQuery(value: unknown) {
     ...pagination(query),
     ...searchField(query),
     ...(isActive === undefined ? {} : { isActive }),
-    ...(query.siteId === undefined ? {} : {
-      offersFor: { siteId: scalar.uuid(query.siteId), memberId: query.memberId === undefined ? null : scalar.uuid(query.memberId) },
+    ...(query.siteId === undefined && query.memberId === undefined && query.include === undefined ? {} : {
+      offersFor: {
+        siteId: query.siteId === undefined ? null : scalar.uuid(query.siteId),
+        memberId: query.memberId === undefined ? null : scalar.uuid(query.memberId),
+      },
     }),
   };
 }

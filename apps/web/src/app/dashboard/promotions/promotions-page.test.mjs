@@ -16,7 +16,7 @@ const organization = {
 const plan = (overrides = {}) => ({ id: id(30), name: "Mensuel", isActive: true, priceMinor: "25000", offerPriceMinor: "20000", ...overrides });
 const offer = (n, overrides = {}) => ({
   id: id(n), name: `Offre ${n}`, audience: "new", reduction: "percent", amountMinor: null, percentOff: 20,
-  startsOn: "2026-09-01", endsOn: "2026-09-30", state: "active", plans: [plan()], ...overrides,
+  startsOn: "2026-09-01", endsOn: "2026-09-30", state: "active", uses: 0, collectedMinor: "0", plans: [plan()], ...overrides,
 });
 const terms = {
   name: "Rentrée", audience: "new", reduction: "percent", amount: null, percentOff: 20, startsOn: null, endsOn: null, planIds: [id(30)],
@@ -66,6 +66,22 @@ test("a plan whose price changed is explained, and an empty list says so", async
   assert.match(await render([]), /Aucune offre pour le moment/);
 });
 
+test("an offer already used shows its result and cannot be deleted", async () => {
+  const html = await render([
+    offer(20, { state: "ended", uses: 2, collectedMinor: "40000" }), offer(21, { state: "ended" }), offer(22, { state: "planned" }),
+  ]);
+  assert.match(html, /Utilisée 2 fois · 400,00\u00a0MAD encaissés/);
+  assert.equal(html.match(/Pas encore utilisée/g)?.length, 1, "a planned offer has no result yet");
+  assert.doesNotMatch(html, /Supprimer l’offre Offre 20/);
+  assert.match(html, /Supprimer l’offre Offre 21/);
+});
+
+test("an empty later page never says that the gym has no offer", async () => {
+  const html = await render([], { offset: "25" });
+  assert.match(html, /Aucune offre sur cette page/);
+  assert.doesNotMatch(html, /Aucune offre pour le moment/);
+});
+
 test("a second page keeps its offset and links back", async () => {
   const html = await render([offer(20)], { offset: "25" });
   assert.deepEqual(calls(), ["GET /offers?limit=25&offset=25"]);
@@ -107,7 +123,7 @@ test("a wrong target never reaches the API, and each refusal says what to do", a
   assert.equal((await changeOfferAction(id(1), id(20), "archive")).ok, false);
   assert.deepEqual(requests, []);
   for (const [status, code, message, refresh] of [
-    [400, "OFFER_PRICE_INVALID", /Le prix d’une formule a changé/, false],
+    [400, "OFFER_PRICE_INVALID", /Le prix d’une formule a changé/, true],
     [400, "VALIDATION_ERROR", /ont été refusées/, false],
     [403, "FORBIDDEN", /Seul le propriétaire/, false],
     [404, "NOT_FOUND", /n’existe plus/, true],

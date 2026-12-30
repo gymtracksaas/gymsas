@@ -277,6 +277,8 @@ export default function CorrectionDialog({ capabilities, codeSavedVersion, targe
               </> : null}
               {step === "replace" && terms ? <div className={panelClass}>
                 <p>Bon montant : <strong className="text-lg font-semibold text-foreground">{formatPrice(terms.price)}</strong></p>
+                {replacement?.terms === "new" && terms.planId === correction.terms?.planId && terms.price !== priceFromMinor(correction.terms.priceMinor)
+                  ? <p>Ancien montant : {formatMad(correction.terms.priceMinor)}. Le nouveau paiement prend le prix normal de la formule, sans promotion.</p> : null}
                 {replacement?.terms === "new" ? <p>Fin de validité le {formatSiteDate(terms.endDate)}</p> : null}
                 {held === "0" ? null : <p>Argent du premier paiement encore gardé : {formatMad(held)}</p>}
                 <p className="mt-1 font-semibold text-foreground">{movementText(minorFromPrice(terms.price), held)}</p>

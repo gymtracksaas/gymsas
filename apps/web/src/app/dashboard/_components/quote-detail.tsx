@@ -12,9 +12,10 @@ function signedMad(amountMinor: string): string {
 function paidLines(quote: Quote | undefined, paid: PaidPrices | undefined): QuoteLine[] {
   if (!paid) return quote?.lines ?? [];
   const { lowered, amountMinor } = priceDifference(paid);
+  const label = paid.offerName ?? (lowered ? "Réduction" : "Supplément");
   return [
     ...(quote?.lines ?? [{ kind: "normal", label: "Prix normal", quantity: 1, amountMinor: paid.originalMinor }]),
-    { kind: "price-change", label: lowered ? "Réduction" : "Supplément", quantity: 1, amountMinor: lowered ? `-${amountMinor}` : amountMinor },
+    { kind: "price-change", label, quantity: 1, amountMinor: lowered ? `-${amountMinor}` : amountMinor },
   ];
 }
 
@@ -29,9 +30,9 @@ export function QuoteLines({ quote, paid }: { quote?: Quote; paid?: PaidPrices }
   </ul>;
 }
 
-export function MembershipChangedNotice({ change, movedTo }: { change: MembershipChanged; movedTo?: string }) {
+export function MembershipChangedNotice({ change, movedTo, offerOnly = false }: { change: MembershipChanged; movedTo?: string; offerOnly?: boolean }) {
   return <div aria-live="polite" className={NOTICE} role="status">
-    {movedTo ? <>Le membre est maintenant au site <strong>{movedTo}</strong>.</> : "La formule a changé pendant la saisie."} Rien n’a été enregistré. Prix actuel : <strong>{change.quote ? formatMad(change.quote.totalMinor) : formatPrice(change.price)}</strong> · Fin : <strong>{formatSiteDate(change.endDate)}</strong>.{change.planActive ? " Confirmez de nouveau." : " Cette formule est inactive : choisissez une autre formule."}
+    {movedTo ? <>Le membre est maintenant au site <strong>{movedTo}</strong>.</> : offerOnly ? "La promotion a changé pendant la saisie." : "La formule a changé pendant la saisie."} Rien n’a été enregistré. Prix actuel : <strong>{change.quote ? formatMad(change.quote.totalMinor) : formatPrice(change.price)}</strong> · Fin : <strong>{formatSiteDate(change.endDate)}</strong>.{change.planActive ? " Confirmez de nouveau." : " Cette formule est inactive : choisissez une autre formule."}
   </div>;
 }
 

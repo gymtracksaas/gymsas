@@ -12,7 +12,7 @@ import { markDashboardDataChanged } from "@/lib/view-data/route-freshness";
 import { recordListClass } from "../_components/record-ui";
 import { siteToday } from "../deadlines/receipt";
 import {
-  audienceLabels, copyOf, datesText, draftOf, emptyDraft, reductionText,
+  audienceLabels, copyOf, datesText, draftOf, emptyDraft, reductionText, resultText,
   type Offer, type OfferChange, type OfferDraft, type OfferOutcome, type OfferState, type OfferTerms,
 } from "./contracts";
 import { OfferChangeDialog } from "./offer-change-dialog";
@@ -50,8 +50,9 @@ function OfferPrices({ offer }: { offer: Offer }) {
   );
 }
 
-export function PromotionsWorkspace({ changeAction, offers, organizationId, readOnly, saveAction }: {
+export function PromotionsWorkspace({ changeAction, firstPage, offers, organizationId, readOnly, saveAction }: {
   changeAction: (organizationId: string, offerId: string, change: OfferChange) => Promise<OfferOutcome>;
+  firstPage: boolean;
   offers: Offer[];
   organizationId: string;
   readOnly: boolean;
@@ -108,11 +109,14 @@ export function PromotionsWorkspace({ changeAction, offers, organizationId, read
       </div>
       <p className="text-sm empty:sr-only" role="status">{notice}</p>
       {offers.length === 0 ? (
-        <EmptyState description="Vos offres prévues, en cours et terminées apparaîtront ici." title="Aucune offre pour le moment" />
+        firstPage
+          ? <EmptyState description="Vos offres prévues, en cours et terminées apparaîtront ici." title="Aucune offre pour le moment" />
+          : <EmptyState description="Revenez à la page précédente pour voir vos offres." title="Aucune offre sur cette page" />
       ) : (
         <ul className={recordListClass}>
           {offers.map((offer) => {
             const { label, tone } = stateLabels[offer.state];
+            const result = offer.state === "planned" && offer.uses === 0 ? null : resultText(offer);
             const action = (text: string, next: () => Opened) => (
               <Button aria-label={`${text} l’offre ${offer.name}`} onClick={() => open(next())} size="operational" type="button" variant="outline">{text}</Button>
             );
@@ -126,13 +130,14 @@ export function PromotionsWorkspace({ changeAction, offers, organizationId, read
                   {reductionText(offer)} · {audienceLabels[offer.audience]} · {datesText(offer)}
                 </p>
                 <OfferPrices offer={offer} />
+                {result ? <p className="text-sm font-medium tabular-nums">{result}</p> : null}
                 {readOnly ? null : (
                   <div className="flex flex-wrap gap-2">
                     {offer.state === "planned" ? action("Démarrer", () => ({ kind: "change", offer, change: "start" })) : null}
                     {offer.state === "active" ? action("Arrêter", () => ({ kind: "change", offer, change: "stop" })) : null}
                     {offer.state === "ended" ? null : action("Modifier", () => ({ kind: "form", title: "Modifier l’offre", offerId: offer.id, draft: draftOf(offer), plans: offer.plans }))}
-                    {action("Copier", () => ({ kind: "form", title: "Copier l’offre", offerId: null, draft: copyOf(offer, siteToday(MOROCCO_TIME_ZONE)), plans: [] }))}
-                    {offer.state === "active" ? null : action("Supprimer", () => ({ kind: "change", offer, change: "delete" }))}
+                    {action("Copier", () => ({ kind: "form", title: "Copier l’offre", offerId: null, draft: copyOf(offer, siteToday(MOROCCO_TIME_ZONE)), plans: offer.plans.filter(({ isActive }) => isActive) }))}
+                    {offer.state === "active" || offer.uses > 0 ? null : action("Supprimer", () => ({ kind: "change", offer, change: "delete" }))}
                   </div>
                 )}
               </li>

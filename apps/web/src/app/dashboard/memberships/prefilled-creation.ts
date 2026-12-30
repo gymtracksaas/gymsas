@@ -19,7 +19,7 @@ export async function loadPrefilledCreation(
   request: CustomerApiRequester,
   input: { organizationId: string; memberId: string; siteId: string; planQ: string },
 ): Promise<CreationResult> {
-  const query = new URLSearchParams({ limit: "100", offset: "0", isActive: "true" });
+  const query = new URLSearchParams({ limit: "100", offset: "0", isActive: "true", memberId: input.memberId });
   if (input.planQ) query.set("q", input.planQ);
   const memberRead = request({
     path: `/members/${input.memberId}?include=membership-summary`, organizationId: input.organizationId,

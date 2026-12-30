@@ -10,7 +10,7 @@ function outcome(result: CustomerApiMutationResult<unknown>, conflict: string): 
   if (result.ok) return { ok: true };
   const refused = (message: string, refresh = false): OfferOutcome => ({ ok: false, message, refresh });
   if (result.code === "OFFER_PRICE_INVALID") {
-    return refused("Le prix d’une formule a changé : le nouveau prix ne serait plus entre 0 MAD et le prix normal. Fermez cette fenêtre, puis recommencez.");
+    return refused("Le prix d’une formule a changé : le nouveau prix ne serait plus entre 0 MAD et le prix normal. Fermez cette fenêtre, puis recommencez.", true);
   }
   switch (result.failure) {
     case "unauthenticated": return refused("Votre session est terminée. Reconnectez-vous. Rien n’a été enregistré.");
@@ -51,6 +51,6 @@ export async function changeOfferAction(organizationId: string, offerId: string,
       ...common, path: `/offers/${offerId}/state`, method: "PUT", body: { state: change === "start" ? "active" : "ended" },
     });
   return outcome(result, change === "delete"
-    ? "Cette offre ne peut pas être supprimée. Vous pouvez l’arrêter."
+    ? "Cette offre est en cours ou a déjà servi : elle ne peut pas être supprimée. Vous pouvez seulement l’arrêter."
     : "Cette offre est déjà terminée. Vous pouvez la copier.");
 }

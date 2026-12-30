@@ -8,6 +8,7 @@ import { cashRecovery } from "../deadlines/checkout-recovery.ts";
 import { parseReceiptSummary, type ReceiptSummary } from "../deadlines/receipt.ts";
 import { parseMembershipChanged, type MembershipChanged } from "../_lib/membership-creation.ts";
 import { parsePaymentChoice, type PaymentChoice } from "../_lib/membership-payment.ts";
+import { postedOffer } from "../_lib/offers.ts";
 import { postedPriceChange, priceChangeRefusal, type PriceChange } from "../_lib/price-change.ts";
 import { isQuoteVersion } from "../_lib/quote.ts";
 
@@ -49,6 +50,7 @@ export interface RegisterCollectFields {
   confirmedDuplicateIds: string[];
   quoteVersion?: string;
   priceChange?: PriceChange;
+  offerId?: string;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -115,6 +117,8 @@ export function registerCollectFields(data: FormData): RegisterCollectFields | n
   }
   const priceChange = postedPriceChange(data, payment);
   if (priceChange === null) return null;
+  const offerId = payment ? postedOffer(data) : undefined;
+  if (offerId === null) return null;
   const confirmedDuplicateIds = confirmedDuplicates(data);
   if (!confirmedDuplicateIds) return null;
   return {
@@ -133,6 +137,7 @@ export function registerCollectFields(data: FormData): RegisterCollectFields | n
     confirmedDuplicateIds,
     ...(payment && quoteVersion ? { quoteVersion } : {}),
     ...(priceChange ? { priceChange } : {}),
+    ...(offerId ? { offerId } : {}),
   };
 }
 
@@ -148,6 +153,7 @@ export function registerCollectBody(fields: RegisterCollectFields): Record<strin
     ...(fields.pin ? { pin: fields.pin } : {}),
     ...(fields.quoteVersion ? { quoteVersion: fields.quoteVersion } : {}),
     ...(fields.priceChange ? { priceChange: fields.priceChange } : {}),
+    ...(fields.offerId ? { offerId: fields.offerId } : {}),
     confirmedDuplicateIds: fields.confirmedDuplicateIds,
   };
 }

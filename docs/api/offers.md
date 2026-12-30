@@ -48,7 +48,10 @@ The state is calculated at each read. No job changes it.
 
 ## At the payment
 
-- **Proposed:** `GET /membership-plans?siteId=&memberId=` and the renewal options give each plan
+- **Asked for:** `include=offers` gives the offers of a new member when no site is chosen yet,
+  `memberId` those of a member at their own site, and `siteId` those at one site. All need
+  `memberships.create`. A member at a site the caller cannot use has no offers.
+- **Proposed:** `GET /membership-plans` with one of these keys and the renewal options give each plan
   its `offers`, each with its own [quote](payments.md#one-total-before-paying). Only offers
   active today at the site, for this plan and this member, with a price above 0 MAD and below
   the normal one.
@@ -83,6 +86,20 @@ Each real change writes one `plan` line: `offer.created`, `offer.updated`, `offe
 `GET /membership-plans` read; prices are calculated in the browser. Saving, starting, stopping or
 deleting is one write, then the page reads its list once more. The two `PUT` routes and `DELETE` answer 204
 without a body, and the web client accepts that.
+
+The result of each offer comes with the list. An offer that was used cannot be deleted there.
+
+### Payment forms
+
+- Registration, a new membership and a renewal select the best offer. Staff can pick another one
+  or « Sans promotion ». Another price can be written only without an offer.
+- Registration and renewal make no extra request: the offers come with the plans. Choosing a
+  member in the list of a new membership adds one `GET /membership-plans?memberId=` read. If it
+  fails, the form says so, offers a retry and keeps the normal price.
+- When the offer changed, nothing is saved. The form shows the new total before a new attempt. A
+  retry after a lost answer sends the same offer.
+- Correcting a payment for the same plan never keeps the offer. The dialog says it first.
+- A receipt shows the normal price, the reduction and the offer name.
 
 ## Cost
 

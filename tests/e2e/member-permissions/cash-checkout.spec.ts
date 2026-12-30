@@ -38,7 +38,7 @@ async function expectPhoneCard(page: Page, row: Locator, controls: string[]) {
   if (original) await page.setViewportSize(original);
 }
 
-const activePlanPath = "/membership-plans?limit=100&offset=0&isActive=true";
+const activePlanPath = "/membership-plans?limit=100&offset=0&isActive=true&include=offers";
 type RegistrationTraffic = { planRequests: string[]; registrationPosts: number; failCatalog: boolean; failNextRegistration: boolean };
 const registrationTest = test.extend<{}, { traffic: RegistrationTraffic }>({
   traffic: [{ planRequests: [], registrationPosts: 0, failCatalog: false, failNextRegistration: false }, { scope: "worker" }],

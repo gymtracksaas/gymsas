@@ -115,7 +115,7 @@ function OfferForm({ busy, initial, onBusy, onCancel, onSaved, onStale, plans, s
         >
           {Object.entries(audienceLabels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
         </NativeSelect>
-        <p className="text-sm text-muted-foreground">Un nouveau membre n’a encore jamais eu d’abonnement dans votre salle.</p>
+        <p className="text-sm text-muted-foreground">Un nouveau membre n’a encore eu aucun abonnement dans votre salle. Un premier abonnement annulé ne compte pas.</p>
       </div>
       <div className="grid gap-5 sm:grid-cols-2">
         <div className="space-y-1.5">
