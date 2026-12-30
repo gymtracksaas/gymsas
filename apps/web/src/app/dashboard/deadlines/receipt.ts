@@ -78,7 +78,7 @@ export const parseReceiptSummary: ResponseValidator<ReceiptSummary> = (value) =>
     endDate: date(row.endDate),
     nextPaymentDate: date(row.nextPaymentDate),
     amountMinor,
-    ...paidPricesField(row.priceChange, amountMinor),
+    ...paidPricesField(row.priceChange, amountMinor, row.offer),
     currency: "MAD",
     recordedAt: string(row.recordedAt),
   };
@@ -160,7 +160,11 @@ export function receiptPriceLines({ priceChange }: Pick<ReceiptSummary, "priceCh
   if (!priceChange) return [];
   const { lowered, amountMinor } = priceDifference(priceChange);
   const words = receiptWords[language];
-  return [[words.normalPrice, formatMad(priceChange.originalMinor)], [lowered ? words.reduction : words.supplement, formatMad(amountMinor)]];
+  const label = lowered ? words.reduction : words.supplement;
+  return [
+    [words.normalPrice, formatMad(priceChange.originalMinor)],
+    [priceChange.offerName ? `${label} (${priceChange.offerName})` : label, formatMad(amountMinor)],
+  ];
 }
 
 function formatRecordedAt(receipt: ReceiptSummary, timeZone: string): string {

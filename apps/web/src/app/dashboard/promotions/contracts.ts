@@ -43,6 +43,8 @@ export interface Offer {
   startsOn: string | null;
   endsOn: string | null;
   state: OfferState;
+  uses: number;
+  collectedMinor: string;
   plans: (OfferPlan & { offerPriceMinor: string | null })[];
 }
 
@@ -84,6 +86,7 @@ export const isOfferId = (value: unknown): value is string => typeof value === "
 export const isAudience = (value: unknown): value is OfferAudience => typeof value === "string" && Object.hasOwn(audienceLabels, value);
 export const isReduction = (value: unknown): value is OfferReduction => typeof value === "string" && Object.hasOwn(reductionLabels, value);
 const isMinor = (value: unknown): value is string => typeof value === "string" && MINOR.test(value);
+const isCount = (value: unknown): value is number => typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
 const isOptionalDate = (value: unknown): value is string | null => value === null || validCalendarDate(value);
 const isPercent = (value: unknown): value is number =>
   typeof value === "number" && Number.isInteger(value) && value >= 1 && value <= 99;
@@ -102,13 +105,14 @@ function parsePlan(value: unknown): Offer["plans"][number] {
 function parseOffer(value: unknown): Offer {
   const row = asRecord(value);
   if (!row) throw new Error("Invalid offer");
-  const { id, name, audience, reduction, amountMinor, percentOff, startsOn, endsOn, plans } = row;
+  const { id, name, audience, reduction, amountMinor, percentOff, startsOn, endsOn, plans, uses, collectedMinor } = row;
   const state = states.find((known) => known === row.state);
   if (!state || !isOfferId(id) || typeof name !== "string" || !name || !isAudience(audience) || !isReduction(reduction) ||
-    !isOptionalDate(startsOn) || !isOptionalDate(endsOn) || !Array.isArray(plans)) {
+    !isOptionalDate(startsOn) || !isOptionalDate(endsOn) || !Array.isArray(plans) ||
+    !isCount(uses) || !isMinor(collectedMinor)) {
     throw new Error("Invalid offer");
   }
-  const common = { id, name, audience, reduction, startsOn, endsOn, state, plans: plans.map(parsePlan) };
+  const common = { id, name, audience, reduction, startsOn, endsOn, state, uses, collectedMinor, plans: plans.map(parsePlan) };
   if (reduction === "percent" && isPercent(percentOff) && amountMinor === null) return { ...common, percentOff, amountMinor };
   if (reduction !== "percent" && isMinor(amountMinor) && percentOff === null) return { ...common, amountMinor, percentOff };
   throw new Error("Invalid offer reduction");
@@ -160,6 +164,9 @@ export function checkOffer(draft: OfferDraft, plans: readonly OfferPlan[], today
   if (!reduction.ok) return refused("value", reduction.message);
   const chosen = plans.filter(({ id }) => draft.planIds.includes(id));
   if (!chosen.length) return refused("planIds", "Choisissez au moins une formule.");
+  if (chosen.length !== new Set(draft.planIds).size) {
+    return refused("planIds", "Une formule choisie n’est plus disponible. Fermez cette fenêtre, puis recommencez.");
+  }
   if (chosen.length > OFFER_PLAN_LIMIT) return refused("planIds", `Choisissez ${OFFER_PLAN_LIMIT} formules au maximum.`);
   const impossible = chosen.filter(({ priceMinor }) => reducedPriceMinor(priceMinor, reduction.terms) === null);
   if (impossible.length) {
@@ -208,6 +215,11 @@ export function reductionText({ reduction, amountMinor, percentOff }: Offer): st
   if (reduction === "percent") return `${percentOff} % de réduction`;
   const amount = formatMad(amountMinor ?? "");
   return reduction === "price" ? `Prix spécial : ${amount}` : `${amount} de réduction`;
+}
+
+export function resultText({ uses, collectedMinor }: Offer): string {
+  if (uses === 0) return "Pas encore utilisée";
+  return `Utilisée ${uses} fois · ${formatMad(collectedMinor)} encaissés`;
 }
 
 export function datesText({ startsOn, endsOn, state }: Offer): string {

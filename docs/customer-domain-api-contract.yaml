@@ -1214,8 +1214,16 @@ paths:
           schema: { $ref: "#/components/schemas/Uuid" }
         - name: memberId
           in: query
-          description: The member the offers are for, only with siteId. A new member without it.
+          description: >-
+            Adds the offers of each plan for this member, at the site of the member
+            without siteId. Same permission as siteId. A new member without it.
           schema: { $ref: "#/components/schemas/Uuid" }
+        - name: include
+          in: query
+          description: >-
+            Adds the offers of each plan for a new member when no site is chosen yet.
+            Same permission as siteId.
+          schema: { type: string, enum: [offers] }
       responses:
         "200":
           description: Organization plans; owners and managers may read

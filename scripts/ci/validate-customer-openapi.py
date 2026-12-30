@@ -307,7 +307,7 @@ def validate_customer():
           "auto archive keep conflict response")
     check(params("/members/{memberId}", "get") == ["include"], "member query keys")
     check(params("/members/{memberId}/last-reminder", "get") == ["kind"], "last reminder query keys")
-    check(params("/membership-plans", "get") == ["isActive", "limit", "memberId", "offset", "q", "siteId"],
+    check(params("/membership-plans", "get") == ["include", "isActive", "limit", "memberId", "offset", "q", "siteId"],
           f"plan list query keys: {params('/membership-plans', 'get')}")
     check(params("/offers", "get") == ["limit", "offset", "siteId"], "offer list query keys")
     check(params("/memberships", "get") == ["effectiveStatus", "include", "limit", "memberId", "offset", "siteId", "status"],

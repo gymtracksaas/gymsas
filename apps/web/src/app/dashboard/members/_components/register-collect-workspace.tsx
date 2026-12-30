@@ -98,7 +98,7 @@ export function RegisterCollectWorkspace({
       guard: isRegistrationPlanOptions,
       signal: controller.signal,
       load: async () => {
-        const result = await loadRegistrationPlans(organizationId, sessionRevision);
+        const result = await loadRegistrationPlans(organizationId, sessionRevision, true);
         if (result.kind !== "ready") throw new Error(result.kind);
         return result.plans;
       },

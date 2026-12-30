@@ -27,6 +27,8 @@ import { membershipWindow, receiptLabels, siteToday } from "../../deadlines/rece
 import { PaymentChoiceField } from "../../_components/payment-choice";
 import { MembershipChangedNotice, QuoteLines } from "../../_components/quote-detail";
 import { freePlanPaymentChoice, paymentSubmitLabel, priceFromMinor, type PaymentChoice } from "../../_lib/membership-payment";
+import { OfferChoiceField, useOfferChoice } from "../../_components/offer-choice";
+import { onlyOffersChanged } from "../../_lib/offers";
 import { PriceChangeField } from "../../_components/price-change-field";
 import { finalPrice, priceDecision, type PriceDraft } from "../../_lib/price-change";
 import { withConfirmedChange } from "../../_lib/membership-creation";
@@ -175,7 +177,7 @@ export function RegisterCollectForm({
   const planChange = state.confirmedChange?.planId.toLowerCase() === planId.toLowerCase() ? state.confirmedChange : null;
   const changed = planChange?.startDate === draft.startDate ? planChange : null;
   const displayPrice = planChange?.price ?? plan?.price ?? "";
-  const quote = planChange ? planChange.quote : plan?.quote;
+  const { offer, offers, pickOffer, quote } = useOfferChoice({ change: planChange, plan });
   const displayTotal = quote ? priceFromMinor(quote.totalMinor) : displayPrice;
   const free = displayPrice === "0.00";
   const effectivePayment = free ? freePlanPaymentChoice(canCollect) : payment;
@@ -185,7 +187,7 @@ export function RegisterCollectForm({
   const previewToday = siteToday(selectedSite?.timezone ?? MOROCCO_TIME_ZONE);
   const previewRenewalFrom = preview && preview.renewalFrom && previewToday && preview.renewalFrom >= previewToday ? preview.renewalFrom : "";
   const workspace = useCheckoutWorkspace();
-  const priceOffered = Boolean(plan) && (workspace?.canChangePrice === true || priceDraft !== null) && effectivePayment === "cash" && !free;
+  const priceOffered = Boolean(plan) && (workspace?.canChangePrice === true || priceDraft !== null) && effectivePayment === "cash" && !free && !offer;
   const decision = priceDecision(priceOffered ? priceDraft : null, displayPrice);
   const amountToPay = finalPrice(decision, displayTotal);
   const codeSavedVersion = workspace?.codeSavedVersion ?? 0;
@@ -374,7 +376,7 @@ export function RegisterCollectForm({
         endDate={unpaid.membership.endDate}
         memberName={draft.fullName.trim()}
         planName={changed?.planName ?? plan?.name ?? ""}
-        price={unpaid.price}
+        price={displayTotal || unpaid.price}
         siteName={sites.find((site) => site.id === unpaid.membership.siteId)?.name ?? ""}
         startDate={unpaid.membership.startDate}
       />;
@@ -532,6 +534,11 @@ export function RegisterCollectForm({
         <input name="price" type="hidden" value={displayPrice} />
         <input name="endDate" type="hidden" value={displayEnd} />
         <input name="quoteVersion" type="hidden" value={quote?.version ?? ""} />
+        <input name="offerId" type="hidden" value={offer?.id ?? ""} />
+        {plan ? <OfferChoiceField canChangePrice={workspace?.canChangePrice === true} normalPrice={displayPrice} offer={offer} offers={offers} onPick={(offerId) => {
+          pickOffer(offerId);
+          setPriceDraft(null);
+        }} /> : null}
         {displayEnd ? (
           <div aria-live="polite" className="rounded-xl border border-border bg-background px-4 py-3 text-sm tabular-nums" data-testid="register-preview">
             <p>{receiptLabels.membershipEnds} : <strong>{formatSiteDate(displayEnd)}</strong></p>
@@ -541,7 +548,7 @@ export function RegisterCollectForm({
           </div>
         ) : null}
         {changed && state.membershipChanged ? (
-          <MembershipChangedNotice change={changed} />
+          <MembershipChangedNotice change={changed} offerOnly={onlyOffersChanged(changed, plan)} />
         ) : null}
         {plan ? <PaymentChoiceField canCollect={canCollect} disabled={pending || lookupPending || unresolved} free={free} onChange={setPayment} value={effectivePayment} /> : null}
         {priceOffered ? <PriceChangeField disabled={pending || lookupPending || unresolved} draft={priceDraft} onChange={setPriceDraft} problem={decision.problem} /> : null}

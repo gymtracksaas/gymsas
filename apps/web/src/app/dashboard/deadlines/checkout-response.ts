@@ -54,7 +54,7 @@ function receipt(value: unknown) {
 
 function receiptFields(row: Record<string, unknown>, reversed: boolean) {
   const amount = string(row.amountMinor);
-  return { id: string(row.id), amount, receivedAt: string(row.receivedAt), reversed, ...paidPricesField(row.priceChange, amount) };
+  return { id: string(row.id), amount, receivedAt: string(row.receivedAt), reversed, ...paidPricesField(row.priceChange, amount, row.offer) };
 }
 
 interface ReceiptSite {

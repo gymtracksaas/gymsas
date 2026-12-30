@@ -9,6 +9,7 @@ export interface PriceChange {
 export interface PaidPrices {
   originalMinor: string;
   finalMinor: string;
+  offerName?: string;
 }
 
 export interface PriceDraft {
@@ -73,13 +74,18 @@ export function postedPriceChange(data: FormData, payment: PaymentChoice | null)
   return price && written && written.length <= PRICE_REASON_LIMIT ? { price, reason: written } : null;
 }
 
-export function paidPricesField(value: unknown, amountMinor: string): { priceChange?: PaidPrices } {
+export function paidPricesField(value: unknown, amountMinor: string, offer?: unknown): { priceChange?: PaidPrices } {
+  if (offer !== undefined && offer !== null) {
+    const { name, originalMinor } = typeof offer === "object" ? offer as Record<string, unknown> : {};
+    if (typeof name !== "string" || !name.trim()) throw new Error("Invalid applied offer");
+    return paidPricesField({ originalMinor, finalMinor: amountMinor, offerName: name }, amountMinor);
+  }
   if (value === undefined || value === null) return {};
   if (typeof value !== "object") throw new Error("Invalid changed price");
-  const { originalMinor, finalMinor } = value as Record<string, unknown>;
+  const { originalMinor, finalMinor, offerName } = value as Record<string, unknown>;
   if (typeof originalMinor !== "string" || !MINOR.test(originalMinor) || finalMinor !== amountMinor ||
     !MINOR.test(amountMinor) || originalMinor === amountMinor) throw new Error("Invalid changed price");
-  return { priceChange: { originalMinor, finalMinor: amountMinor } };
+  return { priceChange: { originalMinor, finalMinor: amountMinor, ...(typeof offerName === "string" ? { offerName } : {}) } };
 }
 
 export function priceChangeRefusal(refusal: { failure?: string; code?: string }, sent: boolean): string | null {

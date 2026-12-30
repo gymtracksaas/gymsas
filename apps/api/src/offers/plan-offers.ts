@@ -1,6 +1,7 @@
-import { sql } from 'drizzle-orm';
+import { sql, type SQL } from 'drizzle-orm';
 import type { PgColumn } from 'drizzle-orm/pg-core';
 import type { DatabaseTransaction } from '../database/database.service.js';
+import type { CustomerScope } from '../customer-domain/scope/customer-scope.js';
 import { membershipPeriods } from '../database/schema/membership-periods.schema.js';
 import { planQuote, type Quote } from '../payments/quote.js';
 import { runObservedDatabaseTransaction } from '../telemetry/telemetry.database.js';
@@ -9,7 +10,22 @@ export type PlanOffer = { id: string; name: string; endsOn: string | null; price
 export type QuotedOffer = PlanOffer & { quote: Quote };
 export type PaidOffer = { name: string; originalMinor: string };
 
-type OfferUser = { organizationId: string; siteId: string; memberId: string | null };
+type OfferUser = { organizationId: string; siteId: string | SQL; memberId: string | null };
+
+export function offerSite({ organizationId, role, siteIds }: CustomerScope, memberId: string | null): SQL {
+  const allowed = role === 'owner' ? sql`true`
+    : siteIds.length === 0 ? sql`false`
+    : sql`site.id IN (${sql.join(siteIds.map((id) => sql`${id}::uuid`), sql`, `)})`;
+  const holder = memberId === null ? sql`true` : sql`site.id = (
+    SELECT member.site_id FROM app.customers AS member
+    WHERE member.organization_id = ${organizationId}::uuid AND member.id = ${memberId}::uuid
+  )`;
+  return sql`(
+    SELECT site.id FROM app.sites AS site
+    WHERE site.organization_id = ${organizationId}::uuid AND ${allowed} AND ${holder}
+    ORDER BY site.id LIMIT 1
+  )`;
+}
 
 export function planOffersColumn({ organizationId, siteId, memberId }: OfferUser, planId: PgColumn | string) {
   return sql<PlanOffer[] | null>`(

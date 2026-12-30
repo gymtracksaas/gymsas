@@ -2,6 +2,7 @@ import { validCalendarDate, validTimestamp } from "../../../lib/api/timestamp.ts
 import type { CustomerFailure, ResponseValidator } from "@/lib/api/customer-api";
 import type { MeContextOrganization } from "@/lib/api/me-context";
 import { customGrantedPermissions } from "../members/contracts.ts";
+import { offersField, postedOffer, type PlanOffer } from "../_lib/offers.ts";
 import { postedPriceChange, type PriceChange } from "../_lib/price-change.ts";
 import { isQuoteVersion, quoteField, type Quote } from "../_lib/quote.ts";
 
@@ -43,6 +44,7 @@ export interface Plan {
   durationMonths: number;
   isActive: boolean;
   quote?: Quote;
+  offers?: PlanOffer[];
 }
 
 export type MembershipMemberSummary = Pick<
@@ -157,7 +159,7 @@ export const validatePlan: ResponseValidator<Plan> = (value) => {
   const item = record(value);
   if (!uuid(item.id) || !uuid(item.organizationId) || !text(item.name) || !text(item.price) || !/^(0|[1-9]\d{0,9})\.\d{2}$/.test(item.price) ||
       !text(item.currency) || !/^[A-Z]{3}$/.test(item.currency) || !Number.isInteger(item.durationMonths) || (item.durationMonths as number) < 1 || typeof item.isActive !== "boolean") throw new Error("Invalid plan");
-  return { id: item.id, organizationId: item.organizationId, name: item.name, price: item.price, currency: item.currency, durationMonths: item.durationMonths as number, isActive: item.isActive, ...quoteField(item.quote) };
+  return { id: item.id, organizationId: item.organizationId, name: item.name, price: item.price, currency: item.currency, durationMonths: item.durationMonths as number, isActive: item.isActive, ...quoteField(item.quote), ...offersField(item.offers) };
 };
 
 export const validatePlanPage = (value: unknown, expected: { limit: number; offset: number }): Page<Plan> => page(value, validatePlan, expected);
@@ -455,6 +457,7 @@ export interface MembershipCreationFields {
   memberId: string;
   quoteVersion?: string;
   priceChange?: PriceChange;
+  offerId?: string;
 }
 
 export function membershipCreationFields(data: FormData): MembershipCreationFields | null {
@@ -477,10 +480,13 @@ export function membershipCreationFields(data: FormData): MembershipCreationFiel
   if (quoteVersion && !isQuoteVersion(quoteVersion)) return null;
   const priceChange = postedPriceChange(data, payment);
   if (priceChange === null) return null;
+  const offerId = postedOffer(data);
+  if (offerId === null) return null;
   return {
     planId, startDate, endDate, price, payment, pin: payment === "cash" && pin ? pin : null, memberId,
     ...(quoteVersion ? { quoteVersion } : {}),
     ...(priceChange ? { priceChange } : {}),
+    ...(offerId ? { offerId } : {}),
   };
 }
 

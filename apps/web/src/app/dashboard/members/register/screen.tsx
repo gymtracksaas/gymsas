@@ -38,7 +38,7 @@ export async function RegisterCollectScreen({ searchParams, inDialog }: { inDial
 
   const plansFetchedAt = Date.now();
   const plansResult = await requester({
-    path: `/membership-plans?limit=${PLAN_LIMIT}&offset=0&isActive=true`,
+    path: `/membership-plans?limit=${PLAN_LIMIT}&offset=0&isActive=true&include=offers`,
     organizationId,
     validateResponse: (value) => validatePlanPage(value, { limit: PLAN_LIMIT, offset: 0 }),
   });

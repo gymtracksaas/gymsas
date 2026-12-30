@@ -128,7 +128,8 @@ change.
 - When the period is hidden, `memberId`, `membershipId` and `periodState` are `null`.
   `receiptDetails` then has the site name, timezone, member code, name and paid dates, from
   `private.payment_receipt_details`. The code and name are `null` for a role without
-  `members.read`. It never has a phone, an email, a member ID or the current site.
+  `members.read`. It never has a phone, an email, a member ID or the current site. The name of
+  an [offer](offers.md) is not in it, so those staff see the paid amount alone.
 - That function runs at most once per page and only for such a row. Owner answers never use
   it.
 - A receipt read again names the site that collected it. A free registration or renewal names
@@ -141,7 +142,8 @@ change.
 Only the [owner's export](organizations.md#gym-data-export) reads them.
 
 - **Who writes them:** the database. A payment for a period that arrives without lines gets
-  one membership line at commit, with the plan name and the full amount. Registration,
+  one membership line at commit, with the plan name and the full amount. With an offer, that
+  amount is the reduced price and there is no `discount` line. Registration,
   renewal, late payment and an older API send the same statements as before.
 - **What is refused at commit (`23514`):** lines that do not add up to the payment, a number of
   lines other than `payments.line_count`, a gap in the positions, or a membership line that

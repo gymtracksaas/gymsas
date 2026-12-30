@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { checkOffer, copyOf, datesText, draftOf, emptyDraft, offerPageResponse, readReduction, reducedPriceMinor } from "./contracts.ts";
+import { checkOffer, copyOf, datesText, draftOf, emptyDraft, offerPageResponse, readReduction, reducedPriceMinor, resultText } from "./contracts.ts";
 
 const id = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const monthly = { id: id(30), name: "Mensuel", isActive: true, priceMinor: "25000" };
@@ -11,7 +11,7 @@ const TODAY = "2026-09-10";
 const draft = { ...emptyDraft, name: " Rentrée ", value: "20", planIds: [id(30)] };
 const offer = {
   id: id(20), name: "Rentrée", audience: "new", reduction: "percent", amountMinor: null, percentOff: 20,
-  startsOn: "2026-09-01", endsOn: "2026-09-30", state: "active",
+  startsOn: "2026-09-01", endsOn: "2026-09-30", state: "active", uses: 3, collectedMinor: "60000",
   plans: [{ ...monthly, offerPriceMinor: "20000" }, { ...yearly, isActive: false, offerPriceMinor: "160000" }],
 };
 const reduced = (reduction, value, priceMinor = "25000") => {
@@ -47,6 +47,7 @@ test("a refused offer names the field, and every plan at or below 0 MAD", () => 
     [{ name: "  " }, "name"], [{ value: "" }, "value"], [{ planIds: [] }, "planIds"], [{ planIds: [id(99)] }, "planIds"],
     [{ endsOn: "2026-09-09" }, "endsOn"], [{ startsOn: "2026-10-02", endsOn: "2026-10-01" }, "endsOn"],
   ]) assert.equal(refusal(change).field, field, JSON.stringify(change));
+  assert.match(refusal({ planIds: [id(30), id(99)] }).message, /n’est plus disponible/, "a chosen plan is never dropped in silence");
   const free = refusal({ reduction: "amount", value: "250", planIds: [id(30), id(31)] });
   assert.equal(free.field, "planIds");
   assert.match(free.message, /Mensuel/);
@@ -83,5 +84,11 @@ test("an answer that is not an offer page is refused", () => {
     null, { ...page, offset: 25 }, { ...page, items: [{ ...offer, state: "paused" }] }, { ...page, items: [{ ...offer, percentOff: null }] },
     { ...page, items: [{ ...offer, amountMinor: "100" }] }, { ...page, items: [{ ...offer, startsOn: "2026-02-30" }] },
     { ...page, items: [{ ...offer, plans: [{ ...monthly, offerPriceMinor: 200 }] }] },
+    { ...page, items: [{ ...offer, uses: -1 }] }, { ...page, items: [{ ...offer, collectedMinor: 60000 }] },
   ]) assert.throws(() => read(wrong));
+});
+
+test("the result says how often an offer was used and the money received", () => {
+  assert.equal(resultText(offer).replace(/\u00a0/g, " "), "Utilisée 3 fois · 600,00 MAD encaissés");
+  assert.equal(resultText({ ...offer, uses: 0, collectedMinor: "0" }), "Pas encore utilisée");
 });

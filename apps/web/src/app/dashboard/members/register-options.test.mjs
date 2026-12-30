@@ -100,3 +100,14 @@ test("a price changed for one member does not say that the plan changed", () => 
   assert.equal(receiptContradictsPlanOptions([PLAN], receipt(changed)), false);
   assert.equal(receiptContradictsPlanOptions([{ ...PLAN, price: "250.00" }], receipt(changed)), true);
 });
+
+test("the offers of a plan are kept, checked and replaced when one changes", () => {
+  const offer = { id: id(40), name: "Rentrée", endsOn: null, priceMinor: "25000",
+    quote: { version: "a".repeat(64), lines: [{ kind: "membership", label: "Mensuel", quantity: 1, amountMinor: "25000" }], totalMinor: "25000" } };
+  const [option] = registrationPlanOptionsValidator(ORGANIZATION_ID)(page([apiPlan({ offers: [offer] })]));
+  assert.deepEqual(option, { ...PLAN, offers: [offer] });
+  assert.equal(isRegistrationPlanOptions([option]), true);
+  assert.equal(isRegistrationPlanOptions([{ ...option, offers: [{ ...offer, id: "x" }] }]), false);
+  assert.equal(samePlanOptions([option], [{ ...option }]), true);
+  assert.equal(samePlanOptions([option], [{ ...option, offers: [] }]), false);
+});

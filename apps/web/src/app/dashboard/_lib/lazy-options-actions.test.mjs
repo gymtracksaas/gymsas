@@ -46,6 +46,7 @@ module.registerHooks({
 
 process.env.NEXT_PUBLIC_API_URL = "https://api.example.test";
 const { loadStaffRoleOptions } = await import("../staff/role-options.ts");
+const { loadMemberOffers } = await import("../memberships/member-offers.ts");
 const { loadRegistrationPlans } = await import("../members/register-plans.ts");
 
 const id = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -123,4 +124,28 @@ test("registration plans refuse a changed session or forged input before any rea
   assert.deepEqual(await loadRegistrationPlans("../x", "rev-1"), { kind: "denied" });
   assert.deepEqual(await loadRegistrationPlans(ORGANIZATION_ID, undefined), { kind: "denied" });
   assert.equal(calls.length, 0);
+});
+
+test("offers are asked for only by the forms that show them", async () => {
+  respond = () => Response.json(planPage([plan({ offers: [] })]));
+  await loadRegistrationPlans(ORGANIZATION_ID, "rev-1", true);
+  await loadRegistrationPlans(ORGANIZATION_ID, "rev-1", "yes");
+  assert.deepEqual(calls.map(({ url }) => new URL(url).search), ["?limit=100&offset=0&isActive=true&include=offers", "?limit=100&offset=0&isActive=true"]);
+});
+
+test("the offers of one member take one read, and none for a forged or old session", async () => {
+  const quote = { version: "a".repeat(64), lines: [{ kind: "membership", label: "Mensuel", quantity: 1, amountMinor: "25000" }], totalMinor: "25000" };
+  const offer = { id: id(40), name: "Rentrée", endsOn: null, priceMinor: "25000", quote };
+  respond = () => Response.json(planPage([plan({ offers: [offer] }), plan({ id: id(13) })]));
+  assert.deepEqual(await loadMemberOffers(ORGANIZATION_ID, id(5), "rev-1"), { ok: true, offers: { [id(12)]: [offer], [id(13)]: [] } });
+  assert.deepEqual(calls.map(({ url }) => new URL(url).search), [`?limit=100&offset=0&isActive=true&memberId=${id(5)}`]);
+  calls.length = 0;
+  for (const [organization, member, revision] of [["../x", id(5), "rev-1"], [ORGANIZATION_ID, "../x", "rev-1"], [ORGANIZATION_ID, id(5), "rev-0"]]) {
+    assert.deepEqual(await loadMemberOffers(organization, member, revision), { ok: false });
+  }
+  assert.equal(calls.length, 0);
+  respond = () => Response.json(planPage([plan({ organizationId: id(2) })]));
+  assert.deepEqual(await loadMemberOffers(ORGANIZATION_ID, id(5), "rev-1"), { ok: false });
+  respond = () => failure(503);
+  assert.deepEqual(await loadMemberOffers(ORGANIZATION_ID, id(5), "rev-1"), { ok: false });
 });

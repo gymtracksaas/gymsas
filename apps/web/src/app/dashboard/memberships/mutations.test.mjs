@@ -372,3 +372,11 @@ test("a retry after a lost answer sends the same changed price and reason", asyn
   assert.match(refused.state.message, /prix modifié/);
   assert.equal(membershipAttempt({}, membershipForm({ ...priced, payment: "later" })), null);
 });
+
+test("a retry after a lost answer sends the same offer, even when it has left the form", async () => {
+  const offer = { payment: "later", offerId: "00000000-0000-4000-8000-000000000040", quoteVersion: "a".repeat(64) };
+  const lost = await submit({}, membershipForm(offer), LOST);
+  assert.deepEqual([lost.calls[0].body.offerId, lost.calls[0].body.quoteVersion], [offer.offerId, offer.quoteVersion]);
+  assert.deepEqual((await submit(lost.state, new FormData(), LOST)).calls, lost.calls);
+  assert.equal(membershipAttempt({}, membershipForm({ ...offer, quoteVersion: "" })), null);
+});

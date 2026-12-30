@@ -74,3 +74,13 @@ test("a changed price travels beside the normal price of the plan", () => {
   assert.deepEqual([body.price, body.priceChange], ["300.00", priceChange]);
   assert.equal("priceChange" in renewalAttemptBody(captureRenewalAttempt(plan, "2026-11-01", "cash"), null), false);
 });
+
+test("a chosen offer travels with its own total and stays in the captured attempt", () => {
+  const offerId = "00000000-0000-4000-8000-000000000002";
+  const quote = { version: "a".repeat(64), lines: [], totalMinor: "25000" };
+  const attempt = captureRenewalAttempt({ ...plan, quote }, "2026-11-01", "later", undefined, offerId);
+  const body = renewalAttemptBody(attempt, null);
+  assert.deepEqual([body.price, body.quoteVersion, body.offerId], ["300.00", quote.version, offerId]);
+  assert.deepEqual(renewalAttemptBody(attempt, null), body);
+  assert.equal("offerId" in renewalAttemptBody(captureRenewalAttempt(plan, "2026-11-01", "cash"), null), false);
+});

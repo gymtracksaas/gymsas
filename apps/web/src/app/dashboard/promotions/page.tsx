@@ -59,6 +59,7 @@ export default async function PromotionsPage({ searchParams }: {
         {readOnly ? <ReadOnlyNotice>Cette salle est en lecture seule.</ReadOnlyNotice> : null}
         <PromotionsWorkspace
           changeAction={changeOfferAction}
+          firstPage={offset === 0}
           key={organizationId}
           offers={items}
           organizationId={organizationId}

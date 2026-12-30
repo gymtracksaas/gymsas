@@ -249,3 +249,14 @@ test("AC8: a changed price shows both prices and the difference, in the three la
   }
   assert.throws(() => parseReceiptSummary({ ...receipt, priceChange: { originalMinor: "30000", finalMinor: "25000" } }), /Invalid changed price/);
 });
+
+test("a receipt with an offer shows its name and the reduction, in the three languages", () => {
+  const parsed = parseReceiptSummary({ ...receipt, amountMinor: "25000", offer: { name: "Rentrée", originalMinor: "30000" } });
+  assert.deepEqual(parsed.priceChange, { originalMinor: "30000", finalMinor: "25000", offerName: "Rentrée" });
+  assert.deepEqual(parseReceiptSummary(parsed).priceChange, parsed.priceChange, "a kept receipt reads the same");
+  for (const [language, normal, reduction] of [["fr", "Prix normal : ", "Réduction (Rentrée) : "], ["darija", "Taman l3adi: ", "Tkhfid (Rentrée): "], ["en", "Normal price: ", "Discount (Rentrée): "]]) {
+    const text = receiptText(parsed, undefined, undefined, { language });
+    assert.ok(text.includes(normal + formatMad("30000")) && text.includes(reduction + formatMad("5000")), language);
+  }
+  assert.throws(() => parseReceiptSummary({ ...receipt, offer: { name: " ", originalMinor: "35000" } }));
+});

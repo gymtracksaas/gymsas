@@ -284,7 +284,10 @@ describe('request contracts', () => {
     expect(planQuery({ isActive: 'false' })).toMatchObject({ isActive: false });
     expect(planQuery({ siteId: id })).toMatchObject({ offersFor: { siteId: id, memberId: null } });
     expect(planQuery({ siteId: id, memberId: id })).toMatchObject({ offersFor: { siteId: id, memberId: id } });
-    expect(() => planQuery({ memberId: id })).toThrow();
+    expect(planQuery({ memberId: id })).toMatchObject({ offersFor: { siteId: null, memberId: id } });
+    expect(planQuery({ include: 'offers' })).toMatchObject({ offersFor: { siteId: null, memberId: null } });
+    expect(planQuery({})).not.toHaveProperty('offersFor');
+    for (const query of [{ include: 'relations' }, { memberId: 'x' }]) expect(() => planQuery(query)).toThrow();
     expect(
       membershipQuery({ memberId: id, status: 'expired' }),
     ).toMatchObject({ memberId: id, status: 'expired' });

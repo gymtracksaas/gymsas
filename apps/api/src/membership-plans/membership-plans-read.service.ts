@@ -11,7 +11,7 @@ import type { MembershipPlanQuery } from '../customer-domain/contracts/requests.
 import { type MembershipPlan, type Page, toMembershipPlan } from '../customer-domain/contracts/resources.js';
 import { CustomerDomainError } from '../customer-domain/errors/customer-domain.error.js';
 import { customerPredicate, readCustomerScope, type CustomerPermissionCoGrant } from '../customer-domain/scope/customer-scope.js';
-import { planOffersColumn, quotedOffers, type PlanOffer, type QuotedOffer } from '../offers/plan-offers.js';
+import { offerSite, planOffersColumn, quotedOffers, type PlanOffer, type QuotedOffer } from '../offers/plan-offers.js';
 import { planQuote, type Quote } from '../payments/quote.js';
 import { literalPrefixPattern } from '../customer-domain/validation/query.js';
 
@@ -53,7 +53,7 @@ export class MembershipPlansReadService {
         permission: 'plans.read', rbacRollout: this.rbacRollout,
         alsoRequireAcross: offersFor ? offerCoGrants : [],
       }, async (tx, scope) => {
-        if (offersFor && scope.role !== 'owner' && !scope.siteIds.includes(offersFor.siteId)) {
+        if (offersFor?.siteId && scope.role !== 'owner' && !scope.siteIds.includes(offersFor.siteId)) {
           throw new CustomerDomainError('FORBIDDEN', 'site_denied');
         }
         await reserveReadStatement(tx, budget);
@@ -66,7 +66,10 @@ export class MembershipPlansReadService {
         const rows = await tx.select({
           ...getTableColumns(membershipPlans),
           offers: offersFor
-            ? planOffersColumn({ organizationId: scope.organizationId, ...offersFor }, membershipPlans.id)
+            ? planOffersColumn({
+              organizationId: scope.organizationId, memberId: offersFor.memberId,
+              siteId: offersFor.siteId ?? offerSite(scope, offersFor.memberId),
+            }, membershipPlans.id)
             : sql<PlanOffer[] | null>`NULL`,
         }).from(membershipPlans).where(and(...predicates))
           .orderBy(desc(membershipPlans.createdAt), desc(membershipPlans.id))

@@ -4,7 +4,7 @@ import { useDialogAction } from "../../_components/form-outcome";
 
 import { Button } from "@/components/ui/button";
 import { NativeSelect } from "@/components/ui/select";
-import { useActionState, useState, type ChangeEvent } from "react";
+import { useActionState, useEffect, useState, type ChangeEvent } from "react";
 import { useFormStatus } from "react-dom";
 import { FORM_SUBMIT_CLASS } from "@/components/actions";
 import { useSurroundingUnsavedChanges } from "@/components/unsaved-changes";
@@ -21,9 +21,13 @@ import { useCheckoutWorkspace } from "../../deadlines/checkout-workspace";
 import { membershipWindow } from "../../deadlines/receipt";
 import { MembershipChangedNotice, QuoteLines } from "../../_components/quote-detail";
 import { freePlanPaymentChoice, paymentSubmitLabel, priceFromMinor, type PaymentChoice } from "../../_lib/membership-payment";
+import { OfferChoiceField, useOfferChoice } from "../../_components/offer-choice";
 import { PriceChangeField } from "../../_components/price-change-field";
 import { finalPrice, priceDecision, type PriceDraft } from "../../_lib/price-change";
+import { onlyOffersChanged, type PlanOffer } from "../../_lib/offers";
 import type { Quote } from "../../_lib/quote";
+import { currentSessionRevision } from "@/lib/auth/session-revision";
+import { loadMemberOffers, type MemberOffersResult } from "../member-offers";
 
 const INPUT = "mt-1.5 w-full rounded-lg border border-border bg-background px-3 py-2.5 text-base text-foreground focus:border-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:text-sm";
 const STATUSES = ["active", "expired", "cancelled", "suspended"] as const;
@@ -32,6 +36,26 @@ function useAvailableChoice(options: ReadonlyArray<{ id: string }> | undefined, 
   const [value, setValue] = useState(initial);
   if (value && !options?.some((option) => option.id === value)) setValue("");
   return { value, onChange: (event: ChangeEvent<HTMLSelectElement>) => setValue(event.target.value) };
+}
+
+function useMemberOffers(organizationId: string, memberId: string) {
+  const [attempt, setAttempt] = useState(0);
+  const [loaded, setLoaded] = useState<{ key: string; result: MemberOffersResult } | null>(null);
+  const key = memberId ? `${organizationId}:${memberId}:${attempt}` : "";
+  useEffect(() => {
+    if (!key) return;
+    let cancelled = false;
+    const finish = (result: MemberOffersResult) => { if (!cancelled) setLoaded({ key, result }); };
+    void loadMemberOffers(organizationId, memberId, currentSessionRevision()).then(finish, () => finish({ ok: false }));
+    return () => { cancelled = true; };
+  }, [key, memberId, organizationId]);
+  const result = loaded?.key === key ? loaded.result : null;
+  return {
+    offers: result?.ok ? result.offers : undefined,
+    loading: Boolean(key) && !result,
+    failed: result?.ok === false,
+    retry: () => setAttempt((current) => current + 1),
+  };
 }
 
 function Submit({ disabled, label }: { disabled?: boolean; label: string }) {
@@ -45,7 +69,7 @@ export function MembershipForm({ action, organizationId, siteId, sites, memberPi
   siteId?: string;
   sites?: Array<{ id: string; name: string }>;
   memberPicker?: boolean;
-  plans: Array<{ id: string; name: string; price: string; currency: string; durationMonths: number; isActive: boolean; quote?: Quote }>;
+  plans: Array<{ id: string; name: string; price: string; currency: string; durationMonths: number; isActive: boolean; quote?: Quote; offers?: PlanOffer[] }>;
   membership?: Membership;
   selectedMember?: { id: string; name: string };
   agreementLocked?: boolean;
@@ -79,18 +103,20 @@ export function MembershipForm({ action, organizationId, siteId, sites, memberPi
   const changed = samePlanChange?.startDate === startDate ? samePlanChange : null;
   const displayPrice = editing ? (chosenPlan?.price ?? "") : (samePlanChange?.price ?? chosenPlan?.price ?? "");
   const shownEndDate = editing ? endDate : changed?.endDate ?? (chosenPlan && startDate ? membershipWindow(startDate, chosenPlan.durationMonths).endDate ?? "" : "");
-  const quote = samePlanChange ? samePlanChange.quote : chosenPlan?.quote;
+  const memberOffers = useMemberOffers(organizationId, memberPicker ? memberId : "");
+  const offeredPlan = chosenPlan && { ...chosenPlan, offers: memberOffers.offers?.[chosenPlan.id.toLowerCase()] ?? chosenPlan.offers };
+  const { offer, offers, pickOffer, quote } = useOfferChoice({ change: samePlanChange, holder: memberId, plan: offeredPlan });
   const displayTotal = quote ? priceFromMinor(quote.totalMinor) : displayPrice;
   const currentSiteId = memberChange?.siteId ?? siteId;
   const siteName = sites?.find((site) => site.id === currentSiteId)?.name;
   const free = displayPrice === "0.00";
   const effectivePayment = free ? freePlanPaymentChoice(canCollect) : payment;
-  const priceOffered = !editing && Boolean(chosenPlan) && (workspace?.canChangePrice === true || priceDraft !== null) && effectivePayment === "cash" && !free;
+  const priceOffered = !editing && Boolean(chosenPlan) && (workspace?.canChangePrice === true || priceDraft !== null) && effectivePayment === "cash" && !free && !offer;
   const decision = priceDecision(priceOffered ? priceDraft : null, displayPrice);
   const amountToPay = finalPrice(decision, displayTotal);
   const pinShown = !editing && effectivePayment === "cash" && !free && (cashPinRequired || pinDemanded);
   const complete = editing || (Boolean(chosenPlan) && Boolean(startDate) && Boolean(shownEndDate) && Boolean(effectivePayment) && decision.ready);
-  const ready = complete && samePlanChange?.planActive !== false;
+  const ready = complete && samePlanChange?.planActive !== false && !memberOffers.loading;
   const submitLabel = editing ? "Enregistrer l’abonnement"
     : locked ? "Vérifier le résultat"
     : complete && effectivePayment && displayTotal ? paymentSubmitLabel(effectivePayment, amountToPay, free)
@@ -110,16 +136,26 @@ export function MembershipForm({ action, organizationId, siteId, sites, memberPi
     {editing && agreementLocked && membership ? <div><input name="planId" type="hidden" value={membership.planId} /><p className="text-sm text-foreground">Formule : {plans.find((plan) => plan.id.toLowerCase() === membership.planId.toLowerCase())?.name ?? "Formule actuelle"}</p></div> :
       <div><label className="block text-sm font-medium text-foreground" htmlFor="planId">Formule</label><NativeSelect className={INPUT} {...planChoice} onChange={(event: ChangeEvent<HTMLSelectElement>) => { planChoice.onChange(event); setPriceDraft(null); }} id="planId" name="planId" required><option disabled value="">Choisir une formule</option>{plans.map((plan) => <option key={plan.id} value={plan.id}>{plan.name} · {formatPrice(plan.price, plan.currency)}{plan.isActive ? "" : " · inactive"}</option>)}</NativeSelect></div>}
     <div><label className="block text-sm font-medium text-foreground" htmlFor="startDate">Date de début</label><input className={INPUT} id="startDate" name="startDate" onChange={(event: ChangeEvent<HTMLInputElement>) => setStartDate(event.target.value)} readOnly={Boolean(agreementLocked)} required type="date" value={startDate} /></div>
+    {memberOffers.loading ? <p className="text-sm text-muted-foreground" role="status">Recherche des promotions…</p> : null}
+    {memberOffers.failed ? <div className="space-y-2" role="alert">
+      <p className="text-sm text-danger-foreground">Les promotions n’ont pas pu être chargées. Sans elles, le prix normal s’applique.</p>
+      <Button onClick={memberOffers.retry} size="operational" type="button" variant="outline">Réessayer</Button>
+    </div> : null}
+    {editing || !chosenPlan ? null : <OfferChoiceField canChangePrice={workspace?.canChangePrice === true} normalPrice={displayPrice} offer={offer} offers={offers} onPick={(offerId) => {
+      pickOffer(offerId);
+      setPriceDraft(null);
+    }} />}
     {editing ? <div><label className="block text-sm font-medium text-foreground" htmlFor="endDate">Date de fin</label><input className={INPUT} id="endDate" name="endDate" onChange={(event: ChangeEvent<HTMLInputElement>) => setEndDate(event.target.value)} readOnly={Boolean(agreementLocked)} required type="date" value={endDate} /></div>
       : <div className="rounded-xl border border-border bg-background px-4 py-3 text-sm tabular-nums" data-testid="membership-preview">
         <input name="endDate" type="hidden" value={shownEndDate} />
         <input name="price" type="hidden" value={displayPrice} />
         <input name="quoteVersion" type="hidden" value={quote?.version ?? ""} />
+        <input name="offerId" type="hidden" value={offer?.id ?? ""} />
         <p>Fin de l’abonnement : <strong>{shownEndDate ? formatSiteDate(shownEndDate) : "À choisir"}</strong></p>
         <QuoteLines paid={decision.paid} quote={quote} />
         <p>Montant : <strong>{displayTotal ? formatPrice(amountToPay) : "À choisir"}{free ? " (Formule gratuite)" : ""}</strong></p>
       </div>}
-    {changed && state.membershipChanged ? <MembershipChangedNotice change={changed} movedTo={currentSiteId === siteId ? undefined : siteName} /> : null}
+    {changed && state.membershipChanged ? <MembershipChangedNotice change={changed} movedTo={currentSiteId === siteId ? undefined : siteName} offerOnly={onlyOffersChanged(changed, offeredPlan)} /> : null}
     {editing ? null : <PaymentChoiceField canCollect={canCollect} disabled={!chosenPlan || !startDate} free={free} onChange={setPayment} value={effectivePayment} />}
     {priceOffered ? <PriceChangeField draft={priceDraft} onChange={setPriceDraft} problem={decision.problem} /> : null}
     </fieldset>
