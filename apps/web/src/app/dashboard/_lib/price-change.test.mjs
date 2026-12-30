@@ -81,8 +81,10 @@ test("the field starts closed, then asks for a price and a reason with labels a 
   assert.doesNotMatch(show(null), /<input|<textarea/);
   const open = show({ price: "0", reason: "" }, "Le prix final doit être au-dessus de 0 MAD.");
   for (const [, id] of open.matchAll(/<label[^>]*for="([^"]+)"/g)) assert.ok(open.includes(` id="${id}"`));
-  assert.match(open, /<input[^>]*aria-invalid="true"[^>]*name="finalPrice"[^>]*required=""/);
-  assert.match(open, /<textarea[^>]*name="priceReason"[^>]*required=""/);
+  const [input] = open.match(/<input[^>]*>/);
+  const [reason] = open.match(/<textarea[^>]*>/);
+  for (const attribute of ['aria-invalid="true"', 'name="finalPrice"', 'required=""']) assert.ok(input.includes(attribute), attribute);
+  for (const attribute of ['name="priceReason"', 'required=""']) assert.ok(reason.includes(attribute), attribute);
   assert.match(open, /aria-live="polite"[^>]*>Le prix final doit être au-dessus de 0 MAD\./);
   assert.match(open, /Garder le prix normal/);
 });
