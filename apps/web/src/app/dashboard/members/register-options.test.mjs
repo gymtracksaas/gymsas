@@ -84,3 +84,13 @@ test("an equivalent server snapshot keeps the retained options and any change re
     assert.equal(samePlanOptions([PLAN, other], changed), false);
   }
 });
+
+test("the detail of a plan is kept, checked and replaced when its version changes", () => {
+  const quote = { version: "a".repeat(64), lines: [{ kind: "membership", label: "Mensuel", quantity: 1, amountMinor: "30000" }], totalMinor: "30000" };
+  const [option] = registrationPlanOptionsValidator(ORGANIZATION_ID)(page([apiPlan({ quote })]));
+  assert.deepEqual(option, { ...PLAN, quote });
+  assert.equal(isRegistrationPlanOptions([option]), true);
+  assert.equal(isRegistrationPlanOptions([{ ...option, quote: { ...quote, version: "short" } }]), false);
+  assert.equal(samePlanOptions([option], [{ ...option }]), true);
+  assert.equal(samePlanOptions([option], [{ ...option, quote: { ...quote, version: "b".repeat(64) } }]), false);
+});

@@ -8,6 +8,7 @@ import { cashRecovery } from "../deadlines/checkout-recovery.ts";
 import { parseReceiptSummary, type ReceiptSummary } from "../deadlines/receipt.ts";
 import { parseMembershipChanged, type MembershipChanged } from "../_lib/membership-creation.ts";
 import { parsePaymentChoice, type PaymentChoice } from "../_lib/membership-payment.ts";
+import { isQuoteVersion } from "../_lib/quote.ts";
 
 export const REGISTER_COLLECT_LABEL = "Nouveau membre et encaissement";
 
@@ -45,6 +46,7 @@ export interface RegisterCollectFields {
   pin: string | null;
   idempotencyKey: string;
   confirmedDuplicateIds: string[];
+  quoteVersion?: string;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -96,7 +98,9 @@ export function registerCollectFields(data: FormData): RegisterCollectFields | n
   const price = value("price");
   const paymentValue = value("payment");
   const pin = value("pin");
+  const quoteVersion = value("quoteVersion");
   if (startDate && !DATE.test(startDate)) return null;
+  if (quoteVersion && !isQuoteVersion(quoteVersion)) return null;
   if (pin && !PIN.test(pin)) return null;
   let payment: PaymentChoice | null = null;
   if (paymentValue) {
@@ -123,6 +127,7 @@ export function registerCollectFields(data: FormData): RegisterCollectFields | n
     pin: payment === "later" ? null : pin || null,
     idempotencyKey,
     confirmedDuplicateIds,
+    ...(payment && quoteVersion ? { quoteVersion } : {}),
   };
 }
 
@@ -136,6 +141,7 @@ export function registerCollectBody(fields: RegisterCollectFields): Record<strin
     ...(fields.startDate ? { startDate: fields.startDate } : {}),
     ...(fields.payment ? { endDate: fields.endDate, price: fields.price, payment: fields.payment } : {}),
     ...(fields.pin ? { pin: fields.pin } : {}),
+    ...(fields.quoteVersion ? { quoteVersion: fields.quoteVersion } : {}),
     confirmedDuplicateIds: fields.confirmedDuplicateIds,
   };
 }

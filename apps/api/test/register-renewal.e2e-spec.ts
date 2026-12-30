@@ -154,6 +154,7 @@ describe('issue 61 route contracts over HTTP', () => {
       expect(result.body.contiguousStart).toBe('2020-02-02');
       expect(result.body.plans).toEqual([{
         id: planId, organizationId, name: 'Mensuel', durationMonths: 1, price: '250.00', isActive: true,
+        quote: expect.objectContaining({ totalMinor: '25000' }),
       }]);
     } finally {
       await app.close();

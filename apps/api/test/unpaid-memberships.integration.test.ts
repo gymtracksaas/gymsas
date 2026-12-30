@@ -220,8 +220,13 @@ describe('unpaid memberships on real PostgreSQL', () => {
     const first = await register(gym, 'later');
     await admin`UPDATE app.membership_plans SET price = 250 WHERE id = ${gym.plans.paid}`;
     const before = await counts(admin, gym);
-    const changed = (dates: typeof DATES, planActive = true) =>
-      ({ membershipChanged: { planId: gym.plans.paid, planName: 'Mensuel', price: '250.00', ...dates, planActive } });
+    const changed = (dates: typeof DATES, planActive = true) => ({ membershipChanged: {
+      planId: gym.plans.paid, planName: 'Mensuel', price: '250.00', ...dates, planActive, siteId: gym.sites.casa,
+      quote: {
+        version: expect.stringMatching(/^[0-9a-f]{64}$/), totalMinor: '25000',
+        lines: [{ kind: 'membership', label: 'Mensuel', quantity: 1, unitMinor: '25000', amountMinor: '25000' }],
+      },
+    } });
 
     const key = randomUUID();
     const routes = [
@@ -232,15 +237,117 @@ describe('unpaid memberships on real PostgreSQL', () => {
     for (const [path, body, dates] of routes) {
       expect((await send(gym, gym.owner, path, body, key).expect(200)).body).toEqual(changed(dates));
     }
-    await send(gym, gym.owner, '/memberships/record',
-      recording(gym, first.memberId, 'later', { ...NEXT_DATES, price: '250.00', endDate: '2027-02-28' })).expect(200, changed(NEXT_DATES));
+    const wrongEnd = await send(gym, gym.owner, '/memberships/record',
+      recording(gym, first.memberId, 'later', { ...NEXT_DATES, price: '250.00', endDate: '2027-02-28' })).expect(200);
+    expect(wrongEnd.body).toEqual(changed(NEXT_DATES));
     expect(await counts(admin, gym)).toEqual(before);
     await send(gym, gym.owner, '/memberships/record',
       recording(gym, first.memberId, 'later', { ...NEXT_DATES, price: '250.00' }), key).expect(201);
 
     await admin`UPDATE app.membership_plans SET is_active = false WHERE id = ${gym.plans.paid}`;
-    await send(gym, gym.owner, '/members/register-and-collect', registration(gym, 'later', { price: '250.00' }))
-      .expect(200, changed(DATES, false));
+    const inactive = await send(gym, gym.owner, '/members/register-and-collect', registration(gym, 'later', { price: '250.00' })).expect(200);
+    expect(inactive.body).toEqual(changed(DATES, false));
+  });
+
+  type Quote = { version: string; totalMinor: string; lines: { label: string | null; amountMinor: string }[] };
+  const read = async (gym: Gym, path: string, user: string = gym.owner) =>
+    (await memberApi(app, user, gym.org).get(path).expect(200)).body;
+  const planQuoteOf = async (gym: Gym): Promise<Quote> =>
+    (await read(gym, '/membership-plans?isActive=true')).items.find((plan: { id: string }) => plan.id === gym.plans.paid).quote;
+  const renewalQuoteOf = async (gym: Gym, membershipId: string): Promise<Quote> =>
+    (await read(gym, `/membership-deadlines/${membershipId}/renewal`)).plans.find((plan: { id: string }) => plan.id === gym.plans.paid).quote;
+  const periodQuoteOf = async (gym: Gym, periodId: string, user?: string): Promise<Quote> =>
+    (await read(gym, `/membership-periods/${periodId}/checkout`, user)).quote;
+  const agreementQuoteOf = async (gym: Gym, membershipId: string): Promise<Quote> =>
+    (await read(gym, `/memberships/${membershipId}?include=relations`)).quote;
+  const moveToRabat = (gym: Gym, memberId: string) =>
+    admin`UPDATE app.customers SET site_id = ${gym.sites.rabat} WHERE id = ${memberId}`;
+
+  it('shows the same line and total in every payment journey and saves with the confirmed version', async () => {
+    const gym = await gymWithStaff();
+    const plan = await planQuoteOf(gym);
+    const first = await register(gym, 'later', { quoteVersion: plan.version });
+    const renewal = await renewalQuoteOf(gym, first.membershipId);
+    const owed = await periodQuoteOf(gym, first.periodId);
+    const old = await oldMembership(gym, await addMember(gym));
+    const agreed = await agreementQuoteOf(gym, old);
+    for (const { lines, totalMinor } of [plan, renewal, owed, agreed]) {
+      expect(totalMinor).toBe('20000');
+      expect(lines).toEqual([{ kind: 'membership', label: 'Mensuel', quantity: 1, unitMinor: '20000', amountMinor: '20000' }]);
+    }
+
+    const collected = await send(gym, gym.owner, '/payments',
+      { periodId: first.periodId, amountMinor: '20000', quoteVersion: owed.version }).expect(201);
+    const [saved] = await admin`SELECT label, amount_minor::text AS amount FROM app.payment_lines WHERE payment_id = ${collected.body.id}`;
+    expect(saved).toEqual({ label: owed.lines[0].label, amount: owed.lines[0].amountMinor });
+    expect(await periodQuoteOf(gym, first.periodId)).toBeNull();
+    await send(gym, gym.owner, `/membership-deadlines/${first.membershipId}/renewal`,
+      { ...terms(gym, 'cash'), ...NEXT_DATES, quoteVersion: renewal.version }).expect(201);
+    await send(gym, gym.owner, `/memberships/${old}/settlement`, { price: '200.00', payment: 'cash', quoteVersion: agreed.version }).expect(201);
+    await send(gym, gym.owner, '/memberships/record',
+      recording(gym, await addMember(gym), 'cash', { quoteVersion: plan.version })).expect(201);
+  });
+
+  it('asks again when the member moved to another site, with the same total', async () => {
+    const gym = await gymWithStaff();
+    const owing = await register(gym, 'later');
+    const paid = await register(gym, 'cash');
+    const settledLater = await addMember(gym);
+    const old = await oldMembership(gym, settledLater);
+    const newcomer = await addMember(gym);
+    const [plan, owed, renewal, agreed] = [
+      await planQuoteOf(gym), await periodQuoteOf(gym, owing.periodId),
+      await renewalQuoteOf(gym, paid.membershipId), await agreementQuoteOf(gym, old),
+    ];
+    for (const memberId of [owing.memberId, paid.memberId, settledLater, newcomer]) await moveToRabat(gym, memberId);
+    const before = await counts(admin, gym);
+    const collection = { periodId: owing.periodId, amountMinor: '20000' };
+    const key = randomUUID();
+    const refused = await send(gym, gym.owner, '/payments', { ...collection, quoteVersion: owed.version }, key).expect(200);
+    expect(refused.body.quoteChanged).toMatchObject({ siteId: gym.sites.rabat, ...DATES, quote: { totalMinor: '20000' } });
+    const settlement = await send(gym, gym.owner, `/memberships/${old}/settlement`,
+      { price: '200.00', payment: 'cash', quoteVersion: agreed.version }).expect(200);
+    expect(settlement.body.quoteChanged).toMatchObject({ siteId: gym.sites.rabat, quote: { totalMinor: '20000' } });
+    const renewed = await send(gym, gym.owner, `/membership-deadlines/${paid.membershipId}/renewal`,
+      { ...terms(gym, 'cash'), ...NEXT_DATES, quoteVersion: renewal.version }).expect(200);
+    expect(renewed.body.membershipChanged).toMatchObject({ siteId: gym.sites.rabat, price: '200.00' });
+    const recorded = await send(gym, gym.owner, '/memberships/record',
+      recording(gym, newcomer, 'cash', { quoteVersion: plan.version })).expect(200);
+    expect(recorded.body.membershipChanged).toMatchObject({ siteId: gym.sites.rabat, price: '200.00' });
+    expect(await counts(admin, gym)).toEqual(before);
+
+    await send(gym, gym.owner, '/payments',
+      { ...collection, quoteVersion: refused.body.quoteChanged.quote.version }, key).expect(201);
+    await send(gym, gym.owner, '/memberships/record', recording(gym, newcomer, 'cash',
+      { siteId: gym.sites.rabat, quoteVersion: recorded.body.membershipChanged.quote.version })).expect(201);
+  });
+
+  it('keeps the unpaid amount of that day and finds the same payment after a lost answer', async () => {
+    const gym = await gymWithStaff();
+    const { periodId } = await register(gym, 'later');
+    await admin`UPDATE app.membership_plans SET price = 250 WHERE id = ${gym.plans.paid}`;
+    const owed = await periodQuoteOf(gym, periodId, gym.staff.cashier);
+    expect(owed.totalMinor).toBe('20000');
+    const body = { periodId, amountMinor: '20000', quoteVersion: owed.version };
+    await send(gym, gym.owner, '/payments', { ...body, amountMinor: '25000' }).expect(409);
+    const key = randomUUID();
+    const first = await send(gym, gym.staff.cashier, '/payments', body, key).expect(201);
+    const second = await send(gym, gym.staff.cashier, '/payments', body, key).expect(201);
+    expect(second.body.id).toBe(first.body.id);
+    expect(await counts(admin, gym)).toMatchObject({ payments: 1 });
+  });
+
+  it('gives no detail of a payment to another gym, another site or a role without the right', async () => {
+    const [gym, other] = [await gymWithStaff(), await gymWithStaff()];
+    const { periodId } = await register(gym, 'later');
+    const { version } = await periodQuoteOf(gym, periodId);
+    const before = await counts(admin, gym);
+    const body = { periodId, amountMinor: '20000', quoteVersion: 'a'.repeat(64) };
+    await send(other, other.owner, '/payments', body).expect(404, notFoundBody);
+    await send(gym, gym.staff.rabatCashier, '/payments', body).expect(404, notFoundBody);
+    await send(gym, gym.staff.desk, '/payments', { ...body, quoteVersion: version }).expect(403, forbiddenBody);
+    await memberApi(app, other.owner, other.org).get(`/membership-periods/${periodId}/checkout`).expect(404, notFoundBody);
+    expect(await counts(admin, gym)).toEqual(before);
   });
 
   it('saves one member, one membership and one amount for the same request key', async () => {
@@ -475,6 +582,16 @@ describe('unpaid memberships on real PostgreSQL', () => {
     expect(collected).toBeLessThanOrEqual(13);
     expect(settled).toBeLessThanOrEqual(9);
     expect(cancelled).toBeLessThanOrEqual(7);
+
+    const [plain, confirmed] = [await register(gym, 'later'), await register(gym, 'later')];
+    const { version } = await periodQuoteOf(gym, confirmed.periodId);
+    const withoutVersion = await statementsOf(async () => collect(gym, plain.periodId).expect(201));
+    const withVersion = await statementsOf(async () => send(gym, gym.owner, '/payments',
+      { periodId: confirmed.periodId, amountMinor: '20000', quoteVersion: version }).expect(201));
+    expect(withVersion).toBe(withoutVersion);
+    const period = await register(gym, 'later');
+    expect(await statementsOf(async () => read(gym, `/membership-periods/${period.periodId}/checkout`)))
+      .toBe(await statementsOf(async () => read(gym, `/membership-periods/${period.periodId}`)));
   });
 });
 

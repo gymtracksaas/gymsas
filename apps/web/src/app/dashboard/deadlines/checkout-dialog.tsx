@@ -24,8 +24,10 @@ import { ReceiptSummaryCard } from "./receipt-summary";
 import { currentSessionRevision } from "@/lib/auth/session-revision";
 import { markDashboardDataChanged } from "@/lib/view-data/route-freshness";
 import { PaymentChoiceField } from "../_components/payment-choice";
-import { freePlanPaymentChoice, membershipDebtNotice, paymentSubmitLabel, type MembershipSummary, type PaymentChoice } from "../_lib/membership-payment";
+import { freePlanPaymentChoice, membershipDebtNotice, paymentSubmitLabel, priceFromMinor, type MembershipSummary, type PaymentChoice } from "../_lib/membership-payment";
 import type { MembershipChanged } from "../_lib/membership-creation";
+import { dayAfter, type Quote, type QuoteChange } from "../_lib/quote";
+import { MembershipChangedNotice, QuoteChangedNotice, QuoteLines } from "../_components/quote-detail";
 
 type Loaded<F extends (...args: never[]) => Promise<unknown>> =
   Extract<Awaited<ReturnType<F>>, { ok: true }> extends { data: infer T } ? T : never;
@@ -52,6 +54,8 @@ export default function CheckoutDialog({ capabilities, task, dismiss, onCloseAut
   const [summary, setSummary] = useState<RenewalReceipt>();
   const [payment, setPayment] = useState<PaymentChoice | null>(null);
   const [changed, setChanged] = useState<MembershipChanged | null>(null);
+  const [periodQuote, setPeriodQuote] = useState<Quote>();
+  const [quoteChange, setQuoteChange] = useState<QuoteChange | null>(null);
   const [correction, setCorrection] = useState(false);
   const [pinFallback, setPinFallback] = useState(false);
   const [notice, setNotice] = useState("");
@@ -75,6 +79,10 @@ export default function CheckoutDialog({ capabilities, task, dismiss, onCloseAut
   const planChange = changed?.planId.toLowerCase() === planId.toLowerCase() ? changed : null;
   const changedMatch = planChange?.startDate === start ? planChange : null;
   const displayPrice = planChange?.price ?? plan?.price ?? "";
+  const renewalQuote = planChange ? planChange.quote : plan?.quote;
+  const displayTotal = renewalQuote ? priceFromMinor(renewalQuote.totalMinor) : displayPrice;
+  const newSite = changed?.siteName ?? quoteChange?.siteName;
+  const movedTo = task.kind !== "code" && task.row.site && newSite && newSite !== task.row.site ? newSite : undefined;
   const free = displayPrice === "0.00";
   const end = changedMatch ? changedMatch.endDate : plan && start ? membershipWindow(start, plan.months).endDate : "";
   const settlePrice = settlement?.price ?? "";
@@ -126,6 +134,7 @@ export default function CheckoutDialog({ capabilities, task, dismiss, onCloseAut
         setDebtSummary(result.membershipSummary);
       } else if (result.kind === "cash") {
         setPeriod(result.period);
+        setPeriodQuote(result.quote);
         if (result.receipt?.ok) setReceipt(result.receipt.data);
         else if (result.receipt) {
           accessRefused.current = result.receipt.failure === "forbidden";
@@ -150,7 +159,22 @@ export default function CheckoutDialog({ capabilities, task, dismiss, onCloseAut
     setCodeMode(true);
   }
 
-  function handleFailure(fields: CheckoutMutationFields, result: { code?: string; failure?: string; message: string; uncertain?: true }) {
+  function askAgain(change: QuoteChange) {
+    const { startDate, endDate, quote } = change;
+    maybeRecorded.current = false;
+    setLockedFields(null);
+    setRecovery(null);
+    setQuoteChange(change);
+    if (task.kind === "cash") {
+      setPeriod(current => current && { ...current, amount: quote.totalMinor, from: startDate, until: dayAfter(endDate) });
+      setPeriodQuote(quote);
+    } else {
+      setSettlement(current => current && { ...current, startDate, endDate, price: priceFromMinor(quote.totalMinor), quote });
+    }
+  }
+
+  function handleFailure(fields: CheckoutMutationFields, result: { code?: string; failure?: string; message: string; uncertain?: true; quoteChange?: QuoteChange }) {
+    if (result.quoteChange) return askAgain(result.quoteChange);
     if (task.kind !== "code" && result.uncertain) {
       maybeRecorded.current = true;
       setLockedFields(fields);
@@ -222,8 +246,9 @@ export default function CheckoutDialog({ capabilities, task, dismiss, onCloseAut
           const chosenPayment = effectivePayment;
           if (!chosenPayment) return;
           const active = attempt ?? (changedMatch
-            ? { planId: changedMatch.planId, startDate: changedMatch.startDate, endDate: changedMatch.endDate, price: changedMatch.price, payment: chosenPayment }
-            : captureRenewalAttempt({ ...plan, price: displayPrice }, start, chosenPayment));
+            ? { planId: changedMatch.planId, startDate: changedMatch.startDate, endDate: changedMatch.endDate, price: changedMatch.price, payment: chosenPayment,
+              ...(changedMatch.quote ? { quoteVersion: changedMatch.quote.version } : {}) }
+            : captureRenewalAttempt({ ...plan, price: displayPrice, quote: renewalQuote }, start, chosenPayment));
           if (!active) return;
           if (attempt === undefined) setAttempt(active);
           const result = await renew(org, key, task.row.membershipId, active, pin);
@@ -250,7 +275,8 @@ export default function CheckoutDialog({ capabilities, task, dismiss, onCloseAut
         } else if (operation === "settlement" && task.kind === "settle" && settlement) {
           const chosenPayment = effectivePayment;
           if (!chosenPayment) return;
-          const result = await settleMembership(org, key, task.row.membershipId, { price: settlement.price, payment: chosenPayment }, pin);
+          const result = await settleMembership(org, key, task.row.membershipId, { price: settlement.price, payment: chosenPayment,
+            ...(settlement.quote ? { quoteVersion: settlement.quote.version } : {}) }, pin);
           if (!result.ok) {
             handleFailure(fields, result);
             return;
@@ -260,7 +286,7 @@ export default function CheckoutDialog({ capabilities, task, dismiss, onCloseAut
             ? "Abonnement enregistré non payé du " + formatSiteDate(settlement.startDate) + " au " + formatSiteDate(settlement.endDate) + "."
             : "Paiement enregistré pour l’abonnement du " + formatSiteDate(settlement.startDate) + " au " + formatSiteDate(settlement.endDate) + ".");
         } else if (operation === "collection" && task.kind === "cash" && task.row.periodId && period) {
-          const result = await collectCash(org, key, task.row.periodId, period.amount, pin);
+          const result = await collectCash(org, key, task.row.periodId, period.amount, pin, periodQuote?.version);
           if (!result.ok) {
             handleFailure(fields, result);
             return;
@@ -300,7 +326,7 @@ export default function CheckoutDialog({ capabilities, task, dismiss, onCloseAut
     correction ? "Corriger l’encaissement" : receipt ? "Reçu d’encaissement" : "Confirmer l’encaissement";
   const submitLabel = showCode ? cashCodeCopy.save : lockedFields ? "Vérifier le résultat" : correction ? "Confirmer la correction" :
     task.kind === "renew" || task.kind === "settle"
-      ? (effectivePayment && displayPrice && task.kind === "renew" ? paymentSubmitLabel(effectivePayment, displayPrice, free)
+      ? (effectivePayment && displayTotal && task.kind === "renew" ? paymentSubmitLabel(effectivePayment, displayTotal, free)
         : effectivePayment && settlePrice && task.kind === "settle" ? paymentSubmitLabel(effectivePayment, settlePrice, settleFree)
           : "Choisir le paiement")
       : "Confirmer les " + formatMad(period?.amount ?? "0");
@@ -309,14 +335,16 @@ export default function CheckoutDialog({ capabilities, task, dismiss, onCloseAut
       <DialogHeader
         closeLabel={null}
         description={showCode ? cashCodeCopy.description :
-          [task.row.name, memberReference(task.row), receipt?.site?.name ?? task.row.site].filter(Boolean).join(" · ")}
+          [task.row.name, memberReference(task.row), receipt?.site?.name ?? movedTo ?? task.row.site].filter(Boolean).join(" · ")}
         title={title}
       />
       {!showCode && task.kind === "cash" && period && <p className="mt-1 rounded-xl bg-muted px-4 py-3 text-sm text-muted-foreground tabular-nums">Espèces · <strong className="text-lg font-semibold text-foreground">{formatMad(period.amount)}</strong><br/>
         Du {formatSiteDate(period.from)} au {formatSiteDate(new Date(Date.parse(period.until + "T00:00:00Z") - 86400000).toISOString().slice(0,10))}</p>}
+      {!showCode && canCollectPeriod && !done && <div className="px-4 pt-3"><QuoteLines quote={periodQuote} /></div>}
       {!showCode && task.kind === "settle" && settlement && <p className="mt-1 rounded-xl bg-muted px-4 py-3 text-sm text-muted-foreground tabular-nums">
         {formatPrice(settlement.price)} · du {formatSiteDate(settlement.startDate)} au {formatSiteDate(settlement.endDate)}
       </p>}
+      {!showCode && task.kind === "settle" && settlement && !done && !importedSettlement && <div className="px-4 pt-3"><QuoteLines quote={settlement.quote} /></div>}
       {!showCode && importedSettlement && <p className="mt-3 rounded-xl border border-border bg-muted px-4 py-3 text-sm text-muted-foreground" role="status">
         Abonnement repris de votre ancien fichier : aucun paiement n’est à enregistrer pour cette période.
       </p>}
@@ -351,16 +379,16 @@ export default function CheckoutDialog({ capabilities, task, dismiss, onCloseAut
           <label className="block space-y-1.5 text-sm font-medium"><span className="block">Formule</span><NativeSelect required value={planId} disabled={frozen} onChange={e => setPlan(e.target.value)}>
             <option value="">Choisir une formule</option>{options.plans.map(p => <option key={p.id} value={p.id}>{p.name} · {formatPrice(p.id.toLowerCase() === planId.toLowerCase() && planChange ? planChange.price : p.price)}</option>)}</NativeSelect></label>
           <label className="block space-y-1.5 text-sm font-medium"><span className="block">Date de début</span><Input className={operationalFieldClass} type="date" min={options.contiguousStart} required value={start} disabled={frozen} onChange={e=>setStart(e.target.value)} /></label>
-          {end && <p>Montant : <strong>{formatPrice(displayPrice)}</strong> · Fin de validité le <strong>{formatSiteDate(end)}</strong></p>}
+          {end && <QuoteLines quote={renewalQuote} />}
+          {end && <p>Montant : <strong>{formatPrice(displayTotal)}</strong> · Fin de validité le <strong>{formatSiteDate(end)}</strong></p>}
         </>}
         {!showCode && task.kind === "renew" && options && !done && !correction && plan && <PaymentChoiceField canCollect={capabilities.canRenewWithCollect}
           disabled={frozen || (planChange !== null && !planChange.planActive)} free={free} onChange={setPayment} value={effectivePayment} />}
         {!showCode && task.kind === "settle" && settlement && !done && !importedSettlement && <PaymentChoiceField canCollect={capabilities.canSettleWithCollect}
           disabled={frozen} free={settleFree} onChange={setPayment} value={effectivePayment} />}
         {!showCode && choiceReady && debtNotice && !done && <p className="rounded-lg border border-warning-border bg-warning/40 px-3 py-2 text-sm text-warning-foreground" role="status">{debtNotice}</p>}
-        {!showCode && task.kind === "renew" && changedMatch && !done && <div aria-live="polite" className="rounded-lg border border-warning-border bg-warning/40 px-3 py-2 text-sm text-warning-foreground" role="status">
-          La formule a changé pendant la saisie. Rien n’a été enregistré. Prix actuel : <strong>{formatPrice(changedMatch.price)}</strong> · Fin : <strong>{formatSiteDate(changedMatch.endDate)}</strong>.{changedMatch.planActive ? " Confirmez de nouveau." : " Cette formule est inactive : choisissez une autre formule."}
-        </div>}
+        {!showCode && task.kind === "renew" && changedMatch && !done && <MembershipChangedNotice change={changedMatch} movedTo={movedTo} />}
+        {!showCode && quoteChange && !done && <QuoteChangedNotice change={quoteChange} movedTo={movedTo} />}
         {!showCode && correction && <label className="block space-y-1.5 text-sm font-medium"><span className="block">Motif de correction</span><Input className={operationalFieldClass} name="reason" required maxLength={500} readOnly={pending || !!lockedFields} value={reason} onChange={event => setReason(event.target.value)} /></label>}
         {!showCode && ready && pinShown && !lockedFields && !permissionDenied && <label className="block space-y-1.5 text-sm font-medium"><span className="block">Code de caisse</span>
           <Input className={operationalFieldClass} ref={pinRef} name="pin" type="password" inputMode="numeric" pattern="[0-9]{4}" minLength={4} maxLength={4} autoComplete="off" required /></label>}

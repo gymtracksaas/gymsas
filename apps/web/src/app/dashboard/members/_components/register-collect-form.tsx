@@ -17,6 +17,7 @@ import { acknowledgeRegistrationAttempt, clearRejectedRegistrationAttempt, readR
 import { memberDetailHref, memberListHref } from "../contracts";
 import { EMPTY_MEMBER_PREFILL, type MemberPrefill } from "../../_lib/member-prefill";
 import { authorizedChoice, cashCodeSetupResolved, REGISTRATION_INACCESSIBLE_MESSAGE, registerPinRequired, replayableRegistration, retryBlocked } from "../register-contract";
+import type { RegistrationPlanOption } from "../register-options";
 import { setConfirmedDuplicates } from "../possible-duplicates";
 import { cashCodeCopy } from "../../deadlines/cash-code-copy";
 import { CodeButton } from "../../deadlines/checkout-triggers";
@@ -24,7 +25,8 @@ import { useCheckoutWorkspace } from "../../deadlines/checkout-workspace";
 import { formatPrice, formatSiteDate, MOROCCO_TIME_ZONE } from "@/lib/format";
 import { membershipWindow, receiptLabels, siteToday } from "../../deadlines/receipt";
 import { PaymentChoiceField } from "../../_components/payment-choice";
-import { freePlanPaymentChoice, paymentSubmitLabel, type PaymentChoice } from "../../_lib/membership-payment";
+import { MembershipChangedNotice, QuoteLines } from "../../_components/quote-detail";
+import { freePlanPaymentChoice, paymentSubmitLabel, priceFromMinor, type PaymentChoice } from "../../_lib/membership-payment";
 import type { ReceiptSummary } from "../../deadlines/receipt";
 import { useDialogDismiss } from "../../_components/dashboard-form-dialog";
 import { DuplicateWarningPanel, useDuplicateWarning } from "./duplicate-warning";
@@ -35,7 +37,6 @@ const LABEL = "block text-sm font-medium text-foreground";
 const HINT = "mt-1 text-sm text-muted-foreground";
 
 export type RegisterSite = { id: string; name: string; timezone: string };
-export type RegisterPlan = { id: string; name: string; price: string; durationMonths: number };
 export type RegisterAnotherStatus = "idle" | "loading" | "failed" | "denied";
 
 const subscribeHydration = () => () => {};
@@ -61,7 +62,7 @@ export function RegisterCollectForm({
   organizationId: string;
   listHref: string;
   sites: RegisterSite[];
-  plans: RegisterPlan[];
+  plans: RegistrationPlanOption[];
   cashPinRequired: boolean;
   hasCashPin: boolean;
   canCollect: boolean;
@@ -170,6 +171,8 @@ export function RegisterCollectForm({
   const planChange = state.membershipChanged?.planId.toLowerCase() === planId.toLowerCase() ? state.membershipChanged : null;
   const changed = planChange?.startDate === draft.startDate ? planChange : null;
   const displayPrice = planChange?.price ?? plan?.price ?? "";
+  const quote = planChange ? planChange.quote : plan?.quote;
+  const displayTotal = quote ? priceFromMinor(quote.totalMinor) : displayPrice;
   const free = displayPrice === "0.00";
   const effectivePayment = free ? freePlanPaymentChoice(canCollect) : payment;
   const selectedSite = sites.find((item) => item.id === siteId);
@@ -521,17 +524,17 @@ export function RegisterCollectForm({
         </div>
         <input name="price" type="hidden" value={displayPrice} />
         <input name="endDate" type="hidden" value={displayEnd} />
+        <input name="quoteVersion" type="hidden" value={quote?.version ?? ""} />
         {displayEnd ? (
           <div aria-live="polite" className="rounded-xl border border-border bg-background px-4 py-3 text-sm tabular-nums" data-testid="register-preview">
             <p>{receiptLabels.membershipEnds} : <strong>{formatSiteDate(displayEnd)}</strong></p>
             {previewRenewalFrom && !changed ? <p>{receiptLabels.renewalFrom} : <strong>{formatSiteDate(previewRenewalFrom)}</strong></p> : null}
-            <p>Montant : <strong>{displayPrice ? formatPrice(displayPrice) : ""}{free ? " (Formule gratuite)" : ""}</strong></p>
+            <QuoteLines quote={quote} />
+            <p>Montant : <strong>{displayTotal ? formatPrice(displayTotal) : ""}{free ? " (Formule gratuite)" : ""}</strong></p>
           </div>
         ) : null}
         {changed ? (
-          <div aria-live="polite" className="rounded-lg border border-warning-border bg-warning/40 px-4 py-3 text-sm text-warning-foreground" role="status">
-            La formule a changé pendant la saisie. Rien n’a été enregistré. Prix actuel : <strong>{formatPrice(changed.price)}</strong> · Fin : <strong>{formatSiteDate(changed.endDate)}</strong>.{changed.planActive ? " Confirmez de nouveau." : " Cette formule est inactive : choisissez une autre formule."}
-          </div>
+          <MembershipChangedNotice change={changed} />
         ) : null}
         {plan ? <PaymentChoiceField canCollect={canCollect} disabled={pending || lookupPending || unresolved} free={free} onChange={setPayment} value={effectivePayment} /> : null}
         {warning.duplicates ? (
@@ -569,7 +572,7 @@ export function RegisterCollectForm({
         </Link>
 
         {warning.duplicates ? null : <Button variant="unstyled" className={FORM_SUBMIT_CLASS + " sm:w-auto"} disabled={!hydrated || !storageReady || pending || retryPending || lookupPending || unresolved || !plan || !effectivePayment || planChange?.planActive === false} type="submit">
-          {pending ? "Enregistrement…" : recovering ? "Reprendre l’inscription précédente" : effectivePayment && displayPrice ? paymentSubmitLabel(effectivePayment, displayPrice, free) : "Choisir le paiement"}
+          {pending ? "Enregistrement…" : recovering ? "Reprendre l’inscription précédente" : effectivePayment && displayTotal ? paymentSubmitLabel(effectivePayment, displayTotal, free) : "Choisir le paiement"}
         </Button>}
       </div>
       {unresolved && attempt ? (

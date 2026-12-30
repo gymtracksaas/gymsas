@@ -2,6 +2,7 @@ import type { ResponseValidator } from "@/lib/api/customer-api";
 
 import { parseMembershipCreationAnswer, type MembershipCreationAnswer } from "../_lib/membership-creation.ts";
 import type { PaymentChoice } from "../_lib/membership-payment.ts";
+import { quoteField, type Quote } from "../_lib/quote.ts";
 import { createResponseReaders, UUID } from "./response-fields.ts";
 
 export interface RenewalPlan {
@@ -9,6 +10,7 @@ export interface RenewalPlan {
   name: string;
   price: string;
   months: number;
+  quote?: Quote;
 }
 
 export interface RenewalOptions {
@@ -66,7 +68,7 @@ export const parseRenewalOptions: ResponseValidator<RenewalOptions> = (value) =>
       if (typeof months !== "number" || !Number.isSafeInteger(months) || months <= 0 || !PRICE.test(price)) {
         throw new Error("Invalid renewal plan");
       }
-      return { id: string(plan.id), name: string(plan.name), price, months };
+      return { id: string(plan.id), name: string(plan.name), price, months, ...quoteField(plan.quote) };
     }),
   };
 };

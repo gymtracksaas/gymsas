@@ -54,7 +54,8 @@ Shapes are in [customer-domain-api-contract.yaml](../customer-domain-api-contrac
   `cash` needs `payments.collect` and follows the [cash code](payments.md#cash-pin).
 - **What the person saw:** `price`, `startDate` and `endDate` are sent back. When the plan no
   longer matches them, the answer is `200 { membershipChanged }` with the current terms.
-  Nothing is saved and the `Idempotency-Key` stays free.
+  Nothing is saved and the `Idempotency-Key` stays free. The optional `quoteVersion` protects
+  the [complete detail](payments.md#one-total-before-paying), also the site of the member.
 - **`later`** writes the period as expected, no payment and no receipt (`receipt` is null),
   and one `membership.recorded_unpaid` line. The amount is owed from the start date and is
   collected with `POST /payments`. A `pin` is refused.

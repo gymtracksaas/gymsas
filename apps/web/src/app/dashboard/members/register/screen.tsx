@@ -14,6 +14,7 @@ import { canCollectCash, canRegisterWithoutCollect } from "../../deadlines/contr
 import { checkoutCapabilities } from "../../deadlines/checkout-capabilities";
 import { CheckoutWorkspace } from "../../deadlines/checkout-workspace";
 import { RegisterCollectWorkspace } from "../_components/register-collect-workspace";
+import { registrationPlanOption } from "../register-options";
 import { PendingRegistrationReceipt } from "../_components/pending-registration-receipt";
 import { MemberFailure } from "../_components/member-state";
 import { MembersWorkspace } from "../_components/members-workspace";
@@ -148,7 +149,7 @@ export async function RegisterCollectScreen({ searchParams, inDialog }: { inDial
             canCollect={canCollectCash(organization)}
             listHref={listHref}
             organizationId={organization.id}
-            plans={plansResult.data.items.map(({ id, name, price, durationMonths }) => ({ id, name, price, durationMonths }))}
+            plans={plansResult.data.items.map(registrationPlanOption)}
             plansFetchedAt={plansFetchedAt}
             prefill={prefillFromParams(params)}
             sessionRevision={(await cookies()).get(SESSION_REVISION_COOKIE)?.value ?? null}

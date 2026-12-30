@@ -379,6 +379,8 @@ test("a new membership needs a member, a plan, dates, a price and one of the two
     memberId: membership.memberId, planId: membership.planId, startDate: "2026-12-01", endDate: "2026-12-31", price: "200.00", payment: "cash", pin: "1234",
   });
   assert.equal(membershipCreationFields(data({ payment: "later", pin: "" })).pin, null);
+  assert.equal(membershipCreationFields(data({ quoteVersion: "a".repeat(64) })).quoteVersion, "a".repeat(64));
+  assert.equal(membershipCreationFields(data({ quoteVersion: "short" })), null);
   for (const bad of [{ payment: "" }, { payment: "card" }, { payment: "later" }, { price: "200" }, { endDate: "2026-11-30" }, { memberId: "x" }, { pin: "12" }]) {
     assert.equal(membershipCreationFields(data(bad)), null, JSON.stringify(bad));
   }

@@ -31,6 +31,7 @@ import { cashGatePlan, cashPin, recordCashPayment, withCashGate } from '../payme
 import { addCalendarDays, conflict, siteDate } from '../payments/calendar.js';
 import { recordCommands, replay, type CommandRecord } from '../payments/idempotency.js';
 import { createInitialPeriod } from '../payments/period-command.js';
+import { planQuote } from '../payments/quote.js';
 import { buildImmediateCashReceipt } from '../payments/receipt.js';
 import { idempotencyKey } from '../payments/validation.js';
 import { translateCustomerDatabaseError } from '../customer-domain/errors/database-errors.js';
@@ -61,21 +62,22 @@ function requireRenewable<T extends { status: string }>(row: T | undefined): T {
 }
 
 function renewalInput(value: unknown, rawKey: unknown) {
-  const body = bodyRecord(value, ['planId', 'startDate', 'endDate', 'price', 'collectCash', 'payment', 'pin']);
+  const body = bodyRecord(value, ['planId', 'startDate', 'endDate', 'price', 'collectCash', 'payment', 'pin', 'quoteVersion']);
   const terms = { planId: uuid(body.planId), startDate: scalar.date(body.startDate), endDate: scalar.date(body.endDate) };
   if (Object.hasOwn(body, 'payment')) {
     if (Object.hasOwn(body, 'collectCash')) throw new CustomerDomainError('VALIDATION_ERROR');
-    const { pin, price, payment } = paymentChoice(body);
+    const { pin, price, payment, confirmedVersion } = paymentChoice(body);
     return {
-      ...terms, pin, choice: payment, collectCash: payment === 'cash', key: idempotencyKey(rawKey),
+      ...terms, pin, confirmedVersion, choice: payment, collectCash: payment === 'cash', key: idempotencyKey(rawKey),
       payload: { ...terms, price, payment },
     };
   }
+  if (Object.hasOwn(body, 'quoteVersion')) throw new CustomerDomainError('VALIDATION_ERROR');
   if (typeof body.price !== 'string' || !/^\d{1,10}\.\d{2}$/.test(body.price)) throw new CustomerDomainError('VALIDATION_ERROR');
   const collectCash = body.collectCash === undefined ? false : scalar.boolean(body.collectCash);
   const givenPin = collectCash && body.pin !== undefined ? cashPin(body.pin) : null;
   return {
-    ...terms, choice: undefined, collectCash, pin: collectCash ? givenPin : undefined,
+    ...terms, confirmedVersion: undefined, choice: undefined, collectCash, pin: collectCash ? givenPin : undefined,
     key: collectCash ? idempotencyKey(rawKey) : '',
     payload: { ...terms, price: body.price, ...(collectCash ? { collectCash: true } : {}) },
   };
@@ -111,6 +113,7 @@ export class RenewalService {
           const [agreement] = await tx.select({
             status: memberships.status, endDate: memberships.endDate,
             membershipPlanId: memberships.membershipPlanId, timezone: sites.timezone,
+            memberId: memberships.customerId, siteId: memberships.siteId,
           }).from(memberships).innerJoin(sites, and(
             eq(sites.organizationId, memberships.organizationId), eq(sites.id, memberships.siteId),
           )).where(and(customerPredicate(scope, memberships), eq(memberships.id, id)));
@@ -131,7 +134,10 @@ export class RenewalService {
             contiguousStart,
             todayStart,
             planId: row.membershipPlanId,
-            plans,
+            plans: plans.map((plan) => ({
+              ...plan,
+              quote: planQuote({ ...plan, durationMonths: plan.months }, { memberId: row.memberId, siteId: row.siteId }),
+            })),
           };
         });
       }, budget);
@@ -149,7 +155,7 @@ export class RenewalService {
       return await withCashGate(this.db, user,
         membershipCreationOperation(organizationHeader, () => deferred.value().collectCash, this.rbacRollout),
         () => deferred.value().pin, (tx) => cashGatePlan(tx, deferred.value().org, deferred.value().planId), async (tx, scope, gatePlan) => {
-          const { id, key, payload, choice, collectCash, planId, startDate, endDate } = deferred.value();
+          const { id, key, payload, choice, collectCash, planId, startDate, endDate, confirmedVersion } = deferred.value();
           const identity = { organizationId: scope.organizationId, actorAuthUserId: user.id };
           const membershipCommand = { ...identity, key: id, operation: 'membership.renew' };
           const answer = async (membershipId: string) => choice !== undefined || collectCash
@@ -173,7 +179,9 @@ export class RenewalService {
           const old = await original(tx, scope, id);
           const plan = gatePlan === undefined ? await readPlan(tx, scope, planId) : gatePlan;
           if (!plan) conflict();
-          const changed = changedMembership(plan, payload);
+          const changed = changedMembership(plan, payload, {
+            siteId: old.siteId, renewedMemberId: old.customerId, confirmedVersion,
+          });
           if (changed) {
             if (choice === undefined) conflict();
             return changed;

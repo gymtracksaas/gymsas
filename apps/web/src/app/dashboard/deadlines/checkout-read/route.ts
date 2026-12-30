@@ -7,6 +7,7 @@ import { parseRenewalOptions } from "../renewal-contract";
 import { validateMembershipDetailRead } from "../../memberships/validity";
 import { memberResponseValidator } from "../../members/contracts";
 import { priceFromMinor } from "../../_lib/membership-payment";
+import { quoteField } from "../../_lib/quote";
 
 async function memberSummary(
   request: ReturnType<typeof createCustomerApiRequester>,
@@ -68,6 +69,7 @@ async function readCheckout(input: unknown, signal: AbortSignal) {
         startDate: membership.data.startDate,
         endDate: membership.data.endDate,
         price: priceFromMinor(membership.data.agreedPriceMinor),
+        ...quoteField(membership.data.quote),
       },
       membershipSummary: summary.data.membershipSummary,
     };
@@ -88,7 +90,7 @@ async function readCheckout(input: unknown, signal: AbortSignal) {
       const row = record(payload.period);
       if (row.id !== id) throw Error("Wrong period");
       return { period: checkoutPeriod({ timeZone: row.timezone, amount: row.priceMinor, from: row.startsOn, until: row.endsOnExclusive,
-        paymentId: row.paymentId, state: row.state }), receipt: payload.receipt };
+        paymentId: row.paymentId, state: row.state }), receipt: payload.receipt, ...quoteField(payload.quote) };
     },
   });
   if (!period.ok) return message(period);
@@ -108,7 +110,7 @@ async function readCheckout(input: unknown, signal: AbortSignal) {
       }
     }
   }
-  return { ok: true as const, kind, period: period.data.period, receipt: saved };
+  return { ok: true as const, kind, period: period.data.period, receipt: saved, ...quoteField(period.data.quote) };
 }
 
 export async function POST(request: Request) {

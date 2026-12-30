@@ -6,6 +6,7 @@ import { validCalendarDate } from "../../../lib/api/timestamp.ts";
 
 import { parseMembershipCreationSaved } from "../_lib/membership-creation.ts";
 import type { PaymentChoice } from "../_lib/membership-payment.ts";
+import { parseQuoteChange, type QuoteChange } from "../_lib/quote.ts";
 import { invalid, message, record, organizationSite, safeId, sitedReceipt, siteReceipt, type CheckoutOutcome, type PaymentReceipt } from "./checkout-response";
 import { canCancelUnpaidMembership, canCollectCash, canCorrectImportedCoverage, canRenewWithCollect, canRenewWithoutCollect, canSettleMembershipWithCollect, canSettleMembershipWithoutCollect } from "./contracts";
 import { withRecordedAtText, type ReceiptSummary } from "./receipt";
@@ -25,6 +26,11 @@ export async function configureCode(org: string, pin: string, password: string):
     } }));
 }
 
+function quoteRefusal(change: QuoteChange, organization: MeContextOrganization): Extract<CheckoutOutcome<never>, { ok: false }> {
+  const siteName = organizationSite(organization, change.siteId)?.name;
+  return { ok: false, message: "", quoteChange: siteName ? { ...change, siteName } : change };
+}
+
 function timedReceipt(result: CustomerApiResult<ReturnType<typeof sitedReceipt>>): CheckoutOutcome<PaymentReceipt> {
   if (!result.ok) return message(result);
   const { data, siteId, hiddenSite } = result.data;
@@ -36,9 +42,17 @@ function timedSummary(receipt: ReceiptSummary, organization: MeContextOrganizati
   return withRecordedAtText(receipt, organizationSite(organization, receipt.site.id)?.timezone);
 }
 
-export async function collectCash(org: string, key: string, periodId: string, amountMinor: string, pin: string | null) {
-  return timedReceipt(await requestCustomerApi({ organizationId: org, authorizeOrganization: canCollectCash, path: "/payments", method: "POST",
-    idempotencyKey: key, body: pin === null ? { periodId, amountMinor } : { periodId, amountMinor, pin }, validateResponse: sitedReceipt }));
+export async function collectCash(org: string, key: string, periodId: string, amountMinor: string, pin: string | null,
+  quoteVersion?: string): Promise<CheckoutOutcome<PaymentReceipt>> {
+  const result = await requestCustomerApi({ organizationId: org, authorizeOrganization: canCollectCash, path: "/payments", method: "POST",
+    idempotencyKey: key, body: { periodId, amountMinor, ...(quoteVersion ? { quoteVersion } : {}), ...(pin === null ? {} : { pin }) },
+    validateResponse: (value) => {
+      const change = parseQuoteChange(value);
+      return change ? { change } : { change, receipt: sitedReceipt(value) };
+    } });
+  if (!result.ok) return message(result);
+  if (result.data.change) return quoteRefusal(result.data.change, result.organization);
+  return timedReceipt({ ...result, data: result.data.receipt });
 }
 
 export async function reverseCash(org: string, key: string, id: string, reason: string, pin: string | null): Promise<CheckoutOutcome<PaymentReceipt>> {
@@ -67,7 +81,11 @@ export async function renew(org: string, key: string, id: string, attempt: Renew
   if (!result.ok) return result.failure === "conflict"
     ? { ok: false, message: "Un abonnement non annulé existe déjà pour ce membre et cette formule sur ces dates. Choisissez d’autres dates ou une autre formule." }
     : message(result);
-  if (result.data.kind === "changed") return { ok: true, data: result.data };
+  if (result.data.kind === "changed") {
+    const change = result.data.membershipChanged;
+    const siteName = organizationSite(result.organization, change.siteId)?.name;
+    return { ok: true, data: { kind: "changed", membershipChanged: siteName ? { ...change, siteName } : change } };
+  }
   const { receipt } = result.data;
   return { ok: true, data: { ...result.data, receipt: receipt ? timedSummary(receipt, result.organization) : null } };
 }
@@ -75,6 +93,7 @@ export async function renew(org: string, key: string, id: string, attempt: Renew
 export interface SettlementAttempt {
   price: string;
   payment: PaymentChoice;
+  quoteVersion?: string;
 }
 
 export async function settleMembership(
@@ -95,19 +114,24 @@ export async function settleMembership(
     body: {
       price: attempt.price,
       payment: attempt.payment,
+      ...(attempt.quoteVersion ? { quoteVersion: attempt.quoteVersion } : {}),
       ...(pin && attempt.payment === "cash" ? { pin } : {}),
     },
     validateResponse: (value) => {
+      const change = parseQuoteChange(value);
+      if (change) return { change };
       const saved = parseMembershipCreationSaved(value, attempt.payment);
       if (saved.id.toLowerCase() !== membershipId.toLowerCase()) throw new Error("Wrong membership settlement");
-      return saved;
+      return { change, saved };
     },
   });
   if (!result.ok) return result.failure === "conflict"
     ? { ok: false, message: "Les dates de cet abonnement ne correspondent plus à la formule, ou un montant existe déjà. Rien n’a été modifié." }
     : message(result);
-  const { receipt } = result.data;
-  return { ok: true, data: { ...result.data, receipt: receipt ? timedSummary(receipt, result.organization) : null } };
+  if (result.data.change) return quoteRefusal(result.data.change, result.organization);
+  const { saved } = result.data;
+  const { receipt } = saved;
+  return { ok: true, data: { ...saved, receipt: receipt ? timedSummary(receipt, result.organization) : null } };
 }
 
 export async function cancelUnpaidMembership(

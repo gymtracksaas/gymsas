@@ -1,9 +1,11 @@
 import { CredentialGateInTransaction } from '../auth/auth.module.js';
-import { Body, Controller, Headers, Param, Patch, Post } from '@nestjs/common';
+import { Body, Controller, Headers, HttpStatus, Param, Patch, Post, Res } from '@nestjs/common';
+import type { Response } from 'express';
 import { CurrentUser } from '../auth/current-user.decorator.js';
 import type { AuthenticatedUser } from '../auth/auth-user.js';
 import { CustomerDomainHttp } from '../customer-domain/index.js';
 import { CashCommandService } from './cash-command.service.js';
+import { isQuoteChanged } from './quote.js';
 
 @CustomerDomainHttp()
 @Controller('payments')
@@ -24,9 +26,11 @@ export class CashCommandController {
 
   @CredentialGateInTransaction()
   @Post()
-  collect(@CurrentUser() user: AuthenticatedUser, @Headers('x-organization-id') org: unknown,
-    @Headers('idempotency-key') key: unknown, @Body() body: unknown) {
-    return this.cash.collect(user, org, key, body);
+  async collect(@CurrentUser() user: AuthenticatedUser, @Headers('x-organization-id') org: unknown,
+    @Headers('idempotency-key') key: unknown, @Body() body: unknown, @Res({ passthrough: true }) response: Response) {
+    const answer = await this.cash.collect(user, org, key, body);
+    if (isQuoteChanged(answer)) response.status(HttpStatus.OK);
+    return answer;
   }
 
   @CredentialGateInTransaction()

@@ -18,7 +18,9 @@ import { PaymentChoiceField } from "../../_components/payment-choice";
 import { CodeButton } from "../../deadlines/checkout-triggers";
 import { useCheckoutWorkspace } from "../../deadlines/checkout-workspace";
 import { membershipWindow } from "../../deadlines/receipt";
-import { freePlanPaymentChoice, paymentSubmitLabel, type PaymentChoice } from "../../_lib/membership-payment";
+import { MembershipChangedNotice, QuoteLines } from "../../_components/quote-detail";
+import { freePlanPaymentChoice, paymentSubmitLabel, priceFromMinor, type PaymentChoice } from "../../_lib/membership-payment";
+import type { Quote } from "../../_lib/quote";
 
 const INPUT = "mt-1.5 w-full rounded-lg border border-border bg-background px-3 py-2.5 text-base text-foreground focus:border-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:text-sm";
 const STATUSES = ["active", "expired", "cancelled", "suspended"] as const;
@@ -40,7 +42,7 @@ export function MembershipForm({ action, organizationId, siteId, sites, memberPi
   siteId?: string;
   sites?: Array<{ id: string; name: string }>;
   memberPicker?: boolean;
-  plans: Array<{ id: string; name: string; price: string; currency: string; durationMonths: number; isActive: boolean }>;
+  plans: Array<{ id: string; name: string; price: string; currency: string; durationMonths: number; isActive: boolean; quote?: Quote }>;
   membership?: Membership;
   selectedMember?: { id: string; name: string };
   agreementLocked?: boolean;
@@ -71,13 +73,17 @@ export function MembershipForm({ action, organizationId, siteId, sites, memberPi
   const changed = samePlanChange?.startDate === startDate ? samePlanChange : null;
   const displayPrice = editing ? (chosenPlan?.price ?? "") : (samePlanChange?.price ?? chosenPlan?.price ?? "");
   const shownEndDate = editing ? endDate : changed?.endDate ?? (chosenPlan && startDate ? membershipWindow(startDate, chosenPlan.durationMonths).endDate ?? "" : "");
+  const quote = samePlanChange ? samePlanChange.quote : chosenPlan?.quote;
+  const displayTotal = quote ? priceFromMinor(quote.totalMinor) : displayPrice;
+  const currentSiteId = state.membershipChanged?.siteId ?? siteId;
+  const siteName = sites?.find((site) => site.id === currentSiteId)?.name;
   const free = displayPrice === "0.00";
   const effectivePayment = free ? freePlanPaymentChoice(canCollect) : payment;
   const pinShown = !editing && effectivePayment === "cash" && !free && (cashPinRequired || pinDemanded);
   const complete = editing || (Boolean(chosenPlan) && Boolean(startDate) && Boolean(shownEndDate) && Boolean(effectivePayment));
   const ready = complete && samePlanChange?.planActive !== false;
   const submitLabel = editing ? "Enregistrer l’abonnement"
-    : complete && effectivePayment && displayPrice ? paymentSubmitLabel(effectivePayment, displayPrice, free) : "Choisir le paiement";
+    : complete && effectivePayment && displayTotal ? paymentSubmitLabel(effectivePayment, displayTotal, free) : "Choisir le paiement";
   return <form ref={track} action={formAction} className="space-y-5">
     {state.message && !state.outcomeUnknown ? <p aria-live="polite" className="rounded-lg border border-danger-border bg-danger/50 px-4 py-3 text-sm text-danger-foreground" role="alert">{state.message}</p> : null}
     {state.outcomeUnknown ? <p aria-live="polite" className="rounded-lg border border-warning-border bg-warning/50 px-4 py-3 text-sm text-warning-foreground" role="status">{state.message} {editing ? "Vérifiez l’abonnement avant de réessayer." : "Réessayez avec les mêmes informations pour vérifier le résultat."}</p> : null}
@@ -85,8 +91,8 @@ export function MembershipForm({ action, organizationId, siteId, sites, memberPi
     <input name="organizationId" type="hidden" value={organizationId} />
     {editing ? null : <input name="idempotencyKey" type="hidden" value={key} />}
     {selectedMember ? <div><input name="memberId" type="hidden" value={selectedMember.id} /><p className="text-sm text-foreground">Membre : {selectedMember.name}</p></div> : null}
-    {membership ? <input name="membershipId" type="hidden" value={membership.id} /> : <input name="siteId" type="hidden" value={siteId ?? ""} />}
-    {!membership && siteId && sites ? <p className="rounded-lg border border-border bg-card px-4 py-3 text-sm text-foreground/80">Site : {sites.find((site) => site.id === siteId)?.name ?? "Site autorisé"}.</p> : null}
+    {membership ? <input name="membershipId" type="hidden" value={membership.id} /> : <input name="siteId" type="hidden" value={currentSiteId ?? ""} />}
+    {!membership && siteId && sites ? <p className="rounded-lg border border-border bg-card px-4 py-3 text-sm text-foreground/80">Site : {siteName ?? "Site autorisé"}.</p> : null}
     {!membership && memberPicker && siteId ? <MemberCombobox key={`${organizationId}:${siteId}`} organizationId={organizationId} siteId={siteId} value={memberId} onValueChange={(value) => setMemberId(value ?? "")} /> : null}
     {debtNotice ? <p className="rounded-lg border border-warning-border bg-warning/40 px-4 py-3 text-sm text-warning-foreground" role="status">{debtNotice}</p> : null}
     {editing && agreementLocked && membership ? <div><input name="planId" type="hidden" value={membership.planId} /><p className="text-sm text-foreground">Formule : {plans.find((plan) => plan.id.toLowerCase() === membership.planId.toLowerCase())?.name ?? "Formule actuelle"}</p></div> :
@@ -96,12 +102,12 @@ export function MembershipForm({ action, organizationId, siteId, sites, memberPi
       : <div className="rounded-xl border border-border bg-background px-4 py-3 text-sm tabular-nums" data-testid="membership-preview">
         <input name="endDate" type="hidden" value={shownEndDate} />
         <input name="price" type="hidden" value={displayPrice} />
+        <input name="quoteVersion" type="hidden" value={quote?.version ?? ""} />
         <p>Fin de l’abonnement : <strong>{shownEndDate ? formatSiteDate(shownEndDate) : "À choisir"}</strong></p>
-        <p>Montant : <strong>{displayPrice ? formatPrice(displayPrice) : "À choisir"}{free ? " (Formule gratuite)" : ""}</strong></p>
+        <QuoteLines quote={quote} />
+        <p>Montant : <strong>{displayTotal ? formatPrice(displayTotal) : "À choisir"}{free ? " (Formule gratuite)" : ""}</strong></p>
       </div>}
-    {changed ? <div aria-live="polite" className="rounded-lg border border-warning-border bg-warning/40 px-4 py-3 text-sm text-warning-foreground" role="status">
-      La formule a changé pendant la saisie. Rien n’a été enregistré. Prix actuel : <strong>{formatPrice(changed.price)}</strong> · Fin : <strong>{formatSiteDate(changed.endDate)}</strong>.{changed.planActive ? " Confirmez de nouveau." : " Cette formule est inactive : choisissez une autre formule."}
-    </div> : null}
+    {changed ? <MembershipChangedNotice change={changed} movedTo={currentSiteId === siteId ? undefined : siteName} /> : null}
     {editing ? null : <PaymentChoiceField canCollect={canCollect} disabled={!chosenPlan || !startDate} free={free} onChange={setPayment} value={effectivePayment} />}
     {pinShown ? <div>
       <label className="block text-sm font-medium text-foreground" htmlFor="membership-pin">Code de caisse (4 chiffres)</label>

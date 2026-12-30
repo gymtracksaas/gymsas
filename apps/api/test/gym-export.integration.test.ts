@@ -11,6 +11,7 @@ import { DatabaseService } from '../src/database/database.service.js';
 import { exportFiles } from '../src/gym-export/export-files.js';
 import { GymExportModule } from '../src/gym-export/gym-export.module.js';
 import { CashCommandService } from '../src/payments/cash-command.service.js';
+import { isQuoteChanged } from '../src/payments/quote.js';
 import { FinancialReadService } from '../src/payments/financial-read.service.js';
 import { FinancialWriteService } from '../src/payments/financial-write.service.js';
 import { seedPayments } from './performance/perf-seed.js';
@@ -140,7 +141,9 @@ describe('gym export on real PostgreSQL', () => {
     const cash = new CashCommandService(harness.database, new ConfigService());
     const collect = async (membershipId: string, key: string) => {
       const period = await periods.period(user, gym.org, `export-period-${key}`, { membershipId, periodIndex: 0 });
-      return cash.collect(user, gym.org, `export-collect-${key}`, { periodId: period.id, amountMinor: '25000' });
+      const payment = await cash.collect(user, gym.org, `export-collect-${key}`, { periodId: period.id, amountMinor: '25000' });
+      if (isQuoteChanged(payment)) throw new Error('Unexpected quote change');
+      return payment;
     };
     await collect(gym.membership, 'member-1');
     const cancelled = await collect(gym.archivedMembership, 'archived-1');

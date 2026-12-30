@@ -141,6 +141,14 @@ test("the request body carries the price and dates of the chosen payment", () =>
   assert.deepEqual([body.price, body.startDate, body.endDate, "pin" in body], ["300.00", "2026-11-01", "2026-11-30", false]);
 });
 
+test("the confirmed detail version travels with the payment and a damaged one is refused", () => {
+  const paid = { payment: "later", endDate: "2026-11-30", price: "300.00" };
+  const quoteVersion = "a".repeat(64);
+  assert.equal(registerCollectBody(registerCollectFields(form({ ...paid, quoteVersion }))).quoteVersion, quoteVersion);
+  assert.equal("quoteVersion" in registerCollectBody(registerCollectFields(form({ ...paid, quoteVersion: "" }))), false);
+  assert.equal(registerCollectFields(form({ ...paid, quoteVersion: "short" })), null);
+});
+
 test("the request body carries only the provided fields", () => {
   const full = registerCollectBody(registerCollectFields(form({ phone: "0612345678", pin: "5614" })));
   assert.deepEqual(full, {

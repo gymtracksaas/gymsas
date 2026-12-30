@@ -1542,6 +1542,12 @@ paths:
             schema: { $ref: "#/components/schemas/SettleMembership" }
             example: { price: "200.00", payment: later }
       responses:
+        "200":
+          description: Current detail, only when quoteVersion is no longer current. Nothing was recorded.
+          headers: *cache
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/QuoteChanged" }
         "201":
           description: Recorded amount or replay of the same key and body; live scope rechecked.
           headers: *cache
@@ -3081,6 +3087,7 @@ components:
         price: { $ref: "#/components/schemas/Price" }
         payment: { $ref: "#/components/schemas/PaymentChoice" }
         pin: { $ref: "./payment-periods-api.yaml#/components/schemas/CashCode" }
+        quoteVersion: { $ref: "#/components/schemas/QuoteVersion" }
         confirmedDuplicateIds: { $ref: "#/components/schemas/ConfirmedDuplicateIds" }
     RegisterAndCollectResult:
       type: object
@@ -3112,6 +3119,7 @@ components:
         price: { $ref: "#/components/schemas/Price" }
         payment: { $ref: "#/components/schemas/PaymentChoice" }
         pin: { $ref: "./payment-periods-api.yaml#/components/schemas/CashCode" }
+        quoteVersion: { $ref: "#/components/schemas/QuoteVersion" }
     SettleMembership:
       type: object
       additionalProperties: false
@@ -3120,6 +3128,7 @@ components:
         price: { $ref: "#/components/schemas/Price" }
         payment: { $ref: "#/components/schemas/PaymentChoice" }
         pin: { $ref: "./payment-periods-api.yaml#/components/schemas/CashCode" }
+        quoteVersion: { $ref: "#/components/schemas/QuoteVersion" }
     RecordedMembership:
       type: object
       additionalProperties: false
@@ -3141,7 +3150,7 @@ components:
           type: object
           additionalProperties: false
           description: Current terms of the plan for the requested start date.
-          required: [planId, planName, price, startDate, endDate, planActive]
+          required: [planId, planName, price, startDate, endDate, planActive, siteId, quote]
           properties:
             planId: { $ref: "#/components/schemas/Uuid" }
             planName: { type: string }
@@ -3149,6 +3158,53 @@ components:
             startDate: { $ref: "#/components/schemas/Date" }
             endDate: { $ref: "#/components/schemas/Date" }
             planActive: { type: boolean }
+            siteId: { $ref: "#/components/schemas/Uuid" }
+            quote: { $ref: "#/components/schemas/Quote" }
+    QuoteVersion:
+      type: string
+      pattern: "^[0-9a-f]{64}$"
+      description: >-
+        Version of the detail the person confirmed. When it is no longer the
+        current one, nothing is recorded and the answer is 200 with the new
+        detail. It is not part of the replay comparison.
+    Quote:
+      type: object
+      additionalProperties: false
+      required: [version, lines, totalMinor]
+      description: What the person pays, calculated only by the API in whole centimes.
+      properties:
+        version: { $ref: "#/components/schemas/QuoteVersion" }
+        lines:
+          type: array
+          minItems: 1
+          items:
+            type: object
+            additionalProperties: false
+            required: [kind, label, quantity, unitMinor, amountMinor]
+            properties:
+              kind: { type: string, enum: [membership, discount, insurance, fee] }
+              label:
+                type: [string, "null"]
+                description: Name of the plan. Null when the caller may not read plans.
+              quantity: { type: integer, minimum: 1 }
+              unitMinor: { type: string, pattern: "^-?(0|[1-9][0-9]{0,18})$" }
+              amountMinor: { type: string, pattern: "^-?(0|[1-9][0-9]{0,18})$" }
+        totalMinor: { $ref: "./payment-periods-api.yaml#/components/schemas/MinorUnits" }
+    QuoteChanged:
+      type: object
+      additionalProperties: false
+      required: [quoteChanged]
+      properties:
+        quoteChanged:
+          type: object
+          additionalProperties: false
+          description: Current detail of an amount already agreed. Nothing was recorded.
+          required: [siteId, startDate, endDate, quote]
+          properties:
+            siteId: { $ref: "#/components/schemas/Uuid" }
+            startDate: { $ref: "#/components/schemas/Date" }
+            endDate: { $ref: "#/components/schemas/Date" }
+            quote: { $ref: "#/components/schemas/Quote" }
     CoverageMemberIds:
       type: array
       minItems: 1
@@ -3763,6 +3819,10 @@ components:
         price: { $ref: "#/components/schemas/Price" }
         currency: { type: string, pattern: "^[A-Z]{3}$" }
         isActive: { type: boolean }
+        quote:
+          description: Only in the list. The detail of a new membership of this plan.
+          allOf:
+            - $ref: "#/components/schemas/Quote"
         id: { $ref: "#/components/schemas/Uuid" }
         organizationId: { $ref: "#/components/schemas/Uuid" }
         createdAt: { type: string, format: date-time }
@@ -3914,6 +3974,10 @@ components:
           description: Price agreed when the membership was created. Absent without periods.read.
           allOf:
             - $ref: "./payment-periods-api.yaml#/components/schemas/MinorUnits"
+        quote:
+          description: What a settlement of this membership asks for. Absent without periods.read.
+          allOf:
+            - $ref: "#/components/schemas/Quote"
     HasMore:
       type: boolean
       description: >-

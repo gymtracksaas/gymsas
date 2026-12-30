@@ -48,17 +48,17 @@ import {
 function registrationPayment(body: Record<string, unknown>) {
   if (Object.hasOwn(body, 'payment')) {
     required(body, ['price', 'startDate', 'endDate']);
-    const { pin, price, payment } = paymentChoice(body);
-    return { pin, asked: { startDate: scalar.date(body.startDate), endDate: scalar.date(body.endDate), price, payment } };
+    const { pin, price, payment, confirmedVersion } = paymentChoice(body);
+    return { pin, confirmedVersion, asked: { startDate: scalar.date(body.startDate), endDate: scalar.date(body.endDate), price, payment } };
   }
-  if (Object.hasOwn(body, 'price') || Object.hasOwn(body, 'endDate')) throw new CustomerDomainError('VALIDATION_ERROR');
-  return { pin: body.pin === undefined ? null : cashPin(body.pin), asked: undefined };
+  if (['price', 'endDate', 'quoteVersion'].some((key) => Object.hasOwn(body, key))) throw new CustomerDomainError('VALIDATION_ERROR');
+  return { pin: body.pin === undefined ? null : cashPin(body.pin), confirmedVersion: undefined, asked: undefined };
 }
 
 function registerAndCollectBody(value: unknown) {
   const body = bodyRecord(value, [
     'siteId', 'fullName', 'firstName', 'lastName', 'phone', 'email', 'planId', 'startDate', 'endDate',
-    'price', 'payment', 'pin', 'confirmedDuplicateIds',
+    'price', 'payment', 'pin', 'confirmedDuplicateIds', 'quoteVersion',
   ]);
   required(body, ['siteId', 'planId']);
   const names = createMemberNames(body);
@@ -191,7 +191,9 @@ export class RegisterAndCollectService {
           if (!plan || (!body.asked && !plan.isActive)) conflict();
           const warning = duplicateWarning(selection.duplicates, body.confirmedDuplicateIds);
           if (warning) return warning;
-          const changed = body.asked && changedMembership(plan, body.asked);
+          const changed = body.asked && changedMembership(plan, body.asked, {
+            siteId: body.siteId, confirmedVersion: body.confirmedVersion,
+          });
           if (changed) return changed;
           const startDate = body.startDate ?? siteDate(new Date(), selection.timezone);
           const endDate = membershipEndDate(startDate, plan.durationMonths);

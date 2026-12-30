@@ -1,6 +1,7 @@
 import type { ResponseValidator } from "@/lib/api/customer-api";
 
 import { validatePlanPage } from "../memberships/contracts.ts";
+import { parseQuote, type Quote } from "../_lib/quote.ts";
 import type { ReceiptSummary } from "../deadlines/receipt.ts";
 
 export interface RegistrationPlanOption {
@@ -8,6 +9,7 @@ export interface RegistrationPlanOption {
   name: string;
   price: string;
   durationMonths: number;
+  quote?: Quote;
 }
 
 export const PLAN_OPTIONS_FRESH_MS = 300_000;
@@ -17,12 +19,27 @@ export const PLAN_OPTIONS_LIMIT = 100;
 const PRICE = /^\d+\.\d{2}$/;
 const MINOR = /^\d+$/;
 
+function readableQuote(value: unknown): boolean {
+  if (value === undefined) return true;
+  try {
+    parseQuote(value);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function isRegistrationPlanOptions(value: unknown): value is RegistrationPlanOption[] {
   return Array.isArray(value) && value.every((item) => typeof item === "object" && item !== null
     && "id" in item && typeof item.id === "string"
     && "name" in item && typeof item.name === "string"
     && "price" in item && typeof item.price === "string"
-    && "durationMonths" in item && typeof item.durationMonths === "number");
+    && "durationMonths" in item && typeof item.durationMonths === "number"
+    && (!("quote" in item) || readableQuote(item.quote)));
+}
+
+export function registrationPlanOption({ id, name, price, durationMonths, quote }: RegistrationPlanOption): RegistrationPlanOption {
+  return { id, name, price, durationMonths, ...(quote ? { quote } : {}) };
 }
 
 export function registrationPlanOptionsValidator(organizationId: string): ResponseValidator<RegistrationPlanOption[]> {
@@ -32,7 +49,7 @@ export function registrationPlanOptionsValidator(organizationId: string): Respon
     if (page.items.some((item) => item.organizationId.toLowerCase() !== expected || !item.isActive)) {
       throw new Error("Invalid registration plan options");
     }
-    return page.items.map(({ id, name, price, durationMonths }) => ({ id, name, price, durationMonths }));
+    return page.items.map(registrationPlanOption);
   };
 }
 
@@ -43,7 +60,8 @@ export function samePlanOptions(
   return previous.length === next.length && previous.every((plan, index) => {
     const other = next[index];
     return other !== undefined && plan.id.toLowerCase() === other.id.toLowerCase() && plan.name === other.name
-      && plan.price === other.price && plan.durationMonths === other.durationMonths;
+      && plan.price === other.price && plan.durationMonths === other.durationMonths
+      && plan.quote?.version === other.quote?.version;
   });
 }
 

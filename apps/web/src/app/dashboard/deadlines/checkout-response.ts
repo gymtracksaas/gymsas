@@ -4,12 +4,13 @@ import { MEMBER_GONE_MESSAGE, MEMBER_GONE_UNSAVED_MESSAGE } from "../members/con
 import { formatSiteDateTime } from "../../../lib/format.ts";
 import { validCalendarDate } from "../../../lib/api/timestamp.ts";
 import { parseMembershipSummary, type MembershipSummary } from "../_lib/membership-payment.ts";
+import { quoteField, type QuoteChange } from "../_lib/quote.ts";
 import { cashCodeCopy } from "./cash-code-copy.ts";
 import { cashRecovery } from "./checkout-recovery.ts";
 import { receiptMembership } from "./collection-receipt.ts";
 import { parseRenewalOptions } from "./renewal-contract.ts";
 
-export type CheckoutOutcome<T> = { ok: true; data: T } | { ok: false; message: string; code?: string; failure?: CustomerFailure; uncertain?: true };
+export type CheckoutOutcome<T> = { ok: true; data: T } | { ok: false; message: string; code?: string; failure?: CustomerFailure; uncertain?: true; quoteChange?: QuoteChange };
 
 export const invalid = { ok: false as const, message: "Données invalides. Rouvrez la fiche." };
 export const safeId = (id: string) => /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id);
@@ -145,7 +146,7 @@ function settlementRead(value: unknown) {
   if (typeof row.price !== "string" || !PRICE.test(row.price)) throw Error("Invalid settlement price");
   return {
     id: row.id as string, memberId: row.memberId as string, siteId: row.siteId as string, planId: row.planId as string,
-    startDate: row.startDate, endDate: row.endDate, price: row.price,
+    startDate: row.startDate, endDate: row.endDate, price: row.price, ...quoteField(row.quote),
   };
 }
 
@@ -164,7 +165,7 @@ export function parseCheckoutRead(value: unknown) {
   }
   if (row.ok === true && row.kind === "cash") {
     return { ok: true as const, kind: "cash" as const, period: checkoutPeriod(row.period),
-      receipt: row.receipt === null ? null : checkoutReceipt(row.receipt) };
+      receipt: row.receipt === null ? null : checkoutReceipt(row.receipt), ...quoteField(row.quote) };
   }
   if (row.ok === true && row.kind === "receipt") {
     return { ok: true as const, kind: "receipt" as const, membership: receiptMembership(row.membership) };
