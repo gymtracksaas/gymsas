@@ -85,7 +85,7 @@ export function MembershipForm({ action, organizationId, siteId, sites, memberPi
   const siteName = sites?.find((site) => site.id === currentSiteId)?.name;
   const free = displayPrice === "0.00";
   const effectivePayment = free ? freePlanPaymentChoice(canCollect) : payment;
-  const priceOffered = !editing && Boolean(chosenPlan) && workspace?.canChangePrice === true && effectivePayment === "cash" && !free;
+  const priceOffered = !editing && Boolean(chosenPlan) && (workspace?.canChangePrice === true || priceDraft !== null) && effectivePayment === "cash" && !free;
   const decision = priceDecision(priceOffered ? priceDraft : null, displayPrice);
   const amountToPay = finalPrice(decision, displayTotal);
   const pinShown = !editing && effectivePayment === "cash" && !free && (cashPinRequired || pinDemanded);

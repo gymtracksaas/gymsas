@@ -96,7 +96,7 @@ export default function CheckoutDialog({ capabilities, task, dismiss, onCloseAut
   const canCollectPeriod = capabilities.canCollect && period && !receipt && !period.paymentId && ["unpaid", "overdue"].includes(period.state);
   const importedSettlement = task.kind === "settle" && debtSummary?.imported === true;
   const normalPrice = task.kind === "renew" ? displayPrice : task.kind === "settle" ? settlePrice : period ? priceFromMinor(period.amount) : "";
-  const priceOffered = capabilities.canChangePrice && !done && (task.kind === "cash" ? !!canCollectPeriod
+  const priceOffered = !done && (capabilities.canChangePrice || priceDraft !== null) && (task.kind === "cash" ? !!canCollectPeriod
     : effectivePayment === "cash" && (task.kind === "renew" ? !!plan && !free : !!settlement && !settleFree && !importedSettlement));
   const decision = priceDecision(priceOffered ? priceDraft : null, normalPrice);
   const amountToPay = finalPrice(decision, task.kind === "renew" ? displayTotal : normalPrice);
@@ -196,7 +196,7 @@ export default function CheckoutDialog({ capabilities, task, dismiss, onCloseAut
     if (result.failure === "not-found" && !maybeRecorded.current) setMemberGone(true);
     if (result.code?.startsWith("PRICE_CHANGE_")) setAttempt(undefined);
     setNotice(checkoutRetryNotice(result, maybeRecorded.current));
-    if (kind === "permission" && decision.change && !maybeRecorded.current) setNotice(PRICE_FORBIDDEN_MESSAGE);
+    if (kind === "permission" && fields.priceChange && !maybeRecorded.current) setNotice(PRICE_FORBIDDEN_MESSAGE);
     if (!kind) return;
     const next = cashRecoveryNext(kind);
     if (next === "configure") setPinFallback(true);
@@ -235,7 +235,7 @@ export default function CheckoutDialog({ capabilities, task, dismiss, onCloseAut
       });
       return;
     }
-    const fields = checkoutMutationFields(data, pinShown, lockedFields);
+    const fields = checkoutMutationFields(data, pinShown, lockedFields, decision.change);
     const { pin } = fields;
     form.querySelectorAll<HTMLInputElement>('input[type="password"]').forEach(input => { input.value = ""; });
     setNotice("");
@@ -278,7 +278,7 @@ export default function CheckoutDialog({ capabilities, task, dismiss, onCloseAut
           if (!chosenPayment) return;
           const result = await settleMembership(org, key, task.row.membershipId, { price: settlement.price, payment: chosenPayment,
             ...(settlement.quote ? { quoteVersion: settlement.quote.version } : {}),
-            ...(decision.change ? { priceChange: decision.change } : {}) }, pin);
+            ...(fields.priceChange ? { priceChange: fields.priceChange } : {}) }, pin);
           if (!result.ok) {
             handleFailure(fields, result);
             return;
@@ -288,7 +288,7 @@ export default function CheckoutDialog({ capabilities, task, dismiss, onCloseAut
             ? "Abonnement enregistré non payé du " + formatSiteDate(settlement.startDate) + " au " + formatSiteDate(settlement.endDate) + "."
             : "Paiement enregistré pour l’abonnement du " + formatSiteDate(settlement.startDate) + " au " + formatSiteDate(settlement.endDate) + ".");
         } else if (operation === "collection" && task.kind === "cash" && task.row.periodId && period) {
-          const result = await collectCash(org, key, task.row.periodId, period.amount, pin, periodQuote?.version, decision.change);
+          const result = await collectCash(org, key, task.row.periodId, period.amount, pin, periodQuote?.version, fields.priceChange);
           if (!result.ok) {
             handleFailure(fields, result);
             return;

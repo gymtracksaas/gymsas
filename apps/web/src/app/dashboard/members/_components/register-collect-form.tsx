@@ -185,7 +185,7 @@ export function RegisterCollectForm({
   const previewToday = siteToday(selectedSite?.timezone ?? MOROCCO_TIME_ZONE);
   const previewRenewalFrom = preview && preview.renewalFrom && previewToday && preview.renewalFrom >= previewToday ? preview.renewalFrom : "";
   const workspace = useCheckoutWorkspace();
-  const priceOffered = Boolean(plan) && workspace?.canChangePrice === true && effectivePayment === "cash" && !free;
+  const priceOffered = Boolean(plan) && (workspace?.canChangePrice === true || priceDraft !== null) && effectivePayment === "cash" && !free;
   const decision = priceDecision(priceOffered ? priceDraft : null, displayPrice);
   const amountToPay = finalPrice(decision, displayTotal);
   const codeSavedVersion = workspace?.codeSavedVersion ?? 0;

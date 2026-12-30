@@ -69,7 +69,7 @@ export function postedPriceChange(data: FormData, payment: PaymentChoice | null)
   if (posted === null && reason === null) return undefined;
   if (typeof posted !== "string" || typeof reason !== "string" || payment !== "cash") return null;
   const price = typedPrice(posted);
-  const written = reason.trim();
+  const written = reason.replaceAll("\r\n", "\n").trim();
   return price && written && written.length <= PRICE_REASON_LIMIT ? { price, reason: written } : null;
 }
 

@@ -53,6 +53,8 @@ test("a posted price needs its reason and a payment in cash", () => {
   const posted = { finalPrice: "250,5", priceReason: ` ${REASON} ` };
   assert.equal(postedPriceChange(data({}), "cash"), undefined);
   assert.deepEqual(postedPriceChange(data(posted), "cash"), { price: "250.50", reason: REASON });
+  const long = `${"a".repeat(250)}\r\n${"b".repeat(249)}`;
+  assert.equal(postedPriceChange(data({ ...posted, priceReason: long }), "cash").reason.length, 500, "a line break counts once, as in the field");
   assert.equal(postedPriceChange(data(posted), "later"), null);
   assert.equal(postedPriceChange(data({ finalPrice: "250" }), "cash"), null);
   assert.equal(postedPriceChange(data({ ...posted, priceReason: " " }), "cash"), null);
