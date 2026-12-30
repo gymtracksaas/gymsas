@@ -159,8 +159,7 @@ export async function MemberProfileScreen({ params, searchParams, inDialog = fal
       firstHref={sectionHref(membershipOffset, periodOffset)} hasAnchor={insuranceAfterId !== undefined}
       nextHref={member.insuranceHistory.nextAfterId ? `${sectionHref(membershipOffset, periodOffset)}&insuranceAfterId=${encodeURIComponent(member.insuranceHistory.nextAfterId)}` : null}
     /> : null}
-    {member.insuranceEnabled && !isArchived && member.status === "active" && canCollectCash(organization)
-      && (member.insuranceSummary?.status === "unpaid" || member.insuranceSummary?.status === "expired")
+    {member.insuranceDue && !isArchived && canCollectCash(organization)
       ? <CollectInsurance organizationId={organizationId} memberId={member.id} siteId={member.siteId} cashPinRequired={organization.cashPinRequired} /> : null}
     {member.feeHistory && (member.feesAvailable || member.feeHistory.items.length > 0 || feeAfterId) ? <section className="space-y-2 rounded-lg border p-3" aria-label="Frais payés">
       <h2 className="font-semibold">Frais payés</h2>

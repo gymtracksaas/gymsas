@@ -168,6 +168,8 @@ describe('setup checklist on real PostgreSQL', () => {
     await edit({ ...terms, priceMinor: '2500' }).expect(200);
     await edit({ ...terms, priceMinor: '2500' }).expect(200);
     await edit({ ...terms, priceMinor: '2500' }, manager).expect(403);
+    await memberApi(app, other.owner, other.org).patch(`/fees/${feeId}`).send({ ...terms, priceMinor: '1' }).expect(404);
+    expect(await admin`SELECT price_minor::text AS price FROM app.organization_fees WHERE id = ${feeId}`).toEqual([{ price: '2500' }]);
     await admin`INSERT INTO app.organization_fees(organization_id,name,price_minor,active)
       SELECT ${gym.org}, 'Frais ' || slot, 1000, true FROM generate_series(1,19) slot`;
     await add({ ...terms, name: 'Casier' }).expect(409);

@@ -1,14 +1,15 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { NativeSelect } from "@/components/ui/select";
 import { currentSessionRevision } from "@/lib/auth/session-revision";
 import { markDashboardDataChanged } from "@/lib/view-data/route-freshness";
 import { insurancePriceMinor, type InsuranceSettings } from "./contracts";
 import { saveInsuranceAction } from "./actions";
+import { InsurancePriceField } from "./insurance-price-field";
 
 const examples = {
   once: "Payée le 15 mars 2027 : valable à vie.",
@@ -31,6 +32,8 @@ export function InsuranceForm({ initial, organizationId, readOnly }: {
   const [pending, setPending] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [priceError, setPriceError] = useState<string | null>(null);
+  const priceInput = useRef<HTMLInputElement>(null);
   const [uncertain, setUncertain] = useState(false);
   const dirty = JSON.stringify(settings) !== JSON.stringify(saved) || price !== amountInput(saved.priceMinor);
 
@@ -39,12 +42,14 @@ export function InsuranceForm({ initial, organizationId, readOnly }: {
     if (pending || readOnly || uncertain || !dirty) return;
     const minor = insurancePriceMinor(price);
     if ((settings.enabled || price.trim() !== "") && minor === null) {
-      setError("Le prix doit être strictement supérieur à 0 MAD (deux décimales maximum).");
+      setPriceError("Le prix doit être strictement supérieur à 0 MAD (deux décimales maximum).");
+      priceInput.current?.focus();
       return;
     }
     const revision = currentSessionRevision();
     setPending(true);
     setError(null);
+    setPriceError(null);
     setNotice(null);
     try {
       const result = await saveInsuranceAction(organizationId, { ...settings, priceMinor: minor });
@@ -82,6 +87,7 @@ export function InsuranceForm({ initial, organizationId, readOnly }: {
                 setSettings({ ...saved, enabled: false });
                 setPrice(amountInput(saved.priceMinor));
                 setError(null);
+                setPriceError(null);
               }
             }} />
             Activer l’assurance
@@ -89,27 +95,26 @@ export function InsuranceForm({ initial, organizationId, readOnly }: {
           {settings.enabled ? <>
             <div className="flex flex-col gap-2">
               <Label htmlFor="insurance-kind">Type d’assurance</Label>
-              <select id="insurance-kind" className="border-input bg-background min-h-11 rounded-md border px-3 text-sm" value={settings.kind} onChange={(event) => {
+              <NativeSelect id="insurance-kind" value={settings.kind} onChange={(event) => {
                 const kind = event.target.value;
                 if (kind === "once" || kind === "yearly" || kind === "calendar") setSettings({ ...settings, kind });
               }}>
                 <option value="once">Une seule fois</option>
                 <option value="yearly">12 mois</option>
                 <option value="calendar">Année civile</option>
-              </select>
+              </NativeSelect>
               <p className="text-sm text-muted-foreground">{examples[settings.kind]}</p>
             </div>
-            <div className="flex flex-col gap-2">
-              <Label htmlFor="insurance-price">Prix (MAD)</Label>
-              <Input id="insurance-price" inputMode="decimal" className="min-h-11" value={price} onChange={(event) => setPrice(event.target.value)} aria-describedby="insurance-price-hint" />
-              <p id="insurance-price-hint" className="text-sm text-muted-foreground">Strictement supérieur à 0 MAD.</p>
-            </div>
+            <InsurancePriceField error={priceError} inputRef={priceInput} value={price} onChange={(value) => {
+              setPrice(value);
+              setPriceError(null);
+            }} />
             <div className="flex flex-col gap-2">
               <Label htmlFor="insurance-required">Conditions</Label>
-              <select id="insurance-required" className="border-input bg-background min-h-11 rounded-md border px-3 text-sm" value={settings.required ? "required" : "optional"} onChange={(event) => setSettings({ ...settings, required: event.target.value === "required" })}>
+              <NativeSelect id="insurance-required" value={settings.required ? "required" : "optional"} onChange={(event) => setSettings({ ...settings, required: event.target.value === "required" })}>
                 <option value="optional">Facultative</option>
                 <option value="required">Obligatoire</option>
-              </select>
+              </NativeSelect>
             </div>
           </> : <p className="text-sm text-muted-foreground">L’assurance est désactivée. Les assurances déjà payées sont conservées.</p>}
         </fieldset>

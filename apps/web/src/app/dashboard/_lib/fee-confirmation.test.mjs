@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parseFeeConfirmation, postedFees, parsePaidFees, feesTotal } from "./fee-confirmation.ts";
+import { feeQuantities, parseFeeConfirmation, postedFees, parsePaidFees, feesTotal } from "./fee-confirmation.ts";
 import { receiptPriceLines } from "../deadlines/receipt.ts";
 
 const id = "00000000-0000-4000-8000-000000000001";
@@ -21,6 +21,14 @@ test("fee confirmation preserves bounded terms and exact quantities, refuses mal
   assert.deepEqual(postedFees(data), { feeSelections: [{id,quantity:2}], feeVersion: version, feeAmountMinor:"6000" });
   data.set("feeAmountMinor","-1");
   assert.equal(postedFees(data), null);
+});
+
+test("chosen fees survive a new price or payment, required fees stay and removed fees leave", () => {
+  const other = "00000000-0000-4000-8000-000000000002";
+  const once = { ...candidate, id: other, required: true, repeatable: false };
+  assert.deepEqual(feeQuantities([candidate, once], {}), { [id]: 0, [other]: 1 });
+  assert.deepEqual(feeQuantities([{ ...candidate, priceMinor: "4000" }, once], { [id]: 3, [other]: 4 }), { [id]: 3, [other]: 1 });
+  assert.deepEqual(feeQuantities([once], { [id]: 3, [other]: 0 }), { [other]: 1 });
 });
 
 test("a mixed or standalone fee receipt never labels extras as membership income", () => {

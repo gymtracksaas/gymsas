@@ -33,10 +33,23 @@ describe('insurance collection decision', () => {
     expect(insuranceCollection(required, { ...base, coverage: [lifetime] })).toEqual({ status: 'covered' });
     expect(insuranceCollection(required, { ...base, coverage: [{ ...lifetime, cancelled: true }] })).toMatchObject({ status: 'due' });
   });
-  it('refuses a new purchase that would overlap paid future cover', () => {
-    expect(() => insuranceCollection(required, { ...base, coverage: [
-      { startsOn: '2027-03-21', endsOn: '2028-03-20', cancelled: false },
-    ] })).toThrow();
+  it('sells nothing that would overlap paid future cover and never blocks the membership', () => {
+    const coverage = [{ startsOn: '2027-03-21', endsOn: '2028-03-20', cancelled: false }];
+    for (const selected of [false, true]) {
+      expect(insuranceCollection(required, { ...base, coverage, selected })).toEqual({ status: 'unavailable' });
+    }
+  });
+  it('renews alone during the last 30 days, once, and continues after the current end', () => {
+    const current = { startsOn: '2026-03-15', endsOn: '2027-03-14', cancelled: false };
+    const alone = { ...base, membershipStartsOn: null, selected: true };
+    expect(insuranceCollection(required, { ...alone, paidOn: '2027-03-01', coverage: [current] }))
+      .toMatchObject({ status: 'due', startsOn: '2027-03-15', endsOn: '2028-03-14' });
+    expect(insuranceCollection(required, { ...alone, paidOn: '2027-02-12', coverage: [current] })).toMatchObject({ status: 'due' });
+    expect(insuranceCollection(required, { ...alone, paidOn: '2027-02-11', coverage: [current] })).toEqual({ status: 'covered' });
+    expect(insuranceCollection(required, { ...alone, paidOn: '2027-03-01', coverage: [
+      current, { startsOn: '2027-03-15', endsOn: '2028-03-14', cancelled: false },
+    ] })).toEqual({ status: 'covered' });
+    expect(insuranceCollection(required, { ...alone, paidOn: '2027-03-01', coverage: [{ ...current, endsOn: null }] })).toEqual({ status: 'covered' });
   });
 });
 

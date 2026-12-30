@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/select";
-import { decimalFeePrice, feePriceText, type Fee } from "./contracts";
+import { decimalFeePrice, feePriceText, feeSubmitLabel, type Fee } from "./contracts";
 import { saveFeeAction } from "./actions";
 
 const examples = ["Inscription", "Carte", "Casier"];
@@ -29,7 +29,8 @@ export function FeeForm({ initial, organizationId, readOnly }: { initial?: Fee; 
       const result = await saveFeeAction(organizationId, initial?.id ?? null, { name, priceMinor, required, repeatable, active });
       if (!result.ok) return setNotice({ error: true, text: result.message });
       setNotice({ error: false, text: "Frais enregistré." });
-      if (!initial) { setName(""); setPrice(""); setRequired(false); setRepeatable(false); setActive(true); }
+      if (initial) { setName(result.fee.name); setPrice(feePriceText(result.fee.priceMinor)); }
+      else { setName(""); setPrice(""); setRequired(false); setRepeatable(false); setActive(true); }
       router.refresh();
     });
   }
@@ -62,7 +63,8 @@ export function FeeForm({ initial, organizationId, readOnly }: { initial?: Fee; 
         </NativeSelect>
       </label> : null}
     </fieldset>
-    {!readOnly ? <Button type="submit" size="operational" disabled={pending}>{pending ? "Enregistrement…" : initial && !active ? "Arrêter le frais" : "Enregistrer"}</Button> : null}
+    {required ? <p className="text-sm text-muted-foreground">Un frais obligatoire est ajouté au premier abonnement d’un nouveau membre inscrit dans GymTrack.</p> : null}
+    {!readOnly ? <Button type="submit" size="operational" disabled={pending}>{pending ? "Enregistrement…" : feeSubmitLabel(initial?.active, active)}</Button> : null}
     {notice ? <p className={notice.error ? "text-sm text-danger-foreground" : "text-sm text-muted-foreground"} role={notice.error ? "alert" : "status"}>{notice.text}</p> : null}
   </form>;
 }

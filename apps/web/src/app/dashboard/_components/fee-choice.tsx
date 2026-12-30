@@ -2,21 +2,21 @@
 
 import { useState } from "react";
 import { formatMad } from "@/lib/format";
-import type { FeeConfirmation, FeeFields } from "../_lib/fee-confirmation";
+import { feeQuantities, type FeeConfirmation, type FeeFields } from "../_lib/fee-confirmation";
 
 export function useFeeChoice(confirmation: FeeConfirmation | undefined) {
-  const [draft, setDraft] = useState<{ version: string; quantities: Record<string, number> }>();
+  const [picked, setPicked] = useState<Record<string, number>>({});
   const choices = confirmation?.choices ?? [];
-  const quantities = draft?.version === confirmation?.version && draft ? draft.quantities
-    : Object.fromEntries(choices.filter(fee => fee.required).map(fee => [fee.id, 1]));
+  const quantities = feeQuantities(choices, picked);
   const selections = choices.flatMap(fee => (quantities[fee.id] ?? 0) > 0 ? [{ id: fee.id, quantity: quantities[fee.id]! }] : []);
   const totalMinor = choices.reduce((sum, fee) => sum + BigInt(quantities[fee.id] ?? 0) * BigInt(fee.priceMinor), BigInt(0)).toString();
   const fields: FeeFields = { feeSelections: selections, ...(confirmation ? { feeVersion: confirmation.version, feeAmountMinor: totalMinor } : {}) };
   return { choices, quantities, totalMinor, fields, selected: selections.length > 0,
+    clear: () => setPicked({}),
     pick: (id: string, quantity: number) => {
       const fee = choices.find(item => item.id === id);
       if (!confirmation || !fee || !Number.isInteger(quantity) || quantity < (fee.required ? 1 : 0) || quantity > (fee.repeatable ? 999 : 1)) return;
-      setDraft({ version: confirmation.version, quantities: { ...quantities, [id]: quantity } });
+      setPicked(current => ({ ...current, [id]: quantity }));
     },
   };
 }
@@ -42,7 +42,7 @@ export function FeeChoice({ choice, canCollect, disabled }: { choice: ReturnType
         </label>
         {fee.noPayment ? <p className="text-xs text-muted-foreground">Aucun paiement enregistré</p> : null}
         {fee.repeatable && quantity > 0 ? <label className="flex flex-wrap items-center gap-2">Quantité
-          <input className="w-24 rounded border border-border bg-background px-2 py-2" type="number" min={1} max={999} value={quantity} onChange={event => choice.pick(fee.id, Number(event.target.value))} aria-label={`Quantité · ${fee.name}`} />
+          <input className="w-24 rounded border border-border bg-background px-2 py-2" type="number" min={1} max={999} value={quantity} onChange={event => { if (Number(event.target.value) >= 1) choice.pick(fee.id, Number(event.target.value)); }} aria-label={`Quantité · ${fee.name}`} />
           <span>{formatMad((BigInt(quantity) * BigInt(fee.priceMinor)).toString())}</span>
         </label> : null}
       </div>;

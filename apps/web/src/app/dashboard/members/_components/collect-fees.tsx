@@ -13,7 +13,7 @@ export function CollectFees({ organizationId, memberId, siteId, cashPinRequired 
   organizationId: string; memberId: string; siteId: string; cashPinRequired: boolean;
 }) {
   const router = useRouter();
-  const [key] = useState(() => crypto.randomUUID());
+  const [key, setKey] = useState(() => crypto.randomUUID());
   const [answer, setAnswer] = useState<FeeAnswer>();
   const [notice, setNotice] = useState("");
   const [pin, setPin] = useState("");
@@ -35,18 +35,25 @@ export function CollectFees({ organizationId, memberId, siteId, cashPinRequired 
           if ("code" in result && result.code === "CASH_CODE_REQUIRED") setPinFallback(true);
           return;
         }
-        setAnswer(result.data); setNotice(""); setLocked(undefined);
+        setNotice(quote && "feeConfirmation" in result.data ? "Les frais ont changé. Rien n’a été encaissé. Vérifiez votre choix." : "");
+        setAnswer(result.data); setLocked(undefined);
       } catch {
         setLocked(fields); setNotice("Résultat non confirmé. Réessayez avec la même demande.");
       }
     });
+  }
+  function finish() {
+    setKey(crypto.randomUUID());
+    setAnswer(undefined);
+    choice.clear();
+    router.refresh();
   }
   return <section aria-label="Encaisser des frais" className="space-y-2 rounded-lg border p-3">
     {receipt ? <div role="status" className="space-y-1 text-sm">
       <p className="font-semibold">Reçu d’encaissement · {formatMad(receipt.amountMinor)}</p>
       {receipt.fees.map(fee => <p key={fee.id}>{fee.name} · {fee.quantity} × {formatMad(fee.unitMinor)} = {formatMad(fee.amountMinor)}</p>)}
       <p className="break-all">Paiement {receipt.id}</p>
-      <Button type="button" size="operational" onClick={() => router.refresh()}>Terminer</Button>
+      <Button type="button" size="operational" onClick={finish}>Terminer</Button>
     </div> : <>
       {quote && <FeeChoice choice={choice} canCollect disabled={pending || !!locked} />}
       {quote?.choices.length === 0 ? <p>Aucun frais disponible.</p> : null}

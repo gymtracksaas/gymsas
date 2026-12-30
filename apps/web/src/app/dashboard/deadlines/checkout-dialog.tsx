@@ -32,7 +32,7 @@ import { onlyOffersChanged } from "../_lib/offers";
 import { PriceChangeField } from "../_components/price-change-field";
 import { finalPrice, PRICE_FORBIDDEN_MESSAGE, priceDecision, type PriceDraft } from "../_lib/price-change";
 import { dayAfter, type Quote, type QuoteChange } from "../_lib/quote";
-import { extrasTotal, InsuranceChoice, useInsuranceChoice } from "../_components/insurance-choice";
+import { extrasSubmitLabel, InsuranceChoice, useInsuranceChoice } from "../_components/insurance-choice";
 import { MembershipChangedNotice, QuoteChangedNotice, QuoteLines } from "../_components/quote-detail";
 
 type Loaded<F extends (...args: never[]) => Promise<unknown>> =
@@ -83,7 +83,6 @@ export default function CheckoutDialog({ capabilities, task, dismiss, onCloseAut
   const plan = options?.plans.find(item => item.id === planId);
   const planChange = changed?.planId.toLowerCase() === planId.toLowerCase() ? changed : null;
   const changedMatch = planChange?.startDate === start ? planChange : null;
-  const insuranceChoice = useInsuranceChoice(changedMatch?.insuranceConfirmation, changedMatch?.feeConfirmation ?? quoteChange?.feeConfirmation);
   const displayPrice = planChange?.price ?? plan?.price ?? "";
   const { offer, offers, pickOffer, quote: renewalQuote } = useOfferChoice({ change: planChange, plan });
   const displayTotal = renewalQuote ? priceFromMinor(renewalQuote.totalMinor) : displayPrice;
@@ -105,6 +104,9 @@ export default function CheckoutDialog({ capabilities, task, dismiss, onCloseAut
     : effectivePayment === "cash" && (task.kind === "renew" ? !!plan && !free && !offer : !!settlement && !settleFree && !importedSettlement));
   const decision = priceDecision(priceOffered ? priceDraft : null, normalPrice);
   const amountToPay = finalPrice(decision, task.kind === "renew" ? displayTotal : normalPrice);
+  const insuranceChoice = useInsuranceChoice(changedMatch?.insuranceConfirmation, { payment: task.kind === "cash" ? "cash" : effectivePayment, amount: amountToPay, offerId: offer?.id },
+    changedMatch?.feeConfirmation ?? quoteChange?.feeConfirmation);
+  const extrasLabel = task.kind === "renew" ? extrasSubmitLabel(insuranceChoice) : task.kind === "cash" ? extrasSubmitLabel(insuranceChoice, "Confirmer les ") : null;
   const debtNotice = membershipDebtNotice(debtSummary);
   const showCode = task.kind === "code" || codeMode;
   const permissionDenied = recovery === "permission";
@@ -332,11 +334,11 @@ export default function CheckoutDialog({ capabilities, task, dismiss, onCloseAut
     receipt ? "Reçu d’encaissement" : "Confirmer l’encaissement";
   const submitLabel = showCode ? cashCodeCopy.save : lockedFields ? "Vérifier le résultat" : !decision.ready ? "Compléter le nouveau prix" :
     task.kind === "renew" || task.kind === "settle"
-      ? (task.kind === "renew" && insuranceChoice.selected ? `Encaisser · ${formatPrice(extrasTotal(insuranceChoice, amountToPay, effectivePayment))}`
+      ? (extrasLabel ? extrasLabel
         : effectivePayment && displayTotal && task.kind === "renew" ? paymentSubmitLabel(effectivePayment, amountToPay, free)
         : effectivePayment && settlePrice && task.kind === "settle" ? paymentSubmitLabel(effectivePayment, amountToPay, settleFree)
           : "Choisir le paiement")
-      : "Confirmer les " + formatPrice(insuranceChoice.fee.selected ? extrasTotal(insuranceChoice, amountToPay, "cash") : amountToPay);
+      : extrasLabel ?? "Confirmer les " + formatPrice(amountToPay);
   return <Dialog open onOpenChange={open => { if (!open && !pending && !lockedFields) close(); }}>
     <DialogContent onCloseAutoFocus={onCloseAutoFocus} lang="fr-MA" className="sm:max-w-md">
       <DialogHeader

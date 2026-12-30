@@ -1,6 +1,6 @@
 import { date } from '../customer-domain/validation/scalars.js';
 import type { InsuranceSettings } from '../gym-details/gym-details.validation.js';
-import { conflict } from '../payments/calendar.js';
+import { addCalendarDays, conflict } from '../payments/calendar.js';
 import { payloadHash } from '../payments/idempotency.js';
 import type { Quote } from '../payments/quote.js';
 import { insuranceWindow } from './insurance-window.js';
@@ -17,6 +17,8 @@ type DueInsurance = {
 };
 export type InsuranceCollection = { status: 'disabled' | 'covered' | 'unavailable' } | DueInsurance;
 
+export const INSURANCE_RENEWAL_DAYS = 30;
+
 export function insuranceCollection(settings: InsuranceSettings, input: {
   paidOn: string;
   membershipStartsOn: string | null;
@@ -27,8 +29,12 @@ export function insuranceCollection(settings: InsuranceSettings, input: {
   const paidOn = date(input.paidOn);
   const target = input.membershipStartsOn === null ? paidOn : date(input.membershipStartsOn);
   const active = input.coverage.filter(period => !period.cancelled);
-  if (active.some(period => period.startsOn <= target && (period.endsOn === null || period.endsOn >= target))) {
-    return { status: 'covered' };
+  const covering = active.find(period => period.startsOn <= target && (period.endsOn === null || period.endsOn >= target));
+  if (covering) {
+    const { endsOn } = covering;
+    const renewable = input.membershipStartsOn === null && endsOn !== null
+      && endsOn <= addCalendarDays(paidOn, INSURANCE_RENEWAL_DAYS) && !active.some(period => period.startsOn > endsOn);
+    if (!renewable) return { status: 'covered' };
   }
   const previous = active.filter(period => period.startsOn <= target)
     .sort((left, right) => right.startsOn.localeCompare(left.startsOn))[0];
@@ -37,10 +43,7 @@ export function insuranceCollection(settings: InsuranceSettings, input: {
     paidOn, membershipStartsOn: input.membershipStartsOn, latestEndsOn: previous?.endsOn,
   });
   if (active.some(period => (window.endsOn === null || period.startsOn <= window.endsOn)
-    && (period.endsOn === null || period.endsOn >= window.startsOn))) {
-    if (settings.required || input.selected) conflict();
-    return { status: 'unavailable' };
-  }
+    && (period.endsOn === null || period.endsOn >= window.startsOn))) return { status: 'unavailable' };
   return {
     status: 'due', required: settings.required, selected: settings.required || input.selected,
     kind: settings.kind, priceMinor: settings.priceMinor, ...window,
