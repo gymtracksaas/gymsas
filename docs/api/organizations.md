@@ -211,8 +211,10 @@ Owner-only routes (`Cache-Control: private, no-store`):
   the heavy lane with a 60-second limit. It checks the Owner again and reads 2,000 rows
   at a time from a cursor, one after the other, so daily work keeps the other
   connections.
-- A last write checks the Owner again and adds `settings.data_exported` to
-  [Historique](history.md). If it fails, no file is sent.
+- A last write checks the Owner again, refuses with `409 GYM_EXPORT_OUTDATED` when a
+  member import of the gym started an undo after the export snapshot began, and adds
+  `settings.data_exported` to [Historique](history.md). If it fails, no file is sent; the
+  Owner prepares the export again, without the removed members.
 - An advisory lock allows one export at a time for each gym (`409 GYM_EXPORT_RUNNING`).
   A ZIP above 50 MB is refused (`413 GYM_EXPORT_TOO_LARGE`).
 - A suspended gym can export. Its announcements stay closed by row security, so that
@@ -226,8 +228,9 @@ Owner-only routes (`Cache-Control: private, no-store`):
 - What the gym paid to Gymtrack comes from `private.owner_gym_subscription_payments` and
   `private.owner_gym_subscription_extensions`. They answer the current Owner only, and never
   return the notes, reasons or names of our administrators.
-- Photos, passwords, cash codes, account identifiers and old personal values of the
-  history are not included.
+- Photos, passwords, cash codes, account identifiers, old personal values of the history
+  and member import undo columns are not included. The history file labels an undone
+  import `Import annulé` and shows its removed and kept member counts.
 
 The [inventory](../../scripts/db/gym-export.json) decides which tables belong to the
 export. `export-files.spec.ts` fails when an included table is not read and no reason is

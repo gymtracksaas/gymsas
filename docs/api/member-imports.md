@@ -43,9 +43,15 @@ created it, and its rows are visible only through that draft.
 - `GET /member-imports/drafts/{draftId}/result` returns the result: `status` (`importing`
   or `imported`), `running`, `canContinue`, `blockedReason`, fixed `confirmedAt` and
   `expiresAt`, `expired`, frozen `previewCounts`, live `counts` (`imported`, `refused`,
-  `skipped`, `waiting`), `freePlaces` and `refusedCsvAvailable`. Opening the result
+  `skipped`, `waiting`), `freePlaces`, `refusedCsvAvailable` and `undo`. Opening the result
   directly reads this state once; the screen polls nothing and refreshes only on
   **Actualiser**.
+- `GET /member-imports/drafts/{draftId}/undo-preview?group=kept|removable&after=0` returns
+  the read-only undo preview: counts, reasons and one page of at most 50 members. It uses
+  the same guards and headers as the result and continue routes.
+- `POST /member-imports/drafts/{draftId}/undo` removes untouched imported members in groups
+  of at most 200 and returns the current result. It uses the same guards and headers as the
+  result and continue routes.
 - `GET /member-imports/drafts/{draftId}/refused.csv` streams refused rows for correction
   and upload again.
 
@@ -151,6 +157,70 @@ into a duplicate name after draft creation refuses the row. The runtime role can
 dates with PATCH. If the coverage insert does not return the group's dated row count, the
 whole group rolls back and a retry decides again.
 
+## Undo an import
+
+Only the live Owner who created a confirmed import can undo it. The window ends at the
+earlier of 24 hours after the last group saved a member (`last_saved_at`) and 192 hours
+after confirmation (`confirmed_at + 192 hours`). Every group that inserts members moves
+`last_saved_at`. The result field `undo` is `{ state, availableUntil, removed, kept }` with
+`state` one of `none`, `available`, `started` or `done`. `availableUntil` is null when the
+undo is not available or already done. Undo is an additive result field: the other result
+fields, counts, confirmation, member limit rules and code assignment do not change.
+
+The preview and undo check the same authorization as the result route and answer the same
+errors: a non-Owner or another gym's Owner gets `403 FORBIDDEN`, a missing draft or another
+Owner's draft gets `404 NOT_FOUND`, an inactive gym gets `409 ORGANIZATION_NOT_ACTIVE`, and
+a passed deadline gets `409 IMPORT_UNDO_EXPIRED`. The undo route also answers
+`409 BUSINESS_CONFLICT` while the import runs. An Owner without access to the target
+organization still gets `403`.
+
+The preview lists every imported member of the draft still present. A member is kept, with
+the first matching reason, when someone changed or used it:
+
+- `payment`: a membership period or payment exists.
+- `archive`: the member is archived or has an archive event.
+- `move`: a site move exists.
+- `message`: a reminder exists.
+- `group`: a site closure extension exists, even if the closure was undone.
+- `edit`: the member was updated, has a photo, has a history line with a category, or has a
+  membership other than exactly one unchanged active imported membership.
+
+`removable` counts untouched members, `kept` counts the others, `keptByReason` counts each
+reason, and `members` returns up to 50 members with code greater than `after` in member-code
+order; `hasMore` is true when more remain. `group=kept` returns kept
+members with their reason; `group=removable` returns members that can be removed with a
+null reason. After an undo has started the preview still lists the remaining members; after
+it is done it lists the kept members.
+
+Undo works in groups of at most 200, one short transaction per group, for at most 11
+groups per call. The first group deletes all draft rows of the import, including refused
+duplicates, marks the draft imported and clears its run lease and waiting count, and sets
+`undo_started_at`. Each group locks the next 200 imported members by member code in one
+statement and checks the reasons again in a new statement, so a colleague's concurrent
+edit, payment or message makes the undo wait and keeps the member. Untouched members are
+deleted with their memberships; history personal values and auto-archive work follow by
+cascade. Any other foreign key still blocks the delete, and a colleague who reaches a
+member a moment after its deletion gets `404 NOT_FOUND`, not `500`. Duplicate matches in
+other open drafts of the same gym are cleaned when they point to a removed member, and a
+duplicate row left with no match becomes ready. Codes of removed members are never reused.
+
+When fewer than 200 members were locked, the same group stores `undo_removed_count` and
+`undo_kept_count`, sets `undone_at` and finishes. In that transaction it writes one
+`member_import.undone` history line in the `member` category with `siteId` and metadata
+`removed` and `kept`, and one notification to the gym's live owners with event key
+`member_import.undone:<draftId>`, message `Import annulé : N membres retirés, M conservés.`
+and the same link as the completed import. A repeat or concurrent second call receives the
+same result without a second line or notification. After an undo, the result keeps the
+original imported, refused and skipped counts, sets waiting to 0, and reports
+`canContinue: false` with no blocked reason. If the gym is suspended or the deadline passes
+after an undo has started between groups, the call returns the result with
+`undo.state: "started"` and the removed count so far; the screen shows **Annulation non
+terminée** while the deadline remains and offers **Reprendre l’annulation**.
+
+During a gym data export, an undo started after the export snapshot makes the final write
+refuse the export with `409 GYM_EXPORT_OUTDATED`, so a file with removed members is never
+sent. The next export excludes them.
+
 ## Refused rows CSV
 
 The refused CSV is built from refused rows only, in file order. It is UTF-8 with BOM,
@@ -213,3 +283,8 @@ with `siteId` and `resourceId` set to the draft ID. Its metadata and `importResu
 only `imported`, `refused`, `skipped` and `waiting`; `importSummary` stays null. Paused,
 running, expired or repeatedly confirmed imports write no line until they complete, and
 the same import never writes a second completion line or notification.
+
+Undoing an import writes one `member_import.undone` line in the `member` category with
+`siteId` and `resourceId` set to the draft ID. Its metadata holds only `removed` and
+`kept`; it keeps no name, phone, email or reason. The same undo never writes a second line
+or notification, including repeated or concurrent calls.
