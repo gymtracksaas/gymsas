@@ -77,7 +77,7 @@ export function SetupChecklistCard({
   return (
     <section aria-labelledby="setup-checklist-heading" className="flex min-w-0 flex-col gap-2 rounded-3xl bg-muted p-2">
       <div className="flex min-w-0 flex-wrap items-start justify-between gap-2 px-3.5 pt-1 max-sm:px-2">
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0 flex-1 max-sm:basis-full">
           <h2 className={cn(SECTION_TITLE_CLASS, "max-sm:text-[17px] lg:max-wide:text-base")} id="setup-checklist-heading" lang={activeLanguage.lang}>
             {setupChecklistCopy.title[language]}
           </h2>
