@@ -68,6 +68,10 @@ The table enables and forces RLS. Its restrictive credential-gate policy and Own
 
 The migration is backward-compatible with the old web. The API adds an optional `setupChecklist` line to the existing dashboard stream and `PATCH /setup-checklist`; deploy the API before the web. Old web ignores the extra stream line, and new web treats a missing line as no checklist. Hidden summaries and non-Owner dashboards keep their previous statement counts; a visible Owner checklist adds one bounded statement.
 
+## Offers
+
+The additive migration `20261230233000` creates `app.offers` and `app.offer_plans` and adds `skipped_offers` (default `false`) to `app.organization_setup_checklists`. Both tables force RLS: staff of the gym read, only the Owner of an active gym writes. Foreign keys on `(organization_id, id)` keep an offer and its plans in one gym. No existing row or grant changes, so the old API and Web keep working. Apply it before the API ([rules](api/offers.md)).
+
 ## Dashboard cash projection maintenance
 
 The additive migration `20261219090000_dashboard_cash_projection.sql` adds the dashboard-only cash projection (`app.dashboard_cash_collectors`, `app.dashboard_cash_daily`, `app.dashboard_cash_site_state`). Payments and reversals maintain it atomically through write triggers keyed by collection site; the runtime role holds SELECT only. The migration marks pre-existing sites `ready=false` without running an unbounded ledger scan, so the dashboard keeps using the legacy summary until a site is rebuilt.

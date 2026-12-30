@@ -136,6 +136,8 @@ describe('restricted-runtime Owner first-site command', () => {
         'member_reminders',
         'staff_notifications',
         'organization_message_texts',
+        'offers',
+        'offer_plans',
         'staff_roles',
         'staff_role_permissions',
       ];

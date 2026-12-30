@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { getTableConfig } from 'drizzle-orm/pg-core';
 import { customers, membershipPlans, memberships, memberArchiveEvents,
-  memberReminders, memberSiteMoves, organizationMessageTexts } from './index.js';
+  memberReminders, memberSiteMoves, offerPlans, offers, organizationMessageTexts } from './index.js';
 import {
   toMember,
   toMembershipPlan,
@@ -171,6 +171,23 @@ describe('canonical customer SQL mapping', () => {
     expect(config.columns.filter((column) => !column.notNull).map((column) => column.name)).toEqual(['closing']);
     expect(config.primaryKeys.map((key) => key.columns.map((column) => column.name))).toEqual([['organization_id', 'message', 'language']]);
     expect(config.foreignKeys.map((fk) => [fk.getName(), fk.onDelete])).toEqual([['organization_message_texts_organization_fkey', 'cascade']]);
+  });
+  it('maps the offers of a gym and their plans', () => {
+    const offer = getTableConfig(offers);
+    expect([offer.schema, offer.name]).toEqual(['app', 'offers']);
+    expect(offer.columns.map((column) => column.name)).toEqual([
+      'id', 'organization_id', 'name', 'audience', 'reduction', 'amount_minor', 'percent_off', 'starts_on', 'ends_on',
+      'stopped_at', 'created_at',
+    ]);
+    expect(offer.columns.filter((column) => !column.notNull).map((column) => column.name))
+      .toEqual(['amount_minor', 'percent_off', 'starts_on', 'ends_on', 'stopped_at']);
+    expect(offer.foreignKeys.map((fk) => [fk.getName(), fk.onDelete])).toEqual([['offers_organization_fkey', 'restrict']]);
+    const chosen = getTableConfig(offerPlans);
+    expect(chosen.primaryKeys.map((key) => key.columns.map((column) => column.name)))
+      .toEqual([['organization_id', 'offer_id', 'membership_plan_id']]);
+    expect(chosen.foreignKeys.map((fk) => [fk.getName(), fk.onDelete]))
+      .toEqual([['offer_plans_offer_fkey', 'cascade'], ['offer_plans_plan_fkey', 'restrict']]);
+    expect(chosen.indexes.map((item) => item.config.name)).toEqual(['offer_plans_plan_idx']);
   });
   it('maps public names and exact values without SQL aliases leaking', () => {
     const base = {

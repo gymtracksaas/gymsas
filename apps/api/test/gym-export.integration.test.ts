@@ -221,6 +221,22 @@ describe('gym export on real PostgreSQL', () => {
     expect(await exportLines(other)).toEqual([]);
   });
 
+  it('contains the offers of this gym only', async () => {
+    const [gym, neighbour] = [await createGym(admin, 'Promotions'), await createGym(admin, 'Voisine')];
+    const [percent, special] = [randomUUID(), randomUUID()];
+    await admin`INSERT INTO app.offers(id,organization_id,name,audience,reduction,amount_minor,percent_off,starts_on,ends_on,created_at) VALUES
+      (${percent},${gym.org},'Rentrée','new','percent',NULL,20,'2026-09-01','2026-09-30','2026-08-01T10:00:00Z'),
+      (${special},${gym.org},'Fidélité','renewal','price',19900,NULL,NULL,NULL,'2026-08-02T10:00:00Z')`;
+    await admin`INSERT INTO app.offer_plans(organization_id,offer_id,membership_plan_id) VALUES
+      (${gym.org},${percent},${gym.plan}), (${gym.org},${special},${gym.plan})`;
+    expect(records((await download(gym.owner, gym.org)).files, 'promotions.csv')).toMatchObject([
+      { 'Nom': 'Rentrée', 'Pour': 'Nouveaux membres', 'Formules': 'Mensuel', 'Prix spécial (MAD)': '', 'Réduction (%)': '20',
+        'Premier jour': '2026-09-01', 'Dernier jour': '2026-09-30' },
+      { 'Nom': 'Fidélité', 'Pour': 'Renouvellements', 'Prix spécial (MAD)': '199,00', 'Réduction (%)': '', 'Premier jour': '', 'Dernier jour': '' },
+    ]);
+    expect(records((await download(neighbour.owner, neighbour.org)).files, 'promotions.csv')).toEqual([]);
+  });
+
   it('AC7 marks imported memberships with their origin', async () => {
     const gym = await createGym(admin, 'Origines');
     const importedCustomer = randomUUID();

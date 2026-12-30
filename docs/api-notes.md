@@ -51,6 +51,8 @@ matches them.
   membership before the message ([rules](api/memberships.md#several-reminders)).
 - Site closures give back the days members actually lose, safely repeated and undoable
   ([rules](api/closures.md)).
+- The Owner prepares offers on plans with optional dates. Staff read the active ones
+  ([rules](api/offers.md)).
 - The Owner can write the gym's own WhatsApp texts. Staff read them to prepare a message
   ([rules](api/memberships.md#whatsapp-message-texts)).
 
@@ -65,7 +67,7 @@ These reads use `boundedRead` in `apps/api/src/database/read-budget.ts`:
   `/memberships/{id}`, `/membership-plans`, `/membership-plans/{id}`
 - `/membership-deadlines`, its `/export`, `/reminder-queue`, `/{id}/reminder-state`,
   `/{id}/renewal` and `/{id}/message-check`
-- `/history`, `/message-texts`, `/closures`, `/closures/preview`, `/closures/{id}`
+- `/history`, `/offers`, `/message-texts`, `/closures`, `/closures/preview`, `/closures/{id}`
 - `/announcements/history`, `/announcements/recipients`, `/announcements/{id}/readers`
 - `/sites`, `/staff`, `/staff/{id}`, the `/staff-roles` routes, `/access-check`,
   `/v1/me/context`

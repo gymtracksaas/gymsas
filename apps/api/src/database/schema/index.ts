@@ -10,6 +10,7 @@ export * from './account-photos.schema.js';
 export * from './customers.schema.js';
 export * from './membership-plans.schema.js';
 export * from './memberships.schema.js';
+export * from './offers.schema.js';
 export * from './customer-relations.js';
 export * from './member-archive-events.schema.js';
 export * from './member-site-moves.schema.js';

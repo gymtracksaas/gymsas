@@ -8,5 +8,6 @@ export const organizationSetupChecklists = pgSchema('app').table('organization_s
     .references(() => organizations.id, { onDelete: 'cascade' }),
   hidden: boolean('hidden').notNull().default(false),
   skippedStaff: boolean('skipped_staff').notNull().default(false),
+  skippedOffers: boolean('skipped_offers').notNull().default(false),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });

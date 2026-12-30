@@ -26,6 +26,7 @@ import { MembershipDeadlinesModule } from '../src/membership-deadlines/membershi
 import { MembershipPlansModule } from '../src/membership-plans/membership-plans.module.js';
 import { MembershipsModule } from '../src/memberships/memberships.module.js';
 import { MessageTextsModule } from '../src/message-texts/message-texts.module.js';
+import { OffersModule } from '../src/offers/offers.module.js';
 import { NotificationsModule } from '../src/notifications/notifications.module.js';
 import { PaymentsModule } from '../src/payments/payments.module.js';
 import { PlatformAdminModule } from '../src/platform-admin/platform-admin.module.js';
@@ -68,6 +69,8 @@ const BUSINESS_TABLES = [
   'membership_periods',
   'membership_plans',
   'memberships',
+  'offer_plans',
+  'offers',
   'organization_cash_settings',
   'organization_message_texts',
   'organization_setup_checklists',
@@ -138,6 +141,7 @@ const routes: Record<string, RouteCase> = ((): Record<string, RouteCase> => {
   const memberId = randomUUID();
   const otherMemberId = randomUUID();
   const planId = randomUUID();
+  const offerId = randomUUID();
   const membershipId = randomUUID();
   const periodId = randomUUID();
   const paymentId = randomUUID();
@@ -446,6 +450,29 @@ const routes: Record<string, RouteCase> = ((): Record<string, RouteCase> => {
       expected: 'allowed',
       proof: 'gym-suspension.integration.test.ts keeps a suspended owner and staff able to read and mark their notifications',
     },
+    'OffersController.changeState': {
+      method: 'put',
+      path: `/offers/${offerId}/state`,
+      body: { state: 'ended' },
+      expected: 'refused',
+    },
+    'OffersController.create': {
+      method: 'post',
+      path: '/offers',
+      body: { name: 'Rentrée', audience: 'all', reduction: 'percent', amount: null, percentOff: 20, startsOn: null, endsOn: null, planIds: [planId] },
+      expected: 'refused',
+    },
+    'OffersController.remove': {
+      method: 'delete',
+      path: `/offers/${offerId}`,
+      expected: 'refused',
+    },
+    'OffersController.update': {
+      method: 'put',
+      path: `/offers/${offerId}`,
+      body: { name: 'Rentrée', audience: 'all', reduction: 'percent', amount: null, percentOff: 20, startsOn: null, endsOn: null, planIds: [planId] },
+      expected: 'refused',
+    },
     'SitesController.create': {
       method: 'post',
       path: '/sites',
@@ -666,6 +693,7 @@ describe('suspended gym write routes', () => {
         MembershipsModule,
         MessageTextsModule,
         NotificationsModule,
+        OffersModule,
         PaymentsModule,
         ProfilePhotosModule,
         SetupChecklistModule,

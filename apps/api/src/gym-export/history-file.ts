@@ -38,6 +38,11 @@ const historyActions: Record<string, string> = {
   'payment.replace': 'Paiement corrigé',
   'membership_plan.created': 'Formule créée',
   'membership_plan.updated': 'Formule modifiée',
+  'offer.created': 'Offre créée',
+  'offer.updated': 'Offre modifiée',
+  'offer.started': 'Offre démarrée',
+  'offer.stopped': 'Offre arrêtée',
+  'offer.deleted': 'Offre supprimée',
   'staff.created': 'Personne ajoutée',
   'staff_membership.deactivated': 'Compte désactivé',
   'staff.assignment_changed': 'Accès modifié',
@@ -57,7 +62,8 @@ const fields: Record<string, string> = {
   fullName: 'Nom complet', firstName: 'Prénom', lastName: 'Nom', phone: 'Téléphone', email: 'E-mail', status: 'Statut',
   planName: 'Formule', startDate: 'Début', endDate: 'Fin', name: 'Nom', description: 'Description', durationMonths: 'Durée (mois)',
   price: 'Prix', currency: 'Devise', isActive: 'Active', roleName: 'Rôle', timezone: 'Fuseau horaire',
-  cashPinRequired: 'Code de caisse exigé',
+  cashPinRequired: 'Code de caisse exigé', audience: 'Pour', offerPrice: 'Prix spécial (MAD)', amountOff: 'Réduction (MAD)',
+  percentOff: 'Réduction (%)', startsOn: 'Premier jour', endsOn: 'Dernier jour', offerPlans: 'Formules',
 };
 
 export function dirhams(minor: string): string {
@@ -68,6 +74,13 @@ export function dirhams(minor: string): string {
 const messages: Record<string, string> = {
   welcome: 'Bienvenue', ending: 'Fin proche', comeback: 'Retour', unpaid: 'Impayé', receipt: 'Reçu', closure: 'Fermeture',
 };
+
+const audiences: Record<string, string> = { new: 'Nouveaux membres', renewal: 'Renouvellements', all: 'Tous' };
+
+function changedValue(field: string, value: string | null): string {
+  if (value === null) return '-';
+  return field === 'audience' ? audiences[value] ?? value : value;
+}
 
 type HistoryEntry = NonNullable<ReturnType<typeof historyEntry>>;
 
@@ -83,7 +96,7 @@ function historyDetails(entry: HistoryEntry, siteNames: ReadonlyMap<string, stri
   ];
   const { membershipTerms: terms, importResult: result, importUndo: undo, importSummary: summary, coverageBatch, messageText } = entry;
   return [
-    ...entry.changes.map(({ field, from, to }) => `${fields[field] ?? field} : ${from ?? '-'} → ${to ?? '-'}`),
+    ...entry.changes.map(({ field, from, to }) => `${fields[field] ?? field} : ${changedValue(field, from)} → ${changedValue(field, to)}`),
     ...lists.filter(([, values]) => values.length > 0).map(([label, values]) => `${label} : ${values.join(', ')}`),
     ...(terms ? [`Formule : ${terms.planName}`, `Prix : ${dirhams(terms.priceMinor)} MAD`, `Du ${terms.startDate} au ${terms.endDate}`] : []),
     ...(messageText ? [`Message : ${messages[messageText.message] ?? messageText.message} (${messageText.language})`] : []),

@@ -45,6 +45,7 @@ export type AdminAuditInput = {
     | 'membership'
     | 'payment'
     | 'membership_plan'
+    | 'offer'
     | 'cash_settings'
     | 'message_texts'
     | 'gymtrack_plan'
