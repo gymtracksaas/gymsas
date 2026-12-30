@@ -15,6 +15,8 @@ const noPeriod: ReminderStateRow = { ...unpaid, periodStatus: null, dueDate: nul
 const upcoming: ReminderSubject = { view: 'upcoming', siteId: casa, periodId, owed: true };
 const expired: ReminderSubject = { ...upcoming, view: 'expired' };
 const overdue: ReminderSubject = { ...upcoming, view: 'overdue' };
+const toCollect: ReminderSubject = { ...upcoming, view: 'unpaid' };
+const toRenew: ReminderSubject = { ...upcoming, view: 'renewal' };
 
 describe('reason to skip a reminder', () => {
   it.each([
@@ -23,7 +25,11 @@ describe('reason to skip a reminder', () => {
     ['a renewal before a payment', { ...paid, hasSuccessor: true }, upcoming, 'renewed'],
     ['a payment', paid, upcoming, 'paid'],
     ['a renewal of an expired membership with a debt', { ...unpaid, hasSuccessor: true }, expired, 'renewed'],
+    ['a renewal of a member to renew with a debt', { ...unpaid, hasSuccessor: true }, toRenew, 'renewed'],
     ['a settled overdue period', paid, overdue, 'paid'],
+    ['a settled period to collect', paid, toCollect, 'paid'],
+    ['a cancelled period to collect', { ...unpaid, periodStatus: 'cancelled' as const }, toCollect, 'cancelled'],
+    ['a period to collect that is not of this membership', noPeriod, toCollect, 'gone'],
     ['a cancelled overdue period', { ...unpaid, periodStatus: 'cancelled' as const }, overdue, 'cancelled'],
     ['an overdue period that is not of this membership', noPeriod, overdue, 'gone'],
   ])('names %s', (_name, row, subject, reason) => {
@@ -63,6 +69,7 @@ describe('reminder state query', () => {
     ['another owed value', { ...query, owed: '1' }],
     ['an invalid period', { ...query, periodId: '' }],
     ['an overdue reminder without a period', { view: 'overdue', siteId: casa, owed: 'true' }],
+    ['a payment reminder without a period', { view: 'unpaid', siteId: casa, owed: 'true' }],
   ])('rejects %s', (_name, value) => {
     expect(() => reminderStateInput(value)).toThrow(expect.objectContaining({ status: 400 }));
   });

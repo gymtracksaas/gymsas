@@ -8,13 +8,27 @@ import { customGrantedPermissions } from "../members/contracts.ts";
 import { DATE, UUID } from "./response-fields.ts";
 
 export const views = [
-  { key: "today", label: "Aujourd’hui" },
-  { key: "upcoming", label: "7 prochains jours" },
-  { key: "overdue", label: "Paiements en retard" },
-  { key: "expired", label: "Abonnements expirés" },
+  { key: "unpaid", label: "À encaisser" },
+  { key: "renewal", label: "À renouveler" },
 ] as const;
 
 export type DeadlineView = typeof views[number]["key"];
+
+export const lateRanges = [
+  { key: "1-7", label: "1 à 7 jours" },
+  { key: "8-30", label: "8 à 30 jours" },
+  { key: "over-30", label: "Plus de 30 jours" },
+] as const;
+
+export type LateRange = typeof lateRanges[number]["key"];
+
+export const renewalEnds = [
+  { key: "today", label: "Aujourd’hui" },
+  { key: "soon", label: "7 prochains jours" },
+  { key: "ended", label: "Terminés" },
+] as const;
+
+export type RenewalEnd = typeof renewalEnds[number]["key"];
 
 export const dateMeaningLabels = {
   membershipEnds: "Fin d'abonnement",
@@ -25,11 +39,26 @@ export const dateMeaningLabels = {
 } as const;
 
 export const deadlineDateLabels = {
-  today: dateMeaningLabels.validUntil,
-  upcoming: dateMeaningLabels.validUntil,
-  expired: dateMeaningLabels.expiredOn,
-  overdue: dateMeaningLabels.paymentDueOn,
+  unpaid: dateMeaningLabels.paymentDueOn,
+  renewal: dateMeaningLabels.membershipEnds,
 } as const satisfies Record<DeadlineView, string>;
+
+export function deadlineRowDateLabel(view: DeadlineView, row: Pick<Deadline, "ended">): string {
+  if (view === "unpaid") return deadlineDateLabels.unpaid;
+  return row.ended ? dateMeaningLabels.expiredOn : dateMeaningLabels.validUntil;
+}
+
+export function dueDayLabel(daysPast: number): string {
+  if (daysPast === 0) return "À payer aujourd’hui";
+  const days = Math.abs(daysPast);
+  const count = `${days} ${days === 1 ? "jour" : "jours"}`;
+  return daysPast > 0 ? `${count} de retard` : `À payer dans ${count}`;
+}
+
+export function dueDayTone(daysPast: number): StatusTone {
+  if (daysPast > 0) return "critical";
+  return daysPast === 0 ? "caution" : "neutral";
+}
 
 export const paymentLabels = {
   paid: "Payé",
@@ -63,7 +92,11 @@ export type Deadline = {
   amountMinor: string | null;
   paymentState: keyof typeof paymentLabels;
   imported: boolean;
+  daysPast?: number;
+  ended?: boolean;
 };
+
+export type DeadlineTotal = { count: number; amountMinor: string };
 
 export { IMPORTED_COVERAGE_LABEL };
 export const PLAN_UNKNOWN_LABEL = "Formule inconnue";
@@ -142,9 +175,20 @@ export function deadlinePage(value: unknown): { items: Deadline[]; hasMore: bool
   return { items: items.map(deadlineRow), hasMore };
 }
 
+export function deadlineList(value: unknown): { items: Deadline[]; hasMore: boolean; total: DeadlineTotal | null } {
+  const page = deadlinePage(value);
+  const { unpaidTotal: total } = value as Record<string, unknown>;
+  if (total === undefined) return { ...page, total: null };
+  if (!total || typeof total !== "object") throw new Error("Invalid deadline total");
+  const { count, amountMinor } = total as Record<string, unknown>;
+  if (typeof count !== "number" || !Number.isSafeInteger(count) || count < 0 ||
+    typeof amountMinor !== "string" || !/^\d+$/.test(amountMinor)) throw new Error("Invalid deadline total");
+  return { ...page, total: { count, amountMinor } };
+}
+
 export function deadlineRow(value: unknown): Deadline {
   if (!value || typeof value !== "object") throw new Error("Invalid deadline");
-  const { membershipId, memberId, siteId, periodId, name, firstName, memberCode, memberNumber, phone, site, plan, date, amountMinor, paymentState, imported } = value as Record<string, unknown>;
+  const { membershipId, memberId, siteId, periodId, name, firstName, memberCode, memberNumber, phone, site, plan, date, amountMinor, paymentState, imported, daysPast, ended } = value as Record<string, unknown>;
   if (typeof membershipId !== "string" || typeof memberId !== "string" || !UUID.test(memberId) ||
     typeof siteId !== "string" || !UUID.test(siteId) ||
     !(amountMinor === null || (typeof amountMinor === "string" && /^\d+$/.test(amountMinor))) || !(periodId === null || typeof periodId === "string") ||
@@ -152,10 +196,15 @@ export function deadlineRow(value: unknown): Deadline {
     !((phone === null || typeof phone === "string")) ||
     typeof site !== "string" || !((plan === null || typeof plan === "string")) ||
     typeof date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(date) ||
-    typeof paymentState !== "string" || !Object.hasOwn(paymentLabels, paymentState)) {
+    typeof paymentState !== "string" || !Object.hasOwn(paymentLabels, paymentState) ||
+    !(daysPast === undefined || (typeof daysPast === "number" && Number.isSafeInteger(daysPast))) ||
+    !(ended === undefined || typeof ended === "boolean")) {
     throw new Error("Invalid deadline");
   }
-  return { membershipId, memberId, siteId, periodId, name, firstName: firstName ?? null, memberCode: parseMemberCode(memberCode), memberNumber, phone, site, plan, date, amountMinor, paymentState: paymentState as keyof typeof paymentLabels, imported: imported === true };
+  return {
+    membershipId, memberId, siteId, periodId, name, firstName: firstName ?? null, memberCode: parseMemberCode(memberCode), memberNumber, phone, site, plan, date, amountMinor, paymentState: paymentState as keyof typeof paymentLabels, imported: imported === true,
+    ...(daysPast === undefined ? {} : { daysPast }), ...(ended === undefined ? {} : { ended }),
+  };
 }
 
 export function deadlineExport(value: unknown): ReadableStream<Uint8Array> {

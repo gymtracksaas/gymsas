@@ -113,6 +113,7 @@ export function RegisterCollectForm({
     setAcknowledgementFailed(true);
   }
   const [attempt, setAttempt] = useState<FormData | null>(null);
+  const [submittedTotal, setSubmittedTotal] = useState("");
   const [state, formAction, pending] = useActionState<RegisterCollectFormState, FormData>(async (previous, data) => {
     const next = await registerAndCollectAction(previous, data);
     const dataKey = data.get("idempotencyKey");
@@ -321,6 +322,7 @@ export function RegisterCollectForm({
     if (pinRef.current) pinRef.current.value = "";
     submittedAt.current = performance.now();
     setAttempt(replayableRegistration(data));
+    setSubmittedTotal(displayTotal);
     startTransition(() => formAction(data));
   }
 
@@ -376,7 +378,7 @@ export function RegisterCollectForm({
         endDate={unpaid.membership.endDate}
         memberName={draft.fullName.trim()}
         planName={changed?.planName ?? plan?.name ?? ""}
-        price={displayTotal || unpaid.price}
+        price={submittedTotal || unpaid.price}
         siteName={sites.find((site) => site.id === unpaid.membership.siteId)?.name ?? ""}
         startDate={unpaid.membership.startDate}
       />;
@@ -548,7 +550,7 @@ export function RegisterCollectForm({
           </div>
         ) : null}
         {changed && state.membershipChanged ? (
-          <MembershipChangedNotice change={changed} offerOnly={onlyOffersChanged(changed, plan)} />
+          <MembershipChangedNotice change={changed} total={displayTotal} offerOnly={onlyOffersChanged(changed, plan)} />
         ) : null}
         {plan ? <PaymentChoiceField canCollect={canCollect} disabled={pending || lookupPending || unresolved} free={free} onChange={setPayment} value={effectivePayment} /> : null}
         {priceOffered ? <PriceChangeField disabled={pending || lookupPending || unresolved} draft={priceDraft} onChange={setPriceDraft} problem={decision.problem} /> : null}

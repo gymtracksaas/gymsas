@@ -155,7 +155,7 @@ export function MembershipForm({ action, organizationId, siteId, sites, memberPi
         <QuoteLines paid={decision.paid} quote={quote} />
         <p>Montant : <strong>{displayTotal ? formatPrice(amountToPay) : "À choisir"}{free ? " (Formule gratuite)" : ""}</strong></p>
       </div>}
-    {changed && state.membershipChanged ? <MembershipChangedNotice change={changed} movedTo={currentSiteId === siteId ? undefined : siteName} offerOnly={onlyOffersChanged(changed, offeredPlan)} /> : null}
+    {changed && state.membershipChanged ? <MembershipChangedNotice change={changed} total={displayTotal} movedTo={currentSiteId === siteId ? undefined : siteName} offerOnly={onlyOffersChanged(changed, offeredPlan)} /> : null}
     {editing ? null : <PaymentChoiceField canCollect={canCollect} disabled={!chosenPlan || !startDate} free={free} onChange={setPayment} value={effectivePayment} />}
     {priceOffered ? <PriceChangeField draft={priceDraft} onChange={setPriceDraft} problem={decision.problem} /> : null}
     </fieldset>

@@ -396,7 +396,7 @@ export default function CheckoutDialog({ capabilities, task, dismiss, onCloseAut
           disabled={frozen} free={settleFree} onChange={setPayment} value={effectivePayment} />}
         {!showCode && priceOffered && <PriceChangeField disabled={frozen} draft={priceDraft} onChange={setPriceDraft} problem={decision.problem} />}
         {!showCode && choiceReady && debtNotice && !done && <p className="rounded-lg border border-warning-border bg-warning/40 px-3 py-2 text-sm text-warning-foreground" role="status">{debtNotice}</p>}
-        {!showCode && task.kind === "renew" && changedMatch && !done && <MembershipChangedNotice change={changedMatch} movedTo={movedTo} offerOnly={onlyOffersChanged(changedMatch, plan)} />}
+        {!showCode && task.kind === "renew" && changedMatch && !done && <MembershipChangedNotice change={changedMatch} total={displayTotal} movedTo={movedTo} offerOnly={onlyOffersChanged(changedMatch, plan)} />}
         {!showCode && quoteChange && !done && <QuoteChangedNotice change={quoteChange} movedTo={movedTo} />}
         {!showCode && ready && pinShown && !lockedFields && !permissionDenied && <label className="block space-y-1.5 text-sm font-medium"><span className="block">Code de caisse</span>
           <Input className={operationalFieldClass} ref={pinRef} name="pin" type="password" inputMode="numeric" pattern="[0-9]{4}" minLength={4} maxLength={4} autoComplete="off" required /></label>}

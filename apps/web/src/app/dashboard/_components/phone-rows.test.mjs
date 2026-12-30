@@ -33,7 +33,7 @@ const payment = (n, overrides) => ({
   reversal: null, ...overrides,
 });
 
-async function rows(file, organization, items) {
+async function screen(file, organization, items, query = {}, total = undefined) {
   const requests = [];
   const workspace = { user, organization, organizationCount: 1, platformAdmin: false };
   globalThis.fetch = async (url) => {
@@ -42,10 +42,15 @@ async function rows(file, organization, items) {
       return new Response([{ workspace }, { ledger: { items, hasMore: false } }].map((frame) => `${JSON.stringify(frame)}\n`).join(""),
         { headers: { "content-type": "application/x-ndjson" } });
     }
-    return Response.json({ data: { items, hasMore: false }, workspace }, { headers: { "x-gymtrack-workspace": "selected" } });
+    return Response.json({ data: { items, hasMore: false, unpaidTotal: total }, workspace }, { headers: { "x-gymtrack-workspace": "selected" } });
   };
-  const html = await renderDashboardFile(file, "default", { searchParams: Promise.resolve({ organization: organization.id }) });
+  const html = await renderDashboardFile(file, "default", { searchParams: Promise.resolve({ organization: organization.id, ...query }) });
   assert.equal(requests.length, 1, "phone and desktop share one read");
+  return html;
+}
+
+async function rows(...request) {
+  const html = await screen(...request);
   assert.match(html, /<thead class="[^"]*max-sm:sr-only/);
   return html.split("<tr ").slice(1).map((part) => {
     const row = part.split("</tr>")[0];
@@ -86,6 +91,38 @@ test("Échéances renders each member once with a named row and the actions of t
   const [limited] = await rows("deadlines/page.tsx", viewer, items);
   assert.equal(limited.name, "Member 1 101");
   for (const action of ["Encaisser", "Renouveler", "Voir le reçu"]) assert.equal(count(limited.text, action), 0, action);
+});
+
+test("À encaisser shows who owes, how much and since when, with the total of the filter", async () => {
+  const items = [
+    deadline(1, { phone: "+212600000001", amountMinor: "20000", daysPast: 1 }),
+    deadline(2, { amountMinor: "30000", daysPast: 0, paymentState: "unpaid" }),
+  ];
+  const query = { view: "unpaid", late: "1-7" };
+  const total = { count: 60, amountMinor: "1200000" };
+  const [late, today, ...rest] = await rows("deadlines/page.tsx", owner, items, query, total);
+  assert.deepEqual(rest, []);
+  for (const part of ["Member 1", "101", "+212600000001", "200,00\u00a0MAD", "1 jour de retard", "Encaisser", "Rappel WhatsApp"]) {
+    assert.equal(count(late.text, part), 1, part);
+  }
+  assert.equal(count(today.text, "À payer aujourd’hui"), 1);
+  const html = await screen("deadlines/page.tsx", owner, items, query, total);
+  assert.match(html, /Total à encaisser.*12.000,00\u00a0MAD.*60 paiements/);
+  assert.match(html, /<option value="1-7" selected="">1 à 7 jours/);
+  assert.match(await screen("deadlines/page.tsx", owner, [], query, { count: 0, amountMinor: "0" }), /Rien à encaisser/);
+  const emptied = await screen("deadlines/page.tsx", owner, [], { ...query, offset: "25" }, { count: 25, amountMinor: "500000" });
+  assert.match(emptied, /Total à encaisser.*25 paiements.*Aucune ligne sur cette page.*Revenez à la page précédente/);
+  assert.doesNotMatch(emptied, /Rien à encaisser/);
+});
+
+test("À renouveler never shows a total, and staff without periods do not see À encaisser", async () => {
+  const ended = deadline(1, { amountMinor: null, daysPast: 4, ended: true, paymentState: "paid" });
+  const html = await screen("deadlines/page.tsx", owner, [ended, deadline(2, { ended: false, paymentState: "paid" })], { view: "expired" });
+  assert.match(html, /Expiré le.*Valable jusqu’au/);
+  assert.match(html, /<option value="ended" selected="">Terminés/);
+  assert.match(html, />À encaisser</);
+  assert.doesNotMatch(html, /Total à encaisser|jours? de retard/);
+  assert.doesNotMatch(await screen("deadlines/page.tsx", viewer, [ended]), />À encaisser</);
 });
 
 test("Caisse renders each payment once and offers no action on a cancelled payment", async () => {

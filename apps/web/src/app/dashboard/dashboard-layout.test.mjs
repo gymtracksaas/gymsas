@@ -79,7 +79,7 @@ test("dashboardWidgets keeps independent deadline and cash Suspense fallbacks in
     ledgerHref: `/dashboard/payments?organization=${ORGANIZATION_ID}`,
     overview,
   }));
-  const overdue = html.indexOf('aria-label="Paiements en retard"');
+  const overdue = html.indexOf('aria-label="À encaisser en retard"');
   const upcoming = html.indexOf('aria-label="Abonnements bientôt expirés"');
   const expired = html.indexOf('aria-label="Abonnements expirés"');
   const cash = html.indexOf('aria-label="Résumé de la caisse"');
@@ -97,7 +97,7 @@ test("dashboardWidgets keeps independent deadline and cash Suspense fallbacks in
     overview,
   }));
   assert.ok(deadlinesOnly.indexOf('aria-label="Abonnements bientôt expirés"') < deadlinesOnly.indexOf('aria-label="Abonnements expirés"'));
-  assert.doesNotMatch(deadlinesOnly, /Résumé de la caisse|Détail de la caisse|Paiements en retard/);
+  assert.doesNotMatch(deadlinesOnly, /Résumé de la caisse|Détail de la caisse|À encaisser en retard/);
 
   const cashOnly = renderToStaticMarkup(dashboardWidgets({
     organizationId: ORGANIZATION_ID,
@@ -109,7 +109,7 @@ test("dashboardWidgets keeps independent deadline and cash Suspense fallbacks in
     overview,
   }));
   assert.match(cashOnly, /aria-label="Résumé de la caisse"/);
-  assert.doesNotMatch(cashOnly, /Abonnements bientôt expirés|Abonnements expirés|Paiements en retard/);
+  assert.doesNotMatch(cashOnly, /Abonnements bientôt expirés|Abonnements expirés|À encaisser en retard/);
 });
 
 test("a pending setup checklist reserves no space, so a hidden list never flashes", () => {

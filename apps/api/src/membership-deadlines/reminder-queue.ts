@@ -1,6 +1,7 @@
 import { invalidRequest } from '../customer-domain/errors/customer-domain.error.js';
 import { required } from '../customer-domain/validation/body.js';
 import { enumValue, uuid } from '../customer-domain/validation/scalars.js';
+import { DEADLINE_VIEWS, showsUnpaidPeriods, type DeadlineFilters } from './deadline-views.js';
 import type { DeadlineRow } from './membership-deadlines.service.js';
 import { reminderStatus, type MessageCheckRow } from './message-check.js';
 
@@ -14,7 +15,7 @@ type ReminderPerson = Pick<DeadlineRow, 'membershipId' | 'memberId' | 'siteId' |
 export type ReminderQueue = { items: ReminderPerson[]; hasMore: boolean };
 
 export type ReminderSubject = {
-  view: 'today' | 'upcoming' | 'overdue' | 'expired';
+  view: DeadlineFilters['view'];
   siteId: string;
   periodId: string | null;
   owed: boolean;
@@ -30,9 +31,9 @@ export type ReminderStateRow = MessageCheckRow & { siteId: string };
 
 export function reminderStateInput(query: Record<string, string>): ReminderSubject {
   required(query, REMINDER_STATE_REQUIRED);
-  const view = enumValue(['today', 'upcoming', 'overdue', 'expired'])(query.view);
+  const view = enumValue(DEADLINE_VIEWS)(query.view);
   const periodId = query.periodId === undefined ? null : uuid(query.periodId);
-  if (view === 'overdue' && periodId === null) invalidRequest();
+  if (showsUnpaidPeriods(view) && periodId === null) invalidRequest();
   return { view, siteId: uuid(query.siteId), periodId, owed: enumValue(['true', 'false'])(query.owed) === 'true' };
 }
 
@@ -48,13 +49,13 @@ export function reminderPeople(rows: readonly DeadlineRow[]): ReminderPerson[] {
 
 export function skipReason(row: ReminderStateRow, subject: ReminderSubject, readsPeriods: boolean): SkipReason | null {
   if (row.siteId !== subject.siteId) return 'moved';
-  const overdue = subject.view === 'overdue';
-  if (overdue && row.periodStatus === null) return 'gone';
+  const byPeriod = showsUnpaidPeriods(subject.view);
+  if (byPeriod && row.periodStatus === null) return 'gone';
   const owes = readsPeriods && row.periodStatus === 'expected' && row.settlementId === null;
-  const status = reminderStatus(row, overdue ? 'payment-due' : 'membership-end', owes);
+  const status = reminderStatus(row, byPeriod ? 'payment-due' : 'membership-end', owes);
   if (status === 'cancelled') return 'cancelled';
-  if (status === 'renewed' || (subject.view === 'expired' && row.hasSuccessor)) return 'renewed';
-  const paid = overdue
+  if (status === 'renewed' || ((subject.view === 'expired' || subject.view === 'renewal') && row.hasSuccessor)) return 'renewed';
+  const paid = byPeriod
     ? row.settlementId !== null
     : subject.owed && readsPeriods && row.periodStatus !== null && !owes;
   return paid ? 'paid' : null;

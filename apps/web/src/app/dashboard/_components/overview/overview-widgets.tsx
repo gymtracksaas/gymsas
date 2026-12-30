@@ -75,7 +75,7 @@ export function dashboardWidgets({ organizationId, organizationName, identityId,
       </Suspense>
     ) : null,
     overdue: showOverdue ? (
-      <Suspense fallback={<WidgetSkeleton title="Paiements en retard" />}>
+      <Suspense fallback={<WidgetSkeleton title="À encaisser en retard" />}>
         <DeadlineWidget organizationId={organizationId} overview={overview} view="overdue" />
       </Suspense>
     ) : null,
@@ -127,25 +127,28 @@ export function WidgetSkeleton({ title }: { title: string }) {
 
 const deadlineLists = {
   overdue: {
-    title: "Paiements en retard",
+    title: "À encaisser en retard",
     empty: "Aucun paiement en retard.",
     kind: "overdue",
     dateLabel: dateMeaningLabels.paymentDueOn,
-    viewAll: "Voir tout : paiements en retard",
+    viewAll: "Voir tout : à encaisser",
+    query: "view=unpaid",
   },
   upcoming: {
     title: "Abonnements bientôt expirés",
     empty: "Aucun abonnement n’expire dans les 7 prochains jours.",
     kind: "expiring",
     dateLabel: dateMeaningLabels.membershipEnds,
-    viewAll: "Voir tout : abonnements bientôt expirés",
+    viewAll: "Voir tout : à renouveler dans les 7 prochains jours",
+    query: "view=renewal&ends=soon",
   },
   expired: {
     title: "Abonnements expirés",
     empty: "Aucun abonnement expiré n’est à renouveler.",
     kind: "expired",
     dateLabel: dateMeaningLabels.membershipEnds,
-    viewAll: "Voir tout : abonnements expirés",
+    viewAll: "Voir tout : à renouveler, abonnements terminés",
+    query: "view=renewal&ends=ended",
   },
 } as const;
 
@@ -181,7 +184,7 @@ function DeadlineList({ list, view, organizationId }: {
   view: DeadlineListView;
   organizationId: string;
 }) {
-  const { title, empty, kind, dateLabel, viewAll } = deadlineLists[view];
+  const { title, empty, kind, dateLabel, viewAll, query } = deadlineLists[view];
   return (
     <section aria-labelledby={`${kind}-deadlines-heading`} className={DEADLINE_TRAY_CLASS}>
       <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 px-3.5 pt-1 max-sm:gap-1 max-sm:px-2">
@@ -191,7 +194,7 @@ function DeadlineList({ list, view, organizationId }: {
         <Link
           className={DASHBOARD_LINK_CLASS}
           aria-label={viewAll}
-          href={`/dashboard/deadlines?organization=${encodeURIComponent(organizationId)}&view=${view}`}
+          href={`/dashboard/deadlines?organization=${encodeURIComponent(organizationId)}&${query}`}
           prefetch={false}
         >
           Voir tout<span aria-hidden="true">&nbsp;→</span>

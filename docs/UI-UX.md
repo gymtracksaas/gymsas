@@ -241,13 +241,13 @@ Forms ask before discarding typed values, through
   today's amount and keeps the week and month below it. From 1408 px (`wide:`), late payments, ending memberships and
   ended memberships stand side by side; between 1024 and 1408 px, late payments take the full row above the other two.
 - The Dashboard starts with the daily actions: gym name and **Nouveau
-  membre et encaissement**, cash-code or gym-status messages, the cash totals, **Paiements en retard**,
+  membre et encaissement**, cash-code or gym-status messages, the cash totals, **À encaisser en retard**,
   the two membership-end lists, the cash details, then shortcuts and the closed **Votre accès** section. An
   Owner's shortcuts show only below 1024 px, where the sidebar is hidden. Other
   roles see less on this page, so they keep them as large tiles on wide screens.
   With no lists and no cash, **Votre accès** starts open, and a role without any
   page is told to ask the Owner. A new daily list goes beside the deadline lists, never above the
-  cash totals. **Paiements en retard** has one card per unpaid period with its payment
+  cash totals. **À encaisser en retard** has one card per unpaid period with its payment
   due date, a reminder and a link to the membership, and no collection action.
   It is absent for a role that cannot read billing periods.
 - Navigation and shortcuts render while the overview streams. Each section has its
@@ -404,6 +404,12 @@ Forms ask before discarding typed values, through
 
 ## Deadlines, cash and receipts
 
+- Échéances has two lists. **À encaisser** shows money: the unpaid periods that staff recorded,
+  with the phone, the amount, « À payer aujourd’hui » or « 3 jours de retard », and the total of
+  the whole filter (**Retard**: 1 à 7, 8 à 30, plus de 30 jours). **À renouveler** shows
+  memberships that end soon or have ended, and never a total: an ended membership is not a debt.
+- À encaisser is absent for a role that cannot read billing periods, so À renouveler opens first.
+  Links of earlier versions (`view=today`, `upcoming`, `expired`, `overdue`) open the same people.
 - Échéances and the Dashboard deadline lists always offer **Rappel WhatsApp**, also for a member
   without a phone number. A receipt offers **Envoyer le reçu WhatsApp** and **Copier le reçu**.
 - A receipt after a registration also offers **Envoyer la bienvenue**. It opens the same popup, without receipt lines and without the question.

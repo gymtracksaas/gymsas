@@ -352,7 +352,7 @@ async function renderReadyWorkspace({
               {directLogin && !startedOverview ? (
                 <DirectLoginOverview openOverview={openOverview} fallback={dashboardWidgetLayout({
                   cashTotals: showCash ? <CashTotalsSkeleton /> : null,
-                  overdue: showOverdue ? <WidgetSkeleton title="Paiements en retard" /> : null,
+                  overdue: showOverdue ? <WidgetSkeleton title="À encaisser en retard" /> : null,
                   upcoming: showDeadlines ? <WidgetSkeleton title="Abonnements bientôt expirés" /> : null,
                   expired: showDeadlines ? <WidgetSkeleton title="Abonnements expirés" /> : null,
                   cashDetails: showCash ? <CashDetailsSkeleton /> : null,

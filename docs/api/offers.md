@@ -93,12 +93,16 @@ The result of each offer comes with the list. An offer that was used cannot be d
 
 - Registration, a new membership and a renewal select the best offer. Staff can pick another one
   or « Sans promotion ». Another price can be written only without an offer.
-- Registration and renewal make no extra request: the offers come with the plans. Choosing a
+- Registration and renewal make no extra request: the offers come with the plans. The registration
+  screen keeps these plans for up to 5 minutes between two registrations, so a new offer can be
+  missing from the list until then. The API always checks the offer when it saves. Choosing a
   member in the list of a new membership adds one `GET /membership-plans?memberId=` read. If it
   fails, the form says so, offers a retry and keeps the normal price.
 - When the offer changed, nothing is saved. The form shows the new total before a new attempt. A
   retry after a lost answer sends the same offer.
-- Correcting a payment for the same plan never keeps the offer. The dialog says it first.
+- Correcting a payment that also cancelled its membership never keeps the offer, even for the
+  same plan. The dialog says it first. A membership recorded as unpaid and paid later keeps its
+  offer and its reduced price, because its terms do not change.
 - A receipt shows the normal price, the reduction and the offer name.
 
 ## Cost

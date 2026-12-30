@@ -12,7 +12,8 @@ import {
   type FinancialFixture,
 } from '../payments/financial-test-support.js';
 import { allowAllCredentialGateFor } from '../../test/support/credential-gate-test-double.js';
-import { MembershipDeadlinesService, type DeadlineFilters } from './membership-deadlines.service.js';
+import type { DeadlineFilters } from './deadline-views.js';
+import { MembershipDeadlinesService } from './membership-deadlines.service.js';
 
 const organizationId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const authUserId = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';

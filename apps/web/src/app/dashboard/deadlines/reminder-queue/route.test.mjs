@@ -34,7 +34,7 @@ beforeEach(() => {
 after(() => { globalThis.fetch = realFetch; });
 
 const person = { membershipId: id(2), memberId: id(3), siteId: id(4), periodId: null, name: "Amina", phone: null, amountMinor: "20000" };
-const request = { organizationId: id(1), view: "overdue", siteId: id(4) };
+const request = { organizationId: id(1), view: "unpaid", siteId: id(4), late: null, ends: null };
 const send = (body) => POST(new Request("https://web.example.test/dashboard/deadlines/reminder-queue", { method: "POST", body: JSON.stringify(body) }));
 
 test("the whole list is one API read and is never stored", async () => {
@@ -47,9 +47,11 @@ test("the whole list is one API read and is never stored", async () => {
   assert.equal(calls.length, 1);
   assert.equal(calls[0].method, "GET");
   assert.ok(calls[0].url.pathname.endsWith("/membership-deadlines/reminder-queue"));
-  assert.deepEqual(Object.fromEntries(calls[0].url.searchParams), { view: "overdue", siteId: id(4) });
-  await send({ ...request, siteId: null });
-  assert.deepEqual(Object.fromEntries(calls[1].url.searchParams), { view: "overdue" });
+  assert.deepEqual(Object.fromEntries(calls[0].url.searchParams), { view: "unpaid", siteId: id(4) });
+  await send({ ...request, siteId: null, late: "8-30" });
+  assert.deepEqual(Object.fromEntries(calls[1].url.searchParams), { view: "unpaid", late: "8-30" });
+  await send({ ...request, view: "renewal", siteId: null, ends: "soon" });
+  assert.deepEqual(Object.fromEntries(calls[2].url.searchParams), { view: "renewal", ends: "soon" });
 });
 
 test("a refusal or an unexpected answer never carries people", async () => {
@@ -69,7 +71,7 @@ test("a refusal or an unexpected answer never carries people", async () => {
 });
 
 test("an invalid request never reaches the API", async () => {
-  for (const body of [null, {}, { ...request, view: "all" }, { ...request, siteId: "x" }, { ...request, offset: 25 }, { ...request, organizationId: "../me" }]) {
+  for (const body of [null, {}, { ...request, view: "all" }, { ...request, late: "9" }, { ...request, ends: "late" }, { ...request, siteId: "x" }, { ...request, offset: 25 }, { ...request, organizationId: "../me" }]) {
     assert.deepEqual(await (await send(body)).json(), { result: "unavailable" });
   }
   assert.equal(calls.length, 0);

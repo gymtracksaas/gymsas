@@ -93,9 +93,13 @@ test("Owner views local membership deadlines, exports all matching rows and sees
     await page.goto(`/dashboard?organization=${organizationId}`);
     await page.getByRole("link", { name: "\u00c9ch\u00e9ances", exact: true }).click();
     await expect(page.getByRole("heading", { name: "\u00c9ch\u00e9ances" })).toBeVisible();
-    const view = page.getByRole("combobox", { name: "Afficher", exact: true });
+    const view = page.getByRole("combobox", { name: "Fin d’abonnement", exact: true });
+    const lists = page.getByRole("navigation", { name: "Listes des échéances", exact: true });
     const site = page.getByRole("combobox", { name: "Site", exact: true });
-    await expect(view).toHaveValue("today");
+    await expect(lists.getByRole("link", { name: "À renouveler", exact: true })).toHaveAttribute("aria-current", "page");
+    await expect(view).toHaveValue("");
+    await view.selectOption("today");
+    await expect(page).toHaveURL(({ searchParams }) => searchParams.get("ends") === "today");
     await site.selectOption(siteId);
     await expect(page).toHaveURL(({ searchParams }) => searchParams.get("siteId") === siteId);
     const table = page.getByRole("table");
@@ -162,7 +166,7 @@ test("Owner views local membership deadlines, exports all matching rows and sees
       }, stage);
       await page.getByRole("button", { name: "Exporter en CSV" }).click();
       await expect(page.locator("html")).toHaveAttribute("data-deadline-export-stage", stage);
-      await view.selectOption(stage === "headers" ? "overdue" : "today");
+      await view.selectOption(stage === "headers" ? "ended" : "today");
       await expect(page.locator("html")).toHaveAttribute("data-deadline-export-aborted", stage);
       await expect(page.getByRole("button", { name: "Exporter en CSV" })).toBeEnabled();
       await expect(page.getByRole("alert").filter({ hasText: "L’export des échéances est indisponible." })).toHaveCount(0);
@@ -172,8 +176,8 @@ test("Owner views local membership deadlines, exports all matching rows and sees
     page.off("download", recordDownload);
     page.off("pageerror", recordPageError);
 
-    await view.selectOption("upcoming");
-    await expect(table.getByRole("columnheader", { name: "Valable jusqu’au", exact: true })).toBeVisible();
+    await view.selectOption("soon");
+    await expect(table.getByRole("columnheader", { name: "Fin d'abonnement", exact: true })).toBeVisible();
     await expect(table.getByRole("row")).toHaveCount(5);
     await expect(table.getByText(/Tomorrow/)).toBeVisible();
     await expect(table.getByText(/Day seven/)).toBeVisible();
@@ -184,12 +188,18 @@ test("Owner views local membership deadlines, exports all matching rows and sees
     await expect(table.getByRole("row").filter({ hasText: "Upcoming exempt" }).getByText("Gratuit", { exact: true })).toBeVisible();
     await expect(table.getByText(/Day eight/)).toHaveCount(0);
 
-    await view.selectOption("overdue");
+    await expect(page.getByText("Total à encaisser")).toHaveCount(0);
+    await lists.getByRole("link", { name: "À encaisser", exact: true }).click();
+    await expect(page).toHaveURL(({ searchParams }) => searchParams.get("view") === "unpaid" && searchParams.get("siteId") === siteId);
     await expect(table.getByRole("columnheader", { name: "Paiement dû le", exact: true })).toBeVisible();
+    await expect(table.getByRole("row")).toHaveCount(3);
+    await expect(table.getByRole("row").filter({ hasText: "Overdue fixture" })).toContainText("jours de retard");
+    await expect(table.getByRole("row").filter({ hasText: "Due today fixture" })).toContainText("À payer aujourd’hui");
+    await expect(table.getByText(/Paid fixture/)).toHaveCount(0);
+    await expect(page.getByText("Total à encaisser")).toContainText(/600,00\sMAD/);
+    await page.getByRole("combobox", { name: "Retard", exact: true }).selectOption("over-30");
     await expect(table.getByRole("row")).toHaveCount(2);
-    await expect(table.getByText(/Overdue fixture/)).toBeVisible();
-    await expect(table.getByText(/Paid fixture|Due today fixture/)).toHaveCount(0);
-    await expect(table.getByText("Non payé", { exact: true })).toBeVisible();
+    await expect(page.getByText("Total à encaisser")).toContainText(/300,00\sMAD/);
 
     const headers = { authorization: `Bearer ${acceptance.auth.tokenFor(owner)}`, "x-organization-id": organizationId };
     const api = `${LOCAL_API_URL}/membership-deadlines`;
@@ -260,7 +270,7 @@ test("Owner views local membership deadlines, exports all matching rows and sees
     expect(after[0]?.code).toBe(codes[0]?.code);
 
     await site.selectOption(otherSiteId);
-    await expect(page.getByText("Aucune échéance", { exact: true })).toBeVisible();
+    await expect(page.getByText("Rien à encaisser", { exact: true })).toBeVisible();
     await expect(page.getByRole("alert").filter({ hasText: "L’export des échéances est indisponible." })).toHaveCount(0);
 
     const customerStarted = performance.now();

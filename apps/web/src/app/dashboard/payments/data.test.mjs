@@ -266,7 +266,7 @@ const contextResponse = (organizations) => Response.json({
 
 for (const [Page, route, listPath, denied, empty] of [
   [MembersPage, "/dashboard/members", "/members", "Votre rôle ne donne pas accès à la page Membres.", "Aucun membre pour le moment"],
-  [DeadlinesPage, "/dashboard/deadlines", "/membership-deadlines", "Accès refusé", "Aucune échéance"],
+  [DeadlinesPage, "/dashboard/deadlines", "/membership-deadlines", "Accès refusé", "Aucun abonnement à renouveler"],
 ]) {
   test(`${route} renders from one projected list read with no context call`, async () => {
     const html = await renderPage(Page, { organization: ORGANIZATION_ID });

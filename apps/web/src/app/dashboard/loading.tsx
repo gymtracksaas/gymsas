@@ -22,7 +22,7 @@ export default function DashboardLoading() {
       </section>
       {dashboardWidgetLayout({
         cashTotals: <CashTotalsSkeleton />,
-        overdue: <WidgetSkeleton title="Paiements en retard" />,
+        overdue: <WidgetSkeleton title="À encaisser en retard" />,
         upcoming: <WidgetSkeleton title="Abonnements bientôt expirés" />,
         expired: <WidgetSkeleton title="Abonnements expirés" />,
         cashDetails: <CashDetailsSkeleton />,

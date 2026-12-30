@@ -9,7 +9,7 @@ export async function GET(request: Request) {
   const params: DeadlineSearch = {};
   const headers = { "Cache-Control": "private, no-store" };
   for (const [key, value] of new URL(request.url).searchParams) {
-    if (!["organization", "view", "siteId"].includes(key) || Object.hasOwn(params, key)) {
+    if (!["organization", "view", "siteId", "late", "ends"].includes(key) || Object.hasOwn(params, key)) {
       return new Response("Filtres d’export invalides.", { status: 400, headers });
     }
     params[key] = value;

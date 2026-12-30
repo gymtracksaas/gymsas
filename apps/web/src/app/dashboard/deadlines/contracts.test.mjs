@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { canChangePrice, canCollectCash, canCorrectImportedCoverage, canReadCashReceipts, canReadCashSummary, canReadPayments, canReadPeriods, canRegisterWithoutCollect, canRenewWithCollect, canReverseCash, canViewDeadlines, canViewOverduePayments, cashSetupNeeded, deadlinePage, deadlinePaymentLabel, IMPORTED_COVERAGE_LABEL, memberPeriodsPage, membershipPeriodsPage } from "./contracts.ts";
+import { canChangePrice, canCollectCash, canCorrectImportedCoverage, canReadCashReceipts, canReadCashSummary, canReadPayments, canReadPeriods, canRegisterWithoutCollect, canRenewWithCollect, canReverseCash, canViewDeadlines, canViewOverduePayments, cashSetupNeeded, deadlineList, deadlinePage, deadlinePaymentLabel, IMPORTED_COVERAGE_LABEL, memberPeriodsPage, membershipPeriodsPage } from "./contracts.ts";
 
 const id = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 
@@ -224,6 +224,26 @@ test("deadline rows need the member, the site and an exact amount still owed", (
   assert.deepEqual(deadlinePage({ items: [{ ...row, firstName: "Amina" }], hasMore: false }).items, [{ ...row, firstName: "Amina", imported: false }]);
   assert.equal(deadlinePage({ items: [row], hasMore: false }).items[0].firstName, null, "an API without first names stays valid");
   for (const wrong of [{ firstName: 7 }, { memberId: undefined }, { memberId: "x" }, { siteId: null }, { amountMinor: undefined }, { amountMinor: 20000 }, { amountMinor: "200.00" }, { amountMinor: "-1" }]) {
+    assert.throws(() => deadlinePage({ items: [{ ...row, ...wrong }], hasMore: false }), JSON.stringify(wrong));
+  }
+});
+
+test("the total of the list is exact, and an API without a total stays valid", () => {
+  const read = (total) => deadlineList({ items: [], hasMore: false, ...(total === undefined ? {} : { unpaidTotal: total }) }).total;
+  assert.deepEqual(read({ count: 60, amountMinor: "1200000" }), { count: 60, amountMinor: "1200000" });
+  assert.equal(read(), null);
+  for (const wrong of [null, 60, {}, { count: "60", amountMinor: "1" }, { count: -1, amountMinor: "1" }, { count: 1, amountMinor: 1 }, { count: 1, amountMinor: "1.5" }]) {
+    assert.throws(() => read(wrong), JSON.stringify(wrong));
+  }
+});
+
+test("deadline rows carry the days and the end when the API sends them", () => {
+  const row = {
+    membershipId: id(70), memberId: id(72), siteId: id(2), periodId: id(71), name: "Amina Idrissi", memberCode: "124", memberNumber: "GT-000123",
+    firstName: "Amina", phone: null, site: "Centre", plan: null, date: "2026-11-30", amountMinor: "20000", paymentState: "overdue", imported: false,
+  };
+  assert.deepEqual(deadlinePage({ items: [{ ...row, daysPast: 3, ended: true }], hasMore: false }).items, [{ ...row, daysPast: 3, ended: true }]);
+  for (const wrong of [{ daysPast: "3" }, { daysPast: 1.5 }, { ended: "no" }, { ended: null }]) {
     assert.throws(() => deadlinePage({ items: [{ ...row, ...wrong }], hasMore: false }), JSON.stringify(wrong));
   }
 });
