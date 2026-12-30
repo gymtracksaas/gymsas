@@ -416,7 +416,9 @@ test("the coverage selection and dialog keep the agreed controls, texts and sing
   assert.match(selection, /relative z-10 flex min-h-11 min-w-11/);
   assert.match(selection, /Tout sélectionner dans ce filtre/);
   assert.equal(selection.match(/router\.refresh\(\)/g)?.length, 1);
-  assert.match(selection, /markDashboardDataChanged\(\{ sessionRevision: currentSessionRevision\(\), organizationId \}\)/);
+  assert.doesNotMatch(selection, /markDashboardDataChanged/);
+  assert.match(dialog, /markDashboardDataChanged\(\{ sessionRevision: currentSessionRevision\(\), organizationId \}\)/);
+  assert.match(selection, /if \(refresh\) router\.refresh\(\)/);
   assert.match(coverage, /Vous pouvez sélectionner au maximum 500 membres\./);
   assert.match(coverage, /Ces membres seront marqués comme déjà payés en dehors de GymTrack\. Aucun paiement ni impayé n’est créé\./);
   assert.match(coverage, /La liste a changé\. Vérifiez avant de confirmer\./);

@@ -5,8 +5,6 @@ import { useRouter } from "next/navigation";
 import { createContext, useContext, useRef, useState, type ReactNode } from "react";
 
 import { Button } from "@/components/ui/button";
-import { currentSessionRevision } from "@/lib/auth/session-revision";
-import { markDashboardDataChanged } from "@/lib/view-data/route-freshness";
 import {
   COVERAGE_SELECTION_LIMIT_MESSAGE,
   coverageSelectionLabel,
@@ -79,14 +77,14 @@ export function CoverageSelectionProvider({
     setDialogRequest(coverageSelectionRequest(selection));
   }
 
-  function closeDialog(summary: string | null) {
+  function closeDialog(summary: string | null, refresh: boolean) {
     setDialogRequest(null);
-    if (!summary) return;
-    setSelection(emptyCoverageSelection());
-    setLimitNotice("");
-    setNotice(summary);
-    markDashboardDataChanged({ sessionRevision: currentSessionRevision(), organizationId });
-    router.refresh();
+    if (summary) {
+      setSelection(emptyCoverageSelection());
+      setLimitNotice("");
+      setNotice(summary);
+    }
+    if (refresh) router.refresh();
   }
 
   return (

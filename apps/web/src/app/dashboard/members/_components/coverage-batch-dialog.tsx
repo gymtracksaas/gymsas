@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/select";
 import { currentSessionRevision } from "@/lib/auth/session-revision";
 import { formatPrice, MOROCCO_TIME_ZONE } from "@/lib/format";
+import { markDashboardDataChanged } from "@/lib/view-data/route-freshness";
 import { validCalendarDate } from "@/lib/api/timestamp";
 import { siteToday } from "../../deadlines/receipt";
 import { assignCoverageBatchAction, previewCoverageBatchAction } from "../actions";
@@ -49,7 +50,7 @@ export default function CoverageBatchDialog({
 }: {
   organizationId: string;
   selection: CoverageSelectionRequest;
-  onClose: (summary: string | null) => void;
+  onClose: (summary: string | null, refresh: boolean) => void;
   onCloseAutoFocus: (event: Event) => void;
 }) {
   const [planLoad, setPlanLoad] = useState<PlanLoad>({ status: "loading" });
@@ -66,6 +67,7 @@ export default function CoverageBatchDialog({
   const [busy, setBusy] = useState<"preview" | "save" | null>(null);
   const [, startTransition] = useTransition();
   const inFlight = useRef(false);
+  const stale = useRef(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -101,7 +103,9 @@ export default function CoverageBatchDialog({
 
   function close() {
     if (busy !== null) return;
-    onClose(done?.message ?? null);
+    const refresh = stale.current;
+    stale.current = false;
+    onClose(done?.message ?? null, refresh);
   }
 
   function resetPreview() {
@@ -149,7 +153,9 @@ export default function CoverageBatchDialog({
       let result;
       try {
         result = await assignCoverageBatchAction(organizationId, body.key, body.planId, body.endDate, body.memberIds);
+        stale.current = true;
       } catch {
+        stale.current = true;
         setAttempt(body);
         setNotice(COVERAGE_UNCERTAIN_MESSAGE);
         return;
@@ -188,6 +194,7 @@ export default function CoverageBatchDialog({
       setDone({ message: coverageAssignedSummary(assigned.count, body.planName, body.endDate) });
       setSaveKey(crypto.randomUUID());
       setNotice("");
+      markDashboardDataChanged({ sessionRevision: currentSessionRevision(), organizationId });
     });
   }
 

@@ -487,11 +487,6 @@ export async function assignCoverageBatchAction(
       ...(result.code ? { code: result.code } : {}),
     };
   }
-  if (result.data.state === "assigned") {
-    revalidatePath("/dashboard/members");
-    revalidatePath("/dashboard/memberships");
-    revalidatePath("/dashboard/deadlines");
-  }
   return { ok: true, result: result.data };
 }
 

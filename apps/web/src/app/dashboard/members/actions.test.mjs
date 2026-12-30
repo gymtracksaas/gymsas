@@ -736,7 +736,7 @@ test("an invalid coverage preview never reaches the API", async () => {
   assert.equal(calls.length, 0);
 });
 
-test("a coverage save is one keyed POST and revalidates only members, memberships and deadlines after success", async () => {
+test("a coverage save is one keyed POST and revalidates nothing after success", async () => {
   respond = () => Response.json({ state: "assigned", count: 2 });
   assert.deepEqual(await assignCoverageBatchAction(ORGANIZATION_ID, ATTEMPT_KEY, COVERAGE_PLAN_ID, "2027-04-30", [MEMBER_ID, id(8)]), {
     ok: true, result: { state: "assigned", count: 2 },
@@ -748,10 +748,7 @@ test("a coverage save is one keyed POST and revalidates only members, membership
   assert.deepEqual(JSON.parse(calls[0].body), {
     planId: COVERAGE_PLAN_ID, endDate: "2027-04-30", memberIds: [MEMBER_ID, id(8)],
   });
-  assert.deepEqual(
-    probe.revalidated.map((entry) => entry.path),
-    ["/dashboard/members", "/dashboard/memberships", "/dashboard/deadlines"],
-  );
+  assert.deepEqual(probe.revalidated, []);
   assert.deepEqual(probe.redirects, []);
 });
 
@@ -772,10 +769,7 @@ test("a changed coverage save writes nothing and the same key succeeds with the 
   assert.equal(second.headers["idempotency-key"], ATTEMPT_KEY);
   assert.deepEqual(JSON.parse(second.body).memberIds, [MEMBER_ID]);
   assert.notEqual(first.body, second.body);
-  assert.deepEqual(
-    probe.revalidated.map((entry) => entry.path),
-    ["/dashboard/members", "/dashboard/memberships", "/dashboard/deadlines"],
-  );
+  assert.deepEqual(probe.revalidated, []);
 });
 
 test("each refused coverage save is definite and changes nothing", async () => {
