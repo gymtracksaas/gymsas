@@ -64,6 +64,7 @@ describe('gym history mapper', () => {
       importSummary: null,
       importResult: null,
       importUndo: null,
+      coverageBatch: null,
     });
   });
 
@@ -225,6 +226,30 @@ describe('gym history mapper', () => {
     expect(historyEntry(row({
       action: 'member_import.undone', resourceType: 'member',
     }))?.importUndo).toBeNull();
+  });
+
+  it('shows the plan, end date and member count of a bulk coverage action', () => {
+    const batch = { planName: 'Mensuel', endDate: '2027-04-30', count: 37 };
+    const line = (metadata: unknown) => historyEntry(row({
+      action: 'membership.coverage_assigned', category: 'membership', resourceType: 'membership_plan',
+      resourceId: siteId, memberId: null, memberCode: null, liveMemberCode: null, memberName: null,
+      targetName: 'Mensuel', metadata,
+    }));
+    expect(line(batch)).toMatchObject({
+      action: 'membership.coverage_assigned',
+      target: { type: 'membership_plan', id: siteId, name: 'Mensuel' },
+      member: null,
+      membershipTerms: null,
+      coverageBatch: batch,
+    });
+    for (const metadata of [
+      null, {}, { ...batch, planName: '' }, { ...batch, endDate: 'demain' }, { ...batch, count: 0 },
+      { ...batch, count: 501 }, { ...batch, count: 2.5 }, { ...batch, count: '37' },
+    ]) {
+      expect(line(metadata)?.coverageBatch).toBeNull();
+    }
+    expect(historyEntry(row({ action: 'membership.updated', resourceType: 'membership_plan', resourceId: siteId, metadata: batch }))
+      ?.coverageBatch).toBeNull();
   });
 
   it('shows automatic archive and keep lines', () => {

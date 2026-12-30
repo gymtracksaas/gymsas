@@ -4,11 +4,13 @@ import { readFileSync } from "node:fs";
 
 import {
   canArchiveMember,
+  canAssignCoverageBatch,
   canCreateMember,
   canCreateMemberAtSite,
   canEditMemberSite,
   canMoveMember,
   canFilterBySite,
+  canReadMembershipSummary,
   customGrantedPermissions,
   memberDetailHref,
   memberFailureMessage,
@@ -364,4 +366,32 @@ test("validateMember accepts full-name-only members (multi-word, single-word, Ar
   const { fullName: _omitted, ...legacyPayload } = MEMBER;
   const legacyOnly = validateMember(legacyPayload);
   assert.equal(legacyOnly?.fullName, "Ranya Idrissi");
+});
+
+test("coverage assignment is offered to active owners and the coverage filter follows summary access", () => {
+  const site = { id: SITE_A, name: "A", timezone: "Africa/Casablanca" };
+  const owner = { id: ORG, name: "Gym", role: "owner", status: "active", sites: [site] };
+  const manager = { ...owner, role: "manager" };
+  const custom = (permissions) => ({ ...owner, role: "custom", customRole: { id: "role-1", name: "Role", permissions } });
+  assert.equal(canAssignCoverageBatch(owner), true);
+  assert.equal(canAssignCoverageBatch({ ...owner, status: "suspended" }), false);
+  assert.equal(canAssignCoverageBatch(manager), false);
+  assert.equal(canAssignCoverageBatch(custom(["memberships.create", "memberships.read"])), false);
+  for (const [organization, readable] of [
+    [owner, true], [manager, true], [{ ...owner, status: "suspended" }, true], [{ ...owner, status: "provisioning" }, true],
+    [custom(["memberships.read", "periods.read"]), true],
+    [custom(["memberships.read"]), false], [custom(["periods.read"]), false], [custom(["members.read"]), false],
+  ]) assert.equal(canReadMembershipSummary(organization), readable, `${organization.role} ${organization.status} ${JSON.stringify(organization.customRole?.permissions)}`);
+});
+
+test("the coverage filter stays in list, profile and return links", () => {
+  const filters = { q: "Amine", siteId: SITE_A, status: "inactive", coverage: "none", offset: "25" };
+  assert.equal(
+    memberListHref(ORG, filters),
+    `/dashboard/members?organization=${ORG}&q=Amine&siteId=${SITE_A}&status=inactive&coverage=none&offset=25`,
+  );
+  const detail = new URL(memberDetailHref(MEMBER.id, ORG, filters, 50), "https://gym.test");
+  assert.deepEqual(Object.fromEntries(detail.searchParams), { organization: ORG, ...filters, membershipOffset: "50" });
+  const back = new URL(memberListHref(ORG, { ...Object.fromEntries(detail.searchParams), organization: "untrusted", membershipOffset: "50" }), "https://gym.test");
+  assert.deepEqual(Object.fromEntries(back.searchParams), { organization: ORG, ...filters });
 });

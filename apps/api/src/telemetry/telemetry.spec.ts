@@ -1115,6 +1115,8 @@ describe('telemetry trace trust boundary', () => {
       ['web.closures.preview', 'POST', '/closures/preview'],
       ['web.admin.write', 'POST', '/v1/admin/organizations/example/approve'],
       ['web.credentials.change', 'POST', '/v1/me/password-change'],
+      ['web.memberships.coveragebatchpreview', 'POST', '/memberships/coverage-batch/preview'],
+      ['web.memberships.coveragebatch', 'POST', '/memberships/coverage-batch'],
     ] as const;
     const item = harness(1, 0, key);
     for (const [index, [caller, method, route]] of requests.entries()) {

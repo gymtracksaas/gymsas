@@ -90,7 +90,7 @@ module.registerHooks({
   },
 });
 
-const { confirmReminderAction, createMemberAction, moveMemberAction, setMemberArchivedAction, updateMemberAction, updateMemberPhoneAction } = await import("./actions.ts");
+const { assignCoverageBatchAction, confirmReminderAction, createMemberAction, moveMemberAction, previewCoverageBatchAction, setMemberArchivedAction, updateMemberAction, updateMemberPhoneAction } = await import("./actions.ts");
 
 const API_URL = "https://api.example.test";
 process.env.NEXT_PUBLIC_API_URL = API_URL;
@@ -641,5 +641,186 @@ test("an invalid reminder never reaches the API", async () => {
   for (const changes of [
     { membershipId: "../members" }, { key: "short" }, { reminder: { ...sentReminder, periodId: null } }, { reminder: { ...sentReminder, message: "Salam" } },
   ]) assert.deepEqual(await confirmReminder(changes), { ok: false, reason: "failed" });
+  assert.equal(calls.length, 0);
+});
+
+const COVERAGE_PLAN_ID = id(6);
+const COVERAGE_PROTECTED = {
+  id: id(52), memberCode: "124", fullName: "Karim Alaoui", siteId: SITE_ID,
+  reason: "covered", coveredUntil: "2027-04-30",
+};
+const coveragePreview = (overrides = {}) => ({
+  selected: 1, change: [MEMBER_ID], protected: [], missing: 0,
+  plan: { id: COVERAGE_PLAN_ID, name: "Mensuel" }, endDate: "2027-04-30", ...overrides,
+});
+const validationMessage = "Vérifiez la formule, la date de fin et les membres sélectionnés.";
+
+test("a coverage preview is one POST with the selection and writes nothing", async () => {
+  respond = () => Response.json(coveragePreview());
+  assert.deepEqual(await previewCoverageBatchAction(ORGANIZATION_ID, COVERAGE_PLAN_ID, "2027-04-30", { memberIds: [MEMBER_ID] }), {
+    ok: true, preview: coveragePreview(),
+  });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].method, "POST");
+  assert.ok(calls[0].url.endsWith("/memberships/coverage-batch/preview"));
+  assert.equal(calls[0].headers["idempotency-key"], undefined);
+  assert.deepEqual(JSON.parse(calls[0].body), {
+    planId: COVERAGE_PLAN_ID, endDate: "2027-04-30", selection: { memberIds: [MEMBER_ID] },
+  });
+  assert.deepEqual(probe.revalidated, []);
+
+  const filteredPreview = coveragePreview({ selected: 3, change: [MEMBER_ID, id(8)], protected: [], missing: 1 });
+  respond = () => Response.json(filteredPreview);
+  assert.deepEqual(await previewCoverageBatchAction(ORGANIZATION_ID, COVERAGE_PLAN_ID, "2027-04-30", {
+    filter: { q: "  Amine ", siteId: SITE_ID, status: "active", coverage: "none" },
+  }), { ok: true, preview: filteredPreview });
+  assert.equal(calls.length, 2);
+  assert.deepEqual(JSON.parse(calls[1].body), {
+    planId: COVERAGE_PLAN_ID,
+    endDate: "2027-04-30",
+    selection: { filter: { q: "Amine", siteId: SITE_ID, status: "active", coverage: "none" } },
+  });
+  assert.deepEqual(probe.revalidated, []);
+});
+
+test("each refused coverage preview has its own text and code", async () => {
+  for (const [status, code, expected, keptCode = true] of [
+    [409, "COVERAGE_BATCH_TOO_LARGE", "Plus de 500 membres"],
+    [409, "BUSINESS_CONFLICT", "Cette formule est archivée. Choisissez une formule active."],
+    [404, "NOT_FOUND", "Cette formule n’est pas disponible dans cette salle."],
+    [403, "FORBIDDEN", "Vous n’avez pas le droit de donner une formule à plusieurs membres."],
+    [409, "ORGANIZATION_NOT_ACTIVE", "Cette salle est en lecture seule tant qu’elle n’est pas active."],
+    [401, "UNAUTHENTICATED", "Votre session est terminée. Reconnectez-vous."],
+    [400, "VALIDATION_ERROR", validationMessage],
+  ]) {
+    respond = () => clientError(status, code);
+    const result = await previewCoverageBatchAction(ORGANIZATION_ID, COVERAGE_PLAN_ID, "2027-04-30", { memberIds: [MEMBER_ID] });
+    assert.deepEqual(result, { ok: false, message: expected, ...(keptCode ? { code } : {}) }, code);
+  }
+  assert.deepEqual(probe.revalidated, []);
+});
+
+test("a coverage preview without a readable answer asks to try again without writing", async () => {
+  for (const answer of [
+    serverError,
+    () => Response.json({ ...coveragePreview(), endDate: "2027-02-29" }),
+    () => { throw new TypeError("fetch failed"); },
+  ]) {
+    respond = answer;
+    assert.deepEqual(
+      await previewCoverageBatchAction(ORGANIZATION_ID, COVERAGE_PLAN_ID, "2027-04-30", { memberIds: [MEMBER_ID] }),
+      { ok: false, message: "Nous n’avons pas pu vérifier les membres. Réessayez." },
+    );
+  }
+  assert.deepEqual(probe.revalidated, []);
+});
+
+test("an invalid coverage preview never reaches the API", async () => {
+  const tooMany = Array.from({ length: 501 }, (_, index) => id(1000 + index));
+  for (const [organizationId, planId, endDate, selection] of [
+    ["bad", COVERAGE_PLAN_ID, "2027-04-30", { memberIds: [MEMBER_ID] }],
+    [ORGANIZATION_ID, "bad", "2027-04-30", { memberIds: [MEMBER_ID] }],
+    [ORGANIZATION_ID, COVERAGE_PLAN_ID, "2027-02-30", { memberIds: [MEMBER_ID] }],
+    [ORGANIZATION_ID, COVERAGE_PLAN_ID, "2027-04-30T00:00:00Z", { memberIds: [MEMBER_ID] }],
+    [ORGANIZATION_ID, COVERAGE_PLAN_ID, "2027-04-30", null],
+    [ORGANIZATION_ID, COVERAGE_PLAN_ID, "2027-04-30", {}],
+    [ORGANIZATION_ID, COVERAGE_PLAN_ID, "2027-04-30", { memberIds: [] }],
+    [ORGANIZATION_ID, COVERAGE_PLAN_ID, "2027-04-30", { memberIds: [MEMBER_ID, MEMBER_ID] }],
+    [ORGANIZATION_ID, COVERAGE_PLAN_ID, "2027-04-30", { memberIds: tooMany }],
+    [ORGANIZATION_ID, COVERAGE_PLAN_ID, "2027-04-30", { filter: { q: "a" } }],
+    [ORGANIZATION_ID, COVERAGE_PLAN_ID, "2027-04-30", { filter: { status: "archived" } }],
+    [ORGANIZATION_ID, COVERAGE_PLAN_ID, "2027-04-30", { memberIds: [MEMBER_ID], filter: {} }],
+  ]) {
+    assert.deepEqual(await previewCoverageBatchAction(organizationId, planId, endDate, selection), { ok: false, message: validationMessage });
+  }
+  assert.equal(calls.length, 0);
+});
+
+test("a coverage save is one keyed POST and revalidates nothing after success", async () => {
+  respond = () => Response.json({ state: "assigned", count: 2 });
+  assert.deepEqual(await assignCoverageBatchAction(ORGANIZATION_ID, ATTEMPT_KEY, COVERAGE_PLAN_ID, "2027-04-30", [MEMBER_ID, id(8)]), {
+    ok: true, result: { state: "assigned", count: 2 },
+  });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].method, "POST");
+  assert.ok(calls[0].url.endsWith("/memberships/coverage-batch"));
+  assert.equal(calls[0].headers["idempotency-key"], ATTEMPT_KEY);
+  assert.deepEqual(JSON.parse(calls[0].body), {
+    planId: COVERAGE_PLAN_ID, endDate: "2027-04-30", memberIds: [MEMBER_ID, id(8)],
+  });
+  assert.deepEqual(probe.revalidated, []);
+  assert.deepEqual(probe.redirects, []);
+});
+
+test("a changed coverage save writes nothing and the same key succeeds with the new list", async () => {
+  const changed = { state: "changed", change: [MEMBER_ID], protected: [COVERAGE_PROTECTED], missing: 1 };
+  respond = () => Response.json(changed);
+  assert.deepEqual(await assignCoverageBatchAction(ORGANIZATION_ID, ATTEMPT_KEY, COVERAGE_PLAN_ID, "2027-04-30", [MEMBER_ID, id(8)]), {
+    ok: true, result: changed,
+  });
+  assert.deepEqual(probe.revalidated, []);
+  assert.equal(writes("POST").length, 1);
+
+  respond = () => Response.json({ state: "assigned", count: 1 });
+  assert.deepEqual(await assignCoverageBatchAction(ORGANIZATION_ID, ATTEMPT_KEY, COVERAGE_PLAN_ID, "2027-04-30", [MEMBER_ID]), {
+    ok: true, result: { state: "assigned", count: 1 },
+  });
+  const [first, second] = writes("POST");
+  assert.equal(second.headers["idempotency-key"], ATTEMPT_KEY);
+  assert.deepEqual(JSON.parse(second.body).memberIds, [MEMBER_ID]);
+  assert.notEqual(first.body, second.body);
+  assert.deepEqual(probe.revalidated, []);
+});
+
+test("each refused coverage save is definite and changes nothing", async () => {
+  for (const [status, code, expected] of [
+    [403, "FORBIDDEN", "Vous n’avez pas le droit de donner une formule à plusieurs membres."],
+    [404, "NOT_FOUND", "Cette formule n’est pas disponible dans cette salle."],
+    [409, "ORGANIZATION_NOT_ACTIVE", "Cette salle est en lecture seule tant qu’elle n’est pas active."],
+    [409, "BUSINESS_CONFLICT", "Cette formule est archivée. Choisissez une formule active."],
+    [400, "VALIDATION_ERROR", validationMessage],
+    [401, "UNAUTHENTICATED", "Votre session est terminée. Reconnectez-vous."],
+  ]) {
+    respond = () => clientError(status, code);
+    assert.deepEqual(await assignCoverageBatchAction(ORGANIZATION_ID, ATTEMPT_KEY, COVERAGE_PLAN_ID, "2027-04-30", [MEMBER_ID]), {
+      ok: false, message: expected, code,
+    }, code);
+  }
+  assert.deepEqual(probe.revalidated, []);
+  assert.deepEqual(probe.redirects, []);
+});
+
+test("a coverage save without a readable answer stays uncertain with the same key and revalidates nothing", async () => {
+  for (const answer of [
+    serverError,
+    () => Response.json({ state: "assigned", count: 0 }),
+    () => { throw new TypeError("fetch failed"); },
+  ]) {
+    respond = answer;
+    const result = await assignCoverageBatchAction(ORGANIZATION_ID, ATTEMPT_KEY, COVERAGE_PLAN_ID, "2027-04-30", [MEMBER_ID]);
+    assert.equal(result.ok, false);
+    assert.equal(result.outcomeUnknown, true);
+    assert.match(result.message, /pas pu confirmer/);
+    assert.match(result.message, /Vérifier le résultat/);
+  }
+  assert.deepEqual(probe.revalidated, []);
+  assert.ok(writes("POST").every((call) => call.headers["idempotency-key"] === ATTEMPT_KEY));
+});
+
+test("an invalid coverage save never reaches the API", async () => {
+  const tooMany = Array.from({ length: 501 }, (_, index) => id(1000 + index));
+  for (const [organizationId, key, planId, endDate, memberIds] of [
+    ["bad", ATTEMPT_KEY, COVERAGE_PLAN_ID, "2027-04-30", [MEMBER_ID]],
+    [ORGANIZATION_ID, "short", COVERAGE_PLAN_ID, "2027-04-30", [MEMBER_ID]],
+    [ORGANIZATION_ID, ATTEMPT_KEY, "bad", "2027-04-30", [MEMBER_ID]],
+    [ORGANIZATION_ID, ATTEMPT_KEY, COVERAGE_PLAN_ID, "2027-02-30", [MEMBER_ID]],
+    [ORGANIZATION_ID, ATTEMPT_KEY, COVERAGE_PLAN_ID, "2027-04-30", []],
+    [ORGANIZATION_ID, ATTEMPT_KEY, COVERAGE_PLAN_ID, "2027-04-30", tooMany],
+    [ORGANIZATION_ID, ATTEMPT_KEY, COVERAGE_PLAN_ID, "2027-04-30", [MEMBER_ID, MEMBER_ID]],
+    [ORGANIZATION_ID, ATTEMPT_KEY, COVERAGE_PLAN_ID, "2027-04-30", ["bad"]],
+    [ORGANIZATION_ID, ATTEMPT_KEY, COVERAGE_PLAN_ID, "2027-04-30", "ids"],
+  ]) {
+    assert.deepEqual(await assignCoverageBatchAction(organizationId, key, planId, endDate, memberIds), { ok: false, message: validationMessage });
+  }
   assert.equal(calls.length, 0);
 });

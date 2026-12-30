@@ -21,6 +21,8 @@ import { canReadMembers, pageRefusalMessage } from "../_lib/page-access";
 import { hasAppliedFilter } from "../_lib/applied-filters";
 import { filterBarClass, InitialsMark, recordInnerLinkClass, RecordLink, recordListClass, recordRowClass } from "../_components/record-ui";
 import { MemberPaymentActions } from "./_components/member-membership-summary";
+import { CoverageSelectionBar, CoverageSelectionButton, CoverageSelectionProvider, CoverageSelectMember } from "./_components/coverage-selection";
+import type { CoverageBatchFilter } from "./coverage-batch";
 import { MembersWorkspace } from "./_components/members-workspace";
 import { canRegisterWithoutCollect } from "../deadlines/contracts";
 import { canCreateMembership } from "../memberships/contracts";
@@ -29,7 +31,7 @@ import { membershipDateText, membershipPaymentText } from "../_lib/membership-pa
 import { workspaceHref } from "../_lib/workspace-href";
 import { checkoutCapabilities } from "../deadlines/checkout-capabilities";
 import { CheckoutWorkspace } from "../deadlines/checkout-workspace";
-import { canCreateMember, canFilterBySite, memberDetailHref, memberFullName, memberListHref, memberPageResponseValidator, memberSiteName, validUuid, type MemberListFilters, type MemberPage } from "./contracts";
+import { canAssignCoverageBatch, canCreateMember, canFilterBySite, canReadMembershipSummary, memberDetailHref, memberFullName, memberListHref, memberPageResponseValidator, memberSiteName, validUuid, type MemberListFilters, type MemberPage } from "./contracts";
 import { autoArchiveHref } from "./auto-archive/contracts";
 import { archivedOn } from "./member-archive";
 import { REGISTER_COLLECT_LABEL } from "./register-contract";
@@ -56,11 +58,14 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
   const q = typeof params.q === "string" ? params.q.trim() : "";
   const siteId = typeof params.siteId === "string" ? params.siteId : "";
   const status = typeof params.status === "string" ? params.status : "";
+  const coverage = typeof params.coverage === "string" ? params.coverage : "";
   const offsetRaw = typeof params.offset === "string" ? params.offset : "0";
   const offset = /^\d+$/.test(offsetRaw) ? Number(offsetRaw) : -1;
   if ((params.q !== undefined && typeof params.q !== "string") || (params.siteId !== undefined && typeof params.siteId !== "string") ||
-      (params.status !== undefined && typeof params.status !== "string") || (params.offset !== undefined && typeof params.offset !== "string") ||
+      (params.status !== undefined && typeof params.status !== "string") || (params.coverage !== undefined && typeof params.coverage !== "string") ||
+      (params.offset !== undefined && typeof params.offset !== "string") ||
       q.length > 100 || (siteId && !validUuid(siteId)) || (status && status !== "active" && status !== "inactive" && status !== "archived") ||
+      (coverage && coverage !== "none") ||
       (params.afterId !== undefined && (typeof params.afterId !== "string" || !validUuid(params.afterId))) ||
       !Number.isSafeInteger(offset) || offset < 0 || offset > MAX_OFFSET) {
     return <MemberFailure clearHref={clearHref} failure="validation" />;
@@ -72,6 +77,7 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
   if (siteId) query.set("siteId", siteId.toLowerCase());
   if (status === "archived") query.set("archived", "true");
   else if (status) query.set("status", status);
+  if (coverage === "none") query.set("coverage", "none");
   const selectedId = selection.organizationId.toLowerCase();
   query.set("include", "membership-summary");
   const result = await request<MemberPage>({
@@ -103,13 +109,22 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
   const importHref = organization.role === "owner" && !readOnly
     ? `/dashboard/members/import?organization=${encodeURIComponent(organizationId)}`
     : null;
-  const filters = { q: q || undefined, siteId: siteId || undefined, status: status || undefined };
+  const filters = { q: q || undefined, siteId: siteId || undefined, status: status || undefined, coverage: coverage || undefined };
+  const canReadSummary = canReadMembershipSummary(organization);
+  const canOfferSelection = canAssignCoverageBatch(organization) && status !== "archived";
+  const coverageFilter: CoverageBatchFilter = {};
+  if (q) coverageFilter.q = q;
+  if (siteId) coverageFilter.siteId = siteId.toLowerCase();
+  if (status === "active" || status === "inactive") coverageFilter.status = status;
+  if (coverage === "none") coverageFilter.coverage = "none";
   return (
     <MembersWorkspace organization={organization} workspace={result.workspace}>
       <CheckoutWorkspace capabilities={checkoutCapabilities(organization)}>
+      <CoverageSelectionProvider key={organizationId} filter={coverageFilter} offerSelection={canOfferSelection} organizationId={organizationId}>
       <PageHeader
         actions={
           <>
+            <CoverageSelectionButton />
             <CodeButton />
             {result.data.autoArchive === true ? (
               <Link className={SECONDARY_ACTION_CLASS} href={autoArchiveHref(organizationId)} prefetch={false}>
@@ -201,6 +216,15 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
               <option value="archived">Archivés</option>
             </NativeSelect>
           </div>
+          {canReadSummary ? (
+            <div className="flex min-w-36 flex-1 flex-col gap-1.5">
+              <Label htmlFor="member-coverage">Abonnement</Label>
+              <NativeSelect defaultValue={coverage} id="member-coverage" name="coverage">
+                <option value="">Tous</option>
+                <option value="none">Sans abonnement</option>
+              </NativeSelect>
+            </div>
+          ) : null}
           {clearHref ? (
             <div className="basis-full">
               <Link data-clear-filters className={workspaceLinkClass} href={clearHref} prefetch={false}>
@@ -212,6 +236,8 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
       </section>
 
       <MemberRows page={result.data} organization={organization} canCreate={canCreate} filters={filters} offset={offset} />
+      <CoverageSelectionBar />
+      </CoverageSelectionProvider>
       </CheckoutWorkspace>
     </MembersWorkspace>
   );
@@ -230,18 +256,19 @@ function MemberRows({ page, organization, canCreate, filters, offset }: { page: 
     {page.items.length === 0 ? (
       <EmptyState
         description={
-          filters.q || filters.siteId || filters.status
+          filters.q || filters.siteId || filters.status || filters.coverage
             ? "Modifiez ou réinitialisez les filtres pour voir d’autres membres."
             : canCreate
               ? "Créez un membre pour commencer."
               : "Les fiches autorisées apparaîtront ici."
         }
-        title={filters.q || filters.siteId || filters.status ? "Aucun membre ne correspond" : "Aucun membre pour le moment"}
+        title={filters.q || filters.siteId || filters.status || filters.coverage ? "Aucun membre ne correspond" : "Aucun membre pour le moment"}
       />
     ) : (
       <ul className={recordListClass}>
         {page.items.map((member) => (
           <li className={recordRowClass} key={member.id}>
+            {member.archivedAt ? null : <CoverageSelectMember memberId={member.id} name={memberFullName(member)} />}
             <InitialsMark name={memberFullName(member)} />
             <div className="min-w-0 flex-1">
               <div className="lg:flex lg:items-center lg:gap-6">

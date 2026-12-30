@@ -20,6 +20,7 @@ import { MembershipsController } from '../src/memberships/memberships.controller
 import { MembershipsReadService } from '../src/memberships/memberships-read.service.js';
 import { MembershipsWriteService } from '../src/memberships/memberships-write.service.js';
 import { MembershipPaymentService } from '../src/memberships/membership-payment.service.js';
+import { CoverageBatchService } from '../src/memberships/coverage-batch.service.js';
 
 import {
   customerFixture,
@@ -184,6 +185,7 @@ beforeAll(async () => {
       },
       { provide: MembershipsWriteService, useValue: new MembershipsWriteService(database) },
       { provide: MembershipPaymentService, useValue: new MembershipPaymentService(database) },
+      { provide: CoverageBatchService, useValue: new CoverageBatchService(database) },
     ],
   }).compile();
 
@@ -345,6 +347,7 @@ describe('Membership HTTP API through restricted PostgreSQL role', () => {
         MembershipsReadService,
         { provide: MembershipsWriteService, useValue: new MembershipsWriteService(telemetryDatabase) },
         { provide: MembershipPaymentService, useValue: new MembershipPaymentService(telemetryDatabase) },
+        { provide: CoverageBatchService, useValue: new CoverageBatchService(telemetryDatabase) },
       ],
     }).compile();
     const instrumented = module.createNestApplication();

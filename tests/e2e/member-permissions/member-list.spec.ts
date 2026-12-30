@@ -395,3 +395,159 @@ test('member search, site and status filters survive pagination and can be clear
     acceptance.harness.adminSql(`DELETE FROM app.customers WHERE id IN (${ids.map((id) => `'${id}'`).join(',')});`);
   }
 });
+
+test('the owner gives a plan and an end date to members chosen across pages and filters', async ({ page, acceptance, listRequests }, testInfo) => {
+  const owner = JOURNEY_FIXTURES.owner;
+  const primary = JOURNEY_SITES.primary;
+  const stamp = randomUUID().slice(0, 8);
+  const prefix = `QA Cover ${stamp}`;
+  const planId = randomUUID();
+  const planName = `Couverture ${stamp}`;
+  const uncoveredIds = Array.from({ length: 26 }, () => randomUUID());
+  const coveredId = randomUUID();
+  const memberIds = [...uncoveredIds, coveredId];
+  const idList = memberIds.map((id) => `'${id}'`).join(',');
+  const [dates] = acceptance.harness.queryRows(`SELECT
+    (now() AT TIME ZONE 'Africa/Casablanca')::date::text AS today,
+    ((now() AT TIME ZONE 'Africa/Casablanca')::date + 30)::text AS covered_until,
+    ((now() AT TIME ZONE 'Africa/Casablanca')::date + 60)::text AS end_date`);
+  const today = String(dates?.today);
+  const coveredUntil = String(dates?.covered_until);
+  const endDate = String(dates?.end_date);
+  const shownDate = (date: string) => date.split('-').reverse().join('/');
+  const links = page.getByRole('link', { name: 'Voir le membre', exact: true });
+  const filters = page.getByRole('form', { name: 'Filtrer les membres', exact: true });
+  const coverage = filters.getByLabel('Abonnement', { exact: true });
+  const choose = (name: string) => page.getByRole('checkbox', { name: `Sélectionner ${prefix} ${name}`, exact: true });
+  const dialog = page.getByRole('dialog', { name: 'Donner une formule', exact: true });
+  const continueButton = page.getByRole('button', { name: 'Continuer', exact: true });
+  const selectAll = page.getByRole('button', { name: 'Tout sélectionner dans ce filtre', exact: true });
+  const givenMemberships = () => acceptance.harness.queryRows(`
+    SELECT customer_id::text AS member_id, start_date::text AS start_date, end_date::text AS end_date,
+      status, imported_from_file AS imported
+    FROM app.memberships WHERE membership_plan_id = '${planId}' AND customer_id <> '${coveredId}'
+    ORDER BY customer_id`);
+  const moneyRows = () => acceptance.harness.queryRows(`
+    SELECT (SELECT count(*)::int FROM app.payments AS payment
+        JOIN app.membership_periods AS period ON period.id = payment.membership_period_id
+        WHERE period.customer_id IN (${idList})) AS payments,
+      (SELECT count(*)::int FROM app.membership_periods WHERE customer_id IN (${idList})) AS periods`);
+  const expectNoHorizontalOverflow = () => expect
+    .poll(() => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth))
+    .toBeLessThanOrEqual(1);
+
+  acceptance.harness.adminSql(`
+    INSERT INTO app.membership_plans(id, organization_id, name, duration_months, price)
+    VALUES ('${planId}', '${owner.organizationId}', '${planName}', 1, 200);
+    INSERT INTO app.customers (id, organization_id, site_id, first_name, last_name, status, created_at) VALUES
+      ${uncoveredIds.map((id, index) => `('${id}', '${owner.organizationId}', '${primary.id}', '${prefix}', 'Libre${index}', 'active', '2025-01-01T00:00:00Z'::timestamptz + ${index} * interval '1 second')`).join(',')},
+      ('${coveredId}', '${owner.organizationId}', '${primary.id}', '${prefix}', 'Couvert', 'active', now());
+    INSERT INTO app.memberships (organization_id, site_id, customer_id, membership_plan_id, start_date, end_date, status)
+    VALUES ('${owner.organizationId}', '${primary.id}', '${coveredId}', '${planId}', '${today}', '${coveredUntil}', 'active');
+  `);
+
+  try {
+    await test.step('list only the members without a membership', async () => {
+      await page.goto(`${membersUrl(owner.organizationId)}&q=${encodeURIComponent(prefix)}`);
+      await expect(filters.getByLabel('Rechercher des membres', { exact: true })).toBeEnabled();
+      await expect(page.getByRole('listitem').filter({ hasText: `${prefix} Couvert` })).toHaveCount(1);
+      await coverage.selectOption({ label: 'Sans abonnement' });
+      await expect(page).toHaveURL((url) => url.searchParams.get('coverage') === 'none' && url.searchParams.get('q') === prefix);
+      await expect(page.getByRole('listitem').filter({ hasText: `${prefix} Couvert` })).toHaveCount(0);
+      await expect(links).toHaveCount(25);
+    });
+
+    await test.step('keep the chosen members across pages and filters', async () => {
+      await expect(page.getByRole('checkbox')).toHaveCount(0);
+      await page.getByRole('button', { name: 'Donner une formule', exact: true }).click();
+      await expect(page.getByText('0 membre sélectionné', { exact: true })).toBeVisible();
+      await choose('Libre25').press('Space');
+      await expect(choose('Libre25')).toBeChecked();
+      await expect(page.getByText('1 membre sélectionné', { exact: true })).toBeVisible();
+
+      await page.getByRole('link', { name: 'Page suivante', exact: true }).click();
+      await expect(page).toHaveURL((url) => url.searchParams.get('offset') === '25' && url.searchParams.get('coverage') === 'none');
+      await expect(links).toHaveCount(1);
+      await choose('Libre0').check();
+      await expect(page.getByText('2 membres sélectionnés', { exact: true })).toBeVisible();
+
+      await coverage.selectOption({ label: 'Tous' });
+      await expect(page).toHaveURL((url) => !url.searchParams.has('coverage') && url.searchParams.get('q') === prefix);
+      await expect(choose('Couvert')).toBeVisible();
+      await expect(choose('Libre25'), 'the first choice survives the page and the filter').toBeChecked();
+      await choose('Couvert').check();
+      await expect(page.getByText('3 membres sélectionnés', { exact: true })).toBeVisible();
+    });
+
+    await test.step('show who is protected, then save once and read the list once', async () => {
+      await continueButton.click();
+      await expect(dialog).toBeVisible();
+      await expect(dialog.getByText('Ces membres seront marqués comme déjà payés en dehors de GymTrack. Aucun paiement ni impayé n’est créé.', { exact: true })).toBeVisible();
+      await dialog.getByLabel('Formule', { exact: true }).selectOption(planId);
+      await dialog.getByLabel('Date de fin', { exact: true }).fill(endDate);
+      await dialog.getByRole('button', { name: 'Vérifier', exact: true }).click();
+      await expect(dialog.getByText(`2 membres recevront ${planName} jusqu’au ${shownDate(endDate)}. 1 est protégé.`, { exact: true })).toBeVisible();
+      const protectedMembers = dialog.getByRole('list', { name: 'Membres protégés', exact: true }).getByRole('listitem');
+      await expect(protectedMembers).toHaveCount(1);
+      await expect(protectedMembers).toContainText(`${prefix} Couvert`);
+      await expect(protectedMembers).toContainText(`Déjà couvert jusqu’au ${shownDate(coveredUntil)}`);
+      expect(givenMemberships(), 'the preview writes nothing').toEqual([]);
+
+      const beforeSave = listRequests.length;
+      await dialog.getByRole('button', { name: 'Donner la formule à 2 membres', exact: true }).click();
+      const summary = `2 membres ont reçu ${planName} jusqu’au ${shownDate(endDate)}.`;
+      await expect(dialog.getByText(summary, { exact: true })).toBeVisible();
+      await captureProofScreenshot(page, testInfo, 'coverage-batch-saved');
+      await dialog.getByRole('button', { name: 'Fermer', exact: true }).click();
+      await expect(dialog).toHaveCount(0);
+      await expect(page.getByText(summary, { exact: true })).toBeVisible();
+      await expect(page.getByText('0 membre sélectionné', { exact: true })).toBeVisible();
+      await expect(continueButton).toBeFocused();
+      await expect(page.getByRole('listitem').filter({ has: choose('Libre25') })).not.toContainText('Sans abonnement');
+      expect(listRequests.length - beforeSave, 'a save reads the members list once').toBe(1);
+
+      expect(givenMemberships()).toEqual([uncoveredIds[0], uncoveredIds[25]].sort().map((member_id) => ({
+        member_id, start_date: today, end_date: endDate, status: 'active', imported: true,
+      })));
+      expect(moneyRows(), 'no payment and no amount to collect').toEqual([{ payments: 0, periods: 0 }]);
+    });
+
+    await test.step('select a whole filter on a phone, and drop that choice when the filter changes', async () => {
+      await page.setViewportSize({ width: 390, height: 844 });
+      await coverage.selectOption({ label: 'Sans abonnement' });
+      await expect(page).toHaveURL((url) => url.searchParams.get('coverage') === 'none');
+      await expect(links).toHaveCount(24);
+      await selectAll.click();
+      await expect(page.getByText('Tous les membres du filtre sont sélectionnés', { exact: true })).toBeVisible();
+      await expect(choose('Libre24')).toBeChecked();
+      await expectNoHorizontalOverflow();
+
+      await coverage.selectOption({ label: 'Tous' });
+      await expect(page).toHaveURL((url) => !url.searchParams.has('coverage'));
+      await expect(choose('Couvert')).toBeVisible();
+      await expect(choose('Couvert')).not.toBeChecked();
+      await expect(page.getByText('0 membre sélectionné', { exact: true })).toBeVisible();
+
+      await coverage.selectOption({ label: 'Sans abonnement' });
+      await expect(page).toHaveURL((url) => url.searchParams.get('coverage') === 'none');
+      await expect(links).toHaveCount(24);
+      await selectAll.click();
+      await continueButton.click();
+      await dialog.getByLabel('Formule', { exact: true }).selectOption(planId);
+      await dialog.getByLabel('Date de fin', { exact: true }).fill(endDate);
+      await dialog.getByRole('button', { name: 'Vérifier', exact: true }).click();
+      await expect(dialog.getByText(`24 membres recevront ${planName} jusqu’au ${shownDate(endDate)}. Aucun membre n’est protégé.`, { exact: true })).toBeVisible();
+      await expectNoHorizontalOverflow();
+      await captureProofScreenshot(page, testInfo, 'coverage-batch-phone');
+      await dialog.getByRole('button', { name: 'Annuler', exact: true }).click();
+      await expect(dialog).toHaveCount(0);
+      expect(givenMemberships(), 'cancelling writes nothing').toHaveLength(2);
+    });
+  } finally {
+    acceptance.harness.adminSql(`
+      DELETE FROM app.memberships WHERE customer_id IN (${idList});
+      DELETE FROM app.customers WHERE id IN (${idList});
+      DELETE FROM app.membership_plans WHERE id = '${planId}';
+    `);
+  }
+});

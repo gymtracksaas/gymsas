@@ -6,6 +6,7 @@ import { MembershipsController } from '../src/memberships/memberships.controller
 import { MembershipsReadService } from '../src/memberships/memberships-read.service.js';
 import { MembershipsWriteService } from '../src/memberships/memberships-write.service.js';
 import { MembershipPaymentService } from '../src/memberships/membership-payment.service.js';
+import { CoverageBatchService } from '../src/memberships/coverage-batch.service.js';
 import { StaffRolesController } from '../src/staff-roles/staff-roles.controller.js';
 import { StaffRolesReadService } from '../src/staff-roles/staff-roles-read.service.js';
 import { StaffRolesWriteService } from '../src/staff-roles/staff-roles-write.service.js';
@@ -88,6 +89,7 @@ beforeAll(async () => {
       { provide: MembershipsReadService, useValue: {} },
       { provide: MembershipsWriteService, useValue: new MembershipsWriteService(database) },
       { provide: MembershipPaymentService, useValue: new MembershipPaymentService(database) },
+      { provide: CoverageBatchService, useValue: new CoverageBatchService(database) },
       { provide: StaffRolesReadService, useValue: {} },
       { provide: StaffRolesWriteService, useValue: new StaffRolesWriteService(database, {} as AdminAuditService) },
       { provide: SitesService, useValue: new SitesService(database) },

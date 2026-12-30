@@ -7,6 +7,7 @@ import { bodyRecord, required, validatedFields } from './body.js';
 import * as scalar from './scalars.js';
 import { pagination, queryRecord } from './query.js';
 import { effectiveMembershipStatuses } from '../contracts/membership-validity.js';
+import { showsFirstPageOnly } from '../../members/member-search.js';
 
 const memberFields = {
   fullName: scalar.memberFullName,
@@ -156,6 +157,7 @@ export function memberQuery(value: unknown) {
     'siteId',
     'status',
     'archived',
+    'coverage',
     'include',
   ]);
   const search = searchField(query);
@@ -176,6 +178,59 @@ export function memberQuery(value: unknown) {
     ...(query.archived === undefined
       ? {}
       : { archived: scalar.enumValue(['true', 'false'] as const)(query.archived) === 'true' }),
+    ...(query.coverage === undefined
+      ? {}
+      : { coverage: scalar.enumValue(['none'] as const)(query.coverage) }),
+  };
+}
+const MAX_COVERAGE_BATCH = 500;
+
+function coverageMemberIds(value: unknown): string[] {
+  if (!Array.isArray(value) || value.length < 1 || value.length > MAX_COVERAGE_BATCH) invalidRequest();
+  const ids = value.map((entry: unknown) => scalar.uuid(entry));
+  if (new Set(ids).size !== ids.length) invalidRequest();
+  return ids;
+}
+
+function coverageFilter(value: unknown) {
+  const body = bodyRecord(value, ['q', 'siteId', 'status', 'coverage']);
+  const q = body.q === undefined ? undefined : scalar.searchTerm(body.q);
+  if (q !== undefined && showsFirstPageOnly(q)) invalidRequest();
+  const status = body.status === undefined ? undefined : memberFields.status(body.status);
+  const coverage = body.coverage === undefined
+    ? undefined
+    : scalar.enumValue(['none'] as const)(body.coverage);
+  return {
+    ...(q === undefined ? {} : { q }),
+    ...(body.siteId === undefined ? {} : { siteId: scalar.uuid(body.siteId) }),
+    ...(status === undefined ? {} : { status }),
+    ...(coverage === undefined ? {} : { coverage }),
+  };
+}
+
+export function coveragePreviewInput(value: unknown) {
+  const body = bodyRecord(value, ['planId', 'endDate', 'selection']);
+  required(body, ['planId', 'endDate', 'selection']);
+  const selection = bodyRecord(body.selection, ['memberIds', 'filter']);
+  const withIds = Object.hasOwn(selection, 'memberIds');
+  const withFilter = Object.hasOwn(selection, 'filter');
+  if (withIds === withFilter) invalidRequest();
+  return {
+    planId: scalar.uuid(body.planId),
+    endDate: scalar.date(body.endDate),
+    selection: withIds
+      ? { kind: 'ids' as const, memberIds: coverageMemberIds(selection.memberIds) }
+      : { kind: 'filter' as const, filter: coverageFilter(selection.filter) },
+  };
+}
+
+export function coverageAssignInput(value: unknown) {
+  const body = bodyRecord(value, ['planId', 'endDate', 'memberIds']);
+  required(body, ['planId', 'endDate', 'memberIds']);
+  return {
+    planId: scalar.uuid(body.planId),
+    endDate: scalar.date(body.endDate),
+    memberIds: coverageMemberIds(body.memberIds),
   };
 }
 // GYM-42 owns the plan search SQL. Plan lists are organization-scoped, so there

@@ -43,6 +43,9 @@ test("each action has its own French sentence", () => {
     ["membership.updated", { member }, "a modifié l’abonnement du membre 124"],
     ["membership.import_corrected", { member, membershipId: id(5), target: { type: "membership", id: id(5), name: null }, changes: [change("endDate", "2026-12-31", "2027-01-31")] }, "a corrigé la date reprise de l’abonnement du membre 124 : du 31/12/2026 au 31/01/2027"],
     ["membership.import_corrected", { member }, "a corrigé la date reprise de l’abonnement du membre 124"],
+    ["membership.coverage_assigned", { target: { type: "membership_plan", id: id(6), name: "Mensuel" }, coverageBatch: { planName: "Mensuel", endDate: "2027-04-30", count: 37 } }, "a donné la formule Mensuel jusqu’au 30/04/2027 à 37 membres"],
+    ["membership.coverage_assigned", { target: { type: "membership_plan", id: id(6), name: "Mensuel" }, coverageBatch: { planName: "Mensuel", endDate: "2027-04-30", count: 1 } }, "a donné la formule Mensuel jusqu’au 30/04/2027 à 1 membre"],
+    ["membership.coverage_assigned", {}, "a donné une formule à plusieurs membres"],
     ["closure.membership_extended", { member }, "a étendu l’abonnement du membre 124 après une fermeture"],
     ["closure.membership_undo", { member }, "a annulé l’extension de l’abonnement du membre 124 après une fermeture"],
     ["membership.recorded_unpaid", { member, membershipTerms }, "a enregistré un abonnement non payé : Mensuel, 200,00\u00a0MAD, du 01/12/2026 au 31/12/2026"],
@@ -198,6 +201,15 @@ test("an imported date correction shows both dates and its reason", () => {
   });
   assert.equal(historySentence(corrected, sites), "Karim Alaoui a corrigé la date reprise de l’abonnement du membre 124 : du 31/12/2026 au 31/01/2027");
   assert.deepEqual(texts(corrected), ["Fin d’abonnement : 31/12/2026 → 31/01/2027", "Motif : Date du papier"]);
+});
+
+test("a bulk coverage assignment shows its plan, end date and count", () => {
+  const assigned = entry("membership.coverage_assigned", {
+    target: { type: "membership_plan", id: id(6), name: "Mensuel" },
+    coverageBatch: { planName: "Mensuel", endDate: "2027-04-30", count: 37 },
+  });
+  assert.equal(historySentence(assigned, sites), "Karim Alaoui a donné la formule Mensuel jusqu’au 30/04/2027 à 37 membres");
+  assert.deepEqual(texts(assigned), ["Formule : Mensuel", "Fin d’abonnement : 30/04/2027", "Membres : 37"]);
 });
 
 test("a move shows only its reason below the sentence", () => {

@@ -117,6 +117,59 @@ created by [member import](member-imports.md#imported-coverage), never by a bill
   dates, the person, the site, the member and the reason
   ([Historique](history.md)).
 
+### Bulk coverage
+
+`POST /memberships/coverage-batch/preview` and `POST /memberships/coverage-batch`
+give one active plan and one end date to 1 to 500 members of one gym. They are
+Owner only and the gym must be active. The plan belongs to the gym, not to a
+site: another gym's plan is `404 NOT_FOUND`, an archived plan is
+`409 BUSINESS_CONFLICT` and refuses the whole action. A member that cannot
+receive a plan is listed with its reason instead of failing the group.
+
+- **Coverage:** same rule as [imported coverage](#imported-coverage). A member is
+  protected when archived, inactive, or already covered today or later by a
+  non-cancelled membership or a non-cancelled period. A covered member reports
+  the greatest inclusive end date. An ended membership, with or without an
+  unpaid period, protects nothing and keeps its old debt.
+- **Preview:** body `{ planId, endDate, selection }`. `selection` is either
+  `{ memberIds }` (1 to 500 distinct UUIDs) or `{ filter: { q, siteId, status,
+  coverage } }`. A filter never selects archived members and refuses `status:
+  "archived"`; `coverage` is the one value `none`. A one-character `q` is refused
+  in a filter. A filter with more than 500 members answers `409
+  COVERAGE_BATCH_TOO_LARGE` (`Plus de 500 membres`). Answer: `{ selected,
+  change, protected, missing, plan, endDate }`, where `protected` lists `{ id,
+  memberCode, fullName, siteId, reason, coveredUntil }` and `missing` is a
+  count only. `endDate` earlier than the local date of a member that can receive
+  answers `400 VALIDATION_ERROR`.
+- **Save:** body `{ planId, endDate, memberIds }` with the exact change ids from
+  the preview, and a required `Idempotency-Key`. A filter is never sent.
+  Answer: `{ state: "assigned", count }` or `{ state: "changed", change,
+  protected, missing }`. Under the organization lock the database takes the
+  plan and checks every member again in one new statement. If any sent id is
+  protected or missing it writes nothing and answers `changed`, so the Owner
+  checks the new numbers before confirming with the new list.
+- **One transaction:** all 500 rows are inserted with one `INSERT ... SELECT`
+  and one history line in one short transaction. This is all or nothing,
+  simpler to repeat, and the import already inserts 200 rows per group with the
+  same trigger.
+- **History:** one `membership.coverage_assigned` line with `{ planName,
+  endDate, count }`, category `membership`, no member, and the site only when
+  all members share one. The history sentence is: a donné la formule Mensuel
+  jusqu’au 30/04/2027 à 37 membres. The export label is **Formule donnée à
+  plusieurs membres**.
+- **States:** `denied` is `403 FORBIDDEN`; `inactive` is `409
+  ORGANIZATION_NOT_ACTIVE`; `not_found` is `404 NOT_FOUND`; `plan_inactive` is
+  `409 BUSINESS_CONFLICT`; `past_date` and `invalid` are `400 VALIDATION_ERROR`.
+- **Replay:** the same key and body return the stored result; another body is a
+  `409`. A `changed` answer records no command, so the same key may be used again
+  with the new list.
+- **Cost:** preview by ids is one transaction with the scope read plus one
+  statement; by filter adds one filter statement. Save is one transaction with
+  the scope read, organization lock, replay read, assignment statement and one
+  history write.
+
+Migration `20261230023000` must be applied before the API that uses it.
+
 ## Deadlines list
 
 `GET /membership-deadlines` returns `200 { items, hasMore }`.

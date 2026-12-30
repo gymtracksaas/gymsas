@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Get,
+  Header,
   Headers,
   HttpCode,
   HttpStatus,
@@ -29,6 +30,7 @@ import type {
   MembershipDetailQuery,
   MembershipQuery,
 } from '../customer-domain/index.js';
+import { CoverageBatchService } from './coverage-batch.service.js';
 import { isMembershipChanged } from './membership-creation.js';
 import { MembershipPaymentService } from './membership-payment.service.js';
 import { MembershipsReadService } from './memberships-read.service.js';
@@ -41,6 +43,7 @@ export class MembershipsController {
     private readonly reads: MembershipsReadService,
     private readonly writes: MembershipsWriteService,
     private readonly payments: MembershipPaymentService,
+    private readonly coverage: CoverageBatchService,
   ) {}
 
   private organizationId(rawOrganizationId: unknown): string {
@@ -71,6 +74,22 @@ export class MembershipsController {
       organizationId: this.organizationId(rawOrganizationId),
       query: this.listQuery(request),
     }), budget));
+  }
+
+  @CredentialGateInService()
+  @Post('coverage-batch/preview')
+  @HttpCode(HttpStatus.OK)
+  @Header('Cache-Control', 'private, no-store')
+  previewCoverageBatch(
+    @CurrentUser() user: AuthenticatedUser,
+    @Headers('x-organization-id') rawOrganizationId: unknown,
+    @Body() body: unknown,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    return boundedRead(response, (budget) => this.coverage.preview(user, {
+      organizationHeader: rawOrganizationId,
+      body,
+    }, budget));
   }
 
   @Get(':membershipId')
@@ -113,6 +132,23 @@ export class MembershipsController {
     const answer = await this.payments.record(user, rawOrganizationId, key, body);
     if (isMembershipChanged(answer)) response.status(HttpStatus.OK);
     return answer;
+  }
+
+  @CredentialGateInTransaction()
+  @Post('coverage-batch')
+  @HttpCode(HttpStatus.OK)
+  @Header('Cache-Control', 'private, no-store')
+  assignCoverageBatch(
+    @CurrentUser() user: AuthenticatedUser,
+    @Headers('x-organization-id') rawOrganizationId: unknown,
+    @Headers('idempotency-key') key: unknown,
+    @Body() body: unknown,
+  ) {
+    return this.coverage.assign(user, {
+      organizationHeader: rawOrganizationId,
+      key,
+      body,
+    });
   }
 
   @CredentialGateInTransaction()

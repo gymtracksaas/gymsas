@@ -51,7 +51,7 @@ const controllers = [
 
 const guardGated: string[] = [];
 
-const readsByPost = ['ClosuresController.preview', 'MembershipDeadlinesController.checkMessage', 'MemberImportsController.inspect'];
+const readsByPost = ['ClosuresController.preview', 'MembershipDeadlinesController.checkMessage', 'MemberImportsController.inspect', 'MembershipsController.previewCoverageBatch'];
 
 const adminControllers = [
   AdminApplicationsController, AdminApprovalController, AdminLifecycleController, AdminProvisioningController,

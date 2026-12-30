@@ -253,6 +253,8 @@ const actionCallers: readonly ActionCallerRule[] = [
   ["POST", /^\/memberships\/[^/]+\/settlement$/, "web.memberships.settle"],
   ["POST", /^\/memberships\/[^/]+\/cancel-unpaid$/, "web.memberships.cancelunpaid"],
   ["POST", /^\/memberships\/[^/]+\/correct-import$/, "web.memberships.correctimport"],
+  ["POST", /^\/memberships\/coverage-batch\/preview$/, "web.memberships.coveragebatchpreview"],
+  ["POST", /^\/memberships\/coverage-batch$/, "web.memberships.coveragebatch"],
   ["POST", /^\/payments\/cash-code$/, "web.payments.setcode"],
   ["PATCH", /^\/payments\/cash-pin-policy$/, "web.payments.pinpolicy"],
   ["POST", /^\/payments$/, "web.payments.collect"],

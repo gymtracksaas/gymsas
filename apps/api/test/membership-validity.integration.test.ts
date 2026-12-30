@@ -9,6 +9,7 @@ import { MembershipsController } from '../src/memberships/memberships.controller
 import { MembershipsReadService } from '../src/memberships/memberships-read.service.js';
 import { MembershipsWriteService } from '../src/memberships/memberships-write.service.js';
 import { MembershipPaymentService } from '../src/memberships/membership-payment.service.js';
+import { CoverageBatchService } from '../src/memberships/coverage-batch.service.js';
 import { customerFixture, id, startCustomerPostgres, type CustomerPostgresHarness } from './support/customer-postgres-harness.js';
 import { customerApiClient, verifySyntheticCustomerJwt } from './support/customer-http-test.js';
 
@@ -29,7 +30,7 @@ beforeAll(async () => {
       // module is built by hand, so it has to provide it: the deployed
       // default, with nothing activated, is what this suite asserts against.
       { provide: RbacRolloutState, useValue: RbacRolloutState.disabled() },
-      MembershipsReadService, MembershipsWriteService, MembershipPaymentService],
+      MembershipsReadService, MembershipsWriteService, MembershipPaymentService, CoverageBatchService],
   }).compile();
   app = module.createNestApplication();
   await app.init();

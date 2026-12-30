@@ -59,6 +59,12 @@ export interface HistoryImportUndo {
   kept: number;
 }
 
+export interface HistoryCoverageBatch {
+  planName: string;
+  endDate: string;
+  count: number;
+}
+
 export interface HistoryEntry {
   id: string;
   action: string;
@@ -81,6 +87,7 @@ export interface HistoryEntry {
   importSummary: HistoryImportSummary | null;
   importResult: HistoryImportResult | null;
   importUndo?: HistoryImportUndo;
+  coverageBatch?: HistoryCoverageBatch;
 }
 
 export interface HistoryPage {
@@ -212,9 +219,20 @@ function importUndo(value: unknown): HistoryImportUndo | undefined {
   return undo;
 }
 
+function coverageBatch(value: unknown): HistoryCoverageBatch | undefined {
+  if (value === undefined || value === null) return undefined;
+  const row = record(value);
+  const planName = text(row.planName);
+  const count = row.count;
+  if (!planName.trim() || !validCalendarDate(row.endDate)) invalid();
+  if (typeof count !== "number" || !Number.isInteger(count) || count < 1 || count > 500) invalid();
+  return { planName, endDate: row.endDate, count };
+}
+
 function entry(value: unknown): HistoryEntry {
   const row = record(value);
   const undo = importUndo(row.importUndo);
+  const batch = coverageBatch(row.coverageBatch);
   return {
     id: uuid(row.id),
     action: text(row.action),
@@ -243,6 +261,7 @@ function entry(value: unknown): HistoryEntry {
     importSummary: importSummary(row.importSummary),
     importResult: importResult(row.importResult),
     ...(undo ? { importUndo: undo } : {}),
+    ...(batch ? { coverageBatch: batch } : {}),
   };
 }
 

@@ -168,7 +168,7 @@ export function memberFailureMessage(failure: CustomerFailure, code?: string): s
   }
 }
 
-const memberListFilterKeys = ["q", "siteId", "status", "offset"] as const;
+const memberListFilterKeys = ["q", "siteId", "status", "coverage", "offset"] as const;
 export type MemberListFilters = Partial<Record<(typeof memberListFilterKeys)[number], string | string[]>>;
 
 function memberNavigationQuery(organizationId: string, filters: MemberListFilters) {
@@ -316,4 +316,14 @@ export function canArchiveMember(organization: MeContextOrganization, siteId: st
  */
 export function canFilterBySite(organization: MeContextOrganization): boolean {
   return organization.sites.length > 0;
+}
+
+export function canAssignCoverageBatch(organization: MeContextOrganization): boolean {
+  return organization.status === "active" && organization.role === "owner";
+}
+
+export function canReadMembershipSummary(organization: MeContextOrganization): boolean {
+  if (organization.role !== "custom") return true;
+  const granted = customGrantedPermissions(organization);
+  return granted.includes("memberships.read") && granted.includes("periods.read");
 }

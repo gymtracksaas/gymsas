@@ -52,6 +52,7 @@ const presentationModules = new Map([
   ["./_components/member-form", "export const MemberForm = () => null"],
   ["./_components/member-membership-summary", "export const MemberPaymentActions = () => null"],
   ["./_components/members-workspace", "export const MembersWorkspace = ({ children }) => children"],
+  ["./_components/coverage-selection", "export const CoverageSelectionBar = () => null; export const CoverageSelectionButton = () => null; export const CoverageSelectionProvider = ({ children }) => children; export const CoverageSelectMember = () => null"],
   ["./actions", "export const createStaffAction = () => null; export const createMemberAction = () => null"],
   ["../_components/loading-skeletons", "export const ListRowsSkeleton = ({ label }) => label; export const Skeleton = () => null"],
   ["../_components/live-filter-form", "export const LiveFilterForm = ({ children }) => children"],

@@ -7,7 +7,7 @@ export const writesGatedInTransaction = [
   'MemberImportsController.getImportUndoPreview', 'MemberImportsController.patchRow', 'MemberImportsController.saveDraft',
   'MemberImportsController.undoImport', 'MemberImportsController.updateSelection',
   'MembershipDeadlinesController.confirmReminder', 'MembershipDeadlinesController.renew', 'MembershipPeriodsController.create',
-  'MembershipPlansController.create', 'MembershipPlansController.patch', 'MembershipsController.cancelUnpaid', 'MembershipsController.correctImport', 'MembershipsController.create',
+  'MembershipPlansController.create', 'MembershipPlansController.patch', 'MembershipsController.assignCoverageBatch', 'MembershipsController.cancelUnpaid', 'MembershipsController.correctImport', 'MembershipsController.create',
   'MembershipsController.patch', 'MembershipsController.record', 'MembershipsController.settle', 'MessageTextsController.restore', 'MessageTextsController.save', 'NotificationsController.markAllRead', 'NotificationsController.markRead', 'SitesController.create', 'SitesController.edit',
   'StaffController.confirmAssignment', 'StaffController.create', 'StaffController.deactivate',
   'StaffController.previewAssignment', 'StaffController.reissueCredential', 'StaffController.resetCashPin', 'StaffRolesController.confirmEdit',

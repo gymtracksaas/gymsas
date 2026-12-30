@@ -5,8 +5,10 @@ import { redirect } from "next/navigation";
 
 import { createCustomerApiRequester, type CustomerApiRequester, type CustomerFailure } from "@/lib/api/customer-api";
 import type { MeContextOrganization } from "@/lib/api/me-context";
+import { validCalendarDate } from "../../../lib/api/timestamp.ts";
 import { normalizePhone } from "../../../lib/phone.ts";
 import { canCreateMemberAtSite, INVALID_MEMBER_PHONE_MESSAGE, MEMBER_FULL_NAME_MAX_LENGTH, MEMBER_GONE_UNSAVED_MESSAGE, MEMBER_CREATE_UNCERTAIN_MESSAGE, memberDetailHref, memberFailureMessage, memberResponseValidator, validUuid, type Member } from "./contracts";
+import { COVERAGE_UNCERTAIN_MESSAGE, MAX_COVERAGE_BATCH, coverageAssignValidator, coverageFailureMessage, coveragePreviewValidator, parseCoverageSelectionRequest, type CoverageAssignActionResult, type CoverageAssignResult, type CoveragePreview, type CoveragePreviewActionResult, type CoverageSelectionRequest } from "./coverage-batch.ts";
 import { MOVE_REASON_LIMIT, MOVE_UNCERTAIN_MESSAGE, moveFailureMessage, type MemberMove, type MemberMoveResult } from "./member-move.ts";
 import { ARCHIVE_UNCERTAIN_MESSAGE, archiveFailureMessage, MEMBERSHIP_STILL_RUNNING, type MemberArchiveResult } from "./member-archive.ts";
 import {
@@ -411,6 +413,81 @@ export async function archiveMembersBatchAction(
   revalidatePath("/dashboard/memberships");
   revalidatePath("/dashboard/subscription");
   return { ok: true, ...result.data };
+}
+
+export async function previewCoverageBatchAction(
+  organizationId: string,
+  planId: string,
+  endDate: string,
+  selection: CoverageSelectionRequest,
+): Promise<CoveragePreviewActionResult> {
+  if (
+    typeof organizationId !== "string" || !validUuid(organizationId) ||
+    typeof planId !== "string" || !validUuid(planId) ||
+    typeof endDate !== "string" || !validCalendarDate(endDate)
+  ) {
+    return { ok: false, message: coverageFailureMessage("validation") };
+  }
+  const parsed = parseCoverageSelectionRequest(selection);
+  if (!parsed) return { ok: false, message: coverageFailureMessage("validation") };
+
+  const result = await createCustomerApiRequester().mutate<CoveragePreview>({
+    path: "/memberships/coverage-batch/preview",
+    organizationId,
+    method: "POST",
+    body: { planId, endDate, selection: parsed },
+    validateResponse: coveragePreviewValidator,
+  });
+  if (!result.ok) {
+    if (result.failure === "uncertain-mutation") {
+      return { ok: false, message: "Nous n’avons pas pu vérifier les membres. Réessayez." };
+    }
+    return {
+      ok: false,
+      message: coverageFailureMessage(result.failure, result.code),
+      ...(result.code ? { code: result.code } : {}),
+    };
+  }
+  return { ok: true, preview: result.data };
+}
+
+export async function assignCoverageBatchAction(
+  organizationId: string,
+  key: string,
+  planId: string,
+  endDate: string,
+  memberIds: string[],
+): Promise<CoverageAssignActionResult> {
+  if (
+    typeof organizationId !== "string" || !validUuid(organizationId) ||
+    typeof key !== "string" || !validUuid(key) ||
+    typeof planId !== "string" || !validUuid(planId) ||
+    typeof endDate !== "string" || !validCalendarDate(endDate) ||
+    !Array.isArray(memberIds) || memberIds.length === 0 || memberIds.length > MAX_COVERAGE_BATCH ||
+    !memberIds.every((id) => typeof id === "string" && validUuid(id)) ||
+    new Set(memberIds).size !== memberIds.length
+  ) {
+    return { ok: false, message: coverageFailureMessage("validation") };
+  }
+  const result = await createCustomerApiRequester().mutate<CoverageAssignResult>({
+    path: "/memberships/coverage-batch",
+    organizationId,
+    method: "POST",
+    idempotencyKey: key,
+    body: { planId, endDate, memberIds },
+    validateResponse: coverageAssignValidator,
+  });
+  if (!result.ok) {
+    if (result.failure === "uncertain-mutation") {
+      return { ok: false, message: COVERAGE_UNCERTAIN_MESSAGE, outcomeUnknown: true };
+    }
+    return {
+      ok: false,
+      message: coverageFailureMessage(result.failure, result.code),
+      ...(result.code ? { code: result.code } : {}),
+    };
+  }
+  return { ok: true, result: result.data };
 }
 
 export async function notifyOwnerLimitReachedAction(

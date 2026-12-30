@@ -20,6 +20,7 @@ import { MembershipsController } from '../src/memberships/memberships.controller
 import { MembershipsReadService } from '../src/memberships/memberships-read.service.js';
 import { MembershipsWriteService } from '../src/memberships/memberships-write.service.js';
 import { MembershipPaymentService } from '../src/memberships/membership-payment.service.js';
+import { CoverageBatchService } from '../src/memberships/coverage-batch.service.js';
 import { FinancialReadService } from '../src/payments/financial-read.service.js';
 import { PaymentsController } from '../src/payments/financial.controller.js';
 import { PlatformAdminService } from '../src/platform-admin/platform-admin.service.js';
@@ -122,6 +123,7 @@ beforeAll(async () => {
       { provide: MembershipsReadService, useValue: new MembershipsReadService(database) },
       { provide: MembershipsWriteService, useValue: new MembershipsWriteService(database) },
       { provide: MembershipPaymentService, useValue: new MembershipPaymentService(database) },
+      { provide: CoverageBatchService, useValue: new CoverageBatchService(database) },
       { provide: FinancialReadService, useValue: new FinancialReadService(database) },
       { provide: MeService, useValue: new MeService(new CredentialGateService(database)) },
     ],

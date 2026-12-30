@@ -66,6 +66,20 @@ of a phone, exact names, then variants. Each item adds `matchReason` (`code`, `p
 and, with the same rights, the [membership summary](memberships.md#membership-summary). All of it
 runs in the one list statement.
 
+## Coverage filter
+
+`GET /members?coverage=none` lists only members with no membership whose status is
+not `cancelled`. It combines with `q`, `siteId`, `status` and `archived`. The
+predicate is one `NOT EXISTS` check on `app.memberships` and adds no statement.
+A caller who may not read membership summaries answers `403`, like other refused
+filters. The Web hides the filter without that right.
+
+## Bulk coverage
+
+An Owner of an active gym gives one active plan and one end date to up to 500
+members. The preview and the save read the same coverage rule as the
+[import](memberships.md#bulk-coverage). See [bulk coverage](memberships.md#bulk-coverage).
+
 ## Member code and member number
 
 Every member response (list, detail, create, update and registration), receipt and

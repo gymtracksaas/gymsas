@@ -27,6 +27,7 @@ import { memberPageQuery, showsFirstPageOnly, type MemberMatchReason } from './m
 import {
   canReadMembershipSummary,
   membershipSummaryColumn,
+  noMembershipPredicate,
   type WithMembershipSummary,
 } from './membership-summary.js';
 
@@ -67,6 +68,10 @@ export class MembersReadService {
           permission: 'members.read',
           ...(query.siteId === undefined ? {} : { siteId: query.siteId }),
         }, false, this.rbacRollout);
+        const readsSummary = canReadMembershipSummary(scope, this.rbacRollout);
+        if (query.coverage === 'none' && !readsSummary) {
+          throw new CustomerDomainError('FORBIDDEN', 'permission_denied');
+        }
         if (query.siteId !== undefined) await requireMemberSite(tx, scope.organizationId, query.siteId);
         const autoArchive: { autoArchive?: true } = this.config?.get<unknown>('AUTO_ARCHIVE_ENABLED') === 'true'
           && scope.role === 'owner'
@@ -81,7 +86,8 @@ export class MembersReadService {
         const filters: SQL[] = [customerPredicate(scope, customers), memberArchived(query.archived === true)];
         if (query.siteId !== undefined) filters.push(eq(customers.siteId, query.siteId));
         if (query.status !== undefined) filters.push(eq(customers.status, query.status));
-        const summary = query.include !== undefined && canReadMembershipSummary(scope, this.rbacRollout);
+        if (query.coverage === 'none') filters.push(noMembershipPredicate());
+        const summary = query.include !== undefined && readsSummary;
         const rows = await memberPageQuery(tx, filters, query, {
           ...(summary ? { membershipSummary: membershipSummaryColumn() } : {}),
           forPanel: query.include === 'search',

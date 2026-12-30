@@ -337,6 +337,27 @@ Forms ask before discarding typed values, through
   keeps the email. A site outside the reader's authorized sites is
   **Ancien site autorisé** on both pages.
   For a profile opened from a shared link without filters, **Retour aux membres** opens the default Members view.
+- The Members filter **Abonnement** offers **Tous** and **Sans abonnement** for roles that may read
+  membership summaries. **Sans abonnement** sends `coverage=none`. The filter stays in pagination,
+  profile and return links.
+- An Owner of an active gym sees **Donner une formule** in the Members header. It turns on selection
+  mode; the page stays a server component. A row checkbox has a 44 px target and the label
+  **Sélectionner <name>**; archived rows have none, and selection mode is not offered with **Archivés**.
+  The selection survives pages and filter changes and is kept in memory only. The sticky bar shows the
+  count or filter selection, **Tout sélectionner dans ce filtre**, **Effacer** and **Continuer**. Selecting
+  more than 500 members is refused with a clear message. **Tout sélectionner dans ce filtre** sends the
+  current filter without loading the list.
+- **Continuer** opens the dialog. It loads active plans when it opens, asks for one plan and an end date
+  no earlier than today, and shows « Ces membres seront marqués comme déjà payés en dehors de GymTrack.
+  Aucun paiement ni impayé n’est créé. » **Vérifier** shows the summary, such as « 37 membres recevront
+  Mensuel jusqu’au 30/04/2027. 3 sont protégés. », and each protected member with code and reason
+  (**Déjà couvert jusqu’au …**, **Archivé**, **Inactif**). Only members that can receive the plan get
+  **Donner la formule à N membres**; with none to change there is no confirm button. A changed list shows
+  the new numbers and « La liste a changé. Vérifiez avant de confirmer. » and asks for a new confirmation.
+  A lost answer locks the form with **Vérifier le résultat** and repeats the same key, members, plan and
+  date. A new key is created after each preview and each success. The result summary clears the selection,
+  marks dashboard data changed and refreshes the page once on close. Focus returns to the trigger and the
+  count and result are announced with `aria-live`.
 - In the Members action row, **Mon code de caisse** opens personal code setup and
   **Nouveau membre et encaissement** opens registration. The registration form uses
   the same setup label when it asks for a cash code.

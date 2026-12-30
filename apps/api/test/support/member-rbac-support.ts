@@ -35,6 +35,7 @@ import { MembershipsController } from '../../src/memberships/memberships.control
 import { MembershipsReadService } from '../../src/memberships/memberships-read.service.js';
 import { MembershipsWriteService } from '../../src/memberships/memberships-write.service.js';
 import { MembershipPaymentService } from '../../src/memberships/membership-payment.service.js';
+import { CoverageBatchService } from '../../src/memberships/coverage-batch.service.js';
 import { MeController } from '../../src/me/me.controller.js';
 import { MeService } from '../../src/me/me.service.js';
 import { PlatformAdminService } from '../../src/platform-admin/platform-admin.service.js';
@@ -167,6 +168,7 @@ export async function buildRbacTestApp(options: {
       { provide: MembershipsReadService, useValue: new MembershipsReadService(database, rollout) },
       { provide: MembershipsWriteService, useValue: new MembershipsWriteService(database, rollout, config) },
       { provide: MembershipPaymentService, useValue: new MembershipPaymentService(database, rollout, config) },
+      { provide: CoverageBatchService, useValue: new CoverageBatchService(database, rollout, config) },
       { provide: FinancialReadService, useValue: new FinancialReadService(database, rollout) },
       { provide: FinancialWriteService, useValue: new FinancialWriteService(database, rollout) },
       { provide: CashCommandService, useValue: new CashCommandService(database, new ConfigService({}), rollout) },

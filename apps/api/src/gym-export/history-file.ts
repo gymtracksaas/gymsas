@@ -25,6 +25,7 @@ const historyActions: Record<string, string> = {
   'membership.recorded_unpaid': 'Abonnement non payé enregistré',
   'membership.unpaid_cancelled': 'Abonnement non payé annulé',
   'membership.import_corrected': 'Date reprise corrigée',
+  'membership.coverage_assigned': 'Formule donnée à plusieurs membres',
   'closure.membership_extended': 'Abonnement prolongé après une fermeture',
   'closure.membership_undo': 'Prolongation annulée',
   'payment.reverse': 'Paiement annulé',
@@ -73,7 +74,7 @@ function historyDetails(entry: HistoryEntry, siteNames: ReadonlyMap<string, stri
     ['Matricules semblables', entry.duplicateCodes],
     ['Champs personnels modifiés', entry.erasedFields.map((field) => fields[field] ?? field)],
   ];
-  const { membershipTerms: terms, importResult: result, importUndo: undo, importSummary: summary, messageText } = entry;
+  const { membershipTerms: terms, importResult: result, importUndo: undo, importSummary: summary, coverageBatch, messageText } = entry;
   return [
     ...entry.changes.map(({ field, from, to }) => `${fields[field] ?? field} : ${from ?? '-'} → ${to ?? '-'}`),
     ...lists.filter(([, values]) => values.length > 0).map(([label, values]) => `${label} : ${values.join(', ')}`),
@@ -82,6 +83,7 @@ function historyDetails(entry: HistoryEntry, siteNames: ReadonlyMap<string, stri
     ...(result ? [`Importés : ${result.imported}`, `Refusés : ${result.refused}`, `Ignorés : ${result.skipped}`, `En attente : ${result.waiting}`] : []),
     ...(undo ? [`Membres retirés : ${undo.removed}`, `Membres conservés : ${undo.kept}`] : []),
     ...(summary ? [`Lignes du fichier : ${summary.totalRows}`] : []),
+    ...(coverageBatch ? [`Formule : ${coverageBatch.planName}`, `Fin : ${coverageBatch.endDate}`, `Membres : ${coverageBatch.count}`] : []),
   ].join(' ; ');
 }
 

@@ -38,6 +38,7 @@ export const customerErrorDefinitions = {
   MEMBER_LIMIT_REACHED: [409, 'Conflict', 'Member limit reached'],
   MEMBERSHIP_STILL_RUNNING: [409, 'Conflict', 'The member has a membership that is still running'],
   MEMBER_ARCHIVED: [409, 'Conflict', 'The member is archived'],
+  COVERAGE_BATCH_TOO_LARGE: [409, 'Conflict', 'Plus de 500 membres'],
   BUSINESS_CONFLICT: [409, 'Conflict', 'Operation conflicts with current data'],
   SERVICE_UNAVAILABLE: [
     503,
