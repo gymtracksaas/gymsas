@@ -66,7 +66,7 @@ const presentationModules = new Map([
   ["./ledger-shortcuts", "export const LedgerShortcuts = () => null"],
   ["./ledger-retry", "export const RetryLedger = () => 'Réessayer'"],
   ["./collector-combobox", "export const LedgerCollectorCombobox = ({ selectedLabel }) => selectedLabel"],
-  ["./reverse-dialog", "export const ReversePaymentController = ({ children }) => children; export const ReversePaymentTrigger = () => null"],
+  ["./correction-button", "export const CorrectionButton = ({ cancelled }) => cancelled ? 'Voir la correction' : 'Corriger'"],
   ["./_components/add-staff-dialog", "export const AddStaffButton = () => null; export const AddStaffProvider = ({ children }) => children"],
   ["../payments/pin-controls", "export const CashPinToggle = () => null"],
   ["next/headers", "export const cookies = async () => ({ get: () => undefined })"],

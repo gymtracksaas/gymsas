@@ -36,14 +36,15 @@ module.registerHooks({
 });
 
 const {
-  initialReverseDialogState,
-  reversalDisplayNotice,
-  reversalPinDemandResolved,
-  reversalPinSetupNeeded,
-  reverseDialogOpenToggled,
-  reverseDialogPinShown,
-  submitReversal,
-} = await import("./reverse-dialog-flow.ts");
+  correctionDisplayNotice,
+  correctionMayClose,
+  correctionPinDemandResolved,
+  correctionPinSetupNeeded,
+  correctionPinShown,
+  effectText,
+  initialCorrectionState,
+  submitCorrection,
+} = await import("./correction-flow.ts");
 
 const API_URL = "https://api.example.test";
 process.env.NEXT_PUBLIC_API_URL = API_URL;
@@ -94,44 +95,90 @@ beforeEach(() => {
   };
 });
 
-const submit = (overrides = {}) => submitReversal({
+const submit = ({ lockedAttempt = null, reason = "Erreur de montage", pin = null, key = KEY, cashPinRequired = false, command } = {}) => submitCorrection({
   organizationId: ORGANIZATION_ID,
   paymentId: PAYMENT_ID,
-  key: KEY,
-  reason: "Erreur de montage",
-  pin: null,
-  cashPinRequired: false,
-  ...overrides,
+  attempt: lockedAttempt ?? { key, command: command ?? { kind: "cancel", reason }, pin },
+  pinShown: cashPinRequired,
+  retry: lockedAttempt !== null,
 });
 
 const dispatchedReversals = () => calls.filter((call) => call.url.includes("/reversals") && call.method === "POST");
+const dispatchedTo = (path) => calls.filter((call) => call.url.endsWith(path) && call.method === "POST");
+const answering = (path, answer) => {
+  const others = respond;
+  respond = (call) => call.url.endsWith(path) ? answer() : others(call);
+};
 
-test("clicking the trigger opens the dialog and closing resets it", () => {
-  const opened = reverseDialogOpenToggled(initialReverseDialogState, true, false);
-  assert.equal(opened.open, true, "the trigger's open request must never be ignored");
-  assert.equal(initialReverseDialogState.open, false, "the closed state is not mutated");
-
-  const closed = reverseDialogOpenToggled({ ...opened, done: true, notice: "x" }, false, false);
-  assert.equal(closed.open, false);
-  assert.equal(closed.done, false);
-  assert.equal(closed.notice, "");
-
-  const kept = reverseDialogOpenToggled(opened, false, true);
-  assert.equal(kept, opened, "a close request during the in-flight submit is ignored");
+test("the popup closes only when nothing is being recorded or waiting for its result", () => {
+  assert.equal(correctionMayClose(initialCorrectionState, false), true);
+  assert.equal(correctionMayClose(initialCorrectionState, true), false);
+  assert.equal(correctionMayClose({ ...initialCorrectionState, attempt: {} }, false), false);
 });
 
-test("the dialog submits the reversal after the trigger opens it", async () => {
-  let dialog = reverseDialogOpenToggled(initialReverseDialogState, true, false);
-  assert.equal(dialog.open, true);
-
-  const outcome = await submit({ pin: null, cashPinRequired: false });
+test("a cancellation is sent once with its reason", async () => {
+  const outcome = await submit();
   assert.equal(outcome.kind, "recorded");
-  assert.match(outcome.notice, /Correction enregistrée/);
+  assert.match(outcome.notice, /Paiement annulé/);
 
   const posts = dispatchedReversals();
   assert.equal(posts.length, 1, "the submit path reached the API exactly once");
   assert.equal(posts[0].headers["idempotency-key"], KEY);
   assert.deepEqual(JSON.parse(posts[0].body), { reason: "Erreur de montage" });
+});
+
+const given = { kind: "return", amountMinor: "35000", staffMembershipId: id(70), source: "drawer" };
+const right = { kind: "replace", planId: id(71), startDate: "2026-12-01", endDate: "2026-12-31", price: "300.00", heldMinor: "35000" };
+
+test("money given back is sent with its person, its source and the code", async () => {
+  answering("/returns", () => Response.json({ id: PAYMENT_ID, cashReturn: { status: "returned", returned: { amountMinor: "35000" } } }, { status: 201 }));
+  assert.equal((await submit({ command: { ...given, staffMembershipId: "" } })).kind, "invalid");
+  assert.equal((await submit({ command: given, cashPinRequired: true })).kind, "invalid");
+  assert.equal(dispatchedTo("/returns").length, 0);
+  assert.equal((await submit({ command: given, pin: "5614", cashPinRequired: true })).kind, "recorded");
+  assert.deepEqual(JSON.parse(dispatchedTo("/returns")[0].body), { amountMinor: "35000", staffMembershipId: id(70), source: "drawer", pin: "5614" });
+});
+
+test("a return without its confirmation stays uncertain", async () => {
+  answering("/returns", () => Response.json({ id: PAYMENT_ID, cashReturn: { status: "pending", returned: null } }, { status: 201 }));
+  assert.equal((await submit({ command: given })).kind, "uncertain");
+});
+
+test("a replacement is confirmed only by the payment that replaces this one", async () => {
+  answering("/replacements", () => Response.json({ payment: { id: id(41), replacesPaymentId: PAYMENT_ID }, replaced: { id: PAYMENT_ID } }, { status: 201 }));
+  assert.equal((await submit({ command: right })).kind, "recorded");
+  const { kind, ...body } = right;
+  assert.equal(kind, "replace");
+  assert.deepEqual(JSON.parse(dispatchedTo("/replacements")[0].body), body);
+
+  answering("/replacements", () => Response.json({ payment: { id: id(41), replacesPaymentId: id(42) } }, { status: 201 }));
+  assert.equal((await submit({ command: right })).kind, "uncertain");
+});
+
+test("a changed plan is shown and nothing is recorded", async () => {
+  const change = { planId: id(71), planName: "Mensuel", price: "320.00", startDate: "2026-12-01", endDate: "2026-12-31", planActive: true };
+  answering("/replacements", () => Response.json({ membershipChanged: change }));
+  assert.deepEqual(await submit({ command: right }), { kind: "changed", change });
+});
+
+test("a conflict reloads the situation, also after an uncertain result", async () => {
+  answering("/returns", () => Response.json({ code: "BUSINESS_CONFLICT" }, { status: 409 }));
+  assert.equal((await submit({ command: given })).kind, "stale");
+  assert.equal((await submit({ lockedAttempt: { key: KEY, command: given, pin: null } })).kind, "stale");
+});
+
+test("a manager sends no return and no replacement", async () => {
+  currentOrganization = organization({ role: "manager" });
+  for (const command of [given, right]) assert.equal((await submit({ command })).kind, "refused");
+  assert.equal(dispatchedTo("/returns").length + dispatchedTo("/replacements").length, 0);
+});
+
+test("each effect says what is owed before and after the cancellation", () => {
+  assert.match(effectText("membership_cancelled", false, "35000"), /est annulé.*ne doit rien/);
+  assert.match(effectText("unpaid_again", false, "20000"), /redevient non payé : 200,00.MAD à encaisser/);
+  assert.match(effectText("unpaid_again", true, "20000"), /est redevenu non payé/);
+  assert.match(effectText("period_cancelled", true, null), /sans montant/);
+  assert.equal(effectText(null, false, null), "Aucun abonnement ne change.");
 });
 
 test("a server-demanded PIN reveals the field even when the policy was off", async () => {
@@ -151,23 +198,21 @@ test("a server-demanded PIN reveals the field even when the policy was off", asy
   assert.equal(outcome.pinDemanded, true, "the refusal demands the PIN");
   assert.match(outcome.notice, /code de caisse/);
 
-  const state = { ...initialReverseDialogState, pinDemanded: outcome.pinDemanded };
-  assert.equal(reverseDialogPinShown(state, false), true, "the field survives with the policy off");
-  assert.equal(reverseDialogPinShown(state, true), true);
-  const reopened = reverseDialogOpenToggled(state, false, false);
-  assert.equal(reverseDialogPinShown(reopened, false), true, "the field survives reopening");
+  const state = { ...initialCorrectionState, pinDemanded: outcome.pinDemanded };
+  assert.equal(correctionPinShown(state, false), true, "the field survives with the policy off");
+  assert.equal(correctionPinShown(state, true), true);
 
-  assert.equal(reversalPinSetupNeeded(state, false, false), true, "no configured code offers the setup flow");
-  assert.equal(reversalPinSetupNeeded(state, false, true), true, "a server-demanded code overrides a stale configured flag after a reset");
-  assert.equal(reversalPinDemandResolved(state, 0), false, "the demand is active until a code is saved afterwards");
-  assert.equal(reversalPinDemandResolved(state, 1), true, "a code saved after the demand resolves it");
-  assert.equal(reversalPinSetupNeeded(state, false, true, 1), false, "once saved, a configured code only needs the field");
+  assert.equal(correctionPinSetupNeeded(state, false, false), true, "no configured code offers the setup flow");
+  assert.equal(correctionPinSetupNeeded(state, false, true), true, "a server-demanded code overrides a stale configured flag after a reset");
+  assert.equal(correctionPinDemandResolved(state, 0), false, "the demand is active until a code is saved afterwards");
+  assert.equal(correctionPinDemandResolved(state, 1), true, "a code saved after the demand resolves it");
+  assert.equal(correctionPinSetupNeeded(state, false, true, 1), false, "once saved, a configured code only needs the field");
   const demanded = { ...state, notice: "Votre code de caisse n’est pas configuré." };
-  assert.equal(reversalDisplayNotice(demanded, 0), "Votre code de caisse n’est pas configuré.", "the required-code notice shows until a code is saved");
-  assert.equal(reversalDisplayNotice(demanded, 1), "Votre code de caisse a été enregistré. Reprenez votre opération.", "saving the code replaces the stale required notice with the resume action");
-  assert.equal(reversalDisplayNotice({ ...demanded, notice: "Code de caisse incorrect." }, 1), "Code de caisse incorrect.", "a later outcome replaces the resume notice");
-  assert.equal(reversalDisplayNotice({ ...demanded, notice: "Correction enregistrée." }, 1), "Correction enregistrée.", "a recorded correction replaces the resume notice");
-  assert.equal(reversalPinSetupNeeded(initialReverseDialogState, false, false), false, "no PIN demand offers no setup");
+  assert.equal(correctionDisplayNotice(demanded, 0), "Votre code de caisse n’est pas configuré.", "the required-code notice shows until a code is saved");
+  assert.equal(correctionDisplayNotice(demanded, 1), "Votre code de caisse a été enregistré. Reprenez votre opération.", "saving the code replaces the stale required notice with the resume action");
+  assert.equal(correctionDisplayNotice({ ...demanded, notice: "Code de caisse incorrect." }, 1), "Code de caisse incorrect.", "a later outcome replaces the resume notice");
+  assert.equal(correctionDisplayNotice({ ...demanded, notice: "Paiement annulé." }, 1), "Paiement annulé.", "a recorded correction replaces the resume notice");
+  assert.equal(correctionPinSetupNeeded(initialCorrectionState, false, false), false, "no PIN demand offers no setup");
 });
 
 test("a refused reversal under the required PIN reports the server message without demanding a PIN", async () => {
@@ -204,11 +249,9 @@ test("a network failure keeps the retry on the same idempotency key", async () =
     }
     throw new TypeError("fetch failed");
   };
-  const uncertain = await submit({ reason: "  Erreur de montage  ", pin: "5614" });
+  const uncertain = await submit({ reason: "Erreur de montage", pin: "5614" });
   assert.equal(uncertain.kind, "uncertain");
   assert.match(uncertain.notice, /Réponse indisponible/);
-  const openState = { ...initialReverseDialogState, open: true, attempt: uncertain.attempt };
-  assert.equal(reverseDialogOpenToggled(openState, false, false), openState);
   assert.equal(dispatchedReversals().length, 1, "an uncertain result never auto-retries");
 
   respond = ({ url }) => {

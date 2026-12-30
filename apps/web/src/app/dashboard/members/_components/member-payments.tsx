@@ -9,6 +9,8 @@ import { recordListClass } from "../../_components/record-ui";
 import type { CheckoutTask } from "../../deadlines/checkout-capabilities";
 import { PeriodCashButton } from "../../deadlines/checkout-triggers";
 import { useCheckoutWorkspace } from "../../deadlines/checkout-workspace";
+import { CorrectionButton } from "../../payments/correction-button";
+import { cashStillDue, correctionLinkTexts } from "../../payments/correction-contract";
 import { MEMBER_PAYMENTS_LIMIT, MEMBER_PAYMENTS_PATH, parseMemberPaymentsOutcome, type MemberPaymentsOutcome } from "../member-payments";
 import { NO_PAYMENTS_RIGHT } from "../profile-texts";
 
@@ -80,17 +82,23 @@ export function MemberPayments({ organizationId, memberId, target }: {
       <Button onClick={load} size="operational" type="button" variant="outline">Réessayer</Button>
     </div> : null}
     {outcome?.result === "ready" && outcome.payments.length ? <ul className={recordListClass}>
-      {outcome.payments.map((payment) => <li className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-sm sm:px-5" key={payment.id}>
+      {outcome.payments.map((payment) => {
+        const cashDue = cashStillDue(payment.correction);
+        return <li className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-sm sm:px-5" key={payment.id}>
         <div className="min-w-0">
           <p className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
             <span className="font-medium tabular-nums">{formatMad(payment.amountMinor)}</span>
             {" "}
             <StatusPill label={payment.reversed ? "Inversé" : "Encaissé"} tone={payment.reversed ? "caution" : "positive"} />
+            {cashDue ? <StatusPill label={`À rendre : ${formatMad(cashDue)}`} tone="caution" /> : null}
           </p>
           <p className="mt-0.5 text-muted-foreground tabular-nums">Reçu le {payment.receivedAtText}</p>
+          {correctionLinkTexts(payment.correction).map((text) => <p className="mt-0.5 text-muted-foreground tabular-nums" key={text}>{text}</p>)}
         </div>
-        {payment.reversed ? null : <PeriodCashButton paymentState="paid" target={{ ...target, periodId: payment.periodId }} />}
-      </li>)}
+        {payment.reversed ? <CorrectionButton amountMinor={payment.amountMinor} cancelled paymentId={payment.id} />
+          : <PeriodCashButton paymentState="paid" target={{ ...target, periodId: payment.periodId }} />}
+      </li>;
+      })}
     </ul> : null}
   </section>;
 }

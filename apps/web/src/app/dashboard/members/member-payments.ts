@@ -2,11 +2,12 @@ import type { MeContextOrganization } from "@/lib/api/me-context";
 import { validUtcTimestamp } from "../../../lib/api/timestamp.ts";
 import { formatSiteDateTime, MOROCCO_TIME_ZONE } from "../../../lib/format.ts";
 import { createResponseReaders, UUID } from "../deadlines/response-fields.ts";
+import { parseListedCorrection, type ListedCorrection } from "../payments/correction-contract.ts";
 
 export const MEMBER_PAYMENTS_LIMIT = 25;
 export const MEMBER_PAYMENTS_PATH = "/dashboard/members/payments-read";
 
-export type MemberPayment = { id: string; periodId: string; amountMinor: string; receivedAtText: string; reversed: boolean };
+export type MemberPayment = { id: string; periodId: string; amountMinor: string; receivedAtText: string; reversed: boolean; correction: ListedCorrection | null };
 export type MemberPaymentsOutcome =
   | { result: "ready"; payments: MemberPayment[]; hasMore: boolean }
   | { result: "denied"; reason: "session" | "access" }
@@ -60,6 +61,7 @@ export function memberPaymentsPage(memberId: string) {
           siteId: uuid(row.collectedSiteId ?? row.siteId),
           hiddenTimeZone: row.receiptDetails ? string(record(row.receiptDetails).timezone) : null,
           reversed: row.reversal !== null,
+          correction: parseListedCorrection(row.correction),
         };
       }),
     };
@@ -73,9 +75,9 @@ export function readyMemberPayments(
   return {
     result: "ready",
     hasMore: page.hasMore,
-    payments: page.payments.map(({ id, periodId, amountMinor, receivedAt, siteId, hiddenTimeZone, reversed }) => {
+    payments: page.payments.map(({ id, periodId, amountMinor, receivedAt, siteId, hiddenTimeZone, reversed, correction }) => {
       const timeZone = sites.find(site => site.id.toLowerCase() === siteId.toLowerCase())?.timezone ?? hiddenTimeZone ?? MOROCCO_TIME_ZONE;
-      return { id, periodId, amountMinor, receivedAtText: formatSiteDateTime(receivedAt, timeZone), reversed };
+      return { id, periodId, amountMinor, receivedAtText: formatSiteDateTime(receivedAt, timeZone), reversed, correction };
     }),
   };
 }
@@ -99,6 +101,7 @@ export function parseMemberPaymentsOutcome(value: unknown): MemberPaymentsOutcom
         amountMinor: minorUnits(payment.amountMinor),
         receivedAtText: string(payment.receivedAtText),
         reversed: payment.reversed,
+        correction: parseListedCorrection(payment.correction),
       };
     }),
   };

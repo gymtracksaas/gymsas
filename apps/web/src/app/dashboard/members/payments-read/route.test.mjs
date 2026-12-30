@@ -59,7 +59,7 @@ test("one bounded read returns only the allowed fields with the time of the coll
   const body = await response.text();
   assert.doesNotMatch(body, /collector|Collector|recordedBy|Erreur|membershipId/);
   const answer = JSON.parse(body);
-  assert.deepEqual(Object.keys(answer.payments[0]).sort(), ["amountMinor", "id", "periodId", "receivedAtText", "reversed"]);
+  assert.deepEqual(Object.keys(answer.payments[0]).sort(), ["amountMinor", "correction", "id", "periodId", "receivedAtText", "reversed"]);
   assert.match(answer.payments[0].receivedAtText, /01\/12\/2026.*06:00:00/);
   assert.deepEqual(answer.payments.map(({ reversed }) => reversed), [false, true]);
   assert.equal(answer.hasMore, true);
@@ -67,6 +67,14 @@ test("one bounded read returns only the allowed fields with the time of the coll
   assert.equal(reads.length, 1);
   assert.ok(reads[0].pathname.endsWith("/payments"));
   assert.deepEqual(Object.fromEntries(reads[0].searchParams), { memberId: id(5), limit: "25" });
+});
+
+test("the correction marks of a payment reach the profile, and an older API has none", async () => {
+  const correction = { replacesPaymentId: null, replacedByPaymentId: id(24), cashDueMinor: "5000", cashReturnTracked: true };
+  respond = () => Response.json({ items: [payment({ correction }), payment({ id: id(23) })], limit: 25, offset: 0, hasMore: false });
+  const answer = await (await send(request)).json();
+  assert.deepEqual(answer.payments.map((entry) => entry.correction), [correction, null]);
+  assert.deepEqual(parseMemberPaymentsOutcome(answer), answer);
 });
 
 test("a role without the right gets no payment, even if the API answered", async () => {

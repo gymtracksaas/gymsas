@@ -24,7 +24,7 @@ export const routeTemplates = [
   "/dashboard/members/import/drafts/[draftId]/undo", "/dashboard/members/import/drafts/[draftId]/undo-preview",
   "/dashboard/memberships", "/dashboard/memberships/new",
   "/dashboard/memberships/member-search", "/dashboard/memberships/[membershipId]", "/dashboard/memberships/[membershipId]/edit", "/dashboard/messages",
-  "/dashboard/payments", "/dashboard/payments/collector-search", "/dashboard/plans", "/dashboard/plans/new",
+  "/dashboard/payments", "/dashboard/payments/collector-search", "/dashboard/payments/correction-read", "/dashboard/plans", "/dashboard/plans/new",
   "/dashboard/plans/[planId]", "/dashboard/plans/[planId]/edit", "/dashboard/roles", "/dashboard/roles/new",
   "/dashboard/roles/[roleId]", "/dashboard/sites", "/dashboard/staff", "/dashboard/staff/[staffMembershipId]", "/dashboard/gym", "/dashboard/gym/export", "/dashboard/subscription",
   "/invite", "/invite/accept", "/invite/account", "/invite/account/eligibility", "/invite/resolve", "/login", "/logout",

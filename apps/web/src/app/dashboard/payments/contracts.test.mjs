@@ -32,6 +32,13 @@ test("the ledger validator reads only the rendered fields of a receipt", () => {
   assert.equal(("method" in parsed.items[0]), false, "unrendered receipt fields are not echoed");
 });
 
+test("the ledger reads the correction marks and accepts an older API", () => {
+  const correction = { replacesPaymentId: id(60), replacedByPaymentId: null, cashDueMinor: "0", cashReturnTracked: true };
+  assert.deepEqual(ledgerPage({ items: [payment({ correction }), payment({ correction: null }), payment()], hasMore: false })
+    .items.map((item) => item.correction), [correction, null, null]);
+  assert.throws(() => ledgerPage({ items: [payment({ correction: { ...correction, cashDueMinor: "-5" } })], hasMore: false }));
+});
+
 test("ledger retains collector identity and accepts older API responses", () => {
   const result = ledgerPage({ items: [
     payment({ recordedBy: { id: id(3), email: null, displayName: "Nadia", role: "owner", identified: true } }),
@@ -146,8 +153,8 @@ test("pagination links keep the filters and the organization", () => {
 });
 
 test("the reversal dialog demands a reason and, only when enabled, the PIN", () => {
-  assert.equal(reverseValidationError("", null, false), "Indiquez le motif de la correction.");
-  assert.equal(reverseValidationError("   ", null, false), "Indiquez le motif de la correction.");
+  assert.equal(reverseValidationError("", null, false), "Indiquez le motif.");
+  assert.equal(reverseValidationError("   ", null, false), "Indiquez le motif.");
   assert.equal(reverseValidationError("x".repeat(501), null, false), "Le motif est limité à 500 caractères.");
   assert.equal(reverseValidationError("Erreur de montage", null, false), null, "no PIN demanded while the policy is off");
   assert.equal(reverseValidationError("Erreur de montage", null, true), "Saisissez votre code de caisse à 4 chiffres.");

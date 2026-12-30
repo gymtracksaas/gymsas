@@ -6,18 +6,17 @@ type CheckoutTask =
   | { kind: "renew"; row: { membershipId: string } }
   | { kind: "settle"; row: { membershipId: string } };
 
-export type CheckoutOperation = "code" | "correction" | "renewal" | "collection" | "settlement" | "none";
+export type CheckoutOperation = "code" | "renewal" | "collection" | "settlement" | "none";
 
-export function checkoutOperation(task: CheckoutTask, correction: boolean, hasReceipt: boolean): CheckoutOperation {
+export function checkoutOperation(task: CheckoutTask): CheckoutOperation {
   if (task.kind === "code") return "code";
-  if (correction && hasReceipt) return "correction";
   if (task.kind === "renew") return "renewal";
   if (task.kind === "settle") return "settlement";
   if (task.row.periodId) return "collection";
   return "none";
 }
 
-export type CheckoutMutationFields = { pin: string | null; reason: string; payment: PaymentChoice | null };
+export type CheckoutMutationFields = { pin: string | null; payment: PaymentChoice | null };
 
 export function checkoutMutationFields(
   data: FormData,
@@ -29,7 +28,6 @@ export function checkoutMutationFields(
   const payment = rawPayment === "cash" || rawPayment === "later" ? rawPayment : null;
   return {
     pin: pinShown ? String(data.get("pin") ?? "") : null,
-    reason: String(data.get("reason") ?? "").trim(),
     payment,
   };
 }

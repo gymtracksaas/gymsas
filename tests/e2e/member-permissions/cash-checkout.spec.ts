@@ -543,7 +543,7 @@ test("Owner confirms cash with a personal code, corrects a receipt and renews on
     await page.goto("/dashboard/payments?organization=" + org);
     const correct = page.getByRole("button", { name: "Corriger", exact: true }).first();
     await correct.click();
-    await expect(dialog.getByRole("heading", { name: "Corriger ce règlement" })).toBeVisible();
+    await expect(dialog.getByRole("heading", { name: "Annuler le paiement" })).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(dialog).toHaveCount(0);
     await expect(correct).toBeFocused();
@@ -660,17 +660,19 @@ test("ledger credits the original collector after the owner corrects the assista
 
   await assistantRow.getByRole("button", { name: "Corriger", exact: true }).click();
   const correctionDialog = page.getByRole("dialog");
-  await expect(correctionDialog.getByRole("heading", { name: "Corriger ce règlement" })).toBeVisible();
-  await correctionDialog.getByLabel("Motif de correction").fill("Erreur signalée en test");
-  await correctionDialog.getByRole("button", { name: "Confirmer la correction" }).click();
-  await expect(correctionDialog.getByText("Correction enregistrée. Le reçu d’origine est conservé et marqué comme inversé.")).toBeVisible();
-  await correctionDialog.getByRole("button", { name: "Fermer" }).click();
+  await expect(correctionDialog.getByRole("heading", { name: "Annuler le paiement" })).toBeVisible();
+  await correctionDialog.getByLabel("Motif de l’annulation").fill("Erreur signalée en test");
+  await correctionDialog.getByRole("button", { name: "Confirmer l’annulation" }).click();
+  await expect(correctionDialog.getByText("Paiement annulé. Le reçu d’origine est conservé et marqué comme inversé.")).toBeVisible();
+  await expect(correctionDialog.getByText("À rendre : 100,00 MAD")).toBeVisible();
+  await correctionDialog.getByRole("button", { name: "Pas encore rendu" }).click();
   await expect(correctionDialog).toHaveCount(0);
 
   await expect(page.getByRole("row").filter({ hasText: "100,00 MAD" })).toContainText("Assistant");
   await expect(page.getByRole("row").filter({ hasText: "100,00 MAD" })).toContainText("Inversé");
   await expect(page.getByRole("row").filter({ hasText: "100,00 MAD" })).toContainText("Erreur signalée en test");
-  await expectPhoneCard(page, assistantRow, []);
+  await expect(assistantRow, "the payment stays marked until the return is recorded").toContainText("À rendre : 100,00 MAD");
+  await expectPhoneCard(page, assistantRow, ["Voir la correction"]);
   await expect(page.getByRole("row").filter({ hasText: "300,00 MAD" })).toContainText("Propriétaire");
 
   expect(harness.queryRows(`SELECT p.recorded_by_auth_user_id AS recorder, r.reversed_by_auth_user_id AS corrector, p.amount_minor::text AS amount
@@ -1149,11 +1151,11 @@ test("reversal offers code setup after a reset leaves the loaded page with a sta
     harness.adminSql(`DELETE FROM private.staff_cash_pin_verifiers WHERE organization_id='${org}' AND auth_user_id='${owner.userId}';
       DELETE FROM private.staff_cash_pins WHERE organization_id='${org}' AND auth_user_id='${owner.userId}';`);
     await page.getByRole("button", { name: "Corriger", exact: true }).first().click();
-    const dialog = page.getByRole("dialog", { name: "Corriger ce règlement" });
+    const dialog = page.getByRole("dialog", { name: "Annuler le paiement" });
     await expect(dialog).toBeVisible();
-    await dialog.getByLabel("Motif de correction").fill("Erreur signalée en test");
+    await dialog.getByLabel("Motif de l’annulation").fill("Erreur signalée en test");
     await dialog.getByLabel("Code de caisse", { exact: true }).fill(pin);
-    await dialog.getByRole("button", { name: "Confirmer la correction" }).click();
+    await dialog.getByRole("button", { name: "Confirmer l’annulation" }).click();
     await expect(dialog.getByRole("status")).toHaveText("Votre code de caisse n’est pas configuré.");
     await expect(dialog.getByText("Aucun code de caisse n’est encore enregistré pour votre compte.")).toBeVisible();
     const setup = dialog.getByRole("button", { name: "Mon code de caisse" });
@@ -1174,11 +1176,11 @@ test("reversal offers code setup after a reset leaves the loaded page with a sta
     await expect(dialog.getByRole("button", { name: "Mon code de caisse" })).toHaveCount(0);
     await expect(dialog.getByText("Aucun code de caisse n’est encore enregistré pour votre compte.")).toHaveCount(0);
     await expect(dialog.getByLabel("Code de caisse", { exact: true })).toBeFocused();
-    await expect(dialog.getByLabel("Motif de correction")).toHaveValue("Erreur signalée en test");
+    await expect(dialog.getByLabel("Motif de l’annulation")).toHaveValue("Erreur signalée en test");
 
     await dialog.getByLabel("Code de caisse", { exact: true }).fill(pin);
-    await dialog.getByRole("button", { name: "Confirmer la correction" }).click();
-    await expect(dialog.getByText("Correction enregistrée. Le reçu d’origine est conservé et marqué comme inversé.")).toBeVisible();
+    await dialog.getByRole("button", { name: "Confirmer l’annulation" }).click();
+    await expect(page.getByRole("dialog", { name: "Paiement annulé" }).getByText("Paiement annulé. Le reçu d’origine est conservé et marqué comme inversé.")).toBeVisible();
     expect(harness.queryRows(`SELECT id FROM app.payment_reversals WHERE payment_id='${paymentId}'`)).toHaveLength(1);
   } finally {
     harness.adminSql(`DELETE FROM private.staff_cash_pins WHERE organization_id='${org}';
@@ -1498,6 +1500,59 @@ registrationTest("an uncertain registration asks before Check the member list le
   expect(harness.queryRows(`SELECT id FROM app.payments WHERE organization_id='${organization}'`)).toHaveLength(1);
 });
 
+test("the owner corrects a cancelled payment, then gives back the money of the new one", async ({ page, request, acceptance }) => {
+  const { owner } = JOURNEY_FIXTURES;
+  const { harness, auth } = acceptance;
+  const org = randomUUID(), site = randomUUID(), member = randomUUID(), plan = randomUUID(), membership = randomUUID(), period = randomUUID();
+  harness.adminSql(`
+    INSERT INTO app.organizations(id,name,slug,status) VALUES ('${org}','Correction test','correction-${org}','active');
+    INSERT INTO app.staff_memberships(organization_id,auth_user_id,role,display_name) VALUES ('${org}','${owner.userId}','owner','Salma Bennis');
+    INSERT INTO app.sites(id,organization_id,name,timezone) VALUES ('${site}','${org}','Correction site','Africa/Casablanca');
+    INSERT INTO app.customers(id,organization_id,site_id,first_name,last_name) VALUES ('${member}','${org}','${site}','Correction','Member');
+    INSERT INTO app.membership_plans(id,organization_id,name,duration_months,price) VALUES ('${plan}','${org}','Mensuel',1,300);
+    INSERT INTO app.memberships(id,organization_id,site_id,customer_id,membership_plan_id,start_date,end_date)
+      VALUES ('${membership}','${org}','${site}','${member}','${plan}','2020-01-01','2020-01-31');
+    INSERT INTO app.membership_periods(id,organization_id,site_id,customer_id,membership_id,starts_on,ends_on_exclusive,due_date,price_minor)
+      VALUES ('${period}','${org}','${site}','${member}','${membership}','2020-01-01','2020-02-01','2020-01-01',30000);`);
+  const headers = { authorization: "Bearer " + auth.tokenFor(owner), "x-organization-id": org, "idempotency-key": randomUUID() };
+  const sale = await request.post(LOCAL_API_URL + "/payments", { headers, data: { periodId: period, amountMinor: "30000" } });
+  expect(sale.status()).toBe(201);
+  const first = String((await sale.json()).id);
+  const movements = () => harness.queryRows(`SELECT kind, amount_minor::text AS amount FROM app.cash_movements
+    WHERE organization_id='${org}' ORDER BY occurred_at, kind`);
+  const dialog = page.getByRole("dialog");
+
+  await signIn(page, owner);
+  await page.goto(`/dashboard/payments?organization=${org}`);
+  await page.getByRole("button", { name: "Corriger", exact: true }).click();
+  await expect(dialog.getByText("L’abonnement redevient non payé : 300,00 MAD à encaisser.")).toBeVisible();
+  await dialog.getByLabel("Motif de l’annulation").fill("Mauvais paiement");
+  await dialog.getByRole("button", { name: "Confirmer l’annulation" }).click();
+  await dialog.getByRole("button", { name: "Corriger et encaisser" }).click();
+  await expect(dialog.getByText("Aucun argent à encaisser ni à rendre.")).toBeVisible();
+  await dialog.getByRole("button", { name: "Enregistrer la correction" }).click();
+  await expect(dialog.getByText("Paiement corrigé enregistré.")).toBeVisible();
+  const second = String(harness.queryRows(`SELECT payment_id FROM app.payment_replacements WHERE replaces_payment_id='${first}'`)[0]?.payment_id);
+  await expect(dialog.getByText(`Remplacé par le reçu ${second}`)).toBeVisible();
+  await dialog.getByRole("button", { name: "Fermer" }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(movements(), "the kept money moves once").toEqual([{ kind: "received", amount: "30000" }]);
+
+  const active = page.getByRole("row").filter({ hasText: `Remplace le reçu ${first.slice(0, 8)}` });
+  await expect(page.getByRole("row").filter({ hasText: `Remplacé par le reçu ${second.slice(0, 8)}` })).toHaveCount(1);
+  await active.getByRole("button", { name: "Corriger", exact: true }).click();
+  await dialog.getByLabel("Motif de l’annulation").fill("Le membre est parti");
+  await dialog.getByRole("button", { name: "Confirmer l’annulation" }).click();
+  await dialog.getByRole("button", { name: "Argent rendu" }).click();
+  await expect(dialog.getByLabel("Rendu par").locator("option:checked")).toHaveText("Salma Bennis (vous)");
+  await dialog.getByRole("button", { name: "Confirmer l’argent rendu" }).click();
+  await expect(dialog.getByText("Argent rendu enregistré.")).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Argent rendu" }), "a second return is not offered").toHaveCount(0);
+  await dialog.getByRole("button", { name: "Fermer" }).click();
+  await expect(page.getByText("À rendre", { exact: false })).toHaveCount(0);
+  expect(movements()).toEqual([{ kind: "received", amount: "30000" }, { kind: "returned", amount: "-30000" }]);
+});
+
 test("Historique shows the owner an edited phone and a reversed payment, and refuses the manager", async ({ page, acceptance }) => {
   const { owner, manager } = JOURNEY_FIXTURES;
   const { harness } = acceptance;
@@ -1541,9 +1596,9 @@ test("Historique shows the owner an edited phone and a reversed payment, and ref
     await dialog.getByRole("button", { name: "Fermer" }).click();
     await page.goto(`/dashboard/payments?organization=${org}`);
     await page.getByRole("row").filter({ hasText: "100,00 MAD" }).getByRole("button", { name: "Corriger", exact: true }).click();
-    await dialog.getByLabel("Motif de correction").fill("Montant saisi deux fois");
-    await dialog.getByRole("button", { name: "Confirmer la correction" }).click();
-    await expect(dialog.getByText("Correction enregistrée. Le reçu d’origine est conservé et marqué comme inversé.")).toBeVisible();
+    await dialog.getByLabel("Motif de l’annulation").fill("Montant saisi deux fois");
+    await dialog.getByRole("button", { name: "Confirmer l’annulation" }).click();
+    await expect(dialog.getByText("Paiement annulé. Le reçu d’origine est conservé et marqué comme inversé.")).toBeVisible();
   });
 
   await test.step("the three lines are complete and filters narrow them", async () => {
