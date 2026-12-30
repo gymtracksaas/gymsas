@@ -82,7 +82,6 @@ export default function CheckoutDialog({ capabilities, task, dismiss, onCloseAut
   const plan = options?.plans.find(item => item.id === planId);
   const planChange = changed?.planId.toLowerCase() === planId.toLowerCase() ? changed : null;
   const changedMatch = planChange?.startDate === start ? planChange : null;
-  const insuranceChoice = useInsuranceChoice(changedMatch?.insuranceConfirmation);
   const displayPrice = planChange?.price ?? plan?.price ?? "";
   const { offer, offers, pickOffer, quote: renewalQuote } = useOfferChoice({ change: planChange, plan });
   const displayTotal = renewalQuote ? priceFromMinor(renewalQuote.totalMinor) : displayPrice;
@@ -104,6 +103,7 @@ export default function CheckoutDialog({ capabilities, task, dismiss, onCloseAut
     : effectivePayment === "cash" && (task.kind === "renew" ? !!plan && !free && !offer : !!settlement && !settleFree && !importedSettlement));
   const decision = priceDecision(priceOffered ? priceDraft : null, normalPrice);
   const amountToPay = finalPrice(decision, task.kind === "renew" ? displayTotal : normalPrice);
+  const insuranceChoice = useInsuranceChoice(changedMatch?.insuranceConfirmation, `${effectivePayment}:${amountToPay}:${offer?.id ?? ""}`);
   const debtNotice = membershipDebtNotice(debtSummary);
   const showCode = task.kind === "code" || codeMode;
   const permissionDenied = recovery === "permission";
@@ -331,7 +331,7 @@ export default function CheckoutDialog({ capabilities, task, dismiss, onCloseAut
     receipt ? "Reçu d’encaissement" : "Confirmer l’encaissement";
   const submitLabel = showCode ? cashCodeCopy.save : lockedFields ? "Vérifier le résultat" : !decision.ready ? "Compléter le nouveau prix" :
     task.kind === "renew" || task.kind === "settle"
-      ? (task.kind === "renew" && insuranceChoice.selected && insuranceChoice.current ? `Encaisser · ${formatPrice(priceFromMinor(insuranceChoice.current.quote.totalMinor))}`
+      ? (task.kind === "renew" && insuranceChoice.submitLabel ? insuranceChoice.submitLabel
         : effectivePayment && displayTotal && task.kind === "renew" ? paymentSubmitLabel(effectivePayment, amountToPay, free)
         : effectivePayment && settlePrice && task.kind === "settle" ? paymentSubmitLabel(effectivePayment, amountToPay, settleFree)
           : "Choisir le paiement")

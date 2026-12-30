@@ -141,24 +141,31 @@ export async function confirmTerms(
   context: TermsContext & { memberId: string | null; insurance?: InsuranceCollection },
 ): Promise<ConfirmedTerms> {
   const { offerId } = asked;
-  if (offerId === undefined && !changedMembership(plan, asked, context)) {
-    return confirmInsurance(plan, asked, context);
-  }
   const { siteId, memberId } = context;
-  const offers = quotedOffers(plan, quoteHolder(context),
+  const readOffers = async () => quotedOffers(plan, quoteHolder(context),
     await readPlanOffers(tx, { organizationId: plan.organizationId, siteId, memberId }, plan.id));
+  if (offerId === undefined && !changedMembership(plan, asked, context)) {
+    const confirmed = confirmInsurance(plan, asked, context);
+    return confirmed.changed ? answerWithOffers(confirmed.changed, undefined, await readOffers()) : confirmed;
+  }
+  const offers = await readOffers();
   const offer = offers.find(({ id }) => id === offerId);
   const changed = changedMembership(plan, asked, context, offer);
-  if (!changed) return { ...confirmInsurance(plan, asked, context, offer), offer };
-  return { changed: { membershipChanged: { ...changed.membershipChanged, offerId: offer?.id ?? null, offers } } };
+  if (changed) return answerWithOffers(changed, offer, offers);
+  const confirmed = confirmInsurance(plan, asked, context, offer);
+  return confirmed.changed ? answerWithOffers(confirmed.changed, offer, offers) : { ...confirmed, offer };
 }
 
-function confirmInsurance(plan: Plan, asked: AskedTerms & InsuranceAsked, context: TermsContext & { memberId: string | null; insurance?: InsuranceCollection }, offer?: PlanOffer): ConfirmedTerms {
+function answerWithOffers({ membershipChanged }: MembershipChanged, offer: QuotedOffer | undefined, offers: QuotedOffer[]): ConfirmedTerms {
+  return { changed: { membershipChanged: { ...membershipChanged, offerId: offer?.id ?? null, offers } } };
+}
+
+function confirmInsurance(plan: Plan, asked: AskedTerms & InsuranceAsked, context: TermsContext & { memberId: string | null; insurance?: InsuranceCollection }, offer?: QuotedOffer): ConfirmedTerms {
   const insurance = context.insurance;
   const base = planQuote(plan, quoteHolder(context), offer);
   if (insurance?.status !== 'due') {
     if (asked.insuranceVersion !== undefined) {
-      return { changed: changedMembership(plan, asked, { ...context, moved: true }, undefined) };
+      return { changed: changedMembership(plan, asked, { ...context, moved: true }, offer) };
     }
     return insurance ? { insurance } : {};
   }
@@ -176,8 +183,7 @@ function confirmInsurance(plan: Plan, asked: AskedTerms & InsuranceAsked, contex
   if (asked.insuranceVersion === confirmation?.version && asked.includeInsurance === insurance.selected) return { insurance };
   const changed = changedMembership(plan, asked, { ...context, moved: true });
   if (!changed || !confirmation) invalidRequest();
-  return { changed: { membershipChanged: { ...changed.membershipChanged, quote: base, insuranceConfirmation: confirmation,
-    ...(offer ? { offerId: offer.id } : {}) } } };
+  return { changed: { membershipChanged: { ...changed.membershipChanged, quote: base, insuranceConfirmation: confirmation } } };
 }
 
 export async function readPlan(tx: DatabaseTransaction, scope: CustomerScope, planId: string): Promise<Plan | null> {

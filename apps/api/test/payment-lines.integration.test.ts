@@ -436,6 +436,52 @@ describe('payment lines on real PostgreSQL', () => {
     expect((await send(gym, '/payments/insurance', { memberId: future.member.id, siteId: gym.casa }).expect(200)).body).toEqual({ status: 'unavailable' });
   });
 
+  it('lists every payment of a member, with a changed price, insurance alone and a cancelled combined payment', async () => {
+    const [gym, other] = await Promise.all([createGym(admin), createGym(admin)]);
+    await admin`INSERT INTO app.organization_insurance_settings(organization_id,enabled,kind,price_minor,required)
+      VALUES (${gym.org},true,'yearly',10000,true)`;
+    const save = async (changes: object) => {
+      const body = { ...registration(gym, 'cash', changes), includeInsurance: false };
+      const { membershipChanged } = (await send(gym, '/members/register-and-collect', body).expect(200)).body;
+      return (await send(gym, '/members/register-and-collect', {
+        ...body, includeInsurance: true, insuranceVersion: membershipChanged.insuranceConfirmation.version,
+      }).expect(201)).body;
+    };
+    const changed = await save({ priceChange: { price: '250.00', reason: 'Geste' } });
+    const later = await save({ lastName: 'Alaoui', payment: 'later' });
+    const paymentsOf = async (memberId: string, query = '', user: string = gym.owner) =>
+      (await memberApi(app, user, gym.org).get(`/payments?memberId=${memberId}${query}`).expect(200)).body;
+    const ids = (page: { items: { id: string }[] }) => page.items.map(({ id }) => id);
+
+    expect(changed.receipt.amountMinor).toBe('35000');
+    expect(await linesOf(admin, changed.receipt.paymentId)).toMatchObject([
+      { kind: 'membership', amount: '30000' }, { kind: 'discount', amount: '-5000' }, { kind: 'insurance', amount: '10000' },
+    ]);
+    expect((await paymentsOf(changed.member.id)).items).toMatchObject([
+      { id: changed.receipt.paymentId, membershipPeriodId: changed.periodId, amountMinor: '35000', insuranceAmountMinor: '10000' },
+    ]);
+
+    const collected = await send(gym, '/payments', { periodId: later.periodId, amountMinor: '30000' }).expect(201);
+    for (const user of [gym.owner, gym.manager]) {
+      expect((await paymentsOf(later.member.id, '', user)).items).toMatchObject([
+        { id: collected.body.id, membershipPeriodId: later.periodId, amountMinor: '30000' },
+        { id: later.receipt.paymentId, membershipPeriodId: null, memberId: later.member.id, amountMinor: '10000', insuranceAmountMinor: '10000' },
+      ]);
+    }
+    const [newest, oldest] = await Promise.all([paymentsOf(later.member.id, '&limit=1'), paymentsOf(later.member.id, '&limit=1&offset=1')]);
+    expect([ids(newest), newest.hasMore, ids(oldest), oldest.hasMore])
+      .toEqual([[collected.body.id], true, [later.receipt.paymentId], false]);
+    expect(ids(await paymentsOf(later.member.id, '&receivedFrom=2020-01-01', gym.manager))).toHaveLength(2);
+    expect(ids(await paymentsOf(later.member.id, `&periodId=${later.periodId}`))).toEqual([collected.body.id]);
+    expect((await memberApi(app, other.owner, other.org).get(`/payments?memberId=${later.member.id}`).expect(200)).body.items).toEqual([]);
+
+    await send(gym, `/payments/${changed.receipt.paymentId}/reversals`, { reason: 'Erreur' }).expect(201);
+    expect(await admin`SELECT cancelled_at IS NOT NULL AS cancelled FROM app.member_insurance_periods WHERE payment_id = ${changed.receipt.paymentId}`)
+      .toEqual([{ cancelled: true }]);
+    expect(await admin`SELECT membership_period_id FROM app.period_settlements WHERE membership_period_id = ${changed.periodId}`).toHaveLength(0);
+    expect((await paymentsOf(changed.member.id)).items[0].reversal).toMatchObject({ reason: 'Erreur' });
+  });
+
   it('collects required insurance atomically through the scoped runtime, without paying a deferred membership', async () => {
     const [gym, other] = await Promise.all([createGym(admin), createGym(admin)]);
     const [cash, later, forbidden] = await Promise.all([createPeriod(admin, gym), createPeriod(admin, gym), createPeriod(admin, gym, gym.rabat)]);

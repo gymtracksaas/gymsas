@@ -115,13 +115,13 @@ export function MembershipForm({ action, organizationId, siteId, sites, memberPi
   const priceOffered = !editing && Boolean(chosenPlan) && (workspace?.canChangePrice === true || priceDraft !== null) && effectivePayment === "cash" && !free && !offer;
   const decision = priceDecision(priceOffered ? priceDraft : null, displayPrice);
   const amountToPay = finalPrice(decision, displayTotal);
-  const insuranceChoice = useInsuranceChoice(changed?.insuranceConfirmation);
+  const insuranceChoice = useInsuranceChoice(changed?.insuranceConfirmation, `${effectivePayment}:${amountToPay}:${offer?.id ?? ""}`);
   const pinShown = !editing && (insuranceChoice.selected || (effectivePayment === "cash" && !free)) && (cashPinRequired || pinDemanded);
   const complete = editing || (Boolean(chosenPlan) && Boolean(startDate) && Boolean(shownEndDate) && Boolean(effectivePayment) && decision.ready);
   const ready = complete && samePlanChange?.planActive !== false && !memberOffers.loading && (!insuranceChoice.selected || canCollect);
   const submitLabel = editing ? "Enregistrer l’abonnement"
     : locked ? "Vérifier le résultat"
-    : insuranceChoice.selected && insuranceChoice.current ? `Encaisser · ${formatPrice(priceFromMinor(insuranceChoice.current.quote.totalMinor))}`
+    : insuranceChoice.submitLabel ? insuranceChoice.submitLabel
     : complete && effectivePayment && displayTotal ? paymentSubmitLabel(effectivePayment, amountToPay, free)
     : decision.ready ? "Choisir le paiement" : "Compléter le nouveau prix";
   return <form ref={track} action={formAction} className="space-y-5">

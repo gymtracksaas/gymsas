@@ -178,7 +178,6 @@ export function RegisterCollectForm({
   const plan = plans.find((item) => item.id === planId);
   const planChange = state.confirmedChange?.planId.toLowerCase() === planId.toLowerCase() ? state.confirmedChange : null;
   const changed = planChange?.startDate === draft.startDate ? planChange : null;
-  const insuranceChoice = useInsuranceChoice(changed?.insuranceConfirmation);
   const displayPrice = planChange?.price ?? plan?.price ?? "";
   const { offer, offers, pickOffer, quote } = useOfferChoice({ change: planChange, plan });
   const displayTotal = quote ? priceFromMinor(quote.totalMinor) : displayPrice;
@@ -193,6 +192,7 @@ export function RegisterCollectForm({
   const priceOffered = Boolean(plan) && (workspace?.canChangePrice === true || priceDraft !== null) && effectivePayment === "cash" && !free && !offer;
   const decision = priceDecision(priceOffered ? priceDraft : null, displayPrice);
   const amountToPay = finalPrice(decision, displayTotal);
+  const insuranceChoice = useInsuranceChoice(changed?.insuranceConfirmation, `${effectivePayment}:${amountToPay}:${offer?.id ?? ""}`);
   const codeSavedVersion = workspace?.codeSavedVersion ?? 0;
   const effectiveHasCashPin = workspace?.hasCashPin ?? hasCashPin;
   const [requiredStamp, setRequiredStamp] = useState<{ state: RegisterCollectFormState; version: number } | null>(null);
@@ -594,7 +594,7 @@ export function RegisterCollectForm({
         </Link>
 
         {warning.duplicates ? null : <Button variant="unstyled" className={FORM_SUBMIT_CLASS + " sm:w-auto"} disabled={!hydrated || !storageReady || pending || retryPending || lookupPending || unresolved || !plan || !effectivePayment || !decision.ready || planChange?.planActive === false || (insuranceChoice.selected && !canCollect)} type="submit">
-          {pending ? "Enregistrement…" : recovering ? "Reprendre l’inscription précédente" : !decision.ready ? "Compléter le nouveau prix" : insuranceChoice.selected && insuranceChoice.current ? `Encaisser · ${formatPrice(priceFromMinor(insuranceChoice.current.quote.totalMinor))}` : effectivePayment && displayTotal ? paymentSubmitLabel(effectivePayment, amountToPay, free) : "Choisir le paiement"}
+          {pending ? "Enregistrement…" : recovering ? "Reprendre l’inscription précédente" : !decision.ready ? "Compléter le nouveau prix" : insuranceChoice.submitLabel ? insuranceChoice.submitLabel : effectivePayment && displayTotal ? paymentSubmitLabel(effectivePayment, amountToPay, free) : "Choisir le paiement"}
         </Button>}
       </div>
       {unresolved && attempt ? (

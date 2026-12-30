@@ -7,7 +7,7 @@ import { parseListedCorrection, type ListedCorrection } from "../payments/correc
 export const MEMBER_PAYMENTS_LIMIT = 25;
 export const MEMBER_PAYMENTS_PATH = "/dashboard/members/payments-read";
 
-export type MemberPayment = { id: string; periodId: string; amountMinor: string; receivedAtText: string; reversed: boolean; correction: ListedCorrection | null };
+export type MemberPayment = { id: string; periodId: string | null; amountMinor: string; insuranceAmountMinor: string | null; receivedAtText: string; reversed: boolean; correction: ListedCorrection | null };
 export type MemberPaymentsOutcome =
   | { result: "ready"; payments: MemberPayment[]; hasMore: boolean }
   | { result: "denied"; reason: "session" | "access" }
@@ -29,6 +29,10 @@ function minorUnits(value: unknown): string {
   const text = string(value);
   if (!/^\d+$/.test(text)) throw new Error("Invalid member payment amount");
   return text;
+}
+
+function optional<T>(value: unknown, read: (value: unknown) => T): T | null {
+  return value === null || value === undefined ? null : read(value);
 }
 
 export function parseMemberPaymentsRequest(value: unknown): { organizationId: string; memberId: string } | null {
@@ -55,8 +59,9 @@ export function memberPaymentsPage(memberId: string) {
         }
         return {
           id: uuid(row.id),
-          periodId: uuid(row.membershipPeriodId),
+          periodId: optional(row.membershipPeriodId, uuid),
           amountMinor: minorUnits(row.amountMinor),
+          insuranceAmountMinor: optional(row.insuranceAmountMinor, minorUnits),
           receivedAt: row.receivedAt,
           siteId: uuid(row.collectedSiteId ?? row.siteId),
           hiddenTimeZone: row.receiptDetails ? string(record(row.receiptDetails).timezone) : null,
@@ -75,9 +80,9 @@ export function readyMemberPayments(
   return {
     result: "ready",
     hasMore: page.hasMore,
-    payments: page.payments.map(({ id, periodId, amountMinor, receivedAt, siteId, hiddenTimeZone, reversed, correction }) => {
+    payments: page.payments.map(({ id, periodId, amountMinor, insuranceAmountMinor, receivedAt, siteId, hiddenTimeZone, reversed, correction }) => {
       const timeZone = sites.find(site => site.id.toLowerCase() === siteId.toLowerCase())?.timezone ?? hiddenTimeZone ?? MOROCCO_TIME_ZONE;
-      return { id, periodId, amountMinor, receivedAtText: formatSiteDateTime(receivedAt, timeZone), reversed, correction };
+      return { id, periodId, amountMinor, insuranceAmountMinor, receivedAtText: formatSiteDateTime(receivedAt, timeZone), reversed, correction };
     }),
   };
 }
@@ -97,8 +102,9 @@ export function parseMemberPaymentsOutcome(value: unknown): MemberPaymentsOutcom
       if (typeof payment.reversed !== "boolean") throw new Error("Invalid member payment state");
       return {
         id: uuid(payment.id),
-        periodId: uuid(payment.periodId),
+        periodId: optional(payment.periodId, uuid),
         amountMinor: minorUnits(payment.amountMinor),
+        insuranceAmountMinor: optional(payment.insuranceAmountMinor, minorUnits),
         receivedAtText: string(payment.receivedAtText),
         reversed: payment.reversed,
         correction: parseListedCorrection(payment.correction),

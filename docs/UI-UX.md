@@ -510,6 +510,9 @@ Forms ask before discarding typed values, through
   for each type. A refused price is announced, linked to its field and focused.
 - While insurance is off, a member without any insurance record shows nothing about insurance, in the search, the list and the profile.
 - Insurance alone can be collected when the member is not insured, and during the last 30 days of the current one: the new one starts the day after.
+- The insurance quote keeps the chosen promotion. When the payment or the price changes after it, its total is hidden and the button reads
+  **Vérifier le nouveau total** until the API answers again.
+- **Paiements** on the profile lists insurance paid alone as **Assurance seule**, and shows the insurance part of a combined payment.
 - The status describes today. An insurance paid in advance reads **Assurée à partir du …** until its first day.
 
 ## Gym data export

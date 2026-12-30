@@ -5,12 +5,18 @@ import { formatPrice, formatSiteDate } from "@/lib/format";
 import { priceFromMinor } from "../_lib/membership-payment";
 import type { InsuranceConfirmation } from "../_lib/insurance-confirmation";
 
-export function useInsuranceChoice(confirmation: InsuranceConfirmation | undefined) {
+export function useInsuranceChoice(confirmation: InsuranceConfirmation | undefined, basis: string) {
+  const [quoted, setQuoted] = useState<{ key: string; basis: string } | null>(null);
+  if (confirmation && quoted?.key !== confirmation.version) setQuoted({ key: confirmation.version, basis });
+  const outdated = confirmation !== undefined && quoted?.key === confirmation.version && quoted.basis !== basis;
   const [choice, setChoice] = useState<{ key: string; selected: boolean } | null>(null);
   const selected = confirmation ? (choice?.key === confirmation.version ? choice.selected : confirmation.insurance.selected) : false;
   const current = confirmation && selected !== confirmation.insurance.selected ? confirmation.alternative : confirmation;
   return {
     current,
+    outdated,
+    submitLabel: !current?.insurance.selected ? null
+      : outdated ? "Vérifier le nouveau total" : `Encaisser · ${formatPrice(priceFromMinor(current.quote.totalMinor))}`,
     selected: current?.insurance.selected ?? false,
     fields: { includeInsurance: current?.insurance.selected ?? false, ...(current ? { insuranceVersion: current.version } : {}) },
     pick: (value: boolean) => { if (confirmation) setChoice({ key: confirmation.version, selected: value }); },
@@ -18,7 +24,7 @@ export function useInsuranceChoice(confirmation: InsuranceConfirmation | undefin
 }
 
 export function InsuranceChoice({ choice, canCollect, disabled }: {
-  choice: ReturnType<typeof useInsuranceChoice>; canCollect: boolean; disabled?: boolean;
+  choice: Pick<ReturnType<typeof useInsuranceChoice>, "current" | "outdated" | "pick" | "selected">; canCollect: boolean; disabled?: boolean;
 }) {
   const current = choice.current;
   if (!current) return null;
@@ -31,6 +37,7 @@ export function InsuranceChoice({ choice, canCollect, disabled }: {
       Ajouter l’assurance
     </label>}
     {choice.selected && !canCollect ? <p role="alert" className="text-danger-foreground">Vous ne pouvez pas encaisser l’assurance. Demandez à un caissier autorisé.</p> : null}
-    {choice.selected ? <p>À encaisser maintenant : <strong>{formatPrice(priceFromMinor(current.quote.totalMinor))}</strong></p> : null}
+    {choice.selected && choice.outdated ? <p>Le paiement ou le prix a changé : le total sera recalculé avant l’encaissement.</p> : null}
+    {choice.selected && !choice.outdated ? <p>À encaisser maintenant : <strong>{formatPrice(priceFromMinor(current.quote.totalMinor))}</strong></p> : null}
   </div>;
 }
