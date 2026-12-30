@@ -55,10 +55,12 @@ announcements and normal daily work (payments, paid registrations and renewals).
   site, the member and the Owner. Its reason is a personal value. It records no cash
   movement and the exported history labels it `Date reprise corrigée`.
 - `membership.coverage_assigned` gives one plan and one end date to several members
-  in one action ([rules](memberships.md#bulk-coverage)). It has no member, keeps the
-  plan name, end date and count in the private metadata, and has a site only when all
-  members share one. Its sentence is "a donné la formule Mensuel jusqu’au 30/04/2027 à
-  37 membres" and the exported history labels it `Formule donnée à plusieurs membres`.
+  in one action ([rules](memberships.md#bulk-coverage)). It has no member, carries the
+  plan name, end date and count in `coverageBatch` (`planName`, `endDate`, `count`),
+  and has a site only when all members share one. `coverageBatch` is null for other
+  actions and omitted by the Web parser when absent. Its sentence is "a donné la
+  formule Mensuel jusqu’au 30/04/2027 à 37 membres" and the exported history labels it
+  `Formule donnée à plusieurs membres`.
 - `closure.membership_extended` and `closure.membership_undo` carry the membership end-date
   change in `changes` and the before/after dates of each affected period in the private
   metadata ([rules](closures.md#extend)).

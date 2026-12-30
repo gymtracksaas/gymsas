@@ -79,6 +79,23 @@ test("an undone import keeps only its removed and kept counts", () => {
   ]) assert.throws(() => historyPageValidator()(page([entry(overrides)])), undefined, JSON.stringify(overrides));
 });
 
+test("a bulk coverage action keeps only its plan, end date and count", () => {
+  const coverageBatch = { planName: "Mensuel", endDate: "2027-04-30", count: 37 };
+  const assigned = entry({ action: "membership.coverage_assigned", coverageBatch });
+  assert.deepEqual(historyPageValidator()(page([assigned])).items, [assigned]);
+  const { coverageBatch: _omitted, ...withoutBatch } = entry({ action: "membership.coverage_assigned" });
+  assert.deepEqual(historyPageValidator()(page([entry({ action: "membership.coverage_assigned", coverageBatch: null })])).items, [withoutBatch]);
+  for (const overrides of [
+    { coverageBatch: "Mensuel" }, { coverageBatch: { planName: "Mensuel", endDate: "2027-04-30" } },
+    { coverageBatch: { planName: "", endDate: "2027-04-30", count: 37 } },
+    { coverageBatch: { planName: "Mensuel", endDate: "2027-02-30", count: 37 } },
+    { coverageBatch: { planName: "Mensuel", endDate: "2027-04-30", count: 0 } },
+    { coverageBatch: { planName: "Mensuel", endDate: "2027-04-30", count: 501 } },
+    { coverageBatch: { planName: "Mensuel", endDate: "2027-04-30", count: "37" } },
+    { coverageBatch: { planName: "Mensuel", endDate: "2027-04-30", count: 1.5 } },
+  ]) assert.throws(() => historyPageValidator()(page([entry(overrides)])), undefined, JSON.stringify(overrides));
+});
+
 test("the selected person must be present and must be the requested one", () => {
   const validate = historyPageValidator(id(10));
   const selectedActor = { authUserId: id(10), name: "Karim Alaoui" };

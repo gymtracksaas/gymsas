@@ -73,6 +73,8 @@ const allowedCallers = new Set([
   'web.memberships.settle',
   'web.memberships.cancelunpaid',
   'web.memberships.correctimport',
+  'web.memberships.coveragebatchpreview',
+  'web.memberships.coveragebatch',
   'web.plans',
   'web.plans.create',
   'web.plans.update',

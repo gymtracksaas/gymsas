@@ -15,6 +15,8 @@ import {
   planQuery,
   membershipQuery,
   membershipDetailQuery,
+  coveragePreviewInput,
+  coverageAssignInput,
 } from './resources.js';
 
 const id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
@@ -309,6 +311,91 @@ describe('request contracts', () => {
     expect(() => memberQuery({ include: 'search' })).toThrow();
     expect(() => memberQuery({ q: '   ', include: 'search' })).toThrow();
     expect(() => memberQuery(new URLSearchParams('q=Alami&include=search&include=search'))).toThrow();
+  });
+  it('accepts the coverage filter with its single value', () => {
+    expect(memberQuery({ coverage: 'none' })).toMatchObject({ coverage: 'none' });
+    for (const coverage of ['', 'all', 'None', ['none']]) {
+      expect(() => memberQuery({ coverage })).toThrow();
+    }
+  });
+  it('parses bulk coverage preview and save bodies strictly', () => {
+    const ids = Array.from({ length: 500 }, (_, index) =>
+      `00000000-0000-4000-8000-${String(index + 1).padStart(12, '0')}`);
+    expect(coveragePreviewInput({
+      planId: id.toUpperCase(),
+      endDate: '2099-12-31',
+      selection: { memberIds: [id.toUpperCase()] },
+    })).toEqual({
+      planId: id,
+      endDate: '2099-12-31',
+      selection: { kind: 'ids', memberIds: [id] },
+    });
+    expect(coveragePreviewInput({
+      planId: id,
+      endDate: '2027-04-30',
+      selection: { filter: { q: '  Amina ', siteId: id, status: 'active', coverage: 'none' } },
+    })).toEqual({
+      planId: id,
+      endDate: '2027-04-30',
+      selection: { kind: 'filter', filter: { q: 'Amina', siteId: id, status: 'active', coverage: 'none' } },
+    });
+    expect(coveragePreviewInput({
+      planId: id,
+      endDate: '2027-04-30',
+      selection: { filter: { q: '   ', status: 'inactive' } },
+    })).toMatchObject({ selection: { kind: 'filter', filter: { status: 'inactive' } } });
+    expect(coveragePreviewInput({
+      planId: id,
+      endDate: '2027-04-30',
+      selection: { filter: {} },
+    })).toEqual({ planId: id, endDate: '2027-04-30', selection: { kind: 'filter', filter: {} } });
+    expect(coveragePreviewInput({
+      planId: id,
+      endDate: '2027-04-30',
+      selection: { memberIds: ids },
+    })).toEqual({ planId: id, endDate: '2027-04-30', selection: { kind: 'ids', memberIds: ids } });
+    expect(coverageAssignInput({ planId: id, endDate: '2027-04-30', memberIds: [id] })).toEqual({
+      planId: id,
+      endDate: '2027-04-30',
+      memberIds: [id],
+    });
+    for (const body of [
+      null,
+      [],
+      {},
+      { planId: id, endDate: '2027-04-30' },
+      { planId: id, endDate: '2027-04-30', selection: { memberIds: [id] }, extra: true },
+      { planId: 'x', endDate: '2027-04-30', selection: { memberIds: [id] } },
+      { planId: id, endDate: '2026-02-30', selection: { memberIds: [id] } },
+      { planId: id, endDate: '0000-01-01', selection: { memberIds: [id] } },
+      { planId: id, endDate: '2027-04-30', selection: {} },
+      { planId: id, endDate: '2027-04-30', selection: { memberIds: [id], filter: {} } },
+      { planId: id, endDate: '2027-04-30', selection: { memberIds: [] } },
+      { planId: id, endDate: '2027-04-30', selection: { memberIds: 'x' } },
+      { planId: id, endDate: '2027-04-30', selection: { memberIds: ['x'] } },
+      { planId: id, endDate: '2027-04-30', selection: { memberIds: [id, id.toUpperCase()] } },
+      { planId: id, endDate: '2027-04-30', selection: { memberIds: [...ids, ids[0]] } },
+      { planId: id, endDate: '2027-04-30', selection: { filter: [] } },
+      { planId: id, endDate: '2027-04-30', selection: { filter: { unknown: 'x' } } },
+      { planId: id, endDate: '2027-04-30', selection: { filter: { status: 'archived' } } },
+      { planId: id, endDate: '2027-04-30', selection: { filter: { coverage: 'all' } } },
+      { planId: id, endDate: '2027-04-30', selection: { filter: { q: 'A' } } },
+      { planId: id, endDate: '2027-04-30', selection: { filter: { q: ' A ' } } },
+      { planId: id, endDate: '2027-04-30', selection: { filter: { q: 'a'.repeat(101) } } },
+      { planId: id, endDate: '2027-04-30', selection: { filter: { siteId: 'x' } } },
+    ]) {
+      expect(() => coveragePreviewInput(body)).toThrow();
+    }
+    for (const body of [
+      {},
+      { planId: id, endDate: '2027-04-30', memberIds: [] },
+      { planId: id, endDate: '2027-04-30', memberIds: [id, id] },
+      { planId: id, endDate: '2027-04-30', memberIds: [id], selection: {} },
+      { planId: id, endDate: '2027-04-30', memberIds: [id], filter: {} },
+      { planId: id, endDate: 'not-a-date', memberIds: [id] },
+    ]) {
+      expect(() => coverageAssignInput(body)).toThrow();
+    }
   });
   it('allows only an explicit membership relations include', () => {
     expect(membershipQuery({ include: 'relations' })).toEqual({ limit: 25, offset: 0, include: 'relations' });

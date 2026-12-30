@@ -188,6 +188,8 @@ test("signed action callers distinguish registration, renewal, collection and st
     ["POST", "/closures/preview?page=1", "web.closures.preview"],
     ["POST", `/member-imports/inspect?siteId=${memberId}`, "web.memberimports.inspect"],
     ["POST", `/member-imports/drafts/${memberId}/undo`, "web.memberimports.undo"],
+    ["POST", "/memberships/coverage-batch/preview", "web.memberships.coveragebatchpreview"],
+    ["POST", "/memberships/coverage-batch", "web.memberships.coveragebatch"],
     ["POST", "/v1/me/password-change", "web.credentials.change"],
     ["POST", "/session/activity", "web.session.activity"],
     ["DELETE", "/profile-photos/me", "web.profilephotos.delete"],

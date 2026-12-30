@@ -22,6 +22,15 @@ export function canReadMembershipSummary(scope: CustomerScope, rollout: RbacRoll
     && isCustomerPermissionEffective(scope, { resource: 'memberships', permission: 'periods.read' }, rollout);
 }
 
+export function noMembershipPredicate(): SQL {
+  return sql`NOT EXISTS (
+    SELECT 1 FROM app.memberships AS membership
+    WHERE membership.organization_id = customers.organization_id
+      AND membership.customer_id = customers.id
+      AND membership.status <> 'cancelled'
+  )`;
+}
+
 export function membershipSummaryColumn(): SQL<MembershipSummary | null> {
   return sql<MembershipSummary | null>`(
     SELECT CASE WHEN latest.id IS NULL AND debt.id IS NULL THEN NULL ELSE jsonb_build_object(

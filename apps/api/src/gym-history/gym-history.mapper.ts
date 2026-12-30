@@ -110,6 +110,11 @@ type HistoryEntry = {
     removed: number;
     kept: number;
   } | null;
+  coverageBatch: {
+    planName: string;
+    endDate: string;
+    count: number;
+  } | null;
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -244,6 +249,18 @@ function importUndo(type: HistoryTargetType, metadata: Record<string, unknown>):
   return { removed, kept };
 }
 
+function coverageBatch(action: string, metadata: Record<string, unknown>): HistoryEntry['coverageBatch'] {
+  if (action !== 'membership.coverage_assigned') return null;
+  const planName = textOf(metadata.planName);
+  const endDate = matching(metadata.endDate, CALENDAR_DATE);
+  const rawCount = metadata.count;
+  const count = typeof rawCount === 'number' && Number.isInteger(rawCount) && rawCount >= 1 && rawCount <= 500
+    ? rawCount
+    : null;
+  if (!planName || !endDate || count === null) return null;
+  return { planName, endDate, count };
+}
+
 function entryMember(row: HistoryRow): HistoryEntry['member'] {
   if (row.memberId === null) return null;
   return {
@@ -285,5 +302,6 @@ export function historyEntry(row: HistoryRow): HistoryEntry | null {
     importSummary: importSummary(type, metadata),
     importResult: importResult(type, metadata),
     importUndo: importUndo(type, metadata),
+    coverageBatch: coverageBatch(row.action, metadata),
   };
 }

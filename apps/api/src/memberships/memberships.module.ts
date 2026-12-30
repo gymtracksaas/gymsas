@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 
 import { AuthModule } from '../auth/auth.module.js';
 import { AuthorizationModule } from '../authorization/authorization.module.js';
+import { CoverageBatchService } from './coverage-batch.service.js';
 import { MembershipPaymentService } from './membership-payment.service.js';
 import { MembershipsController } from './memberships.controller.js';
 import { MembershipsReadService } from './memberships-read.service.js';
@@ -13,6 +14,6 @@ import { MembershipsWriteService } from './memberships-write.service.js';
   // to start.
   imports: [AuthModule, AuthorizationModule],
   controllers: [MembershipsController],
-  providers: [MembershipPaymentService, MembershipsReadService, MembershipsWriteService],
+  providers: [CoverageBatchService, MembershipPaymentService, MembershipsReadService, MembershipsWriteService],
 })
 export class MembershipsModule {}

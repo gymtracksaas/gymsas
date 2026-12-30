@@ -51,6 +51,17 @@ describe('history file', () => {
     });
   });
 
+  it('labels a bulk coverage assignment with its plan, end date and count', () => {
+    expect(cells({
+      action: 'membership.coverage_assigned', category: 'membership', resourceType: 'membership_plan',
+      resourceId: siteId, memberId: null, memberCode: null, liveMemberCode: null, memberName: null,
+      targetName: 'Mensuel', metadata: { planName: 'Mensuel', endDate: '2027-04-30', count: 37 },
+    })).toMatchObject({
+      'Catégorie': 'Abonnements', 'Action': 'Formule donnée à plusieurs membres', 'Élément': 'Mensuel',
+      'Détails': 'Formule : Mensuel ; Fin : 2027-04-30 ; Membres : 37',
+    });
+  });
+
   it('names a changed personal field without its values', () => {
     const change = { from: '+212600000001', to: '+212600000002' };
     const line = cells({ metadata: { fields: ['phone', 'reason'] }, personal: { changes: { phone: change }, reason: 'Privé' } });

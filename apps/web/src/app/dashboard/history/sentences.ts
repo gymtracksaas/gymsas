@@ -182,6 +182,12 @@ function actionWords(entry: HistoryEntry, sites: readonly { id: string; name: st
       const dates = from && to ? ` : du ${from} au ${to}` : "";
       return `a corrigé la date reprise de l’abonnement ${ofMember(entry)}${dates}`;
     }
+    case "membership.coverage_assigned": {
+      const batch = entry.coverageBatch;
+      if (!batch) return "a donné une formule à plusieurs membres";
+      const plural = batch.count > 1 ? "s" : "";
+      return `a donné la formule ${batch.planName} jusqu’au ${formatSiteDate(batch.endDate)} à ${batch.count} membre${plural}`;
+    }
     case "closure.membership_extended":
       return `a étendu l’abonnement ${ofMember(entry)} après une fermeture`;
     case "closure.membership_undo":
@@ -270,6 +276,11 @@ export function historyDetails(entry: HistoryEntry, sites: readonly { id: string
     add("Prix", formatMad(entry.membershipTerms.priceMinor));
     add("Date de début", formatSiteDate(entry.membershipTerms.startDate));
     add("Fin d’abonnement", formatSiteDate(entry.membershipTerms.endDate));
+  }
+  if (entry.coverageBatch) {
+    add("Formule", entry.coverageBatch.planName);
+    add("Fin d’abonnement", formatSiteDate(entry.coverageBatch.endDate));
+    add("Membres", String(entry.coverageBatch.count));
   }
   add("Motif", cleaned(entry.reason) ?? "");
   if (entry.importSummary) {

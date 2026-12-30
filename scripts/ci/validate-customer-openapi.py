@@ -221,6 +221,7 @@ def validate_customer():
         "/announcements/{id}/withdraw", "/announcements/{id}/read", "/announcements/{id}/readers",
         "/membership-plans", "/membership-plans/{planId}",
         "/memberships", "/memberships/{membershipId}", "/memberships/record",
+        "/memberships/coverage-batch", "/memberships/coverage-batch/preview",
         "/memberships/{membershipId}/settlement", "/memberships/{membershipId}/cancel-unpaid",
         "/memberships/{membershipId}/correct-import",
         "/dashboard-overview", "/setup-checklist", "/membership-deadlines", "/membership-deadlines/export", "/membership-deadlines/reminder-queue",
@@ -260,7 +261,7 @@ def validate_customer():
             for required in ("400", "401", "403", "500", "503"):
                 check(required in responses, f"{label}: missing {required}")
             if method == "post":
-                success_code = "200" if path in ("/staff", "/members/{memberId}/site", "/members/{memberId}/archive", "/members/{memberId}/return", "/members/{memberId}/auto-archive/keep", "/members/archive-batch", "/members/limit-alert", "/memberships/{membershipId}/cancel-unpaid", "/memberships/{membershipId}/correct-import", "/announcements/{id}/withdraw", "/announcements/{id}/read", "/notifications/{id}/read", "/notifications/read-all", "/closures/preview", "/closures/{id}/extend", "/closures/{id}/undo", "/gym-export") else "201"
+                success_code = "200" if path in ("/staff", "/members/{memberId}/site", "/members/{memberId}/archive", "/members/{memberId}/return", "/members/{memberId}/auto-archive/keep", "/members/archive-batch", "/members/limit-alert", "/memberships/coverage-batch", "/memberships/coverage-batch/preview", "/memberships/{membershipId}/cancel-unpaid", "/memberships/{membershipId}/correct-import", "/announcements/{id}/withdraw", "/announcements/{id}/read", "/notifications/{id}/read", "/notifications/read-all", "/closures/preview", "/closures/{id}/extend", "/closures/{id}/undo", "/gym-export") else "201"
                 check(success_code in responses, f"{label}: missing {success_code}")
             if method == "patch" or (method == "get" and "{" in path):
                 check("404" in responses, f"{label}: missing 404")
@@ -269,7 +270,7 @@ def validate_customer():
             if method in ("post", "patch", "put"):
                 check(op["requestBody"]["required"] is True,
                       f"{label}: requestBody not required")
-    check(ops == 56, f"expected 56 operations, found {ops}")
+    check(ops == 58, f"expected 58 operations, found {ops}")
 
     # --- query allowlists --------------------------------------------------------
     def params(path, method, location="query"):
@@ -287,7 +288,7 @@ def validate_customer():
     check(params("/announcements/{id}/readers", "get") == ["limit", "offset"], "announcement reader query keys")
     check(params("/history", "get") == ["actorAuthUserId", "afterId", "beforeId", "category", "from", "limit", "member", "siteId", "to"],
           "history query keys")
-    check(params("/members", "get") == ["afterId", "archived", "include", "limit", "offset", "q", "siteId", "status"],
+    check(params("/members", "get") == ["afterId", "archived", "coverage", "include", "limit", "offset", "q", "siteId", "status"],
           f"member list query keys: {params('/members', 'get')}")
     check(params("/members/auto-archive/upcoming", "get") == ["after", "limit"],
           "auto archive upcoming query keys")

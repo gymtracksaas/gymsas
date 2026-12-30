@@ -92,6 +92,12 @@ paths:
           in: query
           description: true lists only archived members. Without it, or with false, archived members are left out.
           schema: { type: boolean, default: false }
+        - name: coverage
+          in: query
+          description: >-
+            none lists only members with no membership whose status is not
+            cancelled. A caller who may not read membership summaries is 403.
+          schema: { type: string, enum: [none] }
       responses:
         "200":
           description: Members in the authorized organization/site scope
@@ -1427,6 +1433,89 @@ paths:
         "409": *conflict
         "500": *internal
         "503": *unavailable
+  /memberships/coverage-batch/preview:
+    parameters:
+      - $ref: "#/components/parameters/Organization"
+    post:
+      operationId: previewCoverageBatch
+      description: |
+        Owner only of an active gym. Checks one active plan and one end date
+        for 1 to 500 members selected by ids or by the member-list filter. The
+        plan belongs to the gym: another gym's plan is 404 and an archived plan
+        is 409. A filter never selects archived members, refuses status
+        archived and refuses a one-character q. More than 500 matching members
+        answers 409 COVERAGE_BATCH_TOO_LARGE. An end date earlier than the
+        local date of a member that can receive answers 400 VALIDATION_ERROR.
+        Nothing is written.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CoverageBatchPreviewRequest" }
+            example:
+              {
+                planId: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+                endDate: "2027-04-30",
+                selection: { filter: { coverage: none } },
+              }
+      responses:
+        "200":
+          description: Members to change, protected members and missing count. Nothing is written.
+          headers: *cache
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CoverageBatchPreview" }
+        "400": *bad
+        "401": *unauth
+        "403": *forbidden
+        "404": *missing
+        "409": *conflict
+        "500": *internal
+        "503": *unavailable
+  /memberships/coverage-batch:
+    parameters:
+      - $ref: "#/components/parameters/Organization"
+      - $ref: "#/components/parameters/IdempotencyKey"
+    post:
+      operationId: assignCoverageBatch
+      description: |
+        Owner only of an active gym. Gives one active plan and one end date to
+        the exact memberIds the preview reported as change. Under the
+        organization lock the plan and every member are checked again in one
+        statement. If any id is protected or missing, nothing is written and
+        the answer is changed with the new numbers; no command is recorded, so
+        the same key may be used again with the new list. On success one
+        INSERT ... SELECT writes all memberships and one
+        membership.coverage_assigned history line is recorded in the same
+        transaction. A replay returns the stored assigned answer.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CoverageBatchAssignRequest" }
+            example:
+              {
+                planId: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+                endDate: "2027-04-30",
+                memberIds: ["bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"],
+              }
+      responses:
+        "200":
+          description: Assigned memberships, replay, or changed members to review
+          headers: *cache
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/CoverageBatchAssigned"
+                  - $ref: "#/components/schemas/CoverageBatchChanged"
+        "400": *bad
+        "401": *unauth
+        "403": *forbidden
+        "404": *missing
+        "409": *conflict
+        "500": *internal
+        "503": *unavailable
   /memberships/{membershipId}/settlement:
     parameters:
       - $ref: "#/components/parameters/Organization"
@@ -2346,7 +2435,7 @@ components:
     GymHistoryEntry:
       type: object
       additionalProperties: false
-      required: [id, action, category, createdAt, siteId, actor, member, target, membershipId, amountMinor, reason, changes, erasedFields, permissions, sites, duplicateCodes, messageText, membershipTerms, importSummary, importResult, importUndo]
+      required: [id, action, category, createdAt, siteId, actor, member, target, membershipId, amountMinor, reason, changes, erasedFields, permissions, sites, duplicateCodes, messageText, membershipTerms, importSummary, importResult, importUndo, coverageBatch]
       properties:
         id: { $ref: "#/components/schemas/Uuid" }
         action: { type: string, description: Event type. Later versions may add values. }
@@ -2466,6 +2555,15 @@ components:
           properties:
             removed: { type: integer, minimum: 0, maximum: 100000 }
             kept: { type: integer, minimum: 0, maximum: 100000 }
+        coverageBatch:
+          type: [object, "null"]
+          additionalProperties: false
+          description: Plan name, end date and member count of a bulk coverage action, null for any other action.
+          required: [planName, endDate, count]
+          properties:
+            planName: { type: string }
+            endDate: { $ref: "#/components/schemas/Date" }
+            count: { type: integer, minimum: 1, maximum: 500 }
     GymHistory:
       type: object
       additionalProperties: false
@@ -3051,6 +3149,113 @@ components:
             startDate: { $ref: "#/components/schemas/Date" }
             endDate: { $ref: "#/components/schemas/Date" }
             planActive: { type: boolean }
+    CoverageMemberIds:
+      type: array
+      minItems: 1
+      maxItems: 500
+      uniqueItems: true
+      items: { $ref: "#/components/schemas/Uuid" }
+    CoverageBatchFilter:
+      type: object
+      additionalProperties: false
+      description: >-
+        Same filters as the member list. Archived members are never selected
+        and status archived is refused with 400.
+      properties:
+        q:
+          type: string
+          maxLength: 100
+          description: Trimmed; blank means no search; a one-character term is refused.
+        siteId: { $ref: "#/components/schemas/Uuid" }
+        status: { $ref: "#/components/schemas/MemberStatus" }
+        coverage: { type: string, enum: [none] }
+    CoverageBatchPreviewRequest:
+      type: object
+      additionalProperties: false
+      required: [planId, endDate, selection]
+      properties:
+        planId: { $ref: "#/components/schemas/Uuid" }
+        endDate: { $ref: "#/components/schemas/Date" }
+        selection:
+          oneOf:
+            - type: object
+              additionalProperties: false
+              required: [memberIds]
+              properties:
+                memberIds: { $ref: "#/components/schemas/CoverageMemberIds" }
+            - type: object
+              additionalProperties: false
+              required: [filter]
+              properties:
+                filter: { $ref: "#/components/schemas/CoverageBatchFilter" }
+    CoverageBatchAssignRequest:
+      type: object
+      additionalProperties: false
+      required: [planId, endDate, memberIds]
+      properties:
+        planId: { $ref: "#/components/schemas/Uuid" }
+        endDate: { $ref: "#/components/schemas/Date" }
+        memberIds: { $ref: "#/components/schemas/CoverageMemberIds" }
+    CoverageBatchProtectedMember:
+      type: object
+      additionalProperties: false
+      required: [id, memberCode, fullName, siteId, reason, coveredUntil]
+      properties:
+        id: { $ref: "#/components/schemas/Uuid" }
+        memberCode: { $ref: "#/components/schemas/MemberCode" }
+        fullName: { $ref: "#/components/schemas/FullName" }
+        siteId: { $ref: "#/components/schemas/Uuid" }
+        reason: { type: string, enum: [archived, inactive, covered] }
+        coveredUntil:
+          anyOf:
+            - $ref: "#/components/schemas/Date"
+            - { type: "null" }
+    CoverageBatchPlan:
+      type: object
+      additionalProperties: false
+      required: [id, name]
+      properties:
+        id: { $ref: "#/components/schemas/Uuid" }
+        name: { type: string }
+    CoverageBatchPreview:
+      type: object
+      additionalProperties: false
+      required: [selected, change, protected, missing, plan, endDate]
+      properties:
+        selected: { type: integer, minimum: 1, maximum: 500 }
+        change:
+          type: array
+          maxItems: 500
+          items: { $ref: "#/components/schemas/Uuid" }
+        protected:
+          type: array
+          maxItems: 500
+          items: { $ref: "#/components/schemas/CoverageBatchProtectedMember" }
+        missing: { type: integer, minimum: 0, maximum: 500 }
+        plan: { $ref: "#/components/schemas/CoverageBatchPlan" }
+        endDate: { $ref: "#/components/schemas/Date" }
+    CoverageBatchChanged:
+      type: object
+      additionalProperties: false
+      required: [state, change, protected, missing]
+      properties:
+        state: { type: string, const: changed }
+        change:
+          type: array
+          maxItems: 500
+          items: { $ref: "#/components/schemas/Uuid" }
+        protected:
+          type: array
+          maxItems: 500
+          items: { $ref: "#/components/schemas/CoverageBatchProtectedMember" }
+        missing: { type: integer, minimum: 0, maximum: 500 }
+    CoverageBatchAssigned:
+      type: object
+      additionalProperties: false
+      required: [state, count]
+      properties:
+        state: { type: string, const: assigned }
+        count: { type: integer, minimum: 1, maximum: 500 }
     MembershipSummary:
       type: object
       additionalProperties: false
@@ -4018,6 +4223,7 @@ components:
                 NOT_FOUND,
                 ORGANIZATION_NOT_ACTIVE,
                 BUSINESS_CONFLICT,
+                COVERAGE_BATCH_TOO_LARGE,
                 MEMBERSHIP_STILL_RUNNING,
                 MEMBER_ARCHIVED,
                 SERVICE_UNAVAILABLE,
