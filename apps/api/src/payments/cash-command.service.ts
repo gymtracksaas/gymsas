@@ -20,10 +20,11 @@ import { bodyRecord } from '../customer-domain/validation/body.js';
 import { uuid, trimmedText } from '../customer-domain/validation/scalars.js';
 import { DatabaseService, type DatabaseTransaction } from '../database/database.service.js';
 import { cashPin, newVerifier, recordCashPayment, withCashGate } from './cash-code.js';
-import { readPayment, readPeriod } from './financial-read.service.js';
+import { readPayablePeriod, readPayment } from './financial-read.service.js';
 import { recordCommand, recordCommands, replay, type CommandIdentity } from './idempotency.js';
-import { idempotencyKey, moneyMinor } from './validation.js';
-import { conflict } from './calendar.js';
+import { quoteDiffers, type QuoteChanged } from './quote.js';
+import { idempotencyKey, moneyMinor, quoteVersion } from './validation.js';
+import { addCalendarDays, conflict } from './calendar.js';
 
 function ownerScope(organizationHeader: unknown) {
   return { organizationHeader, resource: 'membership-deadlines' as const };
@@ -116,22 +117,30 @@ export class CashCommandService {
     }, undefined, deferred.validate);
   }
 
-  collect(user: AuthenticatedUser, organizationHeader: unknown, rawKey: unknown, input: unknown) {
+  collect(user: AuthenticatedUser, organizationHeader: unknown, rawKey: unknown, input: unknown):
+    Promise<Awaited<ReturnType<typeof readPayment>> | QuoteChanged> {
     const deferred = deferredInput(() => {
-      const body = bodyRecord(input, ['pin', 'periodId', 'amountMinor']);
+      const body = bodyRecord(input, ['pin', 'periodId', 'amountMinor', 'quoteVersion']);
       return {
         key: idempotencyKey(rawKey),
         payload: { periodId: uuid(body.periodId), amountMinor: moneyMinor(body.amountMinor) },
+        confirmedVersion: quoteVersion(body.quoteVersion),
         pin: body.pin === undefined ? null : cashPin(body.pin),
       };
     });
     return this.authorize(user, { ...collectScope(organizationHeader), rbacRollout: this.rbacRollout }, async (tx, scope) => {
-      const { key, payload } = deferred.value();
+      const { key, payload, confirmedVersion } = deferred.value();
       const cmd: CommandIdentity = { organizationId: scope.organizationId, actorAuthUserId: user.id, key, operation: 'payment.record' };
       const previous = await replay(tx, cmd, payload);
       if (previous.resourceId) return readPayment(tx, scope, previous.resourceId);
-      const period = await readPeriod(tx, scope, payload.periodId);
-      if (!['overdue', 'unpaid'].includes(period.state) || period.priceMinor !== payload.amountMinor) conflict();
+      const { period, quote } = await readPayablePeriod(tx, scope, payload.periodId);
+      if (quote === null) conflict();
+      if (quoteDiffers(quote, confirmedVersion)) {
+        return { quoteChanged: {
+          siteId: period.siteId, startDate: period.startsOn, endDate: addCalendarDays(period.endsOnExclusive, -1), quote,
+        } };
+      }
+      if (quote.totalMinor !== payload.amountMinor) conflict();
       const payment = await recordCashPayment(tx, scope.organizationId, period.id, period.priceMinor, user.id, period.siteId);
       await recordCommand(tx, cmd, previous.hash, 'payment', payment.id);
       return readPayment(tx, scope, payment.id);

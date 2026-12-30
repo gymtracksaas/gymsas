@@ -7,6 +7,7 @@ export interface RenewalAttempt {
   endDate: string;
   price: string;
   payment: PaymentChoice;
+  quoteVersion?: string;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -14,14 +15,15 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const PRICE = /^(0|[1-9][0-9]{0,9})\.[0-9]{2}$/;
 
 export function captureRenewalAttempt(
-  plan: { id: string; price: string; months: number },
+  plan: { id: string; price: string; months: number; quote?: { version: string } },
   start: string,
   payment: PaymentChoice,
 ): RenewalAttempt | null {
   if ((payment !== "cash" && payment !== "later") || !UUID.test(plan.id) || !DATE.test(start) || !PRICE.test(plan.price)) return null;
   const window = membershipWindow(start, plan.months);
   if (!window.endDate) return null;
-  return { planId: plan.id, startDate: start, endDate: window.endDate, price: plan.price, payment };
+  return { planId: plan.id, startDate: start, endDate: window.endDate, price: plan.price, payment,
+    ...(plan.quote ? { quoteVersion: plan.quote.version } : {}) };
 }
 
 export function renewalAttemptBody(attempt: RenewalAttempt, pin: string | null): Record<string, unknown> {
@@ -31,6 +33,7 @@ export function renewalAttemptBody(attempt: RenewalAttempt, pin: string | null):
     endDate: attempt.endDate,
     price: attempt.price,
     payment: attempt.payment,
+    ...(attempt.quoteVersion ? { quoteVersion: attempt.quoteVersion } : {}),
     ...(pin && attempt.payment === "cash" ? { pin } : {}),
   };
 }

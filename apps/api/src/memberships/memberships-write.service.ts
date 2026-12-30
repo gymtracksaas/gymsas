@@ -61,7 +61,7 @@ function canObserveMembershipCoverage(scope: CustomerScope): boolean {
   return scope.role !== 'custom';
 }
 
-export async function activeMembershipMember(tx: DatabaseTransaction, scope: CustomerScope, input: CreateMembership) {
+export async function membershipMember(tx: DatabaseTransaction, scope: CustomerScope, memberId: string) {
   const [member] = await tx
     .select({
       id: customers.id,
@@ -81,7 +81,7 @@ export async function activeMembershipMember(tx: DatabaseTransaction, scope: Cus
     .where(
       and(
         customerPredicate(scope, customers),
-        eq(customers.id, input.memberId),
+        eq(customers.id, memberId),
       ),
     );
 
@@ -89,7 +89,20 @@ export async function activeMembershipMember(tx: DatabaseTransaction, scope: Cus
     throw new CustomerDomainError('NOT_FOUND');
   }
 
-  if (member.siteId !== input.siteId) {
+  return member;
+}
+
+export async function activeMembershipMember(tx: DatabaseTransaction, scope: CustomerScope, input: CreateMembership) {
+  const member = await membershipMember(tx, scope, input.memberId);
+  requireActiveMember(member, input.siteId);
+  return member;
+}
+
+export function requireActiveMember(
+  member: { siteId: string; archivedAt: Date | null; status: string },
+  siteId: string,
+): void {
+  if (member.siteId !== siteId) {
     throw new CustomerDomainError('BUSINESS_CONFLICT');
   }
 
@@ -98,8 +111,6 @@ export async function activeMembershipMember(tx: DatabaseTransaction, scope: Cus
   if (member.status !== 'active') {
     throw new CustomerDomainError('BUSINESS_CONFLICT');
   }
-
-  return member;
 }
 
 async function createScopedMembership(tx: DatabaseTransaction, scope: CustomerScope, input: CreateMembership) {

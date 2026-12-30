@@ -1,3 +1,4 @@
+import type { Quote } from '../../payments/quote.js';
 import type { Membership, MembershipWithRelations } from './resources.js';
 
 export const effectiveMembershipStatuses = ['scheduled', 'active', 'expired', 'cancelled', 'suspended'] as const;
@@ -36,4 +37,5 @@ export type MembershipRelationsRead = {
 export type MembershipDetailRead = MembershipRead & {
   relations: MembershipRelationsRead;
   agreedPriceMinor?: string;
+  quote?: Quote;
 };

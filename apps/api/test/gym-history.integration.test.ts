@@ -15,6 +15,7 @@ import { MembersWriteService } from '../src/members/members-write.service.js';
 import { MembershipPlansWriteService } from '../src/membership-plans/membership-plans-write.service.js';
 import { MembershipsWriteService } from '../src/memberships/memberships-write.service.js';
 import { CashCommandService } from '../src/payments/cash-command.service.js';
+import { isQuoteChanged } from '../src/payments/quote.js';
 import { FinancialWriteService } from '../src/payments/financial-write.service.js';
 import { SitesService } from '../src/sites/sites.service.js';
 import { StaffRolesWriteService } from '../src/staff-roles/staff-roles-write.service.js';
@@ -185,6 +186,7 @@ describe('gym history on real PostgreSQL', () => {
     const period = await new FinancialWriteService(harness.database)
       .period(user, gym.org, 'history-period-key-1', { membershipId: gym.membership, periodIndex: 0 });
     const payment = await cash.collect(user, gym.org, 'history-collect-key-1', { periodId: period.id, amountMinor: '25000' });
+    if (isQuoteChanged(payment)) throw new Error('Unexpected quote change');
     for (let attempt = 0; attempt < 2; attempt += 1) {
       await cash.correct(user, gym.org, 'history-reverse-key-1', payment.id, { reason: 'Mauvais membre' });
     }

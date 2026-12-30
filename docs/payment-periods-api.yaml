@@ -119,8 +119,13 @@ paths:
               schema:
                 type: object
                 additionalProperties: false
-                required: [period, receipt]
+                required: [period, receipt, quote]
                 properties:
+                  quote:
+                    description: What the person pays. Null unless the period is unpaid or overdue.
+                    anyOf:
+                      - {$ref: './customer-domain-api-contract.yaml#/components/schemas/Quote'}
+                      - {type: 'null'}
                   period: {$ref: '#/components/schemas/Period'}
                   receipt:
                     type: [object, 'null']
@@ -229,6 +234,7 @@ paths:
                     price: {$ref: '#/components/schemas/PlanPrice'}
                     payment: {$ref: './customer-domain-api-contract.yaml#/components/schemas/PaymentChoice'}
                     pin: {$ref: '#/components/schemas/CashCode'}
+                    quoteVersion: {$ref: './customer-domain-api-contract.yaml#/components/schemas/QuoteVersion'}
       responses:
         '200':
           description: Current terms of a changed plan, only when payment was sent. Nothing was recorded.
@@ -382,7 +388,12 @@ paths:
                 periodId: {type: string, format: uuid}
                 amountMinor: {type: string, pattern: '^[1-9][0-9]{0,18}$'}
                 pin: {$ref: '#/components/schemas/CashCode'}
+                quoteVersion: {$ref: './customer-domain-api-contract.yaml#/components/schemas/QuoteVersion'}
       responses:
+        '200':
+          description: Current detail, only when quoteVersion is no longer current. Nothing was recorded.
+          headers: *cacheHeaders
+          content: {application/json: {schema: {$ref: './customer-domain-api-contract.yaml#/components/schemas/QuoteChanged'}}}
         '201': &cashResult
           description: Receipt after commit or a verified retry.
           headers: *cacheHeaders
@@ -817,12 +828,13 @@ components:
           items:
             type: object
             additionalProperties: false
-            required: [id, name, price, months]
+            required: [id, name, price, months, quote]
             properties:
               id: {type: string, format: uuid}
               name: {type: string}
               price: {$ref: '#/components/schemas/PlanPrice'}
               months: {type: integer, minimum: 1}
+              quote: {$ref: './customer-domain-api-contract.yaml#/components/schemas/Quote'}
     RenewalSummary:
       type: object
       additionalProperties: false

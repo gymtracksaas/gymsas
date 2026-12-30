@@ -22,6 +22,7 @@ import { conflict } from '../payments/calendar.js';
 import { cashGatePlan, recordCashPayment, withCashGate } from '../payments/cash-code.js';
 import { recordCommands, replay } from '../payments/idempotency.js';
 import { createInitialPeriod } from '../payments/period-command.js';
+import { agreementQuote, minorUnits, quoteDiffers, type QuoteChanged } from '../payments/quote.js';
 import { buildImmediateCashReceipt } from '../payments/receipt.js';
 import { idempotencyKey } from '../payments/validation.js';
 import {
@@ -41,7 +42,7 @@ import {
   type RecordedMembership,
 } from './membership-creation.js';
 import { requeueMembersForAutoArchive } from '../member-auto-archive/requeue.js';
-import { activeMembershipMember, insertScopedMembership } from './memberships-write.service.js';
+import { insertScopedMembership, membershipMember, requireActiveMember } from './memberships-write.service.js';
 
 const settlementCoGrants: readonly CustomerPermissionCoGrant[] = [
   { resource: 'memberships', permission: 'memberships.read' },
@@ -74,9 +75,9 @@ type ImportCorrectionResult =
 type MembershipRequest = { organizationHeader: unknown; membershipId: unknown; key: unknown; body: unknown };
 
 function recordInput(value: unknown) {
-  const body = bodyRecord(value, ['memberId', 'siteId', 'planId', 'startDate', 'endDate', 'price', 'payment', 'pin']);
+  const body = bodyRecord(value, ['memberId', 'siteId', 'planId', 'startDate', 'endDate', 'price', 'payment', 'pin', 'quoteVersion']);
   required(body, ['memberId', 'siteId', 'planId', 'startDate', 'endDate', 'price', 'payment']);
-  const { pin, ...paid } = paymentChoice(body);
+  const { pin, confirmedVersion, ...paid } = paymentChoice(body);
   const payload = {
     memberId: uuid(body.memberId),
     siteId: uuid(body.siteId),
@@ -85,11 +86,11 @@ function recordInput(value: unknown) {
     endDate: date(body.endDate),
     ...paid,
   };
-  return { payload, pin };
+  return { payload, pin, confirmedVersion };
 }
 
 function settlementInput(value: unknown) {
-  const body = bodyRecord(value, ['price', 'payment', 'pin']);
+  const body = bodyRecord(value, ['price', 'payment', 'pin', 'quoteVersion']);
   required(body, ['price', 'payment']);
   return paymentChoice(body);
 }
@@ -137,7 +138,7 @@ export class MembershipPaymentService {
       return await withCashGate(this.database, user, operation, () => deferred.value().pin,
         (tx) => cashGatePlan(tx, uuid(organizationHeader), deferred.value().payload.planId),
         async (tx, scope, gatePlan) => {
-          const { key, payload } = deferred.value();
+          const { key, payload, confirmedVersion } = deferred.value();
           const { memberId, siteId, planId, startDate, endDate, payment } = payload;
           const command = {
             organizationId: scope.organizationId, actorAuthUserId: user.id, operation: 'membership.record', key,
@@ -146,10 +147,12 @@ export class MembershipPaymentService {
           if (resourceId !== undefined) return recordedMembership(tx, scope, resourceId, payment);
 
           const asked = { memberId, siteId, planId, startDate, endDate, status: 'active' } as const;
-          const member = await activeMembershipMember(tx, scope, asked);
+          const member = await membershipMember(tx, scope, memberId);
+          const moved = confirmedVersion !== undefined && member.siteId !== siteId;
+          requireActiveMember(member, moved ? member.siteId : siteId);
           const plan = gatePlan ?? await readPlan(tx, scope, planId);
           if (!plan) throw new CustomerDomainError('NOT_FOUND');
-          const changed = changedMembership(plan, payload);
+          const changed = changedMembership(plan, payload, { siteId: member.siteId, moved, confirmedVersion });
           if (changed) return changed;
           await refuseOverlap(tx, scope, payload);
 
@@ -175,7 +178,7 @@ export class MembershipPaymentService {
     }
   }
 
-  async settle(user: AuthenticatedUser, request: MembershipRequest): Promise<RecordedMembership> {
+  async settle(user: AuthenticatedUser, request: MembershipRequest): Promise<RecordedMembership | QuoteChanged> {
     const deferred = deferredInput(() => ({
       membershipId: uuid(request.membershipId),
       key: idempotencyKey(request.key),
@@ -195,7 +198,7 @@ export class MembershipPaymentService {
       return await withCashGate(this.database, user, operation, () => deferred.value().pin,
         async () => ({ applies: deferred.value().price !== FREE_PRICE }),
         async (tx, scope) => {
-          const { membershipId, key, price, payment } = deferred.value();
+          const { membershipId, key, price, payment, confirmedVersion } = deferred.value();
           const command = {
             organizationId: scope.organizationId, actorAuthUserId: user.id, operation: 'membership.settle', key,
           };
@@ -204,8 +207,14 @@ export class MembershipPaymentService {
 
           const { membership, memberStatus, archivedAt, planName, hasAmount } = await agreement(tx, scope, membershipId);
           if (archivedAt) throw new CustomerDomainError('MEMBER_ARCHIVED');
-          if (hasAmount || membership.priceMinor !== BigInt(price.replace('.', '')) ||
+          if (hasAmount ||
             membership.endDate !== membershipEndDate(membership.startDate, membership.intervalMonths)) conflict();
+          const quote = agreementQuote(membership, planName);
+          if (quoteDiffers(quote, confirmedVersion)) {
+            const { siteId, startDate, endDate } = membership;
+            return { quoteChanged: { siteId, startDate, endDate, quote } };
+          }
+          if (membership.priceMinor !== minorUnits(price)) conflict();
           const free = membership.priceMinor === 0n;
           const period = await createInitialPeriod(tx, scope, command, membership, memberStatus,
             free ? FREE_PLAN_REASON : null,

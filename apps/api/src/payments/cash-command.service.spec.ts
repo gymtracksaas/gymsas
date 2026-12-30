@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { RbacRolloutState } from '../authorization/rbac-rollout.js';
 import { newVerifier } from './cash-code.js';
 import { CashCommandService } from './cash-command.service.js';
+import { periodQuote } from './quote.js';
 import {
   financialHarness,
   type FinancialFixture,
@@ -243,6 +244,34 @@ describe('cash PIN policy toggle', () => {
     await expect(setPolicy({ cashPinRequired: 'yes' })).rejects.toMatchObject({
       response: { code: 'VALIDATION_ERROR' },
     });
+    expect(writes).toEqual([]);
+  });
+});
+
+describe('cash collection of the confirmed detail', () => {
+  const period = { memberId: '11111111-1111-4111-8111-111111111111', siteId, startsOn: '2020-01-01', endsOnExclusive: '2020-02-01', priceMinor: '30000' };
+  const { version } = periodQuote(period, null);
+
+  it('collects when the version still matches the saved period', async () => {
+    const { collect, writes } = setup(collectFixture());
+    await expect(collect({ periodId, amountMinor: '30000', quoteVersion: version })).resolves.toHaveProperty('amountMinor', '30000');
+    expect(writes.some((write) => write.sql?.includes('INSERT INTO app.payments'))).toBe(true);
+  });
+
+  it('returns the current detail and writes nothing when the version differs', async () => {
+    const { collect, writes } = setup(collectFixture());
+    await expect(collect({ periodId, amountMinor: '30000', quoteVersion: 'a'.repeat(64) })).resolves.toEqual({
+      quoteChanged: { siteId, startDate: '2020-01-01', endDate: '2020-01-31', quote: periodQuote(period, null) },
+    });
+    expect(writes).toEqual([]);
+  });
+
+  it('refuses an amount changed by hand, with or without the version', async () => {
+    const { collect, writes } = setup(collectFixture());
+    for (const confirmed of [{ quoteVersion: version }, {}]) {
+      await expect(collect({ periodId, amountMinor: '100', ...confirmed })).rejects.toMatchObject({ response: { code: 'BUSINESS_CONFLICT' } });
+    }
+    await expect(collect({ periodId, amountMinor: '30000', quoteVersion: 'short' })).rejects.toMatchObject({ response: { code: 'VALIDATION_ERROR' } });
     expect(writes).toEqual([]);
   });
 });

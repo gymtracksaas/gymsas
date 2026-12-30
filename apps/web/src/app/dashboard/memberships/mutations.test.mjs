@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
+import { confirmedChangeFor, membershipAttempt, unsavedMembershipState } from "./confirmation.ts";
 import { createCustomerApiRequester } from "../../../lib/api/customer-api.ts";
 import { recordMembership, updateMembership } from "./mutations.ts";
 import { membershipFormFields } from "./contracts.ts";
@@ -51,7 +52,7 @@ function requester({ organization = owner, refusal = null, response = null } = {
     }
     if (refusal && (!refusal.method || refusal.method === method)) {
       // The request was dispatched and the API refused it.
-      return { ok: false, failure: refusal.failure, ...(mutation ? { mutationOutcome: "rejected" } : {}) };
+      return { ok: false, failure: refusal.failure, ...(refusal.code ? { code: refusal.code } : {}), ...(mutation ? { mutationOutcome: "rejected" } : {}) };
     }
     const value = response ?? (method === "GET" ? membership : { ...membership, ...(input.body ?? {}) });
     try {
@@ -136,6 +137,71 @@ test("a plan that changed while the form was open comes back with its new terms"
   };
   const { request } = requester({ response: { membershipChanged } });
   assert.deepEqual(await record(request), { ok: true, kind: "changed", membershipChanged });
+});
+
+const newSiteId = id(30);
+const newVersion = "b".repeat(64);
+const membershipForm = (changes = {}) => {
+  const data = new FormData();
+  const { pin, ...fields } = recorded;
+  for (const [key, entry] of Object.entries({ ...fields, siteId, pin: pin ?? "", ...changes })) data.set(key, entry);
+  return data;
+};
+const submit = async (state, data, answer) => {
+  const { request, calls } = requester(answer);
+  const attempt = membershipAttempt(state, data);
+  const outcome = await recordMembership(request, { organizationId, idempotencyKey, ...attempt });
+  return { calls, state: unsavedMembershipState(state, attempt, outcome) };
+};
+const changedAnswer = (changes) => ({ response: { membershipChanged: {
+  planId, planName: "Mensuel", price: "250.00", startDate: recorded.startDate, endDate: recorded.endDate, planActive: true,
+  siteId: newSiteId, quote: { version: newVersion, lines: [{ kind: "membership", label: "Mensuel", quantity: 1, amountMinor: "25000" }], totalMinor: "25000" },
+  ...changes,
+} } });
+const LOST = { refusal: { failure: "uncertain-mutation" } };
+
+test("a retry after a lost answer sends exactly the changed price, dates and site that were confirmed", async () => {
+  const asked = await submit({}, membershipForm(), changedAnswer({}));
+  const change = confirmedChangeFor(asked.state, memberId);
+  assert.deepEqual([change.price, change.siteId, change.quote.version], ["250.00", newSiteId, newVersion]);
+
+  const confirmed = { price: change.price, endDate: change.endDate, siteId: change.siteId, quoteVersion: change.quote.version, payment: "cash", pin: "1234" };
+  const lost = await submit(asked.state, membershipForm(confirmed), LOST);
+  assert.equal(lost.state.outcomeUnknown, true);
+  assert.equal(lost.state.unresolved.fields.pin, null, "the cash code is never kept");
+
+  const locked = new FormData();
+  locked.set("pin", "1234");
+  const retry = await submit(lost.state, locked, LOST);
+  assert.deepEqual(retry.calls, lost.calls);
+  assert.deepEqual([retry.calls[0].body.price, retry.calls[0].body.siteId, retry.calls[0].body.quoteVersion], ["250.00", newSiteId, newVersion]);
+});
+
+test("a wrong cash code keeps the confirmed change and never proves that a lost payment failed", async () => {
+  const wrongCode = { refusal: { failure: "validation-error", code: "CASH_CODE_INVALID" } };
+  const asked = await submit({}, membershipForm(), changedAnswer({}));
+  const data = membershipForm({ price: "250.00", siteId: newSiteId, quoteVersion: newVersion, payment: "cash", pin: "1234" });
+  const refused = await submit(asked.state, data, wrongCode);
+  assert.equal(confirmedChangeFor(refused.state, memberId).quote.version, newVersion);
+  assert.equal(refused.state.membershipChanged, undefined, "the notice about the change is not repeated");
+  assert.equal(refused.state.unresolved, undefined);
+
+  const lost = await submit(refused.state, data, LOST);
+  const stillLost = await submit(lost.state, data, wrongCode);
+  assert.equal(stillLost.state.outcomeUnknown, true);
+  assert.deepEqual(stillLost.state.unresolved, lost.state.unresolved);
+  const conflict = await submit(lost.state, data, { refusal: { failure: "conflict", code: "BUSINESS_CONFLICT" } });
+  assert.equal(conflict.state.unresolved, undefined, "other dates can be chosen");
+  const changedAgain = await submit(lost.state, data, changedAnswer({ price: "300.00" }));
+  assert.equal(changedAgain.state.unresolved, undefined);
+  assert.equal(confirmedChangeFor(changedAgain.state, memberId).price, "300.00");
+});
+
+test("the site of a moved member is not used for another member", async () => {
+  const { state } = await submit({}, membershipForm(), changedAnswer({}));
+  assert.equal(confirmedChangeFor(state, memberId).siteId, newSiteId);
+  assert.equal(confirmedChangeFor(state, id(31)), null);
+  assert.equal(confirmedChangeFor({}, memberId), null);
 });
 
 test("a refused or uncertain membership tells staff what to do", async () => {

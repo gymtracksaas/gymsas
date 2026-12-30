@@ -11,7 +11,10 @@ import type { MembershipPlanQuery } from '../customer-domain/contracts/requests.
 import { type MembershipPlan, type Page, toMembershipPlan } from '../customer-domain/contracts/resources.js';
 import { CustomerDomainError } from '../customer-domain/errors/customer-domain.error.js';
 import { customerPredicate, readCustomerScope } from '../customer-domain/scope/customer-scope.js';
+import { planQuote, type Quote } from '../payments/quote.js';
 import { literalPrefixPattern } from '../customer-domain/validation/query.js';
+
+type QuotedPlan = MembershipPlan & { quote: Quote };
 
 /**
  * `plans.read` is the GYM-91 binding for membership plans. Both Plan reads are
@@ -37,7 +40,7 @@ export class MembershipPlansReadService {
     private readonly gate: CredentialGateService = new CredentialGateService(database),
   ) {}
 
-  async list(user: AuthenticatedUser, header: unknown, parse: () => MembershipPlanQuery, budget?: IdentityReadBudget): Promise<Page<MembershipPlan>> {
+  async list(user: AuthenticatedUser, header: unknown, parse: () => MembershipPlanQuery, budget?: IdentityReadBudget): Promise<Page<QuotedPlan>> {
     return this.gate.withAllowedIdentityRead(user, (tx) => {
       const organizationId = organizationHeader(header);
       const query = parse();
@@ -55,7 +58,7 @@ export class MembershipPlansReadService {
         const rows = await tx.select().from(membershipPlans).where(and(...predicates))
           .orderBy(desc(membershipPlans.createdAt), desc(membershipPlans.id))
           .limit(query.limit + 1).offset(query.offset);
-        return { items: rows.slice(0, query.limit).map(toMembershipPlan), limit: query.limit,
+        return { items: rows.slice(0, query.limit).map((row) => ({ ...toMembershipPlan(row), quote: planQuote(row) })), limit: query.limit,
           offset: query.offset, hasMore: rows.length > query.limit };
       });
     }, budget);

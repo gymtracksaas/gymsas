@@ -233,6 +233,61 @@ test("a plan that changed during a renewal comes back with its new terms", async
   assert.deepEqual(await renew(ORGANIZATION_ID, KEY, id(69), attempt, null), { ok: true, data: { kind: "changed", membershipChanged } });
 });
 
+const quote = (totalMinor, version = "a") => ({
+  version: version.repeat(64), totalMinor,
+  lines: [{ kind: "membership", label: "Mensuel", quantity: 1, unitMinor: totalMinor, amountMinor: totalMinor }],
+});
+const shown = ({ version, totalMinor, lines }) => ({
+  version, totalMinor, lines: lines.map(({ kind, label, quantity, amountMinor }) => ({ kind, label, quantity, amountMinor })),
+});
+
+test("each payment sends the version of the detail the person saw", async () => {
+  const { version } = quote("30000");
+  const attempt = captureRenewalAttempt({ id: id(60), price: "300.00", months: 1, quote: quote("30000") }, "2026-11-01", "cash");
+  await renew(ORGANIZATION_ID, KEY, id(70), attempt, null);
+  await collectCash(ORGANIZATION_ID, KEY, id(50), "30000", "5614", version);
+  await settleMembership(ORGANIZATION_ID, KEY, id(70), { price: "300.00", payment: "cash", quoteVersion: version }, null);
+  const [renewal] = dispatched("/renewal");
+  const [settlement] = dispatched("/settlement");
+  const [collection] = dispatched("/payments");
+  assert.equal(JSON.parse(renewal.body).quoteVersion, version);
+  assert.equal(JSON.parse(settlement.body).quoteVersion, version);
+  assert.deepEqual(JSON.parse(collection.body), { periodId: id(50), amountMinor: "30000", quoteVersion: version, pin: "5614" });
+});
+
+test("a detail that changed comes back with its new lines and nothing is reported as saved", async () => {
+  const quoteChanged = { siteId: SITE_ID, startDate: "2026-11-01", endDate: "2026-11-30", quote: quote("35000", "b") };
+  respond = ({ url }) => url.endsWith("/v1/me/context") ? contextFor(organization) : Response.json({ quoteChanged });
+  const expected = { ...quoteChanged, quote: shown(quoteChanged.quote), siteName: "Centre" };
+  const answers = [
+    await collectCash(ORGANIZATION_ID, KEY, id(50), "30000", null, quote("30000").version),
+    await settleMembership(ORGANIZATION_ID, KEY, id(70), { price: "300.00", payment: "cash", quoteVersion: quote("30000").version }, null),
+  ];
+  for (const answer of answers) {
+    assert.equal(answer.ok, false);
+    assert.equal(answer.uncertain, undefined);
+    assert.deepEqual(answer.quoteChange, expected);
+  }
+
+  const membershipChanged = { planId: id(60), planName: "Mensuel", price: "300.00", startDate: "2026-11-01", endDate: "2026-11-30",
+    planActive: true, siteId: SITE_ID, quote: quote("30000", "c") };
+  respond = ({ url }) => url.endsWith("/v1/me/context") ? contextFor(organization) : Response.json({ membershipChanged });
+  const attempt = captureRenewalAttempt({ id: id(60), price: "300.00", months: 1, quote: quote("30000") }, "2026-11-01", "later");
+  assert.deepEqual(await renew(ORGANIZATION_ID, KEY, id(69), attempt, null),
+    { ok: true, data: { kind: "changed", membershipChanged: { ...membershipChanged, quote: shown(membershipChanged.quote), siteName: "Centre" } } });
+});
+
+test("the popup receives the lines with the period it already reads", async () => {
+  respond = ({ url }) => url.endsWith("/v1/me/context") ? contextFor(organization) : Response.json({ period: {
+    id: id(70), timezone: "Africa/Casablanca", priceMinor: "20000", startsOn: "2026-12-01", endsOnExclusive: "2027-01-01", paymentId: null, state: "unpaid",
+  }, receipt: null, quote: quote("20000") });
+  const response = await readCheckout(new Request("https://web.example.test/dashboard/deadlines/checkout-read", {
+    method: "POST", body: JSON.stringify({ organizationId: ORGANIZATION_ID, kind: "cash", id: id(70) }),
+  }));
+  assert.deepEqual(parseCheckoutRead(await response.json()).quote, shown(quote("20000")));
+  assert.equal(calls.filter(({ url }) => !url.endsWith("/v1/me/context")).length, 1);
+});
+
 test("only the owner cancels an unpaid membership, with a reason", async () => {
   respond = ({ url }) => url.endsWith("/v1/me/context") ? contextFor(organization) : Response.json({ id: id(70), status: "cancelled" });
   assert.deepEqual(await cancelUnpaidMembership(ORGANIZATION_ID, KEY, id(70), "  Erreur de saisie "),

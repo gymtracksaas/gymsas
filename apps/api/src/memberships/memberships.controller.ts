@@ -31,6 +31,7 @@ import type {
   MembershipQuery,
 } from '../customer-domain/index.js';
 import { CoverageBatchService } from './coverage-batch.service.js';
+import { isQuoteChanged } from '../payments/quote.js';
 import { isMembershipChanged } from './membership-creation.js';
 import { MembershipPaymentService } from './membership-payment.service.js';
 import { MembershipsReadService } from './memberships-read.service.js';
@@ -154,14 +155,17 @@ export class MembershipsController {
   @CredentialGateInTransaction()
   @Post(':membershipId/settlement')
   @HttpCode(HttpStatus.CREATED)
-  settle(
+  async settle(
     @CurrentUser() user: AuthenticatedUser,
     @Headers('x-organization-id') organizationHeader: unknown,
     @Param('membershipId') membershipId: unknown,
     @Headers('idempotency-key') key: unknown,
     @Body() body: unknown,
+    @Res({ passthrough: true }) response: Response,
   ) {
-    return this.payments.settle(user, { organizationHeader, membershipId, key, body });
+    const answer = await this.payments.settle(user, { organizationHeader, membershipId, key, body });
+    if (isQuoteChanged(answer)) response.status(HttpStatus.OK);
+    return answer;
   }
 
   @CredentialGateInTransaction()

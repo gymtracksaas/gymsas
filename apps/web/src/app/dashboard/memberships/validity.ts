@@ -1,5 +1,6 @@
 import { validCalendarDate, validUtcTimestamp } from "../../../lib/api/timestamp.ts";
 import { isSupportedSiteTimezone } from "../../../lib/api/me-context.ts";
+import { quoteField, type Quote } from "../_lib/quote.ts";
 import { validateMembership, validateMembershipDetailRelations, type Membership, type MembershipRelations } from "./contracts.ts";
 
 export const EFFECTIVE_MEMBERSHIP_STATUSES = ["scheduled", "active", "expired", "cancelled", "suspended"] as const;
@@ -11,7 +12,7 @@ export interface MembershipValidity {
   evaluatedAt: string;
 }
 export interface MembershipRead extends Membership { validity: MembershipValidity }
-export interface MembershipDetailRead extends MembershipRead { relations: MembershipRelations; agreedPriceMinor: string | null }
+export interface MembershipDetailRead extends MembershipRead { relations: MembershipRelations; agreedPriceMinor: string | null; quote?: Quote }
 
 function validEvaluationInstant(value: unknown): value is string {
   return validUtcTimestamp(value) && value.length <= 24;
@@ -61,5 +62,5 @@ function agreedPrice(value: unknown): string | null {
 export function validateMembershipDetailRead(value: unknown): MembershipDetailRead {
   const read = validateMembershipRead(value);
   const row = value as Record<string, unknown>;
-  return { ...read, relations: validateMembershipDetailRelations(row.relations), agreedPriceMinor: agreedPrice(row.agreedPriceMinor) };
+  return { ...read, relations: validateMembershipDetailRelations(row.relations), agreedPriceMinor: agreedPrice(row.agreedPriceMinor), ...quoteField(row.quote) };
 }

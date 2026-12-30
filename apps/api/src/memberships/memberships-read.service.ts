@@ -40,6 +40,7 @@ import type {
   MembershipRelationsRead,
 } from '../customer-domain/contracts/membership-validity.js';
 import { outsideArchives } from '../members/member-archive.js';
+import { agreementQuote } from '../payments/quote.js';
 import { membershipValiditySelection, toMembershipRead } from './membership-validity.js';
 
 /**
@@ -332,7 +333,10 @@ export class MembershipsReadService {
           return {
             ...membership,
             relations: { member, plan },
-            ...(showsAmount ? { agreedPriceMinor: row.membership.priceMinor.toString() } : {}),
+            ...(showsAmount ? {
+              agreedPriceMinor: row.membership.priceMinor.toString(),
+              quote: agreementQuote(row.membership, plan.access === 'granted' ? plan.name : null),
+            } : {}),
           };
         });
       }, budget);

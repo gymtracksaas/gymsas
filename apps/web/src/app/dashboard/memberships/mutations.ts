@@ -57,6 +57,7 @@ export async function recordMembership(
       price: fields.price,
       payment: fields.payment,
       ...(fields.pin ? { pin: fields.pin } : {}),
+      ...(fields.quoteVersion ? { quoteVersion: fields.quoteVersion } : {}),
     },
     validateResponse: (value) => parseMembershipCreationAnswer(value, fields.payment),
   });

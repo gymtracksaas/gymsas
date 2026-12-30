@@ -11,7 +11,7 @@ in [members](members.md#register-and-collect) and renewal in
 | --- | --- |
 | `POST /membership-periods` | Creates one complete calendar period (`{ membershipId, periodIndex }`, 0–10000; optional `exemptReason` for free plans). Requires a 16–200 character `Idempotency-Key` |
 | `GET /membership-periods`, `GET /membership-periods/:id` | Authorized periods and derived state (`cancelled`, `exempt`, `paid`, `overdue`, `unpaid`) |
-| `GET /membership-periods/:id/checkout` | One period and its linked receipt. The receipt is null without a payment, without permission to read it, or when its query times out. Other errors propagate |
+| `GET /membership-periods/:id/checkout` | One period, its linked receipt and, while it is owed, its [quote](#one-total-before-paying). The receipt is null without a payment, without permission to read it, or when its query times out. Other errors propagate |
 | `GET /payments`, `GET /payments/:id` | Immutable cash receipts |
 | `GET /payments/ledger-stream` | Owner-only Caisse read; requires `view=ledger` |
 | `GET /payments/summary` | Net cash for today, this week and this month |
@@ -55,6 +55,28 @@ in [members](members.md#register-and-collect) and renewal in
   example `2028-01-31` → `[2028-01-31, 2028-02-29)`, `[2028-02-29, 2028-03-31)`.
 - The due date equals `startsOn`, with no grace period. Overdue means
   `dueDate < site today`.
+
+## One total before paying
+
+`payments/quote.ts` is the only place that calculates what a person pays. Registration, a
+new membership, renewal, settlement and late payment use it, and the web only shows it.
+
+- A `quote` is `{ version, lines, totalMinor }`. Each line has a kind, a label, a quantity,
+  a unit price and an amount in whole centimes.
+- `version` is a hash of the member, site, plan, duration, dates, lines and total. For a new
+  membership the dates are sent apart and checked too, and so is the site of a new member.
+- The quote is added to reads the screens already make: `GET /membership-plans`, the renewal
+  options, `GET /membership-periods/:id/checkout` and `GET /memberships/:id?include=relations`.
+  It adds no request and no statement.
+- The payment sends the version back as `quoteVersion`. The API calculates again in the
+  payment transaction. When the version differs, nothing is saved, the `Idempotency-Key`
+  stays free and the answer is `200` with the new detail: `{ quoteChanged }` for an amount
+  already agreed, `{ membershipChanged }` for a new membership.
+- `quoteVersion` is optional, so the web released before it keeps working. It is not part of
+  the replay comparison: a retry finds the first payment.
+- A saved **Non payé** amount uses its saved price and dates, never the plan price of today.
+- A percentage gives a final price rounded down to a centime (`priceAfterPercentOff`): 15%
+  off 199.99 is 169.99.
 
 ## Receipts
 

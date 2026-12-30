@@ -2,6 +2,7 @@ import { validCalendarDate, validTimestamp } from "../../../lib/api/timestamp.ts
 import type { CustomerFailure, ResponseValidator } from "@/lib/api/customer-api";
 import type { MeContextOrganization } from "@/lib/api/me-context";
 import { customGrantedPermissions } from "../members/contracts.ts";
+import { isQuoteVersion, quoteField, type Quote } from "../_lib/quote.ts";
 
 const MEMBERSHIP_STATUSES = ["active", "expired", "cancelled", "suspended"] as const;
 export type MembershipStatus = typeof MEMBERSHIP_STATUSES[number];
@@ -40,6 +41,7 @@ export interface Plan {
   currency: string;
   durationMonths: number;
   isActive: boolean;
+  quote?: Quote;
 }
 
 export type MembershipMemberSummary = Pick<
@@ -154,7 +156,7 @@ export const validatePlan: ResponseValidator<Plan> = (value) => {
   const item = record(value);
   if (!uuid(item.id) || !uuid(item.organizationId) || !text(item.name) || !text(item.price) || !/^(0|[1-9]\d{0,9})\.\d{2}$/.test(item.price) ||
       !text(item.currency) || !/^[A-Z]{3}$/.test(item.currency) || !Number.isInteger(item.durationMonths) || (item.durationMonths as number) < 1 || typeof item.isActive !== "boolean") throw new Error("Invalid plan");
-  return { id: item.id, organizationId: item.organizationId, name: item.name, price: item.price, currency: item.currency, durationMonths: item.durationMonths as number, isActive: item.isActive };
+  return { id: item.id, organizationId: item.organizationId, name: item.name, price: item.price, currency: item.currency, durationMonths: item.durationMonths as number, isActive: item.isActive, ...quoteField(item.quote) };
 };
 
 export const validatePlanPage = (value: unknown, expected: { limit: number; offset: number }): Page<Plan> => page(value, validatePlan, expected);
@@ -450,6 +452,7 @@ export interface MembershipCreationFields {
   payment: "cash" | "later";
   pin: string | null;
   memberId: string;
+  quoteVersion?: string;
 }
 
 export function membershipCreationFields(data: FormData): MembershipCreationFields | null {
@@ -468,7 +471,12 @@ export function membershipCreationFields(data: FormData): MembershipCreationFiel
       !/^(0|[1-9]\d{0,9})\.\d{2}$/.test(price) || (payment !== "cash" && payment !== "later")) return null;
   if (pin && !/^[0-9]{4}$/.test(pin)) return null;
   if (payment === "later" && pin) return null;
-  return { planId, startDate, endDate, price, payment, pin: payment === "cash" && pin ? pin : null, memberId };
+  const quoteVersion = value("quoteVersion");
+  if (quoteVersion && !isQuoteVersion(quoteVersion)) return null;
+  return {
+    planId, startDate, endDate, price, payment, pin: payment === "cash" && pin ? pin : null, memberId,
+    ...(quoteVersion ? { quoteVersion } : {}),
+  };
 }
 
 /** The fields the membership form submits. */

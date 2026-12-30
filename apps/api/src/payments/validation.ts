@@ -33,6 +33,12 @@ export function moneyMinor(value: unknown): string {
   return value;
 }
 
+export function quoteVersion(value: unknown): string | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== 'string' || !/^[0-9a-f]{64}$/.test(value)) invalidRequest();
+  return value;
+}
+
 function instant(value: unknown): string {
   if (
     typeof value !== 'string' ||

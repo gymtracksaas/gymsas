@@ -37,6 +37,7 @@ import type { SelectedWorkspace } from '../me/selected-workspace.js';
 import { bindStaffAdminScope } from '../staff/staff-scope.js';
 import { runObservedDatabaseTransaction } from '../telemetry/telemetry.database.js';
 import { readReceiptDetails, type ReceiptDetails } from './receipt-details.js';
+import { periodQuote } from './quote.js';
 import type { FinancialQuery, PaymentQuery, PaymentState } from './validation.js';
 
 export function periodState() {
@@ -132,14 +133,28 @@ function collectedPredicate(scope: CustomerScope) {
   return customerPredicate(scope, { organizationId: payments.organizationId, siteId: payments.collectedSiteId });
 }
 
+type PeriodPlan = { id: string; name: string | null } | null;
+
+function periodPlanColumn(included: boolean): SQL<PeriodPlan> {
+  if (!included) return sql<PeriodPlan>`NULL::jsonb`;
+  return sql<PeriodPlan>`(
+    SELECT jsonb_build_object('id', m.membership_plan_id, 'name', p.name)
+    FROM app.memberships AS m
+    LEFT JOIN app.membership_plans AS p ON p.organization_id = m.organization_id AND p.id = m.membership_plan_id
+    WHERE m.organization_id = ${membershipPeriods.organizationId} AND m.id = ${membershipPeriods.membershipId}
+  )`;
+}
+
 function periodRows(
   tx: DatabaseTransaction,
   scope: CustomerScope,
   query: FinancialQuery,
+  includePlan = false,
 ) {
   return tx
     .select({
       period: membershipPeriods,
+      plan: periodPlanColumn(includePlan),
       state: periodState(),
       paymentId: periodSettlements.paymentId,
       timezone: sites.timezone,
@@ -569,13 +584,24 @@ export async function readPeriod(
   scope: CustomerScope,
   id: string,
 ) {
+  return periodResource(await periodRow(tx, scope, id, false));
+}
+
+async function periodRow(tx: DatabaseTransaction, scope: CustomerScope, id: string, includePlan: boolean) {
   const [row] = await periodRows(tx, scope, {
     limit: 1,
     offset: 0,
     periodId: id,
-  }).limit(1);
+  }, includePlan).limit(1);
   if (!row) throw new CustomerDomainError('NOT_FOUND');
-  return periodResource(row);
+  return row;
+}
+
+export async function readPayablePeriod(tx: DatabaseTransaction, scope: CustomerScope, id: string) {
+  const row = await periodRow(tx, scope, id, true);
+  const period = periodResource(row);
+  const payable = period.state === 'unpaid' || period.state === 'overdue';
+  return { period, quote: payable ? periodQuote(period, row.plan ?? null) : null };
 }
 
 export async function readPayment(
@@ -1417,11 +1443,11 @@ export class FinancialReadService {
           false,
           this.rbacRollout,
         );
-        const current = await readPeriod(tx, scope, id);
-        if (!checkout) return current;
+        if (!checkout) return readPeriod(tx, scope, id);
+        const { period: current, quote } = await readPayablePeriod(tx, scope, id);
         if (!current.paymentId || !isCustomerPermissionEffective(scope,
           { resource: 'memberships', permission: 'payments.read' }, this.rbacRollout)) {
-          return { period: current, receipt: null };
+          return { period: current, receipt: null, quote };
         }
         const paymentId = current.paymentId;
         let period = current;
@@ -1474,7 +1500,7 @@ export class FinancialReadService {
           id: receipt.payment.id, amountMinor: receipt.payment.amount.toString(),
           receivedAt: receipt.payment.receivedAt.toISOString(), reversed: receipt.payment.reversalId !== null,
           site: receipt.site,
-        } : null };
+        } : null, quote };
       }, budget);
     } catch (error) {
       if (error instanceof CredentialGateReadException) throw error;

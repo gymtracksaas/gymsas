@@ -13,7 +13,9 @@ import type { DatabaseTransaction } from '../database/database.service.js';
 import { membershipPeriods, membershipPlans, memberships } from '../database/schema/index.js';
 import { addCalendarDays, calendarAnniversary, conflict } from '../payments/calendar.js';
 import { cashPin } from '../payments/cash-code.js';
+import { planQuote, quoteDiffers, type Quote } from '../payments/quote.js';
 import { readCashResult, type CashReceipt } from '../payments/receipt.js';
+import { quoteVersion } from '../payments/validation.js';
 
 type PaymentChoice = 'cash' | 'later';
 type Plan = typeof membershipPlans.$inferSelect;
@@ -29,6 +31,8 @@ export type MembershipChanged = {
     startDate: string;
     endDate: string;
     planActive: boolean;
+    siteId: string;
+    quote: Quote;
   };
 };
 
@@ -62,7 +66,10 @@ export function paymentChoice(body: Record<string, unknown>) {
   const payment = enumValue(['cash', 'later'] as const)(body.payment);
   if (payment === 'later' && Object.hasOwn(body, 'pin')) invalidRequest();
   const givenPin = body.pin === undefined ? null : cashPin(body.pin);
-  return { payment, price: price(body.price), pin: payment === 'later' ? undefined : givenPin };
+  return {
+    payment, price: price(body.price), pin: payment === 'later' ? undefined : givenPin,
+    confirmedVersion: quoteVersion(body.quoteVersion),
+  };
 }
 
 export function isMembershipChanged(answer: object): answer is MembershipChanged {
@@ -76,9 +83,14 @@ export function membershipEndDate(startDate: string, durationMonths: number): st
 export function changedMembership(
   plan: Plan,
   asked: { startDate: string; endDate: string; price: string },
+  { siteId, renewedMemberId, moved = false, confirmedVersion }: {
+    siteId: string; renewedMemberId?: string; moved?: boolean; confirmedVersion?: string;
+  },
 ): MembershipChanged | undefined {
   const endDate = membershipEndDate(asked.startDate, plan.durationMonths);
-  if (plan.isActive && plan.price === asked.price && endDate === asked.endDate) return undefined;
+  const quote = planQuote(plan, renewedMemberId === undefined ? undefined : { memberId: renewedMemberId, siteId });
+  if (!moved && plan.isActive && plan.price === asked.price && endDate === asked.endDate
+    && !quoteDiffers(quote, confirmedVersion)) return undefined;
   return {
     membershipChanged: {
       planId: plan.id,
@@ -87,6 +99,8 @@ export function changedMembership(
       startDate: asked.startDate,
       endDate,
       planActive: plan.isActive,
+      siteId,
+      quote,
     },
   };
 }
