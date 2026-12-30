@@ -61,11 +61,11 @@ export class GymExportService {
       await this.gate.withAllowedIdentityWrite(user, async (tx) => {
         await this.owner(tx, user, organizationId);
         const [outdated] = await tx.execute<{ outdated: boolean }>(sql`
-          SELECT EXISTS (
-            SELECT 1 FROM app.member_import_drafts draft
+          SELECT (
+            SELECT COALESCE(sum(draft.undo_removed_count), 0)::int
+            FROM app.member_import_drafts draft
             WHERE draft.organization_id = ${organizationId}::uuid
-              AND draft.undo_started_at > ${exported.snapshotStart}::timestamptz
-          ) AS outdated
+          ) > ${exported.undoneMembers}::int AS outdated
         `);
         if (outdated?.outdated) throw new CustomerDomainError('GYM_EXPORT_OUTDATED');
         await recordAuditEvent(tx, {
@@ -95,15 +95,17 @@ export class GymExportService {
     user: AuthenticatedUser,
     organizationId: string,
     budget: IdentityReadBudget,
-  ): Promise<{ archive: Buffer[]; snapshotStart: string }> {
+  ): Promise<{ archive: Buffer[]; undoneMembers: number }> {
     const scope = await this.owner(tx, user, organizationId);
     await bindStaffAdminScope(tx, scope);
     const [started] = await runObservedDatabaseTransaction('gym_export_lock', () => tx.execute<{
-      acquired: boolean; gymName: string; createdAt: string; snapshotStart: string;
+      acquired: boolean; gymName: string; createdAt: string; undoneMembers: number;
     }>(sql`
       SELECT pg_try_advisory_xact_lock(hashtextextended(gym.id::text, 230821)) AS acquired, gym.name AS "gymName",
         to_char(transaction_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS "createdAt",
-        to_char(transaction_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "snapshotStart",
+        (SELECT COALESCE(sum(draft.undo_removed_count), 0)::int
+          FROM app.member_import_drafts draft
+          WHERE draft.organization_id = gym.id) AS "undoneMembers",
         set_config('cursor_tuple_fraction', '1', true)
       FROM app.organizations AS gym WHERE gym.id = ${organizationId}::uuid`));
     if (!started) throw new CustomerDomainError('FORBIDDEN', 'organization_denied');
@@ -116,7 +118,7 @@ export class GymExportService {
       await archive.add(file.name, csv(file.columns, this.rows(tx, file.rows(organizationId), budget)));
     }
     await archive.add(HISTORY_FILE, csv(historyColumns, this.history(tx, organizationId, budget)));
-    return { archive: archive.finish(), snapshotStart: started.snapshotStart };
+    return { archive: archive.finish(), undoneMembers: started.undoneMembers };
   }
 
   private async *rows(tx: DatabaseTransaction, query: SQL, budget: IdentityReadBudget): RowPages {

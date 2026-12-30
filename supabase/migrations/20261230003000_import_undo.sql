@@ -93,6 +93,7 @@ AS $$
               m.imported_from_file
               AND m.status = 'active'
               AND m.updated_at = m.created_at
+              AND m.created_at = c.created_at
             )
         )
         OR EXISTS (
@@ -102,6 +103,7 @@ AS $$
             AND m.imported_from_file
             AND m.status = 'active'
             AND m.updated_at = m.created_at
+            AND m.created_at = c.created_at
           OFFSET 1
         )
       THEN 'edit'
@@ -257,8 +259,6 @@ DECLARE
   removed integer := 0;
   removed_total integer;
   kept_count integer;
-  result_snapshot jsonb;
-  free_places_json jsonb;
 BEGIN
   IF actor IS NULL OR NOT private.credential_gate_allows_business_access() THEN
     RETURN jsonb_build_object('state', 'denied');
@@ -296,54 +296,11 @@ BEGIN
   END IF;
 
   IF draft.undone_at IS NOT NULL THEN
-    SELECT jsonb_build_object(
-      'id', d.id,
-      'siteId', d.site_id,
-      'siteName', s.name,
-      'status', d.status,
-      'confirmedAt', to_char(d.confirmed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
-      'expiresAt', to_char((d.confirmed_at + interval '7 days') AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
-      'expired', (d.confirmed_at IS NOT NULL AND d.confirmed_at <= now() - interval '7 days'),
-      'running', false,
-      'undoState', 'done',
-      'undoDeadline', NULL::text,
-      'undoRemoved', d.undo_removed_count,
-      'undoKept', d.undo_kept_count,
-      'previewCounts', d.preview_counts,
-      'importedCount', d.imported_count,
-      'refusedCount', d.refused_count,
-      'skippedCount', d.skipped_count,
-      'waitingCount', d.waiting_count,
-      'refusedCsvAvailable', false
-    )
-    INTO result_snapshot
-    FROM app.member_import_drafts d
-    JOIN app.sites s ON s.organization_id = d.organization_id AND s.id = d.site_id
-    WHERE d.organization_id = p_organization_id AND d.id = p_draft_id;
-
-    SELECT jsonb_build_object(
-      'memberLimit', subscription.member_limit,
-      'membersUsed', COALESCE(
-        subscription.members_used,
-        (SELECT count(*)::int FROM app.customers customer
-          WHERE customer.organization_id = p_organization_id AND customer.archived_at IS NULL)
-      )
-    )
-    INTO free_places_json
-    FROM (SELECT 1) single
-    LEFT JOIN LATERAL (
-      SELECT member_limit, members_used
-      FROM private.owner_gym_subscription(p_organization_id)
-      LIMIT 1
-    ) subscription ON true;
-
     RETURN jsonb_build_object(
       'state', 'done',
       'removed', draft.undo_removed_count,
       'kept', draft.undo_kept_count,
-      'finished', false,
-      'snapshot', result_snapshot,
-      'freePlaces', free_places_json
+      'finished', false
     );
   END IF;
 
@@ -445,54 +402,11 @@ BEGIN
         updated_at = now()
       WHERE d.organization_id = p_organization_id AND d.id = p_draft_id;
 
-    SELECT jsonb_build_object(
-      'id', d.id,
-      'siteId', d.site_id,
-      'siteName', s.name,
-      'status', d.status,
-      'confirmedAt', to_char(d.confirmed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
-      'expiresAt', to_char((d.confirmed_at + interval '7 days') AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
-      'expired', (d.confirmed_at IS NOT NULL AND d.confirmed_at <= now() - interval '7 days'),
-      'running', false,
-      'undoState', 'done',
-      'undoDeadline', NULL::text,
-      'undoRemoved', d.undo_removed_count,
-      'undoKept', d.undo_kept_count,
-      'previewCounts', d.preview_counts,
-      'importedCount', d.imported_count,
-      'refusedCount', d.refused_count,
-      'skippedCount', d.skipped_count,
-      'waitingCount', d.waiting_count,
-      'refusedCsvAvailable', false
-    )
-    INTO result_snapshot
-    FROM app.member_import_drafts d
-    JOIN app.sites s ON s.organization_id = d.organization_id AND s.id = d.site_id
-    WHERE d.organization_id = p_organization_id AND d.id = p_draft_id;
-
-    SELECT jsonb_build_object(
-      'memberLimit', subscription.member_limit,
-      'membersUsed', COALESCE(
-        subscription.members_used,
-        (SELECT count(*)::int FROM app.customers customer
-          WHERE customer.organization_id = p_organization_id AND customer.archived_at IS NULL)
-      )
-    )
-    INTO free_places_json
-    FROM (SELECT 1) single
-    LEFT JOIN LATERAL (
-      SELECT member_limit, members_used
-      FROM private.owner_gym_subscription(p_organization_id)
-      LIMIT 1
-    ) subscription ON true;
-
     RETURN jsonb_build_object(
       'state', 'done',
       'removed', removed_total,
       'kept', kept_count,
-      'finished', true,
-      'snapshot', result_snapshot,
-      'freePlaces', free_places_json
+      'finished', true
     );
   END IF;
 

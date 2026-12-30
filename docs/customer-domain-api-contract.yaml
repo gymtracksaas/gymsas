@@ -1160,7 +1160,7 @@ paths:
         "409":
           description: >-
             Another export of this gym is running (GYM_EXPORT_RUNNING), or a
-            member import undo started during this export (GYM_EXPORT_OUTDATED)
+            member import undo removed members during this export (GYM_EXPORT_OUTDATED)
           headers: *cache
           content:
             application/json:

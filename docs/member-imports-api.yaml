@@ -273,9 +273,9 @@ paths:
       description: >-
         Lists the members of the confirmed import that would be removed and
         those that stay with a reason. Read-only. Answers 403 when the caller is
-        not the live owner who created the draft, 404 when the draft is missing,
-        409 ORGANIZATION_NOT_ACTIVE when the gym is inactive and 409
-        IMPORT_UNDO_EXPIRED after the undo deadline.
+        not the live owner, 404 when the draft is missing or was created by
+        another owner, 409 ORGANIZATION_NOT_ACTIVE when the gym is inactive and
+        409 IMPORT_UNDO_EXPIRED after the undo deadline.
       parameters:
         - $ref: '#/components/parameters/UndoGroup'
         - $ref: '#/components/parameters/UndoAfter'
@@ -299,9 +299,9 @@ paths:
         200, one short transaction per group and at most 11 groups per call.
         Returns the current result. A repeat or concurrent call returns the
         same result without a second history line or notification. Answers 403
-        when the caller is not the live owner who created the draft, 404 when
-        the draft is missing, 409 ORGANIZATION_NOT_ACTIVE when the gym is
-        inactive, 409 BUSINESS_CONFLICT while the import runs and 409
+        when the caller is not the live owner, 404 when the draft is missing or
+        was created by another owner, 409 ORGANIZATION_NOT_ACTIVE when the gym
+        is inactive, 409 BUSINESS_CONFLICT while the import runs and 409
         IMPORT_UNDO_EXPIRED after the undo deadline. If the gym is suspended or
         the deadline passes between groups, returns the result with undo.state
         started and the removed count so far.

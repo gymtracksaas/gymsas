@@ -77,8 +77,6 @@ type UndoGroupResult = {
   kept?: number;
   finished?: boolean;
   lastCode?: number;
-  snapshot?: ResultDraftRow;
-  freePlaces?: FreePlacesRow;
 };
 
 type UndoOutcome =
@@ -1732,12 +1730,11 @@ export class MemberImportDraftsService {
             );
           }
           if (result.state !== 'done') throw new CustomerDomainError('INTERNAL_ERROR');
-          if (!result.snapshot || !isRecord(result.freePlaces)) {
+          const snapshot = await this.loadResultSnapshot(tx, organizationId, draftId);
+          if (!snapshot || !snapshot.draft.confirmedAt) {
             throw new CustomerDomainError('INTERNAL_ERROR');
           }
-          const draft = result.snapshot;
-          const freePlaces = toFreePlaces(result.freePlaces as unknown as FreePlacesRow);
-          const imported = this.toImportResult(draft, freePlaces);
+          const imported = this.toImportResult(snapshot.draft, snapshot.freePlaces);
           if (result.finished === true) {
             const removed = typeof result.removed === 'number' ? result.removed : imported.undo.removed;
             const kept = typeof result.kept === 'number' ? result.kept : imported.undo.kept;
@@ -1748,14 +1745,14 @@ export class MemberImportDraftsService {
               resourceType: 'member_import',
               resourceId: draftId,
               metadata: { removed, kept },
-              history: { category: 'member', siteId: draft.siteId },
+              history: { category: 'member', siteId: snapshot.draft.siteId },
             });
             const removedLabel = `${removed} ${plural(removed, 'membre')} retiré${removed > 1 ? 's' : ''}`;
             const keptLabel = `${kept} conservé${kept > 1 ? 's' : ''}`;
             await addStaffNotification(tx, {
               organizationId,
               recipients: 'owners',
-              siteId: draft.siteId,
+              siteId: snapshot.draft.siteId,
               eventKey: `member_import.undone:${draftId}`,
               message: `Import annulé : ${removedLabel}, ${keptLabel}.`,
               link: `/dashboard/members/import?organization=${organizationId}&result=${draftId}`,

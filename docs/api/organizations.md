@@ -212,7 +212,7 @@ Owner-only routes (`Cache-Control: private, no-store`):
   at a time from a cursor, one after the other, so daily work keeps the other
   connections.
 - A last write checks the Owner again, refuses with `409 GYM_EXPORT_OUTDATED` when a
-  member import of the gym started an undo after the export snapshot began, and adds
+  member import undo removed members during this export, and adds
   `settings.data_exported` to [Historique](history.md). If it fails, no file is sent; the
   Owner prepares the export again, without the removed members.
 - An advisory lock allows one export at a time for each gym (`409 GYM_EXPORT_RUNNING`).

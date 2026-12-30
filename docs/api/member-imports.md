@@ -205,7 +205,8 @@ other open drafts of the same gym are cleaned when they point to a removed membe
 duplicate row left with no match becomes ready. Codes of removed members are never reused.
 
 When fewer than 200 members were locked, the same group stores `undo_removed_count` and
-`undo_kept_count`, sets `undone_at` and finishes. In that transaction it writes one
+`undo_kept_count`, sets `undone_at` and finishes. It reads the result snapshot in the same
+transaction, only in that last group. In that transaction it writes one
 `member_import.undone` history line in the `member` category with `siteId` and metadata
 `removed` and `kept`, and one notification to the gym's live owners with event key
 `member_import.undone:<draftId>`, message `Import annulé : N membres retirés, M conservés.`
@@ -217,9 +218,9 @@ after an undo has started between groups, the call returns the result with
 `undo.state: "started"` and the removed count so far; the screen shows **Annulation non
 terminée** while the deadline remains and offers **Reprendre l’annulation**.
 
-During a gym data export, an undo started after the export snapshot makes the final write
-refuse the export with `409 GYM_EXPORT_OUTDATED`, so a file with removed members is never
-sent. The next export excludes them.
+During a gym data export, if a member import undo removed members during this export,
+the final write refuses the export with `409 GYM_EXPORT_OUTDATED`, so a file with removed
+members is never sent. The next export excludes them.
 
 ## Refused rows CSV
 

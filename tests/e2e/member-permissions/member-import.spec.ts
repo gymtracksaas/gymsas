@@ -296,7 +296,7 @@ test("Importer opens the full import page and Back returns to a clean members li
   await expect(page.getByRole("dialog")).toHaveCount(0);
 });
 
-test("owner edits one imported member then undoes the import from the result page on a phone with the keyboard", async ({ page, acceptance }) => {
+test("AC14 owner edits one imported member then undoes the import from the result page on a phone with the keyboard", async ({ page, acceptance }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const stamp = randomUUID().replaceAll("-", "").slice(0, 8);
   const keptName = `Amina Gardée${stamp}`;
@@ -372,11 +372,26 @@ test("owner edits one imported member then undoes the import from the result pag
     await expect(page.getByText("Possible jusqu’au", { exact: false })).toBeVisible();
     await expectNoHorizontalOverflow(page);
     const undoButton = page.getByRole("button", { name: "Annuler l’import", exact: true });
+    let failPreview = true;
+    await page.route("**/dashboard/members/import/drafts/*/undo-preview*", async (route) => {
+      if (failPreview) {
+        failPreview = false;
+        await route.fulfill({
+          status: 503,
+          contentType: "application/json",
+          body: JSON.stringify({ code: "SERVICE_UNAVAILABLE" }),
+        });
+        return;
+      }
+      await route.continue();
+    });
     await undoButton.click();
     const panelHeading = page.getByRole("heading", { level: 3, name: "Annuler l’import", exact: true });
     await expect(panelHeading).toBeVisible();
     await expect(panelHeading).toBeFocused();
     const panel = page.getByRole("region", { name: "Annuler l’import", exact: true });
+    await expect(panel.getByRole("alert")).toContainText("Le service est momentanément indisponible. Réessayez dans quelques instants.");
+    await panel.getByRole("button", { name: "Réessayer", exact: true }).click();
     await expect(panel.getByText("2 membres seront retirés, 1 restera.", { exact: true })).toBeVisible();
     await expect(panel.getByText("Un fichier déjà téléchargé ne peut pas être repris.", { exact: true })).toBeVisible();
     await expect(panel.getByRole("heading", { level: 4, name: "Membres conservés", exact: true })).toBeVisible();
@@ -403,6 +418,13 @@ test("owner edits one imported member then undoes the import from the result pag
     await undoButton.click();
     const confirmUndo = page.getByRole("button", { name: "Retirer 2 membres", exact: true });
     await expect(confirmUndo).toBeVisible();
+    const [protectedRow] = acceptance.harness.queryRows(`
+      SELECT id::text AS id FROM app.customers
+      WHERE organization_id = '${owner.organizationId}' AND phone = '${removedPhoneB}'
+    `);
+    acceptance.harness.adminSql(`
+      UPDATE app.customers SET archived_at = now() WHERE id = '${String(protectedRow?.id)}';
+    `);
     const undoResponse = page.waitForResponse((response) =>
       response.request().method() === "POST"
       && new URL(response.url()).pathname === `/dashboard/members/import/drafts/${draftId}/undo`);
@@ -410,19 +432,42 @@ test("owner edits one imported member then undoes the import from the result pag
     await page.keyboard.press("Enter");
     const undone = await undoResponse;
     expect(undone.status()).toBe(200);
-    await expect(page.getByRole("status").filter({ hasText: "Import annulé : 2 membres retirés, 1 conservé." })).toBeVisible();
+    await expect(page.getByRole("status").filter({ hasText: "Import annulé : 1 membre retiré, 2 conservés." })).toBeVisible();
     await expect(panel).toHaveCount(0);
     const keptSection = page.getByRole("region", { name: "Membres conservés", exact: true });
     await expect(keptSection).toBeVisible();
     await expect(keptSection.getByText(editedName, { exact: false })).toBeVisible();
     await expect(keptSection.getByText("Conservé : Modifié", { exact: true })).toBeVisible();
+    await expect(keptSection.getByText(removedNameB, { exact: false })).toBeVisible();
+    await expect(keptSection.getByText("Conservé : Archivé", { exact: true })).toBeVisible();
     await expectNoHorizontalOverflow(page);
     expect(acceptance.harness.queryRows(`
       SELECT phone FROM app.customers
       WHERE organization_id = '${owner.organizationId}'
         AND phone IN ('${keptPhone}', '${removedPhoneA}', '${removedPhoneB}')
       ORDER BY phone
-    `)).toEqual([{ phone: keptPhone }]);
+    `)).toEqual([{ phone: keptPhone }, { phone: removedPhoneB }].sort((left, right) => left.phone.localeCompare(right.phone)));
+    let reopenedPreviewRequests = 0;
+    const countPreview = (request: import("@playwright/test").Request) => {
+      if (new URL(request.url()).pathname === `/dashboard/members/import/drafts/${draftId}/undo-preview`) {
+        reopenedPreviewRequests += 1;
+      }
+    };
+    page.on("request", countPreview);
+    await page.goto(scoped(`/dashboard/members/import?result=${draftId}`));
+    await expect(page.getByRole("heading", { name: "Résultat de l’import", exact: true })).toBeVisible();
+    const reopenedKept = page.getByRole("region", { name: "Membres conservés", exact: true });
+    const seeKept = reopenedKept.getByRole("button", { name: "Voir les membres conservés", exact: true });
+    await expect(seeKept).toBeVisible();
+    expect(reopenedPreviewRequests).toBe(0);
+    const reopenedPreview = page.waitForResponse((response) =>
+      new URL(response.url()).pathname === `/dashboard/members/import/drafts/${draftId}/undo-preview`);
+    await seeKept.click();
+    await reopenedPreview;
+    expect(reopenedPreviewRequests).toBe(1);
+    await expect(reopenedKept.getByText(editedName, { exact: false })).toBeVisible();
+    await expect(reopenedKept.getByText("Conservé : Archivé", { exact: true })).toBeVisible();
+    page.off("request", countPreview);
     expect(acceptance.harness.queryRows(`
       SELECT count(*)::int AS count FROM app.member_import_rows
       WHERE organization_id = '${owner.organizationId}' AND draft_id = '${draftId}'

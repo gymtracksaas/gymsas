@@ -80,6 +80,7 @@ test('import undo keep rules match function 4', () => {
   assert.match(branches.edit, /history_category IS NOT NULL/);
   assert.match(branches.edit, /app\.memberships/);
   assert.match(branches.edit, /imported_from_file/);
+  assert.match(branches.edit, /m\.created_at\s*=\s*c\.created_at/);
   assert.match(branches.edit, /OFFSET 1/);
   const expectedKeeps = {
     'app.member_archive_events': 'archive',

@@ -296,6 +296,30 @@ export function MemberImportResultWorkspace({
     trigger?.focus();
   }
 
+  async function loadKeptGroup() {
+    const requestId = ++previewRequestRef.current;
+    setKeptLoading(true);
+    setKeptError(null);
+    setKeptMembers([]);
+    setKeptMore(false);
+    setKeptLoaded(false);
+    const outcome = await fetchPreviewPage("kept", 0);
+    if (requestId !== previewRequestRef.current) return;
+    setKeptLoading(false);
+    if (!outcome.ok) {
+      setKeptError(importDraftErrorMessage(outcome.code));
+      return;
+    }
+    setPreviewSummary({
+      state: outcome.preview.state,
+      removable: outcome.preview.removable,
+      kept: outcome.preview.kept,
+    });
+    setKeptMembers(outcome.preview.members);
+    setKeptMore(outcome.preview.hasMore);
+    setKeptLoaded(true);
+  }
+
   async function loadMoreKept() {
     const last = keptMembers.at(-1);
     if (!last || keptLoading) return;
@@ -412,6 +436,7 @@ export function MemberImportResultWorkspace({
         } else {
           setResult(parsed);
           if (parsed.undo?.state !== "available") setPreviewOpen(false);
+          if (parsed.undo?.state === "done") await loadKeptGroup();
           return;
         }
       }
@@ -484,7 +509,9 @@ export function MemberImportResultWorkspace({
     ? `${previewSummary.removable} ${plural(previewSummary.removable, "membre")} ${previewSummary.removable > 1 ? "seront retirés" : "sera retiré"}, ${previewSummary.kept} ${previewSummary.kept > 1 ? "resteront" : "restera"}`
     : "";
   const confirmLabel = previewSummary
-    ? `Retirer ${previewSummary.removable} ${plural(previewSummary.removable, "membre")}`
+    ? previewSummary.removable === 0
+      ? "Terminer l’annulation"
+      : `Retirer ${previewSummary.removable} ${plural(previewSummary.removable, "membre")}`
     : "Retirer";
   const panelHeading = undoState === "started" ? "Reprendre l’annulation" : "Annuler l’import";
 
@@ -700,7 +727,11 @@ export function MemberImportResultWorkspace({
                   </div>
                 ) : previewSummary ? (
                   <>
-                    <p className="text-sm font-medium text-foreground tabular-nums">{removableLabel}.</p>
+                    {previewSummary.removable === 0 ? (
+                      <p className="text-sm font-medium text-foreground">Aucun membre à retirer.</p>
+                    ) : (
+                      <p className="text-sm font-medium text-foreground tabular-nums">{removableLabel}.</p>
+                    )}
                     <p className="text-xs text-muted-foreground">Un fichier déjà téléchargé ne peut pas être repris.</p>
 
                     <div className="grid min-w-0 gap-2">
@@ -765,18 +796,38 @@ export function MemberImportResultWorkspace({
           </section>
         ) : null}
 
-        {undoState === "done" && (keptLoaded || keptMembers.length > 0) ? (
+        {undoState === "done" ? (
           <section aria-label="Membres conservés" className="grid min-w-0 gap-2 text-sm">
             <h3 className="text-sm font-semibold text-foreground">Membres conservés</h3>
-            <UndoMemberList
-              members={keptMembers}
-              timezone={siteTimezone}
-              onMore={() => void loadMoreKept()}
-              more={keptMore}
-              loading={keptLoading}
-              error={keptError}
-              emptyText="Aucun membre conservé."
-            />
+            {keptLoaded || keptMembers.length > 0 ? (
+              <UndoMemberList
+                members={keptMembers}
+                timezone={siteTimezone}
+                onMore={() => void loadMoreKept()}
+                more={keptMore}
+                loading={keptLoading}
+                error={keptError}
+                emptyText="Aucun membre conservé."
+              />
+            ) : undo.kept === 0 ? (
+              <p className="text-sm text-muted-foreground">Aucun membre conservé.</p>
+            ) : (
+              <div className="grid min-w-0 justify-items-start gap-2">
+                <Button
+                  className="min-h-11"
+                  disabled={keptLoading || undoBusy}
+                  onClick={() => void loadKeptGroup()}
+                  size="operational"
+                  type="button"
+                  variant="outline"
+                >
+                  {keptLoading ? "Chargement…" : keptError ? "Réessayer" : "Voir les membres conservés"}
+                </Button>
+                {keptError ? (
+                  <p role="alert" className="text-sm text-danger-foreground">{keptError}</p>
+                ) : null}
+              </div>
+            )}
           </section>
         ) : null}
 

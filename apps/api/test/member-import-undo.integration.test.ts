@@ -781,6 +781,71 @@ describe('member import undo on real PostgreSQL', () => {
     expect(afterExport!.count).toBe(1);
   });
 
+  it('AC9 refuses an export when an undo started before it removes a later group during it', async () => {
+    const gym = await createGym(admin, 'AC9 earlier undo');
+    const { draftId } = await importRows(gym, readyRows(250));
+    await admin.unsafe(`
+      CREATE FUNCTION private.test_suspend_undo_before_export() RETURNS trigger
+      LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog AS $$
+      BEGIN
+        IF OLD.import_draft_id = '${draftId}'::uuid THEN
+          UPDATE app.organizations SET status = 'suspended' WHERE id = '${gym.org}'::uuid;
+        END IF;
+        RETURN OLD;
+      END;
+      $$;
+      CREATE TRIGGER test_suspend_undo_before_export AFTER DELETE ON app.customers
+      FOR EACH ROW EXECUTE FUNCTION private.test_suspend_undo_before_export();
+    `);
+    let partial: MemberImportResult | undefined;
+    try {
+      const first = await undoImport(gym, gym.owner, draftId).expect(200);
+      partial = first.body as MemberImportResult;
+    } finally {
+      await admin.unsafe(`
+        DROP TRIGGER IF EXISTS test_suspend_undo_before_export ON app.customers;
+        DROP FUNCTION IF EXISTS private.test_suspend_undo_before_export();
+      `);
+    }
+    expect(partial!).toMatchObject({
+      undo: { state: 'started', removed: 200, kept: 0 },
+    });
+    await admin`UPDATE app.organizations SET status = 'active' WHERE id = ${gym.org}`;
+
+    let releaseLock!: () => void;
+    const lockGate = new Promise<void>((resolve) => { releaseLock = resolve; });
+    let lockAcquired!: () => void;
+    const acquired = new Promise<void>((resolve) => { lockAcquired = resolve; });
+    const lockHolder = admin.begin(async (tx) => {
+      await tx`LOCK TABLE app.announcements IN ACCESS EXCLUSIVE MODE`;
+      lockAcquired();
+      await lockGate;
+    });
+    await acquired;
+    let pendingExport: Promise<{ status: number; body: { code?: string } }> | undefined;
+    try {
+      pendingExport = askExport(gym).then((response) => ({
+        status: response.status,
+        body: response.body as { code?: string },
+      }));
+      await waitForRelationLockWait('app.announcements');
+      const finished = await undoImport(gym, gym.owner, draftId).expect(200);
+      expect((finished.body as MemberImportResult).undo).toMatchObject({
+        state: 'done', removed: 250, kept: 0,
+      });
+    } finally {
+      releaseLock();
+      await lockHolder;
+    }
+    const refused = await pendingExport!;
+    expect(refused.status).toBe(409);
+    expect(refused.body.code).toBe('GYM_EXPORT_OUTDATED');
+    const [afterExport] = await admin<{ count: number }[]>`
+      SELECT count(*)::int AS count FROM private.audit_events
+      WHERE organization_id = ${gym.org} AND event_type = 'settings.data_exported'`;
+    expect(afterExport!.count).toBe(0);
+  });
+
   it('AC10 waits for a colleague transaction and keeps edited, paid and messaged members', async () => {
     const gym = await createGym(admin, 'AC10');
     const { draftId } = await importRows(gym, readyRows(3));
@@ -1185,6 +1250,55 @@ describe('member import undo on real PostgreSQL', () => {
     expect(removed).toEqual({ customers: 0, memberships: 0 });
   });
 
+  it('AC13 keeps a later imported_from_file membership on a member imported without a plan', async () => {
+    const gym = await createGym(admin, 'AC13 later imported membership');
+    const { draftId } = await importRows(gym, [
+      ['Sans Plan', uniquePhone(801), null, null, null],
+      ['Daté', uniquePhone(802), null, 'Mensuel', '31/12/2099'],
+    ]);
+    const imported = await draftImportedRows(draftId);
+    const withoutPlan = imported.find((row) => row.fullName === 'Sans Plan')!;
+    const dated = imported.find((row) => row.fullName === 'Daté')!;
+    const laterMembership = randomUUID();
+    await admin`
+      WITH target AS (
+        SELECT created_at FROM app.customers
+        WHERE organization_id = ${gym.org} AND id = ${withoutPlan.customerId}
+      )
+      INSERT INTO app.memberships(
+        id, organization_id, site_id, customer_id, membership_plan_id, start_date, end_date, status,
+        imported_from_file, created_at, updated_at
+      )
+      SELECT ${laterMembership}, ${gym.org}, ${gym.site}, ${withoutPlan.customerId}, ${gym.plan},
+        '2030-01-01', '2030-01-31', 'active', true,
+        target.created_at + interval '1 second', target.created_at + interval '1 second'
+      FROM target`;
+    const preview = await undoPreview(gym, gym.owner, draftId, 'kept').expect(200);
+    const kept = preview.body as MemberImportUndoPreview;
+    expect(kept).toMatchObject({
+      state: 'available', removable: 1, kept: 1,
+      keptByReason: { payment: 0, archive: 0, move: 0, message: 0, group: 0, edit: 1 },
+      members: [{ fullName: 'Sans Plan', reason: 'edit' }],
+    });
+    const removable = await undoPreview(gym, gym.owner, draftId, 'removable').expect(200);
+    expect(removable.body).toMatchObject({
+      removable: 1, kept: 1,
+      members: [{ fullName: 'Daté', reason: null }],
+    });
+    const undone = await undoImport(gym, gym.owner, draftId).expect(200);
+    expect((undone.body as MemberImportResult).undo).toMatchObject({
+      state: 'done', removed: 1, kept: 1,
+    });
+    const remaining = await admin<{ id: string; fullName: string; memberships: number }[]>`
+      SELECT c.id, c.full_name AS "fullName",
+        (SELECT count(*)::int FROM app.memberships m
+          WHERE m.organization_id = ${gym.org} AND m.customer_id = c.id) AS memberships
+      FROM app.customers c WHERE c.organization_id = ${gym.org} ORDER BY c.member_code`;
+    expect(remaining).toEqual([{ id: withoutPlan.customerId, fullName: 'Sans Plan', memberships: 1 }]);
+    expect(remaining[0]!.id).not.toBe(dated.customerId);
+    expect(await admin`SELECT id FROM app.memberships WHERE id = ${laterMembership}`).toHaveLength(1);
+  });
+
   it('AC12 keeps the additive result fields read by the production web contract', async () => {
     const gym = await createGym(admin, 'AC12');
     const { result } = await importRows(gym, readyRows(2));
@@ -1266,6 +1380,9 @@ describe('member import undo on real PostgreSQL', () => {
     const undoFunctionCalls = statements.filter((statement) =>
       statement.text.includes('private.undo_member_import_group'));
     expect(undoFunctionCalls).toHaveLength(11);
+    const resultSnapshotCalls = statements.filter((statement) =>
+      statement.text.includes('"undoRemoved"'));
+    expect(resultSnapshotCalls).toHaveLength(1);
     expect(transactionMs).toHaveLength(11);
     const slowestTransaction = Math.max(...transactionMs);
     expect(undoSent).toBeLessThan(60_000);
@@ -1300,5 +1417,5 @@ describe('member import undo on real PostgreSQL', () => {
         AND usename = 'gymtrack_runtime'
         AND xact_start IS NOT NULL`;
     expect(activity!.count).toBe(0);
-  });
+  }, 60_000);
 });
