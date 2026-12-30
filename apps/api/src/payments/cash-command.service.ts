@@ -21,6 +21,7 @@ import { enumValue, uuid, trimmedText } from '../customer-domain/validation/scal
 import { DatabaseService, type DatabaseTransaction } from '../database/database.service.js';
 import { requeueMembersForAutoArchive } from '../member-auto-archive/requeue.js';
 import { addStaffNotification } from '../notifications/notification-items.js';
+import { bindStaffAdminScope } from '../staff/staff-scope.js';
 import { cashPin, newVerifier, recordCashPayment, withCashGate } from './cash-code.js';
 import { readPayablePeriod, readPayment } from './financial-read.service.js';
 import { recordCommand, recordCommands, replay, type CommandIdentity } from './idempotency.js';
@@ -191,6 +192,7 @@ export class CashCommandService {
       const { id, key, payload } = deferred.value();
       const cmd = { organizationId: scope.organizationId, actorAuthUserId: user.id, key, operation: 'payment.reverse' };
       const previous = await replay(tx, cmd, payload);
+      if (previous.resourceId) await bindStaffAdminScope(tx, scope);
       const receipt = await readPayment(tx, scope, id);
       if (previous.resourceId) return receipt;
       if (receipt.reversal) conflict();
@@ -235,6 +237,7 @@ export class CashCommandService {
       const { id, key, payload } = deferred.value();
       const { amountMinor, staffMembershipId, source } = payload;
       const { organizationId } = scope;
+      await bindStaffAdminScope(tx, scope);
       const command = { organizationId, actorAuthUserId: user.id, key, operation: 'payment.return' };
       const previous = await replay(tx, command, payload);
       if (previous.resourceId) return readPayment(tx, scope, id);

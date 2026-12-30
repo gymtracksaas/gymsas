@@ -196,7 +196,8 @@ describe('payment cancellation and returns on real PostgreSQL', () => {
     const gym = await createGym(admin);
     const { paymentId, memberId, memberCode } = await register(gym, 'cash', { user: gym.hamza });
     expect((await read(gym, `/payments/${paymentId}`)).cashReturn).toBeNull();
-    const { body: cancelled } = await cancel(gym, paymentId).expect(201);
+    const key = randomUUID();
+    const { body: cancelled } = await cancel(gym, paymentId, { key }).expect(201);
     expect(cancelled.cashReturn).toEqual({ status: 'pending', heldMinor: PRICE, returned: null });
 
     const { body } = await giveBack(gym, paymentId).expect(201);
@@ -209,6 +210,7 @@ describe('payment cancellation and returns on real PostgreSQL', () => {
     };
     expect(body.cashReturn).toEqual(returned);
     expect((await read(gym, `/payments/${paymentId}`)).cashReturn).toEqual(returned);
+    expect((await cancel(gym, paymentId, { key }).expect(201)).body.cashReturn).toEqual(returned);
     expect((await read(gym, `/payments/${paymentId}`, gym.fatima)).cashReturn).toBeNull();
 
     const shared = { site: gym.casa, payment: paymentId };

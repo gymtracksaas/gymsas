@@ -274,6 +274,94 @@
         "default": "true"
       },
       {
+        "name": "cash_movements",
+        "position": 1,
+        "column": "id",
+        "type": "uuid",
+        "required": true,
+        "default": "gen_random_uuid()"
+      },
+      {
+        "name": "cash_movements",
+        "position": 2,
+        "column": "organization_id",
+        "type": "uuid",
+        "required": true,
+        "default": null
+      },
+      {
+        "name": "cash_movements",
+        "position": 3,
+        "column": "site_id",
+        "type": "uuid",
+        "required": true,
+        "default": null
+      },
+      {
+        "name": "cash_movements",
+        "position": 4,
+        "column": "payment_id",
+        "type": "uuid",
+        "required": true,
+        "default": null
+      },
+      {
+        "name": "cash_movements",
+        "position": 5,
+        "column": "kind",
+        "type": "text",
+        "required": true,
+        "default": null
+      },
+      {
+        "name": "cash_movements",
+        "position": 6,
+        "column": "amount_minor",
+        "type": "bigint",
+        "required": true,
+        "default": null
+      },
+      {
+        "name": "cash_movements",
+        "position": 7,
+        "column": "person_auth_user_id",
+        "type": "uuid",
+        "required": true,
+        "default": null
+      },
+      {
+        "name": "cash_movements",
+        "position": 8,
+        "column": "source",
+        "type": "text",
+        "required": false,
+        "default": null
+      },
+      {
+        "name": "cash_movements",
+        "position": 9,
+        "column": "recorded_by_auth_user_id",
+        "type": "uuid",
+        "required": true,
+        "default": null
+      },
+      {
+        "name": "cash_movements",
+        "position": 10,
+        "column": "occurred_at",
+        "type": "timestamp with time zone",
+        "required": true,
+        "default": null
+      },
+      {
+        "name": "cash_movements",
+        "position": 11,
+        "column": "recorded_at",
+        "type": "timestamp with time zone",
+        "required": true,
+        "default": "now()"
+      },
+      {
         "name": "customers",
         "position": 1,
         "column": "id",
@@ -1874,6 +1962,14 @@
         "default": "now()"
       },
       {
+        "name": "payment_reversals",
+        "position": 7,
+        "column": "cash_return_tracked",
+        "type": "boolean",
+        "required": true,
+        "default": "false"
+      },
+      {
         "name": "payments",
         "position": 1,
         "column": "id",
@@ -2814,6 +2910,51 @@
         "name": "announcements",
         "constraint_name": "announcements_title_check",
         "definition": "CHECK (((length(btrim(title)) > 0) AND (length(title) <= 150)))"
+      },
+      {
+        "name": "cash_movements",
+        "constraint_name": "cash_movements_amount_check",
+        "definition": "CHECK (((amount_minor <> 0) AND ((kind = 'received'::text) = (amount_minor > 0))))"
+      },
+      {
+        "name": "cash_movements",
+        "constraint_name": "cash_movements_kind_check",
+        "definition": "CHECK ((kind = ANY (ARRAY['received'::text, 'returned'::text])))"
+      },
+      {
+        "name": "cash_movements",
+        "constraint_name": "cash_movements_payment_fkey",
+        "definition": "FOREIGN KEY (organization_id, payment_id) REFERENCES app.payments(organization_id, id) ON DELETE RESTRICT"
+      },
+      {
+        "name": "cash_movements",
+        "constraint_name": "cash_movements_payment_kind_key",
+        "definition": "UNIQUE (organization_id, payment_id, kind)"
+      },
+      {
+        "name": "cash_movements",
+        "constraint_name": "cash_movements_person_fkey",
+        "definition": "FOREIGN KEY (person_auth_user_id) REFERENCES auth.users(id) ON DELETE RESTRICT"
+      },
+      {
+        "name": "cash_movements",
+        "constraint_name": "cash_movements_pkey",
+        "definition": "PRIMARY KEY (id)"
+      },
+      {
+        "name": "cash_movements",
+        "constraint_name": "cash_movements_recorded_by_fkey",
+        "definition": "FOREIGN KEY (recorded_by_auth_user_id) REFERENCES auth.users(id) ON DELETE RESTRICT"
+      },
+      {
+        "name": "cash_movements",
+        "constraint_name": "cash_movements_site_fkey",
+        "definition": "FOREIGN KEY (organization_id, site_id) REFERENCES app.sites(organization_id, id) ON DELETE RESTRICT"
+      },
+      {
+        "name": "cash_movements",
+        "constraint_name": "cash_movements_source_check",
+        "definition": "CHECK ((((kind = 'returned'::text) = (source IS NOT NULL)) AND (source = ANY (ARRAY['drawer'::text, 'other'::text]))))"
       },
       {
         "name": "customers",
@@ -4011,6 +4152,16 @@
         "name": "announcements",
         "index_name": "announcements_publication_key",
         "definition": "CREATE UNIQUE INDEX announcements_publication_key ON app.announcements USING btree (organization_id, publication_key)"
+      },
+      {
+        "name": "cash_movements",
+        "index_name": "cash_movements_payment_kind_key",
+        "definition": "CREATE UNIQUE INDEX cash_movements_payment_kind_key ON app.cash_movements USING btree (organization_id, payment_id, kind)"
+      },
+      {
+        "name": "cash_movements",
+        "index_name": "cash_movements_pkey",
+        "definition": "CREATE UNIQUE INDEX cash_movements_pkey ON app.cash_movements USING btree (id)"
       },
       {
         "name": "customers",
@@ -8388,7 +8539,7 @@
         "name": "apply_payment_reversal",
         "arguments": "",
         "returns": "trigger",
-        "source": "\nDECLARE\n  settlement_id uuid;\nBEGIN\n  SELECT s.id\n  INTO settlement_id\n  FROM app.period_settlements s\n  WHERE s.organization_id = NEW.organization_id\n    AND s.payment_id = NEW.payment_id\n  FOR UPDATE;\n\n  IF settlement_id IS NULL THEN\n    IF EXISTS (\n      SELECT 1 FROM app.payments p\n      WHERE p.organization_id = NEW.organization_id\n        AND p.id = NEW.payment_id\n        AND p.membership_period_id IS NULL\n    ) THEN\n      RETURN NEW;\n    END IF;\n    RAISE EXCEPTION 'payment has no current settlement'\n      USING ERRCODE = '23514';\n  END IF;\n\n  DELETE FROM app.period_settlements\n  WHERE id = settlement_id;\n\n  RETURN NEW;\nEND\n",
+        "source": "\nDECLARE\n  settlement_id uuid;\n  payment app.payments%ROWTYPE;\n  period app.membership_periods%ROWTYPE;\nBEGIN\n  NEW.cash_return_tracked := true;\n\n  SELECT s.id\n  INTO settlement_id\n  FROM app.period_settlements s\n  WHERE s.organization_id = NEW.organization_id\n    AND s.payment_id = NEW.payment_id\n  FOR UPDATE;\n\n  SELECT * INTO payment\n  FROM app.payments p\n  WHERE p.organization_id = NEW.organization_id\n    AND p.id = NEW.payment_id;\n\n  IF settlement_id IS NULL THEN\n    IF payment.id IS NOT NULL AND payment.membership_period_id IS NULL THEN\n      RETURN NEW;\n    END IF;\n    RAISE EXCEPTION 'payment has no current settlement'\n      USING ERRCODE = '23514';\n  END IF;\n\n  DELETE FROM app.period_settlements\n  WHERE id = settlement_id;\n\n  SELECT * INTO period\n  FROM app.membership_periods p\n  WHERE p.organization_id = NEW.organization_id\n    AND p.id = payment.membership_period_id\n  FOR UPDATE;\n\n  IF period.origin <> 'collected' OR EXISTS (\n    SELECT 1 FROM app.payments e\n    WHERE e.organization_id = NEW.organization_id\n      AND e.membership_period_id = period.id\n      AND (e.recorded_at, e.id) < (payment.recorded_at, payment.id)\n  ) THEN\n    RETURN NEW;\n  END IF;\n\n  UPDATE app.membership_periods p\n  SET status = 'cancelled',\n      cancelled_at = NEW.reversed_at,\n      cancelled_by_auth_user_id = NEW.reversed_by_auth_user_id,\n      cancel_reason = NEW.reason\n  WHERE p.organization_id = NEW.organization_id\n    AND p.id = period.id;\n\n  UPDATE app.memberships m\n  SET status = 'cancelled', updated_at = NEW.reversed_at\n  WHERE m.organization_id = NEW.organization_id\n    AND m.id = period.membership_id\n    AND m.status <> 'cancelled'\n    AND NOT EXISTS (\n      SELECT 1 FROM app.membership_periods o\n      WHERE o.organization_id = m.organization_id\n        AND o.membership_id = m.id\n        AND o.status <> 'cancelled'\n    );\n\n  RETURN NEW;\nEND\n",
         "language": "plpgsql",
         "security_definer": true,
         "configuration": [
@@ -9179,6 +9330,32 @@
         "runtime_execute": true
       },
       {
+        "name": "record_payment_cash_movement",
+        "arguments": "",
+        "returns": "trigger",
+        "source": "\nBEGIN\n  INSERT INTO app.cash_movements (\n    organization_id, site_id, payment_id, kind, amount_minor,\n    person_auth_user_id, recorded_by_auth_user_id, occurred_at, recorded_at\n  ) VALUES (\n    NEW.organization_id, NEW.collected_site_id, NEW.id, 'received', NEW.amount_minor,\n    NEW.recorded_by_auth_user_id, NEW.recorded_by_auth_user_id, NEW.received_at, NEW.recorded_at\n  );\n  RETURN NULL;\nEND\n",
+        "language": "plpgsql",
+        "security_definer": true,
+        "configuration": [
+          "search_path=pg_catalog"
+        ],
+        "runtime_owned": false,
+        "runtime_execute": false
+      },
+      {
+        "name": "record_payment_return",
+        "arguments": "p_organization_id uuid, p_payment_id uuid, p_amount_minor bigint, p_staff_membership_id uuid, p_source text",
+        "returns": "jsonb",
+        "source": "\nDECLARE\n  actor uuid := NULLIF(current_setting('gymtrack.auth_user_id', true), '')::uuid;\n  organization_status text;\n  payment app.payments%ROWTYPE;\n  person uuid;\n  held numeric;\n  member_id uuid;\n  agreement_id uuid;\n  code integer;\nBEGIN\n  IF actor IS NULL OR NOT private.credential_gate_allows_business_access() THEN\n    RETURN jsonb_build_object('state', 'denied');\n  END IF;\n\n  PERFORM pg_advisory_xact_lock(hashtextextended(p_organization_id::text, 230026));\n\n  PERFORM 1 FROM app.staff_memberships m\n  WHERE m.organization_id = p_organization_id\n    AND m.auth_user_id = actor\n    AND m.role = 'owner'\n    AND m.revoked_at IS NULL\n  FOR SHARE;\n  IF NOT FOUND THEN\n    RETURN jsonb_build_object('state', 'denied');\n  END IF;\n\n  SELECT o.status INTO organization_status\n  FROM app.organizations o\n  WHERE o.id = p_organization_id\n  FOR SHARE;\n  IF organization_status IS DISTINCT FROM 'active' THEN\n    RETURN jsonb_build_object('state', 'inactive');\n  END IF;\n\n  SELECT * INTO payment\n  FROM app.payments p\n  WHERE p.organization_id = p_organization_id\n    AND p.id = p_payment_id;\n  IF NOT FOUND THEN\n    RETURN jsonb_build_object('state', 'not_found');\n  END IF;\n\n  SELECT m.auth_user_id INTO person\n  FROM app.staff_memberships m\n  WHERE m.organization_id = p_organization_id\n    AND m.id = p_staff_membership_id\n    AND m.revoked_at IS NULL\n    AND (\n      m.role = 'owner'\n      OR EXISTS (\n        SELECT 1 FROM app.site_assignments a\n        WHERE a.organization_id = m.organization_id\n          AND a.staff_membership_id = m.id\n          AND a.site_id = payment.collected_site_id\n          AND a.revoked_at IS NULL\n      )\n    )\n  FOR SHARE;\n  IF person IS NULL THEN\n    RETURN jsonb_build_object('state', 'not_found');\n  END IF;\n\n  IF NOT EXISTS (\n    SELECT 1 FROM app.payment_reversals r\n    WHERE r.organization_id = p_organization_id\n      AND r.payment_id = p_payment_id\n  ) THEN\n    RETURN jsonb_build_object('state', 'conflict');\n  END IF;\n\n  SELECT COALESCE(sum(c.amount_minor), 0) INTO held\n  FROM app.cash_movements c\n  WHERE c.organization_id = p_organization_id\n    AND c.payment_id = p_payment_id;\n  IF held <= 0\n    OR p_amount_minor IS DISTINCT FROM held::bigint\n    OR p_source IS NULL\n    OR p_source NOT IN ('drawer', 'other')\n  THEN\n    RETURN jsonb_build_object('state', 'conflict');\n  END IF;\n\n  INSERT INTO app.cash_movements (\n    organization_id, site_id, payment_id, kind, amount_minor,\n    person_auth_user_id, source, recorded_by_auth_user_id, occurred_at\n  ) VALUES (\n    p_organization_id, payment.collected_site_id, p_payment_id, 'returned', -p_amount_minor,\n    person, p_source, actor, now()\n  );\n\n  SELECT c.id, c.member_code, p.membership_id\n  INTO member_id, code, agreement_id\n  FROM app.customers c\n  LEFT JOIN app.membership_periods p\n    ON p.organization_id = c.organization_id\n   AND p.id = payment.membership_period_id\n  WHERE c.organization_id = p_organization_id\n    AND c.id = COALESCE(p.customer_id, payment.customer_id);\n\n  RETURN jsonb_build_object(\n    'state', 'returned',\n    'siteId', payment.collected_site_id,\n    'memberId', member_id,\n    'memberCode', code::text,\n    'membershipId', agreement_id\n  );\nEND\n",
+        "language": "plpgsql",
+        "security_definer": true,
+        "configuration": [
+          "search_path=pg_catalog"
+        ],
+        "runtime_owned": false,
+        "runtime_execute": true
+      },
+      {
         "name": "reject_financial_history_mutation",
         "arguments": "",
         "returns": "trigger",
@@ -9745,6 +9922,17 @@
         "definition": "CREATE TRIGGER audit_events_assign_member_code BEFORE INSERT ON private.audit_events FOR EACH ROW WHEN ((new.member_id IS NOT NULL)) EXECUTE FUNCTION private.assign_audit_member_code()"
       },
       {
+        "schema": "app",
+        "table": "cash_movements",
+        "name": "cash_movements_append_only_trigger",
+        "function": "reject_financial_history_mutation",
+        "before": true,
+        "row_level": true,
+        "on_insert": false,
+        "enabled": "O",
+        "definition": "CREATE TRIGGER cash_movements_append_only_trigger BEFORE DELETE OR UPDATE ON app.cash_movements FOR EACH ROW EXECUTE FUNCTION private.reject_financial_history_mutation()"
+      },
+      {
         "schema": "private",
         "table": "gym_subscription_payments",
         "name": "convert_approval_trial",
@@ -10029,6 +10217,17 @@
         "on_insert": false,
         "enabled": "O",
         "definition": "CREATE TRIGGER payments_append_only_trigger BEFORE DELETE OR UPDATE ON app.payments FOR EACH ROW EXECUTE FUNCTION private.reject_financial_history_mutation()"
+      },
+      {
+        "schema": "app",
+        "table": "payments",
+        "name": "payments_cash_movement_trigger",
+        "function": "record_payment_cash_movement",
+        "before": false,
+        "row_level": true,
+        "on_insert": true,
+        "enabled": "O",
+        "definition": "CREATE TRIGGER payments_cash_movement_trigger AFTER INSERT ON app.payments FOR EACH ROW EXECUTE FUNCTION private.record_payment_cash_movement()"
       },
       {
         "schema": "app",
@@ -11145,6 +11344,28 @@
       "cmd": "SELECT",
       "qual": "((withdrawn_at IS NULL) AND (published_at <= now()) AND ((expires_at IS NULL) OR (expires_at > now())) AND ( SELECT private.credential_gate_allows_business_access() AS credential_gate_allows_business_access) AND (organization_id = ANY (( SELECT private.actor_member_organization_ids() AS actor_member_organization_ids)::uuid[])) AND (EXISTS ( SELECT 1\n   FROM app.organizations o\n  WHERE ((o.id = announcements.organization_id) AND ((o.status)::text = 'active'::text)))) AND ((NOT targeted) OR ((audience_kind IS NULL) AND (EXISTS ( SELECT 1\n   FROM app.announcement_sites s\n  WHERE ((s.organization_id = announcements.organization_id) AND (s.announcement_id = announcements.id))))) OR ((audience_kind = 'roles'::text) AND (EXISTS ( SELECT 1\n   FROM app.announcement_roles r\n  WHERE ((r.organization_id = announcements.organization_id) AND (r.announcement_id = announcements.id))))) OR ((audience_kind = 'people'::text) AND (EXISTS ( SELECT 1\n   FROM app.announcement_people p\n  WHERE ((p.organization_id = announcements.organization_id) AND (p.announcement_id = announcements.id)))))))",
       "with_check": null
+    },
+    {
+      "tablename": "cash_movements",
+      "policyname": "cash_movements_owner_select",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "gymtrack_runtime"
+      ],
+      "cmd": "SELECT",
+      "qual": "(organization_id = ANY (( SELECT private.actor_owner_organization_ids() AS actor_owner_organization_ids)::uuid[]))",
+      "with_check": null
+    },
+    {
+      "tablename": "cash_movements",
+      "policyname": "credential_gate_business_access",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "gymtrack_runtime"
+      ],
+      "cmd": "ALL",
+      "qual": "( SELECT private.credential_gate_allows_business_access() AS credential_gate_allows_business_access)",
+      "with_check": "( SELECT private.credential_gate_allows_business_access() AS credential_gate_allows_business_access)"
     },
     {
       "tablename": "customers",
@@ -12508,6 +12729,15 @@
         "updateColumns": [
           "withdrawn_at"
         ]
+      },
+      {
+        "name": "cash_movements",
+        "select": true,
+        "insert": false,
+        "update": false,
+        "delete": false,
+        "insertColumns": [],
+        "updateColumns": []
       },
       {
         "name": "customers",
