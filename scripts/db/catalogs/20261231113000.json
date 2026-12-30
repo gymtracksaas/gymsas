@@ -818,6 +818,118 @@
         "default": null
       },
       {
+        "name": "member_fee_payments",
+        "position": 1,
+        "column": "id",
+        "type": "uuid",
+        "required": true,
+        "default": "gen_random_uuid()"
+      },
+      {
+        "name": "member_fee_payments",
+        "position": 2,
+        "column": "organization_id",
+        "type": "uuid",
+        "required": true,
+        "default": null
+      },
+      {
+        "name": "member_fee_payments",
+        "position": 3,
+        "column": "customer_id",
+        "type": "uuid",
+        "required": true,
+        "default": null
+      },
+      {
+        "name": "member_fee_payments",
+        "position": 4,
+        "column": "fee_id",
+        "type": "uuid",
+        "required": true,
+        "default": null
+      },
+      {
+        "name": "member_fee_payments",
+        "position": 5,
+        "column": "payment_id",
+        "type": "uuid",
+        "required": true,
+        "default": null
+      },
+      {
+        "name": "member_fee_payments",
+        "position": 6,
+        "column": "payment_position",
+        "type": "smallint",
+        "required": true,
+        "default": null
+      },
+      {
+        "name": "member_fee_payments",
+        "position": 7,
+        "column": "name",
+        "type": "text",
+        "required": true,
+        "default": null
+      },
+      {
+        "name": "member_fee_payments",
+        "position": 8,
+        "column": "quantity",
+        "type": "integer",
+        "required": true,
+        "default": null
+      },
+      {
+        "name": "member_fee_payments",
+        "position": 9,
+        "column": "unit_minor",
+        "type": "bigint",
+        "required": true,
+        "default": null
+      },
+      {
+        "name": "member_fee_payments",
+        "position": 10,
+        "column": "amount_minor",
+        "type": "bigint",
+        "required": true,
+        "default": null
+      },
+      {
+        "name": "member_fee_payments",
+        "position": 11,
+        "column": "once_only",
+        "type": "boolean",
+        "required": true,
+        "default": null
+      },
+      {
+        "name": "member_fee_payments",
+        "position": 12,
+        "column": "source_period_id",
+        "type": "uuid",
+        "required": false,
+        "default": null
+      },
+      {
+        "name": "member_fee_payments",
+        "position": 13,
+        "column": "recorded_at",
+        "type": "timestamp with time zone",
+        "required": true,
+        "default": "now()"
+      },
+      {
+        "name": "member_fee_payments",
+        "position": 14,
+        "column": "cancelled_at",
+        "type": "timestamp with time zone",
+        "required": false,
+        "default": null
+      },
+      {
         "name": "member_import_drafts",
         "position": 1,
         "column": "id",
@@ -3629,6 +3741,46 @@
         "definition": "PRIMARY KEY (id)"
       },
       {
+        "name": "member_fee_payments",
+        "constraint_name": "member_fee_catalog_fkey",
+        "definition": "FOREIGN KEY (organization_id, fee_id) REFERENCES app.organization_fees(organization_id, id) ON DELETE RESTRICT"
+      },
+      {
+        "name": "member_fee_payments",
+        "constraint_name": "member_fee_customer_fkey",
+        "definition": "FOREIGN KEY (organization_id, customer_id) REFERENCES app.customers(organization_id, id) ON DELETE RESTRICT"
+      },
+      {
+        "name": "member_fee_payments",
+        "constraint_name": "member_fee_line_fkey",
+        "definition": "FOREIGN KEY (organization_id, payment_id, payment_position) REFERENCES app.payment_lines(organization_id, payment_id, \"position\") ON DELETE RESTRICT"
+      },
+      {
+        "name": "member_fee_payments",
+        "constraint_name": "member_fee_line_key",
+        "definition": "UNIQUE (organization_id, payment_id, payment_position)"
+      },
+      {
+        "name": "member_fee_payments",
+        "constraint_name": "member_fee_payment_key",
+        "definition": "UNIQUE (organization_id, payment_id, fee_id)"
+      },
+      {
+        "name": "member_fee_payments",
+        "constraint_name": "member_fee_payments_pkey",
+        "definition": "PRIMARY KEY (id)"
+      },
+      {
+        "name": "member_fee_payments",
+        "constraint_name": "member_fee_source_fkey",
+        "definition": "FOREIGN KEY (organization_id, source_period_id) REFERENCES app.membership_periods(organization_id, id) ON DELETE RESTRICT"
+      },
+      {
+        "name": "member_fee_payments",
+        "constraint_name": "member_fee_terms_check",
+        "definition": "CHECK (((btrim(name) <> ''::text) AND (char_length(name) <= 100) AND ((quantity >= 1) AND (quantity <= 999)) AND ((NOT once_only) OR (quantity = 1)) AND ((unit_minor >= 1) AND (unit_minor <= '999999999999'::bigint)) AND (amount_minor = (unit_minor * quantity))))"
+      },
+      {
         "name": "member_import_drafts",
         "constraint_name": "member_import_drafts_creator_fkey",
         "definition": "FOREIGN KEY (created_by_auth_user_id) REFERENCES auth.users(id) ON DELETE RESTRICT"
@@ -4271,7 +4423,7 @@
       {
         "name": "payment_lines",
         "constraint_name": "payment_lines_position_check",
-        "definition": "CHECK (((\"position\" >= 1) AND (\"position\" <= 20)))"
+        "definition": "CHECK (((\"position\" >= 1) AND (\"position\" <= 23)))"
       },
       {
         "name": "payment_lines",
@@ -4366,7 +4518,7 @@
       {
         "name": "payments",
         "constraint_name": "payments_line_count_check",
-        "definition": "CHECK (((line_count >= 1) AND (line_count <= 20)))"
+        "definition": "CHECK (((line_count >= 1) AND (line_count <= 23)))"
       },
       {
         "name": "payments",
@@ -4944,6 +5096,46 @@
         "name": "member_archive_events",
         "index_name": "member_archive_events_pkey",
         "definition": "CREATE UNIQUE INDEX member_archive_events_pkey ON app.member_archive_events USING btree (id)"
+      },
+      {
+        "name": "member_fee_payments",
+        "index_name": "member_fee_availability_idx",
+        "definition": "CREATE INDEX member_fee_availability_idx ON app.member_fee_payments USING btree (organization_id, customer_id, fee_id, cancelled_at)"
+      },
+      {
+        "name": "member_fee_payments",
+        "index_name": "member_fee_history_idx",
+        "definition": "CREATE INDEX member_fee_history_idx ON app.member_fee_payments USING btree (organization_id, customer_id, recorded_at DESC, id DESC)"
+      },
+      {
+        "name": "member_fee_payments",
+        "index_name": "member_fee_line_key",
+        "definition": "CREATE UNIQUE INDEX member_fee_line_key ON app.member_fee_payments USING btree (organization_id, payment_id, payment_position)"
+      },
+      {
+        "name": "member_fee_payments",
+        "index_name": "member_fee_once_key",
+        "definition": "CREATE UNIQUE INDEX member_fee_once_key ON app.member_fee_payments USING btree (organization_id, customer_id, fee_id) WHERE (once_only AND (cancelled_at IS NULL))"
+      },
+      {
+        "name": "member_fee_payments",
+        "index_name": "member_fee_payment_key",
+        "definition": "CREATE UNIQUE INDEX member_fee_payment_key ON app.member_fee_payments USING btree (organization_id, payment_id, fee_id)"
+      },
+      {
+        "name": "member_fee_payments",
+        "index_name": "member_fee_payments_pkey",
+        "definition": "CREATE UNIQUE INDEX member_fee_payments_pkey ON app.member_fee_payments USING btree (id)"
+      },
+      {
+        "name": "member_fee_payments",
+        "index_name": "member_fee_source_idx",
+        "definition": "CREATE INDEX member_fee_source_idx ON app.member_fee_payments USING btree (organization_id, source_period_id) WHERE (source_period_id IS NOT NULL)"
+      },
+      {
+        "name": "member_fee_payments",
+        "index_name": "member_fee_totals_idx",
+        "definition": "CREATE INDEX member_fee_totals_idx ON app.member_fee_payments USING btree (organization_id, recorded_at, fee_id)"
       },
       {
         "name": "member_import_drafts",
@@ -9586,6 +9778,19 @@
         "runtime_execute": true
       },
       {
+        "name": "cancel_member_fee_payment",
+        "arguments": "",
+        "returns": "trigger",
+        "source": "\nBEGIN\n  UPDATE app.member_fee_payments SET cancelled_at = NEW.reversed_at\n    WHERE organization_id = NEW.organization_id AND payment_id = NEW.payment_id AND cancelled_at IS NULL;\n  RETURN NEW;\nEND ",
+        "language": "plpgsql",
+        "security_definer": true,
+        "configuration": [
+          "search_path=pg_catalog"
+        ],
+        "runtime_owned": false,
+        "runtime_execute": false
+      },
+      {
         "name": "cancel_member_insurance_payment",
         "arguments": "",
         "returns": "trigger",
@@ -9610,6 +9815,19 @@
         ],
         "runtime_owned": false,
         "runtime_execute": true
+      },
+      {
+        "name": "check_member_fee_payment",
+        "arguments": "",
+        "returns": "trigger",
+        "source": "\nBEGIN\n  IF NEW.cancelled_at IS NOT NULL OR NOT EXISTS (\n    SELECT 1 FROM app.payment_lines line JOIN app.payments payment\n      ON payment.organization_id = line.organization_id AND payment.id = line.payment_id\n    LEFT JOIN app.membership_periods period ON period.organization_id = payment.organization_id AND period.id = payment.membership_period_id\n    WHERE line.organization_id = NEW.organization_id AND line.payment_id = NEW.payment_id AND line.position = NEW.payment_position\n      AND line.kind = 'fee' AND line.label = NEW.name AND line.amount_minor = NEW.amount_minor\n      AND COALESCE(payment.customer_id,period.customer_id) = NEW.customer_id\n      AND NOT EXISTS (SELECT 1 FROM app.payment_reversals reversal WHERE reversal.organization_id = payment.organization_id AND reversal.payment_id = payment.id)\n  ) THEN RAISE EXCEPTION 'invalid paid fee' USING ERRCODE = '23514'; END IF;\n  RETURN NEW;\nEND ",
+        "language": "plpgsql",
+        "security_definer": true,
+        "configuration": [
+          "search_path=pg_catalog"
+        ],
+        "runtime_owned": false,
+        "runtime_execute": false
       },
       {
         "name": "check_member_insurance_payment",
@@ -9903,6 +10121,19 @@
         "returns": "jsonb",
         "source": "\nDECLARE\n  actor uuid := NULLIF(current_setting('gymtrack.auth_user_id', true), '')::uuid;\n  closure app.site_closures%ROWTYPE;\n  org_status text;\n  new_extension_ids uuid[] := ARRAY[]::uuid[];\n  results jsonb := '[]'::jsonb;\n  skipped jsonb := '[]'::jsonb;\n  already_count integer := 0;\n  max_rank integer := 0;\n  rank_no integer;\n  changed_at timestamptz := clock_timestamp();\n  root_ids uuid[] := ARRAY[]::uuid[];\n  chain_ids uuid[] := ARRAY[]::uuid[];\nBEGIN\n  IF NOT private.closure_actor_allowed(p_organization_id, NULL) THEN\n    RETURN jsonb_build_object('state', 'denied');\n  END IF;\n  PERFORM pg_advisory_xact_lock(hashtextextended(p_organization_id::text, 230026));\n  SELECT * INTO closure FROM app.site_closures c\n    WHERE c.organization_id = p_organization_id AND c.id = p_closure_id;\n  IF NOT FOUND THEN RETURN jsonb_build_object('state', 'not_found'); END IF;\n  IF NOT private.closure_actor_allowed(p_organization_id, closure.site_id) THEN\n    RETURN jsonb_build_object('state', 'denied');\n  END IF;\n  SELECT o.status INTO org_status FROM app.organizations o WHERE o.id = p_organization_id FOR SHARE;\n  IF org_status IS DISTINCT FROM 'active' THEN RETURN jsonb_build_object('state', 'inactive'); END IF;\n\n  SELECT count(*)::integer INTO already_count\n  FROM app.site_closure_extensions e\n  WHERE e.organization_id = p_organization_id AND e.closure_id = p_closure_id\n    AND (p_membership_ids IS NULL OR e.membership_id = ANY (p_membership_ids));\n\n  WITH targets AS (\n    SELECT m.id, m.customer_id, m.start_date\n    FROM app.memberships m\n    JOIN app.customers c\n      ON c.organization_id = m.organization_id AND c.id = m.customer_id\n    WHERE m.organization_id = p_organization_id\n      AND m.site_id = closure.site_id\n      AND m.status = 'active'\n      AND c.archived_at IS NULL\n      AND m.start_date <= closure.ends_on\n      AND m.end_date >= closure.starts_on\n      AND (p_membership_ids IS NULL OR m.id = ANY (p_membership_ids))\n      AND NOT EXISTS (\n        SELECT 1 FROM app.site_closure_extensions e\n        WHERE e.organization_id = p_organization_id AND e.closure_id = closure.id\n          AND e.membership_id = m.id\n      )\n  ),\n  roots AS (\n    SELECT DISTINCT ON (customer_id) id, customer_id, start_date\n    FROM targets\n    ORDER BY customer_id, start_date, id\n  )\n  SELECT COALESCE(array_agg(id ORDER BY id), ARRAY[]::uuid[])\n  INTO root_ids\n  FROM roots;\n\n  IF cardinality(root_ids) > 0 THEN\n    WITH roots AS (\n      SELECT m.id, m.customer_id, m.start_date\n      FROM app.memberships m\n      WHERE m.organization_id = p_organization_id AND m.id = ANY (root_ids)\n    )\n    SELECT COALESCE(array_agg(DISTINCT m.id ORDER BY m.id), ARRAY[]::uuid[])\n    INTO chain_ids\n    FROM app.memberships m\n    JOIN roots r\n      ON r.customer_id = m.customer_id\n     AND (m.start_date, m.id) >= (r.start_date, r.id)\n    WHERE m.organization_id = p_organization_id\n      AND m.status <> 'cancelled';\n    PERFORM 1 FROM app.memberships m\n      WHERE m.organization_id = p_organization_id AND m.id = ANY (chain_ids)\n      ORDER BY m.id\n      FOR UPDATE;\n  END IF;\n\n  WITH plan_all AS (\n    SELECT p.*\n    FROM private.site_closure_chain_plan(\n      p_organization_id, p_closure_id, closure.site_id,\n      closure.starts_on, closure.ends_on, root_ids\n    ) p\n  ),\n  plan AS (\n    SELECT p.*\n    FROM plan_all p\n    WHERE p.blocked_reason IS NULL AND p.changed\n  ),\n  inserted AS (\n    INSERT INTO app.site_closure_extensions(\n      organization_id, site_id, closure_id, customer_id, membership_id,\n      before_start_date, after_start_date, before_end_date, after_end_date,\n      lost_days, status, created_by_auth_user_id, created_at\n    )\n    SELECT p_organization_id, p.site_id, closure.id, p.customer_id, p.membership_id,\n      p.before_start_date, p.after_start_date, p.before_end_date, p.after_end_date,\n      p.lost_days, 'active', actor, changed_at\n    FROM plan p\n    RETURNING id, membership_id, site_id, customer_id,\n      before_start_date, after_start_date, before_end_date, after_end_date, lost_days\n  ),\n  inserted_days AS (\n    INSERT INTO app.site_closure_extension_days(\n      organization_id, site_id, extension_id, membership_id, day, active\n    )\n    SELECT p_organization_id, i.site_id, i.id, i.membership_id, d.day::date, true\n    FROM inserted i\n    CROSS JOIN LATERAL generate_series(\n      GREATEST(closure.starts_on, i.before_start_date),\n      LEAST(closure.ends_on, i.before_end_date),\n      interval '1 day'\n    ) AS d(day)\n    WHERE i.lost_days > 0\n      AND NOT EXISTS (\n        SELECT 1 FROM app.site_closure_extension_days ed\n        WHERE ed.organization_id = p_organization_id\n          AND ed.membership_id = i.membership_id\n          AND ed.day = d.day::date\n          AND ed.active\n      )\n    RETURNING extension_id, membership_id, day\n  ),\n  period_ledger AS (\n    INSERT INTO app.site_closure_extension_periods(\n      organization_id, site_id, extension_id, membership_id, period_id,\n      before_starts_on, before_ends_on_exclusive, before_due_date,\n      after_starts_on, after_ends_on_exclusive, after_due_date\n    )\n    SELECT\n      p_organization_id, i.site_id, i.id, i.membership_id, per.id,\n      per.starts_on, per.ends_on_exclusive, per.due_date,\n      (per.starts_on + p.move_days\n        + COALESCE(count(d.day) FILTER (WHERE d.day < per.starts_on), 0)::integer)::date,\n      (per.ends_on_exclusive + p.move_days\n        + COALESCE(count(d.day) FILTER (WHERE d.day < per.ends_on_exclusive), 0)::integer)::date,\n      (per.due_date + p.move_days\n        + COALESCE(count(d.day) FILTER (WHERE d.day < per.due_date), 0)::integer)::date\n    FROM inserted i\n    JOIN plan p ON p.membership_id = i.membership_id\n    JOIN app.membership_periods per\n      ON per.organization_id = p_organization_id\n     AND per.membership_id = i.membership_id\n     AND per.status <> 'cancelled'\n    LEFT JOIN inserted_days d\n      ON d.extension_id = i.id AND d.membership_id = i.membership_id\n    GROUP BY i.id, i.site_id, i.membership_id, p.move_days,\n      per.id, per.starts_on, per.ends_on_exclusive, per.due_date\n  )\n  SELECT\n    (SELECT COALESCE(array_agg(inserted.id ORDER BY inserted.id), ARRAY[]::uuid[]) FROM inserted),\n    (SELECT COALESCE(jsonb_agg(jsonb_build_object(\n      'membershipId', plan_all.root_membership_id,\n      'memberId', plan_all.customer_id,\n      'name', plan_all.member_name,\n      'reason', plan_all.blocked_reason\n    ) ORDER BY plan_all.member_name, plan_all.root_membership_id), '[]'::jsonb)\n     FROM plan_all\n     WHERE plan_all.chain_position = 1 AND plan_all.blocked_reason IS NOT NULL)\n  INTO new_extension_ids, skipped;\n\n  IF cardinality(new_extension_ids) > 0 THEN\n    SELECT COALESCE(max(rn), 0) INTO max_rank\n    FROM (\n      SELECT row_number() OVER (\n        PARTITION BY e.customer_id\n        ORDER BY ep.before_starts_on DESC, ep.period_id DESC\n      ) AS rn\n      FROM app.site_closure_extension_periods ep\n      JOIN app.site_closure_extensions e\n        ON e.organization_id = ep.organization_id AND e.id = ep.extension_id\n      WHERE ep.organization_id = p_organization_id\n        AND ep.extension_id = ANY (new_extension_ids)\n    ) ranked;\n\n    FOR rank_no IN 1..max_rank LOOP\n      UPDATE app.membership_periods p\n      SET starts_on = ep.after_starts_on,\n          ends_on_exclusive = ep.after_ends_on_exclusive,\n          due_date = ep.after_due_date\n      FROM (\n        SELECT ep.*, row_number() OVER (\n          PARTITION BY e.customer_id\n          ORDER BY ep.before_starts_on DESC, ep.period_id DESC\n        ) AS rn\n        FROM app.site_closure_extension_periods ep\n        JOIN app.site_closure_extensions e\n          ON e.organization_id = ep.organization_id AND e.id = ep.extension_id\n        WHERE ep.organization_id = p_organization_id\n          AND ep.extension_id = ANY (new_extension_ids)\n      ) ep\n      WHERE p.organization_id = p_organization_id\n        AND p.id = ep.period_id\n        AND ep.rn = rank_no\n        AND (p.starts_on, p.ends_on_exclusive, p.due_date)\n          IS DISTINCT FROM (ep.after_starts_on, ep.after_ends_on_exclusive, ep.after_due_date);\n    END LOOP;\n\n    UPDATE app.memberships m\n    SET start_date = e.after_start_date,\n        end_date = e.after_end_date,\n        updated_at = changed_at\n    FROM app.site_closure_extensions e\n    WHERE e.organization_id = p_organization_id\n      AND e.id = ANY (new_extension_ids)\n      AND m.organization_id = e.organization_id\n      AND m.id = e.membership_id\n      AND (m.start_date, m.end_date)\n        IS DISTINCT FROM (e.after_start_date, e.after_end_date);\n\n    SELECT COALESCE(jsonb_agg(jsonb_build_object(\n      'membershipId', e.membership_id,\n      'extensionId', e.id,\n      'memberId', e.customer_id,\n      'name', c.full_name,\n      'beforeStartDate', e.before_start_date,\n      'afterStartDate', e.after_start_date,\n      'beforeEndDate', e.before_end_date,\n      'afterEndDate', e.after_end_date,\n      'lostDays', e.lost_days,\n      'periods', COALESCE((\n        SELECT jsonb_agg(jsonb_build_object(\n          'periodId', ep.period_id,\n          'before', jsonb_build_object(\n            'startsOn', ep.before_starts_on,\n            'endsOnExclusive', ep.before_ends_on_exclusive,\n            'dueDate', ep.before_due_date\n          ),\n          'after', jsonb_build_object(\n            'startsOn', ep.after_starts_on,\n            'endsOnExclusive', ep.after_ends_on_exclusive,\n            'dueDate', ep.after_due_date\n          )\n        ) ORDER BY ep.before_starts_on, ep.period_id)\n        FROM app.site_closure_extension_periods ep\n        WHERE ep.organization_id = e.organization_id AND ep.extension_id = e.id\n      ), '[]'::jsonb)\n    ) ORDER BY c.full_name, e.before_start_date, e.id), '[]'::jsonb)\n    INTO results\n    FROM app.site_closure_extensions e\n    JOIN app.customers c\n      ON c.organization_id = e.organization_id AND c.id = e.customer_id\n    WHERE e.organization_id = p_organization_id\n      AND e.id = ANY (new_extension_ids);\n  END IF;\n\n  RETURN jsonb_build_object(\n    'state', 'ok',\n    'closureId', p_closure_id,\n    'extendedCount', jsonb_array_length(results),\n    'alreadyExtended', already_count,\n    'skippedCount', jsonb_array_length(skipped),\n    'extended', results,\n    'skipped', skipped\n  );\nEND;\n",
         "language": "plpgsql",
+        "security_definer": true,
+        "configuration": [
+          "search_path=pg_catalog"
+        ],
+        "runtime_owned": false,
+        "runtime_execute": true
+      },
+      {
+        "name": "fee_candidates",
+        "arguments": "p_organization_id uuid, p_site_id uuid, p_member_id uuid, p_current_membership_id uuid",
+        "returns": "jsonb",
+        "source": "\n  SELECT jsonb_build_object('first', NOT (\n    COALESCE(member.import_draft_id IS NOT NULL,false) OR EXISTS (\n      SELECT 1 FROM app.memberships earlier WHERE earlier.organization_id = site.organization_id AND earlier.customer_id = member.id\n        AND earlier.id IS DISTINCT FROM p_current_membership_id\n    )), 'candidates', COALESCE((\n      SELECT jsonb_agg(jsonb_build_object('id',fee.id,'name',fee.name,'priceMinor',fee.price_minor::text,\n        'required',fee.required,'repeatable',fee.repeatable,\n        'paid',EXISTS (SELECT 1 FROM app.member_fee_payments paid WHERE paid.organization_id = fee.organization_id\n          AND paid.customer_id = member.id AND paid.fee_id = fee.id AND paid.cancelled_at IS NULL),\n        'cancelled',EXISTS (SELECT 1 FROM app.member_fee_payments cancelled WHERE cancelled.organization_id = fee.organization_id\n          AND cancelled.customer_id = member.id AND cancelled.fee_id = fee.id AND cancelled.cancelled_at IS NOT NULL))\n        ORDER BY fee.id)\n      FROM app.organization_fees fee WHERE fee.organization_id = site.organization_id AND fee.active\n    ),'[]'::jsonb))\n  FROM app.sites site\n  LEFT JOIN app.customers member ON member.organization_id = site.organization_id AND member.site_id = site.id AND member.id = p_member_id\n  WHERE site.organization_id = p_organization_id AND site.id = p_site_id AND (p_member_id IS NULL OR member.id IS NOT NULL)\n    AND private.credential_gate_allows_business_access()\n    AND EXISTS (SELECT 1 FROM app.staff_memberships staff WHERE staff.organization_id = site.organization_id\n      AND staff.auth_user_id = NULLIF(current_setting('gymtrack.auth_user_id',true),'')::uuid AND staff.revoked_at IS NULL\n      AND (staff.role = 'owner' OR ((staff.role = 'manager' OR EXISTS (\n        SELECT 1 FROM app.staff_role_permissions permission WHERE permission.staff_role_id = staff.custom_role_id\n        AND permission.permission_key IN ('memberships.create','payments.collect'))\n        AND (p_member_id IS NULL OR EXISTS (SELECT 1 FROM app.staff_role_permissions permission\n          WHERE permission.staff_role_id = staff.custom_role_id AND permission.permission_key = 'members.read')))\n        AND EXISTS (SELECT 1 FROM app.site_assignments assignment WHERE assignment.organization_id = staff.organization_id\n          AND assignment.staff_membership_id = staff.id AND assignment.site_id = site.id AND assignment.revoked_at IS NULL))));\n",
+        "language": "sql",
         "security_definer": true,
         "configuration": [
           "search_path=pg_catalog"
@@ -10398,6 +10629,19 @@
         "arguments": "p_organization_id uuid, p_payment_id uuid, p_period_id uuid, p_site_id uuid, p_original_minor bigint, p_changed_minor bigint, p_reason text",
         "returns": "text",
         "source": "\nDECLARE\n  actor uuid := NULLIF(current_setting('gymtrack.auth_user_id', true), '')::uuid;\n  reason text := btrim(COALESCE(p_reason, ''));\n  period_price bigint;\n  plan_name text;\n  has_offer boolean;\nBEGIN\n  IF actor IS NULL OR NOT private.credential_gate_allows_business_access() THEN\n    RETURN 'denied';\n  END IF;\n\n  PERFORM pg_advisory_xact_lock(hashtextextended(p_organization_id::text, 230026));\n\n  PERFORM 1 FROM app.staff_memberships m\n  WHERE m.organization_id = p_organization_id\n    AND m.auth_user_id = actor\n    AND m.revoked_at IS NULL\n    AND (\n      m.role = 'owner'\n      OR EXISTS (\n        SELECT 1 FROM app.staff_role_permissions granted\n        WHERE granted.staff_role_id = m.custom_role_id\n          AND granted.permission_key = 'payments.price.change'\n      )\n    )\n  FOR SHARE;\n  IF NOT FOUND\n    OR NOT private.can_insert_payment(p_organization_id, p_period_id, p_site_id, actor, now(), NULL)\n  THEN\n    RETURN 'denied';\n  END IF;\n\n  SELECT period.price_minor, COALESCE(NULLIF(btrim(plan.name), ''), 'Abonnement'), period.offer_id IS NOT NULL\n  INTO period_price, plan_name, has_offer\n  FROM app.membership_periods period\n  LEFT JOIN app.memberships membership\n    ON membership.organization_id = period.organization_id\n   AND membership.id = period.membership_id\n  LEFT JOIN app.membership_plans plan\n    ON plan.organization_id = membership.organization_id\n   AND plan.id = membership.membership_plan_id\n  WHERE period.organization_id = p_organization_id\n    AND period.id = p_period_id;\n\n  IF p_payment_id IS NULL\n    OR has_offer\n    OR period_price IS DISTINCT FROM p_original_minor\n    OR p_changed_minor IS NULL\n    OR p_changed_minor <= 0\n    OR p_changed_minor = period_price\n    OR reason = ''\n    OR char_length(reason) > 500\n  THEN\n    RETURN 'conflict';\n  END IF;\n\n  INSERT INTO app.payments (\n    id, organization_id, membership_period_id, line_count, amount_minor, received_at,\n    recorded_by_auth_user_id, collected_site_id, original_price_minor, changed_price_minor, price_change_reason\n  ) VALUES (\n    p_payment_id, p_organization_id, p_period_id, 2, p_changed_minor, now(),\n    actor, p_site_id, period_price, p_changed_minor, reason\n  );\n\n  INSERT INTO app.payment_lines (\n    organization_id, payment_id, position, kind, label, amount_minor, membership_period_id\n  ) VALUES\n    (p_organization_id, p_payment_id, 1, 'membership', plan_name, period_price, p_period_id),\n    (p_organization_id, p_payment_id, 2,\n      CASE WHEN p_changed_minor < period_price THEN 'discount' ELSE 'supplement' END,\n      CASE WHEN p_changed_minor < period_price THEN 'Réduction' ELSE 'Supplément' END,\n      p_changed_minor - period_price, NULL);\n\n  RETURN 'recorded';\nEND\n",
+        "language": "plpgsql",
+        "security_definer": true,
+        "configuration": [
+          "search_path=pg_catalog"
+        ],
+        "runtime_owned": false,
+        "runtime_execute": true
+      },
+      {
+        "name": "record_fee_collection",
+        "arguments": "p_organization_id uuid, p_member_id uuid, p_site_id uuid, p_payment_id uuid, p_period_id uuid, p_pay_membership boolean, p_kind text, p_price_minor bigint, p_starts_on date, p_ends_on date, p_changed_minor bigint, p_reason text, p_fees jsonb, p_mode text",
+        "returns": "text",
+        "source": "\nDECLARE\n  actor uuid := NULLIF(current_setting('gymtrack.auth_user_id', true), '')::uuid;\n  policy app.organization_insurance_settings%ROWTYPE;\n  period app.membership_periods%ROWTYPE;\n  paid_on date;\n  target_day date;\n  previous_end date;\n  expected_start date;\n  expected_end date;\n  membership_minor bigint := 0;\n  change_minor bigint := 0;\n  plan_name text;\n  line_position smallint := 1;\n  fee_row record;\n  choices jsonb;\n  fee_total bigint := 0;\n  fee_count integer;\n  choice jsonb;\n  reason text := btrim(COALESCE(p_reason, ''));\nBEGIN\n  IF actor IS NULL OR NOT private.credential_gate_allows_business_access() THEN RETURN 'denied'; END IF;\n  PERFORM pg_advisory_xact_lock(hashtextextended(p_organization_id::text, 230026));\n  SELECT (now() AT TIME ZONE site.timezone)::date INTO paid_on\n  FROM app.customers member\n  JOIN app.sites site ON site.organization_id = member.organization_id AND site.id = member.site_id\n  JOIN app.organizations organization ON organization.id = member.organization_id AND organization.status = 'active'\n  WHERE member.organization_id = p_organization_id AND member.id = p_member_id AND member.site_id = p_site_id\n    AND member.status = 'active' AND member.archived_at IS NULL\n    AND EXISTS (\n      SELECT 1 FROM app.staff_memberships staff\n      WHERE staff.organization_id = member.organization_id AND staff.auth_user_id = actor AND staff.revoked_at IS NULL\n        AND (staff.role = 'owner' OR (\n          (staff.role = 'manager' OR (\n            EXISTS (SELECT 1 FROM app.staff_role_permissions permission\n              WHERE permission.staff_role_id = staff.custom_role_id AND permission.permission_key = 'payments.collect')\n            AND EXISTS (SELECT 1 FROM app.staff_role_permissions permission\n              WHERE permission.staff_role_id = staff.custom_role_id AND permission.permission_key = 'members.read')\n          )) AND EXISTS (\n            SELECT 1 FROM app.site_assignments assignment\n            WHERE assignment.organization_id = staff.organization_id AND assignment.staff_membership_id = staff.id\n              AND assignment.site_id = p_site_id AND assignment.revoked_at IS NULL\n          )\n        ))\n    );\n  IF NOT FOUND THEN RETURN 'denied'; END IF;\n\n  target_day := paid_on;\n  IF p_period_id IS NOT NULL THEN\n    SELECT * INTO period FROM app.membership_periods\n    WHERE organization_id = p_organization_id AND id = p_period_id AND customer_id = p_member_id AND site_id = p_site_id;\n    IF NOT FOUND OR period.status NOT IN ('expected', 'exempt') OR NOT EXISTS (\n      SELECT 1 FROM app.memberships membership WHERE membership.organization_id = p_organization_id\n        AND membership.id = period.membership_id AND membership.status NOT IN ('cancelled', 'suspended')\n    ) THEN RETURN 'conflict'; END IF;\n    target_day := period.starts_on;\n  END IF;\n\n  IF p_pay_membership IS NULL OR p_payment_id IS NULL OR p_mode IS NULL OR p_mode NOT IN ('membership','debt','standalone')\n    OR (p_mode = 'standalone') IS DISTINCT FROM (p_period_id IS NULL)\n    OR jsonb_typeof(p_fees) IS DISTINCT FROM 'array' THEN RETURN 'conflict'; END IF;\n  fee_count := jsonb_array_length(p_fees);\n  IF fee_count NOT BETWEEN 1 AND 20 THEN RETURN 'conflict'; END IF;\n  choices := private.fee_candidates(p_organization_id,p_site_id,p_member_id,\n    CASE WHEN p_mode = 'membership' THEN period.membership_id ELSE NULL END);\n  IF choices IS NULL THEN RETURN 'denied'; END IF;\n  IF (SELECT count(DISTINCT entry->>'id') FROM jsonb_array_elements(p_fees) entry) <> fee_count\n    THEN RETURN 'conflict'; END IF;\n  FOR fee_row IN SELECT * FROM jsonb_to_recordset(p_fees) AS x(id uuid,quantity integer,\"unitMinor\" bigint,name text)\n  LOOP\n    SELECT candidate INTO choice FROM jsonb_array_elements(choices->'candidates') candidate WHERE candidate->>'id' = fee_row.id::text;\n    IF choice IS NULL OR (NOT (choice->>'repeatable')::boolean AND (choice->>'paid')::boolean)\n      OR fee_row.quantity IS NULL OR fee_row.quantity < 1 OR fee_row.quantity > (CASE WHEN (choice->>'repeatable')::boolean THEN 999 ELSE 1 END)\n      OR fee_row.\"unitMinor\" IS DISTINCT FROM (choice->>'priceMinor')::bigint OR fee_row.name IS DISTINCT FROM choice->>'name'\n      THEN RETURN 'conflict'; END IF;\n    fee_total := fee_total + fee_row.quantity * fee_row.\"unitMinor\";\n  END LOOP;\n  IF p_mode = 'membership' AND EXISTS (\n    SELECT 1 FROM jsonb_array_elements(choices->'candidates') candidate\n    WHERE (candidate->>'required')::boolean\n      AND ((choices->>'first')::boolean OR (NOT (candidate->>'repeatable')::boolean AND (candidate->>'cancelled')::boolean))\n      AND ((candidate->>'repeatable')::boolean OR NOT (candidate->>'paid')::boolean)\n      AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(p_fees) entry WHERE entry->>'id' = candidate->>'id')\n  ) THEN RETURN 'conflict'; END IF;\n\n  IF p_kind IS NOT NULL THEN\n  SELECT * INTO policy FROM app.organization_insurance_settings\n    WHERE organization_id = p_organization_id AND enabled;\n  IF NOT FOUND OR policy.kind IS DISTINCT FROM p_kind OR policy.price_minor IS DISTINCT FROM p_price_minor\n    OR p_pay_membership IS NULL OR p_payment_id IS NULL OR p_starts_on IS NULL THEN RETURN 'conflict'; END IF;\n\n  IF EXISTS (SELECT 1 FROM app.member_insurance_periods\n    WHERE organization_id = p_organization_id AND customer_id = p_member_id AND cancelled_at IS NULL\n      AND starts_on <= target_day AND (ends_on IS NULL OR ends_on >= target_day)) THEN RETURN 'conflict'; END IF;\n  SELECT ends_on INTO previous_end FROM app.member_insurance_periods\n    WHERE organization_id = p_organization_id AND customer_id = p_member_id AND cancelled_at IS NULL\n      AND starts_on <= target_day ORDER BY starts_on DESC, id DESC LIMIT 1;\n  expected_start := CASE WHEN previous_end >= paid_on THEN previous_end + 1 ELSE target_day END;\n  expected_end := CASE policy.kind\n    WHEN 'once' THEN NULL\n    WHEN 'calendar' THEN make_date(EXTRACT(year FROM expected_start)::integer, 12, 31)\n    ELSE CASE WHEN EXTRACT(month FROM expected_start) = 2 AND EXTRACT(day FROM expected_start) = 29\n      THEN (expected_start + interval '1 year')::date ELSE (expected_start + interval '1 year')::date - 1 END\n  END;\n  IF p_starts_on IS DISTINCT FROM expected_start OR p_ends_on IS DISTINCT FROM expected_end\n    OR (previous_end IS NOT NULL AND expected_start <= previous_end)\n    OR EXISTS (SELECT 1 FROM app.member_insurance_periods\n      WHERE organization_id = p_organization_id AND customer_id = p_member_id AND cancelled_at IS NULL\n        AND daterange(starts_on, ends_on, '[]') && daterange(expected_start, expected_end, '[]'))\n    THEN RETURN 'conflict'; END IF;\n\n  ELSE\n    IF p_price_minor IS NOT NULL OR p_starts_on IS NOT NULL OR p_ends_on IS NOT NULL THEN RETURN 'conflict'; END IF;\n  END IF;\n\n  IF p_pay_membership THEN\n    IF p_period_id IS NULL OR NOT private.can_insert_payment(p_organization_id, p_period_id, p_site_id, actor, now(), NULL)\n      OR NOT private.can_insert_period_settlement(p_organization_id, p_period_id) OR period.price_minor <= 0\n      THEN RETURN 'denied'; END IF;\n    membership_minor := period.price_minor;\n    SELECT COALESCE(NULLIF(btrim(plan.name), ''), 'Abonnement') INTO plan_name\n      FROM app.memberships membership JOIN app.membership_plans plan\n        ON plan.organization_id = membership.organization_id AND plan.id = membership.membership_plan_id\n      WHERE membership.organization_id = p_organization_id AND membership.id = period.membership_id;\n    IF NOT FOUND THEN RETURN 'conflict'; END IF;\n    IF p_changed_minor IS NOT NULL THEN\n      IF period.offer_id IS NOT NULL OR p_changed_minor <= 0 OR p_changed_minor = membership_minor\n        OR reason = '' OR char_length(reason) > 500 THEN RETURN 'conflict'; END IF;\n      IF NOT EXISTS (SELECT 1 FROM app.staff_memberships staff\n        WHERE staff.organization_id = p_organization_id AND staff.auth_user_id = actor AND staff.revoked_at IS NULL\n          AND (staff.role = 'owner' OR EXISTS (SELECT 1 FROM app.staff_role_permissions permission\n            WHERE permission.staff_role_id = staff.custom_role_id AND permission.permission_key = 'payments.price.change')))\n        THEN RETURN 'denied'; END IF;\n      change_minor := p_changed_minor - membership_minor;\n    ELSIF p_reason IS NOT NULL THEN RETURN 'conflict';\n    END IF;\n    line_position := CASE WHEN change_minor <> 0 THEN 3 ELSE 2 END;\n  ELSIF p_changed_minor IS NOT NULL OR p_reason IS NOT NULL THEN RETURN 'conflict';\n  END IF;\n\n  INSERT INTO app.payments (id, organization_id, membership_period_id, customer_id, amount_minor, line_count,\n    received_at, recorded_by_auth_user_id, collected_site_id, original_price_minor, changed_price_minor, price_change_reason)\n  VALUES (p_payment_id, p_organization_id, CASE WHEN p_pay_membership THEN p_period_id ELSE NULL END,\n    CASE WHEN p_pay_membership THEN NULL ELSE p_member_id END, membership_minor + change_minor + COALESCE(p_price_minor,0) + fee_total,\n    line_position - 1 + fee_count + CASE WHEN p_kind IS NULL THEN 0 ELSE 1 END,\n    now(), actor, p_site_id, CASE WHEN change_minor <> 0 THEN membership_minor ELSE NULL END, p_changed_minor,\n    CASE WHEN change_minor <> 0 THEN reason ELSE NULL END);\n\n  IF p_pay_membership THEN\n    INSERT INTO app.payment_lines (organization_id,payment_id,position,kind,label,amount_minor,membership_period_id)\n    VALUES (p_organization_id,p_payment_id,1,'membership',plan_name,membership_minor,p_period_id);\n    IF change_minor <> 0 THEN\n      INSERT INTO app.payment_lines (organization_id,payment_id,position,kind,label,amount_minor)\n      VALUES (p_organization_id,p_payment_id,2,CASE WHEN change_minor < 0 THEN 'discount' ELSE 'supplement' END,\n        CASE WHEN change_minor < 0 THEN 'Réduction' ELSE 'Supplément' END,change_minor);\n    END IF;\n    INSERT INTO app.period_settlements (organization_id,membership_period_id,payment_id)\n      VALUES (p_organization_id,p_period_id,p_payment_id);\n  END IF;\n  IF p_kind IS NOT NULL THEN\n  INSERT INTO app.payment_lines (organization_id,payment_id,position,kind,label,amount_minor)\n    VALUES (p_organization_id,p_payment_id,line_position,'insurance','Assurance',p_price_minor);\n  INSERT INTO app.member_insurance_periods (organization_id,customer_id,payment_id,payment_position,kind,price_minor,\n    starts_on,ends_on,source_period_id)\n    VALUES (p_organization_id,p_member_id,p_payment_id,line_position,p_kind,p_price_minor,p_starts_on,p_ends_on,p_period_id);\n    line_position := line_position + 1;\n  END IF;\n  FOR fee_row IN SELECT * FROM jsonb_to_recordset(p_fees) AS x(id uuid,quantity integer,\"unitMinor\" bigint,name text) ORDER BY id\n  LOOP\n    SELECT candidate INTO choice FROM jsonb_array_elements(choices->'candidates') candidate WHERE candidate->>'id' = fee_row.id::text;\n    INSERT INTO app.payment_lines (organization_id,payment_id,position,kind,label,amount_minor)\n      VALUES (p_organization_id,p_payment_id,line_position,'fee',fee_row.name,fee_row.quantity*fee_row.\"unitMinor\");\n    INSERT INTO app.member_fee_payments (organization_id,customer_id,fee_id,payment_id,payment_position,name,quantity,unit_minor,amount_minor,once_only,source_period_id)\n      VALUES (p_organization_id,p_member_id,fee_row.id,p_payment_id,line_position,fee_row.name,fee_row.quantity,fee_row.\"unitMinor\",\n        fee_row.quantity*fee_row.\"unitMinor\",NOT (choice->>'repeatable')::boolean,\n        CASE WHEN p_mode = 'membership' THEN p_period_id ELSE NULL END);\n    line_position := line_position + 1;\n  END LOOP;\n  RETURN 'recorded';\nEND;\n",
         "language": "plpgsql",
         "security_definer": true,
         "configuration": [
@@ -11075,6 +11319,17 @@
       },
       {
         "schema": "app",
+        "table": "member_fee_payments",
+        "name": "check_member_fee_payment",
+        "function": "check_member_fee_payment",
+        "before": true,
+        "row_level": true,
+        "on_insert": true,
+        "enabled": "O",
+        "definition": "CREATE TRIGGER check_member_fee_payment BEFORE INSERT ON app.member_fee_payments FOR EACH ROW EXECUTE FUNCTION private.check_member_fee_payment()"
+      },
+      {
+        "schema": "app",
         "table": "member_insurance_periods",
         "name": "check_member_insurance_payment",
         "function": "check_member_insurance_payment",
@@ -11358,6 +11613,17 @@
         "on_insert": false,
         "enabled": "O",
         "definition": "CREATE TRIGGER payment_replacements_append_only_trigger BEFORE DELETE OR UPDATE ON app.payment_replacements FOR EACH ROW EXECUTE FUNCTION private.reject_financial_history_mutation()"
+      },
+      {
+        "schema": "app",
+        "table": "payment_reversals",
+        "name": "payment_reversal_cancel_fee",
+        "function": "cancel_member_fee_payment",
+        "before": false,
+        "row_level": true,
+        "on_insert": true,
+        "enabled": "O",
+        "definition": "CREATE TRIGGER payment_reversal_cancel_fee AFTER INSERT ON app.payment_reversals FOR EACH ROW EXECUTE FUNCTION private.cancel_member_fee_payment()"
       },
       {
         "schema": "app",
@@ -12737,6 +13003,28 @@
       ],
       "cmd": "SELECT",
       "qual": "(EXISTS ( SELECT 1\n   FROM app.customers customer\n  WHERE ((customer.organization_id = member_archive_events.organization_id) AND (customer.id = member_archive_events.customer_id))))",
+      "with_check": null
+    },
+    {
+      "tablename": "member_fee_payments",
+      "policyname": "credential_gate_business_access",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "gymtrack_runtime"
+      ],
+      "cmd": "ALL",
+      "qual": "( SELECT private.credential_gate_allows_business_access() AS credential_gate_allows_business_access)",
+      "with_check": "( SELECT private.credential_gate_allows_business_access() AS credential_gate_allows_business_access)"
+    },
+    {
+      "tablename": "member_fee_payments",
+      "policyname": "member_fee_select",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "gymtrack_runtime"
+      ],
+      "cmd": "SELECT",
+      "qual": "((organization_id = ANY (( SELECT private.actor_owner_organization_ids() AS actor_owner_organization_ids)::uuid[])) OR (EXISTS ( SELECT 1\n   FROM app.customers customer\n  WHERE ((customer.organization_id = member_fee_payments.organization_id) AND (customer.id = member_fee_payments.customer_id)))))",
       "with_check": null
     },
     {
@@ -14272,6 +14560,15 @@
       {
         "name": "member_archive_events",
         "select": true,
+        "insert": false,
+        "update": false,
+        "delete": false,
+        "insertColumns": [],
+        "updateColumns": []
+      },
+      {
+        "name": "member_fee_payments",
+        "select": false,
         "insert": false,
         "update": false,
         "delete": false,

@@ -829,6 +829,12 @@ export async function inspectCatalog(tx, creatorContract = 'dev') {
             AND p.pronargs = 0 AND p.prorettype = 'trigger'::regtype
             AND p.prosecdef
             AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog'])
+          AND NOT (${history.some(row => row.version === '20261231113000')}
+            AND p.proname IN ('check_member_fee_payment', 'cancel_member_fee_payment')
+            AND pg_get_function_identity_arguments(p.oid) = ''
+            AND p.pronargs = 0 AND p.prorettype = 'trigger'::regtype
+            AND p.prosecdef AND NOT has_function_privilege('gymtrack_runtime', p.oid, 'EXECUTE')
+            AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog'])
           AND NOT (${history.some(row => row.version === '20261231053000')}
             AND p.proname IN ('check_member_insurance_payment', 'cancel_member_insurance_payment')
             AND pg_get_function_identity_arguments(p.oid) = ''
