@@ -152,11 +152,14 @@ test("owner imports a dated row as previous-file coverage and corrects its date"
   const planName = `Reprise ${stamp}`;
   const memberName = `Nora Reprise${stamp}`;
   const memberPhone = phone();
+  let draftId = "";
   const [dates] = acceptance.harness.queryRows(`SELECT
     ((now() AT TIME ZONE 'Africa/Casablanca')::date + 10)::text AS end_date,
-    ((now() AT TIME ZONE 'Africa/Casablanca')::date + 20)::text AS corrected_end_date`);
+    ((now() AT TIME ZONE 'Africa/Casablanca')::date + 20)::text AS corrected_end_date,
+    ((now() AT TIME ZONE 'Africa/Casablanca')::date + 30)::text AS third_end_date`);
   const endDate = String(dates?.end_date);
   const correctedDate = String(dates?.corrected_end_date);
+  const thirdDate = String(dates?.third_end_date);
   const shownDate = (date: string) => date.split("-").reverse().join("/");
   acceptance.harness.adminSql(`
     INSERT INTO app.membership_plans(id, organization_id, name, duration_months, price)
@@ -179,7 +182,7 @@ test("owner imports a dated row as previous-file coverage and corrects its date"
     expect(draftCreated.status()).toBe(201);
     const draft = await draftCreated.json();
     expect(draft).toMatchObject({ status: "draft", totalRows: 1 });
-    const draftId = draft.id as string;
+    draftId = draft.id as string;
     await expect(page.getByRole("heading", { level: 2, name: "Vérifier et corriger les lignes", exact: true })).toBeVisible();
     await expect(page.getByText("Repris de votre ancien fichier · 0 MAD à encaisser", { exact: true })).toBeVisible();
     await expectNoHorizontalOverflow(page);
@@ -237,14 +240,36 @@ test("owner imports a dated row as previous-file coverage and corrects its date"
     await correction.getByRole("button", { name: "Fermer", exact: true }).click();
     await expect(summary.getByText(`Valable jusqu’au ${shownDate(correctedDate)}`, { exact: true })).toBeVisible();
 
+    await summary.getByRole("button", { name: "Corriger la date reprise", exact: true }).click();
+    await expect(correction).toBeVisible();
+    await correction.getByLabel("Nouvelle date de fin", { exact: true }).fill(thirdDate);
+    await correction.getByLabel("Motif de la correction", { exact: true }).fill("Autre papier");
+    await correction.getByRole("button", { name: "Confirmer la correction", exact: true }).click();
+    await expect(correction.getByRole("status").filter({ hasText: "Date reprise corrigée." })).toBeVisible();
+    await expect.poll(() => acceptance.harness.queryRows(`
+      SELECT end_date::text AS end_date, imported_from_file AS imported
+      FROM app.memberships WHERE id = '${membershipId}'
+    `)).toEqual([{ end_date: thirdDate, imported: true }]);
+    await correction.getByRole("button", { name: "Fermer", exact: true }).click();
+    await expect(summary.getByText(`Valable jusqu’au ${shownDate(thirdDate)}`, { exact: true })).toBeVisible();
+
     await page.goto(scoped("/dashboard/history"));
-    const historyRow = page.getByRole("row", { name: /a corrigé la date reprise de l’abonnement/ });
-    await expect(historyRow).toBeVisible();
-    await expect(historyRow).toContainText(`du ${shownDate(endDate)} au ${shownDate(correctedDate)}`);
-    await expect(historyRow).toContainText("Motif : Date du papier");
+    const historyFirstRow = page.getByRole("row", { name: /a corrigé la date reprise de l’abonnement/ })
+      .filter({ hasText: "Motif : Date du papier" });
+    await expect(historyFirstRow).toBeVisible();
+    await expect(historyFirstRow).toContainText(`du ${shownDate(endDate)} au ${shownDate(correctedDate)}`);
+    const historySecondRow = page.getByRole("row", { name: /a corrigé la date reprise de l’abonnement/ })
+      .filter({ hasText: "Motif : Autre papier" });
+    await expect(historySecondRow).toBeVisible();
+    await expect(historySecondRow).toContainText(`du ${shownDate(correctedDate)} au ${shownDate(thirdDate)}`);
     await expectNoHorizontalOverflow(page);
   } finally {
+    const cleanupDraft = draftId ? `
+      DELETE FROM app.staff_notifications WHERE organization_id = '${owner.organizationId}' AND event_key = 'member_import.completed:${draftId}';
+      DELETE FROM app.member_import_drafts WHERE organization_id = '${owner.organizationId}' AND id = '${draftId}';
+    ` : "";
     acceptance.harness.adminSql(`
+      ${cleanupDraft}
       DELETE FROM app.memberships WHERE organization_id = '${owner.organizationId}'
         AND customer_id IN (SELECT id FROM app.customers WHERE organization_id = '${owner.organizationId}' AND phone = '${memberPhone}');
       DELETE FROM app.customers WHERE organization_id = '${owner.organizationId}' AND phone = '${memberPhone}';

@@ -127,9 +127,9 @@ A row has one of four outcomes:
 | `Formule` | `Date de fin` | Outcome |
 | --- | --- | --- |
 | Empty | Empty | Member without membership, 0 MAD to collect |
-| Empty or any formula | Present | Error `PLAN_REQUIRED` until the Owner chooses a plan or removes the date |
-| Present, active plan matched once | Empty | Member without membership; the formula is ignored |
-| Present, active plan matched once | Present | Member covered until that date by an imported membership |
+| Empty, unknown, inactive or duplicated | Present | Error `PLAN_REQUIRED` until the Owner chooses a plan or removes the date |
+| Any text | Empty | Member without membership; the formula is ignored |
+| Matches exactly one active plan | Present | Member covered until that date by an imported membership |
 
 A date needs exactly one active plan in the organization whose trimmed, case-insensitive
 name matches the row's formula. Unknown, inactive or duplicated plan names leave the row in

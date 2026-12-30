@@ -2,6 +2,7 @@ import type { MeContextOrganization } from "@/lib/api/me-context";
 import type { StatusTone } from "@/lib/ui/presentation";
 
 import { parseMemberCode } from "../../../lib/member-code.ts";
+import { IMPORTED_COVERAGE_LABEL } from "../_lib/membership-payment.ts";
 import { canViewDeadlines } from "../_lib/page-access.ts";
 import { customGrantedPermissions } from "../members/contracts.ts";
 import { DATE, UUID } from "./response-fields.ts";
@@ -64,7 +65,7 @@ export type Deadline = {
   imported: boolean;
 };
 
-export const IMPORTED_COVERAGE_LABEL = "Repris de votre ancien fichier";
+export { IMPORTED_COVERAGE_LABEL };
 export const PLAN_UNKNOWN_LABEL = "Formule inconnue";
 
 export function deadlinePaymentLabel(row: Pick<Deadline, "paymentState" | "imported">): string {

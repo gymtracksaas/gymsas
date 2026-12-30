@@ -27,11 +27,12 @@ export function CorrectImportButton({ organizationId, membershipId, expectedEndD
   const [notice, setNotice] = useState("");
   const [done, setDone] = useState(false);
   const [pending, startTransition] = useTransition();
-  const [key] = useState(() => crypto.randomUUID());
+  const [key, setKey] = useState(() => crypto.randomUUID());
   const stale = useRef(false);
   if (!workspace?.canCorrectImport) return null;
 
   function close() {
+    if (done) setKey(crypto.randomUUID());
     setOpen(false);
     setDone(false);
     setNotice("");

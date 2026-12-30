@@ -136,8 +136,10 @@ export function priceFromMinor(minor: string): string {
   return `${digits.slice(0, -2)}.${digits.slice(-2)}`;
 }
 
+export const IMPORTED_COVERAGE_LABEL = "Repris de votre ancien fichier";
+
 export function membershipPaymentText(summary: MembershipSummary): string {
-  if (summary.imported && summary.payment === "unrecorded") return "Repris de votre ancien fichier";
+  if (summary.imported && summary.payment === "unrecorded") return IMPORTED_COVERAGE_LABEL;
   if (summary.payment === "unpaid" && summary.dueAmountMinor !== null) {
     return `${membershipPaymentWords.unpaid} · ${formatMad(summary.dueAmountMinor)}`;
   }
