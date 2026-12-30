@@ -39,6 +39,7 @@ import { MeController } from '../me/me.controller.js';
 import { CREDENTIAL_GATE_EXEMPT, CREDENTIAL_GATE_IN_SERVICE, CREDENTIAL_GATE_IN_TRANSACTION } from './credential-gate.decorator.js';
 import { SessionActivityController } from './session-activity.controller.js';
 import { SupabaseJwtGuard } from './supabase-jwt.guard.js';
+import { writesGatedInTransaction } from '../../test/support/gated-write-routes.js';
 
 const controllers = [
   AccessCheckController, AnnouncementManagementController, AnnouncementsController, ClosuresController, DashboardOverviewController, MemberImportsController, MembersController, MembershipDeadlinesController, MembershipPlansController,
@@ -47,26 +48,6 @@ const controllers = [
   GymDetailsController, SetupChecklistController, GymExportController, GymHistoryController, MessageTextsController, NotificationsController, OwnerSubscriptionController,
 ];
 
-const writesGatedInTransaction = [
-  'AnnouncementManagementController.publish', 'AnnouncementManagementController.withdraw', 'AnnouncementsController.markRead',
-  'CashCommandController.collect', 'CashCommandController.configure', 'CashCommandController.correct',
-  'CashCommandController.policy', 'ClosuresController.create', 'ClosuresController.extend', 'ClosuresController.undo', 'MembersController.archive', 'MembersController.archiveBatch', 'MembersController.bringBack', 'MembersController.keepMember', 'MembersController.notifyLimitReached', 'MembersController.create', 'MembersController.moveSite', 'MembersController.patch',
-  'MembersController.register', 'MemberImportsController.cancelDraft', 'MemberImportsController.confirmImport',
-  'MemberImportsController.continueImport', 'MemberImportsController.createDraft', 'MemberImportsController.getImportResult',
-  'MemberImportsController.getImportUndoPreview', 'MemberImportsController.patchRow', 'MemberImportsController.saveDraft',
-  'MemberImportsController.undoImport', 'MemberImportsController.updateSelection',
-  'MembershipDeadlinesController.confirmReminder', 'MembershipDeadlinesController.renew', 'MembershipPeriodsController.create',
-  'MembershipPlansController.create', 'MembershipPlansController.patch', 'MembershipsController.cancelUnpaid', 'MembershipsController.correctImport', 'MembershipsController.create',
-  'MembershipsController.patch', 'MembershipsController.record', 'MembershipsController.settle', 'MessageTextsController.restore', 'MessageTextsController.save', 'NotificationsController.markAllRead', 'NotificationsController.markRead', 'SitesController.create', 'SitesController.edit',
-  'StaffController.confirmAssignment', 'StaffController.create', 'StaffController.deactivate',
-  'StaffController.previewAssignment', 'StaffController.reissueCredential', 'StaffController.resetCashPin', 'StaffRolesController.confirmEdit',
-  'StaffRolesController.create', 'StaffRolesController.previewEdit',
-  'ProfilePhotosController.writeMember', 'ProfilePhotosController.removeMember',
-  'GymDetailsController.update', 'GymExportController.create', 'SetupChecklistController.update',
-  'ProfilePhotosController.writeOwn', 'ProfilePhotosController.removeOwn',
-  'ProfilePhotosController.writeOrganization', 'ProfilePhotosController.removeOrganization',
-  'SessionActivityController.renew',
-];
 
 const guardGated: string[] = [];
 
