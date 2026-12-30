@@ -90,8 +90,9 @@ describe('implemented actions registry', () => {
         'payments.summary.read',
         'periods.generate',
         'periods.read',
+        'receipts.find',
       ]),
     );
-    expect(implementedActions.length).toBe(gym82Copy.length + 12);
+    expect(implementedActions.length).toBe(gym82Copy.length + 13);
   });
 });

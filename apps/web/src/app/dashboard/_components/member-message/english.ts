@@ -39,3 +39,5 @@ export const insuranceEnglish = {
 };
 
 export const receiptSnapshotEnglish = { namesCopiedOn: 'Names copied on', collector: 'Collected by' };
+
+export const detailedReceiptEnglish = { cancelled: "Cancelled", replacement: "Replacement receipt", collector: "Collected by", free: "Free membership", copied: "Names copied on" };

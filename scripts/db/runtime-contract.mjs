@@ -357,6 +357,7 @@ reviewedSelectColumns['20261231133000'] = {
   'app.payment_receipts': ['organization_id','payment_id','receipt_number','member_id','member_name','member_first_name','member_last_name','member_code','gym_name','collected_site_id','site_name','collector_name','source_period_id','plan_name','period_start','period_end','membership_free','names_copied_on'],
 };
 reviewedSelectColumns['20261231133100'] = reviewedSelectColumns['20261231133000'];
+reviewedSelectColumns['20261231153000'] = reviewedSelectColumns['20261231133100'];
 
 
 

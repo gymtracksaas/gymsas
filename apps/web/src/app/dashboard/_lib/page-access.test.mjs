@@ -47,25 +47,30 @@ test("Owner, legacy manager, and Caissier-equivalent custom role keep today's pe
     "memberships",
     "plans",
     "deadlines",
+    "receipts",
   ]);
   assert.deepEqual(allowedWorkspacePages(org({ role: "manager", status: "suspended" })), [
     "dashboard",
     "members",
     "memberships",
     "plans",
+    "receipts",
   ]);
-  const caissier = custom(["members.read", "memberships.read", "plans.read", "periods.read", "payments.collect"]);
+  const caissier = custom(["members.read", "memberships.read", "plans.read", "periods.read", "payments.collect", "receipts.find"]);
   assert.deepEqual(allowedWorkspacePages(caissier), [
     "dashboard",
     "members",
     "memberships",
     "plans",
     "deadlines",
+    "receipts",
   ]);
 });
 
 test("Limited custom roles see only pages backed by their permissions", () => {
   assert.deepEqual(allowedWorkspacePages(custom([])), ["dashboard"]);
+  assert.deepEqual(allowedWorkspacePages(custom(["receipts.find"])), ["dashboard", "receipts"]);
+  assert.deepEqual(allowedWorkspacePages(custom(["payments.read","periods.read"])), ["dashboard", "receipts"]);
   assert.deepEqual(allowedWorkspacePages(custom(["payments.summary.read"])), ["dashboard"]);
   assert.deepEqual(allowedWorkspacePages(custom(["members.read"])), ["dashboard", "members"]);
   assert.deepEqual(allowedWorkspacePages(custom(["memberships.read"])), ["dashboard", "memberships"]);

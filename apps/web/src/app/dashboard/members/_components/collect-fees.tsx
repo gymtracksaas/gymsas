@@ -2,6 +2,8 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
+import { ReceiptShare } from "../../receipts/receipt-share";
+import { detailedReceiptText } from "../../receipts/contracts";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { formatMad } from "@/lib/format";
@@ -46,6 +48,10 @@ export function CollectFees({ organizationId, memberId, siteId, cashPinRequired 
       <p className="font-semibold">Reçu d’encaissement · {formatMad(receipt.amountMinor)}</p>
       {receipt.fees.map(fee => <p key={fee.id}>{fee.name} · {fee.quantity} × {formatMad(fee.unitMinor)} = {formatMad(fee.amountMinor)}</p>)}
       <p className="break-all">Reçu {receipt.receiptNumber ?? receipt.id}</p>
+      {receipt.detail ? <>
+        <p className="whitespace-pre-wrap break-words">{detailedReceiptText(receipt.detail)}</p>
+        <ReceiptShare organizationId={organizationId} receipt={receipt.detail} immediate />
+      </> : null}
       <Button type="button" size="operational" onClick={() => router.refresh()}>Terminer</Button>
     </div> : <>
       {quote && <FeeChoice choice={choice} canCollect disabled={pending || !!locked} />}

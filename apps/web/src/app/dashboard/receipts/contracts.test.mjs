@@ -1,0 +1,43 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { parseDetailedReceipt, detailedReceiptText, receiptPageValidator, isReceiptNumber } from "./contracts.ts";
+import { isLongMessage, whatsappHref } from "../_components/member-message/link.ts";
+
+const id="00000000-0000-4000-8000-000000000001";
+const line=(kind,label,amountMinor,quantity=1,unitMinor=amountMinor)=>({kind,label,amountMinor,quantity,unitMinor,startsOn:null,endsOn:null});
+const receipt={receiptNumber:"100",memberId:id,paymentId:id,memberName:"Salma",memberCode:"100",gymName:"Atlas",siteName:"Casa",collectorName:"Karim",
+  planName:"Mensuel",periodStart:"2026-12-01",periodEnd:"2026-12-31",membershipFree:false,membershipPaid:true,namesCopiedOn:null,
+  amountMinor:"30000",recordedAt:"2026-12-30T12:00:00Z",receivedAt:"2026-12-30T12:00:00Z",timezone:"Africa/Casablanca",cancelledAt:null,replacementNumber:null,phone:"+212612345678",
+  lines:[line("membership","Mensuel","20000"),line("discount","Réduction","-5000"),line("insurance","Assurance","10000"),line("fee","Inscription","5000")]};
+test("sums four saved lines, keeps the signed discount and puts cancellation first",()=>{
+  const parsed=parseDetailedReceipt(receipt);
+  const text=detailedReceiptText(parsed);
+  assert.match(text,/200,00/);
+  assert.match(text,/−50,00/);
+  assert.match(text,/300,00/);
+  const cancelled=detailedReceiptText(parseDetailedReceipt({...receipt,cancelledAt:receipt.recordedAt,replacementNumber:"101"}));
+  assert.match(cancelled,/^Annulé/);
+  assert.match(cancelled,/remplacement 101/);
+  assert.throws(()=>parseDetailedReceipt({...receipt,amountMinor:"29999"}));
+});
+test("shows free membership dates as information and never adds it to fees",()=>{
+  const value=parseDetailedReceipt({...receipt,membershipFree:true,membershipPaid:false,amountMinor:"15000",lines:receipt.lines.slice(2)});
+  const text=detailedReceiptText(value);
+  assert.match(text,/Abonnement gratuit/);
+  assert.match(text,/01\/12\/2026/);
+  assert.match(text,/150,00/);
+});
+test("bounds results to the requested number or selected member with monotonic cursor",()=>{
+  assert.deepEqual(receiptPageValidator({number:"100"})({items:[receipt],nextBefore:null}).items.map(item=>item.receiptNumber),["100"]);
+  assert.throws(()=>receiptPageValidator({number:"101"})({items:[receipt],nextBefore:null}));
+  assert.throws(()=>receiptPageValidator({memberId:id})({items:[receipt,receipt],nextBefore:null}));
+  for(const number of ["10","0100","2026-12-30","9223372036854775808"]) assert.equal(isReceiptNumber(number),false);
+});
+test("long text retains every saved line and is recognised for manual paste",()=>{
+  const lines=Array.from({length:23},(_,i)=>line("fee",String(i)+" ü".repeat(110),"100"));
+  const value=parseDetailedReceipt({...receipt,lines,amountMinor:"2300",membershipPaid:false});
+  const text=detailedReceiptText(value);
+  assert.ok(text.includes(lines.at(-1).label));
+  assert.equal(isLongMessage(value.phone,text),true);
+  assert.ok(whatsappHref(value.phone,"").length<100);
+});

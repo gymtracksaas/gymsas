@@ -32,6 +32,75 @@ info:
     and errors are never wrapped.
 security: [{bearerAuth: []}]
 paths:
+  /receipts:
+    parameters: [{$ref: '#/components/parameters/Organization'}]
+    get:
+      operationId: findNumberedReceipts
+      description: |
+        Exactly one complete receipt number or one member UUID. Member search requires
+        members.read; a before cursor is only accepted with memberId. Original
+        collection-site scope applies. Unknown and inaccessible numbers both return
+        empty items. No aggregate or general payment listing.
+      parameters:
+        - {in: query, name: number, schema: {type: string, pattern: '^[1-9][0-9]{2,18}$'}}
+        - {in: query, name: memberId, schema: {type: string, format: uuid}}
+        - {in: query, name: before, schema: {type: string, pattern: '^[1-9][0-9]{2,18}$'}}
+      responses:
+        '200':
+          description: Bounded receipt detail page; 1 for exact number or 25 for member.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, nextBefore]
+                properties:
+                  items:
+                    type: array
+                    maxItems: 25
+                    items:
+                      type: object
+                      required: [receiptNumber, paymentId, memberId, memberName, memberCode, gymName, siteName, collectorName, planName, periodStart, periodEnd, membershipFree, membershipPaid, namesCopiedOn, amountMinor, recordedAt, receivedAt, timezone, cancelledAt, replacementNumber, phone, lines]
+                      properties:
+                        receiptNumber: {type: string}
+                        paymentId: {type: string, format: uuid}
+                        memberId: {type: string, format: uuid}
+                        memberName: {type: string}
+                        memberCode: {type: string}
+                        gymName: {type: string}
+                        siteName: {type: string}
+                        collectorName: {type: string}
+                        planName: {type: [string, 'null']}
+                        periodStart: {type: [string, 'null'], format: date}
+                        periodEnd: {type: [string, 'null'], format: date}
+                        membershipFree: {type: boolean}
+                        membershipPaid: {type: boolean}
+                        namesCopiedOn: {type: [string, 'null'], format: date}
+                        amountMinor: {type: string}
+                        recordedAt: {type: string, format: date-time}
+                        receivedAt: {type: string, format: date-time}
+                        timezone: {type: string}
+                        cancelledAt: {type: [string, 'null'], format: date-time}
+                        replacementNumber: {type: [string, 'null']}
+                        phone: {type: [string, 'null']}
+                        lines:
+                          type: array
+                          minItems: 1
+                          maxItems: 24
+                          items:
+                            type: object
+                            required: [kind, label, quantity, unitMinor, amountMinor, startsOn, endsOn]
+                            properties:
+                              kind: {enum: [membership, discount, supplement, insurance, fee]}
+                              label: {type: string}
+                              quantity: {type: integer, minimum: 1}
+                              unitMinor: {type: string}
+                              amountMinor: {type: string}
+                              startsOn: {type: [string, 'null'], format: date}
+                              endsOn: {type: [string, 'null'], format: date}
+                  nextBefore: {type: [string, 'null']}
+        '400': {description: Invalid or ambiguous query}
+        '401': {description: Authentication required}
+        '403': {description: Missing organization or receipt permission}
   /membership-periods:
     parameters: [{$ref: '#/components/parameters/Organization'}]
     get:

@@ -100,6 +100,7 @@ export default async function PaymentsPage({ searchParams }: PageParams) {
             description="Tous les encaissements de la salle. Filtrez par site, encaisseur et date d’encaissement."
             headingId="payments-heading"
             title="Caisse"
+            actions={<ActionLink emphasis="secondary" href={`/dashboard/receipts?organization=${organizationId}`}>Retrouver un reçu</ActionLink>}
           />
 
           <LiveFilterForm manual key={JSON.stringify([organizationId, workspace.user.id, projected?.ok ? projected.data.accessFingerprint : null, filters.siteId, selectedAuthUserId])} className={filterBarClass}>
@@ -166,7 +167,7 @@ function LedgerRow({ item, organizationId, siteName, timeZone, canReverse }: {
     <tr aria-label={`${formatMad(item.amountMinor)} · ${received}`} className={phoneRows.row}>
       <td className={`${phoneRows.cell} ${phoneRows.wide} sm:whitespace-nowrap`}><time dateTime={item.receivedAt}>{received}</time></td>
       <td className={`${phoneRows.cell} font-semibold tabular-nums max-sm:order-first max-sm:text-base sm:text-right sm:whitespace-nowrap`}>{formatMad(item.amountMinor)}
-        {item.receiptNumber ? <span className="block text-xs font-normal text-muted-foreground">Reçu {item.receiptNumber}</span> : null}
+        {item.receiptNumber ? <Link className="block text-xs font-normal underline" href={`/dashboard/receipts?organization=${organizationId}&number=${item.receiptNumber}`} prefetch={false}>Reçu {item.receiptNumber}</Link> : null}
         {item.insuranceAmountMinor ? <span className="block text-xs font-normal text-muted-foreground">
           Assurance : {formatMad(item.insuranceAmountMinor)}
           {item.membershipId ? <> · Abonnement : {formatMad((BigInt(item.amountMinor) - BigInt(item.insuranceAmountMinor) - feesTotal(item.fees)).toString())}</> : null}

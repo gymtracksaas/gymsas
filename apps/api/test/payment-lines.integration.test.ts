@@ -167,6 +167,40 @@ describe('payment lines on real PostgreSQL', () => {
     expect(await paymentsAndLines(admin, gym)).toEqual({ payments: 0, lines: 0 });
   });
 
+  it('finds only a full receipt or a selected member, respecting live site and role access and cancellation', async () => {
+    const gym = await createGym(admin), other = await createGym(admin);
+    const saved = await send(gym, '/members/register-and-collect', registration(gym,'cash',{phone:'+212612345678'})).expect(201);
+    const remote = await send(gym, '/members/register-and-collect', registration(gym,'cash',{siteId:gym.rabat,lastName:'Autre'})).expect(201);
+    const memberId = saved.body.member.id;
+    const search = (actor: string, query: string, org = gym.org) => memberApi(app,actor,org).get('/receipts?' + query);
+    const owner = await search(gym.owner,'number=100').expect(200);
+    expect(owner.body).toMatchObject({items:[{receiptNumber:'100',memberId,amountMinor:'30000',memberName:'Salma Idrissi',lines:[{kind:'membership',amountMinor:'30000',quantity:1}],phone:'+212612345678'}],nextBefore:null});
+    expect((await search(gym.manager,'number=100').expect(200)).body.items).toHaveLength(1);
+    const unknown = await search(gym.manager,'number=999').expect(200);
+    expect((await search(gym.manager,'number=' + remote.body.receipt.receiptNumber).expect(200)).body).toEqual(unknown.body);
+    for (const query of ['','number=10','date=2026-12-01','number=100&number=101','number=100&memberId='+memberId])
+      await search(gym.owner,query).expect(400);
+    await search(other.owner,'number=100').expect(403);
+    expect((await search(gym.owner,'memberId='+memberId).expect(200)).body.items).toHaveLength(1);
+    const actor=randomUUID(), role=randomUUID(), staff=randomUUID();
+    await admin`INSERT INTO auth.users(id) VALUES (${actor})`;
+    await admin`INSERT INTO app.staff_roles(id,organization_id,name,catalog_version) VALUES (${role},${gym.org},'Recherche reçus',1)`;
+    await admin`INSERT INTO app.staff_role_permissions(staff_role_id,permission_key) VALUES (${role},'members.read')`;
+    await admin`INSERT INTO app.staff_memberships(id,organization_id,auth_user_id,role,custom_role_id) VALUES (${staff},${gym.org},${actor},NULL,${role})`;
+    await admin`INSERT INTO app.site_assignments(organization_id,staff_membership_id,site_id) VALUES (${gym.org},${staff},${gym.casa})`;
+    await search(actor,'number=100').expect(403);
+    await admin`INSERT INTO app.staff_role_permissions(staff_role_id,permission_key) VALUES (${role},'receipts.find')`;
+    expect((await search(actor,'number=100').expect(200)).body.items).toHaveLength(1);
+    await memberApi(app,actor,gym.org).get('/payments?limit=10&offset=0').expect(403);
+    await admin`DELETE FROM app.staff_role_permissions WHERE staff_role_id=${role} AND permission_key='members.read'`;
+    await search(actor,'memberId='+memberId).expect(403);
+    expect((await search(actor,'number=100').expect(200)).body.items[0].phone).toBeNull();
+    await send(gym,'/payments/'+saved.body.receipt.paymentId+'/reversals',{reason:'Secret motif interne'}).expect(201);
+    const cancelled=(await search(actor,'number=100').expect(200)).body.items[0];
+    expect(cancelled.cancelledAt).toBeTruthy();
+    expect(JSON.stringify(cancelled)).not.toContain('Secret motif interne');
+  });
+
   it('numbers every gym from 100 and keeps receipt names through retries, changes and cancellation', async () => {
     const gym = await createGym(admin), other = await createGym(admin);
     await admin`UPDATE app.staff_memberships SET display_name='Karim' WHERE organization_id=${gym.org} AND auth_user_id=${gym.owner}`;
@@ -648,5 +682,25 @@ describe('receipt numbering migration on existing payments', () => {
     expect(await admin`SELECT member_name AS name,names_copied_on IS NOT NULL AS copied FROM app.payment_receipts WHERE payment_id=${p1}`).toEqual([{name:'Lina Fassi',copied:true}]);
     const next=await payOldWay(admin,gym,(await createPeriod(admin,gym)).period);
     expect(await admin`SELECT receipt_number::int AS number,names_copied_on AS copied FROM app.payment_receipts WHERE payment_id=${next}`).toEqual([{number:102,copied:null}]);
+  });
+});
+
+describe('receipt permission upgrade', () => {
+  let harness: CustomerPostgresHarness;
+  beforeAll(async () => { harness = await startCustomerPostgres({ isolation:'cluster', throughVersion:'20261231133100' }); },180000);
+  afterAll(async () => { await harness?.close(); });
+  it('adds the new right to the untouched preset, not to an edited or differently named role', async () => {
+    const admin = harness.admin, gym = await createGym(admin), second = await createGym(admin);
+    const preset = ['members.create','members.read','memberships.create','memberships.read','payments.collect','periods.generate','periods.read','plans.read'];
+    const exact = randomUUID(), edited = randomUUID(), named = randomUUID();
+    await admin`INSERT INTO app.staff_roles(id,organization_id,name,catalog_version) VALUES
+      (${exact},${gym.org},'Caissier',1),(${edited},${second.org},'Caissier',1),(${named},${gym.org},'Accueil',1)`;
+    for (const key of preset) {
+      await admin`INSERT INTO app.staff_role_permissions(staff_role_id,permission_key) VALUES (${exact},${key}),(${edited},${key}),(${named},${key})`;
+    }
+    await admin`INSERT INTO app.staff_role_permissions(staff_role_id,permission_key) VALUES (${edited},'members.update')`;
+    await applyCustomerMigrations(admin,{afterVersion:'20261231133100',throughVersion:'20261231153000'});
+    expect(await admin`SELECT staff_role_id AS id FROM app.staff_role_permissions WHERE permission_key='receipts.find' ORDER BY staff_role_id`)
+      .toEqual([{id:exact}]);
   });
 });

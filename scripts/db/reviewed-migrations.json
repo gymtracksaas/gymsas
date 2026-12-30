@@ -96,5 +96,13 @@
       "ALTER TABLE DROP"
     ],
     "reason": "Replaces only the two line count and position CHECK constraints under their original names in the same transaction, widening 1–20 to 1–23 for up to twenty selected fees plus membership, insurance and one adjustment. No table, column, data, sum check or immutability trigger is removed or rewritten. Adds empty paid fee snapshot table and scoped functions with read-only runtime access to snapshots. Real PostgreSQL tests confirm existing and mixed payments, reversal and concurrency; no deployment is authorized by this review."
+  },
+  "20261231153000_receipt_search.sql": {
+    "checksum": "77de08b35362756794d48daf4d9f9d7f9643098b5359120e6fe951a54128a844",
+    "risks": [
+      "DROP",
+      "ALTER TABLE DROP"
+    ],
+    "reason": "Replaces the staff permission CHECK with the same existing values plus receipts.find. Adds the permission only to precisely matching Caissier presets, leaving edited and other roles unchanged. Adds a bounded, credential-checked, tenant and site scoped read-only receipt search function, with no data removal, payment rewrite, or broad payment permission."
   }
 }

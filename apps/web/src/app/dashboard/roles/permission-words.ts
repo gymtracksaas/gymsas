@@ -64,6 +64,11 @@ const PERMISSIONS: Readonly<Record<string, PermissionWords>> = {
     label: "Voir les encaissements",
     explanation: "Voir les encaissements des sites attribués et leurs reçus.",
   },
+  "receipts.find": {
+    label: "Retrouver un reçu",
+    explanation: "Retrouver un reçu des sites attribués par son numéro complet, ou par membre avec le droit de voir les membres.",
+    limitation: "Ne donne ni liste d’encaissements, ni recherche par date ou collecteur, ni totaux.",
+  },
   "payments.collect": {
     label: "Encaisser en espèces",
     explanation: "Enregistrer un paiement en espèces sur un site attribué.",

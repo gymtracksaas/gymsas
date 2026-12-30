@@ -7,6 +7,7 @@ import { FirstOwnerController } from '../admin-approval/first-owner.controller.j
 import { AdminLifecycleController } from '../admin-lifecycle/admin-lifecycle.controller.js';
 import { AdminProvisioningController } from '../admin-provisioning/admin-provisioning.controller.js';
 import { OwnerInvitationsController } from '../owner-invitations/owner-invitations.controller.js';
+import { ReceiptSearchController } from '../payments/receipt-search.controller.js';
 import { FeesController } from '../fees/fees.controller.js';
 import { GymDetailsController } from '../gym-details/gym-details.controller.js';
 import { SetupChecklistController } from '../setup-checklist/setup-checklist.controller.js';
@@ -46,7 +47,7 @@ import { writesGatedInTransaction } from '../../test/support/gated-write-routes.
 
 const controllers = [
   AccessCheckController, AnnouncementManagementController, AnnouncementsController, ClosuresController, DashboardOverviewController, FeesController, MemberImportsController, MembersController, MembershipDeadlinesController, MembershipPlansController,
-  MembershipsController, CashCommandController, MembershipPeriodsController, PaymentsController,
+  MembershipsController, CashCommandController, MembershipPeriodsController, PaymentsController, ReceiptSearchController,
   SitesController, StaffRolesController, StaffController, ProfilePhotosController, SessionActivityController,
   GymDetailsController, SetupChecklistController, GymExportController, GymHistoryController, MessageTextsController, NotificationsController, OffersController, OwnerSubscriptionController,
 ];

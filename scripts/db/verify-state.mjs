@@ -887,6 +887,12 @@ export async function inspectCatalog(tx, creatorContract = 'dev') {
             AND p.pronargs = 4 AND p.pronargdefaults = 0 AND NOT p.proretset
             AND p.prorettype = 'jsonb'::regtype AND p.prosecdef AND p.provolatile = 'v'
             AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog'])
+          AND NOT (${history.some(row => row.version === '20261231153000')}
+            AND p.proname = 'find_payment_receipts'
+            AND pg_get_function_identity_arguments(p.oid) = 'p_organization_id uuid, p_number bigint, p_member_id uuid, p_before bigint, p_limit integer'
+            AND p.pronargs = 5 AND p.pronargdefaults = 0 AND p.proretset
+            AND p.prorettype = 'jsonb'::regtype AND p.prosecdef AND p.provolatile = 's'
+            AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog'])
           AND NOT (${history.some(row => row.version === '20261228024000')}
             AND p.proname = 'payment_receipt_details'
             AND pg_get_function_identity_arguments(p.oid) = 'p_organization_id uuid, p_payment_ids uuid[]'

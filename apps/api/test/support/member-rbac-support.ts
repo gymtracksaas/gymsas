@@ -1,3 +1,5 @@
+import { ReceiptSearchController } from '../../src/payments/receipt-search.controller.js';
+import { ReceiptSearchService } from '../../src/payments/receipt-search.js';
 import { FeesController } from '../../src/fees/fees.controller.js';
 import { FeesService } from '../../src/fees/fees.service.js';
 import { CredentialGateService } from '../../src/auth/credential-gate.service.js';
@@ -149,7 +151,7 @@ export async function buildRbacTestApp(options: {
       CashCommandController,
       MessageTextsController,
       OffersController,
-      FeesController,
+      FeesController, ReceiptSearchController,
       StaffController,
       MeController,
     ],
@@ -168,6 +170,7 @@ export async function buildRbacTestApp(options: {
       { provide: MemberAutoArchiveService, useValue: new MemberAutoArchiveService(database, config) },
       { provide: MembershipDeadlinesService, useValue: new MembershipDeadlinesService(database, rollout) },
       { provide: MessageTextsService, useValue: new MessageTextsService(database, new CredentialGateService(database), rollout) },
+      { provide: ReceiptSearchService, useValue: new ReceiptSearchService(database, rollout) },
       { provide: FeesService, useValue: new FeesService(database, rollout) },
       { provide: OffersService, useValue: new OffersService(database, new CredentialGateService(database), rollout) },
       { provide: RenewalService, useValue: new RenewalService(database, rollout) },

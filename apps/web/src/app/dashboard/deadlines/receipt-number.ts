@@ -18,6 +18,7 @@ export function receiptSnapshotFields(row: Record<string,unknown>) {
   return { ...receiptNumberField(row.receiptNumber),
     ...(typeof row.gymName === "string" && row.gymName.trim() ? { gymName: row.gymName } : {}),
     ...(typeof row.collectorName === "string" && row.collectorName.trim() ? { collectorName: row.collectorName } : {}),
+    ...(row.membershipFree === true ? { membershipFree: true } : {}),
     ...(typeof namesCopiedOn === "string" ? { namesCopiedOn } : {}) };
 }
 

@@ -79,3 +79,8 @@ that is still valid.
 A stored grant gives no access until `RBAC_CUSTOM_ROLE_ACTIONS` activates the same
 action. `apps/api/src/authorization/implemented-actions.ts` lists the actions bound to
 a route. Announcement reading is the [one exception](announcements.md#reading).
+
+The site-bound `receipts.find` permission allows exact number or selected-member
+receipt search, without payment lists, totals or cancellation. Selected-member
+search requires `members.read`. The migration grants it only to the untouched
+eight-right Caissier preset; edited or differently named roles retain their grants.

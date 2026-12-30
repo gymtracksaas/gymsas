@@ -8,6 +8,7 @@ export const WORKSPACE_PAGE_KEYS = [
   "promotions",
   "deadlines",
   "payments",
+  "receipts",
   "sites",
   "staff",
   "announcements",
@@ -29,6 +30,7 @@ const WORKSPACE_PAGE_LABELS: Record<WorkspacePageKey, string> = {
   promotions: "Promotions",
   deadlines: "Échéances",
   payments: "Caisse",
+  receipts: "Reçus",
   sites: "Sites",
   staff: "Équipe",
   announcements: "Annonces",
@@ -79,6 +81,12 @@ export function canViewDeadlines(organization: MeContextOrganization): boolean {
   );
 }
 
+export function canFindReceipts(organization: MeContextOrganization): boolean {
+  return organization.role === "owner" || organization.role === "manager" ||
+    customRoleHoldsAll(organization, ["receipts.find"]) ||
+    customRoleHoldsAll(organization, ["payments.read", "periods.read"]);
+}
+
 export function canOpenWorkspacePage(
   organization: MeContextOrganization,
   page: WorkspacePageKey,
@@ -96,6 +104,8 @@ export function canOpenWorkspacePage(
       return canViewDeadlines(organization);
     case "closures":
       return canViewClosures(organization);
+    case "receipts":
+      return canFindReceipts(organization);
     case "promotions":
     case "payments":
     case "sites":

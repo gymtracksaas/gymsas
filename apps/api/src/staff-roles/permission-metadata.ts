@@ -56,6 +56,7 @@ const metadata: Readonly<Record<PermissionKey, PermissionMetadata>> =
     'payments.read': { label: 'View payments', group: 'billing' },
     'payments.collect': { label: 'Record cash payments', group: 'billing' },
     'payments.price.change': { label: 'Change the price of a membership', group: 'billing' },
+    'receipts.find': { label: 'Find a receipt', group: 'billing' },
     'payments.summary.read': { label: 'View payment summaries', group: 'billing' },
     'closures.manage': { label: 'Announce closures and extend memberships', group: 'memberships' },
   });
@@ -144,6 +145,7 @@ const requirements: Readonly<Record<PermissionKey, PermissionRequirement>> =
       requires: ['payments.collect', 'periods.read', 'memberships.read', 'members.read'],
       limitation: null,
     },
+    'receipts.find': { requires: [], limitation: 'Exact receipt number or selected member only; no payment list or cash totals.' },
     'payments.summary.read': { requires: [], limitation: null },
     'closures.manage': { requires: [], limitation: null },
   });
