@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { zipEntries } from '../../test/support/zip-entries.js';
+import { csvRecords, zipEntries } from '../../test/support/zip-entries.js';
 import { ZipArchive } from './zip-archive.js';
 
 const createdAt = new Date('2026-12-29T10:20:30Z');
@@ -17,6 +17,11 @@ describe('ZIP archive', () => {
     expect(entries.get('équipe.csv')).toBe('Prénom;سارة\r\n');
     expect(entries.get('vide.csv')).toBe('');
     expect(entries.get('grand.csv')?.split('\r\n')).toHaveLength(5_001);
+  });
+
+  it('reads every cell including escaped quotes, semicolons and multi-line values', () => {
+    expect(csvRecords('\uFEFF"Nom";"Note"\r\n"A""B";"C;\r\nD"\r\n')).toEqual([{Nom:'A"B',Note:'C;\r\nD'}]);
+    expect(()=>csvRecords('\uFEFF"Nom"\r\n"Broken')).toThrow('Unterminated CSV cell');
   });
 
   it('refuses a file that passes the size limit', async () => {

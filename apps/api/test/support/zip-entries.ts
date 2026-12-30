@@ -26,14 +26,34 @@ export function zipEntries(bytes: Buffer): Map<string, string> {
 
 export function csvRecords(csv: string): Array<Record<string, string>> {
   if (!csv.startsWith('\uFEFF')) throw new Error('Missing byte order mark');
-  const rows: string[][] = [[]];
-  for (const [, cell = '', separator] of csv.slice(1).matchAll(/"((?:[^"]|"")*)"(;|\r\n)/g)) {
-    rows.at(-1)?.push(cell.replaceAll('""', '"'));
-    if (separator === '\r\n') rows.push([]);
+  let cursor = 1;
+  let columns: string[] | undefined;
+  const records: Array<Record<string,string>> = [];
+  while (cursor < csv.length) {
+    const values: string[] = [];
+    while (true) {
+      if (csv[cursor++] !== '"') throw new Error('Invalid CSV cell');
+      const start = cursor;
+      let end = csv.indexOf('"',cursor);
+      let escaped = false;
+      while (end !== -1 && csv[end+1] === '"') {
+        escaped = true;
+        end = csv.indexOf('"',end+2);
+      }
+      if (end === -1) throw new Error('Unterminated CSV cell');
+      const value = csv.slice(start,end);
+      values.push(escaped ? value.replaceAll('""','"') : value);
+      cursor = end+1;
+      if (csv[cursor] === ';') { cursor++; continue; }
+      if (csv[cursor] !== '\r' || csv[cursor+1] !== '\n') throw new Error('Invalid CSV row ending');
+      cursor += 2;
+      break;
+    }
+    if (!columns) { columns = values; continue; }
+    if (values.length !== columns.length) throw new Error(`Expected ${columns.length} cells, received ${values.length}`);
+    const row: Record<string,string> = {};
+    for(let index=0;index<columns.length;index++) row[columns[index]!] = values[index]!;
+    records.push(row);
   }
-  const [columns = [], ...records] = rows.slice(0, -1);
-  return records.map((cells) => {
-    if (cells.length !== columns.length) throw new Error(`Expected ${columns.length} cells, received ${cells.length}`);
-    return Object.fromEntries(columns.map((column, index) => [column, cells[index] ?? '']));
-  });
+  return records;
 }

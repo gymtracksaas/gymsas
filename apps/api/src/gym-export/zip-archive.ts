@@ -41,7 +41,7 @@ export class ZipArchive {
         yield chunk;
       }
     }
-    await pipeline(Readable.from(bytes()), createDeflateRaw(), async (source: AsyncIterable<Buffer>) => {
+    await pipeline(Readable.from(bytes()), createDeflateRaw({ level: 3 }), async (source: AsyncIterable<Buffer>) => {
       for await (const chunk of source) {
         packedLength += chunk.length;
         if (packedLength > maxPacked) throw new CustomerDomainError('GYM_EXPORT_TOO_LARGE');
