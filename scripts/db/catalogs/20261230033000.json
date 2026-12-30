@@ -1762,6 +1762,70 @@
         "default": null
       },
       {
+        "name": "payment_lines",
+        "position": 1,
+        "column": "id",
+        "type": "uuid",
+        "required": true,
+        "default": "gen_random_uuid()"
+      },
+      {
+        "name": "payment_lines",
+        "position": 2,
+        "column": "organization_id",
+        "type": "uuid",
+        "required": true,
+        "default": null
+      },
+      {
+        "name": "payment_lines",
+        "position": 3,
+        "column": "payment_id",
+        "type": "uuid",
+        "required": true,
+        "default": null
+      },
+      {
+        "name": "payment_lines",
+        "position": 4,
+        "column": "position",
+        "type": "smallint",
+        "required": true,
+        "default": null
+      },
+      {
+        "name": "payment_lines",
+        "position": 5,
+        "column": "kind",
+        "type": "text",
+        "required": true,
+        "default": null
+      },
+      {
+        "name": "payment_lines",
+        "position": 6,
+        "column": "label",
+        "type": "text",
+        "required": true,
+        "default": null
+      },
+      {
+        "name": "payment_lines",
+        "position": 7,
+        "column": "amount_minor",
+        "type": "bigint",
+        "required": true,
+        "default": null
+      },
+      {
+        "name": "payment_lines",
+        "position": 8,
+        "column": "membership_period_id",
+        "type": "uuid",
+        "required": false,
+        "default": null
+      },
+      {
         "name": "payment_reversals",
         "position": 1,
         "column": "id",
@@ -1830,7 +1894,7 @@
         "position": 3,
         "column": "membership_period_id",
         "type": "uuid",
-        "required": true,
+        "required": false,
         "default": null
       },
       {
@@ -1896,6 +1960,22 @@
         "type": "text",
         "required": false,
         "default": null
+      },
+      {
+        "name": "payments",
+        "position": 12,
+        "column": "customer_id",
+        "type": "uuid",
+        "required": false,
+        "default": null
+      },
+      {
+        "name": "payments",
+        "position": 13,
+        "column": "line_count",
+        "type": "smallint",
+        "required": true,
+        "default": "1"
       },
       {
         "name": "period_settlements",
@@ -3381,6 +3461,56 @@
         "definition": "CHECK (((status)::text = ANY ((ARRAY['provisioning'::character varying, 'active'::character varying, 'suspended'::character varying])::text[])))"
       },
       {
+        "name": "payment_lines",
+        "constraint_name": "payment_lines_amount_check",
+        "definition": "CHECK (((amount_minor <> 0) AND ((kind = 'discount'::text) = (amount_minor < 0))))"
+      },
+      {
+        "name": "payment_lines",
+        "constraint_name": "payment_lines_check_trigger",
+        "definition": "TRIGGER DEFERRABLE INITIALLY DEFERRED"
+      },
+      {
+        "name": "payment_lines",
+        "constraint_name": "payment_lines_kind_check",
+        "definition": "CHECK ((kind = ANY (ARRAY['membership'::text, 'discount'::text, 'insurance'::text, 'fee'::text])))"
+      },
+      {
+        "name": "payment_lines",
+        "constraint_name": "payment_lines_label_check",
+        "definition": "CHECK (((btrim(label) <> ''::text) AND (char_length(label) <= 200)))"
+      },
+      {
+        "name": "payment_lines",
+        "constraint_name": "payment_lines_payment_fkey",
+        "definition": "FOREIGN KEY (organization_id, payment_id) REFERENCES app.payments(organization_id, id) ON DELETE RESTRICT"
+      },
+      {
+        "name": "payment_lines",
+        "constraint_name": "payment_lines_period_check",
+        "definition": "CHECK (((kind = 'membership'::text) = (membership_period_id IS NOT NULL)))"
+      },
+      {
+        "name": "payment_lines",
+        "constraint_name": "payment_lines_period_fkey",
+        "definition": "FOREIGN KEY (organization_id, membership_period_id, payment_id) REFERENCES app.payments(organization_id, membership_period_id, id) ON DELETE RESTRICT"
+      },
+      {
+        "name": "payment_lines",
+        "constraint_name": "payment_lines_pkey",
+        "definition": "PRIMARY KEY (id)"
+      },
+      {
+        "name": "payment_lines",
+        "constraint_name": "payment_lines_position_check",
+        "definition": "CHECK (((\"position\" >= 1) AND (\"position\" <= 20)))"
+      },
+      {
+        "name": "payment_lines",
+        "constraint_name": "payment_lines_position_key",
+        "definition": "UNIQUE (organization_id, payment_id, \"position\")"
+      },
+      {
         "name": "payment_reversals",
         "constraint_name": "payment_reversals_payment_fkey",
         "definition": "FOREIGN KEY (organization_id, payment_id) REFERENCES app.payments(organization_id, id) ON DELETE RESTRICT"
@@ -3427,6 +3557,21 @@
       },
       {
         "name": "payments",
+        "constraint_name": "payments_customer_fkey",
+        "definition": "FOREIGN KEY (organization_id, customer_id) REFERENCES app.customers(organization_id, id) ON DELETE RESTRICT"
+      },
+      {
+        "name": "payments",
+        "constraint_name": "payments_line_count_check",
+        "definition": "CHECK (((line_count >= 1) AND (line_count <= 20)))"
+      },
+      {
+        "name": "payments",
+        "constraint_name": "payments_lines_check_trigger",
+        "definition": "TRIGGER DEFERRABLE INITIALLY DEFERRED"
+      },
+      {
+        "name": "payments",
         "constraint_name": "payments_method_check",
         "definition": "CHECK ((method = 'cash'::text))"
       },
@@ -3439,6 +3584,11 @@
         "name": "payments",
         "constraint_name": "payments_org_period_id_key",
         "definition": "UNIQUE (organization_id, membership_period_id, id)"
+      },
+      {
+        "name": "payments",
+        "constraint_name": "payments_payer_check",
+        "definition": "CHECK ((num_nonnulls(membership_period_id, customer_id) = 1))"
       },
       {
         "name": "payments",
@@ -4198,6 +4348,21 @@
         "definition": "CREATE UNIQUE INDEX organizations_slug_key ON app.organizations USING btree (slug)"
       },
       {
+        "name": "payment_lines",
+        "index_name": "payment_lines_membership_key",
+        "definition": "CREATE UNIQUE INDEX payment_lines_membership_key ON app.payment_lines USING btree (organization_id, payment_id) WHERE (kind = 'membership'::text)"
+      },
+      {
+        "name": "payment_lines",
+        "index_name": "payment_lines_pkey",
+        "definition": "CREATE UNIQUE INDEX payment_lines_pkey ON app.payment_lines USING btree (id)"
+      },
+      {
+        "name": "payment_lines",
+        "index_name": "payment_lines_position_key",
+        "definition": "CREATE UNIQUE INDEX payment_lines_position_key ON app.payment_lines USING btree (organization_id, payment_id, \"position\")"
+      },
+      {
         "name": "payment_reversals",
         "index_name": "payment_reversals_actor_idx",
         "definition": "CREATE INDEX payment_reversals_actor_idx ON app.payment_reversals USING btree (organization_id, reversed_by_auth_user_id, reversed_at)"
@@ -4221,6 +4386,11 @@
         "name": "payments",
         "index_name": "payments_collection_site_idx",
         "definition": "CREATE INDEX payments_collection_site_idx ON app.payments USING btree (organization_id, collected_site_id, recorded_at)"
+      },
+      {
+        "name": "payments",
+        "index_name": "payments_customer_idx",
+        "definition": "CREATE INDEX payments_customer_idx ON app.payments USING btree (organization_id, customer_id) WHERE (customer_id IS NOT NULL)"
       },
       {
         "name": "payments",
@@ -8218,7 +8388,7 @@
         "name": "apply_payment_reversal",
         "arguments": "",
         "returns": "trigger",
-        "source": "\nDECLARE\n  settlement_id uuid;\nBEGIN\n  SELECT s.id\n  INTO settlement_id\n  FROM app.period_settlements s\n  WHERE s.organization_id = NEW.organization_id\n    AND s.payment_id = NEW.payment_id\n  FOR UPDATE;\n\n  IF settlement_id IS NULL THEN\n    RAISE EXCEPTION 'payment has no current settlement'\n      USING ERRCODE = '23514';\n  END IF;\n\n  DELETE FROM app.period_settlements\n  WHERE id = settlement_id;\n\n  RETURN NEW;\nEND\n",
+        "source": "\nDECLARE\n  settlement_id uuid;\nBEGIN\n  SELECT s.id\n  INTO settlement_id\n  FROM app.period_settlements s\n  WHERE s.organization_id = NEW.organization_id\n    AND s.payment_id = NEW.payment_id\n  FOR UPDATE;\n\n  IF settlement_id IS NULL THEN\n    IF EXISTS (\n      SELECT 1 FROM app.payments p\n      WHERE p.organization_id = NEW.organization_id\n        AND p.id = NEW.payment_id\n        AND p.membership_period_id IS NULL\n    ) THEN\n      RETURN NEW;\n    END IF;\n    RAISE EXCEPTION 'payment has no current settlement'\n      USING ERRCODE = '23514';\n  END IF;\n\n  DELETE FROM app.period_settlements\n  WHERE id = settlement_id;\n\n  RETURN NEW;\nEND\n",
         "language": "plpgsql",
         "security_definer": true,
         "configuration": [
@@ -8330,6 +8500,19 @@
         ],
         "runtime_owned": false,
         "runtime_execute": true
+      },
+      {
+        "name": "check_payment_lines",
+        "arguments": "",
+        "returns": "trigger",
+        "source": "\nDECLARE\n  target_payment_id uuid;\n  payment app.payments%ROWTYPE;\n  found_lines integer;\n  first_position smallint;\n  last_position smallint;\n  total_minor numeric;\n  membership_minor numeric;\nBEGIN\n  IF TG_TABLE_NAME = 'payments' THEN\n    target_payment_id := NEW.id;\n  ELSE\n    target_payment_id := NEW.payment_id;\n  END IF;\n\n  SELECT * INTO payment\n  FROM app.payments p\n  WHERE p.organization_id = NEW.organization_id\n    AND p.id = target_payment_id;\n  IF NOT FOUND THEN\n    RETURN NULL;\n  END IF;\n\n  IF TG_TABLE_NAME = 'payments'\n    AND payment.membership_period_id IS NOT NULL\n    AND NOT EXISTS (\n      SELECT 1 FROM app.payment_lines l\n      WHERE l.organization_id = payment.organization_id\n        AND l.payment_id = payment.id\n    )\n  THEN\n    INSERT INTO app.payment_lines (\n      organization_id, payment_id, position, kind, label, amount_minor, membership_period_id\n    )\n    SELECT payment.organization_id, payment.id, 1, 'membership',\n      COALESCE(NULLIF(btrim(plan.name), ''), 'Abonnement'),\n      payment.amount_minor, payment.membership_period_id\n    FROM app.membership_periods period\n    LEFT JOIN app.memberships membership\n      ON membership.organization_id = period.organization_id\n     AND membership.id = period.membership_id\n    LEFT JOIN app.membership_plans plan\n      ON plan.organization_id = membership.organization_id\n     AND plan.id = membership.membership_plan_id\n    WHERE period.organization_id = payment.organization_id\n      AND period.id = payment.membership_period_id;\n    RETURN NULL;\n  END IF;\n\n  SELECT count(*)::integer, min(l.position), max(l.position), sum(l.amount_minor),\n    sum(l.amount_minor) FILTER (WHERE l.kind = 'membership')\n  INTO found_lines, first_position, last_position, total_minor, membership_minor\n  FROM app.payment_lines l\n  WHERE l.organization_id = payment.organization_id\n    AND l.payment_id = payment.id;\n\n  IF found_lines <> payment.line_count\n    OR first_position IS DISTINCT FROM 1\n    OR last_position IS DISTINCT FROM payment.line_count\n    OR total_minor IS DISTINCT FROM payment.amount_minor::numeric\n    OR (membership_minor IS NULL) <> (payment.membership_period_id IS NULL)\n  THEN\n    RAISE EXCEPTION 'payment lines must equal the payment'\n      USING ERRCODE = '23514';\n  END IF;\n\n  IF EXISTS (\n    SELECT 1\n    FROM app.period_settlements settlement\n    JOIN app.membership_periods period\n      ON period.organization_id = settlement.organization_id\n     AND period.id = settlement.membership_period_id\n    WHERE settlement.organization_id = payment.organization_id\n      AND settlement.payment_id = payment.id\n      AND period.price_minor <> membership_minor\n  ) THEN\n    RAISE EXCEPTION 'membership line must equal period price'\n      USING ERRCODE = '23514';\n  END IF;\n\n  RETURN NULL;\nEND\n",
+        "language": "plpgsql",
+        "security_definer": true,
+        "configuration": [
+          "search_path=pg_catalog"
+        ],
+        "runtime_owned": false,
+        "runtime_execute": false
       },
       {
         "name": "claim_member_auto_archive_batch",
@@ -8621,7 +8804,7 @@
         "name": "import_undo_members",
         "arguments": "p_organization_id uuid, p_draft_id uuid, p_customer_ids uuid[]",
         "returns": "TABLE(customer_id uuid, member_code integer, full_name text, saved_at timestamp with time zone, reason text)",
-        "source": "\n  SELECT c.id, c.member_code, c.full_name::text, c.created_at,\n    CASE\n      WHEN EXISTS (\n        SELECT 1 FROM app.membership_periods p\n        WHERE p.organization_id = p_organization_id\n          AND p.customer_id = c.id\n      ) OR EXISTS (\n        SELECT 1 FROM app.membership_periods p\n        JOIN app.payments pay\n          ON pay.organization_id = p.organization_id AND pay.membership_period_id = p.id\n        WHERE p.organization_id = p_organization_id\n          AND p.customer_id = c.id\n      ) THEN 'payment'\n      WHEN c.archived_at IS NOT NULL OR EXISTS (\n        SELECT 1 FROM app.member_archive_events a\n        WHERE a.organization_id = p_organization_id\n          AND a.customer_id = c.id\n      ) THEN 'archive'\n      WHEN EXISTS (\n        SELECT 1 FROM app.member_site_moves m\n        WHERE m.organization_id = p_organization_id\n          AND m.customer_id = c.id\n      ) THEN 'move'\n      WHEN EXISTS (\n        SELECT 1 FROM app.member_reminders r\n        WHERE r.organization_id = p_organization_id\n          AND r.customer_id = c.id\n      ) THEN 'message'\n      WHEN EXISTS (\n        SELECT 1 FROM app.site_closure_extensions e\n        WHERE e.organization_id = p_organization_id\n          AND e.customer_id = c.id\n      ) THEN 'group'\n      WHEN c.updated_at <> c.created_at\n        OR c.photo_version IS NOT NULL\n        OR EXISTS (\n          SELECT 1 FROM private.audit_events a\n          WHERE a.organization_id = p_organization_id\n            AND a.member_id = c.id\n            AND a.history_category IS NOT NULL\n        )\n        OR EXISTS (\n          SELECT 1 FROM app.memberships m\n          WHERE m.organization_id = p_organization_id\n            AND m.customer_id = c.id\n            AND NOT (\n              m.imported_from_file\n              AND m.status = 'active'\n              AND m.updated_at = m.created_at\n              AND m.created_at = c.created_at\n            )\n        )\n        OR EXISTS (\n          SELECT 1 FROM app.memberships m\n          WHERE m.organization_id = p_organization_id\n            AND m.customer_id = c.id\n            AND m.imported_from_file\n            AND m.status = 'active'\n            AND m.updated_at = m.created_at\n            AND m.created_at = c.created_at\n          OFFSET 1\n        )\n      THEN 'edit'\n    END\n  FROM app.customers c\n  WHERE c.organization_id = p_organization_id\n    AND c.import_draft_id = p_draft_id\n    AND (p_customer_ids IS NULL OR c.id = ANY (p_customer_ids))\n  ORDER BY c.member_code\n",
+        "source": "\n  SELECT c.id, c.member_code, c.full_name::text, c.created_at,\n    CASE\n      WHEN EXISTS (\n        SELECT 1 FROM app.membership_periods p\n        WHERE p.organization_id = p_organization_id\n          AND p.customer_id = c.id\n      ) OR EXISTS (\n        SELECT 1 FROM app.payments pay\n        WHERE pay.organization_id = p_organization_id\n          AND pay.customer_id = c.id\n      ) THEN 'payment'\n      WHEN c.archived_at IS NOT NULL OR EXISTS (\n        SELECT 1 FROM app.member_archive_events a\n        WHERE a.organization_id = p_organization_id\n          AND a.customer_id = c.id\n      ) THEN 'archive'\n      WHEN EXISTS (\n        SELECT 1 FROM app.member_site_moves m\n        WHERE m.organization_id = p_organization_id\n          AND m.customer_id = c.id\n      ) THEN 'move'\n      WHEN EXISTS (\n        SELECT 1 FROM app.member_reminders r\n        WHERE r.organization_id = p_organization_id\n          AND r.customer_id = c.id\n      ) THEN 'message'\n      WHEN EXISTS (\n        SELECT 1 FROM app.site_closure_extensions e\n        WHERE e.organization_id = p_organization_id\n          AND e.customer_id = c.id\n      ) THEN 'group'\n      WHEN c.updated_at <> c.created_at\n        OR c.photo_version IS NOT NULL\n        OR EXISTS (\n          SELECT 1 FROM private.audit_events a\n          WHERE a.organization_id = p_organization_id\n            AND a.member_id = c.id\n            AND a.history_category IS NOT NULL\n        )\n        OR EXISTS (\n          SELECT 1 FROM app.memberships m\n          WHERE m.organization_id = p_organization_id\n            AND m.customer_id = c.id\n            AND NOT (\n              m.imported_from_file\n              AND m.status = 'active'\n              AND m.updated_at = m.created_at\n              AND m.created_at = c.created_at\n            )\n        )\n        OR EXISTS (\n          SELECT 1 FROM app.memberships m\n          WHERE m.organization_id = p_organization_id\n            AND m.customer_id = c.id\n            AND m.imported_from_file\n            AND m.status = 'active'\n            AND m.updated_at = m.created_at\n            AND m.created_at = c.created_at\n          OFFSET 1\n        )\n      THEN 'edit'\n    END\n  FROM app.customers c\n  WHERE c.organization_id = p_organization_id\n    AND c.import_draft_id = p_draft_id\n    AND (p_customer_ids IS NULL OR c.id = ANY (p_customer_ids))\n  ORDER BY c.member_code\n",
         "language": "sql",
         "security_definer": false,
         "configuration": [
@@ -9471,7 +9654,7 @@
         "name": "validate_period_settlement",
         "arguments": "",
         "returns": "trigger",
-        "source": "\nDECLARE\n  period_status text;\n  period_price bigint;\n\n  payment_period_id uuid;\n  payment_amount bigint;\nBEGIN\n  SELECT\n    p.status,\n    p.price_minor\n  INTO\n    period_status,\n    period_price\n  FROM app.membership_periods p\n  WHERE p.organization_id = NEW.organization_id\n    AND p.id = NEW.membership_period_id\n  FOR UPDATE;\n\n  IF NOT FOUND THEN\n    RAISE EXCEPTION 'membership period not found'\n      USING ERRCODE = '23503';\n  END IF;\n\n  IF period_status <> 'expected' THEN\n    RAISE EXCEPTION 'period cannot be settled'\n      USING ERRCODE = '23514';\n  END IF;\n\n  SELECT\n    p.membership_period_id,\n    p.amount_minor\n  INTO\n    payment_period_id,\n    payment_amount\n  FROM app.payments p\n  WHERE p.organization_id = NEW.organization_id\n    AND p.id = NEW.payment_id;\n\n  IF NOT FOUND THEN\n    RAISE EXCEPTION 'payment not found'\n      USING ERRCODE = '23503';\n  END IF;\n\n  IF payment_period_id <> NEW.membership_period_id THEN\n    RAISE EXCEPTION 'payment belongs to another period'\n      USING ERRCODE = '23514';\n  END IF;\n\n  IF payment_amount <> period_price THEN\n    RAISE EXCEPTION 'payment amount must equal period price'\n      USING ERRCODE = '23514';\n  END IF;\n\n  RETURN NEW;\nEND\n",
+        "source": "\nDECLARE\n  period_status text;\n  period_price bigint;\n  payment_period_id uuid;\n  settled_amount bigint;\nBEGIN\n  SELECT p.status, p.price_minor\n  INTO period_status, period_price\n  FROM app.membership_periods p\n  WHERE p.organization_id = NEW.organization_id\n    AND p.id = NEW.membership_period_id\n  FOR UPDATE;\n\n  IF NOT FOUND THEN\n    RAISE EXCEPTION 'membership period not found'\n      USING ERRCODE = '23503';\n  END IF;\n\n  IF period_status <> 'expected' THEN\n    RAISE EXCEPTION 'period cannot be settled'\n      USING ERRCODE = '23514';\n  END IF;\n\n  SELECT p.membership_period_id, COALESCE((\n    SELECT l.amount_minor\n    FROM app.payment_lines l\n    WHERE l.organization_id = p.organization_id\n      AND l.payment_id = p.id\n      AND l.kind = 'membership'\n  ), p.amount_minor)\n  INTO payment_period_id, settled_amount\n  FROM app.payments p\n  WHERE p.organization_id = NEW.organization_id\n    AND p.id = NEW.payment_id;\n\n  IF NOT FOUND THEN\n    RAISE EXCEPTION 'payment not found'\n      USING ERRCODE = '23503';\n  END IF;\n\n  IF payment_period_id IS DISTINCT FROM NEW.membership_period_id THEN\n    RAISE EXCEPTION 'payment belongs to another period'\n      USING ERRCODE = '23514';\n  END IF;\n\n  IF settled_amount <> period_price THEN\n    RAISE EXCEPTION 'payment amount must equal period price'\n      USING ERRCODE = '23514';\n  END IF;\n\n  RETURN NEW;\nEND\n",
         "language": "plpgsql",
         "security_definer": true,
         "configuration": [
@@ -9783,6 +9966,28 @@
       },
       {
         "schema": "app",
+        "table": "payment_lines",
+        "name": "payment_lines_append_only_trigger",
+        "function": "reject_financial_history_mutation",
+        "before": true,
+        "row_level": true,
+        "on_insert": false,
+        "enabled": "O",
+        "definition": "CREATE TRIGGER payment_lines_append_only_trigger BEFORE DELETE OR UPDATE ON app.payment_lines FOR EACH ROW EXECUTE FUNCTION private.reject_financial_history_mutation()"
+      },
+      {
+        "schema": "app",
+        "table": "payment_lines",
+        "name": "payment_lines_check_trigger",
+        "function": "check_payment_lines",
+        "before": false,
+        "row_level": true,
+        "on_insert": true,
+        "enabled": "O",
+        "definition": "CREATE CONSTRAINT TRIGGER payment_lines_check_trigger AFTER INSERT ON app.payment_lines DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION private.check_payment_lines()"
+      },
+      {
+        "schema": "app",
         "table": "payment_reversals",
         "name": "payment_reversals_append_only_trigger",
         "function": "reject_financial_history_mutation",
@@ -9835,6 +10040,17 @@
         "on_insert": true,
         "enabled": "O",
         "definition": "CREATE TRIGGER payments_dashboard_cash_projection AFTER INSERT ON app.payments FOR EACH ROW EXECUTE FUNCTION private.dashboard_cash_apply_payment()"
+      },
+      {
+        "schema": "app",
+        "table": "payments",
+        "name": "payments_lines_check_trigger",
+        "function": "check_payment_lines",
+        "before": false,
+        "row_level": true,
+        "on_insert": true,
+        "enabled": "O",
+        "definition": "CREATE CONSTRAINT TRIGGER payments_lines_check_trigger AFTER INSERT ON app.payments DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION private.check_payment_lines()"
       },
       {
         "schema": "app",
@@ -11613,6 +11829,28 @@
       "with_check": "((id = ANY (( SELECT private.actor_owner_organization_ids() AS actor_owner_organization_ids)::uuid[])) AND ((status)::text = 'active'::text))"
     },
     {
+      "tablename": "payment_lines",
+      "policyname": "credential_gate_business_access",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "gymtrack_runtime"
+      ],
+      "cmd": "ALL",
+      "qual": "( SELECT private.credential_gate_allows_business_access() AS credential_gate_allows_business_access)",
+      "with_check": "( SELECT private.credential_gate_allows_business_access() AS credential_gate_allows_business_access)"
+    },
+    {
+      "tablename": "payment_lines",
+      "policyname": "payment_lines_owner_select",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "gymtrack_runtime"
+      ],
+      "cmd": "SELECT",
+      "qual": "(organization_id = ANY (( SELECT private.actor_owner_organization_ids() AS actor_owner_organization_ids)::uuid[]))",
+      "with_check": null
+    },
+    {
       "tablename": "payment_reversals",
       "policyname": "credential_gate_business_access",
       "permissive": "RESTRICTIVE",
@@ -12655,6 +12893,15 @@
           "address",
           "logo_version"
         ]
+      },
+      {
+        "name": "payment_lines",
+        "select": true,
+        "insert": false,
+        "update": false,
+        "delete": false,
+        "insertColumns": [],
+        "updateColumns": []
       },
       {
         "name": "payment_reversals",
