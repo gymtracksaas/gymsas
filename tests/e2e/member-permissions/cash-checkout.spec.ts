@@ -1519,6 +1519,7 @@ test("Historique shows the owner an edited phone and a reversed payment, and ref
   const historyPath = `/dashboard/history?organization=${org}`;
   const phoneLine = page.getByRole("row", { name: `Karim Alaoui a modifié la fiche du membre ${code}` });
   const reversalLine = page.getByRole("row", { name: new RegExp(`^Karim Alaoui a inversé un paiement de 100,00\\sMAD du membre ${code}`) });
+  const unpaidLine = page.getByRole("row", { name: /^Karim Alaoui a remis un abonnement en non payé : Mensuel, 100,00\sMAD, du 01\/01\/2020 au 31\/01\/2020/ });
 
   await signIn(page, owner);
   await test.step("the owner changes the phone", async () => {
@@ -1545,14 +1546,15 @@ test("Historique shows the owner an edited phone and a reversed payment, and ref
     await expect(dialog.getByText("Correction enregistrée. Le reçu d’origine est conservé et marqué comme inversé.")).toBeVisible();
   });
 
-  await test.step("both lines are complete and filters narrow them", async () => {
+  await test.step("the three lines are complete and filters narrow them", async () => {
     await page.goto(historyPath);
     await expect(page.getByRole("heading", { level: 1, name: "Historique", exact: true })).toBeVisible();
-    await expect(page.locator("tbody").getByRole("row")).toHaveCount(2);
+    await expect(page.locator("tbody").getByRole("row")).toHaveCount(3);
     await expect(phoneLine).toContainText("+212600000783");
     await expect(phoneLine).toContainText("+212600000784");
     await expect(phoneLine).toContainText("History site");
     await expect(reversalLine).toContainText("Montant saisi deux fois");
+    await expect(unpaidLine).toHaveCount(1);
     await expectPhoneCard(page, phoneLine, ["Voir le membre"]);
 
     await page.getByRole("combobox", { name: "Type d’action", exact: true }).selectOption({ label: "Paiements" });
@@ -1560,6 +1562,7 @@ test("Historique shows the owner an edited phone and a reversed payment, and ref
     await page.getByRole("button", { name: "Appliquer les filtres" }).click();
     await expect(page).toHaveURL(url => url.searchParams.get("category") === "payment" && url.searchParams.get("member") === code);
     await expect(phoneLine).toHaveCount(0);
+    await expect(unpaidLine).toHaveCount(0);
     await expect(reversalLine).toBeVisible();
 
     await page.getByLabel("Membre", { exact: true }).fill("History");
