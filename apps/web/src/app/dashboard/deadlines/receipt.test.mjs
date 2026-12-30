@@ -234,3 +234,18 @@ test("a cancelled receipt says so and proposes no renewal date", () => {
   assert.match(text, /^Paiement annulé$/m);
   assert.doesNotMatch(text, /Renouvellement/);
 });
+
+test("AC8: a changed price shows both prices and the difference, in the three languages", () => {
+  const changed = parseReceiptSummary({ ...receipt, amountMinor: "35000", priceChange: { originalMinor: "30000", finalMinor: "35000", reason: "Vestiaire" } });
+  assert.deepEqual(changed.priceChange, { originalMinor: "30000", finalMinor: "35000" });
+  const lines = receiptText(changed).split("\n");
+  const amount = lines.indexOf(`Montant : ${formatMad("35000")}`);
+  assert.deepEqual(lines.slice(amount - 2, amount), [`Prix normal : ${formatMad("30000")}`, `Supplément : ${formatMad("5000")}`]);
+  assert.doesNotMatch(lines.join(), /Vestiaire/, "the reason never reaches the member");
+  const lowered = { ...receipt, amountMinor: "25000", priceChange: { originalMinor: "30000", finalMinor: "25000" } };
+  for (const [language, normal, reduction] of [["fr", "Prix normal : ", "Réduction : "], ["darija", "Taman l3adi: ", "Tkhfid: "], ["en", "Normal price: ", "Discount: "]]) {
+    const text = receiptText(lowered, undefined, undefined, { language });
+    assert.ok(text.includes(normal + formatMad("30000")) && text.includes(reduction + formatMad("5000")), language);
+  }
+  assert.throws(() => parseReceiptSummary({ ...receipt, priceChange: { originalMinor: "30000", finalMinor: "25000" } }), /Invalid changed price/);
+});

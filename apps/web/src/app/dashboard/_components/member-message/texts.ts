@@ -19,6 +19,9 @@ export interface ReceiptWords {
   membershipEnds: string;
   renewalFrom: string;
   amount: string;
+  normalPrice: string;
+  reduction: string;
+  supplement: string;
   receipt: string;
   free: string;
   recorded: string;
@@ -59,6 +62,9 @@ export const receiptWords: Record<MessageLanguage, ReceiptWords> = {
     membershipEnds: "Fin d'abonnement",
     renewalFrom: "Renouvellement à partir du",
     amount: "Montant",
+    normalPrice: "Prix normal",
+    reduction: "Réduction",
+    supplement: "Supplément",
     receipt: "Reçu",
     free: "Formule gratuite",
     recorded: "Encaissé le",
@@ -77,6 +83,9 @@ export const receiptWords: Record<MessageLanguage, ReceiptWords> = {
     membershipEnds: "L'abonnement kaysali",
     renewalFrom: "T9der tjedded mn",
     amount: "Lmeblegh",
+    normalPrice: "Taman l3adi",
+    reduction: "Tkhfid",
+    supplement: "Zyada",
     receipt: "Reçu",
     free: "Formule fabor",
     recorded: "Tkhelles nhar",

@@ -42,7 +42,7 @@ module.registerHooks({
 const { cancelUnpaidMembership, collectCash, configureCode, correctImportedCoverage, renew, reverseCash, settleMembership } = await import("./checkout-actions.ts");
 const { POST: readCheckout } = await import("./checkout-read/route.ts");
 const { captureRenewalAttempt } = await import("./renewal-attempt.ts");
-const { parseCheckoutRead } = await import("./checkout-response.ts");
+const { linkedReceipt, parseCheckoutRead } = await import("./checkout-response.ts");
 
 const API_URL = "https://api.example.test";
 process.env.NEXT_PUBLIC_API_URL = API_URL;
@@ -253,6 +253,28 @@ test("each payment sends the version of the detail the person saw", async () => 
   assert.equal(JSON.parse(renewal.body).quoteVersion, version);
   assert.equal(JSON.parse(settlement.body).quoteVersion, version);
   assert.deepEqual(JSON.parse(collection.body), { periodId: id(50), amountMinor: "30000", quoteVersion: version, pin: "5614" });
+});
+
+test("each payment sends the changed price beside the normal one in its single request", async () => {
+  const priceChange = { price: "250.00", reason: "Famille du coach" };
+  const attempt = captureRenewalAttempt({ id: id(60), price: "300.00", months: 1 }, "2026-11-01", "cash", priceChange);
+  await renew(ORGANIZATION_ID, KEY, id(70), attempt, null);
+  await collectCash(ORGANIZATION_ID, KEY, id(50), "30000", null, undefined, priceChange);
+  await settleMembership(ORGANIZATION_ID, KEY, id(70), { price: "300.00", payment: "cash", priceChange }, null);
+  for (const path of ["/renewal", "/settlement", "/payments"]) {
+    const requests = dispatched(path);
+    assert.equal(requests.length, 1, path);
+    assert.deepEqual(JSON.parse(requests[0].body).priceChange, priceChange, path);
+  }
+  assert.deepEqual(JSON.parse(dispatched("/payments")[0].body), { periodId: id(50), amountMinor: "30000", priceChange });
+});
+
+test("a paid period opens its receipt with both prices", () => {
+  const priceChange = { originalMinor: "30000", finalMinor: "25000" };
+  const data = linkedReceipt({ id: id(41), amountMinor: "25000", receivedAt: "2026-11-01T10:30:00.000Z", reversed: false, site, priceChange }, id(41), site.timezone);
+  assert.deepEqual(data.priceChange, priceChange);
+  const period = { timeZone: site.timezone, amount: "30000", from: "2026-11-01", until: "2026-12-01", paymentId: id(41), state: "paid" };
+  assert.deepEqual(parseCheckoutRead({ ok: true, kind: "cash", period, receipt: { ok: true, data } }).receipt.data, data);
 });
 
 test("a detail that changed comes back with its new lines and nothing is reported as saved", async () => {

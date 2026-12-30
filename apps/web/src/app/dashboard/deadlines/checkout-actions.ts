@@ -6,6 +6,7 @@ import { validCalendarDate } from "../../../lib/api/timestamp.ts";
 
 import { parseMembershipChanged, parseMembershipCreationSaved, type MembershipChanged } from "../_lib/membership-creation.ts";
 import type { PaymentChoice } from "../_lib/membership-payment.ts";
+import type { PriceChange } from "../_lib/price-change.ts";
 import { parseQuoteChange, type QuoteChange } from "../_lib/quote.ts";
 import { invalid, message, record, organizationSite, safeId, sitedReceipt, siteReceipt, type CheckoutOutcome, type PaymentReceipt } from "./checkout-response";
 import { canCancelUnpaidMembership, canCollectCash, canCorrectImportedCoverage, canRenewWithCollect, canRenewWithoutCollect, canSettleMembershipWithCollect, canSettleMembershipWithoutCollect } from "./contracts";
@@ -43,9 +44,9 @@ function timedSummary(receipt: ReceiptSummary, organization: MeContextOrganizati
 }
 
 export async function collectCash(org: string, key: string, periodId: string, amountMinor: string, pin: string | null,
-  quoteVersion?: string): Promise<CheckoutOutcome<PaymentReceipt>> {
+  quoteVersion?: string, priceChange?: PriceChange): Promise<CheckoutOutcome<PaymentReceipt>> {
   const result = await requestCustomerApi({ organizationId: org, authorizeOrganization: canCollectCash, path: "/payments", method: "POST",
-    idempotencyKey: key, body: { periodId, amountMinor, ...(quoteVersion ? { quoteVersion } : {}), ...(pin === null ? {} : { pin }) },
+    idempotencyKey: key, body: { periodId, amountMinor, ...(quoteVersion ? { quoteVersion } : {}), ...(priceChange ? { priceChange } : {}), ...(pin === null ? {} : { pin }) },
     validateResponse: (value) => {
       const change = parseQuoteChange(value);
       return change ? { change } : { change, receipt: sitedReceipt(value) };
@@ -136,6 +137,7 @@ export interface SettlementAttempt {
   price: string;
   payment: PaymentChoice;
   quoteVersion?: string;
+  priceChange?: PriceChange;
 }
 
 export async function settleMembership(
@@ -157,6 +159,7 @@ export async function settleMembership(
       price: attempt.price,
       payment: attempt.payment,
       ...(attempt.quoteVersion ? { quoteVersion: attempt.quoteVersion } : {}),
+      ...(attempt.priceChange ? { priceChange: attempt.priceChange } : {}),
       ...(pin && attempt.payment === "cash" ? { pin } : {}),
     },
     validateResponse: (value) => {

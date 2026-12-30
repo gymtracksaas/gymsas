@@ -2,6 +2,7 @@ import { formatMad, formatSiteDate, formatSiteDateTime, MOROCCO_TIME_ZONE } from
 import { memberReference, parseMemberCode } from "../../../lib/member-code.ts";
 import { memberFullName } from "../members/contracts.ts";
 import { receiptWords, type MessageLanguage } from "../_components/member-message/texts.ts";
+import { paidPricesField, priceDifference, type PaidPrices } from "../_lib/price-change.ts";
 import type { ResponseValidator } from "@/lib/api/customer-api";
 
 import { createResponseReaders, DATE, UUID } from "./response-fields.ts";
@@ -19,6 +20,7 @@ export interface ReceiptSummary {
   paidPeriod?: { startDate: string; endDate: string };
   nextPaymentDate: string;
   amountMinor: string;
+  priceChange?: PaidPrices;
   currency: "MAD";
   recordedAt: string;
   recordedAtText?: string;
@@ -76,6 +78,7 @@ export const parseReceiptSummary: ResponseValidator<ReceiptSummary> = (value) =>
     endDate: date(row.endDate),
     nextPaymentDate: date(row.nextPaymentDate),
     amountMinor,
+    ...paidPricesField(row.priceChange, amountMinor),
     currency: "MAD",
     recordedAt: string(row.recordedAt),
   };
@@ -153,6 +156,13 @@ export function receiptAmountLine(receipt: ReceiptSummary, language: MessageLang
   return receipt.exempt ? `${amount} (${receiptWords[language].free})` : amount;
 }
 
+export function receiptPriceLines({ priceChange }: Pick<ReceiptSummary, "priceChange">, language: MessageLanguage = "fr"): Array<[string, string]> {
+  if (!priceChange) return [];
+  const { lowered, amountMinor } = priceDifference(priceChange);
+  const words = receiptWords[language];
+  return [[words.normalPrice, formatMad(priceChange.originalMinor)], [lowered ? words.reduction : words.supplement, formatMad(amountMinor)]];
+}
+
 function formatRecordedAt(receipt: ReceiptSummary, timeZone: string): string {
   return formatSiteDateTime(receipt.recordedAt, timeZone);
 }
@@ -188,6 +198,7 @@ export function receiptText(
     line(copy.period, receiptPeriodLine(receipt)),
     line(copy.membershipEnds, formatSiteDate(receipt.endDate)),
     ...(renewalFrom ? [line(copy.renewalFrom, formatSiteDate(renewalFrom))] : []),
+    ...receiptPriceLines(receipt, language).map(([label, value]) => line(label, value)),
     line(copy.amount, receiptAmountLine(receipt, language)),
     `${reference} · ${recordedLabel} ${receiptRecordedAt(receipt, timeZone)}`,
   ].join("\n");

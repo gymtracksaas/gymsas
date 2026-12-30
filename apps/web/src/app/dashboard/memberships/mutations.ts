@@ -1,5 +1,6 @@
 import type { CustomerApiRequester } from "@/lib/api/customer-api";
 import { parseMembershipCreationAnswer, type MembershipChanged } from "../_lib/membership-creation.ts";
+import { priceChangeRefusal } from "../_lib/price-change.ts";
 import type { ReceiptSummary } from "../deadlines/receipt.ts";
 import {
   canChangeMembershipPlan,
@@ -58,15 +59,16 @@ export async function recordMembership(
       payment: fields.payment,
       ...(fields.pin ? { pin: fields.pin } : {}),
       ...(fields.quoteVersion ? { quoteVersion: fields.quoteVersion } : {}),
+      ...(fields.priceChange ? { priceChange: fields.priceChange } : {}),
     },
     validateResponse: (value) => parseMembershipCreationAnswer(value, fields.payment),
   });
   if (!result.ok) {
-    const message = result.failure === "forbidden"
+    const message = priceChangeRefusal(result, fields.priceChange !== undefined) ?? (result.failure === "forbidden"
       ? membershipAccessChangedMessage()
       : result.failure === "conflict"
         ? "Un abonnement non annulé existe déjà pour ce membre et cette formule sur ces dates. Choisissez d’autres dates ou une autre formule."
-        : membershipFailureMessage(result.failure);
+        : membershipFailureMessage(result.failure));
     return {
       ok: false,
       message,

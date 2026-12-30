@@ -2,6 +2,7 @@ import { validCalendarDate, validTimestamp } from "../../../lib/api/timestamp.ts
 import type { CustomerFailure, ResponseValidator } from "@/lib/api/customer-api";
 import type { MeContextOrganization } from "@/lib/api/me-context";
 import { customGrantedPermissions } from "../members/contracts.ts";
+import { postedPriceChange, type PriceChange } from "../_lib/price-change.ts";
 import { isQuoteVersion, quoteField, type Quote } from "../_lib/quote.ts";
 
 const MEMBERSHIP_STATUSES = ["active", "expired", "cancelled", "suspended"] as const;
@@ -453,6 +454,7 @@ export interface MembershipCreationFields {
   pin: string | null;
   memberId: string;
   quoteVersion?: string;
+  priceChange?: PriceChange;
 }
 
 export function membershipCreationFields(data: FormData): MembershipCreationFields | null {
@@ -473,9 +475,12 @@ export function membershipCreationFields(data: FormData): MembershipCreationFiel
   if (payment === "later" && pin) return null;
   const quoteVersion = value("quoteVersion");
   if (quoteVersion && !isQuoteVersion(quoteVersion)) return null;
+  const priceChange = postedPriceChange(data, payment);
+  if (priceChange === null) return null;
   return {
     planId, startDate, endDate, price, payment, pin: payment === "cash" && pin ? pin : null, memberId,
     ...(quoteVersion ? { quoteVersion } : {}),
+    ...(priceChange ? { priceChange } : {}),
   };
 }
 

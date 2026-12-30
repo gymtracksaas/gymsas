@@ -21,6 +21,8 @@ import { useCheckoutWorkspace } from "../../deadlines/checkout-workspace";
 import { membershipWindow } from "../../deadlines/receipt";
 import { MembershipChangedNotice, QuoteLines } from "../../_components/quote-detail";
 import { freePlanPaymentChoice, paymentSubmitLabel, priceFromMinor, type PaymentChoice } from "../../_lib/membership-payment";
+import { PriceChangeField } from "../../_components/price-change-field";
+import { finalPrice, priceDecision, type PriceDraft } from "../../_lib/price-change";
 import type { Quote } from "../../_lib/quote";
 
 const INPUT = "mt-1.5 w-full rounded-lg border border-border bg-background px-3 py-2.5 text-base text-foreground focus:border-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:text-sm";
@@ -64,6 +66,7 @@ export function MembershipForm({ action, organizationId, siteId, sites, memberPi
   const [endDate, setEndDate] = useState(membership?.endDate ?? "");
   const [status, setStatus] = useState(membership?.status ?? "active");
   const [payment, setPayment] = useState<PaymentChoice | null>(null);
+  const [priceDraft, setPriceDraft] = useState<PriceDraft | null>(null);
   const [pinDemanded, setPinDemanded] = useState(false);
   if (state.code === "CASH_CODE_REQUIRED" || state.code === "CASH_CODE_INVALID" || state.code === "CASH_CODE_LOCKED") {
     if (!pinDemanded) setPinDemanded(true);
@@ -82,12 +85,16 @@ export function MembershipForm({ action, organizationId, siteId, sites, memberPi
   const siteName = sites?.find((site) => site.id === currentSiteId)?.name;
   const free = displayPrice === "0.00";
   const effectivePayment = free ? freePlanPaymentChoice(canCollect) : payment;
+  const priceOffered = !editing && Boolean(chosenPlan) && (workspace?.canChangePrice === true || priceDraft !== null) && effectivePayment === "cash" && !free;
+  const decision = priceDecision(priceOffered ? priceDraft : null, displayPrice);
+  const amountToPay = finalPrice(decision, displayTotal);
   const pinShown = !editing && effectivePayment === "cash" && !free && (cashPinRequired || pinDemanded);
-  const complete = editing || (Boolean(chosenPlan) && Boolean(startDate) && Boolean(shownEndDate) && Boolean(effectivePayment));
+  const complete = editing || (Boolean(chosenPlan) && Boolean(startDate) && Boolean(shownEndDate) && Boolean(effectivePayment) && decision.ready);
   const ready = complete && samePlanChange?.planActive !== false;
   const submitLabel = editing ? "Enregistrer l’abonnement"
     : locked ? "Vérifier le résultat"
-    : complete && effectivePayment && displayTotal ? paymentSubmitLabel(effectivePayment, displayTotal, free) : "Choisir le paiement";
+    : complete && effectivePayment && displayTotal ? paymentSubmitLabel(effectivePayment, amountToPay, free)
+    : decision.ready ? "Choisir le paiement" : "Compléter le nouveau prix";
   return <form ref={track} action={formAction} className="space-y-5">
     {state.message && !state.outcomeUnknown ? <p aria-live="polite" className="rounded-lg border border-danger-border bg-danger/50 px-4 py-3 text-sm text-danger-foreground" role="alert">{state.message}</p> : null}
     {state.outcomeUnknown ? <p aria-live="polite" className="rounded-lg border border-warning-border bg-warning/50 px-4 py-3 text-sm text-warning-foreground" role="status">{state.message} {editing ? "Vérifiez l’abonnement avant de réessayer." : "Réessayez avec les mêmes informations pour vérifier le résultat."}</p> : null}
@@ -101,7 +108,7 @@ export function MembershipForm({ action, organizationId, siteId, sites, memberPi
     {!membership && memberPicker && siteId ? <MemberCombobox key={`${organizationId}:${siteId}`} organizationId={organizationId} siteId={siteId} value={memberId} onValueChange={(value) => setMemberId(value ?? "")} /> : null}
     {debtNotice ? <p className="rounded-lg border border-warning-border bg-warning/40 px-4 py-3 text-sm text-warning-foreground" role="status">{debtNotice}</p> : null}
     {editing && agreementLocked && membership ? <div><input name="planId" type="hidden" value={membership.planId} /><p className="text-sm text-foreground">Formule : {plans.find((plan) => plan.id.toLowerCase() === membership.planId.toLowerCase())?.name ?? "Formule actuelle"}</p></div> :
-      <div><label className="block text-sm font-medium text-foreground" htmlFor="planId">Formule</label><NativeSelect className={INPUT} {...planChoice} id="planId" name="planId" required><option disabled value="">Choisir une formule</option>{plans.map((plan) => <option key={plan.id} value={plan.id}>{plan.name} · {formatPrice(plan.price, plan.currency)}{plan.isActive ? "" : " · inactive"}</option>)}</NativeSelect></div>}
+      <div><label className="block text-sm font-medium text-foreground" htmlFor="planId">Formule</label><NativeSelect className={INPUT} {...planChoice} onChange={(event: ChangeEvent<HTMLSelectElement>) => { planChoice.onChange(event); setPriceDraft(null); }} id="planId" name="planId" required><option disabled value="">Choisir une formule</option>{plans.map((plan) => <option key={plan.id} value={plan.id}>{plan.name} · {formatPrice(plan.price, plan.currency)}{plan.isActive ? "" : " · inactive"}</option>)}</NativeSelect></div>}
     <div><label className="block text-sm font-medium text-foreground" htmlFor="startDate">Date de début</label><input className={INPUT} id="startDate" name="startDate" onChange={(event: ChangeEvent<HTMLInputElement>) => setStartDate(event.target.value)} readOnly={Boolean(agreementLocked)} required type="date" value={startDate} /></div>
     {editing ? <div><label className="block text-sm font-medium text-foreground" htmlFor="endDate">Date de fin</label><input className={INPUT} id="endDate" name="endDate" onChange={(event: ChangeEvent<HTMLInputElement>) => setEndDate(event.target.value)} readOnly={Boolean(agreementLocked)} required type="date" value={endDate} /></div>
       : <div className="rounded-xl border border-border bg-background px-4 py-3 text-sm tabular-nums" data-testid="membership-preview">
@@ -109,11 +116,12 @@ export function MembershipForm({ action, organizationId, siteId, sites, memberPi
         <input name="price" type="hidden" value={displayPrice} />
         <input name="quoteVersion" type="hidden" value={quote?.version ?? ""} />
         <p>Fin de l’abonnement : <strong>{shownEndDate ? formatSiteDate(shownEndDate) : "À choisir"}</strong></p>
-        <QuoteLines quote={quote} />
-        <p>Montant : <strong>{displayTotal ? formatPrice(displayTotal) : "À choisir"}{free ? " (Formule gratuite)" : ""}</strong></p>
+        <QuoteLines paid={decision.paid} quote={quote} />
+        <p>Montant : <strong>{displayTotal ? formatPrice(amountToPay) : "À choisir"}{free ? " (Formule gratuite)" : ""}</strong></p>
       </div>}
     {changed && state.membershipChanged ? <MembershipChangedNotice change={changed} movedTo={currentSiteId === siteId ? undefined : siteName} /> : null}
     {editing ? null : <PaymentChoiceField canCollect={canCollect} disabled={!chosenPlan || !startDate} free={free} onChange={setPayment} value={effectivePayment} />}
+    {priceOffered ? <PriceChangeField draft={priceDraft} onChange={setPriceDraft} problem={decision.problem} /> : null}
     </fieldset>
     {pinShown ? <div>
       <label className="block text-sm font-medium text-foreground" htmlFor="membership-pin">Code de caisse (4 chiffres)</label>
