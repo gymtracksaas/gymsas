@@ -15,6 +15,7 @@ import {
   coverageSelectionRequest,
   emptyCoverageSelection,
   parseCoverageSelectionRequest,
+  sameCoverageFilter,
   selectCoverageFilter,
   toggleCoverageMember,
 } from "./coverage-batch.ts";
@@ -137,6 +138,23 @@ test("explicit selection stops at 500 and filter selection keeps a normalized sn
   assert.deepEqual(coverageSelectionRequest(filtered), { filter: { q: "Amine", siteId: SITE_ID, status: "active", coverage: "none" } });
   assert.equal(coverageSelectionLabel(filtered), "Tous les membres du filtre sont sélectionnés");
   assert.equal(toggleCoverageMember(filtered, { id: id(3), fullName: "Amine" }, true).selection, filtered);
+});
+
+test("a filter selection is only valid for the same normalized filter", () => {
+  const stored = selectCoverageFilter({
+    q: "  Amine ",
+    siteId: SITE_ID.toUpperCase(),
+    status: "active",
+    coverage: "none",
+  }).filter;
+  const current = { q: "Amine", siteId: SITE_ID, status: "active", coverage: "none" };
+  assert.equal(sameCoverageFilter(stored, current), true);
+  assert.equal(sameCoverageFilter(stored, { ...current, offset: "25" }), true);
+  assert.equal(sameCoverageFilter(stored, { ...current, q: "Amina" }), false);
+  assert.equal(sameCoverageFilter(stored, { ...current, siteId: id(99) }), false);
+  assert.equal(sameCoverageFilter(stored, { ...current, status: "inactive" }), false);
+  assert.equal(sameCoverageFilter(stored, { ...current, coverage: undefined }), false);
+  assert.equal(sameCoverageFilter({ q: "   ", siteId: SITE_ID.toUpperCase() }, { siteId: SITE_ID }), true);
 });
 
 test("coverage sentences, protected reasons and failures use the agreed French words", () => {

@@ -412,6 +412,7 @@ test("the coverage selection and dialog keep the agreed controls, texts and sing
   const coverage = source("./coverage-batch.ts");
   const pageSource = source("./page.tsx");
   assert.match(selection, /<CoverageSelectionProvider key=\{organizationId\}/);
+  assert.match(selection, /sameCoverageFilter\(selection\.filter, filter\)/);
   assert.match(selection, /aria-label=\{`Sélectionner \$\{name\}`\}/);
   assert.match(selection, /relative z-10 flex min-h-11 min-w-11/);
   assert.match(selection, /Tout sélectionner dans ce filtre/);

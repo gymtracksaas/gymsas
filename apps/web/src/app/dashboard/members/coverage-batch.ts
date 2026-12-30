@@ -204,6 +204,15 @@ function coverageFilterSnapshot(filter: CoverageBatchFilter): CoverageBatchFilte
   };
 }
 
+export function sameCoverageFilter(left: CoverageBatchFilter, right: CoverageBatchFilter): boolean {
+  const leftFilter = coverageFilterSnapshot(left);
+  const rightFilter = coverageFilterSnapshot(right);
+  return leftFilter.q === rightFilter.q
+    && leftFilter.siteId === rightFilter.siteId
+    && leftFilter.status === rightFilter.status
+    && leftFilter.coverage === rightFilter.coverage;
+}
+
 export function selectCoverageFilter(filter: CoverageBatchFilter): CoverageSelection {
   return { kind: "filter", filter: coverageFilterSnapshot(filter) };
 }

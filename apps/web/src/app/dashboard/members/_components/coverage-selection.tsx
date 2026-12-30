@@ -10,6 +10,7 @@ import {
   coverageSelectionLabel,
   coverageSelectionRequest,
   emptyCoverageSelection,
+  sameCoverageFilter,
   selectCoverageFilter,
   toggleCoverageMember,
   type CoverageBatchFilter,
@@ -40,6 +41,9 @@ export function CoverageSelectionProvider({
   const [notice, setNotice] = useState("");
   const [dialogRequest, setDialogRequest] = useState<CoverageSelectionRequest | null>(null);
   const opener = useRef<HTMLElement | null>(null);
+  const activeSelection = selection.kind === "filter" && !sameCoverageFilter(selection.filter, filter)
+    ? emptyCoverageSelection()
+    : selection;
 
   function toggleMode() {
     setMode((current) => !current);
@@ -48,7 +52,7 @@ export function CoverageSelectionProvider({
 
   function toggleMember(member: { id: string; fullName: string }, checked: boolean) {
     setLimitNotice("");
-    const next = toggleCoverageMember(selection, member, checked);
+    const next = toggleCoverageMember(activeSelection, member, checked);
     if (next.limitReached) {
       setLimitNotice(COVERAGE_SELECTION_LIMIT_MESSAGE);
       return;
@@ -70,11 +74,11 @@ export function CoverageSelectionProvider({
   }
 
   function openDialog(trigger: HTMLElement | null) {
-    if (selection.kind === "members" && selection.members.size === 0) return;
+    if (activeSelection.kind === "members" && activeSelection.members.size === 0) return;
     opener.current = trigger;
     setLimitNotice("");
     setNotice("");
-    setDialogRequest(coverageSelectionRequest(selection));
+    setDialogRequest(coverageSelectionRequest(activeSelection));
   }
 
   function closeDialog(summary: string | null, refresh: boolean) {
@@ -92,7 +96,7 @@ export function CoverageSelectionProvider({
       value={{
         offerSelection,
         mode,
-        selection,
+        selection: activeSelection,
         limitNotice,
         notice,
         toggleMode,
