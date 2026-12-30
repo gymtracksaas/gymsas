@@ -72,6 +72,7 @@ test("route attribution survives encoded, relative, protocol-relative and malfor
     [`/dashboard/deadlines#row-PRIVATE`, "/dashboard/deadlines"],
     ["/dashboard/deadlines/message-texts", "/dashboard/deadlines/message-texts"],
     ["/dashboard/messages?organization=PRIVATE", "/dashboard/messages"],
+    ["/dashboard/promotions?organization=PRIVATE&offset=25", "/dashboard/promotions"],
     [`/dashboard/deadlines/reminder-queue`, "/dashboard/deadlines/reminder-queue"],
     [`/dashboard/deadlines/reminder-state?q=PRIVATE`, "/dashboard/deadlines/reminder-state"],
     ["?q=PRIVATE-0612345678", "/dashboard/members/[memberId]"],

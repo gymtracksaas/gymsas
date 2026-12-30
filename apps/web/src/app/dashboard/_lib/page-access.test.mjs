@@ -122,6 +122,14 @@ test("only the owner opens Messages WhatsApp", () => {
   assert.equal(pageAccessDeniedMessage("messages", custom([])), "Votre rôle ne donne pas accès à la page Messages WhatsApp.");
 });
 
+test("only the owner opens Promotions, also while the gym is suspended", () => {
+  assert.equal(canOpenWorkspacePage(org(), "promotions"), true);
+  assert.equal(canOpenWorkspacePage(org({ status: "suspended" }), "promotions"), true);
+  assert.equal(canOpenWorkspacePage(org({ role: "manager" }), "promotions"), false);
+  assert.equal(canOpenWorkspacePage(custom(["plans.read", "payments.collect"]), "promotions"), false);
+  assert.equal(pageAccessDeniedMessage("promotions", custom([])), "Votre rôle ne donne pas accès à la page Promotions.");
+});
+
 test("only the owner opens Historique, also while the gym is suspended", () => {
   assert.equal(canOpenWorkspacePage(org(), "history"), true);
   assert.equal(canOpenWorkspacePage(org({ status: "suspended" }), "history"), true);

@@ -1,9 +1,9 @@
 import { asRecord } from "../../../lib/record.ts";
 
-export const setupChecklistSteps = ["gym", "plan", "member", "staff", "payment"] as const;
+export const setupChecklistSteps = ["gym", "plan", "member", "staff", "offers", "payment"] as const;
 export type SetupChecklistStep = (typeof setupChecklistSteps)[number];
 
-const optionalSetupChecklistSteps = ["staff"] as const;
+const optionalSetupChecklistSteps = ["staff", "offers"] as const;
 type SetupChecklistSkippedStep = (typeof optionalSetupChecklistSteps)[number];
 
 export interface SetupChecklistState {
@@ -18,7 +18,7 @@ export interface SetupChecklistUpdateState {
 
 export type SetupChecklistUpdateInput =
   | { action: "hide" | "reopen" }
-  | { action: "skip" | "unskip"; step: "staff" };
+  | { action: "skip" | "unskip"; step: SetupChecklistSkippedStep };
 
 export type SetupChecklistUpdateResult =
   | { ok: true; state: SetupChecklistUpdateState }
@@ -26,14 +26,11 @@ export type SetupChecklistUpdateResult =
 
 function parseSkippedSteps(value: unknown): SetupChecklistSkippedStep[] {
   if (!Array.isArray(value)) throw new Error("Invalid setup checklist skipped steps");
-  const seen = new Set<string>();
-  const skipped: SetupChecklistSkippedStep[] = [];
-  for (const entry of value as unknown[]) {
-    if (entry !== "staff" || seen.has(entry)) throw new Error("Invalid setup checklist skipped steps");
-    seen.add(entry);
-    skipped.push(entry);
-  }
-  return skipped;
+  return optionalSetupChecklistSteps.filter((step) => value.includes(step));
+}
+
+export function isOptionalSetupStep(step: unknown): step is SetupChecklistSkippedStep {
+  return optionalSetupChecklistSteps.some((optional) => optional === step);
 }
 
 export function parseSetupChecklist(value: unknown): SetupChecklistState {
@@ -64,7 +61,7 @@ export function parseSetupChecklistUpdateInput(value: unknown): SetupChecklistUp
     return Object.hasOwn(record, "step") ? null : { action };
   }
   if (action === "skip" || action === "unskip") {
-    return record.step === "staff" ? { action, step: "staff" } : null;
+    return isOptionalSetupStep(record.step) ? { action, step: record.step } : null;
   }
   return null;
 }

@@ -5,6 +5,7 @@ import { signInForPageRender } from "../../../../../../test-support/page-render.
 
 const { updateSetupChecklistAction } = await import("./actions.ts");
 const {
+  isOptionalSetupStep,
   parseSetupChecklist,
   parseSetupChecklistUpdateInput,
   parseSetupChecklistUpdateState,
@@ -33,22 +34,24 @@ beforeEach(() => {
 });
 
 test("setup checklist contract parses only complete step and skip states", () => {
-  const valid = { steps: { gym: true, plan: false, member: true, staff: false, payment: false }, skippedSteps: ["staff"] };
+  const valid = { steps: { gym: true, plan: false, member: true, staff: false, offers: false, payment: false }, skippedSteps: ["staff", "offers"] };
   assert.deepEqual(parseSetupChecklist(valid), valid);
   assert.throws(() => parseSetupChecklist(null));
   assert.throws(() => parseSetupChecklist({ steps: { gym: true }, skippedSteps: [] }));
   assert.throws(() => parseSetupChecklist({ ...valid, steps: { ...valid.steps, member: "yes" } }));
-  assert.throws(() => parseSetupChecklist({ ...valid, skippedSteps: ["payment"] }));
-  assert.throws(() => parseSetupChecklist({ ...valid, skippedSteps: ["staff", "staff"] }));
+  assert.throws(() => parseSetupChecklist({ ...valid, skippedSteps: "staff" }));
+  assert.deepEqual(parseSetupChecklist({ ...valid, skippedSteps: ["insurance", "payment", "offers"] }).skippedSteps, ["offers"],
+    "a step this version does not know never hides the whole list");
   assert.deepEqual(parseSetupChecklistUpdateState({ visible: false, skippedSteps: ["staff"] }), { visible: false, skippedSteps: ["staff"] });
   assert.throws(() => parseSetupChecklistUpdateState({ visible: "yes", skippedSteps: [] }));
 });
 
-test("setup checklist updates accept only hide, reopen, skip and unskip for staff", () => {
+test("setup checklist updates accept only hide, reopen, and skip or unskip for an optional step", () => {
   assert.deepEqual(parseSetupChecklistUpdateInput({ action: "hide" }), { action: "hide" });
   assert.deepEqual(parseSetupChecklistUpdateInput({ action: "reopen" }), { action: "reopen" });
-  assert.deepEqual(parseSetupChecklistUpdateInput({ action: "skip", step: "staff" }), { action: "skip", step: "staff" });
-  assert.deepEqual(parseSetupChecklistUpdateInput({ action: "unskip", step: "staff" }), { action: "unskip", step: "staff" });
+  for (const action of ["skip", "unskip"]) {
+    for (const step of ["staff", "offers"]) assert.deepEqual(parseSetupChecklistUpdateInput({ action, step }), { action, step });
+  }
   for (const invalid of [
     null,
     {},
@@ -76,8 +79,7 @@ test("every setup step has a French and Latin-letter Darija guide and progress c
       assert.doesNotMatch(copy.guide.darija, /[\u0600-\u06FF]/);
     }
   }
-  assert.equal(setupChecklistCopy.steps.staff.optional, true);
-  for (const step of ["gym", "plan", "member", "payment"]) assert.equal(setupChecklistCopy.steps[step].optional, undefined);
+  assert.deepEqual(setupChecklistSteps.filter(isOptionalSetupStep), ["staff", "offers"]);
   assert.equal(setupChecklistProgressText("fr", 0, 5), "0 sur 5 étapes terminées");
   assert.equal(setupChecklistProgressText("darija", 0, 5), "0 mn 5 khatwat kamlin");
   assert.equal(setupChecklistProgressText("fr", 4, 4), setupChecklistCopy.complete.fr);

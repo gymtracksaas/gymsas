@@ -2,6 +2,7 @@ import { formatMad, formatPrice, formatSiteDate } from "../../../lib/format.ts";
 import { messageLabels } from "../_components/member-message/message-templates.ts";
 import { messageLanguages } from "../_components/member-message/texts.ts";
 import { memberDetailHref } from "../members/contracts.ts";
+import { PROMOTIONS_PATH, audienceLabels } from "../promotions/contracts.ts";
 import { roleDetailHref, UNKNOWN_PERMISSION_LABEL } from "../roles/contracts.ts";
 import { permissionInFrench } from "../roles/permission-words.ts";
 import { staffDetailHref } from "../staff/contracts.ts";
@@ -32,6 +33,13 @@ const FIELD_LABELS: Readonly<Record<string, string>> = {
   timezone: "Fuseau horaire",
   cashPinRequired: "Code de caisse",
   reason: "Motif",
+  audience: "Pour qui",
+  offerPrice: "Prix spécial",
+  amountOff: "Montant en moins",
+  percentOff: "Réduction",
+  startsOn: "Premier jour",
+  endsOn: "Dernier jour",
+  offerPlans: "Formules",
 };
 
 const STATUS_LABELS: Readonly<Record<string, string>> = {
@@ -57,11 +65,19 @@ function fieldValue(field: string, value: string | null): string {
       return known(STATUS_LABELS, value) ?? "Statut inconnu";
     case "startDate":
     case "endDate":
+    case "startsOn":
+    case "endsOn":
       return formatSiteDate(value) || value;
     case "durationMonths":
       return `${value} mois`;
     case "price":
+    case "offerPrice":
+    case "amountOff":
       return formatPrice(value) || value;
+    case "percentOff":
+      return `${value} %`;
+    case "audience":
+      return known(audienceLabels, value) ?? "Public inconnu";
     case "isActive":
       return value === "true" ? "Active" : "Inactive";
     case "cashPinRequired":
@@ -218,6 +234,16 @@ function actionWords(entry: HistoryEntry, sites: readonly { id: string; name: st
       return `a créé ${quoted(entry, "la formule", "une formule")}`;
     case "membership_plan.updated":
       return `a modifié ${quoted(entry, "la formule", "une formule")}`;
+    case "offer.created":
+      return `a créé ${quoted(entry, "l’offre", "une offre")}`;
+    case "offer.updated":
+      return `a modifié ${quoted(entry, "l’offre", "une offre")}`;
+    case "offer.started":
+      return `a démarré ${quoted(entry, "l’offre", "une offre")}`;
+    case "offer.stopped":
+      return `a arrêté ${quoted(entry, "l’offre", "une offre")}`;
+    case "offer.deleted":
+      return `a supprimé ${quoted(entry, "l’offre", "une offre")}`;
     case "staff.created":
       return `a ajouté ${targetName(entry) ?? "une personne"} à l’équipe`;
     case "staff_membership.deactivated":
@@ -349,6 +375,8 @@ function targetLink(entry: HistoryEntry, organizationId: string, sites: readonly
         : null;
     case "membership_plan":
       return name === null ? null : { href: `/dashboard/plans/${encodeURIComponent(id)}${scope}`, label: "Voir la formule" };
+    case "offer":
+      return { href: `${PROMOTIONS_PATH}${scope}`, label: "Voir les promotions" };
     case "staff_membership":
       return { href: staffDetailHref(id, organizationId), label: "Voir la personne" };
     case "staff_role":

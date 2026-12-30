@@ -61,6 +61,11 @@ test("each action has its own French sentence", () => {
     ["payment.replace", { member, amountMinor: "20000" }, "a corrigé un paiement annulé : nouveau paiement de 200,00\u00a0MAD du membre 124"],
     ["membership_plan.created", named("membership_plan", "Mensuel"), "a créé la formule « Mensuel »"],
     ["membership_plan.updated", named("membership_plan", "Mensuel"), "a modifié la formule « Mensuel »"],
+    ["offer.created", named("offer", "Rentrée"), "a créé l’offre « Rentrée »"],
+    ["offer.updated", named("offer", "Rentrée"), "a modifié l’offre « Rentrée »"],
+    ["offer.started", named("offer", "Rentrée"), "a démarré l’offre « Rentrée »"],
+    ["offer.stopped", named("offer", "Rentrée"), "a arrêté l’offre « Rentrée »"],
+    ["offer.deleted", named("offer", null), "a supprimé une offre"],
     ["staff.created", named("staff_membership", "Salma"), "a ajouté Salma à l’équipe"],
     ["staff_membership.deactivated", named("staff_membership", "Salma"), "a désactivé le compte de Salma"],
     ["staff.assignment_changed", named("staff_membership", "Élise"), "a modifié l’accès d’Élise"],
@@ -124,6 +129,22 @@ test("old and new values are written for people", () => {
   assert.deepEqual(texts(entry("membership_plan.created", { changes: [change("price", null, "200.00"), change("description", null, null)] })), ["Prix : 200,00\u00a0MAD"]);
 });
 
+test("an offer shows its audience, reduction, dates and plans in French", () => {
+  assert.deepEqual(texts(entry("offer.created", { changes: [
+    change("name", null, "Rentrée"), change("audience", null, "new"), change("percentOff", null, "20"),
+    change("startsOn", null, "2026-09-01"), change("endsOn", null, "2026-09-30"), change("offerPlans", null, "Annuel, Mensuel"),
+  ] })), [
+    "Nom : Rentrée", "Pour qui : Nouveaux membres", "Réduction : 20 %", "Premier jour : 01/09/2026", "Dernier jour : 30/09/2026",
+    "Formules : Annuel, Mensuel",
+  ]);
+  assert.deepEqual(texts(entry("offer.updated", { changes: [
+    change("percentOff", "20", null), change("offerPrice", null, "200.00"), change("amountOff", "50.00", null), change("audience", "all", "vip"),
+  ] })), [
+    "Réduction : 20 % → Non renseigné", "Prix spécial : Non renseigné → 200,00\u00a0MAD", "Montant en moins : 50,00\u00a0MAD → Non renseigné",
+    "Pour qui : Nouveaux membres et renouvellements → Public inconnu",
+  ]);
+});
+
 test("a reversal shows its amount and reason, and a removed member leaves no value", () => {
   assert.deepEqual(texts(entry("payment.reverse", { member, amountMinor: "20000", reason: "Montant saisi deux fois" })), [
     "Montant : 200,00\u00a0MAD", "Motif : Montant saisi deux fois",
@@ -156,6 +177,7 @@ test("a line links only to records that still exist", () => {
   assert.deepEqual(links(entry("member.updated", { member })), [memberLink]);
   assert.deepEqual(links(entry("payment.reverse", { member, membershipId: id(5), ...named("payment", null) })), [["Voir l’abonnement", `/dashboard/memberships/${id(5)}`], memberLink]);
   assert.deepEqual(links(entry("membership_plan.updated", named("membership_plan", "Mensuel"))), [["Voir la formule", `/dashboard/plans/${id(6)}`]]);
+  assert.deepEqual(links(entry("offer.deleted", named("offer", "Rentrée"))), [["Voir les promotions", "/dashboard/promotions"]]);
   assert.deepEqual(links(entry("staff.created", named("staff_membership", null))), [["Voir la personne", `/dashboard/staff/${id(6)}`]]);
   assert.deepEqual(links(entry("staff_role.created", named("staff_role", "Accueil"))), [["Voir le rôle", `/dashboard/roles/${id(6)}`]]);
   assert.deepEqual(links(entry("site.updated", { target: { type: "site", id: id(2), name: "Centre" } })), [["Voir les sites", "/dashboard/sites"]]);

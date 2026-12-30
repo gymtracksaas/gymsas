@@ -11,8 +11,10 @@ import { currentSessionRevision } from "@/lib/auth/session-revision";
 import { cn } from "@/lib/utils";
 import { markDashboardDataChanged } from "@/lib/view-data/route-freshness";
 import {
+  isOptionalSetupStep,
   setupChecklistSteps,
   type SetupChecklistState,
+  type SetupChecklistStep,
   type SetupChecklistUpdateInput,
 } from "../../../_lib/setup-checklist";
 import { DASHBOARD_LINK_CLASS, SECTION_TITLE_CLASS } from "../overview-styles";
@@ -43,8 +45,8 @@ export function SetupChecklistCard({
   if (hidden) return null;
 
   const activeLanguage = setupChecklistLanguages.find(({ key }) => key === language) ?? setupChecklistLanguages[0];
-  const skippedStaff = skippedSteps.includes("staff");
-  const visibleSteps = setupChecklistSteps.filter((step) => !(step === "staff" && skippedStaff));
+  const isSkipped = (step: SetupChecklistStep) => isOptionalSetupStep(step) && skippedSteps.includes(step);
+  const visibleSteps = setupChecklistSteps.filter((step) => !isSkipped(step));
   const doneCount = visibleSteps.filter((step) => checklist.steps[step]).length;
   const totalCount = visibleSteps.length;
 
@@ -125,7 +127,8 @@ export function SetupChecklistCard({
         {setupChecklistSteps.map((step) => {
           const stepCopy = setupChecklistCopy.steps[step];
           const done = checklist.steps[step];
-          const optionalSkipped = step === "staff" && skippedStaff;
+          const optionalStep = isOptionalSetupStep(step) ? step : null;
+          const optionalSkipped = isSkipped(step);
           const href = `${setupChecklistStepPaths[step]}?organization=${encodeURIComponent(organizationId)}`;
           return (
             <li className="flex min-w-0 flex-col gap-2 rounded-2xl bg-background px-3.5 py-3.5" key={step}>
@@ -152,16 +155,16 @@ export function SetupChecklistCard({
                 )}
               </div>
               <div className="flex min-w-0 flex-wrap items-center gap-2">
-                {optionalSkipped ? (
+                {optionalStep && optionalSkipped ? (
                   <Button
                     className="min-h-11"
                     disabled={pending !== null}
-                    onClick={() => update({ action: "unskip", step: "staff" }, "unskip")}
+                    onClick={() => update({ action: "unskip", step: optionalStep }, `unskip-${step}`)}
                     size="operational"
                     type="button"
                     variant="outline"
                   >
-                    {pending === "unskip" ? setupChecklistCopy.hiding[language] : setupChecklistCopy.unskip[language]}
+                    {pending === `unskip-${step}` ? setupChecklistCopy.hiding[language] : setupChecklistCopy.unskip[language]}
                   </Button>
                 ) : (
                   <>
@@ -175,16 +178,16 @@ export function SetupChecklistCard({
                         {stepCopy.action[language]}<span aria-hidden="true">&nbsp;→</span>
                       </Link>
                     ) : null}
-                    {stepCopy.optional && !done ? (
+                    {optionalStep && !done ? (
                       <Button
                         className="min-h-11"
                         disabled={pending !== null}
-                        onClick={() => update({ action: "skip", step: "staff" }, "skip")}
+                        onClick={() => update({ action: "skip", step: optionalStep }, `skip-${step}`)}
                         size="operational"
                         type="button"
                         variant="outline"
                       >
-                        {pending === "skip" ? setupChecklistCopy.hiding[language] : setupChecklistCopy.skip[language]}
+                        {pending === `skip-${step}` ? setupChecklistCopy.hiding[language] : setupChecklistCopy.skip[language]}
                       </Button>
                     ) : null}
                   </>
