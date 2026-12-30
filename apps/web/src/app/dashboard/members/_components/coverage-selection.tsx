@@ -7,6 +7,7 @@ import { createContext, useContext, useRef, useState, type ReactNode } from "rea
 import { Button } from "@/components/ui/button";
 import {
   COVERAGE_SELECTION_LIMIT_MESSAGE,
+  coverageFilterSearchTooShort,
   coverageSelectionLabel,
   coverageSelectionRequest,
   emptyCoverageSelection,
@@ -62,6 +63,7 @@ export function CoverageSelectionProvider({
   }
 
   function selectAllInFilter() {
+    if (coverageFilterSearchTooShort(filter)) return;
     setSelection(selectCoverageFilter(filter));
     setLimitNotice("");
     setNotice("");
@@ -95,6 +97,7 @@ export function CoverageSelectionProvider({
     <CoverageSelectionContext.Provider
       value={{
         offerSelection,
+        filter,
         mode,
         selection: activeSelection,
         limitNotice,
@@ -124,6 +127,7 @@ export function CoverageSelectionProvider({
 
 interface CoverageSelectionContextValue {
   offerSelection: boolean;
+  filter: CoverageBatchFilter;
   mode: boolean;
   selection: CoverageSelection;
   limitNotice: string;
@@ -176,6 +180,7 @@ export function CoverageSelectionBar() {
   const context = useContext(CoverageSelectionContext);
   if (!context || !context.offerSelection || !context.mode) return null;
   const empty = context.selection.kind === "members" && context.selection.members.size === 0;
+  const searchTooShort = coverageFilterSearchTooShort(context.filter);
   return (
     <div className="sticky bottom-20 z-20 mt-4 rounded-2xl border border-border bg-card p-3 shadow-lg lg:bottom-4">
       <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
@@ -183,9 +188,10 @@ export function CoverageSelectionBar() {
           <p className="text-sm font-medium text-foreground" role="status" aria-live="polite">{coverageSelectionLabel(context.selection)}</p>
           {context.limitNotice ? <p className="text-sm text-danger-foreground" role="alert">{context.limitNotice}</p> : null}
           {context.notice ? <p className="text-sm text-muted-foreground" role="status" aria-live="polite">{context.notice}</p> : null}
+          {searchTooShort ? <p className="text-sm text-muted-foreground">Écrivez au moins 2 caractères pour tout sélectionner.</p> : null}
         </div>
         <div className="flex flex-wrap gap-2 max-sm:*:grow max-sm:*:justify-center">
-          <Button onClick={context.selectAllInFilter} size="operational" type="button" variant="outline">
+          <Button disabled={searchTooShort} onClick={context.selectAllInFilter} size="operational" type="button" variant="outline">
             Tout sélectionner dans ce filtre
           </Button>
           <Button disabled={empty} onClick={context.clearSelection} size="operational" type="button" variant="ghost">

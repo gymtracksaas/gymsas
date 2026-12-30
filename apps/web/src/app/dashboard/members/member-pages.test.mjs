@@ -416,6 +416,8 @@ test("the coverage selection and dialog keep the agreed controls, texts and sing
   assert.match(selection, /aria-label=\{`Sélectionner \$\{name\}`\}/);
   assert.match(selection, /relative z-10 flex min-h-11 min-w-11/);
   assert.match(selection, /Tout sélectionner dans ce filtre/);
+  assert.match(selection, /disabled=\{searchTooShort\}/);
+  assert.match(selection, /Écrivez au moins 2 caractères pour tout sélectionner\./);
   assert.equal(selection.match(/router\.refresh\(\)/g)?.length, 1);
   assert.doesNotMatch(selection, /markDashboardDataChanged/);
   assert.match(dialog, /markDashboardDataChanged\(\{ sessionRevision: currentSessionRevision\(\), organizationId \}\)/);

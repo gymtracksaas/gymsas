@@ -8,6 +8,7 @@ import {
   coverageAssignedSummary,
   coverageConfirmLabel,
   coverageFailureMessage,
+  coverageFilterSearchTooShort,
   coveragePreviewSummary,
   coveragePreviewValidator,
   coverageProtectedReason,
@@ -155,6 +156,16 @@ test("a filter selection is only valid for the same normalized filter", () => {
   assert.equal(sameCoverageFilter(stored, { ...current, status: "inactive" }), false);
   assert.equal(sameCoverageFilter(stored, { ...current, coverage: undefined }), false);
   assert.equal(sameCoverageFilter({ q: "   ", siteId: SITE_ID.toUpperCase() }, { siteId: SITE_ID }), true);
+});
+
+test("a one-character search disables selecting the whole filter", () => {
+  assert.equal(coverageFilterSearchTooShort({ q: "a" }), true);
+  assert.equal(coverageFilterSearchTooShort({ q: "  É  " }), true);
+  assert.equal(coverageFilterSearchTooShort({ q: "e\u0301" }), true);
+  assert.equal(coverageFilterSearchTooShort({ q: "" }), false);
+  assert.equal(coverageFilterSearchTooShort({ q: "  " }), false);
+  assert.equal(coverageFilterSearchTooShort({ q: "ab" }), false);
+  assert.equal(coverageFilterSearchTooShort({}), false);
 });
 
 test("coverage sentences, protected reasons and failures use the agreed French words", () => {

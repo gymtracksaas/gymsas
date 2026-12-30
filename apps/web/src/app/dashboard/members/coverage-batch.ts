@@ -204,6 +204,11 @@ function coverageFilterSnapshot(filter: CoverageBatchFilter): CoverageBatchFilte
   };
 }
 
+export function coverageFilterSearchTooShort(filter: CoverageBatchFilter): boolean {
+  const q = filter.q?.trim() ?? "";
+  return [...q.normalize("NFC")].length === 1;
+}
+
 export function sameCoverageFilter(left: CoverageBatchFilter, right: CoverageBatchFilter): boolean {
   const leftFilter = coverageFilterSnapshot(left);
   const rightFilter = coverageFilterSnapshot(right);
