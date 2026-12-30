@@ -54,6 +54,11 @@ export interface HistoryImportResult {
   waiting: number;
 }
 
+export interface HistoryImportUndo {
+  removed: number;
+  kept: number;
+}
+
 export interface HistoryEntry {
   id: string;
   action: string;
@@ -75,6 +80,7 @@ export interface HistoryEntry {
   messageText: { message: string; language: string } | null;
   importSummary: HistoryImportSummary | null;
   importResult: HistoryImportResult | null;
+  importUndo?: HistoryImportUndo;
 }
 
 export interface HistoryPage {
@@ -168,6 +174,7 @@ const IMPORT_SUMMARY_FIELDS = [
   "totalRows", "readyRows", "duplicateRows", "errorRows", "skippedRows", "correctedRows",
 ] as const;
 const IMPORT_RESULT_FIELDS = ["imported", "refused", "skipped", "waiting"] as const;
+const IMPORT_UNDO_FIELDS = ["removed", "kept"] as const;
 
 function importSummary(value: unknown): HistoryImportSummary | null {
   if (value === undefined || value === null) return null;
@@ -193,8 +200,21 @@ function importResult(value: unknown): HistoryImportResult | null {
   return result;
 }
 
+function importUndo(value: unknown): HistoryImportUndo | undefined {
+  if (value === undefined || value === null) return undefined;
+  const row = record(value);
+  const undo = {} as HistoryImportUndo;
+  for (const field of IMPORT_UNDO_FIELDS) {
+    const count = row[field];
+    if (typeof count !== "number" || !Number.isInteger(count) || count < 0 || count > 100_000) invalid();
+    undo[field] = count;
+  }
+  return undo;
+}
+
 function entry(value: unknown): HistoryEntry {
   const row = record(value);
+  const undo = importUndo(row.importUndo);
   return {
     id: uuid(row.id),
     action: text(row.action),
@@ -222,6 +242,7 @@ function entry(value: unknown): HistoryEntry {
     messageText: messageText(row.messageText),
     importSummary: importSummary(row.importSummary),
     importResult: importResult(row.importResult),
+    ...(undo ? { importUndo: undo } : {}),
   };
 }
 

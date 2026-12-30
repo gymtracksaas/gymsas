@@ -19,6 +19,9 @@ import {
   tryRequestGymtrackImportConfirmDraft,
   tryRequestGymtrackImportContinueDraft,
   tryRequestGymtrackImportRefusedCsv,
+  tryRequestGymtrackImportResult,
+  tryRequestGymtrackImportUndoDraft,
+  tryRequestGymtrackImportUndoPreview,
   tryRequestGymtrackPhoto,
   VERCEL_PROTECTION_BYPASS_HEADER,
 } from "./server-api.ts";
@@ -184,6 +187,7 @@ test("signed action callers distinguish registration, renewal, collection and st
     ["POST", `/staff/${staffId}/deactivate`, "web.staff.deactivate"],
     ["POST", "/closures/preview?page=1", "web.closures.preview"],
     ["POST", `/member-imports/inspect?siteId=${memberId}`, "web.memberimports.inspect"],
+    ["POST", `/member-imports/drafts/${memberId}/undo`, "web.memberimports.undo"],
     ["POST", "/v1/me/password-change", "web.credentials.change"],
     ["POST", "/session/activity", "web.session.activity"],
     ["DELETE", "/profile-photos/me", "web.profilephotos.delete"],
@@ -702,6 +706,7 @@ test("member import confirm and continue allow two minutes to process a group", 
       for (const [request, action] of [
         [tryRequestGymtrackImportConfirmDraft, "import"],
         [tryRequestGymtrackImportContinueDraft, "continue"],
+        [tryRequestGymtrackImportUndoDraft, "undo"],
       ]) {
         const result = await request(draftId, { organizationId, resolveAuth: authenticated, fetcher });
         assert.equal(result.ok, true);
@@ -712,7 +717,35 @@ test("member import confirm and continue allow two minutes to process a group", 
     } finally {
       AbortSignal.timeout = originalTimeout;
     }
-    assert.deepEqual(timeouts, [120_000, 120_000]);
+    assert.deepEqual(timeouts, [120_000, 120_000, 120_000]);
+  });
+});
+
+test("member import undo preview and result build bounded paths without side effects", async () => {
+  await withApiEnv({ NEXT_PUBLIC_API_URL: "https://api.example.test" }, async () => {
+    const draftId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+    const organizationId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+    const seen = [];
+    const fetcher = async (url, init) => {
+      seen.push({ url, method: init.method, organization: init.headers["x-organization-id"] });
+      return Response.json({ ok: true });
+    };
+    const init = { organizationId, resolveAuth: authenticated, fetcher };
+    assert.equal((await tryRequestGymtrackImportResult(draftId, init)).ok, true);
+    assert.equal((await tryRequestGymtrackImportUndoPreview(draftId, init)).ok, true);
+    assert.equal((await tryRequestGymtrackImportUndoPreview(draftId, init, "removable", 100)).ok, true);
+    assert.equal((await tryRequestGymtrackImportUndoPreview(draftId, init, undefined, 0)).ok, true);
+    assert.deepEqual(seen.map(({ url }) => url), [
+      `https://api.example.test/member-imports/drafts/${draftId}/result`,
+      `https://api.example.test/member-imports/drafts/${draftId}/undo-preview`,
+      `https://api.example.test/member-imports/drafts/${draftId}/undo-preview?group=removable&after=100`,
+      `https://api.example.test/member-imports/drafts/${draftId}/undo-preview?after=0`,
+    ]);
+    assert.deepEqual(seen.map(({ method }) => method), ["GET", "GET", "GET", "GET"]);
+    assert.ok(seen.every(({ organization }) => organization === organizationId));
+    const bad = await tryRequestGymtrackImportUndoPreview("not-a-draft", init);
+    assert.equal(bad.ok, false);
+    if (!bad.ok) assert.equal(bad.error.kind, "validation");
   });
 });
 

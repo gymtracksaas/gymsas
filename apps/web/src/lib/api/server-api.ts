@@ -292,6 +292,7 @@ const actionCallers: readonly ActionCallerRule[] = [
   ["POST", /^\/member-imports\/drafts\/[^/]+\/cancel$/, "web.memberimports.cancel"],
   ["POST", /^\/member-imports\/drafts\/[^/]+\/import$/, "web.memberimports.confirm"],
   ["POST", /^\/member-imports\/drafts\/[^/]+\/continue$/, "web.memberimports.continue"],
+  ["POST", /^\/member-imports\/drafts\/[^/]+\/undo$/, "web.memberimports.undo"],
   ["PATCH", /^\/member-imports\/drafts\/[^/]+\/rows\/[^/]+$/, "web.memberimports.patchrow"],
   ["PATCH", /^\/member-imports\/drafts\/[^/]+\/selection$/, "web.memberimports.select"],
   ["POST", /^\/admin(?:\/|$)/, "web.admin.write"],
@@ -1039,13 +1040,51 @@ export async function tryRequestGymtrackImportContinueDraft<T = unknown>(
 export async function tryRequestGymtrackImportResult<T = unknown>(
   draftId: string,
   init: Pick<GymtrackApiRequestInit, "organizationId" | "resolveAuth" | "fetcher" | "signal">,
-  undoAfter?: number,
 ): Promise<GymtrackApiResult<T>> {
   try {
     const id = requireImportDraftId(draftId);
     const { status, data } = await performGymtrackApiRequest<T>(
-      `/member-imports/drafts/${id}/result${undoAfter === undefined ? "" : `?undoAfter=${undoAfter}`}`,
+      `/member-imports/drafts/${id}/result`,
       { ...init, method: "GET" },
+    );
+    return { ok: true, status, data };
+  } catch (error) {
+    return { ok: false, error: toGymtrackApiError(error) };
+  }
+}
+
+export async function tryRequestGymtrackImportUndoPreview<T = unknown>(
+  draftId: string,
+  init: Pick<GymtrackApiRequestInit, "organizationId" | "resolveAuth" | "fetcher" | "signal">,
+  group?: "kept" | "removable",
+  after?: number,
+): Promise<GymtrackApiResult<T>> {
+  try {
+    const id = requireImportDraftId(draftId);
+    const query = new URLSearchParams();
+    if (group !== undefined) query.set("group", group);
+    if (after !== undefined) query.set("after", String(after));
+    const params = query.toString();
+    const suffix = params ? `?${params}` : "";
+    const { status, data } = await performGymtrackApiRequest<T>(
+      `/member-imports/drafts/${id}/undo-preview${suffix}`,
+      { ...init, method: "GET" },
+    );
+    return { ok: true, status, data };
+  } catch (error) {
+    return { ok: false, error: toGymtrackApiError(error) };
+  }
+}
+
+export async function tryRequestGymtrackImportUndoDraft<T = unknown>(
+  draftId: string,
+  init: Pick<GymtrackApiRequestInit, "organizationId" | "resolveAuth" | "fetcher" | "signal">,
+): Promise<GymtrackApiResult<T>> {
+  try {
+    const id = requireImportDraftId(draftId);
+    const { status, data } = await performGymtrackApiRequest<T>(
+      `/member-imports/drafts/${id}/undo`,
+      { ...init, method: "POST", timeoutMs: 120_000 },
     );
     return { ok: true, status, data };
   } catch (error) {

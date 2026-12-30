@@ -467,15 +467,18 @@ test("member import confirmation pauses on the member limit, resumes manually an
     apiSink.recorder = undefined;
     const cleanupDraft = draftId ? `
       DELETE FROM app.staff_notifications WHERE organization_id = '${owner.organizationId}' AND event_key = 'member_import.completed:${draftId}';
-      DELETE FROM app.member_import_drafts WHERE organization_id = '${owner.organizationId}' AND id = '${draftId}';
       DELETE FROM private.audit_event_personal_values WHERE event_id IN (SELECT id FROM private.audit_events WHERE organization_id = '${owner.organizationId}' AND resource_type = 'member_import' AND resource_id = '${draftId}');
       DELETE FROM private.audit_events WHERE organization_id = '${owner.organizationId}' AND resource_type = 'member_import' AND resource_id = '${draftId}';
+    ` : "";
+    const deleteDraft = draftId ? `
+      DELETE FROM app.member_import_drafts WHERE organization_id = '${owner.organizationId}' AND id = '${draftId}';
     ` : "";
     acceptance.harness.adminSql(`
       ${cleanupDraft}
       DELETE FROM app.staff_notifications WHERE organization_id = '${owner.organizationId}' AND event_key LIKE 'member_limit.threshold:%' AND created_at >= '${startedAt}'::timestamptz;
       DELETE FROM app.memberships WHERE organization_id = '${owner.organizationId}' AND customer_id IN (SELECT id FROM app.customers WHERE organization_id = '${owner.organizationId}' AND phone IN ('${duplicatePhone}', '${importedPhone}', '${waitingPhone}'));
       DELETE FROM app.customers WHERE organization_id = '${owner.organizationId}' AND phone IN ('${duplicatePhone}', '${importedPhone}', '${waitingPhone}');
+      ${deleteDraft}
       DELETE FROM app.gym_subscriptions WHERE id = '${subscriptionId}';
     `);
   }

@@ -65,6 +65,20 @@ test("a malformed page is refused", () => {
   ]) assert.throws(() => validate(page([entry(overrides)])), undefined, JSON.stringify(overrides));
 });
 
+test("an undone import keeps only its removed and kept counts", () => {
+  const importUndo = { removed: 190, kept: 10 };
+  const undone = entry({ action: "member_import.undone", importUndo });
+  const parsed = historyPageValidator()(page([undone]));
+  assert.deepEqual(parsed.items, [undone]);
+  const { importUndo: _omitted, ...withoutUndo } = entry({ action: "member_import.undone" });
+  assert.deepEqual(historyPageValidator()(page([entry({ action: "member_import.undone", importUndo: null })])).items, [withoutUndo]);
+  for (const overrides of [
+    { importUndo: "190" }, { importUndo: { removed: 190 } },
+    { importUndo: { removed: "190", kept: 10 } }, { importUndo: { removed: -1, kept: 10 } },
+    { importUndo: { removed: 190, kept: 1.5 } }, { importUndo: { removed: 190, kept: 100_001 } },
+  ]) assert.throws(() => historyPageValidator()(page([entry(overrides)])), undefined, JSON.stringify(overrides));
+});
+
 test("the selected person must be present and must be the requested one", () => {
   const validate = historyPageValidator(id(10));
   const selectedActor = { authUserId: id(10), name: "Karim Alaoui" };

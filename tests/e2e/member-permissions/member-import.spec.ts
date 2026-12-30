@@ -266,6 +266,8 @@ test("owner imports a dated row as previous-file coverage and corrects its date"
   } finally {
     const cleanupDraft = draftId ? `
       DELETE FROM app.staff_notifications WHERE organization_id = '${owner.organizationId}' AND event_key = 'member_import.completed:${draftId}';
+    ` : "";
+    const deleteDraft = draftId ? `
       DELETE FROM app.member_import_drafts WHERE organization_id = '${owner.organizationId}' AND id = '${draftId}';
     ` : "";
     acceptance.harness.adminSql(`
@@ -273,6 +275,7 @@ test("owner imports a dated row as previous-file coverage and corrects its date"
       DELETE FROM app.memberships WHERE organization_id = '${owner.organizationId}'
         AND customer_id IN (SELECT id FROM app.customers WHERE organization_id = '${owner.organizationId}' AND phone = '${memberPhone}');
       DELETE FROM app.customers WHERE organization_id = '${owner.organizationId}' AND phone = '${memberPhone}';
+      ${deleteDraft}
       DELETE FROM app.membership_plans WHERE id = '${planId}';
     `);
   }
@@ -291,4 +294,163 @@ test("Importer opens the full import page and Back returns to a clean members li
   await expect(page).toHaveURL(scoped("/dashboard/members"));
   await expect(page.getByRole("heading", { level: 1, name: "Membres", exact: true })).toBeVisible();
   await expect(page.getByRole("dialog")).toHaveCount(0);
+});
+
+test("owner edits one imported member then undoes the import from the result page on a phone with the keyboard", async ({ page, acceptance }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const stamp = randomUUID().replaceAll("-", "").slice(0, 8);
+  const keptName = `Amina Gardée${stamp}`;
+  const editedName = `${keptName} Modifiée`;
+  const removedNameA = `Bilal Retiré${stamp}`;
+  const removedNameB = `Salma Retirée${stamp}`;
+  const keptPhone = phone();
+  const removedPhoneA = phone();
+  const removedPhoneB = phone();
+  let draftId = "";
+  let keptMemberId = "";
+  try {
+    await page.goto(scoped("/dashboard/members/import"));
+    await expect(page.getByRole("heading", { level: 1, name: "Importer des membres" })).toBeVisible();
+    await page.getByLabel("Site de destination", { exact: true }).selectOption(site.id);
+    await page.locator('input[type="file"]').setInputFiles({
+      name: "membres.csv",
+      mimeType: "text/csv",
+      buffer: csv([
+        [keptName, keptPhone, "", "", ""],
+        [removedNameA, removedPhoneA, "", "", ""],
+        [removedNameB, removedPhoneB, "", "", ""],
+      ]),
+    });
+    await expect(page.getByRole("heading", { level: 2, name: /Associer les colonnes/ })).toBeVisible();
+    const draftResponse = page.waitForResponse((response) =>
+      response.request().method() === "POST" && new URL(response.url()).pathname === "/dashboard/members/import/drafts");
+    await page.getByRole("button", { name: "Vérifier les lignes", exact: true }).click();
+    const draftCreated = await draftResponse;
+    expect(draftCreated.status()).toBe(201);
+    const draft = await draftCreated.json();
+    expect(draft).toMatchObject({ status: "draft", totalRows: 3 });
+    draftId = draft.id as string;
+    await expect(page.getByRole("heading", { level: 2, name: "Vérifier et corriger les lignes", exact: true })).toBeVisible();
+    await expectNoHorizontalOverflow(page);
+
+    await page.getByRole("button", { name: "Importer les membres", exact: true }).click();
+    const importDialog = page.getByRole("dialog", { name: "Importer les membres ?" });
+    await expect(importDialog).toBeVisible();
+    const confirmResponse = page.waitForResponse((response) =>
+      response.request().method() === "POST"
+      && new URL(response.url()).pathname === `/dashboard/members/import/drafts/${draftId}/import`);
+    await importDialog.getByRole("button", { name: "Confirmer l’import", exact: true }).click();
+    const confirmed = await confirmResponse;
+    expect(confirmed.status()).toBe(200);
+    expect(await confirmed.json()).toMatchObject({
+      draftId,
+      status: "imported",
+      counts: { imported: 3, refused: 0, skipped: 0, waiting: 0 },
+    });
+    await expect(page.getByRole("heading", { name: "Résultat de l’import", exact: true })).toBeVisible();
+    await expect(page.getByText("3 membres enregistrés.", { exact: false }).first()).toBeVisible();
+    await expectNoHorizontalOverflow(page);
+
+    const [keptRow] = acceptance.harness.queryRows(`
+      SELECT id::text AS id FROM app.customers
+      WHERE organization_id = '${owner.organizationId}' AND phone = '${keptPhone}'
+    `);
+    keptMemberId = String(keptRow?.id);
+    await page.goto(`${LOCAL_WEB_URL}/dashboard/members/${keptMemberId}?organization=${owner.organizationId}`);
+    await page.getByRole("link", { name: "Modifier le membre", exact: true }).click();
+    const editDialog = page.getByRole("dialog", { name: "Modifier le membre", exact: true });
+    await expect(editDialog).toBeVisible();
+    await editDialog.getByLabel("Nom complet", { exact: true }).fill(editedName);
+    await editDialog.getByRole("button", { name: "Enregistrer le membre", exact: true }).click();
+    await expect(editDialog).toBeHidden();
+    await expect.poll(() => acceptance.harness.queryRows(`
+      SELECT full_name FROM app.customers WHERE id = '${keptMemberId}'
+    `)).toEqual([{ full_name: editedName }]);
+
+    await page.goto(scoped(`/dashboard/members/import?result=${draftId}`));
+    await expect(page.getByRole("heading", { name: "Résultat de l’import", exact: true })).toBeVisible();
+    await expect(page.getByText("Possible jusqu’au", { exact: false })).toBeVisible();
+    await expectNoHorizontalOverflow(page);
+    const undoButton = page.getByRole("button", { name: "Annuler l’import", exact: true });
+    await undoButton.click();
+    const panelHeading = page.getByRole("heading", { level: 3, name: "Annuler l’import", exact: true });
+    await expect(panelHeading).toBeVisible();
+    await expect(panelHeading).toBeFocused();
+    const panel = page.getByRole("region", { name: "Annuler l’import", exact: true });
+    await expect(panel.getByText("2 membres seront retirés, 1 restera.", { exact: true })).toBeVisible();
+    await expect(panel.getByText("Un fichier déjà téléchargé ne peut pas être repris.", { exact: true })).toBeVisible();
+    await expect(panel.getByRole("heading", { level: 4, name: "Membres conservés", exact: true })).toBeVisible();
+    await expect(panel.getByText(editedName, { exact: false })).toBeVisible();
+    await expect(panel.getByText("Conservé : Modifié", { exact: true })).toBeVisible();
+    await expect(panel.getByText("Enregistré le", { exact: false })).toBeVisible();
+    await panel.getByRole("button", { name: "Afficher les membres retirés (2)", exact: true }).click();
+    await expect(panel.getByRole("button", { name: "Masquer les membres retirés", exact: true })).toBeVisible();
+    await expect(panel.getByText(removedNameA, { exact: false })).toBeVisible();
+    await expect(panel.getByText(removedNameB, { exact: false })).toBeVisible();
+    await expectNoHorizontalOverflow(page);
+
+    await page.keyboard.press("Escape");
+    await expect(panel).toHaveCount(0);
+    await expect(undoButton).toBeFocused();
+
+    await undoButton.click();
+    await expect(panelHeading).toBeFocused();
+    await expectNoHorizontalOverflow(page);
+    await panel.getByRole("button", { name: "Retour", exact: true }).click();
+    await expect(panel).toHaveCount(0);
+    await expect(undoButton).toBeFocused();
+
+    await undoButton.click();
+    const confirmUndo = page.getByRole("button", { name: "Retirer 2 membres", exact: true });
+    await expect(confirmUndo).toBeVisible();
+    const undoResponse = page.waitForResponse((response) =>
+      response.request().method() === "POST"
+      && new URL(response.url()).pathname === `/dashboard/members/import/drafts/${draftId}/undo`);
+    await confirmUndo.focus();
+    await page.keyboard.press("Enter");
+    const undone = await undoResponse;
+    expect(undone.status()).toBe(200);
+    await expect(page.getByRole("status").filter({ hasText: "Import annulé : 2 membres retirés, 1 conservé." })).toBeVisible();
+    await expect(panel).toHaveCount(0);
+    const keptSection = page.getByRole("region", { name: "Membres conservés", exact: true });
+    await expect(keptSection).toBeVisible();
+    await expect(keptSection.getByText(editedName, { exact: false })).toBeVisible();
+    await expect(keptSection.getByText("Conservé : Modifié", { exact: true })).toBeVisible();
+    await expectNoHorizontalOverflow(page);
+    expect(acceptance.harness.queryRows(`
+      SELECT phone FROM app.customers
+      WHERE organization_id = '${owner.organizationId}'
+        AND phone IN ('${keptPhone}', '${removedPhoneA}', '${removedPhoneB}')
+      ORDER BY phone
+    `)).toEqual([{ phone: keptPhone }]);
+    expect(acceptance.harness.queryRows(`
+      SELECT count(*)::int AS count FROM app.member_import_rows
+      WHERE organization_id = '${owner.organizationId}' AND draft_id = '${draftId}'
+    `)).toEqual([{ count: 0 }]);
+  } finally {
+    const cleanupDraft = draftId ? `
+      DELETE FROM app.staff_notifications
+        WHERE organization_id = '${owner.organizationId}'
+          AND event_key IN ('member_import.completed:${draftId}', 'member_import.undone:${draftId}');
+    ` : "";
+    const deleteDraft = draftId ? `
+      DELETE FROM app.member_import_drafts WHERE organization_id = '${owner.organizationId}' AND id = '${draftId}';
+      DELETE FROM private.audit_event_personal_values
+        WHERE event_id IN (SELECT id FROM private.audit_events
+          WHERE organization_id = '${owner.organizationId}' AND resource_type = 'member_import' AND resource_id = '${draftId}');
+      DELETE FROM private.audit_events
+        WHERE organization_id = '${owner.organizationId}' AND resource_type = 'member_import' AND resource_id = '${draftId}';
+    ` : "";
+    const deleteMemberEvents = keptMemberId ? `
+      DELETE FROM private.audit_events WHERE organization_id = '${owner.organizationId}' AND member_id = '${keptMemberId}';
+    ` : "";
+    acceptance.harness.adminSql(`
+      ${cleanupDraft}
+      DELETE FROM app.memberships WHERE organization_id = '${owner.organizationId}'
+        AND customer_id IN (SELECT id FROM app.customers WHERE organization_id = '${owner.organizationId}' AND phone IN ('${keptPhone}', '${removedPhoneA}', '${removedPhoneB}'));
+      DELETE FROM app.customers WHERE organization_id = '${owner.organizationId}' AND phone IN ('${keptPhone}', '${removedPhoneA}', '${removedPhoneB}');
+      ${deleteMemberEvents}
+      ${deleteDraft}
+    `);
+  }
 });

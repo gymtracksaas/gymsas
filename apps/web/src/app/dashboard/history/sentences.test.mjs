@@ -176,6 +176,21 @@ test("a completed import shows its counts without personal content", () => {
   ]);
 });
 
+test("an undone import shows only its removed and kept counts", () => {
+  const undone = entry("member_import.undone", {
+    target: { type: "member_import", id: id(5), name: null }, importUndo: { removed: 190, kept: 10 },
+  });
+  assert.equal(historySentence(undone, sites), "Karim Alaoui a annulé un import : 190 membres retirés, 10 conservés");
+  assert.deepEqual(texts(undone), ["Membres retirés : 190", "Membres conservés : 10"]);
+  const single = entry("member_import.undone", {
+    target: { type: "member_import", id: id(5), name: null }, importUndo: { removed: 1, kept: 1 },
+  });
+  assert.equal(historySentence(single, sites), "Karim Alaoui a annulé un import : 1 membre retiré, 1 conservé");
+  const missing = entry("member_import.undone", { target: { type: "member_import", id: id(5), name: null } });
+  assert.equal(historySentence(missing, sites), "Karim Alaoui a annulé un import de membres");
+  assert.deepEqual(texts(missing), []);
+});
+
 test("an imported date correction shows both dates and its reason", () => {
   const corrected = entry("membership.import_corrected", {
     member, membershipId: id(5), target: { type: "membership", id: id(5), name: null },
