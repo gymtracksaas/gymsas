@@ -13,12 +13,8 @@ import { organizationHeader, uuid } from '../customer-domain/validation/scalars.
 import type { DatabaseTransaction } from '../database/database.service.js';
 import { sites } from '../database/schema/sites.schema.js';
 import { addStaffNotification } from '../notifications/notification-items.js';
-import { suggestColumnMapping, type ImportTargetField } from './column-matcher.js';
+import type { ImportTargetField } from './column-matcher.js';
 import {
-  assertNameMapping,
-  boundedRowValues,
-  mergeCellErrors,
-  parseDraftMapping,
   parseDraftPageQuery,
   parseDraftRowFilter,
   parseDraftRowPatch,
@@ -47,10 +43,8 @@ import {
   type MemberImportUndoState,
 } from './draft-contracts.js';
 import { claimDraftForImport, type DraftClaimOutcome } from './draft-transitions.js';
-import { readImportUpload } from './import-file.js';
-import { readSpreadsheet } from './reader/spreadsheet-reader.js';
+import { parseOptionalSheet, readImportRows, type ImportFileRow } from './import-rows.js';
 import { refusedRowsCsvChunks, type RefusedImportRow } from './refused-csv.js';
-import { normalizeDraftRow } from './row-normalizer.js';
 
 type FailureCode =
   | 'NOT_FOUND'
@@ -132,6 +126,7 @@ type DraftRecord = {
   status: MemberImportDraftStatus;
   totalRows: number;
   savedOnPurpose: boolean;
+  prepared: boolean;
   expiresAt: string;
   createdAt: string;
   updatedAt: string;
@@ -173,15 +168,8 @@ type RowRecord = {
 };
 
 const ISO_UTC = 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"';
-const SMALL_REFRESH_ROWS = 50;
 const SELECTION_LIMIT_CODE = 'IMPORT_SELECTION_LIMIT_REACHED' as const;
 const LIST_MAX_PAGE_SIZE = 50;
-
-function parseOptionalSheet(raw: unknown): string | undefined {
-  if (raw === undefined || raw === null || raw === '') return undefined;
-  if (typeof raw !== 'string' || raw.length > 120) invalidRequest();
-  return raw;
-}
 
 function parseRowNumber(raw: unknown): number {
   if (typeof raw !== 'string' || !/^[0-9]+$/.test(raw)) invalidRequest();
@@ -395,6 +383,7 @@ function toSummary(record: DraftRecord, counts: ImportDraftCounts): ImportDraftS
     totalRows: record.totalRows,
     counts,
     savedOnPurpose: record.savedOnPurpose,
+    prepared: record.prepared,
     expiresAt: record.expiresAt,
     createdAt: record.createdAt,
     updatedAt: record.updatedAt,
@@ -429,20 +418,6 @@ function chunked<T>(values: readonly T[], size: number): T[][] {
   }
   return chunks;
 }
-
-type InsertRow = {
-  row_number: number;
-  full_name: string | null;
-  phone: string | null;
-  unreadable_phone: string | null;
-  email: string | null;
-  unreadable_email: string | null;
-  plan_name: string | null;
-  end_date: string | null;
-  unreadable_end_date: string | null;
-  state: MemberImportRowState;
-  error_codes: ImportDraftRowError[];
-};
 
 @Injectable()
 export class MemberImportDraftsService {
@@ -568,7 +543,7 @@ export class MemberImportDraftsService {
     const lockClause = lock ? sql`FOR UPDATE OF draft` : sql``;
     const [row] = await tx.execute<DraftRecord>(sql`
       SELECT draft.id, draft.site_id AS "siteId", site.name AS "siteName", draft.status,
-        draft.total_rows AS "totalRows", draft.saved_on_purpose AS "savedOnPurpose",
+        draft.total_rows AS "totalRows", draft.saved_on_purpose AS "savedOnPurpose", draft.prepared,
         to_char(draft.expires_at AT TIME ZONE 'UTC', ${ISO_UTC}) AS "expiresAt",
         to_char(draft.created_at AT TIME ZONE 'UTC', ${ISO_UTC}) AS "createdAt",
         to_char(draft.updated_at AT TIME ZONE 'UTC', ${ISO_UTC}) AS "updatedAt",
@@ -661,224 +636,10 @@ export class MemberImportDraftsService {
     ids?: readonly string[],
   ): Promise<void> {
     if (ids && ids.length === 0) return;
-    if (!ids || ids.length > SMALL_REFRESH_ROWS) {
-      await tx.execute(sql`
-        SELECT set_config('enable_nestloop', 'off', true), set_config('jit', 'off', true)
-      `);
-    }
-    const targetFilter = ids ? sql`AND id = ANY (${uuidArray(ids)})` : sql``;
     await tx.execute(sql`
-      WITH targets AS (
-        SELECT id, phone, name_key, state, error_codes
-        FROM app.member_import_rows
-        WHERE organization_id = ${organizationId}::uuid
-          AND draft_id = ${draftId}::uuid
-          ${targetFilter}
-      ), eligible AS (
-        SELECT * FROM targets
-        WHERE state <> 'skipped' AND error_codes = '[]'::jsonb
-      ), draft_eligible AS (
-        SELECT id, row_number, full_name, phone, name_key
-        FROM app.member_import_rows
-        WHERE organization_id = ${organizationId}::uuid
-          AND draft_id = ${draftId}::uuid
-          AND state <> 'skipped'
-          AND error_codes = '[]'::jsonb
-      ), draft_phone_candidates AS MATERIALIZED (
-        SELECT ranked.id, ranked.row_number, ranked.full_name, ranked.phone
-        FROM (
-          SELECT candidate.id, candidate.row_number, candidate.full_name, candidate.phone,
-            row_number() OVER (
-              PARTITION BY candidate.phone
-              ORDER BY candidate.row_number ASC
-            ) AS place
-          FROM draft_eligible candidate
-          WHERE candidate.phone IS NOT NULL
-        ) ranked
-        WHERE ranked.place <= 6
-      ), draft_name_candidates AS MATERIALIZED (
-        SELECT ranked.id, ranked.row_number, ranked.full_name, ranked.phone, ranked.name_key
-        FROM (
-          SELECT candidate.id, candidate.row_number, candidate.full_name, candidate.phone,
-            candidate.name_key,
-            row_number() OVER (
-              PARTITION BY candidate.name_key
-              ORDER BY candidate.row_number ASC
-            ) AS place
-          FROM draft_eligible candidate
-          WHERE candidate.name_key IS NOT NULL
-        ) ranked
-        WHERE ranked.place <= 6
-      ), gym_customers AS MATERIALIZED (
-        SELECT customer.id, customer.member_code, customer.full_name, customer.first_name,
-          customer.last_name, customer.site_id, site.name AS site_name, customer.archived_at,
-          customer.phone, customer.created_at, customer.search_key
-        FROM app.customers customer
-        JOIN app.sites site
-          ON site.organization_id = customer.organization_id AND site.id = customer.site_id
-        WHERE customer.organization_id = ${organizationId}::uuid
-      ), target_phones AS MATERIALIZED (
-        SELECT DISTINCT phone
-        FROM eligible
-        WHERE phone IS NOT NULL
-      ), target_name_keys AS MATERIALIZED (
-        SELECT DISTINCT name_key FROM eligible WHERE name_key IS NOT NULL
-      ), customer_phone_candidates AS MATERIALIZED (
-        SELECT ranked.id, ranked.phone
-        FROM (
-          SELECT customer.id, customer.phone,
-            row_number() OVER (
-              PARTITION BY customer.phone
-              ORDER BY customer.created_at DESC, customer.id DESC
-            ) AS place
-          FROM gym_customers customer
-          WHERE customer.phone IS NOT NULL
-            AND EXISTS (
-              SELECT 1
-              FROM target_phones
-              WHERE target_phones.phone = customer.phone
-            )
-        ) ranked
-        WHERE ranked.place <= 6
-      ), customer_forms AS MATERIALIZED (
-        SELECT DISTINCT split.customer_id, E'\n' || split.form || E'\n' AS form_key
-        FROM (
-          SELECT customer.id AS customer_id,
-            pg_catalog.unnest(pg_catalog.string_to_array(customer.search_key, E'\n')) AS form
-          FROM gym_customers customer
-        ) split
-        WHERE split.form <> ''
-      ), matched_customer_forms AS MATERIALIZED (
-        SELECT ranked.name_key, ranked.customer_id
-        FROM (
-          SELECT keys.name_key, forms.customer_id,
-            row_number() OVER (
-              PARTITION BY keys.name_key
-              ORDER BY customer.created_at DESC, customer.id DESC
-            ) AS place
-          FROM target_name_keys keys
-          JOIN customer_forms forms ON forms.form_key = keys.name_key
-          JOIN gym_customers customer ON customer.id = forms.customer_id
-        ) ranked
-        WHERE ranked.place <= 6
-      ), phone_pairs AS (
-        SELECT target.id AS target_id, customer.id AS customer_id
-        FROM eligible target
-        JOIN customer_phone_candidates customer
-          ON target.phone IS NOT NULL AND customer.phone = target.phone
-      ), name_pairs AS (
-        SELECT target.id AS target_id, matched.customer_id
-        FROM eligible target
-        JOIN matched_customer_forms matched ON matched.name_key = target.name_key
-      ), member_pair_flags AS (
-        SELECT target_id, customer_id,
-          bool_or(by_phone) AS same_phone, bool_or(by_name) AS same_name
-        FROM (
-          SELECT target_id, customer_id, true AS by_phone, false AS by_name FROM phone_pairs
-          UNION ALL
-          SELECT target_id, customer_id, false, true FROM name_pairs
-        ) AS pairs
-        GROUP BY target_id, customer_id
-      ), ranked_members AS (
-        SELECT flags.target_id, customer.*, flags.same_phone, flags.same_name,
-          row_number() OVER (
-            PARTITION BY flags.target_id
-            ORDER BY flags.same_phone DESC, customer.created_at DESC, customer.id DESC
-          ) AS place
-        FROM member_pair_flags flags
-        JOIN gym_customers customer ON customer.id = flags.customer_id
-      ), limited_members AS MATERIALIZED (
-        SELECT * FROM ranked_members WHERE place <= 5
-      ), member_matches AS MATERIALIZED (
-        SELECT target.id AS row_id,
-          COALESCE(jsonb_agg(jsonb_build_object(
-            'kind', 'member', 'id', found.id, 'memberCode', found.member_code::text,
-            'fullName', found.full_name, 'firstName', COALESCE(found.first_name, found.full_name),
-            'lastName', COALESCE(found.last_name, ''), 'siteId', found.site_id,
-            'siteName', found.site_name, 'samePhone', found.same_phone, 'sameName', found.same_name,
-            'archived', found.archived_at IS NOT NULL, 'membershipEndDate', (
-              SELECT max(membership.end_date)::text FROM app.memberships membership
-              WHERE membership.organization_id = ${organizationId}::uuid
-                AND membership.site_id = found.site_id
-                AND membership.customer_id = found.id
-                AND membership.status <> 'cancelled'
-            )
-          ) ORDER BY found.place) FILTER (WHERE found.id IS NOT NULL), '[]'::jsonb) AS matches
-        FROM eligible target
-        LEFT JOIN limited_members found ON found.target_id = target.id
-        GROUP BY target.id
-      ), phone_row_pairs AS (
-        SELECT target.id AS target_id, other.id AS other_id
-        FROM eligible target
-        JOIN draft_phone_candidates other
-          ON other.id <> target.id
-            AND target.phone IS NOT NULL
-            AND other.phone = target.phone
-      ), name_row_pairs AS (
-        SELECT target.id AS target_id, other.id AS other_id
-        FROM eligible target
-        JOIN draft_name_candidates other
-          ON other.id <> target.id
-            AND target.name_key IS NOT NULL
-            AND other.name_key = target.name_key
-      ), row_pair_flags AS (
-        SELECT target_id, other_id,
-          bool_or(by_phone) AS same_phone, bool_or(by_name) AS same_name
-        FROM (
-          SELECT target_id, other_id, true AS by_phone, false AS by_name FROM phone_row_pairs
-          UNION ALL
-          SELECT target_id, other_id, false, true FROM name_row_pairs
-        ) AS pairs
-        GROUP BY target_id, other_id
-      ), ranked_rows AS (
-        SELECT flags.target_id, other.id, other.row_number, other.full_name, other.phone,
-          flags.same_phone, flags.same_name,
-          row_number() OVER (
-            PARTITION BY flags.target_id
-            ORDER BY flags.same_phone DESC, other.row_number
-          ) AS place
-        FROM row_pair_flags flags
-        JOIN draft_eligible other ON other.id = flags.other_id
-      ), limited_rows AS MATERIALIZED (
-        SELECT * FROM ranked_rows WHERE place <= 5
-      ), row_matches AS MATERIALIZED (
-        SELECT target.id AS row_id,
-          COALESCE(jsonb_agg(jsonb_build_object(
-            'kind', 'row', 'rowNumber', found.row_number, 'fullName', found.full_name,
-            'phone', found.phone, 'samePhone', found.same_phone, 'sameName', found.same_name
-          ) ORDER BY found.same_phone DESC, found.row_number)
-          FILTER (WHERE found.id IS NOT NULL), '[]'::jsonb) AS matches
-        FROM eligible target
-        LEFT JOIN limited_rows found ON found.target_id = target.id
-        GROUP BY target.id
-      ), combined AS (
-        SELECT target.id AS row_id,
-          COALESCE(member.matches, '[]'::jsonb) || COALESCE(row_match.matches, '[]'::jsonb) AS matches
-        FROM targets target
-        LEFT JOIN member_matches member ON member.row_id = target.id
-        LEFT JOIN row_matches row_match ON row_match.row_id = target.id
+      SELECT private.refresh_member_import_rows(
+        ${organizationId}::uuid, ${draftId}::uuid, ${ids ? uuidArray(ids) : sql`NULL::uuid[]`}
       )
-      UPDATE app.member_import_rows target_row
-      SET duplicate_matches = CASE
-            WHEN target_row.state = 'skipped' OR target_row.error_codes <> '[]'::jsonb THEN '[]'::jsonb
-            ELSE combined.matches
-          END,
-          state = CASE
-            WHEN target_row.state = 'skipped' THEN 'skipped'
-            WHEN target_row.error_codes <> '[]'::jsonb THEN 'error'
-            WHEN jsonb_array_length(combined.matches) > 0 THEN 'duplicate'
-            ELSE 'ready'
-          END,
-          selected = CASE
-            WHEN target_row.state = 'skipped' OR target_row.error_codes <> '[]'::jsonb
-              OR jsonb_array_length(combined.matches) > 0 THEN false
-            ELSE target_row.selected
-          END,
-          updated_at = now()
-      FROM combined
-      WHERE target_row.id = combined.row_id
-        AND target_row.organization_id = ${organizationId}::uuid
-        AND target_row.draft_id = ${draftId}::uuid
     `);
   }
 
@@ -886,29 +647,13 @@ export class MemberImportDraftsService {
     tx: DatabaseTransaction,
     organizationId: string,
     draftId: string,
-    rows: readonly InsertRow[],
+    rows: readonly ImportFileRow[],
   ): Promise<void> {
     for (const rowsChunk of chunked(rows, 500)) {
       await tx.execute(sql`
-        WITH ${activePlanCountsCte(organizationId)}
-        INSERT INTO app.member_import_rows (
-          organization_id, draft_id, row_number, full_name, phone, unreadable_phone, email,
-          unreadable_email, plan_name, end_date, unreadable_end_date, state, error_codes,
-          duplicate_matches, selected, was_corrected
+        SELECT private.insert_member_import_rows(
+          ${organizationId}::uuid, ${draftId}::uuid, ${JSON.stringify(rowsChunk)}::jsonb
         )
-        SELECT ${organizationId}::uuid, ${draftId}::uuid, input.row_number, input.full_name,
-          input.phone, input.unreadable_phone, input.email, input.unreadable_email,
-          input.plan_name, input.end_date, input.unreadable_end_date,
-          CASE WHEN input.end_date IS NOT NULL AND COALESCE(plan_counts.n, 0) <> 1 THEN 'error' ELSE input.state END,
-          input.error_codes || CASE WHEN input.end_date IS NOT NULL AND COALESCE(plan_counts.n, 0) <> 1
-            THEN '[{"field":"planName","code":"PLAN_REQUIRED"}]'::jsonb ELSE '[]'::jsonb END, '[]'::jsonb, false, false
-        FROM jsonb_to_recordset(${JSON.stringify(rowsChunk)}::jsonb) AS input(
-          row_number integer, full_name varchar(201), phone varchar(30),
-          unreadable_phone varchar(1000), email varchar(255), unreadable_email varchar(1000),
-          plan_name varchar(151), end_date date, unreadable_end_date varchar(1000),
-          state text, error_codes jsonb
-        )
-        LEFT JOIN plan_counts ON plan_counts.plan_key = ${PLAN_KEY(sql`input.plan_name`)}
       `);
     }
   }
@@ -1828,32 +1573,7 @@ export class MemberImportDraftsService {
         const scope = await this.ownerScope(tx, user, organizationId);
         await this.assertSite(tx, scope.organizationId, siteId);
       });
-      const upload = await readImportUpload(request);
-      const parsed = readSpreadsheet(upload.bytes, {
-        filename: upload.filename,
-        sheet: requestedSheet,
-      });
-      const mapping = parseDraftMapping(rawMapping, parsed.headers.length)
-        ?? suggestColumnMapping(parsed.headers);
-      assertNameMapping(mapping);
-      const rows: InsertRow[] = parsed.rows.map((row) => {
-        const normalized = normalizeDraftRow(row, mapping);
-        const errorCodes = mergeCellErrors(normalized.errors, normalized.normalized);
-        const bounded = boundedRowValues(normalized.normalized);
-        return {
-          row_number: normalized.rowNumber,
-          full_name: bounded.fullName,
-          phone: normalized.normalized.phone,
-          unreadable_phone: normalized.unreadable.phone,
-          email: normalized.normalized.email,
-          unreadable_email: normalized.unreadable.email,
-          plan_name: bounded.planName,
-          end_date: normalized.normalized.endDate,
-          unreadable_end_date: normalized.unreadable.endDate,
-          state: errorCodes.length > 0 ? 'error' : 'ready',
-          error_codes: errorCodes,
-        };
-      });
+      const { rows } = await readImportRows(request, requestedSheet, rawMapping);
       return await this.gate.withAllowedIdentityWrite<ImportDraftCreated>(user, async (tx) => {
         const scope = await this.ownerScope(tx, user, organizationId);
         await this.assertSite(tx, scope.organizationId, siteId);
@@ -1911,7 +1631,7 @@ export class MemberImportDraftsService {
         `);
         const rows = await tx.execute<DraftRecord & CountsRow>(sql`
           SELECT draft.id, draft.site_id AS "siteId", site.name AS "siteName", draft.status,
-            draft.total_rows AS "totalRows", draft.saved_on_purpose AS "savedOnPurpose",
+            draft.total_rows AS "totalRows", draft.saved_on_purpose AS "savedOnPurpose", draft.prepared,
             to_char(draft.expires_at AT TIME ZONE 'UTC', ${ISO_UTC}) AS "expiresAt",
             to_char(draft.created_at AT TIME ZONE 'UTC', ${ISO_UTC}) AS "createdAt",
             to_char(draft.updated_at AT TIME ZONE 'UTC', ${ISO_UTC}) AS "updatedAt",

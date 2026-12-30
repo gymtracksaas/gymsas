@@ -647,7 +647,7 @@ components:
     DraftSummary:
       type: object
       additionalProperties: false
-      required: [id, siteId, siteName, status, totalRows, counts, savedOnPurpose, expiresAt, createdAt, updatedAt]
+      required: [id, siteId, siteName, status, totalRows, counts, savedOnPurpose, prepared, expiresAt, createdAt, updatedAt]
       properties:
         id: { type: string, format: uuid }
         siteId: { type: string, format: uuid }
@@ -656,6 +656,7 @@ components:
         totalRows: { type: integer }
         counts: { $ref: '#/components/schemas/Counts' }
         savedOnPurpose: { type: boolean }
+        prepared: { type: boolean, description: True when the GymTrack team prepared the file for the owner }
         expiresAt: { type: string, format: date-time }
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
@@ -671,8 +672,9 @@ components:
     DraftList:
       type: object
       additionalProperties: false
-      required: [items, page, pageSize, total, hasMore]
+      required: [items, page, pageSize, total, hasMore, teamCanPrepare]
       properties:
+        teamCanPrepare: { type: boolean, description: True when the GymTrack team can prepare a file for the gym }
         items:
           type: array
           items: { $ref: '#/components/schemas/DraftSummary' }

@@ -20,6 +20,7 @@ import { CurrentUser } from '../auth/current-user.decorator.js';
 import { CustomerDomainHttp } from '../customer-domain/index.js';
 import { MemberImportDraftsService } from './member-import-drafts.service.js';
 import { MemberImportsService } from './member-imports.service.js';
+import { PreparedImportsService } from './prepared-imports.service.js';
 
 @CustomerDomainHttp()
 @Controller('member-imports')
@@ -27,6 +28,7 @@ export class MemberImportsController {
   constructor(
     private readonly imports: MemberImportsService,
     private readonly drafts: MemberImportDraftsService,
+    private readonly prepared: PreparedImportsService,
   ) {}
 
   private privateNoStore(response: Response): void {
@@ -85,7 +87,7 @@ export class MemberImportsController {
 
   @Get('drafts')
   @CredentialGateInService()
-  listDrafts(
+  async listDrafts(
     @CurrentUser() user: AuthenticatedUser,
     @Headers('x-organization-id') organizationId: unknown,
     @Query('page') page: unknown,
@@ -93,7 +95,8 @@ export class MemberImportsController {
     @Res({ passthrough: true }) response: Response,
   ) {
     this.privateNoStore(response);
-    return this.drafts.listDrafts(user, organizationId, page, pageSize);
+    const list = await this.drafts.listDrafts(user, organizationId, page, pageSize);
+    return { ...list, teamCanPrepare: this.prepared.enabled() };
   }
 
   @Get('drafts/:draftId')

@@ -61,6 +61,7 @@
     "private.owner_first_sites": "Provisioning state. Site details come from the gym's sites.",
     "private.platform_admins": "Platform operator identities.",
     "private.platform_notifications": "Internal platform inbox.",
+    "private.prepared_member_imports": "Internal follow-up of files prepared by the platform team.",
     "private.provisioning_operations": "Account creation workflow state.",
     "private.staff_assignment_edit_intents": "Uncommitted staff assignment changes.",
     "private.staff_cash_pin_verifiers": "Cash credential verification material.",

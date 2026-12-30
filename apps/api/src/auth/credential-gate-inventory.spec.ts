@@ -14,6 +14,7 @@ import { GymHistoryController } from '../gym-history/gym-history.controller.js';
 import { DashboardOverviewController } from '../dashboard-overview/dashboard-overview.controller.js';
 import { AccessCheckController } from '../me/access-check.controller.js';
 import { MemberImportsController } from '../member-imports/member-imports.controller.js';
+import { PreparedImportsController } from '../member-imports/prepared-imports.controller.js';
 import { MembersController } from '../members/members.controller.js';
 import { MembershipDeadlinesController } from '../membership-deadlines/membership-deadlines.controller.js';
 import { AnnouncementManagementController } from '../announcements/announcement-management.controller.js';
@@ -56,7 +57,7 @@ const readsByPost = ['ClosuresController.preview', 'MembershipDeadlinesControlle
 const adminControllers = [
   AdminApplicationsController, AdminApprovalController, AdminLifecycleController, AdminProvisioningController,
   FirstOwnerController, OwnerInvitationsController, AdminNotificationsController,
-  GymSubscriptionsController, GymtrackPlansController,
+  GymSubscriptionsController, GymtrackPlansController, PreparedImportsController,
 ];
 
 const adminRoutesGatedByTheirService = [
@@ -77,6 +78,8 @@ const adminRoutesGatedByTheirService = [
   'GymtrackPlansController.create', 'GymtrackPlansController.list', 'GymtrackPlansController.update',
   'OwnerInvitationsController.issueOrReplace', 'OwnerInvitationsController.listPending',
   'OwnerInvitationsController.revoke',
+  'PreparedImportsController.check', 'PreparedImportsController.page', 'PreparedImportsController.send',
+  'PreparedImportsController.sourceDeleted', 'PreparedImportsController.withdraw',
 ];
 
 function handlerNames(controller: { name: string; prototype: object }) {

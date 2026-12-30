@@ -9,6 +9,7 @@ import { organizationHeader, uuid } from '../customer-domain/validation/scalars.
 import { sites } from '../database/schema/sites.schema.js';
 import { suggestColumnMapping, type ImportTargetField } from './column-matcher.js';
 import { readImportUpload } from './import-file.js';
+import { parseOptionalSheet } from './import-rows.js';
 import { buildImportTemplateCsv, buildImportTemplateXlsx } from './import-template.js';
 import { MAX_PREVIEW_ROWS, type ImportFileType } from './reader/import-limits.js';
 import { readSpreadsheet } from './reader/spreadsheet-reader.js';
@@ -39,12 +40,6 @@ function parseTemplateFormat(raw: unknown): ImportTemplateFormat {
   if (raw === undefined || raw === null || raw === '') return 'xlsx';
   if (raw === 'xlsx' || raw === 'csv') return raw;
   invalidRequest();
-}
-
-function parseOptionalSheet(raw: unknown): string | undefined {
-  if (raw === undefined || raw === null || raw === '') return undefined;
-  if (typeof raw !== 'string' || raw.length > 120) invalidRequest();
-  return raw;
 }
 
 @Injectable()

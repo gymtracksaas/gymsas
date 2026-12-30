@@ -1288,6 +1288,34 @@ export async function inspectCatalog(tx, creatorContract = 'dev') {
             AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog']
             AND has_function_privilege('gymtrack_runtime', p.oid, 'EXECUTE')
             AND NOT has_function_privilege('gymtrack_archive', p.oid, 'EXECUTE'))
+          AND NOT (${history.some(row => row.version === '20261230183000')}
+            AND p.pronargdefaults = 0 AND NOT p.proretset AND p.provolatile = 'v'
+            AND NOT has_function_privilege('gymtrack_archive', p.oid, 'EXECUTE')
+            AND (
+              (p.proname = 'track_prepared_member_import' AND p.pronargs = 0
+                AND p.prorettype = 'trigger'::regtype AND p.prosecdef
+                AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog']
+                AND NOT has_function_privilege('gymtrack_runtime', p.oid, 'EXECUTE'))
+              OR (has_function_privilege('gymtrack_runtime', p.oid, 'EXECUTE') AND (
+                ((p.proname, pg_get_function_identity_arguments(p.oid)) IN (
+                    ('prepare_member_import', 'p_organization_id uuid, p_site_id uuid, p_rows jsonb, p_prepared_by_label text'),
+                    ('prepared_member_import_page', 'p_organization_id uuid')
+                  ) AND p.prorettype = 'jsonb'::regtype AND p.prosecdef
+                  AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog'])
+                OR (p.proname = 'close_prepared_member_import'
+                  AND pg_get_function_identity_arguments(p.oid) = 'p_organization_id uuid, p_draft_id uuid, p_action text, p_actor_label text'
+                  AND p.prorettype = 'text'::regtype AND p.prosecdef
+                  AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog'])
+                OR (p.proname = 'insert_member_import_rows'
+                  AND pg_get_function_identity_arguments(p.oid) = 'p_organization_id uuid, p_draft_id uuid, p_rows jsonb'
+                  AND p.prorettype = 'void'::regtype AND NOT p.prosecdef
+                  AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog'])
+                OR (p.proname = 'refresh_member_import_rows'
+                  AND pg_get_function_identity_arguments(p.oid) = 'p_organization_id uuid, p_draft_id uuid, p_row_ids uuid[]'
+                  AND p.prorettype = 'void'::regtype AND NOT p.prosecdef
+                  AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog','plan_cache_mode=force_custom_plan'])
+              ))
+            ))
           AND NOT (${history.some(row => row.version === '20261230163000')}
             AND p.proname = 'payment_corrections'
             AND pg_get_function_identity_arguments(p.oid) = 'p_organization_id uuid, p_payment_ids uuid[]'

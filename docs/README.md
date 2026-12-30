@@ -29,6 +29,7 @@ Start with [local setup](../README.md#develop-locally) or [contributing](../CONT
 | --- | --- |
 | Investigate runtime behavior | [Monitoring](observability/runtime-monitoring.md), [Grafana](observability/grafana-agent.md), [Sentry](observability/sentry-agent.md) or [Supabase](observability/supabase-agent.md) |
 | Operate automatic member archive | [Activation, checks, monitoring, recovery and rollback](production/member-auto-archive.md) |
+| Prepare a member import for a gym | [Team procedure](production/prepared-member-imports.md) |
 | Coordinate DEV | [Delivery](delivery.md) and [environment registry](environments.json) |
 | Assess a production candidate | [Release gate](production/main-release-gate.md) |
 | Start or resume an authorized release | [Rollout](production/rollout.md), [database safeguards](production/database-release.md), [Vercel controls](production/vercel-controls.md) and [release record](production/release-record.md) |

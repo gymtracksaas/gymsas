@@ -27,6 +27,7 @@ export const memberImportDrafts = pgSchema('app').table(
     status: text('status').$type<(typeof memberImportDraftStatuses)[number]>().notNull().default('draft'),
     totalRows: integer('total_rows').notNull(),
     savedOnPurpose: boolean('saved_on_purpose').notNull().default(false),
+    prepared: boolean('prepared').notNull().default(false),
     expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
     confirmedAt: timestamp('confirmed_at', { withTimezone: true }),
     previewCounts: jsonb('preview_counts').$type<Record<string, number>>().notNull().default({}),

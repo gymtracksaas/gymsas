@@ -86,6 +86,7 @@ export type ImportDraftSummary = {
   totalRows: number;
   counts: ImportDraftCounts;
   savedOnPurpose: boolean;
+  prepared: boolean;
   expiresAt: string;
   createdAt: string;
   updatedAt: string;
