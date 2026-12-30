@@ -13,7 +13,7 @@ export function MemberInsurance({ summary, history, firstHref, nextHref, hasAnch
       <h2 className="text-lg font-semibold" id="member-insurance-title">Assurance</h2>
       <StatusPill label={insuranceStatusText(summary)} tone={summary.status === "paid" || summary.status === "lifetime" ? "positive" : "neutral"} />
     </div>
-    {history.items.length === 0 ? <p className="text-sm text-muted-foreground">Aucune assurance enregistrée sur cette page.</p> :
+    {history.items.length === 0 ? <p className="text-sm text-muted-foreground">{hasAnchor ? "Aucune assurance enregistrée sur cette page." : "Aucune assurance enregistrée."}</p> :
       <ul className="divide-y rounded-xl border">
         {history.items.map((period) => <li key={period.id} className="flex flex-col gap-1 p-3 text-sm">
           <div className="flex flex-wrap items-center justify-between gap-2">

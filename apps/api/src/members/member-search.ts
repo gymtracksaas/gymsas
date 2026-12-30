@@ -57,7 +57,7 @@ export function memberPageQuery(
   tx: Pick<DatabaseTransaction, 'select'>,
   filters: readonly SQL[],
   page: MemberPage,
-  options?: { membershipSummary?: SQL<MembershipSummary | null>; insuranceSummary?: SQL<InsuranceSummary>; forPanel?: boolean },
+  options?: { membershipSummary?: SQL<MembershipSummary | null>; insuranceSummary?: SQL<InsuranceSummary | null>; forPanel?: boolean },
 ) {
   const search = page.q === undefined ? undefined : memberSearch(page.q);
   const predicates = search === undefined ? [...filters] : [...filters, search.match];
