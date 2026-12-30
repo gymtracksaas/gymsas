@@ -231,7 +231,7 @@ function undoPreviewFromFunction(raw: unknown): MemberImportUndoPreview {
     || !Array.isArray(rawMembers) || rawMembers.length > 51) {
     throw new CustomerDomainError('INTERNAL_ERROR');
   }
-  const keptByReason = {} as Record<MemberImportUndoReason, number>;
+  const keptByReason: Record<MemberImportUndoReason, number> = { payment: 0, archive: 0, move: 0, message: 0, group: 0, edit: 0 };
   for (const reason of UNDO_REASONS) {
     const value = rawReasons[reason];
     if (!isUndoCount(value)) throw new CustomerDomainError('INTERNAL_ERROR');
@@ -241,15 +241,16 @@ function undoPreviewFromFunction(raw: unknown): MemberImportUndoPreview {
   for (const entry of rawMembers) {
     if (!isRecord(entry) || typeof entry.memberCode !== 'number' || !Number.isInteger(entry.memberCode)
       || entry.memberCode < 1 || typeof entry.fullName !== 'string'
-      || typeof entry.savedAt !== 'string' || !UNDO_INSTANT.test(entry.savedAt)
-      || (entry.reason !== null && !UNDO_REASONS.includes(entry.reason as MemberImportUndoReason))) {
+      || typeof entry.savedAt !== 'string' || !UNDO_INSTANT.test(entry.savedAt)) {
       throw new CustomerDomainError('INTERNAL_ERROR');
     }
+    const reason = entry.reason === null ? null : UNDO_REASONS.find((known) => known === entry.reason);
+    if (reason === undefined) throw new CustomerDomainError('INTERNAL_ERROR');
     members.push({
       memberCode: entry.memberCode,
       fullName: entry.fullName,
       savedAt: entry.savedAt,
-      reason: entry.reason as MemberImportUndoReason | null,
+      reason,
     });
   }
   return {
