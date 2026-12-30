@@ -167,7 +167,7 @@ export function LifecycleCommandForm({
             Registrations, payments, edits, imports and automatic archive stop.
           </p>
           <p className="text-sm text-foreground">
-            Reading, the owner's data export and subscription dates continue.
+            {"Reading, the owner's data export and subscription dates continue."}
           </p>
           <label className={labelClass}>
             Reason (private, our team only)

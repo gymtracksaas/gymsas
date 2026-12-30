@@ -7630,6 +7630,11 @@
       },
       {
         "name": "audit_events",
+        "index_name": "audit_events_lifecycle_idx",
+        "definition": "CREATE INDEX audit_events_lifecycle_idx ON private.audit_events USING btree (organization_id, created_at DESC, id DESC) WHERE (event_type = 'organization.suspended'::text)"
+      },
+      {
+        "name": "audit_events",
         "index_name": "audit_events_organization_id_id_key",
         "definition": "CREATE UNIQUE INDEX audit_events_organization_id_id_key ON private.audit_events USING btree (organization_id, id)"
       },
@@ -8163,6 +8168,19 @@
         "returns": "integer",
         "source": "\nDECLARE\n  actor uuid := NULLIF(current_setting('gymtrack.auth_user_id', true), '')::uuid;\n  added uuid[];\n  v_topic text;\nBEGIN\n  IF actor IS NULL\n    OR NOT private.credential_gate_allows_business_access()\n    OR NOT (\n      private.actor_is_platform_admin()\n      OR EXISTS (\n        SELECT 1 FROM app.staff_memberships m\n        WHERE m.organization_id = p_organization_id\n          AND m.auth_user_id = actor\n          AND m.revoked_at IS NULL\n      )\n    )\n  THEN\n    RAISE EXCEPTION 'Notification refused' USING ERRCODE = '42501';\n  END IF;\n\n  WITH inserted AS (\n    INSERT INTO app.staff_notifications (\n      organization_id, staff_membership_id, site_id, event_key, message, link\n    )\n    SELECT m.organization_id, m.id, p_site_id, p_event_key, p_message, p_link\n    FROM app.staff_memberships m\n    WHERE m.organization_id = p_organization_id\n      AND m.revoked_at IS NULL\n      AND (\n        CASE WHEN p_staff_membership_ids IS NULL THEN m.role = 'owner'\n          ELSE m.id = ANY (p_staff_membership_ids) END\n      )\n      AND (\n        p_site_id IS NULL\n        OR m.role = 'owner'\n        OR EXISTS (\n          SELECT 1 FROM app.site_assignments a\n          WHERE a.organization_id = m.organization_id\n            AND a.staff_membership_id = m.id\n            AND a.site_id = p_site_id\n            AND a.revoked_at IS NULL\n        )\n      )\n    ON CONFLICT ON CONSTRAINT staff_notifications_event_key DO NOTHING\n    RETURNING staff_membership_id\n  )\n  SELECT COALESCE(array_agg(i.staff_membership_id), ARRAY[]::uuid[]) INTO added FROM inserted i;\n\n  IF cardinality(added) > 0\n    AND to_regprocedure('realtime.send(jsonb,text,text,boolean)') IS NOT NULL\n  THEN\n    FOR v_topic IN\n      SELECT DISTINCT c.topic\n      FROM app.staff_memberships m\n      JOIN realtime_auth.announcement_channels c\n        ON c.organization_id = m.organization_id\n       AND c.auth_user_id = m.auth_user_id\n      WHERE m.organization_id = p_organization_id\n        AND m.id = ANY (added)\n    LOOP\n      PERFORM realtime.send('{}'::jsonb, 'announcements.changed', v_topic, true);\n    END LOOP;\n  END IF;\n\n  RETURN cardinality(added);\nEND\n",
         "language": "plpgsql",
+        "security_definer": true,
+        "configuration": [
+          "search_path=pg_catalog"
+        ],
+        "runtime_owned": false,
+        "runtime_execute": true
+      },
+      {
+        "name": "admin_gym_suspension",
+        "arguments": "p_organization_id uuid",
+        "returns": "TABLE(reason text, suspended_at timestamp with time zone, suspended_by text)",
+        "source": "\n  SELECT\n    event.metadata->>'reason',\n    event.created_at,\n    CASE\n      WHEN char_length(labeled.email) BETWEEN 1 AND 255 THEN labeled.email\n      ELSE event.actor_auth_user_id::text\n    END\n  FROM app.organizations organization\n  JOIN LATERAL (\n    SELECT audit.metadata, audit.created_at, audit.actor_auth_user_id\n    FROM private.audit_events audit\n    WHERE audit.organization_id = organization.id\n      AND audit.event_type = 'organization.suspended'\n    ORDER BY audit.created_at DESC, audit.id DESC\n    LIMIT 1\n  ) event ON true\n  LEFT JOIN LATERAL (\n    SELECT NULLIF(btrim(to_jsonb(actor)->>'email'), '') AS email\n    FROM auth.users actor\n    WHERE actor.id = event.actor_auth_user_id\n  ) labeled ON true\n  WHERE organization.id = p_organization_id\n    AND organization.status = 'suspended'\n    AND (SELECT private.actor_is_platform_admin())\n    AND (SELECT private.credential_gate_allows_business_access())\n",
+        "language": "sql",
         "security_definer": true,
         "configuration": [
           "search_path=pg_catalog"
@@ -10760,7 +10778,7 @@
         "gymtrack_runtime"
       ],
       "cmd": "SELECT",
-      "qual": "(( SELECT private.credential_gate_allows_business_access() AS credential_gate_allows_business_access) AND ((organization_id = ANY (( SELECT private.actor_owner_organization_ids() AS actor_owner_organization_ids)::uuid[])) OR (staff_membership_id = ANY (( SELECT private.actor_staff_membership_ids() AS actor_staff_membership_ids)::uuid[]))) AND (EXISTS ( SELECT 1\n   FROM app.organizations o\n  WHERE ((o.id = announcement_people.organization_id) AND ((o.status)::text = 'active'::text)))))",
+      "qual": "(( SELECT private.credential_gate_allows_business_access() AS credential_gate_allows_business_access) AND ((organization_id = ANY (( SELECT private.actor_owner_organization_ids() AS actor_owner_organization_ids)::uuid[])) OR (staff_membership_id = ANY (( SELECT private.actor_staff_membership_ids() AS actor_staff_membership_ids)::uuid[]))) AND (EXISTS ( SELECT 1\n   FROM app.organizations o\n  WHERE ((o.id = announcement_people.organization_id) AND (((o.status)::text = 'active'::text) OR (((o.status)::text = 'suspended'::text) AND (announcement_people.organization_id = ANY (( SELECT private.actor_owner_organization_ids() AS actor_owner_organization_ids)::uuid[]))))))))",
       "with_check": null
     },
     {
@@ -10804,7 +10822,7 @@
         "gymtrack_runtime"
       ],
       "cmd": "SELECT",
-      "qual": "(( SELECT private.credential_gate_allows_business_access() AS credential_gate_allows_business_access) AND ((organization_id = ANY (( SELECT private.actor_owner_organization_ids() AS actor_owner_organization_ids)::uuid[])) OR (role_id = ANY (( SELECT private.actor_custom_role_ids() AS actor_custom_role_ids)::uuid[]))) AND (EXISTS ( SELECT 1\n   FROM app.organizations o\n  WHERE ((o.id = announcement_roles.organization_id) AND ((o.status)::text = 'active'::text)))))",
+      "qual": "(( SELECT private.credential_gate_allows_business_access() AS credential_gate_allows_business_access) AND ((organization_id = ANY (( SELECT private.actor_owner_organization_ids() AS actor_owner_organization_ids)::uuid[])) OR (role_id = ANY (( SELECT private.actor_custom_role_ids() AS actor_custom_role_ids)::uuid[]))) AND (EXISTS ( SELECT 1\n   FROM app.organizations o\n  WHERE ((o.id = announcement_roles.organization_id) AND (((o.status)::text = 'active'::text) OR (((o.status)::text = 'suspended'::text) AND (announcement_roles.organization_id = ANY (( SELECT private.actor_owner_organization_ids() AS actor_owner_organization_ids)::uuid[]))))))))",
       "with_check": null
     },
     {
@@ -10826,7 +10844,7 @@
         "gymtrack_runtime"
       ],
       "cmd": "SELECT",
-      "qual": "(( SELECT private.credential_gate_allows_business_access() AS credential_gate_allows_business_access) AND ((organization_id = ANY (( SELECT private.actor_owner_organization_ids() AS actor_owner_organization_ids)::uuid[])) OR (site_id = ANY (( SELECT private.actor_manager_site_ids() AS actor_manager_site_ids)::uuid[])) OR ((site_id = ANY (( SELECT private.actor_visible_assigned_site_ids() AS actor_visible_assigned_site_ids)::uuid[])) AND (organization_id IS DISTINCT FROM (NULLIF(( SELECT current_setting('gymtrack.staff_admin_organization_id'::text, true) AS current_setting), ''::text))::uuid))) AND (EXISTS ( SELECT 1\n   FROM app.organizations o\n  WHERE ((o.id = announcement_sites.organization_id) AND ((o.status)::text = 'active'::text)))))",
+      "qual": "(( SELECT private.credential_gate_allows_business_access() AS credential_gate_allows_business_access) AND ((organization_id = ANY (( SELECT private.actor_owner_organization_ids() AS actor_owner_organization_ids)::uuid[])) OR (site_id = ANY (( SELECT private.actor_manager_site_ids() AS actor_manager_site_ids)::uuid[])) OR ((site_id = ANY (( SELECT private.actor_visible_assigned_site_ids() AS actor_visible_assigned_site_ids)::uuid[])) AND (organization_id IS DISTINCT FROM (NULLIF(( SELECT current_setting('gymtrack.staff_admin_organization_id'::text, true) AS current_setting), ''::text))::uuid))) AND (EXISTS ( SELECT 1\n   FROM app.organizations o\n  WHERE ((o.id = announcement_sites.organization_id) AND (((o.status)::text = 'active'::text) OR (((o.status)::text = 'suspended'::text) AND (announcement_sites.organization_id = ANY (( SELECT private.actor_owner_organization_ids() AS actor_owner_organization_ids)::uuid[]))))))))",
       "with_check": null
     },
     {
@@ -10837,7 +10855,7 @@
         "gymtrack_runtime"
       ],
       "cmd": "SELECT",
-      "qual": "(( SELECT private.credential_gate_allows_business_access() AS credential_gate_allows_business_access) AND (organization_id = ANY (( SELECT private.actor_owner_organization_ids() AS actor_owner_organization_ids)::uuid[])) AND (EXISTS ( SELECT 1\n   FROM app.organizations o\n  WHERE ((o.id = announcements.organization_id) AND ((o.status)::text = 'active'::text)))))",
+      "qual": "(( SELECT private.credential_gate_allows_business_access() AS credential_gate_allows_business_access) AND (organization_id = ANY (( SELECT private.actor_owner_organization_ids() AS actor_owner_organization_ids)::uuid[])) AND (EXISTS ( SELECT 1\n   FROM app.organizations o\n  WHERE ((o.id = announcements.organization_id) AND ((o.status)::text = ANY ((ARRAY['active'::character varying, 'suspended'::character varying])::text[]))))))",
       "with_check": null
     },
     {
@@ -12036,7 +12054,7 @@
         "gymtrack_runtime"
       ],
       "cmd": "SELECT",
-      "qual": "((staff_membership_id = ANY (( SELECT private.actor_staff_membership_ids() AS actor_staff_membership_ids)::uuid[])) AND ((site_id IS NULL) OR (organization_id = ANY (( SELECT private.actor_owner_organization_ids() AS actor_owner_organization_ids)::uuid[])) OR (EXISTS ( SELECT 1\n   FROM app.site_assignments assignment\n  WHERE ((assignment.organization_id = staff_notifications.organization_id) AND (assignment.staff_membership_id = staff_notifications.staff_membership_id) AND (assignment.site_id = staff_notifications.site_id) AND (assignment.revoked_at IS NULL))))) AND (EXISTS ( SELECT 1\n   FROM app.organizations organization\n  WHERE ((organization.id = staff_notifications.organization_id) AND ((organization.status)::text = 'active'::text)))))",
+      "qual": "((staff_membership_id = ANY (( SELECT private.actor_staff_membership_ids() AS actor_staff_membership_ids)::uuid[])) AND ((site_id IS NULL) OR (organization_id = ANY (( SELECT private.actor_owner_organization_ids() AS actor_owner_organization_ids)::uuid[])) OR (EXISTS ( SELECT 1\n   FROM app.site_assignments assignment\n  WHERE ((assignment.organization_id = staff_notifications.organization_id) AND (assignment.staff_membership_id = staff_notifications.staff_membership_id) AND (assignment.site_id = staff_notifications.site_id) AND (assignment.revoked_at IS NULL))))) AND (EXISTS ( SELECT 1\n   FROM app.organizations organization\n  WHERE ((organization.id = staff_notifications.organization_id) AND ((organization.status)::text = ANY ((ARRAY['active'::character varying, 'suspended'::character varying])::text[]))))))",
       "with_check": null
     },
     {

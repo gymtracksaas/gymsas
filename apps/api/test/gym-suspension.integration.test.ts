@@ -398,7 +398,7 @@ describe('gym suspension integration', () => {
 
   it('AC1 refuses suspension without a valid reason and leaves the gym active', async () => {
     const gym = await createGym(admin, 'Raison');
-    const attempts: Array<{ body?: unknown; message: string }> = [
+    const attempts: Array<{ body?: Record<string, unknown>; message: string }> = [
       { message: 'A suspension reason is required' },
       { body: {}, message: 'A suspension reason is required' },
       { body: { reason: '   ' }, message: 'A suspension reason is required' },
