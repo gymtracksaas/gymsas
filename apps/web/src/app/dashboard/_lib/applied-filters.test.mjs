@@ -29,3 +29,8 @@ test("only a filled filter counts as applied, never the gym, the page or a blank
     { status: ["", "active"] },
   ]) assert.equal(hasAppliedFilter({ organization: "gym", offset: "25", ...params }), true, JSON.stringify(params));
 });
+
+test("the coverage filter counts only when it has a value", () => {
+  assert.equal(hasAppliedFilter({ organization: "gym", coverage: "" }), false);
+  assert.equal(hasAppliedFilter({ organization: "gym", coverage: "none" }), true);
+});

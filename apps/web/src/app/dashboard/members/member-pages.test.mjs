@@ -362,3 +362,70 @@ test("the archive dialog sends one request at a time and keeps the warning after
   assert.match(dialog, /if \(inFlight\.current\) return;\s+inFlight\.current = true;/);
   assert.match(dialog, /setNotice\(moveNotice\(result, \{ uncertain \}\)\)/);
 });
+
+test("the Members coverage filter is offered only to roles that read summaries and stays in one request", async () => {
+  const owner = await render("members/page.tsx", {
+    "/members": page([member(1, { membershipSummary: summary() })]),
+  }, { query: { coverage: "none" } });
+  assert.deepEqual(owner.paths, ["/members"]);
+  assert.equal(owner.queries["/members"].coverage, "none");
+  assert.match(owner.html, /name="coverage"/);
+  assert.match(owner.text, /Abonnement Tous Sans abonnement/);
+  assert.match(owner.text, /Donner une formule/);
+  assert.doesNotMatch(owner.html, /type="checkbox"/);
+
+  const manager = await render("members/page.tsx", {
+    "/members": page([member(1, { membershipSummary: summary() })]),
+  }, { workspaceOrganization: { ...organization, role: "manager" }, query: { coverage: "none" } });
+  assert.equal(manager.queries["/members"].coverage, "none");
+  assert.match(manager.html, /name="coverage"/);
+  assert.doesNotMatch(manager.text, /Donner une formule/);
+
+  const reader = await render("members/page.tsx", { "/members": page([member(1)]) }, {
+    workspaceOrganization: customOrganization(["members.read"]),
+  });
+  assert.doesNotMatch(reader.html, /name="coverage"/);
+  assert.doesNotMatch(reader.text, /Donner une formule/);
+
+  const archived = await render("members/page.tsx", {
+    "/members": page([member(11, { archivedAt, membershipSummary: summary() })]),
+  }, { query: { status: "archived" } });
+  assert.equal(archived.queries["/members"].archived, "true");
+  assert.match(archived.html, /name="coverage"/);
+  assert.doesNotMatch(archived.text, /Donner une formule/);
+
+  const suspended = await render("members/page.tsx", {
+    "/members": page([member(1, { membershipSummary: summary() })]),
+  }, { workspaceOrganization: { ...organization, status: "suspended" } });
+  assert.match(suspended.html, /name="coverage"/);
+  assert.doesNotMatch(suspended.text, /Donner une formule/);
+
+  const forged = await render("members/page.tsx", { "/members": page([]) }, { query: { coverage: "all" } });
+  assert.deepEqual(forged.paths, []);
+  assert.match(forged.text, /Vérifiez les informations du membre, puis réessayez/);
+});
+
+test("the coverage selection and dialog keep the agreed controls, texts and single refresh", () => {
+  const source = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
+  const selection = source("./_components/coverage-selection.tsx");
+  const dialog = source("./_components/coverage-batch-dialog.tsx");
+  const coverage = source("./coverage-batch.ts");
+  const pageSource = source("./page.tsx");
+  assert.match(selection, /<CoverageSelectionProvider key=\{organizationId\}/);
+  assert.match(selection, /aria-label=\{`Sélectionner \$\{name\}`\}/);
+  assert.match(selection, /relative z-10 flex min-h-11 min-w-11/);
+  assert.match(selection, /Tout sélectionner dans ce filtre/);
+  assert.equal(selection.match(/router\.refresh\(\)/g)?.length, 1);
+  assert.match(selection, /markDashboardDataChanged\(\{ sessionRevision: currentSessionRevision\(\), organizationId \}\)/);
+  assert.match(coverage, /Vous pouvez sélectionner au maximum 500 membres\./);
+  assert.match(coverage, /Ces membres seront marqués comme déjà payés en dehors de GymTrack\. Aucun paiement ni impayé n’est créé\./);
+  assert.match(coverage, /La liste a changé\. Vérifiez avant de confirmer\./);
+  assert.match(pageSource, /member\.archivedAt \? null : <CoverageSelectMember/);
+  assert.match(pageSource, /canAssignCoverageBatch\(organization\) && status !== "archived"/);
+  assert.match(dialog, /COVERAGE_DISCLAIMER/);
+  assert.match(dialog, /COVERAGE_CHANGED_MESSAGE/);
+  assert.match(dialog, /min=\{today \|\| undefined\}/);
+  assert.doesNotMatch(dialog, /max=/);
+  assert.match(dialog, /Vérifier le résultat/);
+  assert.match(dialog, /coverageConfirmLabel\(preview\.change\.length\)/);
+});
