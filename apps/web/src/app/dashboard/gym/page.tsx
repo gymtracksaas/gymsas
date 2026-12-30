@@ -81,6 +81,11 @@ export default async function GymPage({
           saveAction={saveGymDetailsAction}
         />
         {result.data.insurance ? <InsuranceForm key={`insurance-${organizationId}`} initial={result.data.insurance} organizationId={organizationId} readOnly={readOnly} /> : null}
+        <Card aria-labelledby="gym-fees-heading" className="flex flex-col gap-3 rounded-2xl p-5 sm:p-6">
+          <h2 className="text-base font-semibold" id="gym-fees-heading">Frais</h2>
+          <p className="text-sm text-muted-foreground">Gérez la liste des frais de votre salle : inscription, carte et casier.</p>
+          <ActionLink emphasis="secondary" href={`/dashboard/fees?organization=${organizationId}`}>Gérer les frais</ActionLink>
+        </Card>
         {!readOnly ? (
           <Card aria-labelledby="room-setup-heading" className="flex flex-col gap-3 rounded-2xl p-5 sm:p-6">
             <div className="flex flex-col gap-1">

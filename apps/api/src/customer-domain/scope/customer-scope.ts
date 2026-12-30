@@ -131,6 +131,7 @@ type SelectedScopeWorkspaceRow = {
   setupChecklistSkippedStaff?: boolean;
   setupChecklistSkippedOffers?: boolean;
   setupChecklistSkippedInsurance?: boolean;
+  setupChecklistSkippedFees?: boolean;
 };
 
 export async function resolveScopeWithWorkspace(
@@ -191,7 +192,8 @@ export async function resolveScopeWithWorkspace(
       (CASE WHEN m.role = 'owner' THEN (c.organization_id IS NULL OR NOT c.hidden) ELSE false END) AS "setupChecklistVisible",
       (CASE WHEN m.role = 'owner' THEN COALESCE(c.skipped_staff, false) ELSE false END) AS "setupChecklistSkippedStaff",
       (CASE WHEN m.role = 'owner' THEN COALESCE(c.skipped_offers, false) ELSE false END) AS "setupChecklistSkippedOffers",
-      (CASE WHEN m.role = 'owner' THEN COALESCE(c.skipped_insurance, false) ELSE false END) AS "setupChecklistSkippedInsurance"`
+      (CASE WHEN m.role = 'owner' THEN COALESCE(c.skipped_insurance, false) ELSE false END) AS "setupChecklistSkippedInsurance",
+      (CASE WHEN m.role = 'owner' THEN COALESCE(c.skipped_fees, false) ELSE false END) AS "setupChecklistSkippedFees"`
       }
     FROM app.staff_memberships AS m
     JOIN app.organizations AS o ON o.id = m.organization_id
@@ -251,7 +253,7 @@ export async function resolveScopeWithWorkspace(
     setupChecklist: {
       visible: row.setupChecklistVisible === true,
       skippedSteps: skippedSetupSteps({
-        skippedStaff: row.setupChecklistSkippedStaff, skippedOffers: row.setupChecklistSkippedOffers, skippedInsurance: row.setupChecklistSkippedInsurance,
+        skippedStaff: row.setupChecklistSkippedStaff, skippedOffers: row.setupChecklistSkippedOffers, skippedInsurance: row.setupChecklistSkippedInsurance, skippedFees: row.setupChecklistSkippedFees,
       }),
     },
   };

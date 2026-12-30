@@ -36,6 +36,7 @@ const FIELD_LABELS: Readonly<Record<string, string>> = {
   insuranceKind: "Type d’assurance",
   insurancePriceMinor: "Prix de l’assurance",
   insuranceRequired: "Assurance obligatoire",
+  feeName: "Nom du frais", feePriceMinor: "Prix du frais", feeRequired: "Obligatoire", feeRepeatable: "Répétable", feeActive: "Statut du frais",
   reason: "Motif",
   audience: "Pour qui",
   offerPrice: "Prix spécial",
@@ -88,8 +89,14 @@ function fieldValue(field: string, value: string | null): string {
       return value === "true" ? "Activée" : "Désactivée";
     case "insuranceKind":
       return known({ once: "Une seule fois", yearly: "12 mois", calendar: "Année civile" }, value) ?? value;
+    case "feePriceMinor":
     case "insurancePriceMinor":
       return formatMad(value);
+    case "feeActive":
+      return value === "true" ? "Actif" : "Arrêté";
+    case "feeRepeatable":
+      return value === "true" ? "Répétable" : "Une seule fois";
+    case "feeRequired":
     case "insuranceRequired":
     case "cashPinRequired":
       return value === "true" ? "Obligatoire" : "Facultatif";
@@ -245,6 +252,12 @@ function actionWords(entry: HistoryEntry, sites: readonly { id: string; name: st
       return `a créé ${quoted(entry, "la formule", "une formule")}`;
     case "membership_plan.updated":
       return `a modifié ${quoted(entry, "la formule", "une formule")}`;
+    case "fee.created":
+      return `a créé ${quoted(entry, "le frais", "un frais")}`;
+    case "fee.updated":
+      return `a modifié ${quoted(entry, "le frais", "un frais")}`;
+    case "fee.stopped":
+      return `a arrêté ${quoted(entry, "le frais", "un frais")}`;
     case "offer.created":
       return `a créé ${quoted(entry, "l’offre", "une offre")}`;
     case "offer.updated":

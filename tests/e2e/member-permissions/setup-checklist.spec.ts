@@ -1,9 +1,10 @@
+import { captureProofScreenshot } from "../proof-screenshot.ts";
 import { randomUUID } from "node:crypto";
 import { noCustomActionsTest as test, expect } from "./journey-fixtures.ts";
 import { signIn } from "./browser-steps.ts";
 import { JOURNEY_FIXTURES, LOCAL_WEB_URL } from "./local-harness.ts";
 
-test("Owner setup checklist starts empty, follows real data, hides, reopens and offers French and Darija guides", async ({ page, acceptance }) => {
+test("Owner setup checklist starts empty, follows real data, hides, reopens and offers French and Darija guides", async ({ page, acceptance }, testInfo) => {
   const owner = JOURNEY_FIXTURES.owner;
   const freshOrganizationId = randomUUID();
   const freshSiteId = randomUUID();
@@ -28,9 +29,9 @@ test("Owner setup checklist starts empty, follows real data, hides, reopens and 
       await page.goto(`${LOCAL_WEB_URL}/dashboard?organization=${freshOrganizationId}`);
       const checklist = page.getByRole("region", { name: "Bien démarrer votre salle" });
       await expect(checklist).toBeVisible();
-      await expect(checklist.getByRole("status").filter({ hasText: "0 sur 7 étapes terminées" })).toBeVisible();
+      await expect(checklist.getByRole("status").filter({ hasText: "0 sur 8 étapes terminées" })).toBeVisible();
       const steps = checklist.getByRole("listitem");
-      await expect(steps).toHaveCount(7);
+      await expect(steps).toHaveCount(8);
       await expect(steps.first()).toContainText("Informations de la salle");
       await expect(steps.first().getByRole("link", { name: "Ouvrir Ma salle", exact: true }))
         .toHaveAttribute("href", `/dashboard/gym?organization=${freshOrganizationId}`);
@@ -125,6 +126,37 @@ test("Owner setup checklist starts empty, follows real data, hides, reopens and 
       await insurance.getByRole("checkbox", { name: "Activer l’assurance" }).uncheck();
       await insurance.getByRole("button", { name: "Confirmer les réglages" }).click();
       await expect(insurance.getByRole("status")).toContainText("enregistrés");
+    });
+
+    await test.step("the owner creates, edits and stops a fee with a keyboard and phone layout", async () => {
+      await page.goto(`${LOCAL_WEB_URL}/dashboard/gym?organization=${returningOrganizationId}`);
+      await page.getByRole("link", { name: "Gérer les frais" }).click();
+      await expect(page.getByRole("heading", { name: "Frais", exact: true })).toBeVisible();
+      await expect(page.getByRole("status").filter({ hasText: "Aucun frais enregistré" })).toBeVisible();
+      const create = page.getByRole("form", { name: "Créer un frais" });
+      await create.getByRole("button", { name: "Carte", exact: true }).click();
+      await create.getByLabel("Prix (MAD)").fill("0");
+      await create.getByRole("button", { name: "Enregistrer", exact: true }).click();
+      await expect(create.getByRole("alert")).toContainText("strictement supérieur");
+      await create.getByLabel("Prix (MAD)").fill("20");
+      await create.getByLabel("Fréquence").selectOption("true");
+      const save = create.getByRole("button", { name: "Enregistrer", exact: true });
+      await save.focus();
+      await page.keyboard.press("Enter");
+      const edit = page.getByRole("form", { name: "Modifier Carte" });
+      await expect(edit.getByLabel("Prix (MAD)")).toHaveValue("20.00");
+      await edit.getByLabel("Prix (MAD)").fill("25");
+      await edit.getByRole("button", { name: "Enregistrer", exact: true }).click();
+      await expect.poll(() => acceptance.harness.queryRows(`SELECT price_minor::text AS price FROM app.organization_fees WHERE organization_id='${returningOrganizationId}'`))
+        .toEqual([{ price: "2500" }]);
+      await edit.getByLabel("Statut").selectOption("false");
+      await edit.getByRole("button", { name: "Arrêter le frais" }).click();
+      await expect.poll(() => acceptance.harness.queryRows(`SELECT active FROM app.organization_fees WHERE organization_id='${returningOrganizationId}'`)).toEqual([{ active: false }]);
+      await page.reload();
+      await expect(edit.getByLabel("Prix (MAD)")).toHaveValue("25.00");
+      await expect(edit.getByLabel("Statut")).toHaveValue("false");
+      await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
+      await captureProofScreenshot(page, testInfo, "fee-settings-phone");
     });
 
     await test.step("the profile shows a paid lifetime insurance and its payment at 390px", async () => {

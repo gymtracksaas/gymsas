@@ -130,6 +130,16 @@ export const exportFiles: readonly ExportFile[] = [
       ORDER BY member.member_code`,
   },
   {
+    name: 'frais.csv',
+    columns: ['Identifiant', 'Nom', 'Prix (MAD)', 'Obligatoire', 'Fréquence', 'État'],
+    rows: (organizationId) => sql`
+      SELECT ${cells(sql`fee.id`, sql`fee.name`, mad(sql`fee.price_minor`), yesNo(sql`fee.required`),
+        sql`CASE WHEN fee.repeatable THEN 'Répétable' ELSE 'Une seule fois' END`,
+        sql`CASE WHEN fee.active THEN 'Actif' ELSE 'Arrêté' END`)}
+      FROM app.organization_fees fee WHERE fee.organization_id = ${organizationId}::uuid
+      ORDER BY fee.active DESC, fee.created_at DESC, fee.id DESC`,
+  },
+  {
     name: 'assurances.csv',
     columns: ['Référence', 'Matricule', 'Nom complet', 'Type', 'Du', 'Au', 'Montant (MAD)', 'Montant net (MAD)', 'Paiement', 'Ligne de paiement', 'État', 'Annulée le'],
     rows: (organizationId) => sql`
