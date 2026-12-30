@@ -15,7 +15,7 @@ import * as scalar from '../customer-domain/validation/scalars.js';
 import { DatabaseService, type DatabaseTransaction, type IdentityReadBudget } from '../database/database.service.js';
 import { membershipPlans, memberships, sites } from '../database/schema/index.js';
 import {
-  changedMembership,
+  confirmTerms,
   firstPeriodId,
   FREE_PLAN_REASON,
   FREE_PRICE,
@@ -27,6 +27,7 @@ import {
   refuseOverlap,
 } from '../memberships/membership-creation.js';
 import { activeMembershipMember, insertScopedMembership } from '../memberships/memberships-write.service.js';
+import { planOffersColumn, quotedOffers } from '../offers/plan-offers.js';
 import { cashGatePlan, cashPin, recordCashPayment, withCashGate } from '../payments/cash-code.js';
 import { addCalendarDays, conflict, siteDate } from '../payments/calendar.js';
 import { recordCommands, replay, type CommandRecord } from '../payments/idempotency.js';
@@ -62,17 +63,19 @@ function requireRenewable<T extends { status: string }>(row: T | undefined): T {
 }
 
 function renewalInput(value: unknown, rawKey: unknown) {
-  const body = bodyRecord(value, ['planId', 'startDate', 'endDate', 'price', 'collectCash', 'payment', 'pin', 'quoteVersion', 'priceChange']);
+  const body = bodyRecord(value, [
+    'planId', 'startDate', 'endDate', 'price', 'collectCash', 'payment', 'pin', 'quoteVersion', 'priceChange', 'offerId',
+  ]);
   const terms = { planId: uuid(body.planId), startDate: scalar.date(body.startDate), endDate: scalar.date(body.endDate) };
   if (Object.hasOwn(body, 'payment')) {
     if (Object.hasOwn(body, 'collectCash')) throw new CustomerDomainError('VALIDATION_ERROR');
-    const { pin, price, payment, confirmedVersion, priceChange } = paymentChoice(body);
+    const { pin, price, payment, confirmedVersion, priceChange, offerId } = paymentChoice(body);
     return {
       ...terms, pin, confirmedVersion, choice: payment, collectCash: payment === 'cash', key: idempotencyKey(rawKey),
-      priceChange, payload: { ...terms, price, payment, ...(priceChange ? { priceChange } : {}) },
+      priceChange, payload: { ...terms, price, payment, ...(priceChange ? { priceChange } : {}), ...(offerId ? { offerId } : {}) },
     };
   }
-  if (Object.hasOwn(body, 'quoteVersion') || Object.hasOwn(body, 'priceChange')) throw new CustomerDomainError('VALIDATION_ERROR');
+  if (['quoteVersion', 'priceChange', 'offerId'].some((key) => Object.hasOwn(body, key))) throw new CustomerDomainError('VALIDATION_ERROR');
   if (typeof body.price !== 'string' || !/^\d{1,10}\.\d{2}$/.test(body.price)) throw new CustomerDomainError('VALIDATION_ERROR');
   const collectCash = body.collectCash === undefined ? false : scalar.boolean(body.collectCash);
   const givenPin = collectCash && body.pin !== undefined ? cashPin(body.pin) : null;
@@ -120,7 +123,8 @@ export class RenewalService {
           const row = requireRenewable(agreement);
           if (!row.timezone) throw new CustomerDomainError('NOT_FOUND');
           const plans = await tx.select({ id: membershipPlans.id, name: membershipPlans.name, price: membershipPlans.price,
-            months: membershipPlans.durationMonths }).from(membershipPlans)
+            months: membershipPlans.durationMonths,
+            offers: planOffersColumn({ organizationId: org, siteId: row.siteId, memberId: row.memberId }, membershipPlans.id) }).from(membershipPlans)
             .where(and(eq(membershipPlans.organizationId, org), eq(membershipPlans.isActive, true))).orderBy(asc(membershipPlans.name), asc(membershipPlans.id));
           const todayStart = siteDate(new Date(), row.timezone);
           const contiguousStart = addCalendarDays(row.endDate, 1);
@@ -134,10 +138,11 @@ export class RenewalService {
             contiguousStart,
             todayStart,
             planId: row.membershipPlanId,
-            plans: plans.map((plan) => ({
-              ...plan,
-              quote: planQuote({ ...plan, durationMonths: plan.months }, { memberId: row.memberId, siteId: row.siteId }),
-            })),
+            plans: plans.map(({ offers, ...plan }) => {
+              const terms = { ...plan, durationMonths: plan.months };
+              const holder = { memberId: row.memberId, siteId: row.siteId };
+              return { ...plan, quote: planQuote(terms, holder), offers: quotedOffers(terms, holder, offers) };
+            }),
           };
         });
       }, budget);
@@ -182,8 +187,8 @@ export class RenewalService {
           const old = await original(tx, scope, id);
           const plan = gatePlan === undefined ? await readPlan(tx, scope, planId) : gatePlan;
           if (!plan) conflict();
-          const changed = changedMembership(plan, payload, {
-            siteId: old.siteId, renewedMemberId: old.customerId, confirmedVersion,
+          const { changed, offer } = await confirmTerms(tx, plan, payload, {
+            memberId: old.customerId, siteId: old.siteId, renewedMemberId: old.customerId, confirmedVersion,
           });
           if (changed) {
             if (choice === undefined) conflict();
@@ -197,9 +202,9 @@ export class RenewalService {
           const free = plan.price === FREE_PRICE;
           const exemptReason = choice === undefined && !collectCash ? 'Formule gratuite' : FREE_PLAN_REASON;
           const period = await createInitialPeriod(tx, scope, membershipCommand, next, member.status, free ? exemptReason : null,
-            saved.map((command) => ({ ...command, resourceId: next.id })));
+            saved.map((command) => ({ ...command, resourceId: next.id })), offer);
           if (choice === 'later') {
-            if (!free) await recordUnpaidMembership(tx, user.id, plan.name, next);
+            if (!free) await recordUnpaidMembership(tx, user.id, plan.name, next, period.priceMinor);
             return { id: next.id, periodId: period.id, receipt: null };
           }
           if (!collectCash) return { id: next.id, periodId: period.id };

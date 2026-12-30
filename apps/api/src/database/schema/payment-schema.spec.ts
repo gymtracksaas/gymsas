@@ -30,13 +30,17 @@ describe('payment domain SQL mapping', () => {
       'cancelled_at',
       'cancelled_by_auth_user_id',
       'cancel_reason',
+      'offer_id',
+      'offer_name',
+      'normal_price_minor',
     ]);
     expect(membershipPeriods.origin.notNull).toBe(true);
     expect(membershipPeriods.cancelledAt.notNull).toBe(false);
     expect(membershipPeriods.cancelledByAuthUserId.notNull).toBe(false);
     expect(membershipPeriods.cancelReason.notNull).toBe(false);
-    expect(config.foreignKeys).toHaveLength(1);
-    expect(config.foreignKeys[0].getName()).toBe('membership_periods_membership_fkey');
+    expect(config.foreignKeys.map((key) => [key.getName(), key.onDelete])).toEqual([
+      ['membership_periods_membership_fkey', 'restrict'], ['membership_periods_offer_fkey', 'restrict'],
+    ]);
     expect(config.foreignKeys[0].reference().columns.map((c) => c.name)).toEqual([
       'organization_id',
       'site_id',
@@ -54,12 +58,14 @@ describe('payment domain SQL mapping', () => {
     expect(checkNames).toContain('membership_periods_expected_price_check');
     expect(checkNames).toContain('membership_periods_origin_check');
     expect(checkNames).toContain('membership_periods_cancel_check');
+    expect(checkNames).toContain('membership_periods_offer_check');
 
     const indexNames = config.indexes.map((i) => i.config.name);
     const uniqueNames = config.uniqueConstraints?.map((c) => c.name) || [];
     expect(uniqueNames.concat(indexNames)).toContain('membership_periods_org_id_key');
     expect(indexNames).toContain('membership_periods_membership_idx');
     expect(indexNames).toContain('membership_periods_due_idx');
+    expect(indexNames).toContain('membership_periods_offer_idx');
     expect(indexNames).toContain('membership_periods_org_starts_on_idx');
 
     // Documenting that membership_periods_no_overlap remains SQL-only

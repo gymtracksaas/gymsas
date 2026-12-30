@@ -153,8 +153,8 @@ describe('renewal options', () => {
     expect(result.contiguousStart).toBe('2020-02-02');
     expect(result.planId).toBe(planId);
     expect(result.plans).toEqual([
-      { ...plan(planId, '250.00'), quote: expect.objectContaining({ totalMinor: '25000' }) },
-      { ...plan(freePlanId, '0.00'), quote: expect.objectContaining({ totalMinor: '0' }) },
+      { ...plan(planId, '250.00'), quote: expect.objectContaining({ totalMinor: '25000' }), offers: [] },
+      { ...plan(freePlanId, '0.00'), quote: expect.objectContaining({ totalMinor: '0' }), offers: [] },
     ]);
     expect(selects.filter((table) => table === 'membership_plans')).toHaveLength(1);
     expect(selects.filter((table) => table === 'sites')).toHaveLength(0);

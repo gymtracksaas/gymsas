@@ -12,6 +12,7 @@ import {
   uuid,
 } from 'drizzle-orm/pg-core';
 import { memberships } from './memberships.schema.js';
+import { offers } from './offers.schema.js';
 
 export const membershipPeriodStatuses = [
   'expected',
@@ -46,6 +47,9 @@ export const membershipPeriods = pgSchema('app').table(
     cancelledAt: timestamp('cancelled_at', { withTimezone: true }),
     cancelledByAuthUserId: uuid('cancelled_by_auth_user_id'),
     cancelReason: text('cancel_reason'),
+    offerId: uuid('offer_id'),
+    offerName: text('offer_name'),
+    normalPriceMinor: bigint('normal_price_minor', { mode: 'bigint' }),
   },
   (t) => [
     foreignKey({
@@ -60,6 +64,16 @@ export const membershipPeriods = pgSchema('app').table(
     })
       .onDelete('restrict')
       .onUpdate('cascade'),
+    foreignKey({
+      name: 'membership_periods_offer_fkey',
+      columns: [t.organizationId, t.offerId],
+      foreignColumns: [offers.organizationId, offers.id],
+    }).onDelete('restrict'),
+    index('membership_periods_offer_idx').on(t.organizationId, t.offerId).where(sql`offer_id IS NOT NULL`),
+    check(
+      'membership_periods_offer_check',
+      sql`num_nonnulls(${t.offerId}, ${t.offerName}, ${t.normalPriceMinor}) = 0 OR (num_nonnulls(${t.offerId}, ${t.offerName}, ${t.normalPriceMinor}) = 3 AND ${t.priceMinor} > 0 AND ${t.normalPriceMinor} > ${t.priceMinor})`,
+    ),
     uniqueIndex('membership_periods_org_id_key').on(t.organizationId, t.id),
     index('membership_periods_membership_idx').on(
       t.organizationId,

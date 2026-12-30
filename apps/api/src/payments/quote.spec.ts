@@ -21,6 +21,20 @@ describe('one calculation for every payment', () => {
     expect(period.version).toBe(agreement.version);
   });
 
+  it('shows an offer as its own line and keeps it on an owed period', () => {
+    const lines = [
+      { kind: 'membership', label: 'Mensuel', quantity: 1, unitMinor: '20000', amountMinor: '20000' },
+      { kind: 'discount', label: 'Rentrée', quantity: 1, unitMinor: '-5000', amountMinor: '-5000' },
+    ];
+    const offered = planQuote(plan, undefined, { name: 'Rentrée', priceMinor: '15000' });
+    const owed = periodQuote({
+      memberId, siteId, startsOn: '2026-12-01', endsOnExclusive: '2027-01-01', priceMinor: '15000',
+      offer: { name: 'Rentrée', originalMinor: '20000' },
+    }, plan);
+    for (const quote of [offered, owed]) expect(quote).toMatchObject({ totalMinor: '15000', lines });
+    expect(quoteDiffers(offered, planQuote(plan).version)).toBe(true);
+  });
+
   it('changes the version when one line changes and the total stays the same', () => {
     const terms = { memberId, siteId, planId: plan.id, durationMonths: 1, startDate: null, endDate: null };
     const lines = (membership: bigint, fee: bigint, quantity = 1) => calculateQuote(terms, [

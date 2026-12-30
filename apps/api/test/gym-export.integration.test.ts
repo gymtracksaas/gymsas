@@ -289,6 +289,35 @@ describe('gym export on real PostgreSQL', () => {
     expect(today.netAmountMinor).toBe('30000');
   });
 
+  it('names the offer of a payment, with totals that match the Caisse and the result of the offer', async () => {
+    const gym = await createGym(admin, 'Offre appliquée');
+    const user = { id: gym.owner };
+    const [offer, membership] = [randomUUID(), randomUUID()];
+    await admin`INSERT INTO app.offers(id,organization_id,name,audience,reduction,amount_minor,starts_on)
+      VALUES (${offer},${gym.org},'Fidélité','renewal','amount',5000,'2026-01-01')`;
+    await admin`INSERT INTO app.offer_plans(organization_id,offer_id,membership_plan_id) VALUES (${gym.org},${offer},${gym.plan})`;
+    await admin`INSERT INTO app.memberships(id,organization_id,site_id,customer_id,membership_plan_id,start_date,end_date)
+      VALUES (${membership},${gym.org},${gym.site},${gym.member},${gym.plan},'2030-01-01','2030-01-31')`;
+    await harness.database.withIdentityWrite(gym.owner, (tx) => tx.execute(sql`INSERT INTO app.membership_periods
+      (organization_id,site_id,customer_id,membership_id,starts_on,ends_on_exclusive,due_date,price_minor,status,offer_id)
+      VALUES (${gym.org}::uuid,${gym.site}::uuid,${gym.member}::uuid,${membership}::uuid,'2030-01-01','2030-02-01','2030-01-01',20000,'expected',${offer}::uuid)`));
+    const [period] = await admin`SELECT id FROM app.membership_periods WHERE membership_id = ${membership}`;
+    await new CashCommandService(harness.database, new ConfigService()).collect(user, gym.org, 'export-offer-collect', {
+      periodId: period?.id, amountMinor: '20000',
+    });
+
+    const { files } = await download(gym.owner, gym.org);
+    expect(records(files, 'paiements.csv')).toMatchObject([{
+      'Montant': '200,00', 'Montant net': '200,00', 'Prix d’origine': '', 'Promotion': 'Fidélité', 'Prix normal': '250,00', 'Réduction': '50,00',
+    }]);
+    expect(records(files, 'periodes.csv').find((row) => row['Promotion'] === 'Fidélité')).toMatchObject({
+      'Montant dû (MAD)': '200,00', 'Prix normal (MAD)': '250,00',
+    });
+    expect(records(files, 'promotions.csv')).toMatchObject([{ 'Utilisations': '1', 'Encaissé (MAD)': '200,00' }]);
+    const { today } = await new FinancialReadService(harness.database).summary(user, gym.org);
+    expect(today.netAmountMinor).toBe('20000');
+  });
+
   it('AC14 gives the Caisse total of each day when a payment is cancelled on a later day', async () => {
     const gym = await createGym(admin, 'Plus tard');
     const payment = randomUUID();

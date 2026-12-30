@@ -29,8 +29,8 @@ import { buildImmediateCashReceipt, readCashResult, type CashReceipt } from '../
 import { idempotencyKey } from '../payments/validation.js';
 import { insertScopedMembership } from '../memberships/memberships-write.service.js';
 import {
-  changedMembership,
   collectCoGrant,
+  confirmTerms,
   FREE_PLAN_REASON,
   FREE_PRICE,
   membershipEndDate,
@@ -49,24 +49,25 @@ import {
 function registrationPayment(body: Record<string, unknown>) {
   if (Object.hasOwn(body, 'payment')) {
     required(body, ['price', 'startDate', 'endDate']);
-    const { pin, price, payment, confirmedVersion, priceChange } = paymentChoice(body);
+    const { pin, price, payment, confirmedVersion, priceChange, offerId } = paymentChoice(body);
     return {
       pin,
       confirmedVersion,
       asked: {
         startDate: scalar.date(body.startDate), endDate: scalar.date(body.endDate), price, payment,
         ...(priceChange ? { priceChange } : {}),
+        ...(offerId ? { offerId } : {}),
       },
     };
   }
-  if (['price', 'endDate', 'quoteVersion', 'priceChange'].some((key) => Object.hasOwn(body, key))) throw new CustomerDomainError('VALIDATION_ERROR');
+  if (['price', 'endDate', 'quoteVersion', 'priceChange', 'offerId'].some((key) => Object.hasOwn(body, key))) throw new CustomerDomainError('VALIDATION_ERROR');
   return { pin: body.pin === undefined ? null : cashPin(body.pin), confirmedVersion: undefined, asked: undefined };
 }
 
 function registerAndCollectBody(value: unknown) {
   const body = bodyRecord(value, [
     'siteId', 'fullName', 'firstName', 'lastName', 'phone', 'email', 'planId', 'startDate', 'endDate',
-    'price', 'payment', 'pin', 'confirmedDuplicateIds', 'quoteVersion', 'priceChange',
+    'price', 'payment', 'pin', 'confirmedDuplicateIds', 'quoteVersion', 'priceChange', 'offerId',
   ]);
   required(body, ['siteId', 'planId']);
   const names = createMemberNames(body);
@@ -201,9 +202,9 @@ export class RegisterAndCollectService {
           if (!plan || (!body.asked && !plan.isActive)) conflict();
           const warning = duplicateWarning(selection.duplicates, body.confirmedDuplicateIds);
           if (warning) return warning;
-          const changed = body.asked && changedMembership(plan, body.asked, {
-            siteId: body.siteId, confirmedVersion: body.confirmedVersion,
-          });
+          const { changed, offer } = body.asked ? await confirmTerms(tx, plan, body.asked, {
+            memberId: null, siteId: body.siteId, confirmedVersion: body.confirmedVersion,
+          }) : {};
           if (changed) return changed;
           const startDate = body.startDate ?? siteDate(new Date(), selection.timezone);
           const endDate = membershipEndDate(startDate, plan.durationMonths);
@@ -267,9 +268,9 @@ export class RegisterAndCollectService {
           const free = plan.price === FREE_PRICE;
           const period = await runObservedDatabaseTransaction('period_insert',
             () => createInitialPeriod(tx, scope, cmd, membership, member.status, free ? FREE_PLAN_REASON : null,
-              [{ command: cmd, hash: previous.hash, resourceType: 'membership', resourceId: membership.id }]));
+              [{ command: cmd, hash: previous.hash, resourceType: 'membership', resourceId: membership.id }], offer));
           if (body.asked?.payment === 'later') {
-            if (!free) await recordUnpaidMembership(tx, user.id, plan.name, membership);
+            if (!free) await recordUnpaidMembership(tx, user.id, plan.name, membership, period.priceMinor);
             return { member: toMember(member), membership: toMembership(membership), periodId: period.id, receipt: null };
           }
           const priceChange = body.asked?.priceChange;

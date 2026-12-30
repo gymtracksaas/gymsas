@@ -123,7 +123,7 @@ describe('offers of a gym on real PostgreSQL', () => {
     const id = await created(gym, { audience: 'new', planIds: [gym.monthly, gym.yearly] });
     expect((await list(gym)).items).toEqual([{
       id, name: 'Rentrée', audience: 'new', reduction: 'percent', amountMinor: null, percentOff: 20,
-      startsOn: null, endsOn: null, state: 'planned',
+      startsOn: null, endsOn: null, state: 'planned', uses: 0, collectedMinor: '0',
       plans: [
         { id: gym.yearly, name: 'Annuel', isActive: true, priceMinor: '200000', offerPriceMinor: '160000' },
         { id: gym.monthly, name: 'Mensuel', isActive: true, priceMinor: '25000', offerPriceMinor: '20000' },

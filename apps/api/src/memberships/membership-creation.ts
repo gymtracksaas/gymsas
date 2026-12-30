@@ -8,9 +8,10 @@ import {
   type CustomerPermissionCoGrant,
   type CustomerScope,
 } from '../customer-domain/scope/customer-scope.js';
-import { enumValue, price } from '../customer-domain/validation/scalars.js';
+import { enumValue, price, uuid } from '../customer-domain/validation/scalars.js';
 import type { DatabaseTransaction } from '../database/database.service.js';
 import { membershipPeriods, membershipPlans, memberships } from '../database/schema/index.js';
+import { quotedOffers, readPlanOffers, type PlanOffer, type QuotedOffer } from '../offers/plan-offers.js';
 import { addCalendarDays, calendarAnniversary, conflict } from '../payments/calendar.js';
 import { cashPin } from '../payments/cash-code.js';
 import { priceChangeCoGrant, priceChangeInput } from '../payments/price-change.js';
@@ -34,6 +35,8 @@ export type MembershipChanged = {
     planActive: boolean;
     siteId: string;
     quote: Quote;
+    offerId?: string | null;
+    offers?: QuotedOffer[];
   };
 };
 
@@ -72,9 +75,12 @@ export function paymentChoice(body: Record<string, unknown>) {
   if (payment === 'later' && (Object.hasOwn(body, 'pin') || Object.hasOwn(body, 'priceChange'))) invalidRequest();
   const givenPin = body.pin === undefined ? null : cashPin(body.pin);
   const normalPrice = price(body.price);
+  const confirmedVersion = quoteVersion(body.quoteVersion);
+  const offerId = body.offerId === undefined ? undefined : uuid(body.offerId);
+  if (offerId !== undefined && (confirmedVersion === undefined || Object.hasOwn(body, 'priceChange'))) invalidRequest();
   return {
-    payment, price: normalPrice, ...priceChangeInput(body, minorUnits(normalPrice)), pin: payment === 'later' ? undefined : givenPin,
-    confirmedVersion: quoteVersion(body.quoteVersion),
+    payment, price: normalPrice, ...priceChangeInput(body, minorUnits(normalPrice)), ...(offerId ? { offerId } : {}),
+    pin: payment === 'later' ? undefined : givenPin, confirmedVersion,
   };
 }
 
@@ -86,15 +92,21 @@ export function membershipEndDate(startDate: string, durationMonths: number): st
   return addCalendarDays(calendarAnniversary(startDate, durationMonths), -1);
 }
 
+type AskedTerms = { startDate: string; endDate: string; price: string };
+type TermsContext = { siteId: string; renewedMemberId?: string; moved?: boolean; confirmedVersion?: string };
+
+const quoteHolder = ({ siteId, renewedMemberId }: TermsContext) =>
+  renewedMemberId === undefined ? undefined : { memberId: renewedMemberId, siteId };
+
 export function changedMembership(
   plan: Plan,
-  asked: { startDate: string; endDate: string; price: string },
-  { siteId, renewedMemberId, moved = false, confirmedVersion }: {
-    siteId: string; renewedMemberId?: string; moved?: boolean; confirmedVersion?: string;
-  },
+  asked: AskedTerms,
+  context: TermsContext,
+  offer?: QuotedOffer,
 ): MembershipChanged | undefined {
+  const { siteId, moved = false, confirmedVersion } = context;
   const endDate = membershipEndDate(asked.startDate, plan.durationMonths);
-  const quote = planQuote(plan, renewedMemberId === undefined ? undefined : { memberId: renewedMemberId, siteId });
+  const quote = offer?.quote ?? planQuote(plan, quoteHolder(context));
   if (!moved && plan.isActive && plan.price === asked.price && endDate === asked.endDate
     && !quoteDiffers(quote, confirmedVersion)) return undefined;
   return {
@@ -109,6 +121,23 @@ export function changedMembership(
       quote,
     },
   };
+}
+
+export async function confirmTerms(
+  tx: DatabaseTransaction,
+  plan: Plan,
+  asked: AskedTerms & { offerId?: string },
+  context: TermsContext & { memberId: string | null },
+): Promise<{ changed?: MembershipChanged; offer?: PlanOffer }> {
+  const { offerId } = asked;
+  if (offerId === undefined && !changedMembership(plan, asked, context)) return {};
+  const { siteId, memberId } = context;
+  const offers = quotedOffers(plan, quoteHolder(context),
+    await readPlanOffers(tx, { organizationId: plan.organizationId, siteId, memberId }, plan.id));
+  const offer = offers.find(({ id }) => id === offerId);
+  const changed = changedMembership(plan, asked, context, offer);
+  if (!changed) return { offer };
+  return { changed: { membershipChanged: { ...changed.membershipChanged, offerId: offer?.id ?? null, offers } } };
 }
 
 export async function readPlan(tx: DatabaseTransaction, scope: CustomerScope, planId: string): Promise<Plan | null> {
@@ -138,6 +167,7 @@ export async function recordUnpaidMembership(
   actorAuthUserId: string,
   planName: string,
   membership: typeof memberships.$inferSelect,
+  owedMinor: string,
 ): Promise<void> {
   await recordAuditEvent(tx, {
     actorAuthUserId,
@@ -145,7 +175,7 @@ export async function recordUnpaidMembership(
     organizationId: membership.organizationId,
     resourceType: 'membership',
     resourceId: membership.id,
-    metadata: membershipTerms(planName, membership),
+    metadata: membershipTerms(planName, membership, owedMinor),
     history: { category: 'membership', siteId: membership.siteId, memberId: membership.customerId },
   });
 }
@@ -153,10 +183,11 @@ export async function recordUnpaidMembership(
 export function membershipTerms(
   planName: string,
   membership: Pick<typeof memberships.$inferSelect, 'priceMinor' | 'startDate' | 'endDate'>,
+  owedMinor = membership.priceMinor.toString(),
 ) {
   return {
     planName,
-    priceMinor: membership.priceMinor.toString(),
+    priceMinor: owedMinor,
     startDate: membership.startDate,
     endDate: membership.endDate,
   };

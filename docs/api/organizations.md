@@ -285,8 +285,10 @@ Notifications and announcements in a suspended gym:
   of "Montant" with "Reçu le" in the range, minus the sum of "Montant" with "Annulé le" in the
   range. Both dates use the site's time zone. "Montant net" is what is still valid at the time
   of the export: zero for a cancelled payment, whatever the day.
-- `paiements.csv` ends with "Prix d’origine", "Prix final" and "Motif du prix", filled only for a
-  [changed price](payments.md#changed-price).
+- In `paiements.csv`, "Prix d’origine", "Prix final" and "Motif du prix" are filled only for a
+  [changed price](payments.md#changed-price), and the last columns "Promotion", "Prix normal" and
+  "Réduction" only for an [offer](offers.md#at-the-payment). `periodes.csv` ends with the offer
+  and the normal price of an amount, and `promotions.csv` with the uses and the money of each offer.
 - `lignes-de-paiement.csv` holds every [payment line](payments.md#payment-lines). Its "Montant
   net (MAD)" has the same total as "Montant net" of `paiements.csv`. It has no "Annulé le", so
   use `paiements.csv` to find a Caisse total.

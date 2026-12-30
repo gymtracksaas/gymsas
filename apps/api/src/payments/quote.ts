@@ -13,6 +13,8 @@ type QuoteLine = {
 
 export type Quote = { version: string; lines: QuoteLine[]; totalMinor: string };
 
+type QuotedReduction = { name: string; priceMinor: string };
+
 export type QuoteChanged = {
   quoteChanged: { siteId: string; startDate: string; endDate: string; quote: Quote };
 };
@@ -50,13 +52,19 @@ export function calculateQuote(
   return { version, lines, totalMinor };
 }
 
-function membershipQuote(terms: QuoteTerms, planName: string | null, priceMinor: bigint): Quote {
-  return calculateQuote(terms, [{ kind: 'membership', label: planName, quantity: 1, unitMinor: priceMinor }]);
+function membershipQuote(terms: QuoteTerms, planName: string | null, priceMinor: bigint, offer?: QuotedReduction): Quote {
+  return calculateQuote(terms, [
+    { kind: 'membership', label: planName, quantity: 1, unitMinor: priceMinor },
+    ...(offer ? [{
+      kind: 'discount' as const, label: offer.name, quantity: 1, unitMinor: BigInt(offer.priceMinor) - priceMinor,
+    }] : []),
+  ]);
 }
 
 export function planQuote(
   plan: { id: string; name: string; price: string; durationMonths: number },
   holder?: { memberId: string; siteId: string },
+  offer?: QuotedReduction,
 ): Quote {
   return membershipQuote({
     memberId: holder?.memberId ?? null,
@@ -65,7 +73,7 @@ export function planQuote(
     durationMonths: plan.durationMonths,
     startDate: null,
     endDate: null,
-  }, plan.name, minorUnits(plan.price));
+  }, plan.name, minorUnits(plan.price), offer);
 }
 
 export function agreementQuote(
@@ -85,7 +93,10 @@ export function agreementQuote(
 }
 
 export function periodQuote(
-  period: { memberId: string; siteId: string; startsOn: string; endsOnExclusive: string; priceMinor: string },
+  period: {
+    memberId: string; siteId: string; startsOn: string; endsOnExclusive: string; priceMinor: string;
+    offer?: { name: string; originalMinor: string };
+  },
   plan: { id: string; name: string | null } | null,
 ): Quote {
   return membershipQuote({
@@ -95,7 +106,8 @@ export function periodQuote(
     durationMonths: null,
     startDate: period.startsOn,
     endDate: addCalendarDays(period.endsOnExclusive, -1),
-  }, plan?.name ?? null, BigInt(period.priceMinor));
+  }, plan?.name ?? null, BigInt(period.offer?.originalMinor ?? period.priceMinor),
+  period.offer && { name: period.offer.name, priceMinor: period.priceMinor });
 }
 
 export function quoteDiffers(quote: Quote, confirmedVersion: string | undefined): boolean {

@@ -1206,6 +1206,16 @@ paths:
         - name: isActive
           in: query
           schema: { type: string, enum: ["true", "false"] }
+        - name: siteId
+          in: query
+          description: >-
+            Adds the offers of each plan for a member of this site. Also requires
+            memberships.create, and an assigned site for everyone but the Owner.
+          schema: { $ref: "#/components/schemas/Uuid" }
+        - name: memberId
+          in: query
+          description: The member the offers are for, only with siteId. A new member without it.
+          schema: { $ref: "#/components/schemas/Uuid" }
       responses:
         "200":
           description: Organization plans; owners and managers may read
@@ -3235,6 +3245,7 @@ components:
         pin: { $ref: "./payment-periods-api.yaml#/components/schemas/CashCode" }
         quoteVersion: { $ref: "#/components/schemas/QuoteVersion" }
         priceChange: { $ref: "#/components/schemas/PriceChange" }
+        offerId: { $ref: "#/components/schemas/OfferId" }
         confirmedDuplicateIds: { $ref: "#/components/schemas/ConfirmedDuplicateIds" }
     RegisterAndCollectResult:
       type: object
@@ -3282,6 +3293,7 @@ components:
         pin: { $ref: "./payment-periods-api.yaml#/components/schemas/CashCode" }
         quoteVersion: { $ref: "#/components/schemas/QuoteVersion" }
         priceChange: { $ref: "#/components/schemas/PriceChange" }
+        offerId: { $ref: "#/components/schemas/OfferId" }
     SettleMembership:
       type: object
       additionalProperties: false
@@ -3323,6 +3335,33 @@ components:
             planActive: { type: boolean }
             siteId: { $ref: "#/components/schemas/Uuid" }
             quote: { $ref: "#/components/schemas/Quote" }
+            offerId:
+              description: The chosen offer when it still applies, and then quote contains it. Null otherwise.
+              anyOf:
+                - $ref: "#/components/schemas/Uuid"
+                - { type: "null" }
+            offers: { $ref: "#/components/schemas/PlanOffers" }
+    OfferId:
+      type: string
+      format: uuid
+      description: >-
+        An offer listed for this plan and member. Needs the quoteVersion of that
+        offer and refuses priceChange. price keeps meaning the normal price.
+    PlanOffers:
+      type: array
+      description: >-
+        Offers that apply today to this plan and member, the lowest price first,
+        then the one that ends first, then the oldest.
+      items:
+        type: object
+        additionalProperties: false
+        required: [id, name, endsOn, priceMinor, quote]
+        properties:
+          id: { $ref: "#/components/schemas/Uuid" }
+          name: { type: string }
+          endsOn: { type: [string, "null"], format: date }
+          priceMinor: { type: string, pattern: "^[1-9][0-9]{0,18}$" }
+          quote: { $ref: "#/components/schemas/Quote" }
     QuoteVersion:
       type: string
       pattern: "^[0-9a-f]{64}$"
@@ -3345,10 +3384,10 @@ components:
             additionalProperties: false
             required: [kind, label, quantity, unitMinor, amountMinor]
             properties:
-              kind: { type: string, enum: [membership, discount, insurance, fee] }
+              kind: { type: string, enum: [membership, discount, supplement, insurance, fee] }
               label:
                 type: [string, "null"]
-                description: Name of the plan. Null when the caller may not read plans.
+                description: Name of the plan or of the offer. Null for a plan the caller may not read.
               quantity: { type: integer, minimum: 1 }
               unitMinor: { type: string, pattern: "^-?(0|[1-9][0-9]{0,18})$" }
               amountMinor: { type: string, pattern: "^-?(0|[1-9][0-9]{0,18})$" }
@@ -3948,6 +3987,8 @@ components:
             id: { $ref: "#/components/schemas/Uuid" }
             amountMinor: { type: [string, "null"], pattern: '^[1-9][0-9]{0,18}$' }
             state: { type: string, enum: [planned, active, ended] }
+            uses: { type: integer, minimum: 0, description: "Payments with this offer that are not cancelled. Only for the Owner." }
+            collectedMinor: { type: string, pattern: '^(0|[1-9][0-9]{0,18})$', description: "Money of these payments. Only for the Owner." }
             plans:
               type: array
               items:
@@ -4046,6 +4087,10 @@ components:
           description: Only in the list. The detail of a new membership of this plan.
           allOf:
             - $ref: "#/components/schemas/Quote"
+        offers:
+          description: Only in the list, with siteId.
+          allOf:
+            - $ref: "#/components/schemas/PlanOffers"
         id: { $ref: "#/components/schemas/Uuid" }
         organizationId: { $ref: "#/components/schemas/Uuid" }
         createdAt: { type: string, format: date-time }

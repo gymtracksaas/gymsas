@@ -18,6 +18,7 @@ import { offers } from '../database/schema/offers.schema.js';
 import { organizations } from '../database/schema/organizations.schema.js';
 import { minorUnits } from '../payments/quote.js';
 import { runObservedDatabaseTransaction } from '../telemetry/telemetry.database.js';
+import { offerResult } from './plan-offers.js';
 import { offerInput, offerPrice, offerStateInput, type OfferInput } from './offer.js';
 
 type OfferState = 'planned' | 'active' | 'ended';
@@ -32,6 +33,8 @@ type OfferRow = {
   startsOn: string | null;
   endsOn: string | null;
   state: OfferState;
+  uses?: number;
+  collectedMinor?: string;
 };
 
 type OfferListRow = OfferRow & { plans: { id: string; name: string; isActive: boolean; price: string }[] };
@@ -54,6 +57,8 @@ const offerState = (today: SQL) => sql`CASE
   WHEN offer.stopped_at IS NOT NULL OR offer.ends_on < ${today} THEN 'ended'
   WHEN offer.starts_on <= ${today} THEN 'active'
   ELSE 'planned' END`;
+
+const pageOrder = sql`CASE offer.state WHEN 'active' THEN 0 WHEN 'planned' THEN 1 ELSE 2 END, offer.created_at DESC, offer.id`;
 
 const gymToday = sql<string>`(now() AT TIME ZONE ${organizations.timezone})::date::text`;
 
@@ -184,11 +189,17 @@ export class OffersService {
           await reserveReadStatement(tx, budget);
           const rows = await runObservedDatabaseTransaction('offers_list', async () => tx.execute<OfferListRow>(sql`
             SELECT ${offerColumns}, offer.state, plans.plans
+              ${everyState ? sql`, result.uses, result.collected_minor::text AS "collectedMinor"` : sql``}
             FROM (
-              SELECT offer.id, offer.organization_id, offer.name, offer.audience, offer.reduction, offer.amount_minor,
-                offer.percent_off, offer.starts_on, offer.ends_on, offer.created_at, ${offerState(sql`clock.today`)} AS state
-              FROM app.offers AS offer CROSS JOIN (${calendar(scope.organizationId, siteId)}) AS clock
-              WHERE offer.organization_id = ${scope.organizationId}
+              SELECT * FROM (
+                SELECT offer.id, offer.organization_id, offer.name, offer.audience, offer.reduction, offer.amount_minor,
+                  offer.percent_off, offer.starts_on, offer.ends_on, offer.created_at, ${offerState(sql`clock.today`)} AS state
+                FROM app.offers AS offer CROSS JOIN (${calendar(scope.organizationId, siteId)}) AS clock
+                WHERE offer.organization_id = ${scope.organizationId}
+              ) AS offer
+              WHERE ${everyState ? sql`true` : sql`offer.state = 'active'`}
+              ORDER BY ${pageOrder}
+              LIMIT ${limit + 1} OFFSET ${offset}
             ) AS offer
             CROSS JOIN LATERAL (
               SELECT COALESCE(jsonb_agg(jsonb_build_object(
@@ -199,10 +210,8 @@ export class OffersService {
                 ON plan.organization_id = chosen.organization_id AND plan.id = chosen.membership_plan_id
               WHERE chosen.organization_id = offer.organization_id AND chosen.offer_id = offer.id
             ) AS plans
-            WHERE ${everyState ? sql`true` : sql`offer.state = 'active'`}
-            ORDER BY CASE offer.state WHEN 'active' THEN 0 WHEN 'planned' THEN 1 ELSE 2 END,
-              offer.created_at DESC, offer.id
-            LIMIT ${limit + 1} OFFSET ${offset}
+            ${everyState ? sql`CROSS JOIN ${offerResult}` : sql``}
+            ORDER BY ${pageOrder}
           `));
           return { items: rows.slice(0, limit).map(toOffer), limit, offset, hasMore: rows.length > limit };
         });
