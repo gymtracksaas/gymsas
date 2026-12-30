@@ -18,6 +18,7 @@ const historyActions: Record<string, string> = {
   'member.returned': 'Membre réactivé',
   'member.auto_archived': 'Membre archivé automatiquement',
   'member.auto_archive_kept': 'Membre gardé actif',
+  'member_import.prepared': 'Import préparé par GymTrack',
   'member_import.cancelled': 'Import annulé',
   'member_import.imported': 'Import terminé',
   'member_import.undone': 'Import annulé',

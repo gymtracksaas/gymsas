@@ -215,6 +215,146 @@ paths:
         '401': {description: Authentication required}
         '403': {description: Platform Admin access required}
         '404': {description: Organization not found}
+  /admin/organizations/{organizationId}/member-imports:
+    parameters:
+      - *organizationIdParameter
+    get:
+      operationId: getAdminPreparedImports
+      description: >
+        Platform Admin only. The gym, its owner's registered contact, its sites and
+        its 20 newest prepared imports, files still to delete first. Never returns
+        member data. Prepared drafts that expired unanswered are deleted first, at
+        most 50 for all gyms.
+      responses:
+        '200':
+          description: Prepared imports of the gym
+          headers:
+            Cache-Control:
+              schema: {type: string, const: 'private, no-store'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PreparedImportPage'}
+        '400': {description: Invalid request}
+        '401': {description: Authentication required}
+        '403': {description: Platform Admin access required}
+        '404': {description: Organization, site or prepared import not found}
+    post:
+      operationId: sendAdminPreparedImport
+      description: >
+        Platform Admin only. Stores the file as a draft of the gym's owner, kept 7
+        days, and notifies the owner. Only the owner can read, correct, confirm or
+        refuse it. One unanswered prepared import per gym.
+      parameters:
+        - $ref: './member-imports-api.yaml#/components/parameters/SiteId'
+        - $ref: './member-imports-api.yaml#/components/parameters/Sheet'
+      requestBody: {$ref: './member-imports-api.yaml#/components/requestBodies/ImportFile'}
+      responses:
+        '201':
+          description: Import sent to the owner
+          headers:
+            Cache-Control:
+              schema: {type: string, const: 'private, no-store'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PreparedImportSent'}
+        '400': {description: Invalid request}
+        '401': {description: Authentication required}
+        '403': {description: Platform Admin access required}
+        '404': {description: Organization, site or prepared import not found}
+        '408': {description: IMPORT_FILE_TIMEOUT}
+        '409': {description: PREPARED_IMPORTS_DISABLED, PREPARED_IMPORT_WAITING or ORGANIZATION_NOT_ACTIVE}
+        '413': {description: IMPORT_FILE_TOO_LARGE}
+  /admin/organizations/{organizationId}/member-imports/check:
+    parameters:
+      - *organizationIdParameter
+    post:
+      operationId: checkAdminPreparedImport
+      description: >
+        Platform Admin only. Runs the same checks as sending and stores nothing.
+      parameters:
+        - $ref: './member-imports-api.yaml#/components/parameters/SiteId'
+        - $ref: './member-imports-api.yaml#/components/parameters/Sheet'
+      requestBody: {$ref: './member-imports-api.yaml#/components/requestBodies/ImportFile'}
+      responses:
+        '200':
+          description: Row counts, errors and recognized columns
+          headers:
+            Cache-Control:
+              schema: {type: string, const: 'private, no-store'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PreparedImportCheck'}
+        '400': {description: Invalid request}
+        '401': {description: Authentication required}
+        '403': {description: Platform Admin access required}
+        '404': {description: Organization, site or prepared import not found}
+        '408': {description: IMPORT_FILE_TIMEOUT}
+        '409': {description: PREPARED_IMPORTS_DISABLED, PREPARED_IMPORT_WAITING or ORGANIZATION_NOT_ACTIVE}
+        '413': {description: IMPORT_FILE_TOO_LARGE}
+  /admin/organizations/{organizationId}/member-imports/{draftId}/withdraw:
+    parameters:
+      - *organizationIdParameter
+      - name: draftId
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+    post:
+      operationId: withdrawAdminPreparedImport
+      description: >
+        Platform Admin only. Deletes an unanswered prepared import and the owner's
+        notification, for example after choosing the wrong gym.
+        Repeating the call changes nothing.
+      responses:
+        '200':
+          description: The prepared import
+          headers:
+            Cache-Control:
+              schema: {type: string, const: 'private, no-store'}
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [id]
+                properties:
+                  id: {type: string, format: uuid}
+        '400': {description: Invalid request}
+        '401': {description: Authentication required}
+        '403': {description: Platform Admin access required}
+        '404': {description: Organization, site or prepared import not found}
+        '409': {description: BUSINESS_CONFLICT when the import is not in the needed state}
+  /admin/organizations/{organizationId}/member-imports/{draftId}/source-deleted:
+    parameters:
+      - *organizationIdParameter
+      - name: draftId
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+    post:
+      operationId: confirmAdminPreparedImportSourceDeleted
+      description: >
+        Platform Admin only. Records that every copy of the source file was deleted.
+        Allowed only after the import was answered, expired or withdrawn.
+        Repeating the call changes nothing.
+      responses:
+        '200':
+          description: The prepared import
+          headers:
+            Cache-Control:
+              schema: {type: string, const: 'private, no-store'}
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [id]
+                properties:
+                  id: {type: string, format: uuid}
+        '400': {description: Invalid request}
+        '401': {description: Authentication required}
+        '403': {description: Platform Admin access required}
+        '404': {description: Organization, site or prepared import not found}
+        '409': {description: BUSINESS_CONFLICT when the import is not in the needed state}
   /admin/organizations/{organizationId}/sites:
     post:
       operationId: createAdminSite
@@ -850,6 +990,135 @@ components:
           type: array
           description: The plans that can be given now
           items: {$ref: '#/components/schemas/GymtrackPlan'}
+    PreparedImportCheck:
+      type: object
+      additionalProperties: false
+      required: [counts, freePlaces, errors, columns]
+      properties:
+        counts:
+          type: object
+          additionalProperties: false
+          required: [total, ready, duplicate, error]
+          properties:
+            total: {type: integer}
+            ready: {type: integer}
+            duplicate: {type: integer}
+            error: {type: integer}
+        freePlaces: {type: [integer, 'null'], description: Null when the gym has no member limit}
+        errors:
+          type: array
+          maxItems: 100
+          items:
+            type: object
+            additionalProperties: false
+            required: [rowNumber, codes]
+            properties:
+              rowNumber: {type: integer}
+              codes:
+                type: array
+                items: {$ref: './member-imports-api.yaml#/components/schemas/RowError'}
+        columns:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [header, field]
+            properties:
+              header: {type: string, maxLength: 120}
+              field:
+                oneOf:
+                  - $ref: './member-imports-api.yaml#/components/schemas/TargetField'
+                  - type: 'null'
+    PreparedImportSent:
+      type: object
+      additionalProperties: false
+      required: [id, expiresAt, counts, freePlaces, errors, columns]
+      properties:
+        id: {type: string, format: uuid}
+        expiresAt: {type: string, format: date-time}
+        counts:
+          type: object
+          additionalProperties: false
+          required: [total, ready, duplicate, error]
+          properties:
+            total: {type: integer}
+            ready: {type: integer}
+            duplicate: {type: integer}
+            error: {type: integer}
+        freePlaces: {type: [integer, 'null'], description: Null when the gym has no member limit}
+        errors:
+          type: array
+          maxItems: 100
+          items:
+            type: object
+            additionalProperties: false
+            required: [rowNumber, codes]
+            properties:
+              rowNumber: {type: integer}
+              codes:
+                type: array
+                items: {$ref: './member-imports-api.yaml#/components/schemas/RowError'}
+        columns:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [header, field]
+            properties:
+              header: {type: string, maxLength: 120}
+              field:
+                oneOf:
+                  - $ref: './member-imports-api.yaml#/components/schemas/TargetField'
+                  - type: 'null'
+    PreparedImportPage:
+      type: object
+      additionalProperties: false
+      required: [enabled, organization, owner, sites, items]
+      properties:
+        enabled: {type: boolean, description: False while prepared imports are switched off}
+        organization:
+          type: object
+          additionalProperties: false
+          required: [id, name, status]
+          properties:
+            id: {type: string, format: uuid}
+            name: {type: string}
+            status: {type: string, enum: [provisioning, active, suspended]}
+        owner:
+          type: [object, 'null']
+          additionalProperties: false
+          required: [name, email, phone]
+          properties:
+            name: {type: [string, 'null']}
+            email: {type: [string, 'null']}
+            phone: {type: [string, 'null'], description: The gym's registered phone}
+        sites:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, name]
+            properties:
+              id: {type: string, format: uuid}
+              name: {type: string}
+        items:
+          type: array
+          maxItems: 20
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, siteName, preparedBy, totalRows, state, createdAt, expiresAt, answeredAt, sourceDeletedAt, sourceDeletedBy]
+            properties:
+              id: {type: string, format: uuid}
+              siteName: {type: string}
+              preparedBy: {type: string}
+              totalRows: {type: integer}
+              state: {type: string, enum: [waiting, confirmed, refused, expired, withdrawn]}
+              createdAt: {type: string, format: date-time}
+              expiresAt: {type: string, format: date-time}
+              answeredAt: {type: [string, 'null'], format: date-time}
+              sourceDeletedAt: {type: [string, 'null'], format: date-time}
+              sourceDeletedBy: {type: [string, 'null']}
     TimeZoneName:
       type: string
       maxLength: 50

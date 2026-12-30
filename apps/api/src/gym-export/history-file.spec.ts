@@ -30,6 +30,13 @@ describe('history file', () => {
     expect(cells({ action: 'member.later_action', metadata: {} })).toMatchObject({ 'Action': 'member.later_action' });
   });
 
+  it('labels an import prepared by GymTrack', () => {
+    expect(cells({
+      action: 'member_import.prepared', resourceType: 'member_import', resourceId: siteId,
+      memberId: null, memberCode: null, liveMemberCode: null, memberName: null, targetName: null,
+    })).toMatchObject({ 'Catégorie': 'Membres', 'Action': 'Import préparé par GymTrack' });
+  });
+
   it('labels an undone import with its removed and kept counts', () => {
     expect(cells({
       action: 'member_import.undone', resourceType: 'member_import', resourceId: siteId,

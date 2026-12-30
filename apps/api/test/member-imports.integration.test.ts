@@ -349,7 +349,7 @@ describe('member import drafts on real PostgreSQL', () => {
       /^\s*(?:WITH|INSERT|UPDATE|DELETE|SELECT)\b/i.test(statement.text)
       && !statement.text.trim().toLowerCase().startsWith('select set_config'));
     const slowest = measured.reduce((worst, current) => current.ms > worst.ms ? current : worst, { text: '', values: [], ms: 0 });
-    const refresh = gaps.find((statement) => statement.text.includes('UPDATE app.member_import_rows target_row'));
+    const refresh = gaps.find((statement) => statement.text.includes('private.refresh_member_import_rows'));
     expect(created!.body.counts).toMatchObject({ total: 2000, ready: 1800, duplicate: 200 });
     const draftId = created!.body.id as string;
     const pageStarted = performance.now();
@@ -372,7 +372,7 @@ describe('member import drafts on real PostgreSQL', () => {
     expect(slowest.ms).toBeLessThan(2_000);
     console.info(`[measure] member import 2000 rows + 2000 existing members (200 matches): create=${createMs}ms pages=${pageMs}ms slowest=${slowest.ms}ms (${slowest.text.replace(/\s+/g, ' ').slice(0, 80)})`);
     const explainStatement = refresh ?? slowest;
-    expect(explainStatement.text).toContain('UPDATE app.member_import_rows target_row');
+    expect(explainStatement.text).toContain('private.refresh_member_import_rows');
     let plan = '';
     const rollbackExplain = new Error('rollback explain');
     try {

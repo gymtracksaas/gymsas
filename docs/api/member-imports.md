@@ -58,6 +58,39 @@ created it, and its rows are visible only through that draft.
 The existing `GET /member-imports/template` and `POST /member-imports/inspect` routes are
 unchanged, so the released Web app keeps working when the API is deployed first.
 
+## Imports prepared by the GymTrack team
+
+A Platform Admin can prepare a file for a gym (#815). The routes are in
+[admin-organizations-api.yaml](../admin-organizations-api.yaml), under
+`/admin/organizations/{organizationId}/member-imports`, and the
+[team procedure](../production/prepared-member-imports.md) says how to use them.
+
+- **Off by default.** `check` and sending answer `409 PREPARED_IMPORTS_DISABLED` unless
+  `GYMTRACK_PREPARED_IMPORTS_ENABLED` is `true` and `GYMTRACK_WHATSAPP_PHONE` is a valid
+  number. Withdrawing and confirming the file deletion stay possible. `GET
+  /member-imports/drafts` returns the same state in `teamCanPrepare`.
+- **The owner decides.** The file becomes a draft of the gym's live Owner, marked
+  `prepared` and kept 7 days. The Owner corrects, confirms or cancels it with the routes
+  above. An admin has no route or database right to read or confirm it.
+- **What the admin sees.** Row counts, the recognized columns and up to 100 row numbers
+  with their error codes. Existing members appear only as a number of possible duplicates.
+  `check` runs the same database work as sending and rolls it back, so errors are fixed in
+  the file before anything is stored.
+- **One at a time.** A gym has at most one unanswered prepared import; another one answers
+  `409 PREPARED_IMPORT_WAITING`. Withdrawing deletes the draft and the Owner's notification.
+- **Follow-up.** `private.prepared_member_imports` keeps the preparer, dates, row count and
+  answer, never member data. A trigger on the draft records `confirmed`, `refused` or
+  `expired` and notifies the Platform Admins to delete the source file. The page shows the
+  file as still to delete until an admin confirms the deletion.
+- **No answer.** An expired draft is unreadable at once, but nothing deletes it on time yet.
+  Its rows stay until an admin opens any gym's prepared-import page, sends that gym another
+  file, or the same Owner uploads a file. The `expired` answer and its notification start
+  only then. The daily purge (#955) must run before the feature is switched on.
+- **Audit.** Every check writes `member_import.checked` with the site and row count, outside
+  the rolled-back work. It holds no file content and is not shown to the gym.
+- **Ownership change.** The draft stays tied to the Owner who was notified. After a
+  transfer, withdraw it and send the file again.
+
 ## Rows and checks
 
 Rows are stored and checked in groups of 500, never one query per row. Each row keeps its
