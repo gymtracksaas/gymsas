@@ -108,9 +108,9 @@ select/clear of the ready rows on the current page, each in one request.
   suspended gym stops adding members with `blockedReason: "ORGANIZATION_NOT_ACTIVE"`.
   After reactivation, nothing continues automatically: the Owner must click
   **Actualiser** then **Continuer**.
-- Imported members get no plan, membership, period or unpaid amount. They appear
-  **Sans abonnement** in member reads and create no cash or receipt change. The column
-  `Formule` and `Date de fin` are ignored for imported members.
+- Imported members follow the four cases in [Imported coverage](#imported-coverage)
+  below. A row with no formula and no end date creates a member without a membership,
+  period or unpaid amount and appears **Sans abonnement**.
 - The import completes (`status: "imported"`) only when no waiting row remains. Then the
   finalize transaction writes one `member_import.imported` history line and one
   `member_import.completed:<draftId>` notification to the gym's live owners with the
@@ -119,6 +119,37 @@ select/clear of the ready rows on the current page, each in one request.
 - Crossing the 80% and 90% member-limit thresholds in one insert statement sends only the
   90% notification; the existing member-limit threshold trigger owns that message. It is
   separate from the completion notification.
+
+## Imported coverage
+
+A row has one of four outcomes:
+
+| `Formule` | `Date de fin` | Outcome |
+| --- | --- | --- |
+| Empty | Empty | Member without membership, 0 MAD to collect |
+| Empty or any formula | Present | Error `PLAN_REQUIRED` until the Owner chooses a plan or removes the date |
+| Present, active plan matched once | Empty | Member without membership; the formula is ignored |
+| Present, active plan matched once | Present | Member covered until that date by an imported membership |
+
+A date needs exactly one active plan in the organization whose trimmed, case-insensitive
+name matches the row's formula. Unknown, inactive or duplicated plan names leave the row in
+error with `PLAN_REQUIRED`. A plan alone is ignored. Past dates are accepted.
+
+Confirming a dated row creates an ordinary `app.memberships` row in the same transaction
+as the member, with `imported_from_file = true`, the matched plan, the row's end date and
+status `active`. Its start date is the earlier of the site-local import day and that end
+date; the historical start is never derived from the plan duration. It creates no
+`app.membership_periods` row, payment, settlement, receipt, collector or debt, so cash
+totals and reports do not change. The member reads **Repris de votre ancien fichier**;
+the membership summary and deadline rows carry `imported: true`. Renewal starts the day
+after that end date, or today when the end date is already past, with no intermediate
+debt. The Owner can [correct one date](memberships.md#imported-coverage) with a reason.
+
+The plan match is checked again when the group is processed. A plan disabled or turned
+into a duplicate name after draft creation refuses the row. The runtime role cannot write
+`imported_from_file`, insert a period for an imported membership, or change its plan or
+dates with PATCH. If the coverage insert does not return the group's dated row count, the
+whole group rolls back and a retry decides again.
 
 ## Refused rows CSV
 

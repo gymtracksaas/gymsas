@@ -1426,10 +1426,11 @@ paths:
         Records the amount of an existing membership that has none yet, paid in
         cash now or to be paid later. The amount is the price agreed when the
         membership was created, and price must equal it. A membership that
-        already has an amount, or whose dates do not cover whole months of its
-        plan, is a 409. Requires periods.generate, periods.read,
-        memberships.read, members.read and plans.read; payment cash also
-        requires payments.collect and follows the payment PIN.
+        already has an amount, an imported membership with no period, or dates
+        that do not cover whole months of its plan, is a 409. Requires
+        periods.generate, periods.read, memberships.read, members.read and
+        plans.read; payment cash also requires payments.collect and follows the
+        payment PIN.
       requestBody:
         required: true
         content:
@@ -1489,6 +1490,61 @@ paths:
                 properties:
                   id: { $ref: "#/components/schemas/Uuid" }
                   status: { type: string, enum: [cancelled] }
+        "400": *bad
+        "401": *unauth
+        "403": *forbidden
+        "404": *missing
+        "409": *conflict
+        "500": *internal
+        "503": *unavailable
+  /memberships/{membershipId}/correct-import:
+    parameters:
+      - $ref: "#/components/parameters/Organization"
+      - $ref: "#/components/parameters/IdempotencyKey"
+      - name: membershipId
+        in: path
+        required: true
+        schema: { $ref: "#/components/schemas/Uuid" }
+    post:
+      operationId: correctImportedCoverage
+      description: |
+        Owner only. Corrects one imported membership end date with a reason and
+        keeps the same membership. Nothing is deleted and cash does not change.
+        The start date moves to the earlier of the local creation day and the
+        new end date. A stale expectedEndDate, unchanged date, non-imported or
+        inactive membership, or overlap with another non-cancelled membership
+        of the same member answers 409 BUSINESS_CONFLICT. A suspended gym
+        answers 409 ORGANIZATION_NOT_ACTIVE, an archived member 409
+        MEMBER_ARCHIVED and a missing or out-of-scope membership 404. The same
+        key and body return the first answer; a different body under the same
+        key is a 409. One membership.import_corrected line is written to the
+        gym history with both dates and the reason.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [expectedEndDate, endDate, reason]
+              properties:
+                expectedEndDate: { $ref: "#/components/schemas/Date" }
+                endDate: { $ref: "#/components/schemas/Date" }
+                reason: { type: string, minLength: 1, maxLength: 500 }
+            example: { expectedEndDate: "2026-12-31", endDate: "2027-01-31", reason: "Date du papier" }
+      responses:
+        "200":
+          description: Corrected end date or replay of the same key and body.
+          headers: *cache
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [id, endDate]
+                properties:
+                  id: { $ref: "#/components/schemas/Uuid" }
+                  endDate: { $ref: "#/components/schemas/Date" }
         "400": *bad
         "401": *unauth
         "403": *forbidden
@@ -2631,7 +2687,7 @@ components:
       type: object
       additionalProperties: false
       description: The plan name is null when the caller cannot read the plan; planId is always reported.
-      required: [membershipId, periodId, name, firstName, memberNumber, memberCode, phone, site, plan, planId, date, paymentState, memberId, siteId, amountMinor]
+      required: [membershipId, periodId, name, firstName, memberNumber, memberCode, phone, site, plan, planId, date, paymentState, imported, memberId, siteId, amountMinor]
       properties:
         membershipId: { $ref: "#/components/schemas/Uuid" }
         periodId:
@@ -2648,6 +2704,9 @@ components:
         planId: { $ref: "#/components/schemas/Uuid" }
         date: { type: string, format: date }
         paymentState: { type: string, enum: [paid, unpaid, overdue, exempt, review] }
+        imported:
+          type: boolean
+          description: True for imported coverage with no period; its review state displays as Repris de votre ancien fichier.
         memberId: { $ref: "#/components/schemas/Uuid" }
         siteId: { $ref: "#/components/schemas/Uuid" }
         amountMinor:
@@ -2972,7 +3031,7 @@ components:
     MembershipSummary:
       type: object
       additionalProperties: false
-      required: [membershipId, membershipStatus, membershipStartDate, membershipEndDate, membershipEnded, payment, dueMembershipId, duePeriodId, dueAmountMinor]
+      required: [membershipId, membershipStatus, membershipStartDate, membershipEndDate, membershipEnded, payment, imported, dueMembershipId, duePeriodId, dueAmountMinor]
       description: >-
         The membership that is not cancelled with the latest end date, and the
         oldest amount still to be paid. The membership fields are null when only
@@ -2993,6 +3052,9 @@ components:
           type: string
           enum: [paid, unpaid, free, unrecorded]
           description: unpaid as soon as any amount is owed; unrecorded when no amount was ever recorded.
+        imported:
+          type: boolean
+          description: True when the last membership came from an import without a period; payment stays unrecorded.
         dueMembershipId: *optionalId
         duePeriodId: *optionalId
         dueAmountMinor:

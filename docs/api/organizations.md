@@ -221,6 +221,8 @@ Owner-only routes (`Cache-Control: private, no-store`):
   password is checked.
 - In `paiements.csv`, "Montant net" is zero for a cancelled payment, so its sum for a range
   of "Reçu le" equals Caisse.
+- `abonnements.csv` ends with an `Origine` column: `Repris de votre ancien fichier` for an
+  imported membership, `GymTrack` otherwise.
 - What the gym paid to Gymtrack comes from `private.owner_gym_subscription_payments` and
   `private.owner_gym_subscription_extensions`. They answer the current Owner only, and never
   return the notes, reasons or names of our administrators.
