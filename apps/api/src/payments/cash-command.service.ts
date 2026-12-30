@@ -75,6 +75,32 @@ async function payerWithoutPeriod(tx: DatabaseTransaction, organizationId: strin
   return row.memberId;
 }
 
+type CancelledTerms = {
+  resourceId: string;
+  siteId: string;
+  operation: 'membership.payment_cancelled' | 'membership.settlement_cancelled' | 'membership.unpaid_again';
+  planName: string;
+  priceMinor: string;
+  startDate: string;
+  endDate: string;
+};
+
+async function cancelledTerms(tx: DatabaseTransaction, organizationId: string, periodId: string | null): Promise<CancelledTerms[]> {
+  if (periodId === null) return [];
+  return tx.execute<CancelledTerms>(sql`
+    SELECT membership.id AS "resourceId", period.site_id AS "siteId", plan.name AS "planName", period.price_minor::text AS "priceMinor",
+      period.starts_on::text AS "startDate", (period.ends_on_exclusive - 1)::text AS "endDate",
+      CASE WHEN period.status <> 'cancelled' THEN 'membership.unpaid_again'
+        WHEN membership.status = 'cancelled' THEN 'membership.payment_cancelled'
+        ELSE 'membership.settlement_cancelled' END AS operation
+    FROM app.membership_periods AS period
+    JOIN app.memberships AS membership
+      ON membership.organization_id = period.organization_id AND membership.id = period.membership_id
+    JOIN app.membership_plans AS plan
+      ON plan.organization_id = membership.organization_id AND plan.id = membership.membership_plan_id
+    WHERE period.organization_id = ${organizationId} AND period.id = ${periodId}`);
+}
+
 @Injectable()
 export class CashCommandService {
   constructor(
@@ -192,13 +218,14 @@ export class CashCommandService {
       const { id, key, payload } = deferred.value();
       const cmd = { organizationId: scope.organizationId, actorAuthUserId: user.id, key, operation: 'payment.reverse' };
       const previous = await replay(tx, cmd, payload);
-      if (previous.resourceId) await bindStaffAdminScope(tx, scope);
+      await bindStaffAdminScope(tx, scope);
       const receipt = await readPayment(tx, scope, id);
       if (previous.resourceId) return receipt;
       if (receipt.reversal) conflict();
       const memberId = receipt.memberId ?? await payerWithoutPeriod(tx, scope.organizationId, id);
       await tx.execute(sql`INSERT INTO app.payment_reversals (organization_id,payment_id,reversed_by_auth_user_id,reason)
         VALUES (${scope.organizationId},${id},${user.id},${payload.reason})`);
+      const undone = await cancelledTerms(tx, scope.organizationId, receipt.membershipPeriodId);
       await recordCommands(tx, [{
         command: cmd,
         hash: previous.hash,
@@ -211,7 +238,19 @@ export class CashCommandService {
           memberId,
           personal: { reason: payload.reason },
         },
-      }]);
+      }, ...undone.map(({ operation, resourceId, siteId, ...terms }) => ({
+        command: { ...cmd, operation },
+        hash: previous.hash,
+        resourceType: 'membership',
+        resourceId,
+        metadata: terms,
+        history: {
+          category: 'membership' as const,
+          siteId,
+          memberId,
+          personal: { reason: payload.reason },
+        },
+      }))]);
       await requeueMembersForAutoArchive(tx, this.config, scope.organizationId, [memberId]);
       return readPayment(tx, scope, id);
     }, () => deferred.value().pin, deferred.validate);

@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { operationalFieldClass } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { cashCodeCopy } from "../deadlines/cash-code-copy";
 import { CodeButton } from "../deadlines/checkout-triggers";
 import { useCheckoutWorkspace } from "../deadlines/checkout-workspace";
 import { formatMad } from "@/lib/format";
@@ -87,6 +88,7 @@ export default function ReversePaymentDialog({ organizationId, paymentId, amount
           </div>
         )}
         <form onSubmit={submit} className="mt-2 space-y-4">
+          {!done && <p className="text-sm text-muted-foreground">{cashCodeCopy.reversalEffect}</p>}
           <label className="block space-y-1.5 text-sm font-medium">
             <span className="block">Motif de correction</span>
             <Input className={operationalFieldClass} name="reason" required maxLength={500} readOnly={pending || done || !!attempt} />

@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { and, eq, sql } from 'drizzle-orm';
 import type { DatabaseTransaction } from '../database/database.service.js';
 import { customers, memberships } from '../database/schema/index.js';
@@ -53,7 +54,7 @@ export async function createInitialPeriod(
   exemptReason: string | null,
   alsoRecord: readonly CommandRecord[] = [],
 ) {
-  const periodCommand = { ...command, key: membership.id, operation: 'membership-period.create' };
+  const periodCommand = { ...command, key: randomUUID(), operation: 'membership-period.create' };
   const input = { membershipId: membership.id, periodIndex: 0, exemptReason };
   return insertPeriod(tx, scope, periodCommand, input, payloadHash(input), membership, memberStatus, true, alsoRecord);
 }

@@ -196,6 +196,12 @@ function actionWords(entry: HistoryEntry, sites: readonly { id: string; name: st
       return `a enregistré un abonnement non payé${termsSuffix(entry)}`;
     case "membership.unpaid_cancelled":
       return `a annulé un abonnement non payé${termsSuffix(entry)}`;
+    case "membership.payment_cancelled":
+      return `a annulé un abonnement avec son paiement${termsSuffix(entry)}`;
+    case "membership.settlement_cancelled":
+      return `a annulé le règlement d’un abonnement${termsSuffix(entry)}`;
+    case "membership.unpaid_again":
+      return `a remis un abonnement en non payé${termsSuffix(entry)}`;
     case "payment.reverse":
       return `a inversé un paiement ${entry.amountMinor === null ? "" : `de ${formatMad(entry.amountMinor)} `}${ofMember(entry)}`;
     case "payment.return":

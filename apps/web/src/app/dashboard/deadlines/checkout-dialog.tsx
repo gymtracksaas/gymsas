@@ -389,6 +389,7 @@ export default function CheckoutDialog({ capabilities, task, dismiss, onCloseAut
         {!showCode && choiceReady && debtNotice && !done && <p className="rounded-lg border border-warning-border bg-warning/40 px-3 py-2 text-sm text-warning-foreground" role="status">{debtNotice}</p>}
         {!showCode && task.kind === "renew" && changedMatch && !done && <MembershipChangedNotice change={changedMatch} movedTo={movedTo} />}
         {!showCode && quoteChange && !done && <QuoteChangedNotice change={quoteChange} movedTo={movedTo} />}
+        {!showCode && correction && !done && <p className="text-sm text-muted-foreground">{cashCodeCopy.reversalEffect}</p>}
         {!showCode && correction && <label className="block space-y-1.5 text-sm font-medium"><span className="block">Motif de correction</span><Input className={operationalFieldClass} name="reason" required maxLength={500} readOnly={pending || !!lockedFields} value={reason} onChange={event => setReason(event.target.value)} /></label>}
         {!showCode && ready && pinShown && !lockedFields && !permissionDenied && <label className="block space-y-1.5 text-sm font-medium"><span className="block">Code de caisse</span>
           <Input className={operationalFieldClass} ref={pinRef} name="pin" type="password" inputMode="numeric" pattern="[0-9]{4}" minLength={4} maxLength={4} autoComplete="off" required /></label>}

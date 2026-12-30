@@ -14,8 +14,8 @@ announcements and normal daily work (payments, paid registrations and renewals).
 | Category | Actions |
 | --- | --- |
 | `member` | `member.updated`, `member.duplicate_confirmed`, `member.site_moved`, `member_import.imported`, `member_import.cancelled`, `member_import.undone` |
-| `membership` | `membership.updated`, `membership.import_corrected`, `membership.coverage_assigned`, `membership.recorded_unpaid`, `membership.unpaid_cancelled`, `closure.membership_extended`, `closure.membership_undo` |
-| `payment` | `payment.reverse` |
+| `membership` | `membership.updated`, `membership.import_corrected`, `membership.coverage_assigned`, `membership.recorded_unpaid`, `membership.unpaid_cancelled`, `membership.payment_cancelled`, `membership.settlement_cancelled`, `membership.unpaid_again`, `closure.membership_extended`, `closure.membership_undo` |
+| `payment` | `payment.reverse`, `payment.return` |
 | `staff` | `staff.created`, `staff_membership.deactivated`, `staff.assignment_changed`, `staff.cash_pin_reset` |
 | `role` | `staff_role.created`, `staff_role.permissions_updated` |
 | `plan` | `membership_plan.created`, `membership_plan.updated` |

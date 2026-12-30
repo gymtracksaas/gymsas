@@ -1,4 +1,4 @@
-import { and, asc, eq, gte, lte, ne } from 'drizzle-orm';
+import { and, eq, gte, lte, ne } from 'drizzle-orm';
 import { recordAuditEvent } from '../admin-provisioning/admin-audit.service.js';
 import type { RbacRolloutState } from '../authorization/rbac-rollout.js';
 import { invalidRequest } from '../customer-domain/errors/customer-domain.error.js';
@@ -14,7 +14,7 @@ import { membershipPeriods, membershipPlans, memberships } from '../database/sch
 import { addCalendarDays, calendarAnniversary, conflict } from '../payments/calendar.js';
 import { cashPin } from '../payments/cash-code.js';
 import { planQuote, quoteDiffers, type Quote } from '../payments/quote.js';
-import { readCashResult, type CashReceipt } from '../payments/receipt.js';
+import { currentPeriodFirst, readCashResult, type CashReceipt } from '../payments/receipt.js';
 import { quoteVersion } from '../payments/validation.js';
 
 type PaymentChoice = 'cash' | 'later';
@@ -159,7 +159,7 @@ export function membershipTerms(
 export async function firstPeriodId(tx: DatabaseTransaction, scope: CustomerScope, membershipId: string): Promise<string> {
   const [period] = await tx.select({ id: membershipPeriods.id }).from(membershipPeriods)
     .where(and(customerPredicate(scope, membershipPeriods), eq(membershipPeriods.membershipId, membershipId)))
-    .orderBy(asc(membershipPeriods.startsOn)).limit(1);
+    .orderBy(...currentPeriodFirst()).limit(1);
   if (!period) conflict();
   return period.id;
 }

@@ -54,6 +54,13 @@ const membershipState = async (admin: Admin, membershipId: string) => (await adm
   FROM app.memberships membership JOIN app.membership_periods period ON period.membership_id = membership.id
   WHERE membership.id = ${membershipId}`)[0];
 
+const membershipLines = (admin: Admin, gym: Gym) => admin`SELECT event_type AS event, resource_id AS membership, site_id AS site,
+    history_category AS category, metadata->>'planName' AS plan, metadata->>'priceMinor' AS price,
+    metadata->>'startDate' AS starts, metadata->>'endDate' AS ends
+  FROM private.audit_events WHERE organization_id = ${gym.org}
+    AND event_type IN ('membership.payment_cancelled', 'membership.settlement_cancelled', 'membership.unpaid_again')
+  ORDER BY created_at`;
+
 describe('payment cancellation and returns on real PostgreSQL', () => {
   let harness: CustomerPostgresHarness;
   let admin: Admin;
@@ -120,6 +127,10 @@ describe('payment cancellation and returns on real PostgreSQL', () => {
       membership: 'cancelled', period: 'cancelled', origin: 'collected', reason: 'Mauvais membre', canceller: gym.owner,
       price: PRICE, starts: DATES.startDate, ends: DATES.endDate, paid: false,
     });
+    expect(await membershipLines(admin, gym)).toEqual([{
+      event: 'membership.payment_cancelled', membership: mistake.membershipId, site: gym.casa, category: 'membership',
+      plan: 'Mensuel', price: PRICE, starts: DATES.startDate, ends: DATES.endDate,
+    }]);
     expect(await toCollect(gym)).toEqual([]);
     await send(gym, '/payments', { periodId: mistake.periodId, amountMinor: PRICE }).expect(409);
 
@@ -140,6 +151,52 @@ describe('payment cancellation and returns on real PostgreSQL', () => {
     expect((await renew(gym, first.membershipId)).membershipId).not.toBe(second.membershipId);
   });
 
+  it('AC8 cancels a membership recorded and paid at once for an existing member', async () => {
+    const gym = await createGym(admin);
+    const { memberId, membershipId, paymentId } = await register(gym);
+    await cancel(gym, paymentId).expect(201);
+    const { body } = await send(gym, '/memberships/record', {
+      memberId, siteId: gym.casa, planId: gym.plan, price: '350.00', payment: 'cash', ...DATES,
+    }).expect(201);
+    expect(body.id).not.toBe(membershipId);
+    await cancel(gym, String(body.receipt.paymentId)).expect(201);
+    expect(await membershipState(admin, String(body.id))).toMatchObject({ membership: 'cancelled', period: 'cancelled' });
+    expect(await toCollect(gym)).toEqual([]);
+  });
+
+  it.each(['cash', 'later'] as const)('keeps an old membership when the payment of its settlement is cancelled, then settles it again (%s)', async (payment) => {
+    const gym = await createGym(admin);
+    const [memberId, membershipId] = [randomUUID(), randomUUID()];
+    await admin`INSERT INTO app.customers(id,organization_id,site_id,first_name,last_name)
+      VALUES (${memberId},${gym.org},${gym.casa},'Lina','Fassi')`;
+    await admin`INSERT INTO app.memberships(id,organization_id,site_id,customer_id,membership_plan_id,start_date,end_date)
+      VALUES (${membershipId},${gym.org},${gym.casa},${memberId},${gym.plan},${DATES.startDate},${DATES.endDate})`;
+    await admin`UPDATE app.membership_plans SET price = 400 WHERE id = ${gym.plan}`;
+    const settle = (choice: 'cash' | 'later') =>
+      send(gym, `/memberships/${membershipId}/settlement`, { price: '350.00', payment: choice }).expect(201);
+    const summary = async () => (await read(gym, `/members/${memberId}?include=membership-summary`)).membershipSummary;
+
+    const { body } = await settle('cash');
+    await cancel(gym, String(body.receipt.paymentId)).expect(201);
+    expect(await membershipState(admin, membershipId)).toMatchObject({ membership: 'active', period: 'cancelled', origin: 'collected' });
+    expect(await summary()).toMatchObject({ membershipId, payment: 'unrecorded', dueAmountMinor: null });
+    expect(await toCollect(gym)).toEqual([]);
+    expect(await membershipLines(admin, gym)).toMatchObject([{ event: 'membership.settlement_cancelled', membership: membershipId, price: PRICE }]);
+
+    const { body: again } = await settle(payment);
+    const [current] = await admin`SELECT id FROM app.membership_periods WHERE membership_id = ${membershipId} AND status <> 'cancelled'`;
+    expect(again.periodId).toBe(current?.id);
+    if (payment === 'cash') {
+      expect(again.receipt).toMatchObject({ amountMinor: PRICE });
+      expect(again.receipt.paymentId).not.toBe(body.receipt.paymentId);
+    } else expect(again.receipt).toBeNull();
+    expect(await summary()).toMatchObject({ membershipId, payment: payment === 'cash' ? 'paid' : 'unpaid' });
+    expect(await admin`SELECT origin, price_minor::text AS price, starts_on::text AS starts, (ends_on_exclusive - 1)::text AS ends
+      FROM app.membership_periods WHERE membership_id = ${membershipId} AND status <> 'cancelled'`).toEqual([{
+      origin: payment === 'cash' ? 'collected' : 'unpaid', price: PRICE, starts: DATES.startDate, ends: DATES.endDate,
+    }]);
+  });
+
   it('AC2 keeps a later payment valid', async () => {
     const gym = await createGym(admin);
     const april = await register(gym);
@@ -158,6 +215,7 @@ describe('payment cancellation and returns on real PostgreSQL', () => {
       await cancel(gym, payment).expect(201);
       expect(await toCollect(gym)).toEqual([unpaid.periodId]);
     }
+    expect((await membershipLines(admin, gym)).map(({ event }) => event)).toEqual(['membership.unpaid_again', 'membership.unpaid_again']);
     expect(await membershipState(admin, unpaid.membershipId)).toEqual({
       membership: 'active', period: 'expected', origin: 'unpaid', reason: null, canceller: null,
       price: PRICE, starts: DATES.startDate, ends: DATES.endDate, paid: false,
@@ -188,6 +246,7 @@ describe('payment cancellation and returns on real PostgreSQL', () => {
     await cancel(gym, insurance).expect(201);
     expect(await toCollect(gym)).toEqual([]);
     expect(await membershipState(admin, paid.membershipId)).toMatchObject({ membership: 'active', period: 'expected', paid: true });
+    expect(await membershipLines(admin, gym)).toEqual([]);
     const { body } = await giveBack(gym, insurance, { amountMinor: '10000' }).expect(201);
     expect(body.cashReturn).toMatchObject({ status: 'returned', heldMinor: '0' });
   });

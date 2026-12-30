@@ -14,6 +14,7 @@ export const cashCodeCopy = {
   setupTitle: "Configurer mon code de caisse",
   setupDescription: "Cette salle exige un code de caisse à 4 chiffres avant d’encaisser. Configurez-le maintenant, ou plus tard depuis Membres, Échéances ou Caisse.",
   resume: "Votre code de caisse a été enregistré. Reprenez votre opération.",
+  reversalEffect: "Si ce paiement a créé l’abonnement, l’abonnement est annulé aussi. S’il était déjà non payé, il redevient à encaisser.",
   unconfirmed: "Une tentative précédente a peut-être été enregistrée. Vérifiez avant de réessayer.",
   recovery: {
     invalid: "Code de caisse incorrect. Réessayez.",

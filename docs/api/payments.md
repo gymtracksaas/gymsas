@@ -169,12 +169,16 @@ Cancelling a payment and giving its money back are two separate facts.
 
   | What the payment did | After the cancellation |
   | --- | --- |
-  | It created the period (`collected`, first payment of the period) | The period is cancelled with the same reason, person and time. Its membership is cancelled too when no other period is left. Nothing is owed |
+  | It created the period (`collected`, first payment of the period) | The period is cancelled with the same reason, person and time. Its membership is cancelled too when it was created with that period and no other period is left. Nothing is owed |
+  | It [settled an old membership](memberships.md) that had no amount | The new period is cancelled. The membership stays, without an amount, and can be settled again with its first price and dates |
   | It settled a period that was already unpaid | The period is unpaid again, once, with its first price and dates |
   | It has no period (insurance or fee alone) | No membership changes |
 
 - A period left unpaid by a cancellation made before migration `20261230103000` is not
   changed. A later payment of that period makes it unpaid again when it is cancelled.
+- **Historique:** a cancellation writes `payment.reverse` and, for a payment with a period, a
+  second line with the plan, price and dates: `membership.payment_cancelled`,
+  `membership.settlement_cancelled` or `membership.unpaid_again`.
 - The first payment, its lines and its receipt never change. Other periods keep their payment.
 - **`app.cash_movements`** holds each movement of cash: `received` (positive) or `returned`
   (negative), with the person, the site, the payment and the time. A trigger writes the

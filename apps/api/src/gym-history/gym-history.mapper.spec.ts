@@ -141,6 +141,7 @@ describe('gym history mapper', () => {
     const terms = { planName: 'Mensuel', priceMinor: '20000', startDate: '2026-12-01', endDate: '2026-12-31' };
     expect(line('membership.recorded_unpaid', terms)?.membershipTerms).toEqual(terms);
     expect(line('membership.unpaid_cancelled', { ...terms, pin: '1234' })).toMatchObject({ membershipTerms: terms, reason: 'Erreur' });
+    expect(line('membership.payment_cancelled', terms)?.membershipTerms).toEqual(terms);
     for (const metadata of [null, {}, { ...terms, priceMinor: 200 }, { ...terms, startDate: 'demain' }, { ...terms, planName: '' }]) {
       expect(line('membership.recorded_unpaid', metadata)?.membershipTerms).toBeNull();
     }

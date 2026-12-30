@@ -157,6 +157,7 @@ BEGIN
   SET status = 'cancelled', updated_at = NEW.reversed_at
   WHERE m.organization_id = NEW.organization_id
     AND m.id = period.membership_id
+    AND m.created_at = period.created_at
     AND m.status <> 'cancelled'
     AND NOT EXISTS (
       SELECT 1 FROM app.membership_periods o
