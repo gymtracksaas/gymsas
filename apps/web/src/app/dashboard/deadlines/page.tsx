@@ -10,8 +10,9 @@ import { AppScreen } from "@/components/app-screen";
 import { EmptyState } from "@/components/empty-state";
 import { PageHeader } from "@/components/page-header";
 import { StatusPill } from "@/components/status";
+import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { formatSiteDate } from "@/lib/format";
+import { formatMad, formatSiteDate } from "@/lib/format";
 import { memberReference } from "@/lib/member-code";
 import { WorkspaceScopeClear } from "../_components/dashboard-shell";
 import { WorkspaceRefusal, resolveRefusedWorkspace } from "../_components/workspace-refusal";
@@ -27,15 +28,28 @@ import { DeadlineExport } from "./deadline-export";
 import { checkoutCapabilities } from "./checkout-capabilities";
 import { CheckoutWorkspace } from "./checkout-workspace";
 import { CodeButton, RowActions } from "./checkout-triggers";
-import { viewReminderKind } from "./reminder";
+import { rowReminderKind } from "./reminder";
 import { ReminderButtons } from "./reminder-buttons";
 import { deadlineRowKey } from "./reminder-rows";
 import { ReminderSelection, SelectDeadline } from "./reminder-selection";
-import { canCollectCash, canReadCashReceipts, canRenewWithoutCollect, canSettleMembershipWithoutCollect, deadlineDateLabels, deadlinePaymentLabel, paymentTones, PLAN_UNKNOWN_LABEL, views } from "./contracts";
-import { DEADLINE_PAGE_SIZE, DEADLINES_PATH, deadlineExportHref, deadlineFilters, deadlinesHref, listDeadlines, type DeadlineSearch } from "./data";
+import { canCollectCash, canReadCashReceipts, canRenewWithoutCollect, canSettleMembershipWithoutCollect, canViewOverduePayments, deadlineDateLabels, deadlinePaymentLabel, deadlineRowDateLabel, dueDayLabel, dueDayTone, lateRanges, paymentTones, PLAN_UNKNOWN_LABEL, renewalEnds, views, type Deadline, type DeadlineTotal, type DeadlineView } from "./contracts";
+import { DEADLINE_PAGE_SIZE, DEADLINES_PATH, deadlineExportHref, deadlineFilters, deadlinesHref, listDeadlines, type DeadlineFilters, type DeadlineSearch } from "./data";
 
 export const dynamic = "force-dynamic";
 
+const selectClass = "h-11 w-full rounded-lg border border-border bg-background px-3 text-foreground focus-visible:border-primary focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none";
+
+type PeriodFilter = { name: string; label: string; all: string; options: readonly { key: string; label: string }[] };
+
+const periodFilters: Record<DeadlineView, PeriodFilter> = {
+  unpaid: { name: "late", label: "Retard", all: "Tous les paiements", options: lateRanges },
+  renewal: { name: "ends", label: "Fin d’abonnement", all: "Toutes les dates", options: renewalEnds },
+};
+
+const emptyLists = {
+  unpaid: { title: "Rien à encaisser", description: "Aucun paiement enregistré comme non payé ne correspond à ces filtres." },
+  renewal: { title: "Aucun abonnement à renouveler", description: "Aucun abonnement qui se termine bientôt ou qui est terminé ne correspond à ces filtres." },
+} as const satisfies Record<DeadlineView, object>;
 
 export default async function DeadlinesPage({ searchParams }: { searchParams: Promise<DeadlineSearch> }) {
   const params = await searchParams;
@@ -67,6 +81,9 @@ export default async function DeadlinesPage({ searchParams }: { searchParams: Pr
   const organizationId = organization.id;
 
   const exportHref = deadlineExportHref(organizationId, filters);
+  const shownViews = views.filter(({ key }) => key !== "unpaid" || canViewOverduePayments(organization));
+  const periodFilter = periodFilters[filters.view];
+  const period = filters.late ?? filters.ends ?? "";
   const canOperate = canCollectCash(organization) || canReadCashReceipts(organization) ||
     canRenewWithoutCollect(organization) || canSettleMembershipWithoutCollect(organization);
 
@@ -81,24 +98,38 @@ export default async function DeadlinesPage({ searchParams }: { searchParams: Pr
           title="Échéances"
         />
 
+        <nav aria-label="Listes des échéances" className="flex flex-wrap gap-2">
+          {shownViews.map(({ key, label }) => (
+            <Button asChild key={key} size="operational" variant={key === filters.view ? "default" : "outline"}>
+              <Link aria-current={key === filters.view ? "page" : undefined} href={deadlinesHref(organizationId, { view: key, siteId: filters.siteId })} prefetch={false}>
+                {label}
+              </Link>
+            </Button>
+          ))}
+        </nav>
+
         <LiveFilterForm className={filterBarClass}>
           <input type="hidden" name="organization" value={organizationId} />
-          <label className="flex min-w-44 flex-1 flex-col gap-1.5 text-sm font-medium sm:max-w-56" htmlFor="deadline-view">
-            Afficher
-            <NativeSelect key={filters.view} id="deadline-view" name="view" data-default-filter-value="today" defaultValue={filters.view} className="h-11 w-full rounded-lg border border-border bg-background px-3 text-foreground focus-visible:border-primary focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">
-              {views.map(view => <option key={view.key} value={view.key}>{view.label}</option>)}
+          <input type="hidden" name="view" value={filters.view} />
+          <label className="flex min-w-44 flex-1 flex-col gap-1.5 text-sm font-medium sm:max-w-56" htmlFor="deadline-period">
+            {periodFilter.label}
+            <NativeSelect key={`${filters.view}:${period}`} id="deadline-period" name={periodFilter.name} data-default-filter-value={period} defaultValue={period} className={selectClass}>
+              <option value="">{periodFilter.all}</option>
+              {periodFilter.options.map(option => <option key={option.key} value={option.key}>{option.label}</option>)}
             </NativeSelect>
           </label>
           <label className="flex min-w-44 flex-1 flex-col gap-1.5 text-sm font-medium sm:max-w-56" htmlFor="deadline-site">
             Site
-            <NativeSelect key={filters.siteId ?? ""} id="deadline-site" name="siteId" defaultValue={filters.siteId ?? ""} className="h-11 w-full rounded-lg border border-border bg-background px-3 text-foreground focus-visible:border-primary focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">
+            <NativeSelect key={filters.siteId ?? ""} id="deadline-site" name="siteId" defaultValue={filters.siteId ?? ""} className={selectClass}>
               <option value="">Tous les sites</option>
               {organization.sites.map(site => <option key={site.id} value={site.id}>{site.name}</option>)}
             </NativeSelect>
           </label>
         </LiveFilterForm>
 
-      <ReminderSelection key={`${filters.view}:${filters.siteId ?? ""}`} offset={offset} rows={result.data.items} siteId={filters.siteId ?? null} view={filters.view}>
+      {result.data.total ? <UnpaidTotal total={result.data.total} /> : null}
+
+      <ReminderSelection key={`${filters.view}:${period}:${filters.siteId ?? ""}`} filters={filters} offset={offset} rows={result.data.items}>
         <DeadlineRows result={result} organizationId={organizationId} filters={filters} offset={offset} canOperate={canOperate} />
       </ReminderSelection>
       </section>
@@ -120,10 +151,31 @@ function Unavailable({ denied = false }: { denied?: boolean }) {
   );
 }
 
-function DeadlineRows({ result, organizationId, filters, offset, canOperate }: { result: Extract<Awaited<ReturnType<typeof listDeadlines>>, { ok: true }>; organizationId: string; filters: NonNullable<ReturnType<typeof deadlineFilters>>; offset: number; canOperate: boolean }) {
+function UnpaidTotal({ total }: { total: DeadlineTotal }) {
+  return (
+    <p className="flex flex-wrap items-baseline gap-x-2 gap-y-1 rounded-2xl border border-border bg-card px-4 py-3 text-sm text-muted-foreground tabular-nums">
+      Total à encaisser
+      <strong className="text-lg font-semibold text-foreground">{formatMad(total.amountMinor)}</strong>
+      <span>{`${total.count} ${total.count === 1 ? "paiement" : "paiements"}`}</span>
+    </p>
+  );
+}
+
+function PaymentCell({ item, view }: { item: Deadline; view: DeadlineView }) {
+  if (view !== "unpaid" || item.amountMinor === null) {
+    return <StatusPill label={deadlinePaymentLabel(item)} tone={paymentTones[item.paymentState]} />;
+  }
+  return (
+    <span className="flex flex-col items-start gap-1 max-sm:items-end">
+      <span className="font-semibold text-foreground tabular-nums">{formatMad(item.amountMinor)}</span>
+      {item.daysPast === undefined ? null : <StatusPill label={dueDayLabel(item.daysPast)} tone={dueDayTone(item.daysPast)} />}
+    </span>
+  );
+}
+
+function DeadlineRows({ result, organizationId, filters, offset, canOperate }: { result: Extract<Awaited<ReturnType<typeof listDeadlines>>, { ok: true }>; organizationId: string; filters: DeadlineFilters; offset: number; canOperate: boolean }) {
     const { data } = result;
-  const reminderKind = viewReminderKind(filters.view);
-  const columns = ["Membre", "Formule et site", deadlineDateLabels[filters.view], "Règlement", "Rappel"];
+  const columns = ["Membre", "Formule et site", deadlineDateLabels[filters.view], filters.view === "unpaid" ? "Montant" : "Règlement", "Rappel"];
   return <>
       {data.items.length ? (
         <Card className={phoneRows.frame}>
@@ -142,21 +194,22 @@ function DeadlineRows({ result, organizationId, filters, offset, canOperate }: {
                       href={`/dashboard/memberships/${item.membershipId}?organization=${organizationId}`}
                     >{item.name}</Link>
                     <span className="block whitespace-nowrap text-muted-foreground tabular-nums">{memberReference(item)}</span>
+                    {filters.view === "unpaid" && item.phone ? <span className="block whitespace-nowrap text-muted-foreground tabular-nums">{item.phone}</span> : null}
                   </td>
                   <td className={`${phoneRows.cell} ${phoneRows.wide}`}>
                     <span className="block">{item.plan ?? PLAN_UNKNOWN_LABEL}</span>
                     <span className="block text-muted-foreground">{item.site}</span>
                   </td>
                   <td className={`${phoneRows.cell} ${phoneRows.wide} tabular-nums sm:whitespace-nowrap`}>
-                    <span className={phoneRows.label}>{deadlineDateLabels[filters.view]} </span>
+                    <span className={filters.view === "unpaid" ? phoneRows.label : "text-muted-foreground"}>{deadlineRowDateLabel(filters.view, item)} </span>
                     <time dateTime={item.date}>{formatSiteDate(item.date)}</time>
                   </td>
                   <td className={`${phoneRows.cell} whitespace-nowrap max-sm:-order-1`}>
-                    <StatusPill label={deadlinePaymentLabel(item)} tone={paymentTones[item.paymentState]} />
+                    <PaymentCell item={item} view={filters.view} />
                   </td>
                   <ActionCells
                     reminder={<td className={`${phoneRows.cell} ${phoneRows.actions} max-sm:order-last`}>
-                      <ReminderButtons compact kind={reminderKind} row={item} />
+                      <ReminderButtons compact kind={rowReminderKind(filters.view, item)} row={item} />
                     </td>}
                     actions={canOperate ? <td className={`${phoneRows.cell} ${phoneRows.actions} ${phoneRows.pinned}`}><RowActions row={item} /></td> : null}
                   />
@@ -165,7 +218,7 @@ function DeadlineRows({ result, organizationId, filters, offset, canOperate }: {
             </tbody>
           </Table>
         </Card>
-      ) : <EmptyState title="Aucune échéance" description="Aucun résultat ne correspond aux filtres sélectionnés." />}
+      ) : <EmptyState {...emptyLists[filters.view]} />}
 
       {offset || data.hasMore ? (
         <Pagination

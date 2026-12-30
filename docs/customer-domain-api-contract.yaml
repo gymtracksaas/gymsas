@@ -1859,7 +1859,11 @@ paths:
         successor on the same member and site, most recently expired first.
         The overdue view selects unpaid past-due periods, so it additionally
         requires the effective periods.read action: a caller without it is
-        denied with 403 rather than served an empty list. The plan name and
+        denied with 403 rather than served an empty list. The unpaid view
+        lists every unpaid period that staff recorded, due or not yet due,
+        with the same right, and adds the total of the whole filter. The
+        renewal view lists memberships that end today through +7 days or have
+        ended, without a later active membership at the same site. The plan name and
         the period projection are gated on the effective plans.read and
         periods.read actions (stored on the role AND activated in the
         deployment): a caller without one of them receives plan: null, or
@@ -1870,7 +1874,17 @@ paths:
         - &deadlineView
           name: view
           in: query
-          schema: { type: string, enum: [today, upcoming, overdue, expired], default: today }
+          schema: { type: string, enum: [today, upcoming, overdue, expired, unpaid, renewal], default: today }
+        - &deadlineLate
+          name: late
+          in: query
+          description: Days since the due date in the site's calendar. Accepted only with view=unpaid.
+          schema: { type: string, enum: ["1-7", "8-30", "over-30"] }
+        - &deadlineEnds
+          name: ends
+          in: query
+          description: Ends today, in the next 7 days, or has ended. Accepted only with view=renewal.
+          schema: { type: string, enum: [today, soon, ended] }
         - $ref: "#/components/parameters/SiteFilter"
         - $ref: "#/components/parameters/Limit"
         - $ref: "#/components/parameters/Offset"
@@ -1897,6 +1911,8 @@ paths:
       description: Owner-only UTF-8 CSV attachment containing up to 60,000 matching data rows in list order.
       parameters:
         - *deadlineView
+        - *deadlineLate
+        - *deadlineEnds
         - $ref: "#/components/parameters/SiteFilter"
       responses:
         "200":
@@ -1941,6 +1957,8 @@ paths:
       parameters:
         - $ref: "#/components/parameters/WorkspaceProjection"
         - *deadlineView
+        - *deadlineLate
+        - *deadlineEnds
         - $ref: "#/components/parameters/SiteFilter"
       responses:
         "200":
@@ -1969,14 +1987,14 @@ paths:
       description: |
         Whether one member still needs the reminder of a view, compared with
         what the caller saw at the start. Requires memberships.read and
-        members.read, plus periods.read for overdue. A hidden or unknown
+        members.read, plus periods.read for overdue and unpaid. A hidden or unknown
         membership is a 404, also after a move to a site the caller cannot see.
       parameters:
         - $ref: "#/components/parameters/WorkspaceProjection"
         - name: view
           in: query
           required: true
-          schema: { type: string, enum: [today, upcoming, overdue, expired] }
+          schema: { type: string, enum: [today, upcoming, overdue, expired, unpaid, renewal] }
         - name: siteId
           in: query
           required: true
@@ -1985,12 +2003,12 @@ paths:
         - name: periodId
           in: query
           required: false
-          description: Required for overdue, where it names the period to check. Not used by the other views.
+          description: Required for overdue and unpaid, where it names the period to check. Not used by the other views.
           schema: { $ref: "#/components/schemas/Uuid" }
         - name: owed
           in: query
           required: true
-          description: Whether an amount was due at the start. Ignored for overdue and without periods.read.
+          description: Whether an amount was due at the start. Ignored for overdue, unpaid and without periods.read.
           schema: { type: string, enum: ["true", "false"] }
       responses:
         "200":
@@ -2925,6 +2943,14 @@ components:
           type: array
           items: { $ref: "#/components/schemas/MembershipDeadline" }
         hasMore: { type: boolean }
+        total:
+          description: Number and amount of every row of the filter, not only of this page. Sent only with view=unpaid.
+          type: object
+          additionalProperties: false
+          required: [count, amountMinor]
+          properties:
+            count: { type: integer, minimum: 0 }
+            amountMinor: { $ref: "./payment-periods-api.yaml#/components/schemas/MinorUnits" }
     ReminderQueue:
       type: object
       additionalProperties: false
@@ -3008,6 +3034,15 @@ components:
           anyOf:
             - $ref: "./payment-periods-api.yaml#/components/schemas/MinorUnits"
             - type: "null"
+        daysPast:
+          description: >-
+            Days from date to the site's current date: positive in the past,
+            0 today, negative in the future. Sent only with view=unpaid and
+            view=renewal.
+          type: integer
+        ended:
+          description: The membership has ended or was marked expired. Sent only with view=unpaid and view=renewal.
+          type: boolean
     Uuid:
       type: string
       format: uuid

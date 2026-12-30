@@ -1,6 +1,6 @@
 import { Readable } from 'node:stream';
 import { Body, Controller, Get, Headers, HttpCode, Param, Post, Req, Res, StreamableFile } from '@nestjs/common';
-import { organizationHeader } from '../customer-domain/validation/scalars.js';
+import { enumValue, organizationHeader } from '../customer-domain/validation/scalars.js';
 import { RenewalService } from './renewal.service.js';
 import type { Request, Response } from 'express';
 import type { AuthenticatedUser } from '../auth/auth-user.js';
@@ -9,14 +9,22 @@ import { CredentialGateInService, CredentialGateInTransaction } from '../auth/au
 import { CustomerDomainHttp, invalidRequest, pagination, queryRecord, rawCustomerQuery, uuid } from '../customer-domain/index.js';
 import { boundedRead, EXPORT_READ_LIMITS } from '../database/read-budget.js';
 import { isMembershipChanged } from '../memberships/membership-creation.js';
-import { MembershipDeadlinesService, type DeadlineFilters } from './membership-deadlines.service.js';
+import { DEADLINE_VIEWS, LATE_RANGES, RENEWAL_ENDS, type DeadlineFilters } from './deadline-views.js';
+import { MembershipDeadlinesService } from './membership-deadlines.service.js';
 import { messageCheckInput } from './message-check.js';
 import { REMINDER_STATE_QUERY, reminderStateInput } from './reminder-queue.js';
 
+const FILTER_QUERY = ['view', 'siteId', 'late', 'ends'];
+
 function deadlineFilters(query: Record<string, string>): DeadlineFilters {
-  const view = query.view ?? 'today';
-  if (view !== 'today' && view !== 'upcoming' && view !== 'overdue' && view !== 'expired') invalidRequest();
-  return { view, siteId: query.siteId === undefined ? undefined : uuid(query.siteId) };
+  const view = enumValue(DEADLINE_VIEWS)(query.view ?? 'today');
+  if ((query.late !== undefined && view !== 'unpaid') || (query.ends !== undefined && view !== 'renewal')) invalidRequest();
+  return {
+    view,
+    siteId: query.siteId === undefined ? undefined : uuid(query.siteId),
+    late: query.late === undefined ? undefined : enumValue(LATE_RANGES)(query.late),
+    ends: query.ends === undefined ? undefined : enumValue(RENEWAL_ENDS)(query.ends),
+  };
 }
 
 @CustomerDomainHttp()
@@ -29,7 +37,7 @@ export class MembershipDeadlinesController {
   reminderQueue(@CurrentUser() user: AuthenticatedUser, @Headers('x-organization-id') organization: unknown, @Req() request: Request,
     @Res({ passthrough: true }) response: Response) {
     return boundedRead(response, (budget) => this.deadlines.reminderQueueForRequest(user, () => {
-      const filters = deadlineFilters(queryRecord(rawCustomerQuery(request.originalUrl), ['view', 'siteId']));
+      const filters = deadlineFilters(queryRecord(rawCustomerQuery(request.originalUrl), FILTER_QUERY));
       return { organizationId: organizationHeader(organization), filters };
     }, budget));
   }
@@ -102,7 +110,7 @@ export class MembershipDeadlinesController {
   list(@CurrentUser() user: AuthenticatedUser, @Headers('x-organization-id') organization: unknown, @Req() request: Request,
     @Res({ passthrough: true }) response: Response) {
     return boundedRead(response, (budget) => this.deadlines.listForRequest(user, () => {
-      const query = queryRecord(rawCustomerQuery(request.originalUrl), ['view', 'siteId', 'offset', 'limit']);
+      const query = queryRecord(rawCustomerQuery(request.originalUrl), [...FILTER_QUERY, 'offset', 'limit']);
       const filters = deadlineFilters(query);
       const page = pagination(query);
       return { organizationId: organizationHeader(organization), filters, page };
@@ -118,7 +126,7 @@ export class MembershipDeadlinesController {
     @Res({ passthrough: true }) response: Response,
   ) {
     const chunks = await boundedRead(response, (budget) => this.deadlines.exportForRequest(user, () => {
-      const query = queryRecord(rawCustomerQuery(request.originalUrl), ['view', 'siteId']);
+      const query = queryRecord(rawCustomerQuery(request.originalUrl), FILTER_QUERY);
       const filters = deadlineFilters(query);
       return { organizationId: organizationHeader(organization), filters };
     }, { ...budget, lane: 'heavy' }), EXPORT_READ_LIMITS);

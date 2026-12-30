@@ -10,11 +10,12 @@ import { buildRbacTestApp, forbiddenBody, memberApi, notFoundBody } from './supp
 
 const PRICE = '25000';
 const PLAN_MONTHS = 48;
-const VIEWS = ['today', 'upcoming', 'expired', 'overdue'] as const;
-const ENDS = { today: 0, upcoming: 3, expired: -10, overdue: -10 } as const;
+const VIEWS = ['today', 'upcoming', 'expired', 'overdue', 'unpaid', 'renewal'] as const;
+const ENDS = { today: 0, upcoming: 3, expired: -10, overdue: -10, unpaid: -10, renewal: -10 } as const;
 const DESK = ['members.read', 'memberships.read', 'periods.read'];
 
 type View = (typeof VIEWS)[number];
+const byPeriod = (view: View) => view === 'overdue' || view === 'unpaid';
 type SiteName = 'casa' | 'rabat';
 type Person = Pick<DeadlineRow, 'membershipId' | 'memberId' | 'siteId' | 'periodId' | 'name' | 'phone' | 'amountMinor'>;
 
@@ -252,7 +253,7 @@ describe('reminders prepared one after another on real PostgreSQL', () => {
 
     await setStatus(cancelled.membershipId, 'cancelled');
     await setStatus(suspended.membershipId, 'suspended');
-    if (view === 'overdue') {
+    if (byPeriod(view)) {
       expect(await answer(gym, view, cancelled)).toMatchObject({ result: 'current', item: { amountMinor: PRICE } });
       for (const periodId of [randomUUID(), paid.periodId]) {
         expect(await answer(gym, view, kept, { periodId })).toEqual(skipped('gone'));
@@ -276,10 +277,10 @@ describe('reminders prepared one after another on real PostgreSQL', () => {
     const member = await createMember(gym, ENDS[view]);
     await renew(gym, member.membershipId);
     const read = await answer(gym, view, member);
-    if (view === 'expired') expect(read).toEqual(skipped('renewed'));
+    if (view === 'expired' || view === 'renewal') expect(read).toEqual(skipped('renewed'));
     else expect(read).toMatchObject({ result: 'current', item: { membershipId: member.membershipId, amountMinor: PRICE } });
     await pay(gym, member.periodId);
-    expect(await answer(gym, view, member)).toEqual(skipped(view === 'overdue' ? 'paid' : 'renewed'));
+    expect(await answer(gym, view, member)).toEqual(skipped(byPeriod(view) ? 'paid' : 'renewed'));
   });
 
   it('never tells a payment to staff who cannot read periods', async () => {

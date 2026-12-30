@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { deadlinesCsvChunks } from './deadlines-csv.js';
-import type { DeadlineFilters, DeadlineRow } from './membership-deadlines.service.js';
+import type { DeadlineFilters } from './deadline-views.js';
+import type { DeadlineRow } from './membership-deadlines.service.js';
 
 const row: DeadlineRow = {
   membershipId: 'membership',
@@ -54,10 +55,21 @@ describe('deadlines CSV', () => {
     ['upcoming', "Fin d'abonnement"],
     ['expired', "Fin d'abonnement"],
     ['overdue', 'Paiement dû le'],
+    ['renewal', "Fin d'abonnement"],
   ] as const)('uses the view-specific date header for %s (non-empty and empty)', (view, dateHeader) => {
     const expectedHeader = `\uFEFF"Nom complet";"Matricule";"Site";"Formule";"${dateHeader}";"Règlement"\r\n`;
     expect(deadlinesCsv([], view)).toBe(expectedHeader);
     expect(deadlinesCsv([row], view).startsWith(expectedHeader)).toBe(true);
+  });
+
+  it('exports the amount and the days late of each unpaid period, never a negative number of days', () => {
+    const owed = (daysPast: number, amountMinor: string): DeadlineRow => ({ ...row, paymentState: 'unpaid', daysPast, amountMinor });
+    expect(deadlinesCsv([owed(3, '20005'), owed(0, '900'), owed(-4, '125000')], 'unpaid')).toBe(
+      '\uFEFF"Nom complet";"Matricule";"Site";"Formule";"Paiement dû le";"Montant (MAD)";"Jours de retard"\r\n' +
+      '"Équipe";"124";"Site";"Formule";"2026-11-23";"200,05";"3"\r\n' +
+      '"Équipe";"124";"Site";"Formule";"2026-11-23";"9,00";"0"\r\n' +
+      '"Équipe";"124";"Site";"Formule";"2026-11-23";"1250,00";"0"\r\n',
+    );
   });
 
   it('quotes embedded delimiters, quotes and line breaks and exports only display columns', () => {

@@ -17,7 +17,7 @@ import { buildRbacTestApp, forbiddenBody, inactiveBody, memberApi, notFoundBody 
 
 const PHONE = '+212612345678';
 const PRICE = '25000';
-const VIEWS = ['today', 'upcoming', 'overdue', 'expired'] as const;
+const VIEWS = ['today', 'upcoming', 'overdue', 'expired', 'unpaid', 'renewal'] as const;
 const DESK_PERMISSIONS = [
   'members.read', 'members.create', 'members.update', 'plans.read', 'memberships.read', 'memberships.create',
   'periods.read', 'periods.generate', 'payments.read', 'payments.collect', 'payments.summary.read',

@@ -180,19 +180,30 @@ Migration `20261230023000` must be applied before the API that uses it.
 
 ## Deadlines list
 
-`GET /membership-deadlines` returns `200 { items, hasMore }`.
+`GET /membership-deadlines` returns `200 { items, hasMore }`, plus `total` for `unpaid`.
 
-- **Query:** `view=today|upcoming|overdue|expired` (default `today`), optional
-  UUID `siteId`, `limit` (1–100, default 25), `offset` (0–100000, default 0).
+Two lists serve the Échéances screen. **À encaisser** (`unpaid`) holds money: only unpaid
+periods that staff recorded. **À renouveler** (`renewal`) holds memberships that end soon or
+have ended. The end of a membership never creates a debt. The four other views serve the
+Dashboard and the previous web version.
+
+- **Query:** `view=today|upcoming|overdue|expired|unpaid|renewal` (default `today`), optional
+  `late=1-7|8-30|over-30` only with `unpaid`, optional `ends=today|soon|ended` only with
+  `renewal`, optional UUID `siteId`, `limit` (1–100, default 25), `offset` (0–100000, default 0).
 - **Archived members** are in no view. See [archive](members.md#archive-and-return).
 - **Authorization:** Owners read the whole organization; Managers read assigned
   sites; custom roles need `memberships.read` and `members.read`, plus
-  `periods.read` for `overdue`. An inaccessible `siteId` returns `403`.
+  `periods.read` for `overdue` and `unpaid`. An inaccessible `siteId` returns `403`.
 - **Item fields:** `membershipId`, nullable `periodId`, `name`, `firstName`, `memberNumber`,
   `memberCode`, nullable `phone`, `site`, nullable `plan`, `planId`, `date`, `paymentState`
   (`paid`, `unpaid`, `overdue`, `exempt`, `review`), `imported`, `memberId`, `siteId` and
   nullable `amountMinor` (the price of a period that is still to pay). An imported row has
   `imported: true`, `paymentState: "review"`, `periodId: null` and `amountMinor: null`.
+- **`unpaid` and `renewal`** also send `ended` and `daysPast`: the days from `date` to the
+  site's current date, 0 today and negative in the future.
+- **Total:** `total: { count, amountMinor }` covers the whole filter and only the sites of the
+  caller. The same statement computes it. Only an empty page after the first one, such as after
+  the last line of a page was paid, reads it with one more statement.
 - **Independent gates:** plan name needs effective `plans.read` and the period
   needs effective `periods.read`. Without a gate, the query omits that relation and
   returns `plan = null`, or `periodId = null` and `amountMinor = null` with
@@ -204,6 +215,17 @@ Migration `20261230023000` must be applied before the API that uses it.
 | `upcoming` | Recorded-active agreements ending tomorrow through +7 days | same |
 | `overdue` | Unsettled periods with `dueDate < site today` | same |
 | `expired` | Manually expired or past-end recorded-active agreements, unless another recorded-active agreement for the same organization, site and member ends today or later | `date`, `membershipId` descending, then `periodId` ascending |
+| `unpaid` | Every unsettled `expected` period, late, due today or due later, one line per period. `late` keeps 1 to 7, 8 to 30 or more than 30 days after `dueDate` | `date`, `membershipId`, then `periodId` ascending |
+| `renewal` | Recorded-active agreements ending today through +7 days, and those of `expired`, unless the member has a later active agreement at the site. `ends` keeps today, tomorrow through +7 days (`soon`) or `ended` | As `expired`; `soon` is ascending |
+
+An amount in `unpaid` is the one saved when staff recorded the period. A period is there again
+after its payment is cancelled only if it was recorded as unpaid before that payment
+([cancel a payment](payments.md#cancellation-and-money-given-back)). A period paid late keeps its dates.
+
+**The unpaid total of a past moment** needs no extra data. A period was unpaid at a moment when
+its `created_at` is not later, it was not cancelled yet (`cancelled_at`), and it had no payment
+with `received_at` at or before that moment, unless that payment was already cancelled
+(`payment_reversals.reversed_at`). A test calculates it this way.
 
 `membership_deadline_rows` traces the page read and `membership_deadline_site` the
 optional site check. Neither records filter values or row contents. Keep the site
@@ -213,14 +235,15 @@ runtime role shows a measured gain.
 
 ## Deadlines export
 
-`GET /membership-deadlines/export` is Owner-only and accepts `view` and optional
-`siteId`.
+`GET /membership-deadlines/export` is Owner-only and accepts `view` and the optional
+`siteId`, `late` and `ends` of the list.
 
-- It streams `text/csv; charset=utf-8` as an attachment: UTF-8 BOM, semicolons, six
+- It streams `text/csv; charset=utf-8` as an attachment: UTF-8 BOM, semicolons,
   French columns and formula neutralization. `Matricule` holds the short
-  `memberCode`. It omits `phone`, internal IDs and
-  amounts.
-- The date column is `Paiement dû le` for `overdue` and `Fin d'abonnement` for the
+  `memberCode`. It omits `phone` and internal IDs.
+- `unpaid` has `Montant (MAD)` and `Jours de retard` (0 when it is not late) in place of
+  `Règlement`. The other views omit amounts.
+- The date column is `Paiement dû le` for `overdue` and `unpaid`, and `Fin d'abonnement` for the
   other views. An imported row in `review` writes `Repris de votre ancien fichier` in
   `Règlement`.
 - The API reads up to 2,000 rows at a time and buffers the CSV until it verifies
@@ -292,14 +315,14 @@ Staff prepare the reminders of a list one after another. It is never a bulk send
 serve it, and nothing is stored. Shapes are in
 [customer-domain-api-contract.yaml](../customer-domain-api-contract.yaml).
 
-- **`GET /membership-deadlines/reminder-queue?view=&siteId=`** returns `{ items, hasMore }`:
+- **`GET /membership-deadlines/reminder-queue?view=&siteId=&late=&ends=`** returns `{ items, hasMore }`:
   the people in the order of the list, one line per member: the first, or a membership that
   ends later in the list when nothing is owed on the first. It reads at most 500 rows, and
   `hasMore` says that the list is longer. Rights and refusals are those of the
   [list](#deadlines-list).
 - **`GET /membership-deadlines/{membershipId}/reminder-state?view=&siteId=&periodId=&owed=`**
   reads one member again by membership, never by page position. `siteId`, `periodId` and
-  `owed` say what the caller saw at the start. `periodId` is required for `overdue`. It
+  `owed` say what the caller saw at the start. `periodId` is required for `overdue` and `unpaid`. It
   returns `{ result: "current", item }` with one fresh list row, or
   `{ result: "skipped", reason }`.
 
@@ -308,12 +331,12 @@ The first reason that applies wins:
 | `reason` | Meaning |
 | --- | --- |
 | `moved` | The member is at another site, and the caller can see that site |
-| `cancelled` | The membership is cancelled. For `overdue`, the period is: the debt of a cancelled membership is still owed |
-| `renewed` | Nothing is owed and an active membership ends later. For `expired`, any active membership that ends today or later, even with a debt. Never for `overdue` |
-| `paid` | `overdue`: the period is settled. Other views: `owed=true`, and nothing is due now for the current period |
+| `cancelled` | The membership is cancelled. For `overdue` and `unpaid`, the period is: the debt of a cancelled membership is still owed |
+| `renewed` | Nothing is owed and an active membership ends later. For `expired` and `renewal`, also with a debt. Never for `overdue` and `unpaid` |
+| `paid` | `overdue` and `unpaid`: the period is settled. Other views: `owed=true`, and nothing is due now for the current period |
 | `gone` | The member is no longer in this list, or the period is not one of this membership |
 
-- **Access:** `memberships.read` and `members.read`, plus `periods.read` for `overdue`. A
+- **Access:** `memberships.read` and `members.read`, plus `periods.read` for `overdue` and `unpaid`. A
   hidden or unknown membership is a `404`, also after a move to a site the caller cannot see.
 - Without `periods.read`, `owed` is ignored, so the answer never tells that a member paid.
 - **Cost:** 1 request and 1 read transaction each. The queue takes 1 business statement

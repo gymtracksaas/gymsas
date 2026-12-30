@@ -1,5 +1,5 @@
 import { parseMemberCode } from "../../../../lib/member-code.ts";
-import { deadlineRow, views, type Deadline, type DeadlineView } from "../../deadlines/contracts.ts";
+import { deadlineRow, lateRanges, renewalEnds, views, type Deadline, type DeadlineView, type LateRange, type RenewalEnd } from "../../deadlines/contracts.ts";
 import { createResponseReaders } from "../../deadlines/response-fields.ts";
 import { exactly, flag, identifier, minorUnits, nullable, oneOf, parseRefusedOutcome, type RefusedOutcome } from "./check.ts";
 
@@ -8,12 +8,20 @@ export const REMINDER_STATE_PATH = "/dashboard/deadlines/reminder-state";
 
 const MAX_PEOPLE = 500;
 const viewKeys = views.map(({ key }) => key);
+const lateKeys = lateRanges.map(({ key }) => key);
+const endKeys = renewalEnds.map(({ key }) => key);
 const skipReasons = ["paid", "renewed", "moved", "cancelled", "gone"] as const;
 
 export type SkipReason = typeof skipReasons[number];
 export type ReminderPerson = Pick<Deadline, "membershipId" | "memberId" | "siteId" | "periodId" | "name" | "phone" | "amountMinor">;
-export type ShownReminder = Pick<Deadline, "siteId" | "periodId" | "name" | "firstName" | "memberCode" | "phone" | "date" | "amountMinor">;
-export type ReminderQueueRequest = { organizationId: string; view: DeadlineView; siteId: string | null };
+export type ShownReminder = Pick<Deadline, "siteId" | "periodId" | "name" | "firstName" | "memberCode" | "phone" | "date" | "amountMinor"> & { ended: boolean };
+export type ReminderQueueRequest = {
+  organizationId: string;
+  view: DeadlineView;
+  siteId: string | null;
+  late: LateRange | null;
+  ends: RenewalEnd | null;
+};
 export type ReminderStateRequest = {
   organizationId: string;
   membershipId: string;
@@ -50,8 +58,14 @@ function reminderPerson(value: unknown): ReminderPerson {
 export function parseReminderQueueRequest(value: unknown): ReminderQueueRequest | null {
   try {
     const row = record(value);
-    exactly(row, ["organizationId", "view", "siteId"]);
-    return { organizationId: identifier(row.organizationId), view: oneOf(row.view, viewKeys), siteId: nullable(row.siteId, identifier) };
+    exactly(row, ["organizationId", "view", "siteId", "late", "ends"]);
+    return {
+      organizationId: identifier(row.organizationId),
+      view: oneOf(row.view, viewKeys),
+      siteId: nullable(row.siteId, identifier),
+      late: nullable(row.late, (value) => oneOf(value, lateKeys)),
+      ends: nullable(row.ends, (value) => oneOf(value, endKeys)),
+    };
   } catch {
     return null;
   }
@@ -76,7 +90,7 @@ export function parseReminderStateRequest(value: unknown): ReminderStateRequest 
     const row = record(value);
     exactly(row, ["organizationId", "membershipId", "view", "siteId", "periodId", "owed"]);
     const view = oneOf(row.view, viewKeys);
-    if (view === "overdue" && row.periodId === null) return null;
+    if (view === "unpaid" && row.periodId === null) return null;
     return {
       organizationId: identifier(row.organizationId),
       membershipId: identifier(row.membershipId),
@@ -102,8 +116,8 @@ export function reminderStateAnswer(membershipId: string) {
     exactly(row, ["result", "item"]);
     const item = deadlineRow(row.item);
     if (item.membershipId.toLowerCase() !== membershipId.toLowerCase()) throw new Error("Wrong membership");
-    const { siteId, periodId, name, firstName, memberCode, phone, date: day, amountMinor } = item;
-    return { result: "current", item: { siteId, periodId, name, firstName, memberCode, phone, date: day, amountMinor } };
+    const { siteId, periodId, name, firstName, memberCode, phone, date: day, amountMinor, ended = false } = item;
+    return { result: "current", item: { siteId, periodId, name, firstName, memberCode, phone, date: day, amountMinor, ended } };
   };
 }
 
@@ -114,7 +128,7 @@ export function parseReminderStateOutcome(value: unknown): ReminderStateOutcome 
   if (oneOf(row.result, ["current", "skipped"]) === "skipped") return skippedReminder(row);
   exactly(row, ["result", "item"]);
   const item = record(row.item);
-  exactly(item, ["siteId", "periodId", "name", "firstName", "memberCode", "phone", "date", "amountMinor"]);
+  exactly(item, ["siteId", "periodId", "name", "firstName", "memberCode", "phone", "date", "amountMinor", "ended"]);
   return {
     result: "current",
     item: {
@@ -126,6 +140,7 @@ export function parseReminderStateOutcome(value: unknown): ReminderStateOutcome 
       phone: nullable(item.phone, string),
       date: date(item.date),
       amountMinor: nullable(item.amountMinor, minorUnits),
+      ended: flag(item.ended),
     },
   };
 }

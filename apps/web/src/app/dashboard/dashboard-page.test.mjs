@@ -180,7 +180,7 @@ test("the overdue list shows one card per unpaid period with its due date and op
   assert.match(section, /Late Member/);
   assert.match(section.replaceAll("<!-- -->", ""), />124 · Centre · Quarterly · Non payé/);
   assert.match(section.replaceAll("<!-- -->", ""), />GT-000123 · Centre · Quarterly · Non payé/, "the previous API sends no code");
-  assert.match(section, new RegExp(`aria-label="Voir tout : paiements en retard"[^>]*href="/dashboard/deadlines\\?organization=${owner.id}&amp;view=overdue"`));
+  assert.match(section, new RegExp(`aria-label="Voir tout : à encaisser"[^>]*href="/dashboard/deadlines\\?organization=${owner.id}&amp;view=unpaid"`));
   assert.match(section, new RegExp(`href="/dashboard/memberships/${id(70)}\\?organization=${owner.id}"`));
   assert.doesNotMatch(section, /Renouveler|Encaisser/);
   assert.deepEqual(paths, ["/dashboard-overview"]);
@@ -206,5 +206,5 @@ test("a payment cancelled on a later day shows as a minus today", async () => {
 test("a role without billing periods has no overdue section, even if the response carried one", async () => {
   const { html } = await dashboard(custom(["members.read", "memberships.read"]), {}, { items: [lateRow(1)], hasMore: false });
   assert.match(html, /id="expiring-deadlines-heading"/);
-  assert.doesNotMatch(html, /overdue-deadlines-heading|Paiements en retard|Late Member/);
+  assert.doesNotMatch(html, /overdue-deadlines-heading|À encaisser en retard|Late Member/);
 });

@@ -341,7 +341,7 @@ def validate_customer():
         {"type": "null"} in overview["properties"][name]["oneOf"]
         for name in ("setupChecklist", "upcoming", "expired", "overdue", "summary")
     ), "overview sections support omission and null")
-    check(params("/membership-deadlines", "get") == ["limit", "offset", "siteId", "view"],
+    check(params("/membership-deadlines", "get") == ["ends", "late", "limit", "offset", "siteId", "view"],
           "deadline list query keys")
     check(params("/closures", "get") == ["limit", "offset", "siteId"], "closure list query keys")
     check(params("/message-texts", "get") == ["include"], "message text query keys")
@@ -353,9 +353,9 @@ def validate_customer():
           "message text include must only opt into closure")
     check(doc["components"]["schemas"]["MessageTexts"]["properties"]["items"]["maxItems"] == 18,
           "message texts bound covers six messages and three languages")
-    check(params("/membership-deadlines/export", "get") == ["siteId", "view"],
+    check(params("/membership-deadlines/export", "get") == ["ends", "late", "siteId", "view"],
           "deadline export query keys")
-    check(params("/membership-deadlines/reminder-queue", "get") == ["siteId", "view"],
+    check(params("/membership-deadlines/reminder-queue", "get") == ["ends", "late", "siteId", "view"],
           "reminder queue query keys")
     check(params("/membership-deadlines/{membershipId}/reminder-state", "get") == ["owed", "periodId", "siteId", "view"],
           "reminder state query keys")

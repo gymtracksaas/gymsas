@@ -33,9 +33,9 @@ beforeEach(() => {
 });
 after(() => { globalThis.fetch = realFetch; });
 
-const shown = { siteId: id(4), periodId: id(5), name: "Amina Idrissi", firstName: "Amina", memberCode: "124", phone: "+212612345678", date: "2026-12-02", amountMinor: "20000" };
+const shown = { siteId: id(4), periodId: id(5), name: "Amina Idrissi", firstName: "Amina", memberCode: "124", phone: "+212612345678", date: "2026-12-02", amountMinor: "20000", ended: true };
 const item = { ...shown, membershipId: id(2), memberId: id(3), memberNumber: "GT-000124", site: "Centre", plan: null, paymentState: "overdue" };
-const request = { organizationId: id(1), membershipId: id(2), view: "overdue", siteId: id(4), periodId: id(5), owed: true };
+const request = { organizationId: id(1), membershipId: id(2), view: "unpaid", siteId: id(4), periodId: id(5), owed: true };
 const send = (body) => POST(new Request("https://web.example.test/dashboard/deadlines/reminder-state", { method: "POST", body: JSON.stringify(body) }));
 
 test("one member is one API read that gives only the shown fields and is never stored", async () => {
@@ -48,9 +48,9 @@ test("one member is one API read that gives only the shown fields and is never s
   assert.equal(calls.length, 1);
   assert.equal(calls[0].method, "GET");
   assert.ok(calls[0].url.pathname.endsWith(`/membership-deadlines/${id(2)}/reminder-state`));
-  assert.deepEqual(Object.fromEntries(calls[0].url.searchParams), { view: "overdue", siteId: id(4), owed: "true", periodId: id(5) });
-  await send({ ...request, view: "upcoming", periodId: null, owed: false });
-  assert.deepEqual(Object.fromEntries(calls[1].url.searchParams), { view: "upcoming", siteId: id(4), owed: "false" });
+  assert.deepEqual(Object.fromEntries(calls[0].url.searchParams), { view: "unpaid", siteId: id(4), owed: "true", periodId: id(5) });
+  await send({ ...request, view: "renewal", periodId: null, owed: false });
+  assert.deepEqual(Object.fromEntries(calls[1].url.searchParams), { view: "renewal", siteId: id(4), owed: "false" });
 });
 
 test("each skip reason passes through and an unknown one does not", async () => {

@@ -8,7 +8,7 @@ import { Dialog, DialogContent, DialogHeader } from "@/components/ui/dialog";
 import { currentSessionRevision } from "@/lib/auth/session-revision";
 import { cn } from "@/lib/utils";
 import type { DeadlineView } from "../../deadlines/contracts";
-import { reminderFacts, viewReminderKind } from "../../deadlines/reminder";
+import { reminderFacts, rowReminderKind } from "../../deadlines/reminder";
 import { MessageBody, type QueueHandlers } from "./message-body";
 import type { MessageScope } from "./message-scope";
 import { postForJson } from "./post-for-json";
@@ -241,7 +241,7 @@ export default function QueuePopup({ onClose, onCloseAutoFocus, partial, people,
                 firstName: current.firstName,
                 memberCode: current.memberCode,
                 phone: current.phone,
-                facts: reminderFacts(current, viewReminderKind(view)),
+                facts: reminderFacts(current, rowReminderKind(view, current)),
               }}
             />
           ) : null}

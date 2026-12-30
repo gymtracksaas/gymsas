@@ -8,7 +8,8 @@ import { useMessageScope } from "../_components/member-message/message-scope";
 import { SESSION_ENDED_MESSAGE } from "../_components/member-message/message-state";
 import { postForJson } from "../_components/member-message/post-for-json";
 import { parseReminderQueueOutcome, REMINDER_QUEUE_PATH, type ReminderPerson, type ReminderQueueOutcome, type ReminderQueueRequest } from "../_components/member-message/reminder-reads";
-import type { Deadline, DeadlineView } from "./contracts";
+import type { Deadline } from "./contracts";
+import type { DeadlineFilters } from "./data";
 import { deadlineRowKey, selectedPeople, selectRows, type SelectedRows } from "./reminder-rows";
 
 const QueuePopup = dynamic(() => import("../_components/member-message/queue-popup"), {
@@ -47,12 +48,11 @@ export function SelectDeadline({ label, rowKey }: { label: string; rowKey: strin
   );
 }
 
-export function ReminderSelection({ children, offset, rows, siteId, view }: {
+export function ReminderSelection({ children, filters, offset, rows }: {
   children: ReactNode;
+  filters: DeadlineFilters;
   offset: number;
   rows: Deadline[];
-  siteId: string | null;
-  view: DeadlineView;
 }) {
   const scope = useMessageScope();
   const [selected, setSelected] = useState<SelectedRows>(() => new Map());
@@ -88,7 +88,8 @@ export function ReminderSelection({ children, offset, rows, siteId, view }: {
     const controller = new AbortController();
     activeRead.current = controller;
     setReading(true);
-    const outcome = await readQueue({ organizationId: scope.organizationId, view, siteId }, controller.signal);
+    const { view, siteId = null, late = null, ends = null } = filters;
+    const outcome = await readQueue({ organizationId: scope.organizationId, view, siteId, late, ends }, controller.signal);
     if (controller.signal.aborted) return;
     setReading(false);
     if (currentSessionRevision() !== revision) return;
@@ -153,7 +154,7 @@ export function ReminderSelection({ children, offset, rows, siteId, view }: {
           partial={started.partial}
           people={started.people}
           scope={scope}
-          view={view}
+          view={filters.view}
         />
       ) : null}
     </Selection.Provider>

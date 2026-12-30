@@ -421,7 +421,7 @@ test("login waits for hydration, announces progress, and loads the dashboard onc
     await expect(page).toHaveURL(url => url.pathname === "/dashboard" && url.search === `?organization=${JOURNEY_FIXTURES.owner.organizationId}`);
     expect(await page.evaluate(() => sessionStorage.getItem("observed-login-handoff"))).toBe("Ouverture de votre espace…");
     await expect(page.getByRole("link", { name: "Ouvrir la caisse" })).toBeVisible();
-    for (const title of ["Paiements en retard", "Abonnements bientôt expirés", "Abonnements expirés"]) {
+    for (const title of ["À encaisser en retard", "Abonnements bientôt expirés", "Abonnements expirés"]) {
       await expect(page.getByRole("region", { name: title, exact: true })
         .getByRole("link", { name: "Voir tout" })).toBeVisible();
     }
@@ -477,7 +477,7 @@ test("both deadline cards render during Owner login while cash is blocked", asyn
     await expect(page).toHaveURL(url => url.pathname === "/dashboard" && url.searchParams.get("organization") === JOURNEY_FIXTURES.owner.organizationId);
     await expect(page.getByRole("link", { name: "Nouveau membre et encaissement" })).toBeVisible();
     await expect(memberSearchEntry(page)).toBeVisible();
-    for (const title of ["Paiements en retard", "Abonnements bientôt expirés", "Abonnements expirés"]) {
+    for (const title of ["À encaisser en retard", "Abonnements bientôt expirés", "Abonnements expirés"]) {
       const deadline = page.getByRole("region", { name: title, exact: true });
       await expect(deadline.getByRole("link", { name: "Voir tout" })).toBeVisible();
       await expect(deadline.getByText(/temporairement indisponible/)).toHaveCount(0);
@@ -1056,11 +1056,11 @@ test("Owner dashboard isolates a failed cash widget and the ledger still loads",
     await expect(page.getByRole("region", { name: "Résumé de la caisse" }).getByRole("status"))
       .toContainText("temporairement indisponible");
     expect(traffic.count(watchedPaths.overview)).toBe(overviewBefore + 1);
-    const overdue = page.getByRole("region", { name: "Paiements en retard", exact: true });
+    const overdue = page.getByRole("region", { name: "À encaisser en retard", exact: true });
     await expect(overdue.getByText("Aucun paiement en retard.", { exact: true })).toBeVisible();
-    await expect(overdue.getByRole("link", { name: "Voir tout : paiements en retard", exact: true }))
-      .toHaveAttribute("href", `/dashboard/deadlines?organization=${owner.organizationId}&view=overdue`);
-    for (const title of ["Paiements en retard", "Abonnements bientôt expirés", "Abonnements expirés"]) {
+    await expect(overdue.getByRole("link", { name: "Voir tout : à encaisser", exact: true }))
+      .toHaveAttribute("href", `/dashboard/deadlines?organization=${owner.organizationId}&view=unpaid`);
+    for (const title of ["À encaisser en retard", "Abonnements bientôt expirés", "Abonnements expirés"]) {
       const sibling = page.getByRole("region", { name: title, exact: true });
       await expect(sibling.getByRole("link", { name: "Voir tout" })).toBeVisible();
       await expect(sibling.getByText(/temporairement indisponible/)).toHaveCount(0);
@@ -1298,7 +1298,7 @@ async function visitDelayedDashboardViaSidebar(
 }
 
 async function expectDashboardDeadlinesVisible(page: import("@playwright/test").Page) {
-  for (const title of ["Paiements en retard", "Abonnements bientôt expirés", "Abonnements expirés"]) {
+  for (const title of ["À encaisser en retard", "Abonnements bientôt expirés", "Abonnements expirés"]) {
     await expect(page.getByRole("region", { name: title, exact: true }).getByRole("link", { name: "Voir tout" })).toBeVisible();
   }
 }
@@ -1375,7 +1375,7 @@ async function dashboardGeometry(page: import("@playwright/test").Page) {
         return follows(detailsElement, shortcuts) && follows(shortcuts ?? detailsElement, access);
       })(),
       expiredPending: expiredElement.getAttribute("aria-busy") === "true",
-      overduePending: Boolean(document.querySelector('section[aria-label="Paiements en retard"][aria-busy="true"]')),
+      overduePending: Boolean(document.querySelector('section[aria-label="À encaisser en retard"][aria-busy="true"]')),
     };
   }, MEMBER_SEARCH_SELECTOR);
 }
