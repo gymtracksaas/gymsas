@@ -1158,7 +1158,9 @@ paths:
                   - $ref: "#/components/schemas/CredentialGateError"
                   - $ref: "#/components/schemas/GymExportError"
         "409":
-          description: Another export of this gym is running (GYM_EXPORT_RUNNING)
+          description: >-
+            Another export of this gym is running (GYM_EXPORT_RUNNING), or a
+            member import undo removed members during this export (GYM_EXPORT_OUTDATED)
           headers: *cache
           content:
             application/json:
@@ -2331,7 +2333,7 @@ components:
     GymHistoryEntry:
       type: object
       additionalProperties: false
-      required: [id, action, category, createdAt, siteId, actor, member, target, membershipId, amountMinor, reason, changes, erasedFields, permissions, sites, duplicateCodes, messageText, membershipTerms, importSummary, importResult]
+      required: [id, action, category, createdAt, siteId, actor, member, target, membershipId, amountMinor, reason, changes, erasedFields, permissions, sites, duplicateCodes, messageText, membershipTerms, importSummary, importResult, importUndo]
       properties:
         id: { $ref: "#/components/schemas/Uuid" }
         action: { type: string, description: Event type. Later versions may add values. }
@@ -2443,6 +2445,14 @@ components:
             refused: { type: integer, minimum: 0, maximum: 100000 }
             skipped: { type: integer, minimum: 0, maximum: 100000 }
             waiting: { type: integer, minimum: 0, maximum: 100000 }
+        importUndo:
+          type: [object, "null"]
+          additionalProperties: false
+          description: Member counts of an undone member import, null for any other action. No personal value is kept.
+          required: [removed, kept]
+          properties:
+            removed: { type: integer, minimum: 0, maximum: 100000 }
+            kept: { type: integer, minimum: 0, maximum: 100000 }
     GymHistory:
       type: object
       additionalProperties: false
@@ -3973,7 +3983,7 @@ components:
       properties:
         statusCode: { type: integer, enum: [403, 409, 413] }
         error: { type: string }
-        code: { type: string, enum: [REAUTH_REQUIRED, GYM_EXPORT_RUNNING, GYM_EXPORT_TOO_LARGE] }
+        code: { type: string, enum: [REAUTH_REQUIRED, GYM_EXPORT_RUNNING, GYM_EXPORT_OUTDATED, GYM_EXPORT_TOO_LARGE] }
         message: { type: string }
     Error:
       type: object

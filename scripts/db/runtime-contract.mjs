@@ -298,6 +298,13 @@ reviewedSelectColumns['20261229223000'] = {
 };
 reviewedSelectColumns['20261229231037'] = reviewedSelectColumns['20261229223000'];
 reviewedSelectColumns['20261229233000'] = reviewedSelectColumns['20261229231037'];
+reviewedSelectColumns['20261230003000'] = {
+  ...reviewedSelectColumns['20261229233000'],
+  'app.member_import_drafts': [
+    ...reviewedSelectColumns['20261229233000']['app.member_import_drafts'],
+    'last_saved_at', 'undo_started_at', 'undone_at', 'undo_removed_count', 'undo_kept_count',
+  ],
+};
 
 /**
  * The reviewed column-scoped SELECT pins of one catalog version.

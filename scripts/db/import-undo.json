@@ -1,0 +1,51 @@
+{
+  "keeps": {
+    "app.member_archive_events": {
+      "reason": "archive",
+      "why": "Archive events are kept history and archive the member from undo removal."
+    },
+    "app.member_reminders": {
+      "reason": "message",
+      "why": "Confirmed reminders keep the member and the membership they reference."
+    },
+    "app.member_site_moves": {
+      "reason": "move",
+      "why": "A site move keeps the member so transfer history remains valid."
+    },
+    "app.membership_periods": {
+      "reason": "payment",
+      "why": "Periods are financial records and keep the member."
+    },
+    "app.site_closure_extension_days": {
+      "reason": "group",
+      "why": "Applied closure extension days belong to a kept extension and membership."
+    },
+    "app.site_closure_extension_periods": {
+      "reason": "group",
+      "why": "Changed closure extension periods belong to a kept extension and membership."
+    },
+    "app.site_closure_extensions": {
+      "reason": "group",
+      "why": "A closure extension keeps the member even after the closure is undone."
+    },
+    "private.audit_events": {
+      "reason": "edit",
+      "why": "A visible member history event keeps the member as edited."
+    }
+  },
+  "removed-with-member": {
+    "app.member_import_rows": {
+      "why": "The draft rows are deleted before the member, including refused duplicates."
+    },
+    "app.memberships": {
+      "why": "Clean imported memberships are deleted before their customers."
+    },
+    "private.audit_event_personal_values": {
+      "why": "Protected personal history values cascade from the customer row."
+    },
+    "private.member_auto_archive_work": {
+      "why": "Pending archive work cascades from the customer row."
+    }
+  },
+  "not-personal": {}
+}

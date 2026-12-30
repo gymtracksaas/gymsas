@@ -1,6 +1,7 @@
 const messages = new Map([
   ["REAUTH_REQUIRED", "Mot de passe incorrect. Réessayez."],
   ["GYM_EXPORT_RUNNING", "Un export de cette salle est déjà en cours. Réessayez dans une minute."],
+  ["GYM_EXPORT_OUTDATED", "Un import a été annulé pendant la préparation. Préparez un nouvel export."],
   ["GYM_EXPORT_TOO_LARGE", "Les données de votre salle sont trop volumineuses pour ce fichier. Contactez GymTrack."],
   ["FORBIDDEN", "Seul le propriétaire de la salle peut exporter ses données."],
 ]);

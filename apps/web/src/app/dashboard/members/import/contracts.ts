@@ -78,6 +78,8 @@ const IMPORT_ERROR_MESSAGES: Record<string, string> = {
   IMPORT_DRAFT_NOT_EDITABLE: "Ce brouillon n’est plus modifiable : un import a déjà commencé ou il a été annulé.",
   IMPORT_SELECTION_EMPTY: "Sélectionnez au moins une ligne prête à importer.",
   IMPORT_SELECTION_LIMIT_REACHED: "Trop de lignes sélectionnées : choisissez au plus autant de lignes que de places disponibles.",
+  IMPORT_UNDO_EXPIRED: "Le délai de 24 heures pour annuler cet import est dépassé.",
+  BUSINESS_CONFLICT: "L’opération est impossible pour le moment. Actualisez le résultat puis réessayez.",
   INVALID_MEMBER_PHONE: "Téléphone invalide. Saisissez un numéro marocain ou international valide.",
   INVALID_MEMBER_EMAIL: "E-mail invalide. Vérifiez l’adresse saisie.",
   VALIDATION_ERROR: "Certaines valeurs sont invalides. Vérifiez la ligne puis réessayez.",
@@ -423,6 +425,43 @@ export interface MemberImportResultCounts {
   waiting: number;
 }
 
+export type MemberImportUndoState = "none" | "available" | "started" | "done";
+export type MemberImportUndoReason = "payment" | "archive" | "move" | "message" | "group" | "edit";
+
+export const MEMBER_IMPORT_UNDO_REASON_LABELS: Record<MemberImportUndoReason, string> = {
+  payment: "Paiement ou abonnement ajouté",
+  archive: "Archivé",
+  move: "Changé de site",
+  message: "Message envoyé",
+  group: "Modifié par une action de groupe",
+  edit: "Modifié",
+};
+
+const MEMBER_IMPORT_UNDO_REASONS = Object.keys(MEMBER_IMPORT_UNDO_REASON_LABELS) as MemberImportUndoReason[];
+
+export interface MemberImportUndo {
+  state: MemberImportUndoState;
+  availableUntil: string | null;
+  removed: number;
+  kept: number;
+}
+
+export interface MemberImportUndoMember {
+  memberCode: number;
+  fullName: string;
+  savedAt: string;
+  reason: MemberImportUndoReason | null;
+}
+
+export interface MemberImportUndoPreview {
+  state: "available" | "started" | "done";
+  removable: number;
+  kept: number;
+  keptByReason: Record<MemberImportUndoReason, number>;
+  members: MemberImportUndoMember[];
+  hasMore: boolean;
+}
+
 export interface MemberImportResult {
   draftId: string;
   siteId: string;
@@ -431,6 +470,7 @@ export interface MemberImportResult {
   running: boolean;
   canContinue: boolean;
   blockedReason: MemberImportBlockedReason | null;
+  undo?: MemberImportUndo;
   confirmedAt: string;
   expiresAt: string;
   expired: boolean;
@@ -517,6 +557,68 @@ function parseDraftFreePlaces(value: unknown): ImportDraftFreePlaces | null {
   return { memberLimit, membersUsed, freePlaces };
 }
 
+const UNDO_STATES = new Set<string>(["none", "available", "started", "done"]);
+const UNDO_PREVIEW_STATES = new Set<string>(["available", "started", "done"]);
+const UNDO_REASON_SET = new Set<string>(MEMBER_IMPORT_UNDO_REASONS);
+
+function isUndoReason(value: unknown): value is MemberImportUndoReason {
+  return typeof value === "string" && UNDO_REASON_SET.has(value);
+}
+
+function parseUndo(value: unknown): MemberImportUndo | null {
+  if (!isRecord(value)) return null;
+  const { state, availableUntil, removed, kept } = value;
+  if (typeof state !== "string" || !UNDO_STATES.has(state)) return null;
+  if (availableUntil !== null && !isIsoInstant(availableUntil)) return null;
+  if (!isCount(removed) || !isCount(kept) || removed > 2000 || kept > 2000) return null;
+  if (state === "available" && availableUntil === null) return null;
+  if ((state === "none" || state === "done") && availableUntil !== null) return null;
+  return {
+    state: state as MemberImportUndoState,
+    availableUntil,
+    removed,
+    kept,
+  };
+}
+
+function parseUndoMember(value: unknown): MemberImportUndoMember | null {
+  if (!isRecord(value)) return null;
+  const { memberCode, fullName, savedAt, reason } = value;
+  if (!isCount(memberCode) || memberCode < 1 || !isText(fullName) || !fullName.trim()
+    || !isIsoInstant(savedAt) || (reason !== null && !isUndoReason(reason))) return null;
+  return { memberCode, fullName, savedAt, reason };
+}
+
+export function validateMemberImportUndoPreview(value: unknown): MemberImportUndoPreview | null {
+  if (!isRecord(value)) return null;
+  const { state, removable, kept, keptByReason, members, hasMore } = value;
+  if (typeof state !== "string" || !UNDO_PREVIEW_STATES.has(state)) return null;
+  if (!isCount(removable) || !isCount(kept) || removable > 2000 || kept > 2000) return null;
+  if (!isRecord(keptByReason)
+    || Object.keys(keptByReason).length !== MEMBER_IMPORT_UNDO_REASONS.length) return null;
+  const counts = {} as Record<MemberImportUndoReason, number>;
+  for (const reason of MEMBER_IMPORT_UNDO_REASONS) {
+    const count = keptByReason[reason];
+    if (!isCount(count) || count > 2000) return null;
+    counts[reason] = count;
+  }
+  if (!Array.isArray(members) || members.length > 50 || typeof hasMore !== "boolean") return null;
+  const parsedMembers: MemberImportUndoMember[] = [];
+  for (const member of members) {
+    const parsed = parseUndoMember(member);
+    if (!parsed) return null;
+    parsedMembers.push(parsed);
+  }
+  return {
+    state: state as MemberImportUndoPreview["state"],
+    removable,
+    kept,
+    keptByReason: counts,
+    members: parsedMembers,
+    hasMore,
+  };
+}
+
 export function validateMemberImportResult(value: unknown): MemberImportResult | null {
   if (!isRecord(value)) return null;
   const {
@@ -528,6 +630,12 @@ export function validateMemberImportResult(value: unknown): MemberImportResult |
   if (typeof running !== "boolean" || typeof canContinue !== "boolean"
     || typeof expired !== "boolean" || typeof refusedCsvAvailable !== "boolean") return null;
   if (blockedReason !== null && (typeof blockedReason !== "string" || !IMPORT_BLOCKED_REASONS.has(blockedReason))) return null;
+  let undo: MemberImportUndo | undefined;
+  if (value.undo !== undefined) {
+    const parsed = parseUndo(value.undo);
+    if (!parsed) return null;
+    undo = parsed;
+  }
   if (!isIsoInstant(confirmedAt) || !isIsoInstant(expiresAt)) return null;
   const previewCounts = parseDraftCounts(value.previewCounts);
   const freePlaces = parseDraftFreePlaces(value.freePlaces);
@@ -544,6 +652,7 @@ export function validateMemberImportResult(value: unknown): MemberImportResult |
     running,
     canContinue,
     blockedReason: blockedReason as MemberImportBlockedReason | null,
+    ...(undo ? { undo } : {}),
     confirmedAt,
     expiresAt,
     expired,

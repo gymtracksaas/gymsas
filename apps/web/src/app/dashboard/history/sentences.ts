@@ -167,6 +167,12 @@ function actionWords(entry: HistoryEntry, sites: readonly { id: string; name: st
       if (result.waiting > 0) extras.push(`${result.waiting} ligne${plural(result.waiting)} en attente`);
       return `a importé ${result.imported} membre${plural(result.imported)}${extras.length ? ` (${extras.join(", ")})` : ""}`;
     }
+    case "member_import.undone": {
+      const undo = entry.importUndo;
+      if (!undo) return "a annulé un import de membres";
+      const plural = (count: number) => (count > 1 ? "s" : "");
+      return `a annulé un import : ${undo.removed} membre${plural(undo.removed)} retiré${plural(undo.removed)}, ${undo.kept} conservé${plural(undo.kept)}`;
+    }
     case "membership.updated":
       return `a modifié l’abonnement ${ofMember(entry)}`;
     case "membership.import_corrected": {
@@ -279,6 +285,10 @@ export function historyDetails(entry: HistoryEntry, sites: readonly { id: string
     add("Lignes refusées", String(entry.importResult.refused));
     add("Lignes ignorées", String(entry.importResult.skipped));
     add("Lignes en attente", String(entry.importResult.waiting));
+  }
+  if (entry.importUndo) {
+    add("Membres retirés", String(entry.importUndo.removed));
+    add("Membres conservés", String(entry.importUndo.kept));
   }
   add(created ? "Autorisations" : "Autorisations ajoutées", permissionNames(entry.permissions?.added ?? []));
   add("Autorisations retirées", permissionNames(entry.permissions?.removed ?? []));

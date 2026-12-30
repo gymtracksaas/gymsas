@@ -55,5 +55,6 @@ export const memberReminders = pgSchema('app').table(
       foreignColumns: [membershipPeriods.id],
     }).onDelete('restrict'),
     index('member_reminders_customer_idx').on(t.organizationId, t.customerId, t.sentAt.desc()),
+    index('member_reminders_membership_idx').on(t.membershipId).where(sql`${t.membershipId} IS NOT NULL`),
   ],
 );

@@ -204,6 +204,33 @@ export class MemberImportsController {
     return this.drafts.getImportResult(user, organizationId, draftId);
   }
 
+  @Get('drafts/:draftId/undo-preview')
+  @CredentialGateInTransaction()
+  getImportUndoPreview(
+    @CurrentUser() user: AuthenticatedUser,
+    @Headers('x-organization-id') organizationId: unknown,
+    @Param('draftId') draftId: unknown,
+    @Query('group') group: unknown,
+    @Query('after') after: unknown,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    this.privateNoStore(response);
+    return this.drafts.getImportUndoPreview(user, organizationId, draftId, group, after);
+  }
+
+  @Post('drafts/:draftId/undo')
+  @HttpCode(200)
+  @CredentialGateInTransaction()
+  undoImport(
+    @CurrentUser() user: AuthenticatedUser,
+    @Headers('x-organization-id') organizationId: unknown,
+    @Param('draftId') draftId: unknown,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    this.privateNoStore(response);
+    return this.drafts.undoImport(user, organizationId, draftId);
+  }
+
   @Get('drafts/:draftId/refused.csv')
   @CredentialGateInService()
   async refusedRowsCsv(

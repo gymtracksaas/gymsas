@@ -29,9 +29,10 @@ describe('canonical customer SQL mapping', () => {
         'photo_version',
         'member_code',
         'archived_at',
+        'import_draft_id',
       ],
-      2,
-      6,
+      3,
+      7,
       5,
     ],
     [
@@ -159,7 +160,7 @@ describe('canonical customer SQL mapping', () => {
       ['member_reminders_customer_fkey', 'restrict'], ['member_reminders_membership_fkey', 'restrict'],
       ['member_reminders_period_fkey', 'restrict'],
     ]);
-    expect(config.indexes.map((item) => item.config.name)).toEqual(['member_reminders_customer_idx']);
+    expect(config.indexes.map((item) => item.config.name)).toEqual(['member_reminders_customer_idx', 'member_reminders_membership_idx']);
   });
   it('maps the message texts of a gym', () => {
     const config = getTableConfig(organizationMessageTexts);

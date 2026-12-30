@@ -6,6 +6,7 @@ import {
   importDraftErrorMessage,
   importDraftSelectionMessage,
   importErrorMessage,
+  MEMBER_IMPORT_UNDO_REASON_LABELS,
   normalizeClientDate,
   normalizeClientPhone,
   validateImportDraftCancelResult,
@@ -17,6 +18,7 @@ import {
   validateImportDraftSelectionResult,
   validateImportInspectResponse,
   validateMemberImportResult,
+  validateMemberImportUndoPreview,
 } from "./contracts.ts";
 
 describe("Member import web contracts (Issue #810)", () => {
@@ -306,5 +308,109 @@ describe("Member import confirmation web contracts (Issue #812)", () => {
 
   it("explains an empty selection in French", () => {
     assert.match(importDraftErrorMessage("IMPORT_SELECTION_EMPTY"), /Sélectionnez au moins une ligne/);
+  });
+});
+
+describe("Member import undo web contracts (Issue #814)", () => {
+  const draftId = "11111111-1111-4111-8111-111111111111";
+  const siteId = "22222222-2222-4222-8222-222222222222";
+  const previewCounts = { total: 20, ready: 20, duplicate: 0, error: 0, skipped: 0, corrected: 0, selected: 20 };
+  const result = {
+    draftId,
+    siteId,
+    siteName: "Marina",
+    status: "imported",
+    running: false,
+    canContinue: false,
+    blockedReason: null,
+    undo: { state: "available", availableUntil: "2026-12-30T10:00:00.000Z", removed: 0, kept: 0 },
+    confirmedAt: "2026-12-29T02:00:00.000Z",
+    expiresAt: "2027-01-05T02:00:00.000Z",
+    expired: false,
+    previewCounts,
+    counts: { imported: 20, refused: 0, skipped: 0, waiting: 0 },
+    freePlaces: { memberLimit: 20, membersUsed: 20, freePlaces: 0 },
+    refusedCsvAvailable: false,
+  };
+  const undoMember = {
+    memberCode: 100,
+    fullName: "Amina B",
+    savedAt: "2026-12-29T02:00:00.000Z",
+    reason: "payment",
+  };
+  const preview = {
+    state: "available",
+    removable: 19,
+    kept: 1,
+    keptByReason: { payment: 1, archive: 0, move: 0, message: 0, group: 0, edit: 0 },
+    members: [undoMember],
+    hasMore: false,
+  };
+
+  it("keeps results without undo valid and validates every undo state", () => {
+    const { undo, ...legacy } = result;
+    assert.deepEqual(validateMemberImportResult(legacy), legacy);
+    for (const [state, availableUntil] of [
+      ["none", null], ["available", "2026-12-30T10:00:00.000Z"], ["started", "2026-12-30T10:00:00.000Z"], ["started", null], ["done", null],
+    ]) {
+      const value = { ...result, undo: { state, availableUntil, removed: 190, kept: 10 } };
+      assert.deepEqual(validateMemberImportResult(value), value, state);
+    }
+    for (const invalid of [
+      { ...result, undo: null },
+      { ...result, undo: { state: "pending", availableUntil: null, removed: 0, kept: 0 } },
+      { ...result, undo: { state: "available", availableUntil: null, removed: 0, kept: 0 } },
+      { ...result, undo: { state: "none", availableUntil: "2026-12-30T10:00:00.000Z", removed: 0, kept: 0 } },
+      { ...result, undo: { state: "done", availableUntil: null, removed: -1, kept: 0 } },
+      { ...result, undo: { state: "done", availableUntil: null, removed: 0, kept: 2001 } },
+      { ...result, undo: { state: "done", availableUntil: "2026-12-30T10:00:00.000+01:00", removed: 0, kept: 0 } },
+    ]) assert.equal(validateMemberImportResult(invalid), null, JSON.stringify(invalid));
+  });
+
+  it("validates undo previews and pages of kept or removed members", () => {
+    assert.deepEqual(validateMemberImportUndoPreview(preview), preview);
+    assert.deepEqual(validateMemberImportUndoPreview({
+      ...preview,
+      state: "started",
+      members: [{ ...undoMember, reason: null }],
+      hasMore: true,
+    }), {
+      ...preview,
+      state: "started",
+      members: [{ ...undoMember, reason: null }],
+      hasMore: true,
+    });
+    for (const reason of Object.keys(MEMBER_IMPORT_UNDO_REASON_LABELS)) {
+      assert.equal(validateMemberImportUndoPreview({
+        ...preview,
+        members: [{ ...undoMember, reason }],
+      })?.members[0].reason, reason);
+    }
+    for (const invalid of [
+      null, {}, { ...preview, state: "expired" },
+      { ...preview, removable: -1 }, { ...preview, kept: 2001 },
+      { ...preview, keptByReason: { ...preview.keptByReason, payment: 1.5 } },
+      { ...preview, keptByReason: { ...preview.keptByReason, unknown: 0 } },
+      { ...preview, members: [{ ...undoMember, memberCode: 0 }] },
+      { ...preview, members: [{ ...undoMember, fullName: "  " }] },
+      { ...preview, members: [{ ...undoMember, savedAt: "2026-12-29" }] },
+      { ...preview, members: [{ ...undoMember, reason: "unknown" }] },
+      { ...preview, members: Array.from({ length: 51 }, () => undoMember) },
+      { ...preview, hasMore: "no" },
+    ]) assert.equal(validateMemberImportUndoPreview(invalid), null, JSON.stringify(invalid));
+  });
+
+  it("names each reason and explains the undo expiry in French", () => {
+    assert.deepEqual(MEMBER_IMPORT_UNDO_REASON_LABELS, {
+      payment: "Paiement ou abonnement ajouté",
+      archive: "Archivé",
+      move: "Changé de site",
+      message: "Message envoyé",
+      group: "Modifié par une action de groupe",
+      edit: "Modifié",
+    });
+    assert.match(importDraftErrorMessage("IMPORT_UNDO_EXPIRED"), /24 heures/);
+    assert.match(importDraftErrorMessage("BUSINESS_CONFLICT"), /Actualisez le résultat/);
+    assert.match(importDraftErrorMessage("ORGANIZATION_NOT_ACTIVE"), /pas active/);
   });
 });

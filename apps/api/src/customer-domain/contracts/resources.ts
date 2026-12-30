@@ -29,6 +29,7 @@ export function publicMemberNames(row: {
   };
 }
 
+export type MemberRow = Omit<typeof customers.$inferSelect, 'importDraftId'>;
 export type Member = Pick<
   typeof customers.$inferSelect,
   | 'id'
@@ -92,7 +93,7 @@ function withPublicTimestamps<T extends { createdAt: Date; updatedAt: Date }>(
  * from the row, so an internal column or any other row property can never
  * reach the API response.
  */
-export function toMember(row: typeof customers.$inferSelect): Member {
+export function toMember(row: MemberRow): Member {
   return {
     id: row.id,
     organizationId: row.organizationId,

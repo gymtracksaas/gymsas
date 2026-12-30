@@ -106,14 +106,15 @@ describe('member import drafts on real PostgreSQL', () => {
   }, 180_000);
 
   afterEach(async () => {
+    await admin`DELETE FROM app.member_import_rows WHERE organization_id IN (${gym.org}, ${otherGym.org})`;
     await admin`DELETE FROM app.staff_notifications WHERE organization_id IN (${gym.org}, ${otherGym.org})`;
-    await admin`DELETE FROM app.member_import_drafts WHERE organization_id IN (${gym.org}, ${otherGym.org})`;
     await admin`DELETE FROM private.audit_event_personal_values
       WHERE event_id IN (SELECT id FROM private.audit_events WHERE organization_id IN (${gym.org}, ${otherGym.org}))`;
     await admin`DELETE FROM private.audit_events WHERE organization_id IN (${gym.org}, ${otherGym.org})`;
     await admin`DELETE FROM app.gym_subscriptions WHERE organization_id IN (${gym.org}, ${otherGym.org})`;
     await admin`DELETE FROM app.memberships WHERE organization_id IN (${gym.org}, ${otherGym.org})`;
     await admin`DELETE FROM app.customers WHERE organization_id IN (${gym.org}, ${otherGym.org})`;
+    await admin`DELETE FROM app.member_import_drafts WHERE organization_id IN (${gym.org}, ${otherGym.org})`;
     await admin`DELETE FROM app.membership_plans
       WHERE organization_id IN (${gym.org}, ${otherGym.org}) AND lower(btrim(name)) <> 'mensuel'`;
   });
@@ -1043,6 +1044,8 @@ describe('member import drafts on real PostgreSQL', () => {
     auth(token, targetGym.org).post(`/member-imports/drafts/${draftId}/continue`);
   const importResult = (targetGym: Gym, token: string, draftId: string) =>
     auth(token, targetGym.org).get(`/member-imports/drafts/${draftId}/result`);
+  const importUndoPreview = (targetGym: Gym, token: string, draftId: string) =>
+    auth(token, targetGym.org).get(`/member-imports/drafts/${draftId}/undo-preview`);
   const importCsv = (targetGym: Gym, token: string, draftId: string) =>
     auth(token, targetGym.org).get(`/member-imports/drafts/${draftId}/refused.csv`);
   const isoInstant = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
@@ -1209,7 +1212,13 @@ describe('member import drafts on real PostgreSQL', () => {
       expect(afterRepeat).toEqual({ total: 201, imported: 200 });
       expect(await financial()).toEqual(before);
     } finally {
-      if (draftId) await admin`DELETE FROM app.member_import_drafts WHERE id = ${draftId}`;
+      if (draftId) {
+        await admin`DELETE FROM app.member_import_rows WHERE draft_id = ${draftId}`;
+        await admin`DELETE FROM app.memberships
+          WHERE customer_id IN (SELECT id FROM app.customers WHERE import_draft_id = ${draftId})`;
+        await admin`DELETE FROM app.customers WHERE import_draft_id = ${draftId}`;
+        await admin`DELETE FROM app.member_import_drafts WHERE id = ${draftId}`;
+      }
     }
   });
 
@@ -1242,6 +1251,21 @@ describe('member import drafts on real PostgreSQL', () => {
       freePlaces: { memberLimit: 15, membersUsed: 15, freePlaces: 0 },
       refusedCsvAvailable: false,
     });
+    expect(confirmed.body.undo).toMatchObject({ state: 'available', removed: 0, kept: 0 });
+    expect(confirmed.body.undo.availableUntil).toMatch(isoInstant);
+    const preview = await importUndoPreview(gym, gym.owner, draftId)
+      .query({ group: 'removable', after: '0' }).expect(200);
+    expect(preview.body).toMatchObject({
+      state: 'available', removable: 15, kept: 0,
+      keptByReason: { payment: 0, archive: 0, move: 0, message: 0, group: 0, edit: 0 },
+      hasMore: false,
+    });
+    expect(preview.body.members).toHaveLength(15);
+    expect(preview.body.members[0]).toMatchObject({ fullName: 'Membre 1', reason: null });
+    expect(Date.parse(confirmed.body.undo.availableUntil) - Date.parse(preview.body.members[0].savedAt))
+      .toBe(86_400_000);
+    await importUndoPreview(gym, gym.owner, draftId).query({ group: 'kept', after: '-1' }).expect(400);
+    await importUndoPreview(gym, gym.owner, draftId).query({ group: 'other', after: '0' }).expect(400);
     expect(confirmed.body.confirmedAt).toMatch(isoInstant);
     expect(confirmed.body.expiresAt).toMatch(isoInstant);
     expect(Date.parse(confirmed.body.expiresAt) - Date.parse(confirmed.body.confirmedAt)).toBe(7 * 24 * 60 * 60 * 1000);
@@ -1276,6 +1300,7 @@ describe('member import drafts on real PostgreSQL', () => {
     expect(await admin`SELECT id FROM private.audit_events WHERE organization_id = ${gym.org} AND event_type = 'member_import.imported'`).toHaveLength(0);
 
     const blockedContinue = await continueImport(gym, gym.owner, draftId).expect(200);
+    expect(blockedContinue.body.undo).toEqual(confirmed.body.undo);
     expect(blockedContinue.body).toMatchObject({
       counts: { imported: 15, refused: 0, skipped: 0, waiting: 5 },
       blockedReason: 'MEMBER_LIMIT_REACHED', canContinue: false,
@@ -1293,6 +1318,7 @@ describe('member import drafts on real PostgreSQL', () => {
     });
 
     const continued = await continueImport(gym, gym.owner, draftId).expect(200);
+    expect(Date.parse(continued.body.undo.availableUntil)).toBeGreaterThan(Date.parse(confirmed.body.undo.availableUntil));
     expect(continued.body).toMatchObject({
       draftId, status: 'imported', running: false, canContinue: false, blockedReason: null,
       expired: false, confirmedAt, expiresAt,

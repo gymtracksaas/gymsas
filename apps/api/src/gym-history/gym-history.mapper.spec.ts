@@ -63,6 +63,7 @@ describe('gym history mapper', () => {
       messageText: null,
       importSummary: null,
       importResult: null,
+      importUndo: null,
     });
   });
 
@@ -199,6 +200,31 @@ describe('gym history mapper', () => {
         memberId: null, metadata,
       }))?.importResult).toBeNull();
     }
+  });
+
+  it('shows only the removed and kept counts of an undone import', () => {
+    const undo = { removed: 190, kept: 10 };
+    const entry = historyEntry(row({
+      action: 'member_import.undone', resourceType: 'member_import', resourceId: siteId,
+      memberId: null, memberCode: null, liveMemberCode: null, memberName: null,
+      targetName: null, metadata: { ...undo, fullName: 'Amina', phone: '+212600000001' },
+    }));
+    expect(entry).toMatchObject({
+      action: 'member_import.undone',
+      target: { type: 'member_import', id: siteId, name: null },
+      member: null, importSummary: null, importResult: null, importUndo: undo,
+    });
+    expect(JSON.stringify(entry)).not.toContain('Amina');
+    for (const metadata of [null, {}, { ...undo, removed: '190' }, { ...undo, kept: -1 },
+      { ...undo, removed: 2.5 }, { ...undo, kept: 100001 }]) {
+      expect(historyEntry(row({
+        action: 'member_import.undone', resourceType: 'member_import', resourceId: siteId,
+        memberId: null, metadata,
+      }))?.importUndo).toBeNull();
+    }
+    expect(historyEntry(row({
+      action: 'member_import.undone', resourceType: 'member',
+    }))?.importUndo).toBeNull();
   });
 
   it('shows automatic archive and keep lines', () => {

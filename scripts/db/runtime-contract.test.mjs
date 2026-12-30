@@ -310,6 +310,13 @@ selectedColumns['20261229223000'] = {
 };
 selectedColumns['20261229231037'] = selectedColumns['20261229223000'];
 selectedColumns['20261229233000'] = selectedColumns['20261229231037'];
+selectedColumns['20261230003000'] = {
+  ...selectedColumns['20261229233000'],
+  'app.member_import_drafts': [
+    ...selectedColumns['20261229233000']['app.member_import_drafts'],
+    'last_saved_at', 'undo_started_at', 'undone_at', 'undo_removed_count', 'undo_kept_count',
+  ],
+};
 
 test('financial indexes and policy changes retain all reviewed column grants', () => {
   const before = reviewedSelectColumnsFor('20261212095226');

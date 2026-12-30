@@ -1108,6 +1108,7 @@ describe('telemetry trace trust boundary', () => {
       ['web.members.create', 'POST', '/members'],
       ['web.deadlines.renew', 'POST', '/membership-deadlines/:id/renewal'],
       ['web.payments.collect', 'POST', '/payments'],
+      ['web.memberimports.undo', 'POST', '/member-imports/drafts/:draftId/undo'],
       ['web.payments.reverse', 'POST', '/payments/:id/reversals'],
       ['web.staff.create', 'POST', '/staff'],
       ['web.staff.deactivate', 'POST', '/staff/:id/deactivate'],

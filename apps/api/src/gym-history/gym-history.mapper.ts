@@ -106,6 +106,10 @@ type HistoryEntry = {
     skipped: number;
     waiting: number;
   } | null;
+  importUndo: {
+    removed: number;
+    kept: number;
+  } | null;
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -232,6 +236,14 @@ function importResult(type: HistoryTargetType, metadata: Record<string, unknown>
   return { imported, refused, skipped, waiting };
 }
 
+function importUndo(type: HistoryTargetType, metadata: Record<string, unknown>): HistoryEntry['importUndo'] {
+  if (type !== 'member_import') return null;
+  const removed = importCount(metadata, 'removed');
+  const kept = importCount(metadata, 'kept');
+  if (removed === null || kept === null) return null;
+  return { removed, kept };
+}
+
 function entryMember(row: HistoryRow): HistoryEntry['member'] {
   if (row.memberId === null) return null;
   return {
@@ -272,5 +284,6 @@ export function historyEntry(row: HistoryRow): HistoryEntry | null {
     messageText: messageText(type, metadata),
     importSummary: importSummary(type, metadata),
     importResult: importResult(type, metadata),
+    importUndo: importUndo(type, metadata),
   };
 }

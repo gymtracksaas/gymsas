@@ -46,6 +46,7 @@ test("the export route returns only the code of a refusal", async () => {
 test("each refusal tells the owner what to do", () => {
   assert.match(exportFailureMessage(403, { code: "REAUTH_REQUIRED" }), /^Mot de passe incorrect/);
   assert.match(exportFailureMessage(409, { code: "GYM_EXPORT_RUNNING" }), /déjà en cours/);
+  assert.match(exportFailureMessage(409, { code: "GYM_EXPORT_OUTDATED" }), /import a été annulé.*nouvel export/);
   assert.match(exportFailureMessage(413, { code: "GYM_EXPORT_TOO_LARGE" }), /trop volumineuses/);
   assert.match(exportFailureMessage(403, { code: "FORBIDDEN" }), /Seul le propriétaire/);
   assert.match(exportFailureMessage(401, { code: "UNAUTHENTICATED" }), /Reconnectez-vous/);

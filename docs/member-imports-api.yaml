@@ -10,8 +10,10 @@ info:
     confirmed rows are deleted 7 days after confirmation while counts stay
     available. A dated row with one matching active plan becomes an imported
     membership with no period, payment or debt; other rows create members
-    without a membership. All operations require a verified Supabase JWT and
-    the X-Organization-Id header.
+    without a membership. The owner who created the import can undo untouched
+    imported members until the earlier of 24 hours after the last saved member
+    and 192 hours after confirmation. All operations require a verified Supabase
+    JWT and the X-Organization-Id header.
 security:
   - bearerAuth: []
 paths:
@@ -249,10 +251,60 @@ paths:
       operationId: getMemberImportResult
       description: >-
         Reads the confirmed import's status, frozen previewCounts, live counts,
-        free places, fixed expiry and any blocked reason. An expired confirmed
-        import returns its kept counts and expiresAt, reports expired and
-        blockedReason IMPORT_EXPIRED, and deletes its remaining rows when no run
-        lease is active. Reads never start or resume an import.
+        free places, fixed expiry, undo state and any blocked reason. An expired
+        confirmed import returns its kept counts and expiresAt, reports expired
+        and blockedReason IMPORT_EXPIRED, and deletes its remaining rows when no
+        run lease is active. Reads never start or resume an import or an undo.
+      responses:
+        '200': { $ref: '#/components/responses/ImportResult' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '500': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
+  /member-imports/drafts/{draftId}/undo-preview:
+    parameters:
+      - $ref: '#/components/parameters/Organization'
+      - $ref: '#/components/parameters/DraftId'
+    get:
+      operationId: previewMemberImportUndo
+      description: >-
+        Lists the members of the confirmed import that would be removed and
+        those that stay with a reason. Read-only. Answers 403 when the caller is
+        not the live owner, 404 when the draft is missing or was created by
+        another owner, 409 ORGANIZATION_NOT_ACTIVE when the gym is inactive and
+        409 IMPORT_UNDO_EXPIRED after the undo deadline.
+      parameters:
+        - $ref: '#/components/parameters/UndoGroup'
+        - $ref: '#/components/parameters/UndoAfter'
+      responses:
+        '200': { $ref: '#/components/responses/UndoPreview' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '500': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
+  /member-imports/drafts/{draftId}/undo:
+    parameters:
+      - $ref: '#/components/parameters/Organization'
+      - $ref: '#/components/parameters/DraftId'
+    post:
+      operationId: undoMemberImport
+      description: >-
+        Removes untouched members of the confirmed import in groups of at most
+        200, one short transaction per group and at most 11 groups per call.
+        Returns the current result. A repeat or concurrent call returns the
+        same result without a second history line or notification. Answers 403
+        when the caller is not the live owner, 404 when the draft is missing or
+        was created by another owner, 409 ORGANIZATION_NOT_ACTIVE when the gym
+        is inactive, 409 BUSINESS_CONFLICT while the import runs and 409
+        IMPORT_UNDO_EXPIRED after the undo deadline. If the gym is suspended or
+        the deadline passes between groups, returns the result with undo.state
+        started and the removed count so far.
       responses:
         '200': { $ref: '#/components/responses/ImportResult' }
         '400': { $ref: '#/components/responses/Error' }
@@ -351,6 +403,17 @@ components:
       in: path
       required: true
       schema: { type: integer, minimum: 2, maximum: 100000 }
+    UndoGroup:
+      name: group
+      in: query
+      required: false
+      schema: { type: string, enum: [kept, removable], default: kept }
+    UndoAfter:
+      name: after
+      in: query
+      required: false
+      description: Exclusive member code cursor, zero starts at the first member.
+      schema: { type: integer, minimum: 0, maximum: 2147483647, default: 0 }
   requestBodies:
     ImportFile:
       required: true
@@ -430,11 +493,17 @@ components:
         application/json:
           schema: { $ref: '#/components/schemas/DraftCancelled' }
     ImportResult:
-      description: Confirmed import result, counts, free places and fixed expiry
+      description: Confirmed import result, counts, free places, fixed expiry and undo state
       headers: { $ref: '#/components/headers/PrivateNoStore' }
       content:
         application/json:
           schema: { $ref: '#/components/schemas/MemberImportResult' }
+    UndoPreview:
+      description: Read-only preview of members to remove and members to keep
+      headers: { $ref: '#/components/headers/PrivateNoStore' }
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/MemberImportUndoPreview' }
     RefusedCsv:
       description: Refused rows CSV for correction and upload again
       headers:
@@ -485,6 +554,7 @@ components:
             - IMPORT_DRAFT_NOT_EDITABLE
             - IMPORT_SELECTION_EMPTY
             - IMPORT_SELECTION_LIMIT_REACHED
+            - IMPORT_UNDO_EXPIRED
             - SERVICE_UNAVAILABLE
             - INTERNAL_ERROR
         message: { type: string }
@@ -710,10 +780,58 @@ components:
         refused: { type: integer, minimum: 0, maximum: 2000 }
         skipped: { type: integer, minimum: 0, maximum: 2000 }
         waiting: { type: integer, minimum: 0, maximum: 2000 }
+    MemberImportUndoReason:
+      type: string
+      enum: [payment, archive, move, message, group, edit]
+    MemberImportUndo:
+      type: object
+      additionalProperties: false
+      required: [state, availableUntil, removed, kept]
+      properties:
+        state: { type: string, enum: [none, available, started, done] }
+        availableUntil: { type: [string, 'null'], format: date-time }
+        removed: { type: integer, minimum: 0, maximum: 2000 }
+        kept: { type: integer, minimum: 0, maximum: 2000 }
+    MemberImportUndoMember:
+      type: object
+      additionalProperties: false
+      required: [memberCode, fullName, savedAt, reason]
+      properties:
+        memberCode: { type: integer, minimum: 1 }
+        fullName: { type: string }
+        savedAt: { type: string, format: date-time }
+        reason:
+          oneOf:
+            - { $ref: '#/components/schemas/MemberImportUndoReason' }
+            - { type: 'null' }
+    MemberImportUndoPreview:
+      type: object
+      additionalProperties: false
+      required: [state, removable, kept, keptByReason, members, hasMore]
+      properties:
+        state: { type: string, enum: [available, started, done] }
+        removable: { type: integer, minimum: 0, maximum: 2000 }
+        kept: { type: integer, minimum: 0, maximum: 2000 }
+        keptByReason:
+          type: object
+          additionalProperties: false
+          required: [payment, archive, move, message, group, edit]
+          properties:
+            payment: { type: integer, minimum: 0, maximum: 2000 }
+            archive: { type: integer, minimum: 0, maximum: 2000 }
+            move: { type: integer, minimum: 0, maximum: 2000 }
+            message: { type: integer, minimum: 0, maximum: 2000 }
+            group: { type: integer, minimum: 0, maximum: 2000 }
+            edit: { type: integer, minimum: 0, maximum: 2000 }
+        members:
+          type: array
+          maxItems: 50
+          items: { $ref: '#/components/schemas/MemberImportUndoMember' }
+        hasMore: { type: boolean }
     MemberImportResult:
       type: object
       additionalProperties: false
-      required: [draftId, siteId, siteName, status, running, canContinue, blockedReason, confirmedAt, expiresAt, expired, previewCounts, counts, freePlaces, refusedCsvAvailable]
+      required: [draftId, siteId, siteName, status, running, canContinue, blockedReason, undo, confirmedAt, expiresAt, expired, previewCounts, counts, freePlaces, refusedCsvAvailable]
       properties:
         draftId: { type: string, format: uuid }
         siteId: { type: string, format: uuid }
@@ -724,6 +842,7 @@ components:
         blockedReason:
           type: [string, 'null']
           enum: [ORGANIZATION_NOT_ACTIVE, MEMBER_LIMIT_REACHED, IMPORT_EXPIRED, null]
+        undo: { $ref: '#/components/schemas/MemberImportUndo' }
         confirmedAt: { type: string, format: date-time }
         expiresAt: { type: string, format: date-time, description: confirmedAt plus 7 fixed days }
         expired: { type: boolean }
