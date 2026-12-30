@@ -8,6 +8,7 @@
     "app.customers": "Active and archived members with their member codes and archive state.",
     "app.gym_subscriptions": "The gym's current subscription and access dates.",
     "app.member_archive_events": "Member archive and reactivation history.",
+    "app.member_insurance_periods": "Paid insurance dates and linked payment line, including reversals.",
     "app.member_reminders": "Confirmed member reminders.",
     "app.member_site_moves": "Member transfers between the gym's sites.",
     "app.membership_periods": "Coverage dates for each membership.",

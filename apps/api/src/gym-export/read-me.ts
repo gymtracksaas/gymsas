@@ -9,6 +9,7 @@ export function readMe(gymName: string, createdAt: Date): string {
     '- abonnement-gymtrack, paiements-gymtrack, prolongations-gymtrack : votre offre GymTrack et ce que vous avez payé.',
     '- promotions : vos offres, avec les formules, la réduction, les dates, les utilisations et le montant encaissé.',
     '- membres : tous les membres, avec les membres archivés.',
+    '- assurances : les périodes payées et annulées, avec les lignes de paiement correspondantes.',
     '- abonnements, periodes : les abonnements et ce qui est dû pour chaque période.',
     '- paiements : tous les encaissements, avec les paiements annulés.',
     '  Total de la Caisse pour des dates : la somme de « Montant » avec « Reçu le » dans ces dates,',

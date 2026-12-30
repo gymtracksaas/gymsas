@@ -47,13 +47,14 @@ function foundPageValidator(organizationId: string): ResponseValidator<FoundPage
 }
 
 function searchItem(organization: MeContextOrganization, { member, matchReason }: FoundPage["found"][number]): MemberSearchItem {
-  const { id, siteId, fullName, firstName, lastName, memberCode, memberNumber, phone, status, archivedAt, membershipSummary } = member;
+  const { id, siteId, fullName, firstName, lastName, memberCode, memberNumber, phone, status, archivedAt, membershipSummary, insuranceSummary } = member;
   const timeZone = organization.sites.find((site) => site.id.toLowerCase() === siteId.toLowerCase())?.timezone;
   return {
     member: { id, siteId, fullName, firstName, lastName, memberCode, memberNumber, phone, status, archivedAt },
     siteName: memberSiteName(organization, siteId),
     matchReason,
     ...(membershipSummary === undefined ? {} : { membershipSummary }),
+    ...(insuranceSummary === undefined ? {} : { insuranceSummary }),
     canMessage: !archivedAt && organization.status === "active" && timeZone !== undefined && canRemind(membershipSummary, siteToday(timeZone)),
     canEditPhone: canEditMemberSite(organization, siteId),
     canAddMembership: !archivedAt && status === "active" && canCreateMembership(organization),

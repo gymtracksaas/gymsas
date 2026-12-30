@@ -504,6 +504,13 @@ Forms ask before discarding typed values, through
 
 - When adding or returning a member hits the plan limit (`MEMBER_LIMIT_REACHED`), the form keeps all typed fields intact and opens **Limite atteinte**. Owners see unpaid members with their last payment date, can archive a selection in one batch to free places, or follow the link to **Mon abonnement** to contact GymTrack. Non-owners never see other members or counts; they see a short French notice and **Prévenir le propriétaire**, which sends one notification per day.
 
+## Insurance
+
+- **Assurance** is a card of **Ma salle**, off by default. Type, price and conditions appear only when it is on, with an example date
+  for each type. A refused price is announced, linked to its field and focused.
+- A member without any insurance record shows nothing about insurance, in the search and on the profile.
+- The status describes today. An insurance paid in advance reads **Assurée à partir du …** until its first day.
+
 ## Gym data export
 
 - **Exporter mes données** is the last card of **Ma salle**. It also shows when the gym is suspended and the page is read-only.

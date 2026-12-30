@@ -543,10 +543,13 @@ describe('member import undo on real PostgreSQL', () => {
         VALUES (${paymentId}, ${gym.org}, ${member.customerId}, 10000, now(), ${gym.owner}, ${gym.site})`;
       await tx`INSERT INTO app.payment_lines(organization_id, payment_id, position, kind, label, amount_minor)
         VALUES (${gym.org}, ${paymentId}, 1, 'insurance', 'Assurance', 10000)`;
+      await tx`INSERT INTO app.member_insurance_periods(organization_id, customer_id, payment_id, payment_position, kind, price_minor, starts_on)
+        VALUES (${gym.org}, ${member.customerId}, ${paymentId}, 1, 'once', 10000, CURRENT_DATE)`;
     });
     await undoImport(gym, gym.owner, draftId).expect(200);
     expect(await admin`SELECT id FROM app.customers WHERE import_draft_id = ${draftId}`).toEqual([{ id: member.customerId }]);
     expect(await admin`SELECT customer_id FROM app.payments WHERE id = ${paymentId}`).toEqual([{ customer_id: member.customerId }]);
+    expect(await admin`SELECT customer_id FROM app.member_insurance_periods WHERE payment_id = ${paymentId}`).toEqual([{ customer_id: member.customerId }]);
   });
 
   it('AC5 leaves members who existed before the import byte-identical', async () => {

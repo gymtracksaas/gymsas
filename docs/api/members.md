@@ -343,3 +343,10 @@ support on top of the storage from `20261229102208`. Do not enable the flag or
 schedule the route until the deployment has applied it.
 
 For activation, checks, monitoring, recovery and rollback, see [automatic member archive operations](../production/member-auto-archive.md).
+
+
+## Paid insurance periods
+
+Migration `20261231053000_member_insurance_periods.sql` is additive. A period belongs to one member and one actual positive insurance payment line; an exclusion constraint prevents overlapping non-cancelled periods, including lifetime coverage. The payment reversal trigger marks just the period for the cancelled payment and retains its dates. No runtime insertion is granted in this issue; collection is #832. The date helper calculates 12-month or calendar-year dates using the membership start or standalone payment day, advances from a valid prior end, and handles February 29 explicitly.
+
+`GET /members?include=search` returns insurance status in the existing bounded result. A member without any insurance record has no `insuranceSummary` and no `insuranceHistory`, so a gym that does not sell insurance sees nothing. `status` describes today only; `nextStartsOn` is the first day of a paid insurance that starts later. `GET /members/{memberId}?include=profile` adds insurance status plus up to 20 history records, ordered by start and ID, with `insuranceAfterId` for the next page. The current member site controls access even when the member moves; a role with member read access sees dates and status, while only the owner sees monetary values and payment identifiers. Past payment terms are immutable. `assurances.csv` in the owner export contains amount, net, dates and linked line including cancelled periods. No polling or recurring job.

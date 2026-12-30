@@ -36,12 +36,13 @@ import { CheckoutWorkspace } from "../../deadlines/checkout-workspace";
 import { CodeButton, PeriodCashButton, RenewButton } from "../../deadlines/checkout-triggers";
 import { canReadPayments, canReadPeriods } from "../../deadlines/contracts";
 import { ReminderButtons } from "../../deadlines/reminder-buttons";
+import { MemberInsurance } from "../_components/member-insurance";
 import { MemberMembershipSummary } from "../_components/member-membership-summary";
 
 export async function MemberProfileScreen({ params, searchParams, inDialog = false }: {
   inDialog?: boolean;
   params: Promise<{ memberId: string }>;
-  searchParams: Promise<MemberListFilters & { organization?: string | string[]; membershipOffset?: string | string[]; periodOffset?: string | string[] }>;
+  searchParams: Promise<MemberListFilters & { organization?: string | string[]; membershipOffset?: string | string[]; periodOffset?: string | string[]; insuranceAfterId?: string | string[] }>;
 }) {
   const ProfileWorkspace = inDialog ? FormDialogBody : MembersWorkspace;
   const [{ memberId }, query] = await Promise.all([params, searchParams]);
@@ -49,9 +50,10 @@ export async function MemberProfileScreen({ params, searchParams, inDialog = fal
   if ("failure" in selection) return <MemberFailure failure={selection.failure} inDialog={inDialog} />;
   if (typeof selection.organizationId !== "string") return <MemberFailure failure="validation" inDialog={inDialog} />;
   if (!validUuid(memberId)) return <MemberFailure failure="not-found" inDialog={inDialog} />;
+  const insuranceAfterId = typeof query.insuranceAfterId === "string" && validUuid(query.insuranceAfterId) ? query.insuranceAfterId : undefined;
   const request = createCustomerApiRequester();
   const result = await request<MemberProfile>({
-    path: `/members/${memberId.toLowerCase()}?include=profile`,
+    path: `/members/${memberId.toLowerCase()}?include=profile${insuranceAfterId ? `&insuranceAfterId=${encodeURIComponent(insuranceAfterId)}` : ""}`,
     organizationId: selection.organizationId,
     authorizeOrganization: canReadMembers,
     validateResponse: memberProfileValidator(selection.organizationId, memberId),
@@ -146,6 +148,11 @@ export async function MemberProfileScreen({ params, searchParams, inDialog = fal
       organization={organization}
       siteName={site?.name ?? ""}
       summary={member.membershipSummary}
+    /> : null}
+    {member.insuranceSummary && member.insuranceHistory ? <MemberInsurance
+      summary={member.insuranceSummary} history={member.insuranceHistory}
+      firstHref={sectionHref(membershipOffset, periodOffset)} hasAnchor={insuranceAfterId !== undefined}
+      nextHref={member.insuranceHistory.nextAfterId ? `${sectionHref(membershipOffset, periodOffset)}&insuranceAfterId=${encodeURIComponent(member.insuranceHistory.nextAfterId)}` : null}
     /> : null}
     <section aria-labelledby="member-memberships-title" className="flex min-w-0 flex-col gap-3">
       <div className="flex flex-wrap items-center justify-between gap-3">

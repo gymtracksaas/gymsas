@@ -4,6 +4,10 @@
       "reason": "archive",
       "why": "Archive events are kept history and archive the member from undo removal."
     },
+    "app.member_insurance_periods": {
+      "reason": "payment",
+      "why": "Each insurance period is anchored to a paid line for the same member. The existing payment or membership-period keep rule prevents removing that member, including cancelled insurance."
+    },
     "app.member_reminders": {
       "reason": "message",
       "why": "Confirmed reminders keep the member and the membership they reference."

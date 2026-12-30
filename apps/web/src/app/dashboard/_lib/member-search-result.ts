@@ -1,4 +1,5 @@
 import type { ReminderFacts } from "../_components/member-message/message-state.ts";
+import { parseInsuranceSummary, type InsuranceSummary } from "../members/insurance-contracts.ts";
 import { memberFullName, type Member } from "../members/contracts.ts";
 import { memberMembershipSummaryField, type MembershipSummary } from "./membership-payment.ts";
 
@@ -20,6 +21,7 @@ export interface MemberSearchItem {
   siteName: string;
   matchReason: MemberMatchReason;
   membershipSummary?: MembershipSummary | null;
+  insuranceSummary?: InsuranceSummary;
   canMessage: boolean;
   canEditPhone: boolean;
   canAddMembership: boolean;
@@ -79,7 +81,7 @@ function parseItem(value: unknown): MemberSearchItem {
   parseMatchReason(item.matchReason);
   memberMembershipSummaryField(item, false);
   const parsed = value as MemberSearchItem;
-  return { ...parsed, member: { ...parsed.member, fullName } };
+  return { ...parsed, member: { ...parsed.member, fullName }, ...(item.insuranceSummary === undefined ? {} : { insuranceSummary: parseInsuranceSummary(item.insuranceSummary) }) };
 }
 
 export function parseMemberSearchAnswer(value: unknown): MemberSearchAnswer {

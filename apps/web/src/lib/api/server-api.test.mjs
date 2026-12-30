@@ -2,6 +2,7 @@ import test from "node:test";
 import { createHmac } from "node:crypto";
 import { channel } from "node:diagnostics_channel";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 
 import {
   API_URL_UNCONFIGURED_CODE,
@@ -1198,4 +1199,12 @@ test("gym export posts the password for one organization and accepts only a ZIP"
     const page = await tryRequestGymtrackGymExport("secret", init(async () => new Response("<html>", { headers: { "content-type": "text/html" } })), signal);
     assert.equal(page.ok, false);
   });
+});
+
+test("the API accepts every caller name the web can sign", () => {
+  const names = (path, pattern) => new Set(readFileSync(new URL(path, import.meta.url), "utf8").match(pattern)?.map((name) => name.slice(1, -1)));
+  const sent = names("./server-api.ts", /"web\.[a-z.]+"/g);
+  const accepted = names("../../../../api/src/telemetry/telemetry.request.ts", /'web\.[a-z.]+'/g);
+  assert.ok(sent.size > 50);
+  assert.deepEqual([...sent].filter((name) => !accepted.has(name)), []);
 });

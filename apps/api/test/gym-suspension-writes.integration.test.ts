@@ -64,6 +64,7 @@ const BUSINESS_TABLES = [
   'member_archive_events',
   'member_import_drafts',
   'member_import_rows',
+  'member_insurance_periods',
   'member_reminders',
   'member_site_moves',
   'membership_periods',

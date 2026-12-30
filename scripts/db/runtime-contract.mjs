@@ -334,6 +334,10 @@ reviewedSelectColumns['20261231033000'] = {
   'app.organization_insurance_settings': ['organization_id', 'enabled', 'kind', 'price_minor', 'required'],
   'app.organization_setup_checklists': [...reviewedSelectColumns['20261231013000']['app.organization_setup_checklists'], 'skipped_insurance'],
 };
+reviewedSelectColumns['20261231053000'] = {
+  ...reviewedSelectColumns['20261231033000'],
+  'app.member_insurance_periods': ['id', 'organization_id', 'customer_id', 'payment_id', 'payment_position', 'kind', 'price_minor', 'starts_on', 'ends_on', 'cancelled_at'],
+};
 
 /**
  * The reviewed column-scoped SELECT pins of one catalog version.

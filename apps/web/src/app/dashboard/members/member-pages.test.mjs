@@ -73,6 +73,7 @@ test("the member page shows the code beside the name and keeps its other details
   });
   assert.match(text, /Amine Demo 100 Actif/);
   assert.doesNotMatch(text, /GT-/);
+  assert.doesNotMatch(text, /assur/i);
   assert.match(text, /Téléphone \+212600000011 E-mail amine@example\.test Site Centre/);
   assert.deepEqual(paths.sort(), [`/members/${id(51)}`, "/membership-periods", "/memberships"]);
 });
@@ -433,4 +434,29 @@ test("the coverage selection and dialog keep the agreed controls, texts and sing
   assert.doesNotMatch(dialog, /max=/);
   assert.match(dialog, /Vérifier le résultat/);
   assert.match(dialog, /coverageConfirmLabel\(preview\.change\.length\)/);
+});
+
+test("a search result mentions insurance only when the API reports one", async () => {
+  const { id: memberId, siteId, fullName, firstName, lastName, memberCode, memberNumber, phone, status } = member(1);
+  const item = {
+    member: { id: memberId, siteId, fullName, firstName, lastName, memberCode, memberNumber, phone, status, archivedAt: null },
+    siteName: "Centre", matchReason: "name", membershipSummary: null, canMessage: false, canEditPhone: false, canAddMembership: false,
+  };
+  const row = (extra) => renderDashboardFile("_components/member-search/member-search-row.tsx", "MemberSearchRow", {
+    item: { ...item, ...extra }, onLeave: () => undefined, onPhoneSaved: () => undefined, organizationId: organization.id,
+  });
+  assert.doesNotMatch(await row({}), /assur/i);
+  assert.match(await row({ insuranceSummary: { status: "unpaid", endsOn: null } }), /Non assurée aujourd’hui/);
+});
+
+test("the paid insurance history appears on a profile with no extra API request", async () => {
+  const data = member(1, {
+    insuranceSummary: { status: "lifetime", endsOn: null },
+    insuranceHistory: { items: [{ id: id(99), kind: "once", startsOn: "2026-12-01", endsOn: null, cancelled: false, paymentId: id(98), priceMinor: "10000" }], nextAfterId: null },
+  });
+  const { text, paths } = await render("members/[memberId]/page.tsx", { [`/members/${id(51)}`]: data, "/memberships": page([]), "/membership-periods": page([]) });
+  assert.match(text, /Assurée à vie/);
+  assert.match(text, /Une seule fois/);
+  assert.match(text, /100,00/);
+  assert.deepEqual(paths.sort(), [`/members/${id(51)}`, "/membership-periods", "/memberships"]);
 });

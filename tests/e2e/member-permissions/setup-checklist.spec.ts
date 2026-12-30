@@ -127,6 +127,29 @@ test("Owner setup checklist starts empty, follows real data, hides, reopens and 
       await expect(insurance.getByRole("status")).toContainText("enregistrés");
     });
 
+    await test.step("the profile shows a paid lifetime insurance and its payment at 390px", async () => {
+      const insured = randomUUID();
+      const payment = randomUUID();
+      acceptance.harness.adminSql(`
+        BEGIN;
+        INSERT INTO app.customers(id, organization_id, site_id, first_name, last_name)
+          SELECT '${insured}', organization_id, id, 'Assurance', 'Test' FROM app.sites WHERE organization_id = '${returningOrganizationId}' LIMIT 1;
+        INSERT INTO app.payments(id, organization_id, customer_id, line_count, amount_minor, received_at, recorded_by_auth_user_id, collected_site_id)
+          SELECT '${payment}', organization_id, id, 1, 10000, now(), '${owner.userId}', site_id FROM app.customers WHERE id = '${insured}';
+        INSERT INTO app.payment_lines(organization_id, payment_id, position, kind, label, amount_minor)
+          VALUES ('${returningOrganizationId}', '${payment}', 1, 'insurance', 'Assurance', 10000);
+        INSERT INTO app.member_insurance_periods(organization_id, customer_id, payment_id, payment_position, kind, price_minor, starts_on)
+          VALUES ('${returningOrganizationId}', '${insured}', '${payment}', 1, 'once', 10000, CURRENT_DATE - 1);
+        COMMIT;
+      `);
+      await page.goto(`${LOCAL_WEB_URL}/dashboard/members/${insured}?organization=${returningOrganizationId}`);
+      const section = page.getByRole("region", { name: "Assurance", exact: true });
+      await expect(section).toBeVisible();
+      await expect(section.getByText("Assurée à vie", { exact: true })).toBeVisible();
+      await expect(section.getByText("Une seule fois", { exact: true })).toBeVisible();
+      await expect(section.getByText(new RegExp(payment))).toBeVisible();
+    });
+
     await test.step("skipping the optional staff step survives reload and hiding the list keeps it hidden", async () => {
       await page.goto(`${LOCAL_WEB_URL}/dashboard?organization=${freshOrganizationId}`);
       const checklist = page.getByRole("region", { name: "Bien démarrer votre salle" });

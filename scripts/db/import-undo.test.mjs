@@ -84,6 +84,7 @@ test('import undo keep rules match function 4', () => {
   assert.match(branches.edit, /OFFSET 1/);
   const expectedKeeps = {
     'app.member_archive_events': 'archive',
+    'app.member_insurance_periods': 'payment',
     'app.member_reminders': 'message',
     'app.member_site_moves': 'move',
     'app.membership_periods': 'payment',
@@ -98,9 +99,12 @@ test('import undo keep rules match function 4', () => {
     assert.equal(ruleset[table]?.reason, reason, table);
     const branchTable = table === 'app.site_closure_extension_days' || table === 'app.site_closure_extension_periods'
       ? 'app.site_closure_extensions'
-      : table;
+      : table === 'app.member_insurance_periods' ? 'app.payments' : table;
     assert.match(branches[reason], new RegExp(branchTable.replace('.', '\\.')), table);
   }
+  const insuranceSource = readFileSync(new URL('../../supabase/migrations/20261231053000_member_insurance_periods.sql', import.meta.url), 'utf8');
+  assert.match(insuranceSource, /REFERENCES app\.payment_lines \(organization_id, payment_id, position\)/);
+  assert.match(insuranceSource, /COALESCE\(payment\.customer_id, period\.customer_id\) = NEW\.customer_id/);
   for (const [table, entry] of Object.entries(ruleset)) {
     if (entry.rule !== 'keeps') continue;
     assert.ok(Object.hasOwn(branches, entry.reason), `${table} reason exists in function 4`);

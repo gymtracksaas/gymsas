@@ -6,6 +6,7 @@ import { WorkspaceLink } from "@/components/unsaved-changes";
 import { currentSessionRevision } from "@/lib/auth/session-revision";
 import { memberReference } from "@/lib/member-code";
 import { membershipDateText, membershipPaymentText } from "../../_lib/membership-payment";
+import { insuranceStatusText } from "../../members/insurance-contracts";
 import { matchReasonLabel, searchReminderFacts, type FoundMember, type MemberSearchItem } from "../../_lib/member-search-result";
 import { MemberPaymentActions } from "../../members/_components/member-membership-summary";
 import { memberDetailHref, memberFullName } from "../../members/contracts";
@@ -83,6 +84,7 @@ export function MemberSearchRow({ item, onLeave, onPhoneSaved, organizationId }:
           <p className="text-muted-foreground tabular-nums">{membershipSummary ? membershipDateText(membershipSummary) : "Sans abonnement"}</p>
         </div>
       )}
+      {item.insuranceSummary ? <p className="text-sm text-muted-foreground">{insuranceStatusText(item.insuranceSummary)}</p> : null}
       <div className="flex flex-wrap items-center gap-2">
         <WorkspaceLink
           aria-haspopup="dialog"
