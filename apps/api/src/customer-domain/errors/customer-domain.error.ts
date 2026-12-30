@@ -33,6 +33,8 @@ export const customerErrorDefinitions = {
   CASH_CODE_REQUIRED: [409, 'Conflict', 'Configure a personal cash code first'],
   CASH_CODE_INVALID: [403, 'Forbidden', 'Cash code refused'],
   CASH_CODE_LOCKED: [429, 'Too Many Requests', 'Cash code temporarily locked'],
+  PRICE_CHANGE_INVALID: [400, 'Bad Request', 'The final price must be above 0 and differ from the normal price'],
+  PRICE_CHANGE_REASON_REQUIRED: [400, 'Bad Request', 'A price change needs a reason'],
   REAUTH_REQUIRED: [403, 'Forbidden', 'Fresh authentication required'],
   NOT_FOUND: [404, 'Not Found', 'Resource not found'],
   ORGANIZATION_NOT_ACTIVE: [409, 'Conflict', 'Organization is not active'],

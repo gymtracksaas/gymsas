@@ -10,6 +10,9 @@ import {
   type CustomerOperation,
   type CustomerScope,
 } from '../customer-domain/scope/customer-scope.js';
+import { recordAuditEvent } from '../admin-provisioning/admin-audit.service.js';
+import { minorUnits } from './quote.js';
+import type { PaidPrices, PriceChange } from './price-change.js';
 import { runObservedDatabaseTransaction, runObservedInternalOperation } from '../telemetry/telemetry.database.js';
 
 const derive = promisify(scrypt);
@@ -94,21 +97,64 @@ export type RecordedCashPayment = {
   amountMinor: string;
   receivedAt: Date;
   recordedAt: Date;
+  priceChange?: PaidPrices;
 };
+
+type PaymentPriceChange = PriceChange & { memberId: string; membershipId: string };
+
+const changedPriceErrors = { denied: 'FORBIDDEN', conflict: 'BUSINESS_CONFLICT' } as const;
+
+function priceText(minor: string): string {
+  const digits = minor.padStart(3, '0');
+  return `${digits.slice(0, -2)}.${digits.slice(-2)}`;
+}
+
+async function insertChangedPricePayment(tx: DatabaseTransaction, payment: {
+  id: string; organizationId: string; periodId: string; siteId: string; actorId: string; originalMinor: string;
+}, { price, reason, memberId, membershipId }: PaymentPriceChange): Promise<PaidPrices> {
+  const { id, organizationId, periodId, siteId, actorId, originalMinor } = payment;
+  const finalMinor = minorUnits(price).toString();
+  const [row] = await runObservedDatabaseTransaction('payment_insert', () =>
+    tx.execute<{ state: 'recorded' | keyof typeof changedPriceErrors }>(sql`
+      SELECT private.record_changed_price_payment(
+        ${organizationId}::uuid, ${id}::uuid, ${periodId}::uuid, ${siteId}::uuid,
+        ${originalMinor}::bigint, ${finalMinor}::bigint, ${reason}::text
+      ) AS state`));
+  if (!row) throw new CustomerDomainError('INTERNAL_ERROR');
+  if (row.state !== 'recorded') throw new CustomerDomainError(changedPriceErrors[row.state]);
+  await recordAuditEvent(tx, {
+    actorAuthUserId: actorId,
+    eventType: 'payment.price_changed',
+    organizationId,
+    resourceType: 'payment',
+    resourceId: id,
+    metadata: { amountMinor: finalMinor, membershipId, changes: { price: { from: priceText(originalMinor), to: price } } },
+    history: { category: 'payment', siteId, memberId, personal: { reason } },
+  });
+  return { originalMinor, finalMinor };
+}
 
 export async function recordCashPayment(tx: DatabaseTransaction, organizationId: string, periodId: string,
   amountMinor: string, actorId: string, siteId: string,
-  { id = randomUUID(), recordedAt = new Date() }: { id?: string; recordedAt?: Date } = {}): Promise<RecordedCashPayment> {
-  await runObservedDatabaseTransaction('payment_insert', () => tx.execute(sql`INSERT INTO app.payments
+  { id = randomUUID(), recordedAt = new Date(), priceChange }: {
+    id?: string; recordedAt?: Date; priceChange?: PaymentPriceChange;
+  } = {}): Promise<RecordedCashPayment> {
+  const paidPrices = priceChange && await insertChangedPricePayment(
+    tx, { id, organizationId, periodId, siteId, actorId, originalMinor: String(amountMinor) }, priceChange,
+  );
+  if (!paidPrices) {
+    await runObservedDatabaseTransaction('payment_insert', () => tx.execute(sql`INSERT INTO app.payments
     (id,organization_id,membership_period_id,amount_minor,received_at,recorded_by_auth_user_id,collected_site_id)
     VALUES (${id},${organizationId},${periodId},${amountMinor},now(),${actorId},${siteId})`));
+  }
   await runObservedDatabaseTransaction('settlement_insert', () => tx.execute(sql`INSERT INTO app.period_settlements
     (organization_id,membership_period_id,payment_id) VALUES (${organizationId},${periodId},${id})`));
   return {
     id,
-    amountMinor: String(amountMinor),
+    amountMinor: paidPrices?.finalMinor ?? String(amountMinor),
     receivedAt: recordedAt,
     recordedAt,
+    ...(paidPrices ? { priceChange: paidPrices } : {}),
   };
 }
 

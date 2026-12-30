@@ -55,6 +55,7 @@ const metadata: Readonly<Record<PermissionKey, PermissionMetadata>> =
     'periods.generate': { label: 'Generate billing periods', group: 'billing' },
     'payments.read': { label: 'View payments', group: 'billing' },
     'payments.collect': { label: 'Record cash payments', group: 'billing' },
+    'payments.price.change': { label: 'Change the price of a membership', group: 'billing' },
     'payments.summary.read': { label: 'View payment summaries', group: 'billing' },
     'closures.manage': { label: 'Announce closures and extend memberships', group: 'memberships' },
   });
@@ -137,6 +138,10 @@ const requirements: Readonly<Record<PermissionKey, PermissionRequirement>> =
     'payments.read': { requires: ['periods.read'], limitation: null },
     'payments.collect': {
       requires: ['periods.read', 'memberships.read', 'members.read'],
+      limitation: null,
+    },
+    'payments.price.change': {
+      requires: ['payments.collect', 'periods.read', 'memberships.read', 'members.read'],
       limitation: null,
     },
     'payments.summary.read': { requires: [], limitation: null },

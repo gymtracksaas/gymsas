@@ -62,22 +62,22 @@ function requireRenewable<T extends { status: string }>(row: T | undefined): T {
 }
 
 function renewalInput(value: unknown, rawKey: unknown) {
-  const body = bodyRecord(value, ['planId', 'startDate', 'endDate', 'price', 'collectCash', 'payment', 'pin', 'quoteVersion']);
+  const body = bodyRecord(value, ['planId', 'startDate', 'endDate', 'price', 'collectCash', 'payment', 'pin', 'quoteVersion', 'priceChange']);
   const terms = { planId: uuid(body.planId), startDate: scalar.date(body.startDate), endDate: scalar.date(body.endDate) };
   if (Object.hasOwn(body, 'payment')) {
     if (Object.hasOwn(body, 'collectCash')) throw new CustomerDomainError('VALIDATION_ERROR');
-    const { pin, price, payment, confirmedVersion } = paymentChoice(body);
+    const { pin, price, payment, confirmedVersion, priceChange } = paymentChoice(body);
     return {
       ...terms, pin, confirmedVersion, choice: payment, collectCash: payment === 'cash', key: idempotencyKey(rawKey),
-      payload: { ...terms, price, payment },
+      priceChange, payload: { ...terms, price, payment, ...(priceChange ? { priceChange } : {}) },
     };
   }
-  if (Object.hasOwn(body, 'quoteVersion')) throw new CustomerDomainError('VALIDATION_ERROR');
+  if (Object.hasOwn(body, 'quoteVersion') || Object.hasOwn(body, 'priceChange')) throw new CustomerDomainError('VALIDATION_ERROR');
   if (typeof body.price !== 'string' || !/^\d{1,10}\.\d{2}$/.test(body.price)) throw new CustomerDomainError('VALIDATION_ERROR');
   const collectCash = body.collectCash === undefined ? false : scalar.boolean(body.collectCash);
   const givenPin = collectCash && body.pin !== undefined ? cashPin(body.pin) : null;
   return {
-    ...terms, confirmedVersion: undefined, choice: undefined, collectCash, pin: collectCash ? givenPin : undefined,
+    ...terms, confirmedVersion: undefined, choice: undefined, priceChange: undefined, collectCash, pin: collectCash ? givenPin : undefined,
     key: collectCash ? idempotencyKey(rawKey) : '',
     payload: { ...terms, price: body.price, ...(collectCash ? { collectCash: true } : {}) },
   };
@@ -153,9 +153,12 @@ export class RenewalService {
     }));
     try {
       return await withCashGate(this.db, user,
-        membershipCreationOperation(organizationHeader, () => deferred.value().collectCash, this.rbacRollout),
+        membershipCreationOperation(organizationHeader, () => {
+          const { collectCash, priceChange } = deferred.value();
+          return { cash: collectCash, priceChanged: priceChange !== undefined };
+        }, this.rbacRollout),
         () => deferred.value().pin, (tx) => cashGatePlan(tx, deferred.value().org, deferred.value().planId), async (tx, scope, gatePlan) => {
-          const { id, key, payload, choice, collectCash, planId, startDate, endDate, confirmedVersion } = deferred.value();
+          const { id, key, payload, choice, collectCash, planId, startDate, endDate, confirmedVersion, priceChange } = deferred.value();
           const identity = { organizationId: scope.organizationId, actorAuthUserId: user.id };
           const membershipCommand = { ...identity, key: id, operation: 'membership.renew' };
           const answer = async (membershipId: string) => choice !== undefined || collectCash
@@ -202,7 +205,10 @@ export class RenewalService {
           if (!collectCash) return { id: next.id, periodId: period.id };
           const payment = free
             ? null
-            : await recordCashPayment(tx, scope.organizationId, period.id, period.priceMinor, user.id, next.siteId, { recordedAt: period.createdAt });
+            : await recordCashPayment(tx, scope.organizationId, period.id, period.priceMinor, user.id, next.siteId, {
+              recordedAt: period.createdAt,
+              priceChange: priceChange && { ...priceChange, memberId: old.customerId, membershipId: next.id },
+            });
           return {
             id: next.id,
             periodId: period.id,

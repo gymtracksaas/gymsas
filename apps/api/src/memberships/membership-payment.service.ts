@@ -27,7 +27,7 @@ import { buildImmediateCashReceipt } from '../payments/receipt.js';
 import { idempotencyKey } from '../payments/validation.js';
 import {
   changedMembership,
-  collectCoGrant,
+  cashCoGrants,
   FREE_PLAN_REASON,
   FREE_PRICE,
   membershipCreationOperation,
@@ -75,7 +75,7 @@ type ImportCorrectionResult =
 type MembershipRequest = { organizationHeader: unknown; membershipId: unknown; key: unknown; body: unknown };
 
 function recordInput(value: unknown) {
-  const body = bodyRecord(value, ['memberId', 'siteId', 'planId', 'startDate', 'endDate', 'price', 'payment', 'pin', 'quoteVersion']);
+  const body = bodyRecord(value, ['memberId', 'siteId', 'planId', 'startDate', 'endDate', 'price', 'payment', 'pin', 'quoteVersion', 'priceChange']);
   required(body, ['memberId', 'siteId', 'planId', 'startDate', 'endDate', 'price', 'payment']);
   const { pin, confirmedVersion, ...paid } = paymentChoice(body);
   const payload = {
@@ -90,7 +90,7 @@ function recordInput(value: unknown) {
 }
 
 function settlementInput(value: unknown) {
-  const body = bodyRecord(value, ['price', 'payment', 'pin', 'quoteVersion']);
+  const body = bodyRecord(value, ['price', 'payment', 'pin', 'quoteVersion', 'priceChange']);
   required(body, ['price', 'payment']);
   return paymentChoice(body);
 }
@@ -131,7 +131,10 @@ export class MembershipPaymentService {
     Promise<RecordedMembership | MembershipChanged> {
     const deferred = deferredInput(() => ({ key: idempotencyKey(rawKey), ...recordInput(input) }));
     const operation: CustomerOperation = {
-      ...membershipCreationOperation(organizationHeader, () => deferred.value().payload.payment === 'cash', this.rbacRollout),
+      ...membershipCreationOperation(organizationHeader, () => {
+        const { payment, priceChange } = deferred.value().payload;
+        return { cash: payment === 'cash', priceChanged: priceChange !== undefined };
+      }, this.rbacRollout),
       resolveSiteId: () => deferred.value().payload.siteId,
     };
     try {
@@ -139,7 +142,7 @@ export class MembershipPaymentService {
         (tx) => cashGatePlan(tx, uuid(organizationHeader), deferred.value().payload.planId),
         async (tx, scope, gatePlan) => {
           const { key, payload, confirmedVersion } = deferred.value();
-          const { memberId, siteId, planId, startDate, endDate, payment } = payload;
+          const { memberId, siteId, planId, startDate, endDate, payment, priceChange } = payload;
           const command = {
             organizationId: scope.organizationId, actorAuthUserId: user.id, operation: 'membership.record', key,
           };
@@ -166,7 +169,10 @@ export class MembershipPaymentService {
             return { id: membership.id, periodId: period.id, receipt: null };
           }
           const paid = free ? null : await recordCashPayment(
-            tx, scope.organizationId, period.id, period.priceMinor, user.id, siteId, { recordedAt: period.createdAt },
+            tx, scope.organizationId, period.id, period.priceMinor, user.id, siteId, {
+              recordedAt: period.createdAt,
+              priceChange: priceChange && { ...priceChange, memberId, membershipId: membership.id },
+            },
           );
           const receipt = buildImmediateCashReceipt({
             member, site: { id: siteId, name: member.siteName }, plan, membership, period, payment: paid,
@@ -189,20 +195,23 @@ export class MembershipPaymentService {
       resource: 'memberships',
       permission: 'periods.generate',
       alsoRequire: 'periods.read',
-      alsoRequireAcross: () => deferred.value().payment === 'cash'
-        ? [...settlementCoGrants, collectCoGrant]
-        : [...settlementCoGrants],
+      alsoRequireAcross: () => {
+        const { payment, priceChange } = deferred.value();
+        return [...settlementCoGrants, ...cashCoGrants({ cash: payment === 'cash', priceChanged: priceChange !== undefined })];
+      },
       rbacRollout: this.rbacRollout,
     };
     try {
       return await withCashGate(this.database, user, operation, () => deferred.value().pin,
         async () => ({ applies: deferred.value().price !== FREE_PRICE }),
         async (tx, scope) => {
-          const { membershipId, key, price, payment, confirmedVersion } = deferred.value();
+          const { membershipId, key, price, payment, priceChange, confirmedVersion } = deferred.value();
           const command = {
             organizationId: scope.organizationId, actorAuthUserId: user.id, operation: 'membership.settle', key,
           };
-          const { resourceId, hash } = await replay(tx, command, { membershipId, price, payment });
+          const { resourceId, hash } = await replay(tx, command, {
+            membershipId, price, payment, ...(priceChange ? { priceChange } : {}),
+          });
           if (resourceId !== undefined) return recordedMembership(tx, scope, resourceId, payment);
 
           const { membership, memberStatus, archivedAt, planName, hasAmount } = await agreement(tx, scope, membershipId);
@@ -223,7 +232,10 @@ export class MembershipPaymentService {
             if (!free) await recordUnpaidMembership(tx, user.id, planName, membership);
           } else if (!free) {
             await recordCashPayment(
-              tx, scope.organizationId, period.id, period.priceMinor, user.id, membership.siteId, { recordedAt: period.createdAt },
+              tx, scope.organizationId, period.id, period.priceMinor, user.id, membership.siteId, {
+                recordedAt: period.createdAt,
+                priceChange: priceChange && { ...priceChange, memberId: membership.customerId, membershipId: membership.id },
+              },
             );
           }
           return recordedMembership(tx, scope, membership.id, payment);

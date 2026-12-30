@@ -23,6 +23,7 @@ import { idempotencyRequests, membershipPlans, memberships, sites } from '../dat
 import { cashPin, cashPinRequiredColumn, recordCashPayment, withCashGate } from '../payments/cash-code.js';
 import { conflict, siteDate } from '../payments/calendar.js';
 import { previousRequestColumn, replay, replayDecision, type CommandIdentity } from '../payments/idempotency.js';
+import { priceChangeCoGrant } from '../payments/price-change.js';
 import { createInitialPeriod } from '../payments/period-command.js';
 import { buildImmediateCashReceipt, readCashResult, type CashReceipt } from '../payments/receipt.js';
 import { idempotencyKey } from '../payments/validation.js';
@@ -48,17 +49,24 @@ import {
 function registrationPayment(body: Record<string, unknown>) {
   if (Object.hasOwn(body, 'payment')) {
     required(body, ['price', 'startDate', 'endDate']);
-    const { pin, price, payment, confirmedVersion } = paymentChoice(body);
-    return { pin, confirmedVersion, asked: { startDate: scalar.date(body.startDate), endDate: scalar.date(body.endDate), price, payment } };
+    const { pin, price, payment, confirmedVersion, priceChange } = paymentChoice(body);
+    return {
+      pin,
+      confirmedVersion,
+      asked: {
+        startDate: scalar.date(body.startDate), endDate: scalar.date(body.endDate), price, payment,
+        ...(priceChange ? { priceChange } : {}),
+      },
+    };
   }
-  if (['price', 'endDate', 'quoteVersion'].some((key) => Object.hasOwn(body, key))) throw new CustomerDomainError('VALIDATION_ERROR');
+  if (['price', 'endDate', 'quoteVersion', 'priceChange'].some((key) => Object.hasOwn(body, key))) throw new CustomerDomainError('VALIDATION_ERROR');
   return { pin: body.pin === undefined ? null : cashPin(body.pin), confirmedVersion: undefined, asked: undefined };
 }
 
 function registerAndCollectBody(value: unknown) {
   const body = bodyRecord(value, [
     'siteId', 'fullName', 'firstName', 'lastName', 'phone', 'email', 'planId', 'startDate', 'endDate',
-    'price', 'payment', 'pin', 'confirmedDuplicateIds', 'quoteVersion',
+    'price', 'payment', 'pin', 'confirmedDuplicateIds', 'quoteVersion', 'priceChange',
   ]);
   required(body, ['siteId', 'planId']);
   const names = createMemberNames(body);
@@ -153,9 +161,11 @@ export class RegisterAndCollectService {
       resource: 'members',
       permission: 'members.create',
       alsoRequire: 'members.read',
-      alsoRequireAcross: () => deferred.value().body.asked?.payment === 'later'
-        ? registerLaterCoGrants
-        : registerCoGrants,
+      alsoRequireAcross: () => {
+        const { asked } = deferred.value().body;
+        if (asked?.payment === 'later') return registerLaterCoGrants;
+        return asked?.priceChange ? [...registerCoGrants, priceChangeCoGrant] : registerCoGrants;
+      },
       rbacRollout: this.rbacRollout,
       resolveSiteId: () => deferred.value().body.siteId,
     };
@@ -262,9 +272,13 @@ export class RegisterAndCollectService {
             if (!free) await recordUnpaidMembership(tx, user.id, plan.name, membership);
             return { member: toMember(member), membership: toMembership(membership), periodId: period.id, receipt: null };
           }
+          const priceChange = body.asked?.priceChange;
           const payment = free
             ? null
-            : await recordCashPayment(tx, organizationId, period.id, period.priceMinor, user.id, body.siteId, { recordedAt: period.createdAt });
+            : await recordCashPayment(tx, organizationId, period.id, period.priceMinor, user.id, body.siteId, {
+              recordedAt: period.createdAt,
+              priceChange: priceChange && { ...priceChange, memberId, membershipId: membership.id },
+            });
           return {
             member: toMember(member),
             membership: toMembership(membership),

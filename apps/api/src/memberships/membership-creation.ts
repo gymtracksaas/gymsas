@@ -13,7 +13,8 @@ import type { DatabaseTransaction } from '../database/database.service.js';
 import { membershipPeriods, membershipPlans, memberships } from '../database/schema/index.js';
 import { addCalendarDays, calendarAnniversary, conflict } from '../payments/calendar.js';
 import { cashPin } from '../payments/cash-code.js';
-import { planQuote, quoteDiffers, type Quote } from '../payments/quote.js';
+import { priceChangeCoGrant, priceChangeInput } from '../payments/price-change.js';
+import { minorUnits, planQuote, quoteDiffers, type Quote } from '../payments/quote.js';
 import { currentPeriodFirst, readCashResult, type CashReceipt } from '../payments/receipt.js';
 import { quoteVersion } from '../payments/validation.js';
 
@@ -47,9 +48,13 @@ const creationCoGrants: readonly CustomerPermissionCoGrant[] = [
 
 export const collectCoGrant: CustomerPermissionCoGrant = { resource: 'memberships', permission: 'payments.collect' };
 
+export function cashCoGrants({ cash, priceChanged }: { cash: boolean; priceChanged: boolean }): CustomerPermissionCoGrant[] {
+  return [...(cash ? [collectCoGrant] : []), ...(priceChanged ? [priceChangeCoGrant] : [])];
+}
+
 export function membershipCreationOperation(
   organizationHeader: unknown,
-  collectsCash: () => boolean,
+  paid: () => { cash: boolean; priceChanged: boolean },
   rbacRollout: RbacRolloutState,
 ): CustomerOperation {
   return {
@@ -57,17 +62,18 @@ export function membershipCreationOperation(
     resource: 'memberships',
     permission: 'memberships.create',
     alsoRequire: 'periods.generate',
-    alsoRequireAcross: () => collectsCash() ? [...creationCoGrants, collectCoGrant] : [...creationCoGrants],
+    alsoRequireAcross: () => [...creationCoGrants, ...cashCoGrants(paid())],
     rbacRollout,
   };
 }
 
 export function paymentChoice(body: Record<string, unknown>) {
   const payment = enumValue(['cash', 'later'] as const)(body.payment);
-  if (payment === 'later' && Object.hasOwn(body, 'pin')) invalidRequest();
+  if (payment === 'later' && (Object.hasOwn(body, 'pin') || Object.hasOwn(body, 'priceChange'))) invalidRequest();
   const givenPin = body.pin === undefined ? null : cashPin(body.pin);
+  const normalPrice = price(body.price);
   return {
-    payment, price: price(body.price), pin: payment === 'later' ? undefined : givenPin,
+    payment, price: normalPrice, ...priceChangeInput(body, minorUnits(normalPrice)), pin: payment === 'later' ? undefined : givenPin,
     confirmedVersion: quoteVersion(body.quoteVersion),
   };
 }

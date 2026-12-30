@@ -44,6 +44,7 @@ export const implementedActions: readonly PermissionKey[] = Object.freeze([
   'memberships.read',
   'memberships.update',
   'payments.collect',
+  'payments.price.change',
   'payments.read',
   'payments.summary.read',
   'periods.generate',

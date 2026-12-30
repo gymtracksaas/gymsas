@@ -28,6 +28,7 @@ import { cashPin, newVerifier, recordCashPayment, withCashGate } from './cash-co
 import { readPayablePeriod, readPayment } from './financial-read.service.js';
 import { recordCommand, recordCommands, replay, type CommandIdentity } from './idempotency.js';
 import { readReplacement, replacementInput, replacePayment, type PaymentReplacement } from './payment-replacement.js';
+import { priceChangeCoGrant, priceChangeInput } from './price-change.js';
 import { quoteDiffers, type QuoteChanged } from './quote.js';
 import { idempotencyKey, moneyMinor, quoteVersion } from './validation.js';
 import { addCalendarDays, conflict } from './calendar.js';
@@ -179,15 +180,20 @@ export class CashCommandService {
   collect(user: AuthenticatedUser, organizationHeader: unknown, rawKey: unknown, input: unknown):
     Promise<Awaited<ReturnType<typeof readPayment>> | QuoteChanged> {
     const deferred = deferredInput(() => {
-      const body = bodyRecord(input, ['pin', 'periodId', 'amountMinor', 'quoteVersion']);
+      const body = bodyRecord(input, ['pin', 'periodId', 'amountMinor', 'quoteVersion', 'priceChange']);
+      const amountMinor = moneyMinor(body.amountMinor);
       return {
         key: idempotencyKey(rawKey),
-        payload: { periodId: uuid(body.periodId), amountMinor: moneyMinor(body.amountMinor) },
+        payload: { periodId: uuid(body.periodId), amountMinor, ...priceChangeInput(body, BigInt(amountMinor)) },
         confirmedVersion: quoteVersion(body.quoteVersion),
         pin: body.pin === undefined ? null : cashPin(body.pin),
       };
     });
-    return this.authorize(user, { ...collectScope(organizationHeader), rbacRollout: this.rbacRollout }, async (tx, scope) => {
+    return this.authorize(user, {
+      ...collectScope(organizationHeader),
+      alsoRequireAcross: () => deferred.value().payload.priceChange ? [...collectCoGrants, priceChangeCoGrant] : collectCoGrants,
+      rbacRollout: this.rbacRollout,
+    }, async (tx, scope) => {
       const { key, payload, confirmedVersion } = deferred.value();
       const cmd: CommandIdentity = { organizationId: scope.organizationId, actorAuthUserId: user.id, key, operation: 'payment.record' };
       const previous = await replay(tx, cmd, payload);
@@ -200,7 +206,11 @@ export class CashCommandService {
         } };
       }
       if (quote.totalMinor !== payload.amountMinor) conflict();
-      const payment = await recordCashPayment(tx, scope.organizationId, period.id, period.priceMinor, user.id, period.siteId);
+      const payment = await recordCashPayment(tx, scope.organizationId, period.id, period.priceMinor, user.id, period.siteId, {
+        priceChange: payload.priceChange && {
+          ...payload.priceChange, memberId: period.memberId, membershipId: period.membershipId,
+        },
+      });
       await recordCommand(tx, cmd, previous.hash, 'payment', payment.id);
       return readPayment(tx, scope, payment.id);
     }, () => deferred.value().pin, deferred.validate);

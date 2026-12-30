@@ -136,6 +136,7 @@ paths:
                       amountMinor: {$ref: '#/components/schemas/MinorUnits'}
                       receivedAt: {type: string, format: date-time}
                       reversed: {type: boolean}
+                      priceChange: {$ref: '#/components/schemas/PaidPrices'}
                       site:
                         type: object
                         additionalProperties: false
@@ -235,6 +236,7 @@ paths:
                     payment: {$ref: './customer-domain-api-contract.yaml#/components/schemas/PaymentChoice'}
                     pin: {$ref: '#/components/schemas/CashCode'}
                     quoteVersion: {$ref: './customer-domain-api-contract.yaml#/components/schemas/QuoteVersion'}
+                    priceChange: {$ref: './customer-domain-api-contract.yaml#/components/schemas/PriceChange'}
       responses:
         '200':
           description: Current terms of a changed plan, only when payment was sent. Nothing was recorded.
@@ -389,6 +391,7 @@ paths:
                 amountMinor: {type: string, pattern: '^[1-9][0-9]{0,18}$'}
                 pin: {$ref: '#/components/schemas/CashCode'}
                 quoteVersion: {$ref: './customer-domain-api-contract.yaml#/components/schemas/QuoteVersion'}
+                priceChange: {$ref: './customer-domain-api-contract.yaml#/components/schemas/PriceChange'}
       responses:
         '200':
           description: Current detail, only when quoteVersion is no longer current. Nothing was recorded.
@@ -878,6 +881,7 @@ components:
             reversedByAuthUserId: {type: string, format: uuid}
             reason: {type: string}
             reversedAt: {type: string, format: date-time}
+        priceChange: {$ref: '#/components/schemas/PaidPrices'}
         cashReturn:
           type: [object, 'null']
           additionalProperties: false
@@ -1131,6 +1135,14 @@ components:
         status: {type: string, enum: [valid, cancelled]}
         startDate: {type: string, format: date}
         endDate: {type: string, format: date}
+    PaidPrices:
+      type: object
+      additionalProperties: false
+      required: [originalMinor, finalMinor]
+      description: Only when the price of the membership was changed for this payment, on answers that return one payment.
+      properties:
+        originalMinor: {$ref: '#/components/schemas/MinorUnits'}
+        finalMinor: {$ref: '#/components/schemas/MinorUnits'}
     ReceiptSummary:
       type: object
       additionalProperties: false
@@ -1175,6 +1187,7 @@ components:
             id: {type: string, format: uuid}
             name: {type: string}
             durationMonths: {type: integer, minimum: 1}
+        priceChange: {$ref: '#/components/schemas/PaidPrices'}
         startDate: {type: string, format: date}
         endDate: {type: string, format: date}
         nextPaymentDate:

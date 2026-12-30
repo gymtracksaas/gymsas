@@ -38,6 +38,7 @@ import { bindStaffAdminScope } from '../staff/staff-scope.js';
 import { runObservedDatabaseTransaction } from '../telemetry/telemetry.database.js';
 import { readReceiptDetails, type ReceiptDetails } from './receipt-details.js';
 import { readCorrection, type PaymentCorrection } from './payment-correction.js';
+import { paidPricesColumn, type PaidPrices } from './price-change.js';
 import { periodQuote } from './quote.js';
 import type { FinancialQuery, PaymentQuery, PaymentState } from './validation.js';
 
@@ -519,6 +520,7 @@ function paymentRow(
       state: visiblePeriodState(),
       reversal: paymentReversals,
       cashReturn: cashReturnColumn(scope),
+      priceChange: paidPricesColumn(),
       replacesPaymentId: replacesColumn(),
       replacedByPaymentId: replacedByColumn(),
       recordedByEmail: collector.contactEmail,
@@ -707,6 +709,10 @@ export async function readPayablePeriod(tx: DatabaseTransaction, scope: Customer
   return { period, quote: payable ? periodQuote(period, row.plan ?? null) : null };
 }
 
+function paidPrices(priceChange: PaidPrices | null | undefined): { priceChange?: PaidPrices } {
+  return priceChange ? { priceChange } : {};
+}
+
 export async function readPayment(
   tx: DatabaseTransaction,
   scope: CustomerScope,
@@ -718,6 +724,7 @@ export async function readPayment(
   if (!payment) throw new CustomerDomainError('NOT_FOUND');
   return {
     ...payment,
+    ...paidPrices(rows[0]?.priceChange),
     cashReturn: cashReturnResource(rows[0]?.cashReturn),
     replacesPaymentId: rows[0]?.replacesPaymentId ?? null,
     replacedByPaymentId: rows[0]?.replacedByPaymentId ?? null,
@@ -1598,7 +1605,7 @@ export class FinancialReadService {
           const [payment] = await section.select({
             id: payments.id, amount: payments.amountMinor, receivedAt: payments.receivedAt,
             reversalId: paymentReversals.id, collectedSiteId: payments.collectedSiteId,
-            siteName: sites.name, timezone: sites.timezone,
+            siteName: sites.name, timezone: sites.timezone, priceChange: paidPricesColumn(),
           }).from(payments)
             .leftJoin(sites, and(eq(sites.organizationId, payments.organizationId), eq(sites.id, payments.collectedSiteId)))
             .leftJoin(paymentReversals, and(eq(paymentReversals.organizationId, payments.organizationId),
@@ -1618,6 +1625,7 @@ export class FinancialReadService {
           id: receipt.payment.id, amountMinor: receipt.payment.amount.toString(),
           receivedAt: receipt.payment.receivedAt.toISOString(), reversed: receipt.payment.reversalId !== null,
           site: receipt.site,
+          ...paidPrices(receipt.payment.priceChange),
         } : null, quote };
       }, budget);
     } catch (error) {
