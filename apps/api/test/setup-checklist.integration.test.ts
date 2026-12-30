@@ -9,6 +9,8 @@ import { SupabaseJwtGuard } from '../src/auth/supabase-jwt.guard.js';
 import { SupabaseJwtService } from '../src/auth/supabase-jwt.service.js';
 import { DashboardOverviewController } from '../src/dashboard-overview/dashboard-overview.controller.js';
 import { DashboardOverviewService } from '../src/dashboard-overview/dashboard-overview.service.js';
+import { FeesController } from '../src/fees/fees.controller.js';
+import { FeesService } from '../src/fees/fees.service.js';
 import { GymDetailsController } from '../src/gym-details/gym-details.controller.js';
 import { GymDetailsService } from '../src/gym-details/gym-details.service.js';
 import { DatabaseService } from '../src/database/database.service.js';
@@ -101,12 +103,13 @@ beforeAll(async () => {
   admin = harness.admin;
   const gate = new CredentialGateService(harness.database);
   const module = await Test.createTestingModule({
-    controllers: [DashboardOverviewController, SetupChecklistController, GymDetailsController],
+    controllers: [DashboardOverviewController, SetupChecklistController, GymDetailsController, FeesController],
     providers: [
       SupabaseJwtGuard,
       DashboardOverviewService,
       SetupChecklistService,
       GymDetailsService,
+      FeesService,
       { provide: DatabaseService, useValue: harness.database },
       { provide: CredentialGateService, useValue: gate },
       { provide: RbacRolloutState, useValue: rollout },
@@ -131,6 +134,56 @@ afterAll(async () => {
 });
 
 describe('setup checklist on real PostgreSQL', () => {
+  it('limits fee settings to the owner, keeps stopped fees and permits only twenty active slots', async () => {
+    const gym = await createGym();
+    const other = await createGym();
+    const manager = await addStaff(gym, 'manager');
+    const cashier = await addStaff(gym, 'cashier');
+    const terms = { name: 'Carte', priceMinor: '2000', required: false, repeatable: true, active: true };
+    const list = (user: string = gym.owner) => memberApi(app, user, gym.org).get('/fees?limit=25&offset=0');
+    const add = (body: object, user: string = gym.owner) => memberApi(app, user, gym.org).post('/fees').send(body);
+    expect((await list().expect(200)).body.items).toEqual([]);
+    await patch(gym, gym.owner, { action: 'skip', step: 'fees' }).expect(200);
+    expect((await list().expect(200)).body.items).toEqual([]);
+    for (const user of [manager, cashier, other.owner]) {
+      await list(user).expect(403);
+      await add(terms, user).expect(403);
+    }
+    await add({ ...terms, priceMinor: '0' }).expect(400);
+    const first = await add(terms).expect(201);
+    const feeId = first.body.id;
+    expect(await admin`SELECT id FROM app.payments WHERE organization_id = ${gym.org}`).toHaveLength(0);
+    const member = randomUUID();
+    const payment = randomUUID();
+    await admin`INSERT INTO app.customers(id,organization_id,site_id,first_name,last_name) VALUES (${member},${gym.org},${gym.site},'Carte','Test')`;
+    await admin.begin(async tx => {
+      await tx`INSERT INTO app.payments(id,organization_id,customer_id,amount_minor,received_at,recorded_by_auth_user_id,collected_site_id)
+        VALUES (${payment},${gym.org},${member},2000,now(),${gym.owner},${gym.site})`;
+      await tx`INSERT INTO app.payment_lines(organization_id,payment_id,position,kind,label,amount_minor)
+        VALUES (${gym.org},${payment},1,'fee','Carte',2000)`;
+    });
+
+    const edit = (body: object, user: string = gym.owner) => memberApi(app, user, gym.org).patch(`/fees/${feeId}`).send(body);
+    await add({ ...terms, name: ' carte ' }).expect(409);
+    await edit({ ...terms, priceMinor: '2500' }).expect(200);
+    await edit({ ...terms, priceMinor: '2500' }).expect(200);
+    await edit({ ...terms, priceMinor: '2500' }, manager).expect(403);
+    await admin`INSERT INTO app.organization_fees(organization_id,name,price_minor,active)
+      SELECT ${gym.org}, 'Frais ' || slot, 1000, true FROM generate_series(1,19) slot`;
+    await add({ ...terms, name: 'Casier' }).expect(409);
+    await edit({ ...terms, priceMinor: '2500', active: false }).expect(200);
+    await add(terms).expect(201);
+    const all = (await list().expect(200)).body.items;
+    expect(all.filter((fee: { active: boolean }) => fee.active)).toHaveLength(20);
+    expect(all).toContainEqual(expect.objectContaining({ id: feeId, name: 'Carte', priceMinor: '2500', active: false }));
+    expect((await memberApi(app, other.owner, other.org).get('/fees').expect(200)).body.items).toEqual([]);
+    expect(await admin`SELECT event_type FROM private.audit_events WHERE organization_id = ${gym.org} AND resource_id = ${feeId}
+      ORDER BY created_at`).toEqual([{ event_type: 'fee.created' }, { event_type: 'fee.updated' }, { event_type: 'fee.stopped' }]);
+    expect(await admin`SELECT id FROM app.payments WHERE organization_id = ${gym.org}`).toEqual([{ id: payment }]);
+    expect(await admin`SELECT label, amount_minor::text AS amount FROM app.payment_lines WHERE payment_id = ${payment}`)
+      .toEqual([{ label: 'Carte', amount: '2000' }]);
+  });
+
   it('keeps insurance off until the owner sets it, records changes once and rejects foreign and staff writes', async () => {
     const gym = await createGym();
     const other = await createGym();
@@ -181,7 +234,7 @@ describe('setup checklist on real PostgreSQL', () => {
     expect(initial[0]?.[0]).toBe('workspace');
     expect(initial[1]).toEqual([
       'setupChecklist',
-      { steps: { gym: false, plan: false, member: false, staff: false, offers: false, insurance: false, payment: false }, skippedSteps: [] },
+      { steps: { gym: false, plan: false, member: false, staff: false, offers: false, insurance: false, fees: false, payment: false }, skippedSteps: [] },
     ]);
 
     const planId = randomUUID();
@@ -210,7 +263,7 @@ describe('setup checklist on real PostgreSQL', () => {
     const completed = await dashboard(gym, gym.owner);
     expect(completed[1]).toEqual([
       'setupChecklist',
-      { steps: { gym: true, plan: true, member: true, staff: true, offers: true, insurance: false, payment: true }, skippedSteps: [] },
+      { steps: { gym: true, plan: true, member: true, staff: true, offers: true, insurance: false, fees: false, payment: true }, skippedSteps: [] },
     ]);
   });
 
@@ -255,7 +308,7 @@ describe('setup checklist on real PostgreSQL', () => {
     });
     expect((await dashboard(gym, gym.owner))[1]).toEqual([
       'setupChecklist',
-      { steps: { gym: false, plan: false, member: false, staff: false, offers: false, insurance: false, payment: false }, skippedSteps: ['staff'] },
+      { steps: { gym: false, plan: false, member: false, staff: false, offers: false, insurance: false, fees: false, payment: false }, skippedSteps: ['staff'] },
     ]);
 
     const hiddenWithSkip = await patch(gym, gym.owner, { action: 'hide' }).expect(200);

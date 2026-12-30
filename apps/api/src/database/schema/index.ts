@@ -32,3 +32,4 @@ export * from './demo-requests.schema.js';
 export * from './provisioning-operations.schema.js';
 export * from './credential-gates.schema.js';
 export * from './credential-delivery-intents.schema.js';
+export * from './organization-fees.schema.js';

@@ -225,7 +225,7 @@ def validate_customer():
         "/memberships/coverage-batch", "/memberships/coverage-batch/preview",
         "/memberships/{membershipId}/settlement", "/memberships/{membershipId}/cancel-unpaid",
         "/memberships/{membershipId}/correct-import",
-        "/dashboard-overview", "/gym-details", "/gym-details/insurance", "/setup-checklist", "/membership-deadlines", "/membership-deadlines/export", "/membership-deadlines/reminder-queue",
+        "/dashboard-overview", "/gym-details", "/gym-details/insurance", "/fees", "/fees/{id}", "/setup-checklist", "/membership-deadlines", "/membership-deadlines/export", "/membership-deadlines/reminder-queue",
         "/membership-deadlines/{membershipId}/reminder-state", "/history", "/gym-export",
         "/message-texts", "/message-texts/{message}/{language}",
         "/closures", "/closures/preview", "/closures/{id}", "/closures/{id}/extend", "/closures/{id}/undo",
@@ -271,7 +271,7 @@ def validate_customer():
             if method in ("post", "patch", "put"):
                 check(op["requestBody"]["required"] is True,
                       f"{label}: requestBody not required")
-    check(ops == 65, f"expected 65 operations, found {ops}")
+    check(ops == 68, f"expected 68 operations, found {ops}")
 
     # --- query allowlists --------------------------------------------------------
     def params(path, method, location="query"):

@@ -34,6 +34,11 @@ const changeFields = [
   'insuranceKind',
   'insurancePriceMinor',
   'insuranceRequired',
+  'feeName',
+  'feePriceMinor',
+  'feeRequired',
+  'feeRepeatable',
+  'feeActive',
 ] as const;
 
 const targetTypes = [
@@ -42,6 +47,7 @@ const targetTypes = [
   'payment',
   'membership_plan',
   'offer',
+  'fee',
   'staff_membership',
   'staff_role',
   'site',
@@ -52,7 +58,7 @@ const targetTypes = [
 ] as const;
 type HistoryTargetType = (typeof targetTypes)[number];
 
-const namedByMetadata: readonly HistoryTargetType[] = ['membership_plan', 'offer', 'staff_role', 'site', 'organization'];
+const namedByMetadata: readonly HistoryTargetType[] = ['membership_plan', 'offer', 'fee', 'staff_role', 'site', 'organization'];
 
 const MINOR_AMOUNT = /^(0|[1-9][0-9]{0,18})$/;
 const CALENDAR_DATE = /^\d{4}-\d{2}-\d{2}$/;

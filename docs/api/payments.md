@@ -283,6 +283,9 @@ page shape.
   collection-local check keeps midnight, clock changes and cross-site collection right.
 - **Other filters:** `recordedByAuthUserId` and `reversal=active|reversed`. The Caisse
   applies filters on submit.
+- **Member filter:** `memberId` alone also returns insurance paid without a membership.
+  Combined with `state`, `dateFrom`, `dateTo` or `membershipId`, it returns only payments
+  that have a membership period.
 - **Paging:** `afterId` and `beforeId` seek older or newer receipts by
   `(recorded_at, id)` inside the organization. Both return descending order. Send at most
   one, with offset zero. Older offset links still work.

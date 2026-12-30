@@ -28,6 +28,7 @@ import { MembershipsModule } from '../src/memberships/memberships.module.js';
 import { MessageTextsModule } from '../src/message-texts/message-texts.module.js';
 import { OffersModule } from '../src/offers/offers.module.js';
 import { NotificationsModule } from '../src/notifications/notifications.module.js';
+import { FeesModule } from '../src/fees/fees.module.js';
 import { PaymentsModule } from '../src/payments/payments.module.js';
 import { PlatformAdminModule } from '../src/platform-admin/platform-admin.module.js';
 import { ProfilePhotosModule } from '../src/profile-photos/profile-photos.module.js';
@@ -74,6 +75,7 @@ const BUSINESS_TABLES = [
   'offers',
   'organization_cash_settings',
   'organization_insurance_settings',
+  'organization_fees',
   'organization_message_texts',
   'organization_setup_checklists',
   'organizations',
@@ -566,6 +568,12 @@ const routes: Record<string, RouteCase> = ((): Record<string, RouteCase> => {
       body: { enabled: true, kind: 'yearly', priceMinor: '10000', required: true },
       expected: 'refused',
     },
+    'FeesController.create': {
+      method: 'post', path: '/fees', body: { name: 'Carte', priceMinor: '2000', required: false, repeatable: true, active: true }, expected: 'refused',
+    },
+    'FeesController.update': {
+      method: 'patch', path: `/fees/${operationId}`, body: { name: 'Carte', priceMinor: '2500', required: false, repeatable: true, active: true }, expected: 'refused',
+    },
     'GymDetailsController.update': {
       method: 'patch',
       path: '/gym-details',
@@ -709,6 +717,7 @@ describe('suspended gym write routes', () => {
         NotificationsModule,
         OffersModule,
         PaymentsModule,
+        FeesModule,
         ProfilePhotosModule,
         SetupChecklistModule,
         SitesModule,

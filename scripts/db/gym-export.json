@@ -17,6 +17,7 @@
     "app.offer_plans": "Membership plans chosen for each offer.",
     "app.offers": "Offers on membership plans with their reduction and dates.",
     "app.organization_cash_settings": "Cash policy setting only, without credentials.",
+    "app.organization_fees": "Owner-defined fee prices and states in frais.csv.",
     "app.organization_insurance_settings": "Owner insurance settings in salle.csv, without member data.",
     "app.organization_message_texts": "The gym's WhatsApp templates.",
     "app.organizations": "The selected gym's business details.",

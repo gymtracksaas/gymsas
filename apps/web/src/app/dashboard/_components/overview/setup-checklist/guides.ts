@@ -124,6 +124,11 @@ export const setupChecklistCopy: {
       guide: { fr: "Choisissez le type, le prix et les conditions de votre assurance. Cette étape est facultative.", darija: "Khtar no3, taman w chorot dyal l'assurance. Had lkhatwa ikhtiyariya." },
       action: { fr: "Configurer l'assurance", darija: "Configure l'assurance" },
     },
+    fees: {
+      title: { fr: "Frais", darija: "Les frais" },
+      guide: { fr: "Créez vos frais fixes, par exemple l’inscription ou la carte. Cette étape est facultative.", darija: "Creyi les frais bhal l'inscription wla la carte. Had lkhatwa ikhtiyariya." },
+      action: { fr: "Gérer les frais", darija: "Ft7 les frais" },
+    },
     payment: {
       title: { fr: "Premier encaissement", darija: "Awwel khlass" },
       guide: {
@@ -142,6 +147,7 @@ export const setupChecklistStepPaths: Record<SetupChecklistStep, string> = {
   staff: "/dashboard/staff",
   offers: "/dashboard/promotions",
   insurance: "/dashboard/gym",
+  fees: "/dashboard/fees",
   payment: "/dashboard/payments",
 };
 

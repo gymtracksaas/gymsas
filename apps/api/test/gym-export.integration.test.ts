@@ -154,6 +154,19 @@ describe('gym export on real PostgreSQL', () => {
     await admin`UPDATE app.customers SET archived_at = now() WHERE id = ${gym.archived}`;
   }
 
+  it('exports active and stopped fee settings with exact prices, isolated by gym', async () => {
+    const gym = await createGym(admin, 'Frais Export');
+    const other = await createGym(admin, 'Autres frais');
+    await admin`INSERT INTO app.organization_fees(organization_id,name,price_minor,required,repeatable,active)
+      VALUES (${gym.org},'Inscription',5000,true,false,true),(${gym.org},'Carte',2500,false,true,false)`;
+    const { files } = await download(gym.owner, gym.org);
+    expect(records(files, 'frais.csv')).toMatchObject([
+      { Nom: 'Inscription', 'Prix (MAD)': '50,00', Obligatoire: 'Oui', Fréquence: 'Une seule fois', État: 'Actif' },
+      { Nom: 'Carte', 'Prix (MAD)': '25,00', Obligatoire: 'Non', Fréquence: 'Répétable', État: 'Arrêté' },
+    ]);
+    expect(records((await download(other.owner, other.org)).files, 'frais.csv')).toEqual([]);
+  });
+
   it('exports insurance dates, exact paid amount and its immutable payment reference', async () => {
     const gym = await createGym(admin, 'Assurance Export');
     const other = await createGym(admin, 'Autre assurance');

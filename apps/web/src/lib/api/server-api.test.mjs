@@ -189,6 +189,8 @@ test("signed action callers distinguish registration, renewal, collection and st
     ["POST", `/payments/${memberId}/replacements`, "web.payments.replace"],
     ["POST", `/staff/${staffId}/deactivate`, "web.staff.deactivate"],
     ["POST", "/closures/preview?page=1", "web.closures.preview"],
+    ["POST", "/fees", "web.fees.create"],
+    ["PATCH", `/fees/${memberId}`, "web.fees.update"],
     ["POST", "/offers", "web.offers.create"],
     ["PUT", `/offers/${memberId}`, "web.offers.update"],
     ["PUT", `/offers/${memberId}/state`, "web.offers.state"],

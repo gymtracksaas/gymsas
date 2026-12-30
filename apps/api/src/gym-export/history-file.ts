@@ -39,6 +39,9 @@ const historyActions: Record<string, string> = {
   'membership_plan.created': 'Formule créée',
   'membership_plan.updated': 'Formule modifiée',
   'offer.created': 'Offre créée',
+  'fee.created': 'Frais créé',
+  'fee.updated': 'Frais modifié',
+  'fee.stopped': 'Frais arrêté',
   'offer.updated': 'Offre modifiée',
   'offer.started': 'Offre démarrée',
   'offer.stopped': 'Offre arrêtée',
@@ -66,6 +69,7 @@ const fields: Record<string, string> = {
   cashPinRequired: 'Code de caisse exigé', audience: 'Pour', offerPrice: 'Prix spécial (MAD)', amountOff: 'Réduction (MAD)',
   percentOff: 'Réduction (%)', startsOn: 'Premier jour', endsOn: 'Dernier jour', offerPlans: 'Formules',
   insuranceEnabled: 'Assurance activée', insuranceKind: 'Type d’assurance', insurancePriceMinor: 'Prix assurance (MAD)', insuranceRequired: 'Assurance obligatoire',
+  feeName: 'Nom du frais', feePriceMinor: 'Prix du frais (MAD)', feeRequired: 'Obligatoire', feeRepeatable: 'Répétable', feeActive: 'Statut du frais',
 };
 
 export function dirhams(minor: string): string {
@@ -80,14 +84,16 @@ const messages: Record<string, string> = {
 const audiences: Record<string, string> = { new: 'Nouveaux membres', renewal: 'Renouvellements', all: 'Tous' };
 
 function changedValue(field: string, value: string | null): string {
-  if (field === 'insurancePriceMinor' && value !== null) return dirhams(value);
+  if ((field === 'insurancePriceMinor' || field === 'feePriceMinor') && value !== null) return dirhams(value);
   if (field === 'insuranceKind' && value !== null) {
     if (value === 'once') return 'Une seule fois';
     if (value === 'yearly') return '12 mois';
     if (value === 'calendar') return 'Année civile';
   }
+  if (field === 'feeRepeatable' && value !== null) return value === 'true' ? 'Répétable' : 'Une seule fois';
+  if (field === 'feeActive' && value !== null) return value === 'true' ? 'Actif' : 'Arrêté';
   if (field === 'insuranceEnabled' && value !== null) return value === 'true' ? 'Activée' : 'Désactivée';
-  if (field === 'insuranceRequired' && value !== null) return value === 'true' ? 'Obligatoire' : 'Facultative';
+  if ((field === 'insuranceRequired' || field === 'feeRequired') && value !== null) return value === 'true' ? 'Obligatoire' : 'Facultative';
   if (value === null) return '-';
   return field === 'audience' ? audiences[value] ?? value : value;
 }
