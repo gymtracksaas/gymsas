@@ -1842,6 +1842,46 @@
         "default": null
       },
       {
+        "name": "organization_insurance_settings",
+        "position": 1,
+        "column": "organization_id",
+        "type": "uuid",
+        "required": true,
+        "default": null
+      },
+      {
+        "name": "organization_insurance_settings",
+        "position": 2,
+        "column": "enabled",
+        "type": "boolean",
+        "required": true,
+        "default": "false"
+      },
+      {
+        "name": "organization_insurance_settings",
+        "position": 3,
+        "column": "kind",
+        "type": "text",
+        "required": true,
+        "default": "'once'::text"
+      },
+      {
+        "name": "organization_insurance_settings",
+        "position": 4,
+        "column": "price_minor",
+        "type": "bigint",
+        "required": false,
+        "default": null
+      },
+      {
+        "name": "organization_insurance_settings",
+        "position": 5,
+        "column": "required",
+        "type": "boolean",
+        "required": true,
+        "default": "false"
+      },
+      {
         "name": "organization_message_texts",
         "position": 1,
         "column": "organization_id",
@@ -1925,6 +1965,14 @@
         "name": "organization_setup_checklists",
         "position": 5,
         "column": "skipped_offers",
+        "type": "boolean",
+        "required": true,
+        "default": "false"
+      },
+      {
+        "name": "organization_setup_checklists",
+        "position": 6,
+        "column": "skipped_insurance",
         "type": "boolean",
         "required": true,
         "default": "false"
@@ -3855,6 +3903,26 @@
         "definition": "PRIMARY KEY (organization_id)"
       },
       {
+        "name": "organization_insurance_settings",
+        "constraint_name": "insurance_kind_check",
+        "definition": "CHECK ((kind = ANY (ARRAY['once'::text, 'yearly'::text, 'calendar'::text])))"
+      },
+      {
+        "name": "organization_insurance_settings",
+        "constraint_name": "insurance_price_check",
+        "definition": "CHECK ((((price_minor IS NULL) AND (NOT enabled)) OR ((price_minor IS NOT NULL) AND ((price_minor >= 1) AND (price_minor <= '999999999999'::bigint)))))"
+      },
+      {
+        "name": "organization_insurance_settings",
+        "constraint_name": "organization_insurance_settings_organization_id_fkey",
+        "definition": "FOREIGN KEY (organization_id) REFERENCES app.organizations(id) ON DELETE CASCADE"
+      },
+      {
+        "name": "organization_insurance_settings",
+        "constraint_name": "organization_insurance_settings_pkey",
+        "definition": "PRIMARY KEY (organization_id)"
+      },
+      {
         "name": "organization_message_texts",
         "constraint_name": "organization_message_texts_body_check",
         "definition": "CHECK (((length(btrim(body, ' \t\r\n'::text)) > 0) AND (char_length(body) <=\nCASE\n    WHEN (message = 'receipt'::text) THEN 250\n    ELSE 600\nEND)))"
@@ -4835,6 +4903,11 @@
         "name": "organization_cash_settings",
         "index_name": "organization_cash_settings_pkey",
         "definition": "CREATE UNIQUE INDEX organization_cash_settings_pkey ON app.organization_cash_settings USING btree (organization_id)"
+      },
+      {
+        "name": "organization_insurance_settings",
+        "index_name": "organization_insurance_settings_pkey",
+        "definition": "CREATE UNIQUE INDEX organization_insurance_settings_pkey ON app.organization_insurance_settings USING btree (organization_id)"
       },
       {
         "name": "organization_message_texts",
@@ -12702,6 +12775,50 @@
       "with_check": null
     },
     {
+      "tablename": "organization_insurance_settings",
+      "policyname": "credential_gate_business_access",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "gymtrack_runtime"
+      ],
+      "cmd": "ALL",
+      "qual": "( SELECT private.credential_gate_allows_business_access() AS credential_gate_allows_business_access)",
+      "with_check": "( SELECT private.credential_gate_allows_business_access() AS credential_gate_allows_business_access)"
+    },
+    {
+      "tablename": "organization_insurance_settings",
+      "policyname": "insurance_owner_insert",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "gymtrack_runtime"
+      ],
+      "cmd": "INSERT",
+      "qual": null,
+      "with_check": "((organization_id = ANY (( SELECT private.actor_owner_organization_ids() AS actor_owner_organization_ids)::uuid[])) AND (EXISTS ( SELECT 1\n   FROM app.organizations organization\n  WHERE ((organization.id = organization_insurance_settings.organization_id) AND ((organization.status)::text = 'active'::text)))))"
+    },
+    {
+      "tablename": "organization_insurance_settings",
+      "policyname": "insurance_owner_select",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "gymtrack_runtime"
+      ],
+      "cmd": "SELECT",
+      "qual": "(organization_id = ANY (( SELECT private.actor_owner_organization_ids() AS actor_owner_organization_ids)::uuid[]))",
+      "with_check": null
+    },
+    {
+      "tablename": "organization_insurance_settings",
+      "policyname": "insurance_owner_update",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "gymtrack_runtime"
+      ],
+      "cmd": "UPDATE",
+      "qual": "((organization_id = ANY (( SELECT private.actor_owner_organization_ids() AS actor_owner_organization_ids)::uuid[])) AND (EXISTS ( SELECT 1\n   FROM app.organizations organization\n  WHERE ((organization.id = organization_insurance_settings.organization_id) AND ((organization.status)::text = 'active'::text)))))",
+      "with_check": "((organization_id = ANY (( SELECT private.actor_owner_organization_ids() AS actor_owner_organization_ids)::uuid[])) AND (EXISTS ( SELECT 1\n   FROM app.organizations organization\n  WHERE ((organization.id = organization_insurance_settings.organization_id) AND ((organization.status)::text = 'active'::text)))))"
+    },
+    {
       "tablename": "organization_message_texts",
       "policyname": "credential_gate_business_access",
       "permissive": "RESTRICTIVE",
@@ -13951,6 +14068,26 @@
         ]
       },
       {
+        "name": "organization_insurance_settings",
+        "select": false,
+        "insert": false,
+        "update": false,
+        "delete": false,
+        "insertColumns": [
+          "organization_id",
+          "enabled",
+          "kind",
+          "price_minor",
+          "required"
+        ],
+        "updateColumns": [
+          "enabled",
+          "kind",
+          "price_minor",
+          "required"
+        ]
+      },
+      {
         "name": "organization_message_texts",
         "select": false,
         "insert": false,
@@ -13979,13 +14116,15 @@
           "organization_id",
           "hidden",
           "skipped_staff",
-          "skipped_offers"
+          "skipped_offers",
+          "skipped_insurance"
         ],
         "updateColumns": [
           "hidden",
           "skipped_staff",
           "updated_at",
-          "skipped_offers"
+          "skipped_offers",
+          "skipped_insurance"
         ]
       },
       {
