@@ -86,7 +86,7 @@ DECLARE
   plan_record app.membership_plans%ROWTYPE;
   selected_count integer;
   found_count integer;
-  past_date boolean;
+  end_date_passed boolean;
   protected_members jsonb;
   change_ids jsonb;
 BEGIN
@@ -152,11 +152,11 @@ BEGIN
         FILTER (WHERE m.reason IS NULL), '[]'::jsonb) AS changes
     FROM members m
   )
-  SELECT found, past_date, protected, changes
-  INTO found_count, past_date, protected_members, change_ids
+  SELECT stats.found, stats.past_date, stats.protected, stats.changes
+  INTO found_count, end_date_passed, protected_members, change_ids
   FROM stats;
 
-  IF past_date THEN
+  IF end_date_passed THEN
     RETURN jsonb_build_object('state', 'past_date');
   END IF;
 
@@ -189,7 +189,7 @@ DECLARE
   plan_record app.membership_plans%ROWTYPE;
   selected_count integer;
   found_count integer;
-  past_date boolean;
+  end_date_passed boolean;
   protected_members jsonb;
   change_ids jsonb;
   inserted_count integer;
@@ -258,11 +258,11 @@ BEGIN
         FILTER (WHERE m.reason IS NULL), '[]'::jsonb) AS changes
     FROM members m
   )
-  SELECT found, past_date, protected, changes
-  INTO found_count, past_date, protected_members, change_ids
+  SELECT stats.found, stats.past_date, stats.protected, stats.changes
+  INTO found_count, end_date_passed, protected_members, change_ids
   FROM stats;
 
-  IF past_date THEN
+  IF end_date_passed THEN
     RETURN jsonb_build_object('state', 'past_date');
   END IF;
 
