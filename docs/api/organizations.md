@@ -281,10 +281,13 @@ Notifications and announcements in a suspended gym:
   announcements. Staff announcement row security stays closed while suspended.
 - Managers, custom roles, platform administrators and other gyms get 403 before the
   password is checked.
-- In `paiements.csv`, "Montant net" is zero for a cancelled payment, so its sum for a range
-  of "Reçu le" equals Caisse.
+- In `paiements.csv`, the [Caisse total](payments.md#cash-summary) for a range of dates is the sum
+  of "Montant" with "Reçu le" in the range, minus the sum of "Montant" with "Annulé le" in the
+  range. Both dates use the site's time zone. "Montant net" is what is still valid at the time
+  of the export: zero for a cancelled payment, whatever the day.
 - `lignes-de-paiement.csv` holds every [payment line](payments.md#payment-lines). Its "Montant
-  net (MAD)" follows the same rule, so both files give the same total.
+  net (MAD)" has the same total as "Montant net" of `paiements.csv`. It has no "Annulé le", so
+  use `paiements.csv` to find a Caisse total.
 - `mouvements-de-caisse.csv` holds every [cash movement](payments.md#cancellation-and-money-given-back).
   Money given back is negative.
 - `abonnements.csv` ends with an `Origine` column: `Repris de votre ancien fichier` for an

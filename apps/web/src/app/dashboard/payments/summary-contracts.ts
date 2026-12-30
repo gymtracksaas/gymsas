@@ -59,6 +59,7 @@ export interface CollectorBreakdownRow {
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const MINOR = /^(0|[1-9][0-9]{0,18})$/;
+const NEGATIVE_MINOR = /^-[1-9][0-9]{0,18}$/;
 
 function record(value: unknown): Record<string, unknown> {
   if (typeof value !== "object" || value === null || Array.isArray(value)) throw new Error("Invalid cash summary");
@@ -67,15 +68,17 @@ function record(value: unknown): Record<string, unknown> {
 
 function bucket(value: unknown): CashBucket {
   const row = record(value);
+  const negativeNet = row.signedNetAmountMinor;
   if (typeof row.count !== "number" || !Number.isSafeInteger(row.count) || row.count < 0 ||
     typeof row.netAmountMinor !== "string" || !MINOR.test(row.netAmountMinor) ||
     typeof row.reversedCount !== "number" || !Number.isSafeInteger(row.reversedCount) || row.reversedCount < 0 ||
-    typeof row.reversedAmountMinor !== "string" || !MINOR.test(row.reversedAmountMinor)) {
+    typeof row.reversedAmountMinor !== "string" || !MINOR.test(row.reversedAmountMinor) ||
+    !(negativeNet === undefined || (typeof negativeNet === "string" && NEGATIVE_MINOR.test(negativeNet)))) {
     throw new Error("Invalid cash bucket");
   }
   return {
     count: row.count,
-    netAmountMinor: row.netAmountMinor,
+    netAmountMinor: negativeNet ?? row.netAmountMinor,
     reversedCount: row.reversedCount,
     reversedAmountMinor: row.reversedAmountMinor,
   };

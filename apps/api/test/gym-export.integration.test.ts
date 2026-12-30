@@ -253,6 +253,35 @@ describe('gym export on real PostgreSQL', () => {
     expect(lines).toBe(total);
   });
 
+  it('AC14 gives the Caisse total of each day when a payment is cancelled on a later day', async () => {
+    const gym = await createGym(admin, 'Plus tard');
+    const payment = randomUUID();
+    await admin.begin(async (tx) => {
+      await tx`INSERT INTO app.payments(id,organization_id,customer_id,line_count,amount_minor,received_at,recorded_by_auth_user_id,collected_site_id,backdate_reason)
+        VALUES (${payment},${gym.org},${gym.member},1,35000,now() - interval '2 days',${gym.owner},${gym.site},'Saisie en retard')`;
+      await tx`INSERT INTO app.payment_lines(organization_id,payment_id,position,kind,label,amount_minor)
+        VALUES (${gym.org},${payment},1,'insurance','Assurance',35000)`;
+    });
+    await new CashCommandService(harness.database, new ConfigService())
+      .correct({ id: gym.owner }, gym.org, 'export-cancel-later-1', payment, { reason: 'Mauvais membre' });
+    const [days] = await admin<{ received: string; cancelled: string }[]>`SELECT
+        (payment.received_at AT TIME ZONE site.timezone)::date::text AS received, (reversal.reversed_at AT TIME ZONE site.timezone)::date::text AS cancelled
+      FROM app.payments payment JOIN app.sites site ON site.id = payment.collected_site_id
+      JOIN app.payment_reversals reversal ON reversal.payment_id = payment.id WHERE payment.id = ${payment}`;
+
+    const { files } = await download(gym.owner, gym.org);
+    const rows = records(files, 'paiements.csv');
+    const sumOn = (column: string, day: string | undefined) => rows
+      .filter((row) => day !== undefined && row[column]?.startsWith(day)).reduce((sum, row) => sum + amount(row['Montant']), 0);
+    const caisseOn = (day: string | undefined) => sumOn('Reçu le', day) - sumOn('Annulé le', day);
+    const { today } = await new FinancialReadService(harness.database).summary({ id: gym.owner }, gym.org);
+
+    expect(caisseOn(days?.received)).toBe(35_000);
+    expect(caisseOn(days?.cancelled)).toBe(-35_000);
+    expect(today).toMatchObject({ netAmountMinor: '0', signedNetAmountMinor: '-35000' });
+    expect(files.get('LISEZ-MOI.txt')).toContain('moins la somme de « Montant » avec « Annulé le » dans ces dates.');
+  });
+
   it('AC9 exports a payment without a period with its member and every line', async () => {
     const gym = await createGym(admin, 'Assurance');
     const payment = randomUUID();

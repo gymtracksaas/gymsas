@@ -11,6 +11,7 @@ import { buildRbacTestApp, memberApi } from './support/member-rbac-support.js';
 
 const PREVIOUS_VERSION = '20261230033000';
 const MOVEMENTS_VERSION = '20261230103000';
+const DAY_TOTALS_VERSION = '20261230123000';
 const DATES = { startDate: '2026-12-01', endDate: '2026-12-31' };
 const NEXT_DATES = { startDate: '2027-01-01', endDate: '2027-01-31' };
 const PRICE = '35000';
@@ -46,6 +47,15 @@ type Gym = Awaited<ReturnType<typeof createGym>>;
 const movements = (admin: Admin, gym: Gym) => admin`SELECT kind, amount_minor::text AS amount, person_auth_user_id AS person,
     recorded_by_auth_user_id AS recorder, source, site_id AS site, payment_id AS payment
   FROM app.cash_movements WHERE organization_id = ${gym.org} ORDER BY recorded_at, kind`;
+
+const payDaysAgo = async (admin: Admin, gym: Gym, periodId: string, daysAgo: number, payment: string = randomUUID()) => {
+  await admin.begin(async (tx) => {
+    await tx`INSERT INTO app.payments(id,organization_id,membership_period_id,amount_minor,received_at,recorded_by_auth_user_id,collected_site_id,backdate_reason)
+      VALUES (${payment},${gym.org},${periodId},35000,now() - make_interval(days => ${daysAgo}),${gym.hamza},${gym.casa},'Saisie en retard')`;
+    await tx`INSERT INTO app.period_settlements(organization_id,membership_period_id,payment_id) VALUES (${gym.org},${periodId},${payment})`;
+  });
+  return payment;
+};
 
 const membershipState = async (admin: Admin, membershipId: string) => (await admin`SELECT membership.status AS membership,
     period.status AS period, period.origin, period.cancel_reason AS reason, period.cancelled_by_auth_user_id AS canceller,
@@ -374,6 +384,71 @@ describe('payment cancellation and returns on real PostgreSQL', () => {
       admin`DELETE FROM app.cash_movements WHERE payment_id = ${paymentId}`,
     ]) await expect(change).rejects.toMatchObject({ code: '55000' });
   });
+
+  describe('totals of the day', () => {
+    const totals = async (gym: Gym) => {
+      const caisse = await read(gym, '/payments/summary');
+      const ready = (value: boolean) => admin`UPDATE app.dashboard_cash_site_state SET ready = ${value} WHERE organization_id = ${gym.org}`;
+      await ready(false);
+      try {
+        expect(await read(gym, '/payments/summary')).toEqual(caisse);
+      } finally {
+        await ready(true);
+      }
+      return caisse;
+    };
+    const paidTwoDaysAgo = async (gym: Gym) => {
+      const { periodId } = await register(gym, 'later');
+      return { periodId, paymentId: await payDaysAgo(admin, gym, periodId, 2) };
+    };
+    const firstDay = (paymentId: string) => admin`SELECT (daily.net_count + daily.cancelled_later_count)::text AS count,
+        (daily.net_amount_minor + daily.cancelled_later_amount_minor - daily.prior_reversed_amount_minor)::text AS net
+      FROM app.payments payment JOIN app.sites site ON site.id = payment.collected_site_id
+      JOIN app.dashboard_cash_daily daily ON daily.site_id = site.id AND daily.collector_auth_user_id = payment.recorded_by_auth_user_id
+        AND daily.event_day = (payment.received_at AT TIME ZONE site.timezone)::date
+      WHERE payment.id = ${paymentId}`;
+
+    it('AC1 brings the day back to zero when the payment is cancelled the same day', async () => {
+      const gym = await createGym(admin);
+      const { paymentId } = await register(gym);
+      expect((await totals(gym)).today).toEqual({ count: 1, netAmountMinor: PRICE, reversedCount: 0, reversedAmountMinor: '0' });
+      await cancel(gym, paymentId).expect(201);
+      expect((await totals(gym)).today).toEqual({ count: 0, netAmountMinor: '0', reversedCount: 1, reversedAmountMinor: PRICE });
+    });
+
+    it('AC1 leaves the first day as it was and shows the minus on the day of the cancellation', async () => {
+      const gym = await createGym(admin);
+      const { periodId, paymentId } = await paidTwoDaysAgo(gym);
+      const before = await firstDay(paymentId);
+      expect(before).toEqual([{ count: '1', net: PRICE }]);
+
+      await cancel(gym, paymentId).expect(201);
+
+      const minus = { count: 0, netAmountMinor: '0', signedNetAmountMinor: `-${PRICE}`, reversedCount: 1, reversedAmountMinor: PRICE };
+      const caisse = await totals(gym);
+      expect(await firstDay(paymentId)).toEqual(before);
+      expect(caisse.today).toEqual(minus);
+      expect(caisse.sites).toMatchObject([{ siteId: gym.casa, today: minus }]);
+      expect(caisse.collectors).toMatchObject([{ collectorId: gym.hamza, today: minus }]);
+
+      await collect(gym, periodId);
+      expect((await totals(gym)).today).toEqual({ count: 1, netAmountMinor: '0', reversedCount: 1, reversedAmountMinor: PRICE });
+    });
+
+    it('AC6 keeps the totals right when a cancellation and a new payment arrive together', async () => {
+      const gym = await createGym(admin);
+      const { paymentId } = await paidTwoDaysAgo(gym);
+      const [cancelled, registered] = await Promise.all([
+        cancel(gym, paymentId),
+        send(gym, '/members/register-and-collect', {
+          siteId: gym.casa, firstName: 'Nora', lastName: 'Alami', planId: gym.plan, price: '350.00', payment: 'cash', ...DATES,
+        }, { target: secondApp, user: gym.hamza }),
+      ]);
+      expect([cancelled.status, registered.status]).toEqual([201, 201]);
+      expect((await totals(gym)).today).toEqual({ count: 1, netAmountMinor: '0', reversedCount: 1, reversedAmountMinor: PRICE });
+      expect(await firstDay(paymentId)).toEqual([{ count: '1', net: PRICE }]);
+    });
+  });
 });
 
 describe('the migration on a gym that already cancelled payments', () => {
@@ -427,5 +502,72 @@ describe('the migration on a gym that already cancelled payments', () => {
     await admin`INSERT INTO app.period_settlements(organization_id,membership_period_id,payment_id) VALUES (${gym.org},${older.period},${again})`;
     await reverse(again);
     expect(await membershipState(admin, older.membership)).toEqual(before);
+  });
+});
+
+describe('the totals migration on a gym that already cancelled payments', () => {
+  let harness: CustomerPostgresHarness;
+
+  beforeAll(async () => {
+    harness = await startCustomerPostgres({ isolation: 'cluster', throughVersion: MOVEMENTS_VERSION });
+  }, 180_000);
+
+  afterAll(async () => harness?.close());
+
+  it('fills the older cancellations, keeps the numbers of the previous API and waits for the rebuild of other sites', async () => {
+    const { admin } = harness;
+    const [gym, unready] = [await createGym(admin), await createGym(admin)];
+    const pay = async (place: Gym, daysAgo: number) => {
+      const [member, membership, period] = [randomUUID(), randomUUID(), randomUUID()];
+      await admin.begin(async (tx) => {
+        await tx`INSERT INTO app.customers(id,organization_id,site_id,first_name,last_name) VALUES (${member},${place.org},${place.casa},'Lina','Fassi')`;
+        await tx`INSERT INTO app.memberships(id,organization_id,site_id,customer_id,membership_plan_id,start_date,end_date)
+          VALUES (${membership},${place.org},${place.casa},${member},${place.plan},${DATES.startDate},${DATES.endDate})`;
+        await tx`INSERT INTO app.membership_periods(id,organization_id,site_id,customer_id,membership_id,starts_on,ends_on_exclusive,due_date,price_minor,status)
+          VALUES (${period},${place.org},${place.casa},${member},${membership},${DATES.startDate},'2027-01-01',${DATES.startDate},35000,'expected')`;
+      });
+      return payDaysAgo(admin, place, period, daysAgo);
+    };
+    const reverse = (place: Gym, payment: string) => admin`INSERT INTO app.payment_reversals(organization_id,payment_id,reversed_by_auth_user_id,reason)
+      VALUES (${place.org},${payment},${place.owner},'Erreur')`;
+    await admin`UPDATE app.dashboard_cash_site_state SET ready = false WHERE organization_id = ${unready.org}`;
+    for (const place of [gym, unready]) {
+      for (const daysAgo of [0, 2, 2, 9]) await reverse(place, await pay(place, daysAgo));
+      await pay(place, 0);
+      await pay(place, 2);
+    }
+
+    const previousColumns = (place: Gym) => admin`SELECT event_day::text AS day, collector_auth_user_id AS collector, net_count, net_amount_minor,
+        reversed_count, reversed_amount_minor
+      FROM app.dashboard_cash_daily WHERE organization_id = ${place.org} ORDER BY event_day`;
+    const newColumns = (place: Gym) => admin`SELECT (now() AT TIME ZONE site.timezone)::date - daily.event_day AS ago,
+        cancelled_later_count::text AS count, cancelled_later_amount_minor::text AS later, prior_reversed_amount_minor::text AS prior
+      FROM app.dashboard_cash_daily daily JOIN app.sites site ON site.id = daily.site_id
+      WHERE daily.organization_id = ${place.org} ORDER BY daily.event_day`;
+    const before = await previousColumns(gym);
+    expect(before).toHaveLength(3);
+
+    await applyCustomerMigrations(admin, { afterVersion: MOVEMENTS_VERSION, throughVersion: DAY_TOTALS_VERSION });
+
+    const expected = [
+      { ago: 9, count: '1', later: '35000', prior: '0' },
+      { ago: 2, count: '2', later: '70000', prior: '0' },
+      { ago: 0, count: '0', later: '0', prior: '105000' },
+    ];
+    expect(await previousColumns(gym)).toEqual(before);
+    expect(await newColumns(gym)).toEqual(expected);
+    expect(await newColumns(unready)).toEqual([]);
+    for (const place of [gym, unready]) {
+      await admin`SELECT private.rebuild_dashboard_cash_site(${place.org}, ${place.casa})`;
+      expect(await newColumns(place)).toEqual(expected);
+    }
+    expect(await previousColumns(gym)).toEqual(before);
+
+    await reverse(gym, await pay(gym, 9));
+    expect(await newColumns(gym)).toEqual([
+      { ago: 9, count: '2', later: '70000', prior: '0' },
+      expected[1],
+      { ago: 0, count: '0', later: '0', prior: '140000' },
+    ]);
   });
 });

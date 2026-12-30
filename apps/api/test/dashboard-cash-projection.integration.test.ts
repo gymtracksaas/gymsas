@@ -329,6 +329,38 @@ async function projectionDaily(organizationId: string, siteId: string) {
   }));
 }
 
+async function cancellationDays(organizationId: string, siteId: string) {
+  return (await admin`
+    SELECT event_day::text AS day, collector_auth_user_id AS collector,
+      cancelled_later_count::text AS "laterCount", cancelled_later_amount_minor::text AS "laterAmount",
+      prior_reversed_amount_minor::text AS "priorAmount"
+    FROM app.dashboard_cash_daily
+    WHERE organization_id = ${organizationId} AND site_id = ${siteId}
+      AND (cancelled_later_count > 0 OR cancelled_later_amount_minor > 0 OR prior_reversed_amount_minor > 0)
+    ORDER BY event_day, collector_auth_user_id`).map(row => ({ ...row }));
+}
+
+async function expectedCancellationDays(organizationId: string, siteId: string) {
+  return (await admin`
+    WITH cancelled AS (
+      SELECT payment.recorded_by_auth_user_id AS collector, payment.amount_minor AS amount,
+        (payment.received_at AT TIME ZONE site.timezone)::date AS received_day,
+        (reversal.reversed_at AT TIME ZONE site.timezone)::date AS reversal_day
+      FROM app.payment_reversals reversal
+      JOIN app.payments payment ON payment.id = reversal.payment_id
+      JOIN app.sites site ON site.id = payment.collected_site_id
+      WHERE payment.organization_id = ${organizationId} AND payment.collected_site_id = ${siteId}
+    ), days AS (
+      SELECT received_day AS day, collector, 1 AS later, amount AS later_amount, 0 AS prior_amount
+      FROM cancelled WHERE received_day <> reversal_day
+      UNION ALL
+      SELECT reversal_day, collector, 0, 0, amount FROM cancelled WHERE received_day <> reversal_day
+    )
+    SELECT day::text, collector, sum(later)::text AS "laterCount", sum(later_amount)::text AS "laterAmount",
+      sum(prior_amount)::text AS "priorAmount"
+    FROM days GROUP BY days.day, collector ORDER BY days.day, collector`).map(row => ({ ...row }));
+}
+
 async function projectionCollectors(organizationId: string, siteId: string): Promise<string[]> {
   const rows = await admin`
     SELECT collector_auth_user_id
@@ -449,6 +481,16 @@ it('maintains exact daily counters through payments, same-day reversals and cros
       reversedCount: '1', reversedAmount: '25000',
     },
   ]);
+  const days = [
+    { day: '2026-12-10', collector: collectorA, laterCount: '1', laterAmount: '35000', priorAmount: '0' },
+    { day: '2026-12-11', collector: collectorC, laterCount: '1', laterAmount: '15000', priorAmount: '0' },
+    { day: '2026-12-12', collector: collectorA, laterCount: '0', laterAmount: '0', priorAmount: '35000' },
+    { day: '2026-12-13', collector: collectorC, laterCount: '0', laterAmount: '0', priorAmount: '15000' },
+  ];
+  expect(await cancellationDays(mechanicsOrg, site)).toEqual(days);
+  expect(await expectedCancellationDays(mechanicsOrg, site)).toEqual(days);
+  await admin`SELECT private.rebuild_dashboard_cash_site(${mechanicsOrg}, ${site})`;
+  expect(await cancellationDays(mechanicsOrg, site)).toEqual(days);
   expect(await projectionCollectors(mechanicsOrg, site)).toEqual(
     [collectorA, collectorB, collectorC].sort(),
   );
@@ -1013,6 +1055,9 @@ it('settles concurrent payment, reversal, rebuild and timezone operations with e
     .toBe(BigInt(rounds));
   expect(projected.reduce((total, row) => total + BigInt(row.reversedAmount), 0n))
     .toBe(expectedReversedAmount);
+  const days = await cancellationDays(mechanicsOrg, site);
+  expect(days).not.toEqual([]);
+  expect(days).toEqual(await expectedCancellationDays(mechanicsOrg, site));
   expect(await projectionCollectors(mechanicsOrg, site)).toEqual([mechanicsOwner]);
 
   await admin`SELECT private.rebuild_dashboard_cash_site(${mechanicsOrg}, ${site})`;
@@ -1055,6 +1100,12 @@ it('buckets payment and reversal days correctly across a DST transition and matc
   ];
   expect(await projectionDaily(mechanicsOrg, site)).toEqual(expected);
   expect(await expectedProjectionFromSource(mechanicsOrg, site)).toEqual(expected);
+  const days = [
+    { day: '2026-10-31', collector: mechanicsOwner, laterCount: '1', laterAmount: '10000', priorAmount: '0' },
+    { day: '2026-11-01', collector: mechanicsOwner, laterCount: '0', laterAmount: '0', priorAmount: '10000' },
+  ];
+  expect(await cancellationDays(mechanicsOrg, site)).toEqual(days);
+  expect(await expectedCancellationDays(mechanicsOrg, site)).toEqual(days);
 
   await admin`SELECT private.rebuild_dashboard_cash_site(${mechanicsOrg}, ${site})`;
   expect(await projectionDaily(mechanicsOrg, site)).toEqual(expected);

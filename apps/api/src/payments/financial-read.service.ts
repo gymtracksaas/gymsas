@@ -689,6 +689,7 @@ type SummaryGrain = {
 type SummaryBucket = {
   count: number;
   netAmountMinor: string;
+  signedNetAmountMinor?: string;
   reversedCount: number;
   reversedAmountMinor: string;
 };
@@ -714,7 +715,8 @@ function addTo(bucket: MutableBucket, grain: SummaryGrain, period: 'today' | 'we
 function serializeBucket(bucket: MutableBucket): SummaryBucket {
   return {
     count: bucket.count,
-    netAmountMinor: bucket.net.toString(),
+    netAmountMinor: bucket.net < 0n ? '0' : bucket.net.toString(),
+    ...(bucket.net < 0n ? { signedNetAmountMinor: bucket.net.toString() } : {}),
     reversedCount: bucket.reversedCount,
     reversedAmountMinor: bucket.reversedAmount.toString(),
   };
@@ -926,8 +928,9 @@ function visibleSites(scope: CustomerScope) {
 function periodTotals(period: 'day' | 'week' | 'month', column: 'today' | 'week' | 'month') {
   const since = sql`events.event_day >= date_trunc(${sql.raw(`'${period}'`)}, events.local_now)`;
   return sql`
-    count(*) FILTER (WHERE NOT events.reversed AND ${since}) AS ${sql.identifier(`${column}Count`)},
-    COALESCE(sum(events.amount) FILTER (WHERE NOT events.reversed AND ${since}), 0) AS ${sql.identifier(`${column}Net`)},
+    count(*) FILTER (WHERE NOT events.reversed AND NOT events.same_day AND ${since}) AS ${sql.identifier(`${column}Count`)},
+    COALESCE(sum(CASE WHEN events.reversed THEN -events.amount ELSE events.amount END)
+      FILTER (WHERE NOT events.same_day AND ${since}), 0) AS ${sql.identifier(`${column}Net`)},
     count(*) FILTER (WHERE events.reversed AND ${since}) AS ${sql.identifier(`${column}ReversedCount`)},
     COALESCE(sum(events.amount) FILTER (WHERE events.reversed AND ${since}), 0) AS ${sql.identifier(`${column}ReversedAmount`)}`;
 }
@@ -990,18 +993,18 @@ export async function summaryRows(
           OR ${paymentReversals.paymentId} = ANY (ARRAY(SELECT recent_payments.id FROM recent_payments)))
     ), recent AS MATERIALIZED (
       SELECT recent_payments.site_id, recent_payments.collector, recent_payments.received_at AS event_time,
-        false AS reversed, recent_payments.amount
+        reversed.reversed_at AS other_time, false AS reversed, recent_payments.amount
       FROM recent_payments
       LEFT JOIN reversed ON reversed.payment_id = recent_payments.id
-      WHERE reversed.payment_id IS NULL
       UNION ALL
-      SELECT recent_payments.site_id, recent_payments.collector, reversed.reversed_at, true, recent_payments.amount
+      SELECT recent_payments.site_id, recent_payments.collector, reversed.reversed_at,
+        recent_payments.received_at, true, recent_payments.amount
       FROM recent_payments
       JOIN reversed ON reversed.payment_id = recent_payments.id
       WHERE reversed.reversed_at >= (SELECT window_start.since FROM window_start)
       UNION ALL
-      SELECT ${payments.collectedSiteId}, ${payments.recordedByAuthUserId}, reversed.reversed_at, true,
-        ${payments.amountMinor}
+      SELECT ${payments.collectedSiteId}, ${payments.recordedByAuthUserId}, reversed.reversed_at,
+        ${payments.receivedAt}, true, ${payments.amountMinor}
       FROM ${payments}
       JOIN reversed ON reversed.payment_id = ${payments.id}
       WHERE ${visible}
@@ -1009,7 +1012,10 @@ export async function summaryRows(
         AND ${lateReversalSource}
     ), events AS (
       SELECT recent.site_id, recent.collector, recent.reversed, recent.amount,
-        (recent.event_time AT TIME ZONE site_clock.timezone)::date AS event_day, site_clock.local_now
+        (recent.event_time AT TIME ZONE site_clock.timezone)::date AS event_day,
+        COALESCE((recent.event_time AT TIME ZONE site_clock.timezone)::date
+          = (recent.other_time AT TIME ZONE site_clock.timezone)::date, false) AS same_day,
+        site_clock.local_now
       FROM recent
       JOIN site_clock ON site_clock.site_id = recent.site_id
     ), recent_totals AS (
@@ -1164,16 +1170,19 @@ async function dashboardCashProjectionRows(
       ) AS all_ready
     ), collector_totals AS MATERIALIZED (
       SELECT site_clock.site_id, collectors.collector_auth_user_id AS collector,
-        COALESCE(sum(daily.net_count) FILTER (WHERE daily.event_day >= site_clock.day_start), 0)::text AS today_count,
-        COALESCE(sum(daily.net_amount_minor) FILTER (WHERE daily.event_day >= site_clock.day_start), 0)::text AS today_net,
+        COALESCE(sum(daily.net_count + daily.cancelled_later_count) FILTER (WHERE daily.event_day >= site_clock.day_start), 0)::text AS today_count,
+        COALESCE(sum(daily.net_amount_minor + daily.cancelled_later_amount_minor - daily.prior_reversed_amount_minor)
+          FILTER (WHERE daily.event_day >= site_clock.day_start), 0)::text AS today_net,
         COALESCE(sum(daily.reversed_count) FILTER (WHERE daily.event_day >= site_clock.day_start), 0)::text AS today_reversed_count,
         COALESCE(sum(daily.reversed_amount_minor) FILTER (WHERE daily.event_day >= site_clock.day_start), 0)::text AS today_reversed_amount,
-        COALESCE(sum(daily.net_count) FILTER (WHERE daily.event_day >= site_clock.week_start), 0)::text AS week_count,
-        COALESCE(sum(daily.net_amount_minor) FILTER (WHERE daily.event_day >= site_clock.week_start), 0)::text AS week_net,
+        COALESCE(sum(daily.net_count + daily.cancelled_later_count) FILTER (WHERE daily.event_day >= site_clock.week_start), 0)::text AS week_count,
+        COALESCE(sum(daily.net_amount_minor + daily.cancelled_later_amount_minor - daily.prior_reversed_amount_minor)
+          FILTER (WHERE daily.event_day >= site_clock.week_start), 0)::text AS week_net,
         COALESCE(sum(daily.reversed_count) FILTER (WHERE daily.event_day >= site_clock.week_start), 0)::text AS week_reversed_count,
         COALESCE(sum(daily.reversed_amount_minor) FILTER (WHERE daily.event_day >= site_clock.week_start), 0)::text AS week_reversed_amount,
-        COALESCE(sum(daily.net_count) FILTER (WHERE daily.event_day >= site_clock.month_start), 0)::text AS month_count,
-        COALESCE(sum(daily.net_amount_minor) FILTER (WHERE daily.event_day >= site_clock.month_start), 0)::text AS month_net,
+        COALESCE(sum(daily.net_count + daily.cancelled_later_count) FILTER (WHERE daily.event_day >= site_clock.month_start), 0)::text AS month_count,
+        COALESCE(sum(daily.net_amount_minor + daily.cancelled_later_amount_minor - daily.prior_reversed_amount_minor)
+          FILTER (WHERE daily.event_day >= site_clock.month_start), 0)::text AS month_net,
         COALESCE(sum(daily.reversed_count) FILTER (WHERE daily.event_day >= site_clock.month_start), 0)::text AS month_reversed_count,
         COALESCE(sum(daily.reversed_amount_minor) FILTER (WHERE daily.event_day >= site_clock.month_start), 0)::text AS month_reversed_amount
       FROM site_clock

@@ -76,7 +76,7 @@ describe('cash summary over historical payments', () => {
   it('counts recent receipts and recent reversals of old payments once and keeps historical zero groups', async () => {
     const summary = await new FinancialReadService(harness.database, RbacRolloutState.disabled())
       .summary({ id: atlasOwner }, atlas);
-    const today = { count: 1, netAmountMinor: '3300', reversedCount: 1, reversedAmountMinor: '2200' };
+    const today = { count: 1, netAmountMinor: '1100', reversedCount: 1, reversedAmountMinor: '2200' };
 
     expect(summary.today).toEqual(today);
     expect(summary.month).toEqual(today);

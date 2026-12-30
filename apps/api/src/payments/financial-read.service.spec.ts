@@ -756,6 +756,19 @@ describe('dashboard cash projection read', () => {
     expect(result).toMatchObject({ currency: 'MAD', sites: [{ siteId }] });
   });
 
+  it('keeps the known total at zero and adds the minus when more was cancelled than received', async () => {
+    const cancelled = { todayCount: '0', todayNet: '-35000', todayReversedCount: '1', todayReversedAmount: '35000' };
+    for (const allReady of [true, false]) {
+      const { tx } = projectionHarness({ projection: [projectionRow({ ...cancelled, allReady })], legacy: [legacyGrain(cancelled)] });
+      const { service } = readService(legacyFixture('owner'), summaryRollout);
+      const { today, week, sites } = await service.readDashboardCashSummary(tx, ownerScope);
+      const minus = { count: 0, netAmountMinor: '0', signedNetAmountMinor: '-35000', reversedCount: 1, reversedAmountMinor: '35000' };
+      expect(today).toEqual(minus);
+      expect(sites[0]?.today).toEqual(minus);
+      expect(week).not.toHaveProperty('signedNetAmountMinor');
+    }
+  });
+
   it('falls back to legacy summary rows in the same call when a visible site is unready', async () => {
     const events: string[] = [];
     const { tx, statements } = projectionHarness({

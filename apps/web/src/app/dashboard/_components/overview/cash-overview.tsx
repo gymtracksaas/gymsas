@@ -3,7 +3,7 @@ import Link from "next/link";
 import { Card } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
-import { formatMad } from "@/lib/format";
+import { formatMad, formatSignedMad } from "@/lib/format";
 import { formatCount } from "@/lib/ui/presentation";
 import { collectorBreakdownRows, type CashBucket, type CashSummary, type CollectorBreakdownRow } from "../../payments/summary-contracts";
 import { DASHBOARD_LINK_CLASS, SECTION_TITLE_CLASS } from "./overview-styles";
@@ -95,7 +95,7 @@ function BucketCard({ title, bucket, tone }: { title: string; bucket: CashBucket
   return (
     <Card aria-label={title} className={cn(CASH_BUCKET_CLASS, bucketTones[tone], bucketSizes[tone].card)}>
       <h3 className={CASH_LABEL_CLASS}>{title}</h3>
-      <p className={CASH_AMOUNT_CLASS}>{formatMad(bucket.netAmountMinor)}</p>
+      <p className={CASH_AMOUNT_CLASS}>{formatSignedMad(bucket.netAmountMinor)}</p>
       <p className={CASH_COUNT_CLASS}>{formatCount(bucket.count, "encaissement")}</p>
       <div className={cn("text-xs leading-4 font-medium tabular-nums", bucketSizes[tone].reversal)}>
         {bucket.reversedCount > 0 ? <p>Inversé : {formatMad(bucket.reversedAmountMinor)} ({bucket.reversedCount})</p> : null}
@@ -109,7 +109,7 @@ function LeaderLine({ label, amount, className }: { label: ReactNode; amount: st
     <div className={cn("flex min-w-0 items-baseline gap-2 text-sm", className)}>
       <span className="min-w-0 break-words">{label}</span>
       <span aria-hidden="true" className="min-w-4 flex-1 border-b border-dotted border-current opacity-30" />
-      <span className="shrink-0 tabular-nums">{formatMad(amount)}</span>
+      <span className="shrink-0 tabular-nums">{formatSignedMad(amount)}</span>
     </div>
   );
 }
@@ -129,7 +129,7 @@ function BreakdownRows({ entries, dividerClassName, detailClassName }: {
             label={<>{entry.label}<span className="sr-only"> : aujourd’hui</span></>}
           />
           <p className={cn("text-xs break-words tabular-nums", detailClassName)}>
-            Cette semaine {formatMad(entry.week.netAmountMinor)} · Ce mois {formatMad(entry.month.netAmountMinor)}
+            Cette semaine {formatSignedMad(entry.week.netAmountMinor)} · Ce mois {formatSignedMad(entry.month.netAmountMinor)}
           </p>
         </li>
       ))}

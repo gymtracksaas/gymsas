@@ -31,7 +31,7 @@ const lateRow = (n, overrides = {}) => ({
   site: "Centre", plan: "Quarterly", date: `2026-11-${10 + n}`, paymentState: "overdue", ...overrides,
 });
 
-async function dashboard(organization, workspace = {}, overdue = empty, setupChecklist) {
+async function dashboard(organization, workspace = {}, overdue = empty, setupChecklist, today = bucket) {
   const paths = [];
   globalThis.fetch = async (url) => {
     paths.push(new URL(String(url)).pathname);
@@ -41,7 +41,7 @@ async function dashboard(organization, workspace = {}, overdue = empty, setupChe
       { upcoming: empty },
       { expired: empty },
       { overdue },
-      { summary: { currency: "MAD", today: bucket, week: bucket, month: bucket, sites: [], assistants: [] } },
+      { summary: { currency: "MAD", today, week: bucket, month: bucket, sites: [], assistants: [] } },
     ].map((section) => JSON.stringify(section) + "\n").join(""), { headers: { "content-type": "application/x-ndjson" } });
   };
   const html = await renderDashboardFile("page.tsx", "default", { searchParams: Promise.resolve({ organization: organization.id }) });
@@ -189,6 +189,14 @@ test("the overdue list says when nobody is late and when it cannot load, without
   assert.doesNotMatch(overdueSection(html), /Aucun paiement en retard/);
   assert.match(html, /Aucun abonnement n’expire dans les 7 prochains jours/);
   assert.match(html, /id="cash-overview-heading"/);
+});
+
+test("a payment cancelled on a later day shows as a minus today", async () => {
+  const today = { count: 0, netAmountMinor: "0", signedNetAmountMinor: "-35000", reversedCount: 1, reversedAmountMinor: "35000" };
+  const { html } = await dashboard(owner, {}, empty, undefined, today);
+  const minus = html.split("\u2212350,00\u00a0MAD").length - 1;
+  assert.equal(minus, 2, "the card of the day and the total of the day");
+  assert.match(html, /Inversé\s:\s(?:<!-- -->)?350,00\u00a0MAD/);
 });
 
 test("a role without billing periods has no overdue section, even if the response carried one", async () => {

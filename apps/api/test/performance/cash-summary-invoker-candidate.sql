@@ -61,17 +61,18 @@ BEGIN
           OR pr.payment_id = ANY (ARRAY(SELECT recent_payments.id FROM recent_payments)))
     ), recent AS MATERIALIZED (
       SELECT recent_payments.site_id, recent_payments.collector, recent_payments.received_at AS event_time,
-        false AS reversed, recent_payments.amount
+        reversed.reversed_at AS other_time, false AS reversed, recent_payments.amount
       FROM recent_payments
       LEFT JOIN reversed ON reversed.payment_id = recent_payments.id
-      WHERE reversed.payment_id IS NULL
       UNION ALL
-      SELECT recent_payments.site_id, recent_payments.collector, reversed.reversed_at, true, recent_payments.amount
+      SELECT recent_payments.site_id, recent_payments.collector, reversed.reversed_at,
+        recent_payments.received_at, true, recent_payments.amount
       FROM recent_payments
       JOIN reversed ON reversed.payment_id = recent_payments.id
       WHERE reversed.reversed_at >= (SELECT window_start.since FROM window_start)
       UNION ALL
-      SELECT late.collected_site_id, late.recorded_by_auth_user_id, reversed.reversed_at, true, late.amount_minor
+      SELECT late.collected_site_id, late.recorded_by_auth_user_id, reversed.reversed_at,
+        late.received_at, true, late.amount_minor
       FROM app.payments late
       JOIN reversed ON reversed.payment_id = late.id
       WHERE late.organization_id = p_organization_id
@@ -79,21 +80,24 @@ BEGIN
         AND NOT EXISTS (SELECT 1 FROM recent_payments WHERE recent_payments.id = late.id)
     ), events AS (
       SELECT recent.site_id, recent.collector, recent.reversed, recent.amount,
-        (recent.event_time AT TIME ZONE site_clock.timezone)::date AS event_day, site_clock.local_now
+        (recent.event_time AT TIME ZONE site_clock.timezone)::date AS event_day,
+        COALESCE((recent.event_time AT TIME ZONE site_clock.timezone)::date
+          = (recent.other_time AT TIME ZONE site_clock.timezone)::date, false) AS same_day,
+        site_clock.local_now
       FROM recent
       JOIN site_clock ON site_clock.site_id = recent.site_id
     ), recent_totals AS (
       SELECT events.site_id AS recent_site, events.collector AS recent_collector,
-          count(*) FILTER (WHERE NOT events.reversed AND events.event_day >= date_trunc('day', events.local_now)) AS "todayCount",
-          COALESCE(sum(events.amount) FILTER (WHERE NOT events.reversed AND events.event_day >= date_trunc('day', events.local_now)), 0) AS "todayNet",
+          count(*) FILTER (WHERE NOT events.reversed AND NOT events.same_day AND events.event_day >= date_trunc('day', events.local_now)) AS "todayCount",
+          COALESCE(sum(CASE WHEN events.reversed THEN -events.amount ELSE events.amount END) FILTER (WHERE NOT events.same_day AND events.event_day >= date_trunc('day', events.local_now)), 0) AS "todayNet",
           count(*) FILTER (WHERE events.reversed AND events.event_day >= date_trunc('day', events.local_now)) AS "todayReversedCount",
           COALESCE(sum(events.amount) FILTER (WHERE events.reversed AND events.event_day >= date_trunc('day', events.local_now)), 0) AS "todayReversedAmount",
-          count(*) FILTER (WHERE NOT events.reversed AND events.event_day >= date_trunc('week', events.local_now)) AS "weekCount",
-          COALESCE(sum(events.amount) FILTER (WHERE NOT events.reversed AND events.event_day >= date_trunc('week', events.local_now)), 0) AS "weekNet",
+          count(*) FILTER (WHERE NOT events.reversed AND NOT events.same_day AND events.event_day >= date_trunc('week', events.local_now)) AS "weekCount",
+          COALESCE(sum(CASE WHEN events.reversed THEN -events.amount ELSE events.amount END) FILTER (WHERE NOT events.same_day AND events.event_day >= date_trunc('week', events.local_now)), 0) AS "weekNet",
           count(*) FILTER (WHERE events.reversed AND events.event_day >= date_trunc('week', events.local_now)) AS "weekReversedCount",
           COALESCE(sum(events.amount) FILTER (WHERE events.reversed AND events.event_day >= date_trunc('week', events.local_now)), 0) AS "weekReversedAmount",
-          count(*) FILTER (WHERE NOT events.reversed AND events.event_day >= date_trunc('month', events.local_now)) AS "monthCount",
-          COALESCE(sum(events.amount) FILTER (WHERE NOT events.reversed AND events.event_day >= date_trunc('month', events.local_now)), 0) AS "monthNet",
+          count(*) FILTER (WHERE NOT events.reversed AND NOT events.same_day AND events.event_day >= date_trunc('month', events.local_now)) AS "monthCount",
+          COALESCE(sum(CASE WHEN events.reversed THEN -events.amount ELSE events.amount END) FILTER (WHERE NOT events.same_day AND events.event_day >= date_trunc('month', events.local_now)), 0) AS "monthNet",
           count(*) FILTER (WHERE events.reversed AND events.event_day >= date_trunc('month', events.local_now)) AS "monthReversedCount",
           COALESCE(sum(events.amount) FILTER (WHERE events.reversed AND events.event_day >= date_trunc('month', events.local_now)), 0) AS "monthReversedAmount"
       FROM events GROUP BY events.site_id, events.collector
@@ -149,17 +153,18 @@ BEGIN
           OR pr.payment_id = ANY (ARRAY(SELECT recent_payments.id FROM recent_payments)))
     ), recent AS MATERIALIZED (
       SELECT recent_payments.site_id, recent_payments.collector, recent_payments.received_at AS event_time,
-        false AS reversed, recent_payments.amount
+        reversed.reversed_at AS other_time, false AS reversed, recent_payments.amount
       FROM recent_payments
       LEFT JOIN reversed ON reversed.payment_id = recent_payments.id
-      WHERE reversed.payment_id IS NULL
       UNION ALL
-      SELECT recent_payments.site_id, recent_payments.collector, reversed.reversed_at, true, recent_payments.amount
+      SELECT recent_payments.site_id, recent_payments.collector, reversed.reversed_at,
+        recent_payments.received_at, true, recent_payments.amount
       FROM recent_payments
       JOIN reversed ON reversed.payment_id = recent_payments.id
       WHERE reversed.reversed_at >= (SELECT window_start.since FROM window_start)
       UNION ALL
-      SELECT late.collected_site_id, late.recorded_by_auth_user_id, reversed.reversed_at, true, late.amount_minor
+      SELECT late.collected_site_id, late.recorded_by_auth_user_id, reversed.reversed_at,
+        late.received_at, true, late.amount_minor
       FROM app.payments late
       JOIN reversed ON reversed.payment_id = late.id
       WHERE late.organization_id = p_organization_id AND late.collected_site_id = ANY (p_site_ids)
@@ -171,21 +176,24 @@ BEGIN
           ))
     ), events AS (
       SELECT recent.site_id, recent.collector, recent.reversed, recent.amount,
-        (recent.event_time AT TIME ZONE site_clock.timezone)::date AS event_day, site_clock.local_now
+        (recent.event_time AT TIME ZONE site_clock.timezone)::date AS event_day,
+        COALESCE((recent.event_time AT TIME ZONE site_clock.timezone)::date
+          = (recent.other_time AT TIME ZONE site_clock.timezone)::date, false) AS same_day,
+        site_clock.local_now
       FROM recent
       JOIN site_clock ON site_clock.site_id = recent.site_id
     ), recent_totals AS (
       SELECT events.site_id AS recent_site, events.collector AS recent_collector,
-          count(*) FILTER (WHERE NOT events.reversed AND events.event_day >= date_trunc('day', events.local_now)) AS "todayCount",
-          COALESCE(sum(events.amount) FILTER (WHERE NOT events.reversed AND events.event_day >= date_trunc('day', events.local_now)), 0) AS "todayNet",
+          count(*) FILTER (WHERE NOT events.reversed AND NOT events.same_day AND events.event_day >= date_trunc('day', events.local_now)) AS "todayCount",
+          COALESCE(sum(CASE WHEN events.reversed THEN -events.amount ELSE events.amount END) FILTER (WHERE NOT events.same_day AND events.event_day >= date_trunc('day', events.local_now)), 0) AS "todayNet",
           count(*) FILTER (WHERE events.reversed AND events.event_day >= date_trunc('day', events.local_now)) AS "todayReversedCount",
           COALESCE(sum(events.amount) FILTER (WHERE events.reversed AND events.event_day >= date_trunc('day', events.local_now)), 0) AS "todayReversedAmount",
-          count(*) FILTER (WHERE NOT events.reversed AND events.event_day >= date_trunc('week', events.local_now)) AS "weekCount",
-          COALESCE(sum(events.amount) FILTER (WHERE NOT events.reversed AND events.event_day >= date_trunc('week', events.local_now)), 0) AS "weekNet",
+          count(*) FILTER (WHERE NOT events.reversed AND NOT events.same_day AND events.event_day >= date_trunc('week', events.local_now)) AS "weekCount",
+          COALESCE(sum(CASE WHEN events.reversed THEN -events.amount ELSE events.amount END) FILTER (WHERE NOT events.same_day AND events.event_day >= date_trunc('week', events.local_now)), 0) AS "weekNet",
           count(*) FILTER (WHERE events.reversed AND events.event_day >= date_trunc('week', events.local_now)) AS "weekReversedCount",
           COALESCE(sum(events.amount) FILTER (WHERE events.reversed AND events.event_day >= date_trunc('week', events.local_now)), 0) AS "weekReversedAmount",
-          count(*) FILTER (WHERE NOT events.reversed AND events.event_day >= date_trunc('month', events.local_now)) AS "monthCount",
-          COALESCE(sum(events.amount) FILTER (WHERE NOT events.reversed AND events.event_day >= date_trunc('month', events.local_now)), 0) AS "monthNet",
+          count(*) FILTER (WHERE NOT events.reversed AND NOT events.same_day AND events.event_day >= date_trunc('month', events.local_now)) AS "monthCount",
+          COALESCE(sum(CASE WHEN events.reversed THEN -events.amount ELSE events.amount END) FILTER (WHERE NOT events.same_day AND events.event_day >= date_trunc('month', events.local_now)), 0) AS "monthNet",
           count(*) FILTER (WHERE events.reversed AND events.event_day >= date_trunc('month', events.local_now)) AS "monthReversedCount",
           COALESCE(sum(events.amount) FILTER (WHERE events.reversed AND events.event_day >= date_trunc('month', events.local_now)), 0) AS "monthReversedAmount"
       FROM events GROUP BY events.site_id, events.collector

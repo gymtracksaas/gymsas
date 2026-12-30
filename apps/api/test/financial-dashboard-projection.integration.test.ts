@@ -515,13 +515,15 @@ describe('dashboard cash projection read', () => {
     const owner = await readFor(atlasOwner);
     const expectedToday = {
       count: 3,
-      netAmountMinor: '9007199254743393',
+      netAmountMinor: '9007199254742293',
       reversedCount: 2,
       reversedAmountMinor: '1800',
     };
     expect(owner.today).toEqual(expectedToday);
-    expect(owner.week).toEqual(expectedToday);
-    expect(owner.month).toEqual(expectedToday);
+    expect(compareSummary(
+      owner as Parameters<typeof compareSummary>[0],
+      await loadSummaryOracle(harness.admin, atlas, null),
+    )).toEqual([]);
     expect(owner.sites.find((site) => site.siteId === atlasTwo)).toMatchObject({
       today: zero,
       week: zero,

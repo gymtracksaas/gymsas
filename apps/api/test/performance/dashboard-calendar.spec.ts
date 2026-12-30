@@ -65,16 +65,18 @@ describe('fixture event model', () => {
   });
   const now = new Date('2026-03-04T12:00:00Z');
 
-  it('counts net receipts and reversals by their own local day', () => {
+  it('counts a receipt on its day and takes a cancellation off on the day it was made', () => {
     const oracle = modelOracle([
       event(1, { amount: 100 }),
       event(2, { amount: 200, receivedDaysAgo: 40, reversedDaysAgo: 0 }),
       event(3, { amount: 400, receivedDaysAgo: 1 }),
       event(4, { amount: 800, receivedDaysAgo: 3, collector: manager, collectedSite: siteTwo }),
+      event(5, { amount: 1600, reversedDaysAgo: 0 }),
+      event(6, { amount: 50, receivedDaysAgo: 1, reversedDaysAgo: 0 }),
     ], null, now, casablanca, names);
-    expect(oracle.organization.today).toEqual({ count: 1, net: 100n, reversedCount: 1, reversedAmount: 200n });
-    expect(oracle.organization.week).toEqual({ count: 2, net: 500n, reversedCount: 1, reversedAmount: 200n });
-    expect(oracle.organization.month).toEqual({ count: 3, net: 1300n, reversedCount: 1, reversedAmount: 200n });
+    expect(oracle.organization.today).toEqual({ count: 1, net: -150n, reversedCount: 3, reversedAmount: 1850n });
+    expect(oracle.organization.week).toEqual({ count: 3, net: 300n, reversedCount: 3, reversedAmount: 1850n });
+    expect(oracle.organization.month).toEqual({ count: 4, net: 1100n, reversedCount: 3, reversedAmount: 1850n });
     expect(oracle.sites.get(siteTwo)?.week).toEqual({ count: 0, net: 0n, reversedCount: 0, reversedAmount: 0n });
     expect(oracle.sites.get(siteTwo)?.month).toEqual({ count: 1, net: 800n, reversedCount: 0, reversedAmount: 0n });
     expect(oracle.groups).toBe(2);

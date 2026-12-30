@@ -83,20 +83,24 @@ export function modelOracle(
       oracle.siteNames.set(event.collectedSite, siteNames.get(event.collectedSite) ?? '');
     }
     if (!oracle.collectors.has(event.collector)) oracle.collectors.set(event.collector, emptyBuckets());
-    const reversed = event.reversedDaysAgo !== undefined;
-    const day = addDays(today, -(reversed ? (event.reversedDaysAgo ?? 0) : event.receivedDaysAgo));
-    const hit = modelBuckets(day, edges);
+    const { receivedDaysAgo, reversedDaysAgo } = event;
+    const amount = BigInt(event.amount);
+    const sameDay = reversedDaysAgo === receivedDaysAgo;
+    const received = modelBuckets(addDays(today, -receivedDaysAgo), edges);
+    const reversed = reversedDaysAgo === undefined ? undefined : modelBuckets(addDays(today, -reversedDaysAgo), edges);
     const targets = [oracle.sites.get(event.collectedSite), oracle.collectors.get(event.collector), oracle.organization];
     for (const period of periods) {
-      if (!hit[period]) continue;
       for (const target of targets) {
         if (!target) continue;
-        if (reversed) {
-          target[period].reversedCount += 1;
-          target[period].reversedAmount += BigInt(event.amount);
-        } else {
-          target[period].count += 1;
-          target[period].net += BigInt(event.amount);
+        const bucket = target[period];
+        if (received[period] && !sameDay) {
+          bucket.count += 1;
+          bucket.net += amount;
+        }
+        if (reversed?.[period]) {
+          bucket.reversedCount += 1;
+          bucket.reversedAmount += amount;
+          if (!sameDay) bucket.net -= amount;
         }
       }
     }

@@ -73,5 +73,12 @@
       "ALTER TABLE DROP"
     ],
     "reason": "Replaces the message-text and staff-permission CHECK constraints under the same names in the same transaction to add closure, replaces private.payment_receipt_details to expose the original period dates, and replaces two membership triggers to allow only closure-ledger date moves of memberships and moved renewal chains. Adds empty closure tables, indexes, RLS policies and set-based functions with paginated preview/detail (default 25, max 100), renewal-chain moves recorded in the extension ledger, and per-chain undo that skips changed or unmanageable renewal chains; no row, column or table is removed, and payments, receipts and the previous API keep working."
+  },
+  "20261230123000_cancellation_day_totals.sql": {
+    "checksum": "90c73cad52a906498c7c5f7b01ba41e0d8953931c44d279fdce0f5a7ce3f0c4c",
+    "risks": [
+      "data rewrite"
+    ],
+    "reason": "Fills only the three new columns of app.dashboard_cash_daily, from the payments and cancellations already saved. No existing column value changes, no row is removed, and the previous API reads the same totals as before."
   }
 }
