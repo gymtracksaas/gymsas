@@ -835,7 +835,7 @@ test.describe("admin onboarding from public trial request to owner workspace", (
         await trigger.focus();
         await page.keyboard.press("Enter");
         const confirmation = page.getByRole("group", { name: `Suspend ${renamed}?`, exact: true });
-        const reason = confirmation.getByLabel("Reason (private, our team only)", { exact: true });
+        const reason = confirmation.getByRole("textbox", { name: "Reason (private, our team only)", exact: true });
         await expect(confirmation).toBeVisible();
         await expect(reason, "the confirmation moves keyboard focus to the reason").toBeFocused();
         await expect(confirmation.getByText("Registrations, payments, edits, imports and automatic archive stop.", { exact: true })).toBeVisible();
@@ -915,7 +915,7 @@ test.describe("admin onboarding from public trial request to owner workspace", (
       });
 
       await test.step("the admin reactivates the gym and access returns", async () => {
-        const note = page.getByLabel("Activation note (optional, private, our team only)", { exact: true });
+        const note = page.getByRole("textbox", { name: "Activation note (optional, private, our team only)", exact: true });
         await note.fill(activationNote);
         await expect(note).toHaveValue(activationNote);
         const reactivate = page.getByRole("button", { name: "Reactivate gym", exact: true });
@@ -945,7 +945,7 @@ test.describe("admin onboarding from public trial request to owner workspace", (
         await expect(fullName).toHaveValue(originalName);
         await fullName.fill(changedName);
         await staffPage.getByRole("button", { name: "Enregistrer le membre", exact: true }).click();
-        await expect(staffPage).toHaveURL(/\/dashboard\/members\/[0-9a-f-]{36}/, { timeout: 30_000 });
+        await expect(staffPage).toHaveURL((url) => url.pathname === `/dashboard/members/${memberId}`, { timeout: 30_000 });
         expect(acceptance.harness.queryRows(
           `SELECT full_name FROM app.customers WHERE id = '${memberId}'`,
         )).toEqual([{ full_name: changedName }]);
