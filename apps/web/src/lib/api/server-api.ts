@@ -259,6 +259,8 @@ const actionCallers: readonly ActionCallerRule[] = [
   ["PATCH", /^\/payments\/cash-pin-policy$/, "web.payments.pinpolicy"],
   ["POST", /^\/payments$/, "web.payments.collect"],
   ["POST", /^\/payments\/[^/]+\/reversals$/, "web.payments.reverse"],
+  ["POST", /^\/payments\/[^/]+\/returns$/, "web.payments.return"],
+  ["POST", /^\/payments\/[^/]+\/replacements$/, "web.payments.replace"],
   ["POST", /^\/staff$/, "web.staff.create"],
   ["POST", /^\/staff\/[^/]+\/deactivate$/, "web.staff.deactivate"],
   ["POST", /^\/staff\/[^/]+\/assignment-edits$/, "web.staff.assignmentpreview"],

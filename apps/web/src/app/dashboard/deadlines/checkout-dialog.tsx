@@ -10,8 +10,8 @@ import { operationalFieldClass } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { cashCodeCopy } from "./cash-code-copy";
 import { cashRecovery, cashRecoveryNext, checkoutRetryNotice, type CashRecovery } from "./checkout-recovery";
-import { collectCash, configureCode, renew, reverseCash, settleMembership } from "./checkout-actions";
-import type { CheckoutCapabilities, CheckoutTask } from "./checkout-capabilities";
+import { collectCash, configureCode, renew, settleMembership } from "./checkout-actions";
+import type { CheckoutCapabilities, CheckoutTask, CorrectionTarget } from "./checkout-capabilities";
 import { parseCheckoutRead, type CheckoutReadResult } from "./checkout-response";
 import { checkoutMutationFields, checkoutOperation, type CheckoutMutationFields } from "./checkout-flow";
 import { captureRenewalAttempt, type RenewalAttempt } from "./renewal-attempt";
@@ -36,12 +36,13 @@ type SettleRead = Extract<CheckoutReadResult, { kind: "settle" }>;
 type Receipt = Loaded<typeof collectCash>;
 type RenewalReceipt = Extract<Loaded<typeof renew>, { kind: "saved" }>["receipt"];
 const homeLinkClass = "inline-flex min-h-11 items-center text-sm font-semibold text-primary underline-offset-4 hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none";
-export default function CheckoutDialog({ capabilities, task, dismiss, onCloseAutoFocus, onCodeSaved, onRecorded }: {
+export default function CheckoutDialog({ capabilities, task, dismiss, onCloseAutoFocus, onCodeSaved, onCorrect, onRecorded }: {
   capabilities: CheckoutCapabilities;
   task: CheckoutTask;
   dismiss: () => void;
   onCloseAutoFocus: (event: Event) => void;
   onCodeSaved?: () => void;
+  onCorrect: (target: CorrectionTarget) => void;
   onRecorded?: () => void;
 }) {
   const router = useRouter();
@@ -56,18 +57,15 @@ export default function CheckoutDialog({ capabilities, task, dismiss, onCloseAut
   const [changed, setChanged] = useState<MembershipChanged | null>(null);
   const [periodQuote, setPeriodQuote] = useState<Quote>();
   const [quoteChange, setQuoteChange] = useState<QuoteChange | null>(null);
-  const [correction, setCorrection] = useState(false);
   const [pinFallback, setPinFallback] = useState(false);
   const [notice, setNotice] = useState("");
   const [done, setDone] = useState(false);
   const [pending, startTransition] = useTransition();
   const [key] = useState(() => crypto.randomUUID());
-  const [correctionKey] = useState(() => crypto.randomUUID());
   const [lockedFields, setLockedFields] = useState<CheckoutMutationFields | null>(null);
   const [planId, setPlan] = useState("");
   const [start, setStart] = useState("");
   const [attempt, setAttempt] = useState<RenewalAttempt | undefined>();
-  const [reason, setReason] = useState("");
   const [codeMode, setCodeMode] = useState(false);
   const [codeSaved, setCodeSaved] = useState(false);
   const [recovery, setRecovery] = useState<CashRecovery | null>(null);
@@ -231,18 +229,8 @@ export default function CheckoutDialog({ capabilities, task, dismiss, onCloseAut
     setNotice("");
     startTransition(async () => {
       try {
-        const operation = checkoutOperation(task, correction, !!receipt);
-        if (operation === "correction" && receipt) {
-          const result = await reverseCash(org, correctionKey, receipt.id, fields.reason, pin);
-          if (!result.ok) {
-            handleFailure(fields, result);
-            return;
-          }
-          setReceipt(result.data);
-          setSummary(undefined);
-          setCorrection(false);
-          setNotice(result.data.reversed ? "Correction enregistrée." : "Paiement enregistré.");
-        } else if (operation === "renewal" && task.kind === "renew" && plan && end) {
+        const operation = checkoutOperation(task);
+        if (operation === "renewal" && task.kind === "renew" && plan && end) {
           const chosenPayment = effectivePayment;
           if (!chosenPayment) return;
           const active = attempt ?? (changedMatch
@@ -293,8 +281,7 @@ export default function CheckoutDialog({ capabilities, task, dismiss, onCloseAut
           }
           setReceipt(result.data);
           setSummary(undefined);
-          setCorrection(false);
-          setNotice(result.data.reversed ? "Correction enregistrée." : "Paiement enregistré.");
+          setNotice(result.data.reversed ? "Ce paiement a déjà été annulé." : "Paiement enregistré.");
         } else { return; }
         setLockedFields(null);
         setDone(true);
@@ -312,19 +299,19 @@ export default function CheckoutDialog({ capabilities, task, dismiss, onCloseAut
   const timeZone = period?.timeZone ?? (summary ? capabilities.siteTimeZones[summary.site.id.toLowerCase()] : undefined) ?? MOROCCO_TIME_ZONE;
   const canCollectPeriod = capabilities.canCollect && period && !receipt && !period.paymentId && ["unpaid", "overdue"].includes(period.state);
   const importedSettlement = task.kind === "settle" && debtSummary?.imported === true;
-  const ready = !done && !memberGone && (showCode || !!canCollectPeriod || correction ||
+  const ready = !done && !memberGone && (showCode || !!canCollectPeriod ||
     (task.kind === "renew" && !!plan && !!end && !!effectivePayment && (planChange === null || planChange.planActive)) ||
     (task.kind === "settle" && !!settlement && !!effectivePayment && !importedSettlement));
   const choiceReady = task.kind === "renew" ? !!plan && !!end : task.kind === "settle" ? !!settlement && !importedSettlement : false;
   const target = task.kind === "cash" ? task.row : null;
-  const sendable = done && !correction && receipt && !receipt.reversed && !summary && period &&
+  const sendable = done && receipt && !receipt.reversed && !summary && period &&
     target?.membershipId && target.memberNumber && target.phone !== undefined
     ? { membershipId: target.membershipId, phone: target.phone, memberCode: target.memberCode, memberNumber: target.memberNumber, site: target.site, payment: receipt, period }
     : null;
   const title = showCode ? cashCodeCopy.title : task.kind === "renew" ? "Renouveler l’abonnement" :
     task.kind === "settle" ? "Enregistrer le règlement" :
-    correction ? "Corriger l’encaissement" : receipt ? "Reçu d’encaissement" : "Confirmer l’encaissement";
-  const submitLabel = showCode ? cashCodeCopy.save : lockedFields ? "Vérifier le résultat" : correction ? "Confirmer la correction" :
+    receipt ? "Reçu d’encaissement" : "Confirmer l’encaissement";
+  const submitLabel = showCode ? cashCodeCopy.save : lockedFields ? "Vérifier le résultat" :
     task.kind === "renew" || task.kind === "settle"
       ? (effectivePayment && displayTotal && task.kind === "renew" ? paymentSubmitLabel(effectivePayment, displayTotal, free)
         : effectivePayment && settlePrice && task.kind === "settle" ? paymentSubmitLabel(effectivePayment, settlePrice, settleFree)
@@ -353,9 +340,10 @@ export default function CheckoutDialog({ capabilities, task, dismiss, onCloseAut
       {!showCode && sendable && <PrepareReceipt organizationId={org} membershipId={sendable.membershipId}
         onReady={membership => setSummary(collectionReceipt({ membership, target: sendable, payment: sendable.payment, period: sendable.period }))}
         onRefused={() => { accessRefused.current = true; }} />}
-      {!showCode && capabilities.canReverse && receipt && !receipt.reversed && !correction && <Button type="button" variant="outline" onClick={() => {
-        setCorrection(true); setDone(false); setNotice("");
-      }}>Corriger ce règlement</Button>}
+      {!showCode && capabilities.canReverse && receipt && !pending && <Button type="button" variant="outline" onClick={() => {
+        onCorrect({ paymentId: receipt.id, amountMinor: receipt.amount, cancelled: receipt.reversed });
+        close();
+      }}>{receipt.reversed ? "Voir la correction" : "Corriger ce règlement"}</Button>}
       {!showCode && !lockedFields && !permissionDenied &&
         (recovery === "required" || (pinShown && !hasCashPin && !codeSaved)) &&
         <Button type="button" size="operational" variant="outline" disabled={pending} onClick={openCode}>{cashCodeCopy.recovery.configure}</Button>}
@@ -368,7 +356,7 @@ export default function CheckoutDialog({ capabilities, task, dismiss, onCloseAut
           <label className="block space-y-1.5 text-sm font-medium"><span className="block">{cashCodeCopy.code}</span><Input className={operationalFieldClass} name="pin" type="password" inputMode="numeric" pattern="[0-9]{4}" minLength={4} maxLength={4} autoComplete="off" required /></label>
           <label className="block space-y-1.5 text-sm font-medium"><span className="block">{cashCodeCopy.confirmation}</span><Input className={operationalFieldClass} name="confirmation" type="password" inputMode="numeric" pattern="[0-9]{4}" maxLength={4} autoComplete="off" required /></label>
         </>}
-        {!showCode && task.kind === "renew" && options && !done && !correction && <>
+        {!showCode && task.kind === "renew" && options && !done && <>
           {options.isLate && <div className="rounded-lg border border-warning-border bg-warning/40 px-3 py-2 text-sm">
             <p>Expiré le {formatSiteDate(options.expiredOn ?? options.todayStart)} — commencer aujourd’hui ou le {formatSiteDate(options.contiguousStart)} ?</p>
             <Button type="button" variant="outline" disabled={frozen} className="mt-2" onClick={() =>
@@ -382,15 +370,13 @@ export default function CheckoutDialog({ capabilities, task, dismiss, onCloseAut
           {end && <QuoteLines quote={renewalQuote} />}
           {end && <p>Montant : <strong>{formatPrice(displayTotal)}</strong> · Fin de validité le <strong>{formatSiteDate(end)}</strong></p>}
         </>}
-        {!showCode && task.kind === "renew" && options && !done && !correction && plan && <PaymentChoiceField canCollect={capabilities.canRenewWithCollect}
+        {!showCode && task.kind === "renew" && options && !done && plan && <PaymentChoiceField canCollect={capabilities.canRenewWithCollect}
           disabled={frozen || (planChange !== null && !planChange.planActive)} free={free} onChange={setPayment} value={effectivePayment} />}
         {!showCode && task.kind === "settle" && settlement && !done && !importedSettlement && <PaymentChoiceField canCollect={capabilities.canSettleWithCollect}
           disabled={frozen} free={settleFree} onChange={setPayment} value={effectivePayment} />}
         {!showCode && choiceReady && debtNotice && !done && <p className="rounded-lg border border-warning-border bg-warning/40 px-3 py-2 text-sm text-warning-foreground" role="status">{debtNotice}</p>}
         {!showCode && task.kind === "renew" && changedMatch && !done && <MembershipChangedNotice change={changedMatch} movedTo={movedTo} />}
         {!showCode && quoteChange && !done && <QuoteChangedNotice change={quoteChange} movedTo={movedTo} />}
-        {!showCode && correction && !done && <p className="text-sm text-muted-foreground">{cashCodeCopy.reversalEffect}</p>}
-        {!showCode && correction && <label className="block space-y-1.5 text-sm font-medium"><span className="block">Motif de correction</span><Input className={operationalFieldClass} name="reason" required maxLength={500} readOnly={pending || !!lockedFields} value={reason} onChange={event => setReason(event.target.value)} /></label>}
         {!showCode && ready && pinShown && !lockedFields && !permissionDenied && <label className="block space-y-1.5 text-sm font-medium"><span className="block">Code de caisse</span>
           <Input className={operationalFieldClass} ref={pinRef} name="pin" type="password" inputMode="numeric" pattern="[0-9]{4}" minLength={4} maxLength={4} autoComplete="off" required /></label>}
         {!showCode && ready && pinShown && !lockedFields && !hasCashPin && !codeSaved && !permissionDenied &&
@@ -400,7 +386,7 @@ export default function CheckoutDialog({ capabilities, task, dismiss, onCloseAut
           {codeMode && !done && <Button type="button" size="operational" variant="outline" disabled={pending} onClick={() => {
             setCodeMode(false); setRecovery(null); setNotice("");
           }}>{cashCodeCopy.cancel}</Button>}
-          {!codeMode && <Button type="button" size="operational" variant="outline" disabled={pending || !!lockedFields} onClick={close}>{done || receipt && !correction ? cashCodeCopy.close : cashCodeCopy.cancel}</Button>}
+          {!codeMode && <Button type="button" size="operational" variant="outline" disabled={pending || !!lockedFields} onClick={close}>{done || receipt ? cashCodeCopy.close : cashCodeCopy.cancel}</Button>}
           {!permissionDenied && (ready || showCode || ((task.kind === "renew" && options) || (task.kind === "settle" && settlement))) && !done &&
             <Button type="submit" size="operational" disabled={pending || !ready}>{submitLabel}</Button>}
         </DialogActions>

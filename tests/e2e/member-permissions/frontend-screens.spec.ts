@@ -586,7 +586,7 @@ test("staff routes do not overflow the document at mobile and desktop widths", a
           { message: `the open reversal dialog must not overflow at ${width}px` },
         )
         .toBe(true);
-      await dialog.getByRole("button", { name: "Annuler", exact: true }).click();
+      await dialog.getByRole("button", { name: "Fermer", exact: true }).click();
       await expect(dialog).toHaveCount(0);
     });
   }

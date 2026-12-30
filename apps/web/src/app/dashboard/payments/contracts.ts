@@ -1,6 +1,7 @@
 import type { ResponseValidator } from "@/lib/api/customer-api";
 import type { MeContextOrganization } from "@/lib/api/me-context";
 import { parseMemberCode } from "../../../lib/member-code.ts";
+import { parseListedCorrection, type ListedCorrection } from "./correction-contract.ts";
 
 export interface LedgerPayment {  id: string;
   membershipId: string;
@@ -11,6 +12,7 @@ export interface LedgerPayment {  id: string;
   receivedAt: string;
   recordedBy: { id: string; email: string | null; displayName: string | null; role: "owner" | "manager" | null; identified: boolean };
   reversal: { reason: string; reversedAt: string } | null;
+  correction: ListedCorrection | null;
 }
 
 export interface LedgerFilters {
@@ -117,6 +119,7 @@ function payment(value: unknown): LedgerPayment {
     recordedBy: { id: recordedBy.id, email: recordedBy.email,
       displayName: recordedBy.displayName ?? null, role: recordedBy.role ?? null, identified: recordedBy.identified ?? false },
     reversal: reversalView,
+    correction: parseListedCorrection(row.correction),
   };
 }
 
@@ -210,7 +213,7 @@ export function ledgerHref(organizationId: string, filters: LedgerFilters, offse
 
 export function reverseValidationError(reason: string, pin: string | null, cashPinRequired: boolean): string | null {
   const trimmed = reason.trim();
-  if (!trimmed) return "Indiquez le motif de la correction.";
+  if (!trimmed) return "Indiquez le motif.";
   if (trimmed.length > 500) return "Le motif est limité à 500 caractères.";
   if (cashPinRequired && (pin === null || !/^[0-9]{4}$/.test(pin))) {
     return "Saisissez votre code de caisse à 4 chiffres.";

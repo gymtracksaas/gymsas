@@ -35,7 +35,8 @@ import { LEDGER_PAGE_SIZE, openPaymentLedger, PAYMENTS_PATH, resolveLedgerCollec
 import { LedgerCollectorCombobox } from "./collector-combobox";
 import { ledgerPeriod } from "./ledger-date-period";
 import { RetryLedger } from "./ledger-retry";
-import { ReversePaymentController, ReversePaymentTrigger } from "./reverse-dialog";
+import { CorrectionButton } from "./correction-button";
+import { cashStillDue, correctionLinkTexts } from "./correction-contract";
 
 export const dynamic = "force-dynamic";
 
@@ -92,59 +93,57 @@ export default async function PaymentsPage({ searchParams }: PageParams) {
   return (
     <WorkspaceShell organization={organization} workspace={workspace}>
       <CheckoutWorkspace capabilities={checkoutCapabilities(organization)} key={organizationId}>
-        <ReversePaymentController organizationId={organizationId} cashPinRequired={organization.cashPinRequired} hasCashPin={organization.hasCashPin}>
-          <section id="payments-region" tabIndex={-1} lang="fr-MA" aria-labelledby="payments-heading" className="flex flex-col gap-5">
-            <PageHeader
-              description="Tous les encaissements de la salle. Filtrez par site, encaisseur et date d’encaissement."
-              headingId="payments-heading"
-              title="Caisse"
-            />
+        <section id="payments-region" tabIndex={-1} lang="fr-MA" aria-labelledby="payments-heading" className="flex flex-col gap-5">
+          <PageHeader
+            description="Tous les encaissements de la salle. Filtrez par site, encaisseur et date d’encaissement."
+            headingId="payments-heading"
+            title="Caisse"
+          />
 
-            <LiveFilterForm manual key={JSON.stringify([organizationId, workspace.user.id, projected?.ok ? projected.data.accessFingerprint : null, filters.siteId, selectedAuthUserId])} className={filterBarClass}>
-              <input type="hidden" name="organization" value={organizationId} />
-              <label className="flex min-w-44 flex-1 flex-col gap-1.5 text-sm font-medium sm:max-w-56" htmlFor="ledger-site">
-                Site
-                <NativeSelect id="ledger-site" name="siteId" defaultValue={filters.siteId ?? ""} className="h-11 w-full rounded-lg border border-border bg-background pr-9 pl-3 text-foreground focus-visible:border-primary focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">
-                  <option value="">Tous les sites</option>
-                  {organization.sites.map(site => <option key={site.id} value={site.id}>{site.name}</option>)}
-                </NativeSelect>
-              </label>
-              {selectedAuthUserId ? (
-                <Suspense fallback={<><input name="recordedByAuthUserId" type="hidden" value={selectedAuthUserId} /><Skeleton className="h-11 min-w-44 flex-1 sm:max-w-56" /></>}>
-                  <SelectedCollector ledgerRequest={ledgerRequest} organizationId={organizationId} selectedAuthUserId={selectedAuthUserId} request={request} />
-                </Suspense>
-              ) : <LedgerCollectorCombobox key={organizationId} organizationId={organizationId} selectedLabel="Auteur inconnu" />}
-              <label className="flex min-w-44 flex-1 flex-col gap-1.5 text-sm font-medium sm:max-w-56" htmlFor="ledger-received-from">
-                Encaissé du
-                <input type={ledgerDateInputType(receivedFrom)} id="ledger-received-from" name="receivedFrom" defaultValue={receivedFrom} aria-invalid={dateIssue?.field === "receivedFrom" || undefined} aria-describedby={dateIssue?.field === "receivedFrom" ? "ledger-date-issue" : undefined} className="h-11 w-full rounded-lg border border-border bg-background px-3 text-foreground focus-visible:border-primary focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none aria-invalid:border-destructive" />
-              </label>
-              <label className="flex min-w-44 flex-1 flex-col gap-1.5 text-sm font-medium sm:max-w-56" htmlFor="ledger-received-to">
-                Au
-                <input type={ledgerDateInputType(receivedTo)} id="ledger-received-to" name="receivedTo" defaultValue={receivedTo} aria-invalid={dateIssue?.field === "receivedTo" || undefined} aria-describedby={dateIssue?.field === "receivedTo" ? "ledger-date-issue" : undefined} className="h-11 w-full rounded-lg border border-border bg-background px-3 text-foreground focus-visible:border-primary focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none aria-invalid:border-destructive" />
-              </label>
-              <label className="flex flex-col gap-1.5 text-sm font-medium">
-                Statut
-                <NativeSelect name="reversal" defaultValue={filters.reversal ?? ""} className="h-11 rounded-lg border border-border bg-background pr-9 pl-3">
-                  <option value="">Tous les paiements</option>
-                  <option value="active">Encaissés</option>
-                  <option value="reversed">Inversés</option>
-                </NativeSelect>
-              </label>
-              <LedgerShortcuts appliedFrom={filters.receivedFrom ?? ""} appliedTo={filters.receivedTo ?? ""} />
-              <Button type="submit">Appliquer les filtres</Button>
-              {clearHref ? (
-                <Link className={workspaceLinkClass} href={clearHref} prefetch={false} data-clear-filters>Réinitialiser</Link>
-              ) : null}
-              {dateIssue ? <DateIssueMessage issue={dateIssue} /> : null}
-            </LiveFilterForm>
-
-            {ledgerRequest ? (
-              <Suspense fallback={<ListRowsSkeleton label="Chargement des encaissements" table />}>
-                <LedgerRows ledgerRequest={ledgerRequest} organizationId={organizationId} organization={organization} filters={filters} offset={offset} />
+          <LiveFilterForm manual key={JSON.stringify([organizationId, workspace.user.id, projected?.ok ? projected.data.accessFingerprint : null, filters.siteId, selectedAuthUserId])} className={filterBarClass}>
+            <input type="hidden" name="organization" value={organizationId} />
+            <label className="flex min-w-44 flex-1 flex-col gap-1.5 text-sm font-medium sm:max-w-56" htmlFor="ledger-site">
+              Site
+              <NativeSelect id="ledger-site" name="siteId" defaultValue={filters.siteId ?? ""} className="h-11 w-full rounded-lg border border-border bg-background pr-9 pl-3 text-foreground focus-visible:border-primary focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">
+                <option value="">Tous les sites</option>
+                {organization.sites.map(site => <option key={site.id} value={site.id}>{site.name}</option>)}
+              </NativeSelect>
+            </label>
+            {selectedAuthUserId ? (
+              <Suspense fallback={<><input name="recordedByAuthUserId" type="hidden" value={selectedAuthUserId} /><Skeleton className="h-11 min-w-44 flex-1 sm:max-w-56" /></>}>
+                <SelectedCollector ledgerRequest={ledgerRequest} organizationId={organizationId} selectedAuthUserId={selectedAuthUserId} request={request} />
               </Suspense>
+            ) : <LedgerCollectorCombobox key={organizationId} organizationId={organizationId} selectedLabel="Auteur inconnu" />}
+            <label className="flex min-w-44 flex-1 flex-col gap-1.5 text-sm font-medium sm:max-w-56" htmlFor="ledger-received-from">
+              Encaissé du
+              <input type={ledgerDateInputType(receivedFrom)} id="ledger-received-from" name="receivedFrom" defaultValue={receivedFrom} aria-invalid={dateIssue?.field === "receivedFrom" || undefined} aria-describedby={dateIssue?.field === "receivedFrom" ? "ledger-date-issue" : undefined} className="h-11 w-full rounded-lg border border-border bg-background px-3 text-foreground focus-visible:border-primary focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none aria-invalid:border-destructive" />
+            </label>
+            <label className="flex min-w-44 flex-1 flex-col gap-1.5 text-sm font-medium sm:max-w-56" htmlFor="ledger-received-to">
+              Au
+              <input type={ledgerDateInputType(receivedTo)} id="ledger-received-to" name="receivedTo" defaultValue={receivedTo} aria-invalid={dateIssue?.field === "receivedTo" || undefined} aria-describedby={dateIssue?.field === "receivedTo" ? "ledger-date-issue" : undefined} className="h-11 w-full rounded-lg border border-border bg-background px-3 text-foreground focus-visible:border-primary focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none aria-invalid:border-destructive" />
+            </label>
+            <label className="flex flex-col gap-1.5 text-sm font-medium">
+              Statut
+              <NativeSelect name="reversal" defaultValue={filters.reversal ?? ""} className="h-11 rounded-lg border border-border bg-background pr-9 pl-3">
+                <option value="">Tous les paiements</option>
+                <option value="active">Encaissés</option>
+                <option value="reversed">Inversés</option>
+              </NativeSelect>
+            </label>
+            <LedgerShortcuts appliedFrom={filters.receivedFrom ?? ""} appliedTo={filters.receivedTo ?? ""} />
+            <Button type="submit">Appliquer les filtres</Button>
+            {clearHref ? (
+              <Link className={workspaceLinkClass} href={clearHref} prefetch={false} data-clear-filters>Réinitialiser</Link>
             ) : null}
-          </section>
-        </ReversePaymentController>
+            {dateIssue ? <DateIssueMessage issue={dateIssue} /> : null}
+          </LiveFilterForm>
+
+          {ledgerRequest ? (
+            <Suspense fallback={<ListRowsSkeleton label="Chargement des encaissements" table />}>
+              <LedgerRows ledgerRequest={ledgerRequest} organizationId={organizationId} organization={organization} filters={filters} offset={offset} />
+            </Suspense>
+          ) : null}
+        </section>
       </CheckoutWorkspace>
     </WorkspaceShell>
   );
@@ -158,6 +157,8 @@ function LedgerRow({ item, organizationId, siteName, timeZone, canReverse }: {
   canReverse: boolean;
 }) {
   const received = formatSiteDateTime(item.receivedAt, timeZone);
+  const cashDue = cashStillDue(item.correction);
+  const links = correctionLinkTexts(item.correction).map(text => <span className="mt-1 block text-xs text-muted-foreground tabular-nums" key={text}>{text}</span>);
   return (
     <tr aria-label={`${formatMad(item.amountMinor)} · ${received}`} className={phoneRows.row}>
       <td className={`${phoneRows.cell} ${phoneRows.wide} sm:whitespace-nowrap`}><time dateTime={item.receivedAt}>{received}</time></td>
@@ -171,24 +172,28 @@ function LedgerRow({ item, organizationId, siteName, timeZone, canReverse }: {
       <td className={`${phoneRows.cell} ${phoneRows.wide}`}><span className={phoneRows.label}>Encaissé par </span>{item.recordedBy.displayName?.trim() || (item.recordedBy.role === "owner" ? "Propriétaire" : item.recordedBy.identified ? "Assistant" : "Auteur inconnu")}</td>
       {item.reversal ? (
         <td className={`${phoneRows.cell} ${phoneRows.wide} max-sm:order-first`}>
-          <StatusPill label="Inversé" tone="caution" />
+          <span className="flex flex-wrap items-center gap-1.5">
+            <StatusPill label="Inversé" tone="caution" />
+            {cashDue ? <StatusPill label={`À rendre : ${formatMad(cashDue)}`} tone="caution" /> : null}
+          </span>
           <span className="mt-1 block break-words text-xs sm:min-w-40 sm:max-w-56 text-muted-foreground">
             Motif de l’inversion — {item.reversal.reason} · {formatSiteDateTime(item.reversal.reversedAt, timeZone)}
           </span>
+          {links}
         </td>
       ) : (
-        <td className={`${phoneRows.cell} whitespace-nowrap max-sm:order-first`}><StatusPill label="Encaissé" tone="positive" /></td>
+        <td className={`${phoneRows.cell} max-sm:order-first`}><StatusPill label="Encaissé" tone="positive" />{links}</td>
       )}
       {canReverse && (
         <td className={`${phoneRows.cell} ${phoneRows.actions} ${phoneRows.pinned}`}>
-          {item.reversal ? null : (
-            <div className="flex min-w-0 flex-wrap items-center gap-2 sm:flex-nowrap">
-              <ReversePaymentTrigger amountMinor={item.amountMinor} paymentId={item.id} />
+          <div className="flex min-w-0 flex-wrap items-center gap-2 sm:flex-nowrap">
+            <CorrectionButton amountMinor={item.amountMinor} cancelled={item.reversal !== null} paymentId={item.id} />
+            {item.reversal ? null : (
               <Button asChild className="h-9 px-3 text-sm max-sm:h-11" variant="ghost">
                 <Link href={`/dashboard/memberships/${item.membershipId}?organization=${organizationId}`} prefetch={false}>Voir l’abonnement</Link>
               </Button>
-            </div>
-          )}
+            )}
+          </div>
         </td>
       )}
     </tr>

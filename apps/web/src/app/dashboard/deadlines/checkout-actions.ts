@@ -4,7 +4,7 @@ import { requestCustomerApi, type CustomerApiResult } from "@/lib/api/customer-a
 import type { MeContextOrganization } from "@/lib/api/me-context";
 import { validCalendarDate } from "../../../lib/api/timestamp.ts";
 
-import { parseMembershipCreationSaved } from "../_lib/membership-creation.ts";
+import { parseMembershipChanged, parseMembershipCreationSaved, type MembershipChanged } from "../_lib/membership-creation.ts";
 import type { PaymentChoice } from "../_lib/membership-payment.ts";
 import { parseQuoteChange, type QuoteChange } from "../_lib/quote.ts";
 import { invalid, message, record, organizationSite, safeId, sitedReceipt, siteReceipt, type CheckoutOutcome, type PaymentReceipt } from "./checkout-response";
@@ -64,6 +64,48 @@ export async function reverseCash(org: string, key: string, id: string, reason: 
         throw Error("Missing reversal confirmation");
       }
       return confirmation;
+    } }));
+}
+
+export async function returnCash(
+  org: string,
+  key: string,
+  id: string,
+  given: { amountMinor: string; staffMembershipId: string; source: "drawer" | "other" },
+  pin: string | null,
+): Promise<CheckoutOutcome<{ returned: true }>> {
+  if (!safeId(id) || !UUID.test(key) || !safeId(given.staffMembershipId)) return invalid;
+  const { amountMinor, staffMembershipId, source } = given;
+  return message(await requestCustomerApi({ organizationId: org, authorizeOrganization: ownerOnly, path: `/payments/${id}/returns`,
+    method: "POST", idempotencyKey: key, body: { amountMinor, staffMembershipId, source, ...(pin === null ? {} : { pin }) },
+    validateResponse: (value) => {
+      const payment = record(value);
+      if (typeof payment.id !== "string" || payment.id.toLowerCase() !== id.toLowerCase()) throw Error("Wrong returned payment");
+      record(record(payment.cashReturn).returned);
+      return { returned: true as const };
+    } }));
+}
+
+export async function replacePayment(
+  org: string,
+  key: string,
+  id: string,
+  terms: { planId: string; startDate: string; endDate: string; price: string; heldMinor: string },
+  pin: string | null,
+): Promise<CheckoutOutcome<{ paymentId: string } | { membershipChanged: MembershipChanged }>> {
+  if (!safeId(id) || !UUID.test(key) || !safeId(terms.planId) || !PRICE.test(terms.price)) return invalid;
+  const { planId, startDate, endDate, price, heldMinor } = terms;
+  return message(await requestCustomerApi({ organizationId: org, authorizeOrganization: ownerOnly, path: `/payments/${id}/replacements`,
+    method: "POST", idempotencyKey: key, body: { planId, startDate, endDate, price, heldMinor, ...(pin === null ? {} : { pin }) },
+    validateResponse: (value) => {
+      const answer = record(value);
+      if (answer.membershipChanged !== undefined) return { membershipChanged: parseMembershipChanged(answer.membershipChanged) };
+      const payment = record(answer.payment);
+      if (typeof payment.id !== "string" || !UUID.test(payment.id) ||
+        typeof payment.replacesPaymentId !== "string" || payment.replacesPaymentId.toLowerCase() !== id.toLowerCase()) {
+        throw Error("Missing replacement confirmation");
+      }
+      return { paymentId: payment.id };
     } }));
 }
 

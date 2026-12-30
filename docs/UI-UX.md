@@ -129,7 +129,7 @@ shadcn/ui copies component source into this repository; we own that source.
 - Start each popup with `DialogHeader` and end it with `DialogActions`. The
   header keeps the title and close button visible while the content scrolls.
   Pass `closeLabel={null}` only when a stray close is unsafe: the cash and
-  reversal popups leave through their own **Annuler** or **Fermer**, which stay
+  correction popups leave through their own **Annuler**, **Fermer** or **Pas encore rendu**, which stay
   blocked while a payment is being recorded.
 - Successful member, membership, plan and role creation in a dialog offers
   the record, another creation or a return to the original workspace.
@@ -262,6 +262,15 @@ Forms ask before discarding typed values, through
   Owner instead of asking for a code. The same applies to an Owner reversal
   whose code was reset after the ledger page loaded: the refusal, not the
   loaded page, decides whether setup is offered.
+- One popup corrects a payment, from Caisse and from the receipt or the payment list of a member. It loads
+  once when it opens. **Annuler le paiement** names the plan, the dates and what happens to the membership, and
+  asks for a reason. Then the same popup asks if the money was given back: **Argent rendu** records the person
+  and where the money came from, **Pas encore rendu** closes it and the payment stays marked **À rendre** with
+  the amount. **Corriger et encaisser** shows the right amount, the money still kept and the exact movement
+  before saving. When a correction is not possible, a sentence says why and what to do. A cancelled payment
+  keeps **Voir la correction**. Both payments name each other by the first 8 characters of their receipt; the
+  popup shows the full reference. A payment cancelled before returns were recorded is not marked in the list;
+  its popup asks the question. After a lost answer the popup stays open with **Vérifier le résultat**.
 - In a suspended gym the Owner's Dashboard status panel says **Votre salle est
   suspendue** with "Les inscriptions, les paiements et les modifications sont
   arrêtés. Vos membres, vos paiements et votre historique restent visibles.
