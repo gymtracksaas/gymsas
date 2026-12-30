@@ -222,6 +222,7 @@ def validate_customer():
         "/membership-plans", "/membership-plans/{planId}",
         "/memberships", "/memberships/{membershipId}", "/memberships/record",
         "/memberships/{membershipId}/settlement", "/memberships/{membershipId}/cancel-unpaid",
+        "/memberships/{membershipId}/correct-import",
         "/dashboard-overview", "/setup-checklist", "/membership-deadlines", "/membership-deadlines/export", "/membership-deadlines/reminder-queue",
         "/membership-deadlines/{membershipId}/reminder-state", "/history", "/gym-export",
         "/message-texts", "/message-texts/{message}/{language}",
@@ -259,7 +260,7 @@ def validate_customer():
             for required in ("400", "401", "403", "500", "503"):
                 check(required in responses, f"{label}: missing {required}")
             if method == "post":
-                success_code = "200" if path in ("/staff", "/members/{memberId}/site", "/members/{memberId}/archive", "/members/{memberId}/return", "/members/{memberId}/auto-archive/keep", "/members/archive-batch", "/members/limit-alert", "/memberships/{membershipId}/cancel-unpaid", "/announcements/{id}/withdraw", "/announcements/{id}/read", "/notifications/{id}/read", "/notifications/read-all", "/closures/preview", "/closures/{id}/extend", "/closures/{id}/undo", "/gym-export") else "201"
+                success_code = "200" if path in ("/staff", "/members/{memberId}/site", "/members/{memberId}/archive", "/members/{memberId}/return", "/members/{memberId}/auto-archive/keep", "/members/archive-batch", "/members/limit-alert", "/memberships/{membershipId}/cancel-unpaid", "/memberships/{membershipId}/correct-import", "/announcements/{id}/withdraw", "/announcements/{id}/read", "/notifications/{id}/read", "/notifications/read-all", "/closures/preview", "/closures/{id}/extend", "/closures/{id}/undo", "/gym-export") else "201"
                 check(success_code in responses, f"{label}: missing {success_code}")
             if method == "patch" or (method == "get" and "{" in path):
                 check("404" in responses, f"{label}: missing 404")
@@ -268,7 +269,7 @@ def validate_customer():
             if method in ("post", "patch", "put"):
                 check(op["requestBody"]["required"] is True,
                       f"{label}: requestBody not required")
-    check(ops == 55, f"expected 55 operations, found {ops}")
+    check(ops == 56, f"expected 56 operations, found {ops}")
 
     # --- query allowlists --------------------------------------------------------
     def params(path, method, location="query"):
