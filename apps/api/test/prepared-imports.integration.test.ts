@@ -172,6 +172,12 @@ describe('imports prepared by the GymTrack team on real PostgreSQL', () => {
       { event_type: 'member_import.prepared', actor: team, history_category: 'member' },
       { event_type: 'member_import.source_deleted', actor: team, history_category: null },
     ]);
+    const history = await call(gym.owner, 'get', '/history', gym.org).expect(200);
+    expect(history.body.items).toContainEqual(expect.objectContaining({
+      action: 'member_import.prepared',
+      importSummary: { totalRows: 2, readyRows: 2, duplicateRows: 0, errorRows: 0, skippedRows: 0, correctedRows: 0 },
+    }));
+    expect(JSON.stringify(history.body)).not.toContain('team@example.test');
   });
 
   it('AC4 deletes a refused draft and shows the refusal', async () => {

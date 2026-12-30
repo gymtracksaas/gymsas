@@ -419,6 +419,16 @@ BEGIN
     UPDATE app.member_import_rows SET selected = true, updated_at = now()
     WHERE draft_id = new_draft AND state = 'ready';
   END IF;
+  INSERT INTO private.audit_events (
+    id, actor_auth_user_id, event_type, organization_id, resource_type, resource_id,
+    metadata, history_category, site_id
+  ) VALUES (
+    gen_random_uuid(), actor, 'member_import.prepared', p_organization_id, 'member_import', new_draft,
+    jsonb_build_object(
+      'totalRows', counts -> 'total', 'readyRows', counts -> 'ready', 'duplicateRows', counts -> 'duplicate',
+      'errorRows', counts -> 'error', 'skippedRows', 0, 'correctedRows', 0
+    ), 'member', p_site_id
+  );
 
   RETURN jsonb_build_object(
     'state', 'prepared',

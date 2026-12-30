@@ -97,7 +97,7 @@ export class PreparedImportsService {
       const checked: PreparedImportCheck[] = [];
       try {
         await tx.transaction(async (attempt) => {
-          const { counts, freePlaces, errors } = await this.prepare(attempt, user, organizationId, siteId, file.rows);
+          const { counts, freePlaces, errors } = await this.storeDraft(attempt, user, organizationId, siteId, file.rows);
           checked.push({ counts, freePlaces, errors, columns: file.columns });
           throw new CheckOnly();
         });
@@ -121,7 +121,7 @@ export class PreparedImportsService {
     return this.gate.withAllowedIdentityWrite(user, async (tx) => {
       await this.platformAdmins.require(tx, user.id);
       const { id, expiresAt, lastDay, counts, freePlaces, errors } =
-        await this.prepare(tx, user, organizationId, siteId, file.rows);
+        await this.storeDraft(tx, user, organizationId, siteId, file.rows);
       const lines = `${counts.total} ligne${counts.total > 1 ? 's' : ''}`;
       await addStaffNotification(tx, {
         organizationId,
@@ -129,22 +129,6 @@ export class PreparedImportsService {
         eventKey: `member_import.prepared:${id}`,
         message: `Votre import est prêt : ${lines} à vérifier jusqu’au ${lastDay}.`,
         link: `/dashboard/members/import?organization=${organizationId}&draft=${id}`,
-      });
-      await recordAuditEvent(tx, {
-        actorAuthUserId: user.id,
-        eventType: 'member_import.prepared',
-        organizationId,
-        resourceType: 'member_import',
-        resourceId: id,
-        metadata: {
-          totalRows: counts.total,
-          readyRows: counts.ready,
-          duplicateRows: counts.duplicate,
-          errorRows: counts.error,
-          skippedRows: 0,
-          correctedRows: 0,
-        },
-        history: { category: 'member', siteId },
       });
       return { id, expiresAt, counts, freePlaces, errors, columns: file.columns };
     });
@@ -195,7 +179,7 @@ export class PreparedImportsService {
     return { organizationId, siteId, file };
   }
 
-  private async prepare(
+  private async storeDraft(
     tx: DatabaseTransaction,
     user: AuthenticatedUser,
     organizationId: string,

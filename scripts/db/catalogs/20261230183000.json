@@ -1002,6 +1002,14 @@
         "default": "0"
       },
       {
+        "name": "member_import_drafts",
+        "position": 24,
+        "column": "prepared",
+        "type": "boolean",
+        "required": true,
+        "default": "false"
+      },
+      {
         "name": "member_import_rows",
         "position": 1,
         "column": "id",
@@ -5082,6 +5090,13 @@
         "force_rls": true
       },
       {
+        "name": "prepared_member_imports",
+        "schema": "private",
+        "owner": "postgres",
+        "rls": true,
+        "force_rls": true
+      },
+      {
         "name": "provisioning_operations",
         "schema": "private",
         "owner": "postgres",
@@ -6444,6 +6459,102 @@
         "default": null
       },
       {
+        "name": "prepared_member_imports",
+        "position": 1,
+        "column": "draft_id",
+        "type": "uuid",
+        "required": true,
+        "default": null
+      },
+      {
+        "name": "prepared_member_imports",
+        "position": 2,
+        "column": "organization_id",
+        "type": "uuid",
+        "required": true,
+        "default": null
+      },
+      {
+        "name": "prepared_member_imports",
+        "position": 3,
+        "column": "site_id",
+        "type": "uuid",
+        "required": true,
+        "default": null
+      },
+      {
+        "name": "prepared_member_imports",
+        "position": 4,
+        "column": "prepared_by_auth_user_id",
+        "type": "uuid",
+        "required": true,
+        "default": null
+      },
+      {
+        "name": "prepared_member_imports",
+        "position": 5,
+        "column": "prepared_by_label",
+        "type": "text",
+        "required": true,
+        "default": null
+      },
+      {
+        "name": "prepared_member_imports",
+        "position": 6,
+        "column": "total_rows",
+        "type": "integer",
+        "required": true,
+        "default": null
+      },
+      {
+        "name": "prepared_member_imports",
+        "position": 7,
+        "column": "created_at",
+        "type": "timestamp with time zone",
+        "required": true,
+        "default": "now()"
+      },
+      {
+        "name": "prepared_member_imports",
+        "position": 8,
+        "column": "expires_at",
+        "type": "timestamp with time zone",
+        "required": true,
+        "default": null
+      },
+      {
+        "name": "prepared_member_imports",
+        "position": 9,
+        "column": "outcome",
+        "type": "text",
+        "required": false,
+        "default": null
+      },
+      {
+        "name": "prepared_member_imports",
+        "position": 10,
+        "column": "answered_at",
+        "type": "timestamp with time zone",
+        "required": false,
+        "default": null
+      },
+      {
+        "name": "prepared_member_imports",
+        "position": 11,
+        "column": "source_deleted_at",
+        "type": "timestamp with time zone",
+        "required": false,
+        "default": null
+      },
+      {
+        "name": "prepared_member_imports",
+        "position": 12,
+        "column": "source_deleted_by_label",
+        "type": "text",
+        "required": false,
+        "default": null
+      },
+      {
         "name": "provisioning_operations",
         "position": 1,
         "column": "id",
@@ -7740,6 +7851,41 @@
         "definition": "PRIMARY KEY (id)"
       },
       {
+        "name": "prepared_member_imports",
+        "constraint_name": "prepared_member_imports_answered_check",
+        "definition": "CHECK (((outcome IS NULL) = (answered_at IS NULL)))"
+      },
+      {
+        "name": "prepared_member_imports",
+        "constraint_name": "prepared_member_imports_organization_id_fkey",
+        "definition": "FOREIGN KEY (organization_id) REFERENCES app.organizations(id) ON DELETE RESTRICT"
+      },
+      {
+        "name": "prepared_member_imports",
+        "constraint_name": "prepared_member_imports_outcome_check",
+        "definition": "CHECK ((outcome = ANY (ARRAY['confirmed'::text, 'refused'::text, 'expired'::text, 'withdrawn'::text])))"
+      },
+      {
+        "name": "prepared_member_imports",
+        "constraint_name": "prepared_member_imports_pkey",
+        "definition": "PRIMARY KEY (draft_id)"
+      },
+      {
+        "name": "prepared_member_imports",
+        "constraint_name": "prepared_member_imports_prepared_by_auth_user_id_fkey",
+        "definition": "FOREIGN KEY (prepared_by_auth_user_id) REFERENCES auth.users(id) ON DELETE RESTRICT"
+      },
+      {
+        "name": "prepared_member_imports",
+        "constraint_name": "prepared_member_imports_site_fkey",
+        "definition": "FOREIGN KEY (organization_id, site_id) REFERENCES app.sites(organization_id, id) ON DELETE RESTRICT"
+      },
+      {
+        "name": "prepared_member_imports",
+        "constraint_name": "prepared_member_imports_source_check",
+        "definition": "CHECK ((((source_deleted_at IS NULL) = (source_deleted_by_label IS NULL)) AND ((source_deleted_at IS NULL) OR (outcome IS NOT NULL))))"
+      },
+      {
         "name": "provisioning_operations",
         "constraint_name": "provisioning_operations_application_id_fkey",
         "definition": "FOREIGN KEY (application_id) REFERENCES private.demo_requests(id)"
@@ -8297,6 +8443,26 @@
         "definition": "CREATE UNIQUE INDEX platform_notifications_pkey ON private.platform_notifications USING btree (id)"
       },
       {
+        "name": "prepared_member_imports",
+        "index_name": "prepared_member_imports_expiry_idx",
+        "definition": "CREATE INDEX prepared_member_imports_expiry_idx ON private.prepared_member_imports USING btree (expires_at) WHERE (outcome IS NULL)"
+      },
+      {
+        "name": "prepared_member_imports",
+        "index_name": "prepared_member_imports_organization_idx",
+        "definition": "CREATE INDEX prepared_member_imports_organization_idx ON private.prepared_member_imports USING btree (organization_id, created_at DESC)"
+      },
+      {
+        "name": "prepared_member_imports",
+        "index_name": "prepared_member_imports_pkey",
+        "definition": "CREATE UNIQUE INDEX prepared_member_imports_pkey ON private.prepared_member_imports USING btree (draft_id)"
+      },
+      {
+        "name": "prepared_member_imports",
+        "index_name": "prepared_member_imports_waiting_key",
+        "definition": "CREATE UNIQUE INDEX prepared_member_imports_waiting_key ON private.prepared_member_imports USING btree (organization_id) WHERE (outcome IS NULL)"
+      },
+      {
         "name": "provisioning_operations",
         "index_name": "provisioning_operations_application_id_key",
         "definition": "CREATE UNIQUE INDEX provisioning_operations_application_id_key ON private.provisioning_operations USING btree (application_id)"
@@ -8806,6 +8972,19 @@
         "runtime_execute": false
       },
       {
+        "name": "close_prepared_member_import",
+        "arguments": "p_organization_id uuid, p_draft_id uuid, p_action text, p_actor_label text",
+        "returns": "text",
+        "source": "\nDECLARE\n  prepared private.prepared_member_imports;\nBEGIN\n  IF NOT private.credential_gate_allows_business_access() OR NOT private.actor_is_platform_admin() THEN\n    RAISE EXCEPTION 'Prepared import refused' USING ERRCODE = '42501';\n  END IF;\n  IF p_action IS NULL OR p_action NOT IN ('withdraw', 'source_deleted') THEN\n    RAISE EXCEPTION 'Unknown action' USING ERRCODE = '22023';\n  END IF;\n  PERFORM 1 FROM app.member_import_drafts\n  WHERE organization_id = p_organization_id AND id = p_draft_id FOR UPDATE;\n  SELECT * INTO prepared FROM private.prepared_member_imports\n  WHERE organization_id = p_organization_id AND draft_id = p_draft_id FOR UPDATE;\n  IF NOT FOUND THEN\n    RETURN 'not_found';\n  END IF;\n\n  IF p_action = 'withdraw' THEN\n    IF prepared.outcome = 'withdrawn' THEN\n      RETURN 'unchanged';\n    ELSIF prepared.outcome IS NOT NULL THEN\n      RETURN 'conflict';\n    END IF;\n    UPDATE private.prepared_member_imports SET outcome = 'withdrawn', answered_at = now() WHERE draft_id = p_draft_id;\n    DELETE FROM app.member_import_drafts\n    WHERE organization_id = p_organization_id AND id = p_draft_id AND status = 'draft';\n    DELETE FROM app.staff_notifications\n    WHERE organization_id = p_organization_id AND event_key = 'member_import.prepared:' || p_draft_id;\n    RETURN 'changed';\n  END IF;\n\n  IF prepared.outcome IS NULL THEN\n    RETURN 'conflict';\n  ELSIF prepared.source_deleted_at IS NOT NULL THEN\n    RETURN 'unchanged';\n  END IF;\n  UPDATE private.prepared_member_imports\n  SET source_deleted_at = now(), source_deleted_by_label = p_actor_label\n  WHERE draft_id = p_draft_id;\n  RETURN 'changed';\nEND\n",
+        "language": "plpgsql",
+        "security_definer": true,
+        "configuration": [
+          "search_path=pg_catalog"
+        ],
+        "runtime_owned": false,
+        "runtime_execute": true
+      },
+      {
         "name": "closure_actor_allowed",
         "arguments": "p_organization_id uuid, p_site_id uuid",
         "returns": "boolean",
@@ -9098,6 +9277,19 @@
         "source": "\nDECLARE\n  actor uuid := NULLIF(current_setting('gymtrack.auth_user_id', true), '')::uuid;\n  owner_live boolean;\n  organization_status text;\n  draft app.member_import_drafts%ROWTYPE;\n  preview_state text;\n  kept_count integer;\n  removable_count integer;\n  kept_by_reason jsonb;\n  members_json jsonb;\nBEGIN\n  IF actor IS NULL OR NOT private.credential_gate_allows_business_access() THEN\n    RETURN jsonb_build_object('state', 'not_found');\n  END IF;\n\n  SELECT EXISTS (\n    SELECT 1 FROM app.staff_memberships m\n    WHERE m.organization_id = p_organization_id\n      AND m.auth_user_id = actor\n      AND m.role = 'owner'\n      AND m.revoked_at IS NULL\n  ) INTO owner_live;\n  IF NOT owner_live THEN\n    RETURN jsonb_build_object('state', 'not_found');\n  END IF;\n\n  SELECT * INTO draft FROM app.member_import_drafts d\n    WHERE d.organization_id = p_organization_id\n      AND d.id = p_draft_id\n      AND d.created_by_auth_user_id = actor\n      AND d.status IN ('importing', 'imported')\n      AND d.confirmed_at IS NOT NULL;\n  IF NOT FOUND THEN\n    RETURN jsonb_build_object('state', 'not_found');\n  END IF;\n\n  SELECT o.status INTO organization_status FROM app.organizations o\n    WHERE o.id = p_organization_id;\n  IF organization_status IS DISTINCT FROM 'active' THEN\n    RETURN jsonb_build_object('state', 'inactive');\n  END IF;\n\n  IF draft.undone_at IS NOT NULL THEN\n    preview_state := 'done';\n  ELSIF draft.last_saved_at IS NULL\n    OR least(draft.last_saved_at + interval '24 hours', draft.confirmed_at + interval '192 hours') <= statement_timestamp()\n  THEN\n    RETURN jsonb_build_object('state', 'expired');\n  ELSIF draft.undo_started_at IS NOT NULL THEN\n    preview_state := 'started';\n  ELSE\n    preview_state := 'available';\n  END IF;\n\n  WITH evaluated AS MATERIALIZED (\n    SELECT * FROM private.import_undo_members(p_organization_id, p_draft_id, NULL)\n  ), counted AS (\n    SELECT\n      (count(*) FILTER (WHERE reason IS NOT NULL))::integer AS kept,\n      (count(*) FILTER (WHERE reason IS NULL))::integer AS removable,\n      jsonb_build_object(\n        'payment', (count(*) FILTER (WHERE reason = 'payment'))::integer,\n        'archive', (count(*) FILTER (WHERE reason = 'archive'))::integer,\n        'move', (count(*) FILTER (WHERE reason = 'move'))::integer,\n        'message', (count(*) FILTER (WHERE reason = 'message'))::integer,\n        'group', (count(*) FILTER (WHERE reason = 'group'))::integer,\n        'edit', (count(*) FILTER (WHERE reason = 'edit'))::integer\n      ) AS kept_by_reason\n    FROM evaluated\n  ), page AS (\n    SELECT member_code, full_name, saved_at, reason\n    FROM evaluated\n    WHERE member_code > p_after\n      AND (\n        (p_group = 'kept' AND reason IS NOT NULL)\n        OR (p_group = 'removable' AND reason IS NULL)\n      )\n    ORDER BY member_code\n    LIMIT 51\n  )\n  SELECT counted.kept, counted.removable, counted.kept_by_reason,\n    COALESCE((\n      SELECT jsonb_agg(jsonb_build_object(\n        'memberCode', page.member_code,\n        'fullName', page.full_name,\n        'savedAt', to_char(page.saved_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"'),\n        'reason', page.reason\n      ) ORDER BY page.member_code)\n      FROM page\n    ), '[]'::jsonb)\n  INTO kept_count, removable_count, kept_by_reason, members_json\n  FROM counted;\n\n  RETURN jsonb_build_object(\n    'state', preview_state,\n    'removable', removable_count,\n    'kept', kept_count,\n    'keptByReason', kept_by_reason,\n    'members', members_json\n  );\nEND;\n",
         "language": "plpgsql",
         "security_definer": true,
+        "configuration": [
+          "search_path=pg_catalog"
+        ],
+        "runtime_owned": false,
+        "runtime_execute": true
+      },
+      {
+        "name": "insert_member_import_rows",
+        "arguments": "p_organization_id uuid, p_draft_id uuid, p_rows jsonb",
+        "returns": "void",
+        "source": "\n  WITH plan_counts AS (\n    SELECT lower(btrim(plan.name)) AS plan_key, count(*)::int AS n\n    FROM app.membership_plans plan\n    WHERE plan.organization_id = p_organization_id AND plan.is_active\n    GROUP BY lower(btrim(plan.name))\n  )\n  INSERT INTO app.member_import_rows (\n    organization_id, draft_id, row_number, full_name, phone, unreadable_phone, email,\n    unreadable_email, plan_name, end_date, unreadable_end_date, state, error_codes,\n    duplicate_matches, selected, was_corrected\n  )\n  SELECT p_organization_id, p_draft_id, input.row_number, input.full_name,\n    input.phone, input.unreadable_phone, input.email, input.unreadable_email,\n    input.plan_name, input.end_date, input.unreadable_end_date,\n    CASE WHEN input.end_date IS NOT NULL AND COALESCE(plan_counts.n, 0) <> 1 THEN 'error' ELSE input.state END,\n    input.error_codes || CASE WHEN input.end_date IS NOT NULL AND COALESCE(plan_counts.n, 0) <> 1\n      THEN '[{\"field\":\"planName\",\"code\":\"PLAN_REQUIRED\"}]'::jsonb ELSE '[]'::jsonb END, '[]'::jsonb, false, false\n  FROM jsonb_to_recordset(p_rows) AS input(\n    row_number integer, full_name varchar(201), phone varchar(30),\n    unreadable_phone varchar(1000), email varchar(255), unreadable_email varchar(1000),\n    plan_name varchar(151), end_date date, unreadable_end_date varchar(1000),\n    state text, error_codes jsonb\n  )\n  LEFT JOIN plan_counts ON plan_counts.plan_key = lower(btrim(input.plan_name))\n",
+        "language": "sql",
+        "security_definer": false,
         "configuration": [
           "search_path=pg_catalog"
         ],
@@ -9432,6 +9624,32 @@
         "runtime_execute": true
       },
       {
+        "name": "prepare_member_import",
+        "arguments": "p_organization_id uuid, p_site_id uuid, p_rows jsonb, p_prepared_by_label text",
+        "returns": "jsonb",
+        "source": "\nDECLARE\n  actor uuid := NULLIF(current_setting('gymtrack.auth_user_id', true), '')::uuid;\n  owner_id uuid;\n  new_draft uuid;\n  deadline timestamptz := now() + interval '7 days';\n  free_places integer;\n  counts jsonb;\nBEGIN\n  IF actor IS NULL OR NOT private.credential_gate_allows_business_access() OR NOT private.actor_is_platform_admin() THEN\n    RAISE EXCEPTION 'Prepared import refused' USING ERRCODE = '42501';\n  END IF;\n  PERFORM pg_advisory_xact_lock(hashtextextended(p_organization_id::text, 230026));\n\n  IF NOT EXISTS (\n    SELECT 1 FROM app.sites WHERE organization_id = p_organization_id AND id = p_site_id\n  ) THEN\n    RETURN jsonb_build_object('state', 'not_found');\n  END IF;\n  SELECT staff.auth_user_id INTO owner_id\n  FROM app.staff_memberships staff\n  JOIN app.organizations organization ON organization.id = staff.organization_id AND organization.status = 'active'\n  WHERE staff.organization_id = p_organization_id AND staff.role = 'owner' AND staff.revoked_at IS NULL;\n  IF owner_id IS NULL THEN\n    RETURN jsonb_build_object('state', 'inactive');\n  END IF;\n\n  DELETE FROM app.member_import_drafts\n  WHERE organization_id = p_organization_id AND prepared AND status = 'draft' AND expires_at <= now();\n  IF EXISTS (\n    SELECT 1 FROM private.prepared_member_imports\n    WHERE organization_id = p_organization_id AND outcome IS NULL\n  ) THEN\n    RETURN jsonb_build_object('state', 'waiting');\n  END IF;\n\n  INSERT INTO app.member_import_drafts (\n    organization_id, site_id, created_by_auth_user_id, total_rows, saved_on_purpose, expires_at, prepared\n  ) VALUES (\n    p_organization_id, p_site_id, owner_id, jsonb_array_length(p_rows), true, deadline, true\n  ) RETURNING id INTO new_draft;\n  INSERT INTO private.prepared_member_imports (\n    draft_id, organization_id, site_id, prepared_by_auth_user_id, prepared_by_label, total_rows, expires_at\n  ) VALUES (\n    new_draft, p_organization_id, p_site_id, actor, p_prepared_by_label, jsonb_array_length(p_rows), deadline\n  );\n  PERFORM private.insert_member_import_rows(p_organization_id, new_draft, p_rows);\n  PERFORM private.refresh_member_import_rows(p_organization_id, new_draft, NULL);\n\n  SELECT private.organization_member_limit(p_organization_id) - count(*) INTO free_places\n  FROM app.customers WHERE organization_id = p_organization_id AND archived_at IS NULL;\n  SELECT jsonb_build_object(\n    'total', count(*),\n    'ready', count(*) FILTER (WHERE state = 'ready'),\n    'duplicate', count(*) FILTER (WHERE state = 'duplicate'),\n    'error', count(*) FILTER (WHERE state = 'error')\n  ) INTO counts\n  FROM app.member_import_rows WHERE draft_id = new_draft;\n  IF free_places IS NULL OR (counts ->> 'ready')::int <= free_places THEN\n    UPDATE app.member_import_rows SET selected = true, updated_at = now()\n    WHERE draft_id = new_draft AND state = 'ready';\n  END IF;\n  INSERT INTO private.audit_events (\n    id, actor_auth_user_id, event_type, organization_id, resource_type, resource_id,\n    metadata, history_category, site_id\n  ) VALUES (\n    gen_random_uuid(), actor, 'member_import.prepared', p_organization_id, 'member_import', new_draft,\n    jsonb_build_object(\n      'totalRows', counts -> 'total', 'readyRows', counts -> 'ready', 'duplicateRows', counts -> 'duplicate',\n      'errorRows', counts -> 'error', 'skippedRows', 0, 'correctedRows', 0\n    ), 'member', p_site_id\n  );\n\n  RETURN jsonb_build_object(\n    'state', 'prepared',\n    'id', new_draft,\n    'expiresAt', to_char(deadline AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"'),\n    'lastDay', (SELECT to_char(deadline AT TIME ZONE timezone, 'DD/MM/YYYY') FROM app.organizations WHERE id = p_organization_id),\n    'counts', counts,\n    'freePlaces', CASE WHEN free_places IS NOT NULL THEN greatest(free_places, 0) END,\n    'errors', COALESCE((\n      SELECT jsonb_agg(jsonb_build_object('rowNumber', wrong.row_number, 'codes', wrong.error_codes) ORDER BY wrong.row_number)\n      FROM (\n        SELECT row_number, error_codes FROM app.member_import_rows\n        WHERE draft_id = new_draft AND state = 'error'\n        ORDER BY row_number LIMIT 100\n      ) AS wrong\n    ), '[]'::jsonb)\n  );\nEND\n",
+        "language": "plpgsql",
+        "security_definer": true,
+        "configuration": [
+          "search_path=pg_catalog"
+        ],
+        "runtime_owned": false,
+        "runtime_execute": true
+      },
+      {
+        "name": "prepared_member_import_page",
+        "arguments": "p_organization_id uuid",
+        "returns": "jsonb",
+        "source": "\nBEGIN\n  IF NOT private.credential_gate_allows_business_access() OR NOT private.actor_is_platform_admin() THEN\n    RAISE EXCEPTION 'Prepared import refused' USING ERRCODE = '42501';\n  END IF;\n  DELETE FROM app.member_import_drafts\n  WHERE status = 'draft' AND id IN (\n    SELECT late.draft_id FROM private.prepared_member_imports late\n    WHERE late.outcome IS NULL AND late.expires_at <= now()\n    ORDER BY late.expires_at LIMIT 50\n  );\n  RETURN (\n    SELECT jsonb_build_object(\n      'organization', jsonb_build_object('id', organization.id, 'name', organization.name, 'status', organization.status),\n      'owner', (\n        SELECT jsonb_build_object('name', staff.display_name, 'email', staff.contact_email, 'phone', organization.phone)\n        FROM app.staff_memberships staff\n        WHERE staff.organization_id = organization.id AND staff.role = 'owner' AND staff.revoked_at IS NULL\n      ),\n      'sites', COALESCE((\n        SELECT jsonb_agg(jsonb_build_object('id', site.id, 'name', site.name) ORDER BY site.name, site.id)\n        FROM app.sites site WHERE site.organization_id = organization.id\n      ), '[]'::jsonb),\n      'items', COALESCE((\n        SELECT jsonb_agg(jsonb_build_object(\n          'id', recent.draft_id, 'siteName', recent.site_name, 'preparedBy', recent.prepared_by_label,\n          'totalRows', recent.total_rows, 'state', COALESCE(recent.outcome, 'waiting'),\n          'createdAt', to_char(recent.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"'),\n          'expiresAt', to_char(recent.expires_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"'),\n          'answeredAt', to_char(recent.answered_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"'),\n          'sourceDeletedAt', to_char(recent.source_deleted_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"'),\n          'sourceDeletedBy', recent.source_deleted_by_label\n        ) ORDER BY recent.created_at DESC, recent.draft_id DESC)\n        FROM (\n          SELECT prepared.*, site.name AS site_name\n          FROM private.prepared_member_imports prepared\n          JOIN app.sites site ON site.organization_id = prepared.organization_id AND site.id = prepared.site_id\n          WHERE prepared.organization_id = organization.id\n          ORDER BY (prepared.source_deleted_at IS NULL) DESC, prepared.created_at DESC, prepared.draft_id DESC\n          LIMIT 20\n        ) AS recent\n      ), '[]'::jsonb)\n    )\n    FROM app.organizations organization WHERE organization.id = p_organization_id\n  );\nEND\n",
+        "language": "plpgsql",
+        "security_definer": true,
+        "configuration": [
+          "search_path=pg_catalog"
+        ],
+        "runtime_owned": false,
+        "runtime_execute": true
+      },
+      {
         "name": "preview_coverage_batch",
         "arguments": "p_organization_id uuid, p_plan_id uuid, p_end_date date, p_member_ids uuid[]",
         "returns": "jsonb",
@@ -9518,6 +9736,20 @@
         "security_definer": true,
         "configuration": [
           "search_path=pg_catalog"
+        ],
+        "runtime_owned": false,
+        "runtime_execute": true
+      },
+      {
+        "name": "refresh_member_import_rows",
+        "arguments": "p_organization_id uuid, p_draft_id uuid, p_row_ids uuid[]",
+        "returns": "void",
+        "source": "\n#variable_conflict use_column\nBEGIN\n  IF p_row_ids IS NULL OR cardinality(p_row_ids) > 50 THEN\n    PERFORM set_config('enable_nestloop', 'off', true), set_config('jit', 'off', true);\n  END IF;\n\n  WITH targets AS (\n    SELECT id, phone, name_key, state, error_codes\n    FROM app.member_import_rows\n    WHERE organization_id = p_organization_id\n      AND draft_id = p_draft_id\n      AND (p_row_ids IS NULL OR id = ANY (p_row_ids))\n  ), eligible AS (\n    SELECT * FROM targets\n    WHERE state <> 'skipped' AND error_codes = '[]'::jsonb\n  ), draft_eligible AS (\n    SELECT id, row_number, full_name, phone, name_key\n    FROM app.member_import_rows\n    WHERE organization_id = p_organization_id\n      AND draft_id = p_draft_id\n      AND state <> 'skipped'\n      AND error_codes = '[]'::jsonb\n  ), draft_phone_candidates AS MATERIALIZED (\n    SELECT ranked.id, ranked.row_number, ranked.full_name, ranked.phone\n    FROM (\n      SELECT candidate.id, candidate.row_number, candidate.full_name, candidate.phone,\n        row_number() OVER (\n          PARTITION BY candidate.phone\n          ORDER BY candidate.row_number ASC\n        ) AS place\n      FROM draft_eligible candidate\n      WHERE candidate.phone IS NOT NULL\n    ) ranked\n    WHERE ranked.place <= 6\n  ), draft_name_candidates AS MATERIALIZED (\n    SELECT ranked.id, ranked.row_number, ranked.full_name, ranked.phone, ranked.name_key\n    FROM (\n      SELECT candidate.id, candidate.row_number, candidate.full_name, candidate.phone,\n        candidate.name_key,\n        row_number() OVER (\n          PARTITION BY candidate.name_key\n          ORDER BY candidate.row_number ASC\n        ) AS place\n      FROM draft_eligible candidate\n      WHERE candidate.name_key IS NOT NULL\n    ) ranked\n    WHERE ranked.place <= 6\n  ), gym_customers AS MATERIALIZED (\n    SELECT customer.id, customer.member_code, customer.full_name, customer.first_name,\n      customer.last_name, customer.site_id, site.name AS site_name, customer.archived_at,\n      customer.phone, customer.created_at, customer.search_key\n    FROM app.customers customer\n    JOIN app.sites site\n      ON site.organization_id = customer.organization_id AND site.id = customer.site_id\n    WHERE customer.organization_id = p_organization_id\n  ), target_phones AS MATERIALIZED (\n    SELECT DISTINCT phone\n    FROM eligible\n    WHERE phone IS NOT NULL\n  ), target_name_keys AS MATERIALIZED (\n    SELECT DISTINCT name_key FROM eligible WHERE name_key IS NOT NULL\n  ), customer_phone_candidates AS MATERIALIZED (\n    SELECT ranked.id, ranked.phone\n    FROM (\n      SELECT customer.id, customer.phone,\n        row_number() OVER (\n          PARTITION BY customer.phone\n          ORDER BY customer.created_at DESC, customer.id DESC\n        ) AS place\n      FROM gym_customers customer\n      WHERE customer.phone IS NOT NULL\n        AND EXISTS (\n          SELECT 1\n          FROM target_phones\n          WHERE target_phones.phone = customer.phone\n        )\n    ) ranked\n    WHERE ranked.place <= 6\n  ), customer_forms AS MATERIALIZED (\n    SELECT DISTINCT split.customer_id, E'\\n' || split.form || E'\\n' AS form_key\n    FROM (\n      SELECT customer.id AS customer_id,\n        pg_catalog.unnest(pg_catalog.string_to_array(customer.search_key, E'\\n')) AS form\n      FROM gym_customers customer\n    ) split\n    WHERE split.form <> ''\n  ), matched_customer_forms AS MATERIALIZED (\n    SELECT ranked.name_key, ranked.customer_id\n    FROM (\n      SELECT keys.name_key, forms.customer_id,\n        row_number() OVER (\n          PARTITION BY keys.name_key\n          ORDER BY customer.created_at DESC, customer.id DESC\n        ) AS place\n      FROM target_name_keys keys\n      JOIN customer_forms forms ON forms.form_key = keys.name_key\n      JOIN gym_customers customer ON customer.id = forms.customer_id\n    ) ranked\n    WHERE ranked.place <= 6\n  ), phone_pairs AS (\n    SELECT target.id AS target_id, customer.id AS customer_id\n    FROM eligible target\n    JOIN customer_phone_candidates customer\n      ON target.phone IS NOT NULL AND customer.phone = target.phone\n  ), name_pairs AS (\n    SELECT target.id AS target_id, matched.customer_id\n    FROM eligible target\n    JOIN matched_customer_forms matched ON matched.name_key = target.name_key\n  ), member_pair_flags AS (\n    SELECT target_id, customer_id,\n      bool_or(by_phone) AS same_phone, bool_or(by_name) AS same_name\n    FROM (\n      SELECT target_id, customer_id, true AS by_phone, false AS by_name FROM phone_pairs\n      UNION ALL\n      SELECT target_id, customer_id, false, true FROM name_pairs\n    ) AS pairs\n    GROUP BY target_id, customer_id\n  ), ranked_members AS (\n    SELECT flags.target_id, customer.*, flags.same_phone, flags.same_name,\n      row_number() OVER (\n        PARTITION BY flags.target_id\n        ORDER BY flags.same_phone DESC, customer.created_at DESC, customer.id DESC\n      ) AS place\n    FROM member_pair_flags flags\n    JOIN gym_customers customer ON customer.id = flags.customer_id\n  ), limited_members AS MATERIALIZED (\n    SELECT * FROM ranked_members WHERE place <= 5\n  ), member_matches AS MATERIALIZED (\n    SELECT target.id AS row_id,\n      COALESCE(jsonb_agg(jsonb_build_object(\n        'kind', 'member', 'id', found.id, 'memberCode', found.member_code::text,\n        'fullName', found.full_name, 'firstName', COALESCE(found.first_name, found.full_name),\n        'lastName', COALESCE(found.last_name, ''), 'siteId', found.site_id,\n        'siteName', found.site_name, 'samePhone', found.same_phone, 'sameName', found.same_name,\n        'archived', found.archived_at IS NOT NULL, 'membershipEndDate', (\n          SELECT max(membership.end_date)::text FROM app.memberships membership\n          WHERE membership.organization_id = p_organization_id\n            AND membership.site_id = found.site_id\n            AND membership.customer_id = found.id\n            AND membership.status <> 'cancelled'\n        )\n      ) ORDER BY found.place) FILTER (WHERE found.id IS NOT NULL), '[]'::jsonb) AS matches\n    FROM eligible target\n    LEFT JOIN limited_members found ON found.target_id = target.id\n    GROUP BY target.id\n  ), phone_row_pairs AS (\n    SELECT target.id AS target_id, other.id AS other_id\n    FROM eligible target\n    JOIN draft_phone_candidates other\n      ON other.id <> target.id\n        AND target.phone IS NOT NULL\n        AND other.phone = target.phone\n  ), name_row_pairs AS (\n    SELECT target.id AS target_id, other.id AS other_id\n    FROM eligible target\n    JOIN draft_name_candidates other\n      ON other.id <> target.id\n        AND target.name_key IS NOT NULL\n        AND other.name_key = target.name_key\n  ), row_pair_flags AS (\n    SELECT target_id, other_id,\n      bool_or(by_phone) AS same_phone, bool_or(by_name) AS same_name\n    FROM (\n      SELECT target_id, other_id, true AS by_phone, false AS by_name FROM phone_row_pairs\n      UNION ALL\n      SELECT target_id, other_id, false, true FROM name_row_pairs\n    ) AS pairs\n    GROUP BY target_id, other_id\n  ), ranked_rows AS (\n    SELECT flags.target_id, other.id, other.row_number, other.full_name, other.phone,\n      flags.same_phone, flags.same_name,\n      row_number() OVER (\n        PARTITION BY flags.target_id\n        ORDER BY flags.same_phone DESC, other.row_number\n      ) AS place\n    FROM row_pair_flags flags\n    JOIN draft_eligible other ON other.id = flags.other_id\n  ), limited_rows AS MATERIALIZED (\n    SELECT * FROM ranked_rows WHERE place <= 5\n  ), row_matches AS MATERIALIZED (\n    SELECT target.id AS row_id,\n      COALESCE(jsonb_agg(jsonb_build_object(\n        'kind', 'row', 'rowNumber', found.row_number, 'fullName', found.full_name,\n        'phone', found.phone, 'samePhone', found.same_phone, 'sameName', found.same_name\n      ) ORDER BY found.same_phone DESC, found.row_number)\n      FILTER (WHERE found.id IS NOT NULL), '[]'::jsonb) AS matches\n    FROM eligible target\n    LEFT JOIN limited_rows found ON found.target_id = target.id\n    GROUP BY target.id\n  ), combined AS (\n    SELECT target.id AS row_id,\n      COALESCE(member.matches, '[]'::jsonb) || COALESCE(row_match.matches, '[]'::jsonb) AS matches\n    FROM targets target\n    LEFT JOIN member_matches member ON member.row_id = target.id\n    LEFT JOIN row_matches row_match ON row_match.row_id = target.id\n  )\n  UPDATE app.member_import_rows target_row\n  SET duplicate_matches = CASE\n        WHEN target_row.state = 'skipped' OR target_row.error_codes <> '[]'::jsonb THEN '[]'::jsonb\n        ELSE combined.matches\n      END,\n      state = CASE\n        WHEN target_row.state = 'skipped' THEN 'skipped'\n        WHEN target_row.error_codes <> '[]'::jsonb THEN 'error'\n        WHEN jsonb_array_length(combined.matches) > 0 THEN 'duplicate'\n        ELSE 'ready'\n      END,\n      selected = CASE\n        WHEN target_row.state = 'skipped' OR target_row.error_codes <> '[]'::jsonb\n          OR jsonb_array_length(combined.matches) > 0 THEN false\n        ELSE target_row.selected\n      END,\n      updated_at = now()\n  FROM combined\n  WHERE target_row.id = combined.row_id\n    AND target_row.organization_id = p_organization_id\n    AND target_row.draft_id = p_draft_id;\nEND\n",
+        "language": "plpgsql",
+        "security_definer": false,
+        "configuration": [
+          "search_path=pg_catalog",
+          "plan_cache_mode=force_custom_plan"
         ],
         "runtime_owned": false,
         "runtime_execute": true
@@ -9943,6 +10175,19 @@
         "runtime_execute": true
       },
       {
+        "name": "track_prepared_member_import",
+        "arguments": "",
+        "returns": "trigger",
+        "source": "\nDECLARE\n  answer text := CASE\n    WHEN TG_OP = 'UPDATE' THEN 'confirmed'\n    WHEN OLD.expires_at <= now() THEN 'expired'\n    ELSE 'refused'\n  END;\nBEGIN\n  UPDATE private.prepared_member_imports\n  SET outcome = answer, answered_at = now()\n  WHERE draft_id = OLD.id AND outcome IS NULL;\n  IF FOUND THEN\n    INSERT INTO private.platform_notifications (auth_user_id, event_key, message, link)\n    SELECT admin.auth_user_id, 'member_import.answered:' || OLD.id,\n      CASE answer\n        WHEN 'confirmed' THEN 'The owner confirmed the import for '\n        WHEN 'refused' THEN 'The owner refused the import for '\n        ELSE 'The owner did not answer the import for '\n      END || btrim(left(organization.name, 80)) || '. Delete the source file within 24 hours.',\n      '/admin/organizations/' || organization.id || '/import'\n    FROM private.platform_admins admin\n    CROSS JOIN app.organizations organization\n    WHERE admin.revoked_at IS NULL AND organization.id = OLD.organization_id\n    ON CONFLICT ON CONSTRAINT platform_notifications_event_key DO NOTHING;\n  END IF;\n  RETURN NULL;\nEND\n",
+        "language": "plpgsql",
+        "security_definer": true,
+        "configuration": [
+          "search_path=pg_catalog"
+        ],
+        "runtime_owned": false,
+        "runtime_execute": false
+      },
+      {
         "name": "trial_conversion",
         "arguments": "p_id uuid",
         "returns": "date",
@@ -10230,6 +10475,28 @@
         "on_insert": false,
         "enabled": "O",
         "definition": "CREATE TRIGGER member_archive_events_append_only_trigger BEFORE DELETE OR UPDATE ON app.member_archive_events FOR EACH ROW EXECUTE FUNCTION private.reject_financial_history_mutation()"
+      },
+      {
+        "schema": "app",
+        "table": "member_import_drafts",
+        "name": "member_import_drafts_prepared_confirmed",
+        "function": "track_prepared_member_import",
+        "before": false,
+        "row_level": true,
+        "on_insert": false,
+        "enabled": "O",
+        "definition": "CREATE TRIGGER member_import_drafts_prepared_confirmed AFTER UPDATE OF status ON app.member_import_drafts FOR EACH ROW WHEN ((old.prepared AND (old.status = 'draft'::text) AND (new.status = 'importing'::text))) EXECUTE FUNCTION private.track_prepared_member_import()"
+      },
+      {
+        "schema": "app",
+        "table": "member_import_drafts",
+        "name": "member_import_drafts_prepared_deleted",
+        "function": "track_prepared_member_import",
+        "before": false,
+        "row_level": true,
+        "on_insert": false,
+        "enabled": "O",
+        "definition": "CREATE TRIGGER member_import_drafts_prepared_deleted AFTER DELETE ON app.member_import_drafts FOR EACH ROW WHEN ((old.prepared AND (old.status = 'draft'::text))) EXECUTE FUNCTION private.track_prepared_member_import()"
       },
       {
         "schema": "app",
@@ -13058,7 +13325,8 @@
           "undo_started_at",
           "undone_at",
           "undo_removed_count",
-          "undo_kept_count"
+          "undo_kept_count",
+          "prepared"
         ],
         "updateColumns": [
           "id",
@@ -13083,7 +13351,8 @@
           "undo_started_at",
           "undone_at",
           "undo_removed_count",
-          "undo_kept_count"
+          "undo_kept_count",
+          "prepared"
         ]
       },
       {
@@ -13863,6 +14132,15 @@
         "updateColumns": [
           "read_at"
         ]
+      },
+      {
+        "name": "prepared_member_imports",
+        "select": false,
+        "insert": false,
+        "update": false,
+        "delete": false,
+        "insertColumns": [],
+        "updateColumns": []
       },
       {
         "name": "provisioning_operations",
