@@ -114,7 +114,7 @@ export function cashStillDue(correction: ListedCorrection | null): string | null
   return correction.cashReturnTracked || correction.replacedByPaymentId !== null ? correction.cashDueMinor : null;
 }
 
-export function paymentReference(id: string): string {
+function paymentReference(id: string): string {
   return id.slice(0, 8);
 }
 
