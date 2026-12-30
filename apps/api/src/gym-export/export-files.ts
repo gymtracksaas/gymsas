@@ -149,9 +149,10 @@ export const exportFiles: readonly ExportFile[] = [
         sql`CASE WHEN reversal.payment_id IS NULL THEN 'Valide' ELSE 'Annulé' END`,
         moment(sql`reversal.reversed_at`, sql`site.timezone`), sql`reverser.name`, sql`reversal.reason`, sql`payment.backdate_reason`)}
       FROM app.payments AS payment
-      JOIN app.membership_periods AS period
+      LEFT JOIN app.membership_periods AS period
         ON period.organization_id = payment.organization_id AND period.id = payment.membership_period_id
-      ${joinMember(sql`period`)}
+      JOIN app.customers AS member ON member.organization_id = payment.organization_id
+        AND member.id = COALESCE(period.customer_id, payment.customer_id)
       JOIN app.sites AS site ON site.organization_id = payment.organization_id AND site.id = payment.collected_site_id
       LEFT JOIN app.payment_reversals AS reversal
         ON reversal.organization_id = payment.organization_id AND reversal.payment_id = payment.id
@@ -159,6 +160,23 @@ export const exportFiles: readonly ExportFile[] = [
       LEFT JOIN ${people(organizationId)} AS reverser ON reverser.auth_user_id = reversal.reversed_by_auth_user_id
       WHERE payment.organization_id = ${organizationId}::uuid
       ORDER BY payment.received_at, payment.id`,
+  },
+  {
+    name: 'lignes-de-paiement.csv',
+    columns: ['Paiement', 'Reçu le', 'Ligne', 'Type', 'Libellé', 'Montant (MAD)', 'Montant net (MAD)', 'État'],
+    rows: (organizationId) => sql`
+      SELECT ${cells(sql`payment.id`, moment(sql`payment.received_at`, sql`site.timezone`), sql`line.position`,
+        choice(sql`line.kind`, { membership: 'Abonnement', discount: 'Remise', insurance: 'Assurance', fee: 'Frais' }),
+        sql`line.label`, mad(sql`line.amount_minor`),
+        sql`CASE WHEN reversal.payment_id IS NULL THEN ${mad(sql`line.amount_minor`)} ELSE '0,00' END`,
+        sql`CASE WHEN reversal.payment_id IS NULL THEN 'Valide' ELSE 'Annulé' END`)}
+      FROM app.payment_lines AS line
+      JOIN app.payments AS payment ON payment.organization_id = line.organization_id AND payment.id = line.payment_id
+      JOIN app.sites AS site ON site.organization_id = payment.organization_id AND site.id = payment.collected_site_id
+      LEFT JOIN app.payment_reversals AS reversal
+        ON reversal.organization_id = payment.organization_id AND reversal.payment_id = payment.id
+      WHERE line.organization_id = ${organizationId}::uuid
+      ORDER BY payment.received_at, payment.id, line.position`,
   },
   {
     name: 'equipe.csv',

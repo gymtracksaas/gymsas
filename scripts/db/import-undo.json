@@ -16,6 +16,10 @@
       "reason": "payment",
       "why": "Periods are financial records and keep the member."
     },
+    "app.payments": {
+      "reason": "payment",
+      "why": "A payment without a period names its member and keeps them."
+    },
     "app.site_closure_extension_days": {
       "reason": "group",
       "why": "Applied closure extension days belong to a kept extension and membership."

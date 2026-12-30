@@ -71,6 +71,7 @@ const BUSINESS_TABLES = [
   'organization_message_texts',
   'organization_setup_checklists',
   'organizations',
+  'payment_lines',
   'payment_reversals',
   'payments',
   'period_settlements',

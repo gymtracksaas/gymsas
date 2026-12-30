@@ -127,6 +127,7 @@ describe('restricted-runtime Owner first-site command', () => {
         'membership_periods',
         'payments',
         'period_settlements',
+        'payment_lines',
         'payment_reversals',
         'member_site_moves',
         'member_archive_events',

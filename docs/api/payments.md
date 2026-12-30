@@ -107,6 +107,30 @@ change.
 - A receipt read again names the site that collected it. A free registration or renewal names
   the site of that day, from `app.member_site_moves`.
 
+## Payment lines
+
+`app.payment_lines` says what each payment is for: `membership`, `discount`, `insurance` or
+`fee`, with a label and an amount. No screen or API answer shows the lines yet. Only the
+[owner's export](organizations.md#gym-data-export) reads them.
+
+- **Who writes them:** the database. A payment for a period that arrives without lines gets
+  one membership line at commit, with the plan name and the full amount. Registration,
+  renewal, late payment and an older API send the same statements as before.
+- **What is refused at commit (`23514`):** lines that do not add up to the payment, a number of
+  lines other than `payments.line_count`, a gap in the positions, or a membership line that
+  differs from the price of the settled period. A line cannot be added, changed or deleted
+  after its payment.
+- **Payer:** a payment has either a period or a `customer_id`, never both. A membership line
+  uses the period of its own payment.
+- **Access:** the Owner reads. The runtime role cannot insert lines, `customer_id` or
+  `line_count`, and `private.can_insert_payment` refuses a payment without a period. The
+  issue that first sells insurance or a fee adds its own write rule.
+- **Before selling one:** these readers join the period and must learn payments without one:
+  `private.payment_ledger_first_page`, `private.payment_receipt_details`, the ledger, member
+  and period filters of `financial-read.service.ts`, and `receipt.ts`.
+- **Release order:** apply the migration before the API that reads `app.payment_lines`. The
+  previous API keeps working on the new schema.
+
 ## Caisse ledger
 
 `GET /payments?view=ledger` and `GET /payments/ledger-stream` share filters, order and
