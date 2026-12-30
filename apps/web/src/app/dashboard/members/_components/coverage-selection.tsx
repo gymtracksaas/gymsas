@@ -160,8 +160,9 @@ export function CoverageSelectionButton() {
 export function CoverageSelectMember({ memberId, name }: { memberId: string; name: string }) {
   const context = useContext(CoverageSelectionContext);
   if (!context || !context.offerSelection || !context.mode) return null;
-  const filterSelected = context.selection.kind === "filter";
-  const checked = filterSelected || context.selection.members.has(memberId);
+  const { selection } = context;
+  const filterSelected = selection.kind === "filter";
+  const checked = selection.kind === "filter" || selection.members.has(memberId);
   return (
     <label className="relative z-10 flex min-h-11 min-w-11 shrink-0 cursor-pointer items-center justify-center">
       <input

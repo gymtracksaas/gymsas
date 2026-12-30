@@ -13,7 +13,7 @@ import {
   withCustomerWrite,
 } from '../customer-domain/scope/customer-scope.js';
 import { coverageAssignInput, coveragePreviewInput } from '../customer-domain/validation/resources.js';
-import type { DatabaseService, IdentityReadBudget } from '../database/database.service.js';
+import { DatabaseService, type IdentityReadBudget } from '../database/database.service.js';
 import { reserveReadStatement } from '../database/read-budget.js';
 import { customers } from '../database/schema/index.js';
 import { requeueMembersForAutoArchive } from '../member-auto-archive/requeue.js';
