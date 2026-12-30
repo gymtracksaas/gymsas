@@ -180,6 +180,12 @@ const routes: Record<string, RouteCase> = ((): Record<string, RouteCase> => {
       body: { periodId, amountMinor: '25000' },
       expected: 'refused',
     },
+    'CashCommandController.collectInsurance': {
+      method: 'post',
+      path: '/payments/insurance',
+      body: { memberId, siteId: gym.site },
+      expected: 'refused',
+    },
     'CashCommandController.configure': {
       method: 'post',
       path: '/payments/cash-code',

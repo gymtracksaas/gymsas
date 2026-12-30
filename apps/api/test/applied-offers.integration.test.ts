@@ -405,6 +405,59 @@ describe('offers applied to memberships on real PostgreSQL', () => {
     expect(await seen(neighbour.owner)).toHaveLength(0);
   });
 
+  it('keeps the promotion when insurance is due, and leaves the insurance out of its result (#832)', async () => {
+    const gym = await createGym(admin);
+    const id = await addOffer(gym, 'insured');
+    const insure = (required: boolean) => admin`INSERT INTO app.organization_insurance_settings(organization_id,enabled,kind,price_minor,required)
+      VALUES (${gym.org},true,'yearly',10000,${required}) ON CONFLICT (organization_id) DO UPDATE SET required = excluded.required`;
+    const ask = async (path: string, body: object) => (await send(gym, path, body).expect(200)).body.membershipChanged;
+    const lines = (paymentId: string) => admin`SELECT kind, amount_minor::text AS amount FROM app.payment_lines
+      WHERE payment_id = ${paymentId} ORDER BY position`;
+    const paid = [{ kind: 'membership', amount: '15000' }, { kind: 'insurance', amount: '10000' }];
+    const path = '/members/register-and-collect';
+
+    await insure(true);
+    const choice = await chosen(gym, id);
+    const required = await ask(path, registration(gym, { ...choice, includeInsurance: false }));
+    expect(required).toMatchObject({ offerId: id, offers: [{ id }], quote: { version: choice.quoteVersion, totalMinor: '15000' },
+      insuranceConfirmation: { quote: { totalMinor: '25000' } } });
+    const accepted = { ...choice, includeInsurance: true, insuranceVersion: required.insuranceConfirmation.version };
+    const first = await register(gym, accepted);
+    expect(first.receipt).toMatchObject({ amountMinor: '25000', offer: { name: 'insured', originalMinor: '20000' } });
+    expect(await lines(first.receipt.paymentId)).toEqual(paid);
+    expect(await result(gym, id)).toEqual([1, '15000']);
+
+    const normal = await ask(path, registration(gym, { firstName: 'Nora', includeInsurance: false }));
+    expect(normal).toMatchObject({ offerId: null, offers: [{ id }], quote: { totalMinor: '20000' }, insuranceConfirmation: { quote: { totalMinor: '30000' } } });
+
+    await insure(false);
+    const optional = await ask(path, registration(gym, { firstName: 'Lina', ...choice, includeInsurance: true }));
+    expect(optional).toMatchObject({ offerId: id, offers: [{ id }],
+      insuranceConfirmation: { quote: { totalMinor: '25000' }, alternative: { quote: { totalMinor: '15000' } } } });
+    const second = await register(gym, { firstName: 'Lina', ...choice, includeInsurance: true, insuranceVersion: optional.insuranceConfirmation.version });
+    expect(await lines(second.receipt.paymentId)).toEqual(paid);
+    const declined = await register(gym, { firstName: 'Sara', ...choice, includeInsurance: false,
+      insuranceVersion: optional.insuranceConfirmation.alternative.version });
+    expect(await lines(declined.receipt.paymentId)).toEqual([{ kind: 'membership', amount: '15000' }]);
+    expect(await result(gym, id)).toEqual([3, '45000']);
+
+    await insure(true);
+    const [offer] = await renewalOffers(gym, declined.membershipId);
+    const renewed = renewal(gym, { offerId: id, quoteVersion: offer?.quote.version });
+    const renewPath = `/membership-deadlines/${declined.membershipId}/renewal`;
+    const proposal = await ask(renewPath, { ...renewed, includeInsurance: false });
+    expect(proposal).toMatchObject({ offerId: id, offers: [{ id }], insuranceConfirmation: { quote: { totalMinor: '25000' } } });
+    const confirmed = { ...renewed, includeInsurance: true, insuranceVersion: proposal.insuranceConfirmation.version };
+    await admin`UPDATE app.organization_insurance_settings SET enabled = false WHERE organization_id = ${gym.org}`;
+    const noLongerDue = await ask(renewPath, confirmed);
+    expect(noLongerDue).toMatchObject({ offerId: id, offers: [{ id }], quote: { totalMinor: '15000' } });
+    expect(noLongerDue).not.toHaveProperty('insuranceConfirmation');
+    await admin`UPDATE app.organization_insurance_settings SET enabled = true WHERE organization_id = ${gym.org}`;
+    const { body } = await send(gym, renewPath, confirmed).expect(201);
+    expect(await lines(body.receipt.paymentId)).toEqual(paid);
+    expect(await result(gym, id)).toEqual([4, '60000']);
+  });
+
   it('AC16 adds one statement only when an offer is chosen', async () => {
     const gym = await createGym(admin);
     const id = await addOffer(gym, 'counted');

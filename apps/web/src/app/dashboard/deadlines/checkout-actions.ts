@@ -114,7 +114,7 @@ export async function renew(org: string, key: string, id: string, attempt: Renew
   if (!safeId(id) || !UUID.test(key)) return invalid;
   const result = await requestCustomerApi({
     organizationId: org,
-    authorizeOrganization: attempt.payment === "cash" ? canRenewWithCollect : canRenewWithoutCollect,
+    authorizeOrganization: attempt.payment === "cash" || attempt.includeInsurance === true ? canRenewWithCollect : canRenewWithoutCollect,
     path: "/membership-deadlines/" + id + "/renewal",
     method: "POST",
     idempotencyKey: key,

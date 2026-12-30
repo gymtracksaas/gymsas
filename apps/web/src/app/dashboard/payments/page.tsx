@@ -162,7 +162,12 @@ function LedgerRow({ item, organizationId, siteName, timeZone, canReverse }: {
   return (
     <tr aria-label={`${formatMad(item.amountMinor)} · ${received}`} className={phoneRows.row}>
       <td className={`${phoneRows.cell} ${phoneRows.wide} sm:whitespace-nowrap`}><time dateTime={item.receivedAt}>{received}</time></td>
-      <td className={`${phoneRows.cell} font-semibold tabular-nums max-sm:order-first max-sm:text-base sm:text-right sm:whitespace-nowrap`}>{formatMad(item.amountMinor)}</td>
+      <td className={`${phoneRows.cell} font-semibold tabular-nums max-sm:order-first max-sm:text-base sm:text-right sm:whitespace-nowrap`}>{formatMad(item.amountMinor)}
+        {item.insuranceAmountMinor ? <span className="block text-xs font-normal text-muted-foreground">
+          Assurance : {formatMad(item.insuranceAmountMinor)}
+          {item.membershipId ? <> · Abonnement : {formatMad((BigInt(item.amountMinor) - BigInt(item.insuranceAmountMinor)).toString())}</> : null}
+        </span> : null}
+      </td>
       {item.memberCode ? (
         <td className={`${phoneRows.cell} ${phoneRows.wide} tabular-nums`}><span className={phoneRows.label}>Membre </span>{item.memberCode}</td>
       ) : (
@@ -188,7 +193,7 @@ function LedgerRow({ item, organizationId, siteName, timeZone, canReverse }: {
         <td className={`${phoneRows.cell} ${phoneRows.actions} ${phoneRows.pinned}`}>
           <div className="flex min-w-0 flex-wrap items-center gap-2 sm:flex-nowrap">
             <CorrectionButton amountMinor={item.amountMinor} cancelled={item.reversal !== null} paymentId={item.id} />
-            {item.reversal ? null : (
+            {item.reversal || !item.membershipId ? null : (
               <Button asChild className="h-9 px-3 text-sm max-sm:h-11" variant="ghost">
                 <Link href={`/dashboard/memberships/${item.membershipId}?organization=${organizationId}`} prefetch={false}>Voir l’abonnement</Link>
               </Button>

@@ -59,6 +59,8 @@ export async function recordMembership(
       payment: fields.payment,
       ...(fields.pin ? { pin: fields.pin } : {}),
       ...(fields.quoteVersion ? { quoteVersion: fields.quoteVersion } : {}),
+      ...(fields.includeInsurance === undefined ? {} : { includeInsurance: fields.includeInsurance }),
+      ...(fields.insuranceVersion ? { insuranceVersion: fields.insuranceVersion } : {}),
       ...(fields.priceChange ? { priceChange: fields.priceChange } : {}),
       ...(fields.offerId ? { offerId: fields.offerId } : {}),
     },

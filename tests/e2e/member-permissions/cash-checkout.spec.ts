@@ -1937,3 +1937,56 @@ test("a membership recorded as not paid is collected later, and one recorded by 
     expect(payments()).toHaveLength(2);
   });
 });
+
+test("required insurance is quoted before payment, supports a separate receipt and exposes manual reminders", async ({ page, acceptance }, testInfo) => {
+  const { harness } = acceptance;
+  const owner = JOURNEY_FIXTURES.owner;
+  const organization = randomUUID();
+  const site = randomUUID();
+  const plan = randomUUID();
+  const standaloneMember = randomUUID();
+  harness.adminSql(`
+    INSERT INTO app.organizations(id,name,slug,status) VALUES ('${organization}','Insurance test','insurance-${organization}','active');
+    INSERT INTO app.staff_memberships(organization_id,auth_user_id,role) VALUES ('${organization}','${owner.userId}','owner');
+    INSERT INTO app.sites(id,organization_id,name,timezone) VALUES ('${site}','${organization}','Insurance site','Africa/Casablanca');
+    INSERT INTO app.membership_plans(id,organization_id,name,duration_months,price) VALUES ('${plan}','${organization}','Monthly',1,300);
+    INSERT INTO app.organization_insurance_settings(organization_id,enabled,kind,price_minor,required)
+      VALUES ('${organization}',true,'yearly',10000,true);
+    INSERT INTO app.customers(id,organization_id,site_id,first_name,last_name,phone)
+      VALUES ('${standaloneMember}','${organization}','${site}','Insurance','Standalone','+212600000099');
+  `);
+  await signIn(page, owner);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`/dashboard/members/register?organization=${organization}`);
+  await page.getByLabel("Formule", { exact: true }).selectOption(plan);
+  await page.getByLabel("Nom complet", { exact: true }).fill("Insurance Registered");
+  await choosePayment(page, "Encaisser");
+  await page.getByRole("button", { name: "Encaisser · 300,00 MAD", exact: true }).click();
+  const insurance = page.getByRole("group", { name: "Assurance" });
+  await expect(insurance).toContainText("Assurance obligatoire");
+  await expect(insurance).toContainText("400,00 MAD");
+  expect(harness.queryRows(`SELECT id FROM app.payments WHERE organization_id='${organization}'`)).toHaveLength(0);
+  await captureProofScreenshot(page, testInfo, "required-insurance-quote");
+  const confirm = page.getByRole("button", { name: "Encaisser · 400,00 MAD", exact: true });
+  await confirm.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByText("400,00 MAD", { exact: true }).last()).toBeVisible();
+  await expect.poll(() => harness.queryRows(`SELECT kind FROM app.payment_lines WHERE organization_id='${organization}' ORDER BY position`))
+    .toEqual([{ kind: "membership" }, { kind: "insurance" }]);
+
+  await page.goto(`/dashboard/members?organization=${organization}&insurance=due`);
+  const standalone = page.getByRole("listitem").filter({ hasText: "Insurance Standalone" });
+  await expect(standalone).toBeVisible();
+  await standalone.getByText("Rappel d’assurance WhatsApp").click();
+  await standalone.getByLabel("Langue").selectOption("darija");
+  await expect(standalone.getByRole("link", { name: "Ouvrir WhatsApp" })).toHaveAttribute("href", /^https:\/\/wa\.me\//);
+  await standalone.getByLabel("Langue").selectOption("en");
+  await expect(standalone.getByText(/your insurance has not been recorded yet/)).toBeVisible();
+  await page.goto(`/dashboard/members/${standaloneMember}?organization=${organization}`);
+  await page.getByRole("button", { name: "Encaisser l’assurance", exact: true }).click();
+  await page.getByRole("button", { name: "Confirmer 100,00 MAD", exact: true }).click();
+  await expect(page.getByText("Reçu d’assurance · 100,00 MAD", { exact: true })).toBeVisible();
+  await captureProofScreenshot(page, testInfo, "standalone-insurance-receipt");
+  await expect.poll(() => harness.queryRows(`SELECT id FROM app.memberships WHERE organization_id='${organization}' AND customer_id='${standaloneMember}'`)).toHaveLength(0);
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
+});

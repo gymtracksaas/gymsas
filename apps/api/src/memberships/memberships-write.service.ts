@@ -1,3 +1,4 @@
+import { decideInsuranceCollection, insuranceDecisionColumn } from '../insurance/insurance-payment.js';
 import { Injectable, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { and, eq, inArray, sql } from 'drizzle-orm';
@@ -61,7 +62,7 @@ function canObserveMembershipCoverage(scope: CustomerScope): boolean {
   return scope.role !== 'custom';
 }
 
-export async function membershipMember(tx: DatabaseTransaction, scope: CustomerScope, memberId: string) {
+export async function membershipMember(tx: DatabaseTransaction, scope: CustomerScope, memberId: string, membershipStartsOn?: string | null) {
   const [member] = await tx
     .select({
       id: customers.id,
@@ -74,6 +75,7 @@ export async function membershipMember(tx: DatabaseTransaction, scope: CustomerS
       phone: customers.phone,
       memberNumber: customers.memberNumber,
       memberCode: customers.memberCode,
+      insuranceDecision: membershipStartsOn === undefined ? sql<null>`NULL::jsonb` : insuranceDecisionColumn(scope.organizationId, { memberId, siteId: customers.siteId, membershipStartsOn }),
       siteName: sql<string>`(SELECT s.name FROM app.sites s
         WHERE s.organization_id = customers.organization_id AND s.id = customers.site_id)`,
     })
@@ -114,7 +116,10 @@ export function requireActiveMember(
 }
 
 async function createScopedMembership(tx: DatabaseTransaction, scope: CustomerScope, input: CreateMembership) {
-  await activeMembershipMember(tx, scope, input);
+  const member = await membershipMember(tx, scope, input.memberId, input.startDate);
+  requireActiveMember(member, input.siteId);
+  const insurance = decideInsuranceCollection(member.insuranceDecision, { membershipStartsOn: input.startDate, selected: false });
+  if (insurance.status === 'due' && insurance.required) throw new CustomerDomainError('BUSINESS_CONFLICT');
   const [plan] = await tx
     .select({
       id: membershipPlans.id,

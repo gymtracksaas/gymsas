@@ -136,6 +136,23 @@ function collectedPredicate(scope: CustomerScope) {
   return customerPredicate(scope, { organizationId: payments.organizationId, siteId: payments.collectedSiteId });
 }
 
+function memberPayments(scope: CustomerScope, memberId: string) {
+  return sql`${payments.id} = ANY(ARRAY(
+    SELECT paid.id FROM ${membershipPeriods}
+    JOIN app.payments AS paid ON paid.organization_id = ${membershipPeriods.organizationId}
+      AND paid.membership_period_id = ${membershipPeriods.id}
+    WHERE ${and(customerPredicate(scope, membershipPeriods), eq(membershipPeriods.customerId, memberId))}
+    UNION ALL
+    SELECT ${payments.id} FROM ${payments}
+    WHERE ${and(collectedPredicate(scope), sql`${payments}.customer_id = ${memberId}::uuid`)}
+  ))`;
+}
+
+function payingMember(payerId: SQL) {
+  return sql`${customers.id} = CASE WHEN ${membershipPeriods.customerId} IS NOT NULL
+    THEN ${membershipPeriods.customerId} ELSE ${payerId} END`;
+}
+
 type PeriodPlan = { id: string; name: string | null } | null;
 
 function periodPlanColumn(included: boolean): SQL<PeriodPlan> {
@@ -236,6 +253,16 @@ function periodRows(
     .select({
       period: membershipPeriods,
       plan: periodPlanColumn(includePlan),
+      insuranceDue: includePlan ? sql<boolean>`EXISTS (
+        SELECT 1 FROM app.organization_insurance_settings insurance_settings
+        WHERE insurance_settings.organization_id = ${membershipPeriods.organizationId} AND insurance_settings.enabled
+      ) AND EXISTS (SELECT 1 FROM app.customers customer WHERE customer.organization_id = ${membershipPeriods.organizationId}
+        AND customer.id = ${membershipPeriods.customerId})
+      AND NOT EXISTS (SELECT 1 FROM app.member_insurance_periods insurance
+        WHERE insurance.organization_id = ${membershipPeriods.organizationId} AND insurance.customer_id = ${membershipPeriods.customerId}
+          AND insurance.cancelled_at IS NULL
+          AND (insurance.ends_on IS NULL OR insurance.ends_on >= (now() AT TIME ZONE ${sites.timezone})::date)
+      )` : sql<boolean>`false`,
       state: periodState(),
       paymentId: periodSettlements.paymentId,
       timezone: sites.timezone,
@@ -259,6 +286,11 @@ function periodRows(
     .where(filters(scope, query));
 }
 
+function insuranceAmountColumn(paymentId: SQL | AnyPgColumn, organizationId: SQL | AnyPgColumn) {
+  return sql<string | null>`(SELECT insurance.price_minor::text FROM app.member_insurance_periods insurance
+    WHERE insurance.organization_id = ${organizationId} AND insurance.payment_id = ${paymentId})`;
+}
+
 async function firstLedgerPage(tx: DatabaseTransaction, scope: CustomerScope, limit: number): Promise<PaymentRow[]> {
   const rows = await tx.select({
     payment: {
@@ -277,6 +309,7 @@ async function firstLedgerPage(tx: DatabaseTransaction, scope: CustomerScope, li
     memberId: sql<string>`ledger.member_id`,
     membershipId: sql<string>`ledger.membership_id`,
     memberCode: customers.memberCode,
+    insuranceAmountMinor: insuranceAmountColumn(sql`ledger.id`, sql`ledger.organization_id`),
     state: sql<PaymentState>`ledger.period_state`,
     reversal: {
       id: sql<string>`ledger.reversal_id`,
@@ -307,47 +340,41 @@ async function firstLedgerPage(tx: DatabaseTransaction, scope: CustomerScope, li
 }
 
 function ledgerPage(tx: DatabaseTransaction, scope: CustomerScope, query: PaymentQuery) {
-  const needsPeriodJoin =
-    query.memberId !== undefined ||
+  const filtersPeriod =
     query.membershipId !== undefined ||
     query.dateFrom !== undefined ||
     query.dateTo !== undefined ||
     query.state !== undefined ||
-    (scope.role !== 'owner' && query.periodId !== undefined);
+    (query.periodId !== undefined && (scope.role !== 'owner' || query.memberId !== undefined));
+  const everyMemberPayment = query.memberId !== undefined && !filtersPeriod;
   const filtersReceivedDate = query.receivedFrom !== undefined || query.receivedTo !== undefined;
-  const collectionSiteMayBeHidden = scope.role !== 'owner' && needsPeriodJoin;
+  const collectionSiteMayBeHidden = scope.role !== 'owner' && (filtersPeriod || everyMemberPayment);
   const needsPeriodSiteJoin = query.state === 'overdue' || query.state === 'unpaid' ||
     (collectionSiteMayBeHidden && filtersReceivedDate);
 
-  if (query.view === 'ledger' && scope.role === 'owner' && !needsPeriodJoin && !filtersReceivedDate &&
+  if (query.view === 'ledger' && scope.role === 'owner' && !filtersPeriod && !everyMemberPayment && !filtersReceivedDate &&
       !query.siteId && !query.periodId && !query.recordedByAuthUserId && !query.reversal &&
       !query.afterId && !query.beforeId && query.offset === 0) {
     return firstLedgerPage(tx, scope, query.limit + 1);
   }
 
   const base = tx
-    .select({ payment: getTableColumns(payments) })
+    .select({ payment: getTableColumns(payments), payerId: sql<string | null>`${payments}.customer_id`.as("payer_id") })
     .from(payments)
     .$dynamic();
 
-  if (needsPeriodJoin) {
-    base.innerJoin(
-      membershipPeriods,
-      and(
-        eq(membershipPeriods.organizationId, payments.organizationId),
-        eq(membershipPeriods.id, payments.membershipPeriodId),
-      ),
-    );
-  }
-  if (needsPeriodSiteJoin) {
-    base.innerJoin(
-      sites,
-      and(
-        eq(sites.organizationId, membershipPeriods.organizationId),
-        eq(sites.id, membershipPeriods.siteId),
-      ),
-    );
-  }
+  const ownPeriod = and(
+    eq(membershipPeriods.organizationId, payments.organizationId),
+    eq(membershipPeriods.id, payments.membershipPeriodId),
+  );
+  const periodSite = and(
+    eq(sites.organizationId, membershipPeriods.organizationId),
+    eq(sites.id, membershipPeriods.siteId),
+  );
+  if (filtersPeriod) base.innerJoin(membershipPeriods, ownPeriod);
+  else if (needsPeriodSiteJoin) base.leftJoin(membershipPeriods, ownPeriod);
+  if (filtersPeriod && needsPeriodSiteJoin) base.innerJoin(sites, periodSite);
+  else if (needsPeriodSiteJoin) base.leftJoin(sites, periodSite);
   if (filtersReceivedDate) {
     base.leftJoin(
       collectionSites,
@@ -359,9 +386,9 @@ function ledgerPage(tx: DatabaseTransaction, scope: CustomerScope, query: Paymen
   }
 
   const pageFilters = and(
-    needsPeriodJoin
+    filtersPeriod
       ? and(customerPredicate(scope, membershipPeriods), periodFilters(query))
-      : and(
+      : query.memberId !== undefined ? memberPayments(scope, query.memberId) : and(
           collectedPredicate(scope),
           query.periodId === undefined
             ? undefined
@@ -405,10 +432,11 @@ function ledgerPage(tx: DatabaseTransaction, scope: CustomerScope, query: Paymen
     .select({
       payment: { ...rows.payment },
       collectionSiteId: collectionSites.id,
-      memberId: membershipPeriods.customerId,
+      memberId: sql<string | null>`COALESCE(${membershipPeriods.customerId}, ${customers.id})`,
       membershipId: membershipPeriods.membershipId,
       memberCode: customers.memberCode,
-      state: visiblePeriodState(),
+      insuranceAmountMinor: insuranceAmountColumn(rows.payment.id, rows.payment.organizationId),
+      state: sql<PaymentState | null>`CASE WHEN ${rows.payerId} IS NOT NULL THEN CASE WHEN ${paymentReversals.id} IS NULL THEN 'paid' ELSE 'cancelled' END ELSE ${visiblePeriodState()} END`,
       reversal: paymentReversals,
       correction: listedCorrection,
       recordedByEmail: collector.contactEmail,
@@ -455,8 +483,8 @@ function ledgerPage(tx: DatabaseTransaction, scope: CustomerScope, query: Paymen
     .leftJoin(
       customers,
       and(
-        eq(customers.organizationId, membershipPeriods.organizationId),
-        eq(customers.id, membershipPeriods.customerId),
+        eq(customers.organizationId, rows.payment.organizationId),
+        payingMember(sql`${rows.payerId}`),
       ),
     )
     .leftJoin(listedCorrections(scope, sql`SELECT ${rows.payment.id} FROM ${rows}`), sql`marks.payment_id = ${rows.payment.id}`)
@@ -515,10 +543,11 @@ function paymentRow(
     .select({
       payment: payments,
       collectionSiteId: collectionSites.id,
-      memberId: membershipPeriods.customerId,
+      memberId: sql<string | null>`COALESCE(${membershipPeriods.customerId}, ${customers.id})`,
       membershipId: membershipPeriods.membershipId,
       memberCode: customers.memberCode,
-      state: visiblePeriodState(),
+      insuranceAmountMinor: insuranceAmountColumn(payments.id, payments.organizationId),
+      state: sql<PaymentState | null>`CASE WHEN ${payments}.customer_id IS NOT NULL THEN CASE WHEN ${paymentReversals.id} IS NULL THEN 'paid' ELSE 'cancelled' END ELSE ${visiblePeriodState()} END`,
       reversal: paymentReversals,
       cashReturn: cashReturnColumn(scope),
       priceChange: paidPricesColumn(),
@@ -569,8 +598,8 @@ function paymentRow(
     .leftJoin(
       customers,
       and(
-        eq(customers.organizationId, membershipPeriods.organizationId),
-        eq(customers.id, membershipPeriods.customerId),
+        eq(customers.organizationId, payments.organizationId),
+        payingMember(sql`${payments}.customer_id`),
       ),
     )
     .leftJoinLateral(collector, sql`true`)
@@ -588,6 +617,7 @@ type PeriodRow = {
   paymentId: string | null;
   timezone: string;
   localDate: string;
+  insuranceDue?: boolean;
 };
 type PaymentRow = {
   payment: typeof payments.$inferSelect;
@@ -598,6 +628,7 @@ type PaymentRow = {
   state: PaymentState | null;
   reversal: typeof paymentReversals.$inferSelect | null;
   correction?: ListedCorrection | null;
+  insuranceAmountMinor?: string | null;
   recordedByEmail: string | null;
   recordedByName: string | null;
   recordedByRole: 'owner' | 'manager' | null;
@@ -615,6 +646,7 @@ function periodResource(row: PeriodRow) {
     paymentId: row.paymentId,
     timezone: row.timezone,
     localDate: row.localDate,
+    ...(row.insuranceDue ? { insuranceDue: true } : {}),
     ...(offerId && offerName && normalPriceMinor ? { offer: { name: offerName, originalMinor: normalPriceMinor.toString() } } : {}),
   };
 }
@@ -667,6 +699,7 @@ function paymentResource(row: PaymentRow, receiptDetails: ReceiptDetails | null)
     membershipId: row.membershipId,
     memberCode: row.memberCode?.toString() ?? receiptDetails?.memberCode ?? null,
     periodState: row.state,
+    ...(row.insuranceAmountMinor ? { insuranceAmountMinor: row.insuranceAmountMinor } : {}),
     receiptDetails,
     reversal:
       row.reversal === null
@@ -1610,6 +1643,7 @@ export class FinancialReadService {
             id: payments.id, amount: payments.amountMinor, receivedAt: payments.receivedAt,
             reversalId: paymentReversals.id, collectedSiteId: payments.collectedSiteId,
             siteName: sites.name, timezone: sites.timezone, priceChange: paidPricesColumn(),
+            insuranceAmountMinor: insuranceAmountColumn(payments.id, payments.organizationId),
           }).from(payments)
             .leftJoin(sites, and(eq(sites.organizationId, payments.organizationId), eq(sites.id, payments.collectedSiteId)))
             .leftJoin(paymentReversals, and(eq(paymentReversals.organizationId, payments.organizationId),
@@ -1630,6 +1664,7 @@ export class FinancialReadService {
           receivedAt: receipt.payment.receivedAt.toISOString(), reversed: receipt.payment.reversalId !== null,
           site: receipt.site,
           ...paidPrices(receipt.payment.priceChange),
+          ...(receipt.payment.insuranceAmountMinor ? { insuranceAmountMinor: receipt.payment.insuranceAmountMinor } : {}),
           ...(period.offer ? { offer: period.offer } : {}),
         } : null, quote };
       }, budget);
