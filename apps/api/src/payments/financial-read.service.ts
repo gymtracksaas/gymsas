@@ -243,7 +243,7 @@ function periodRows(
         AND customer.id = ${membershipPeriods.customerId})
       AND NOT EXISTS (SELECT 1 FROM app.member_insurance_periods insurance
         WHERE insurance.organization_id = ${membershipPeriods.organizationId} AND insurance.customer_id = ${membershipPeriods.customerId}
-          AND insurance.cancelled_at IS NULL AND insurance.starts_on <= (now() AT TIME ZONE ${sites.timezone})::date
+          AND insurance.cancelled_at IS NULL
           AND (insurance.ends_on IS NULL OR insurance.ends_on >= (now() AT TIME ZONE ${sites.timezone})::date)
       )` : sql<boolean>`false`,
       state: periodState(),

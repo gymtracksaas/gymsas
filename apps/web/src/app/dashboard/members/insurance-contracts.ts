@@ -2,7 +2,7 @@ import { validCalendarDate } from "../../../lib/api/timestamp.ts";
 import { asRecord } from "../../../lib/record.ts";
 import { formatSiteDate } from "../../../lib/format.ts";
 
-export type InsuranceSummary = { status: "paid" | "unpaid" | "expired" | "lifetime"; endsOn: string | null };
+export type InsuranceSummary = { status: "paid" | "unpaid" | "expired" | "lifetime"; endsOn: string | null; nextStartsOn?: string };
 export type InsuranceHistoryRow = { id: string; kind: "once" | "yearly" | "calendar"; startsOn: string; endsOn: string | null;
   cancelled: boolean; paymentId: string | null; priceMinor: string | null };
 export type InsuranceHistory = { items: InsuranceHistoryRow[]; nextAfterId: string | null };
@@ -12,12 +12,15 @@ export function parseInsuranceSummary(value: unknown): InsuranceSummary {
   const row = asRecord(value);
   if (!row || (row.status !== "paid" && row.status !== "unpaid" && row.status !== "expired" && row.status !== "lifetime")) throw new Error("Invalid insurance summary");
   const endsOn = row.endsOn;
+  const nextStartsOn = row.nextStartsOn ?? null;
+  if (nextStartsOn !== null && !validCalendarDate(nextStartsOn)) throw new Error("Invalid insurance start");
+  const next = nextStartsOn === null ? {} : { nextStartsOn };
   if (row.status === "paid" || row.status === "expired") {
     if (!validCalendarDate(endsOn)) throw new Error("Invalid insurance end");
-    return { status: row.status, endsOn };
+    return { status: row.status, endsOn, ...next };
   }
   if (endsOn !== null) throw new Error("Unexpected insurance end");
-  return { status: row.status, endsOn };
+  return { status: row.status, endsOn, ...next };
 }
 
 function parseInsuranceRow(value: unknown): InsuranceHistoryRow {
@@ -45,7 +48,11 @@ export function parseInsuranceHistory(value: unknown): InsuranceHistory {
 
 export function insuranceStatusText(summary: InsuranceSummary): string {
   if (summary.status === "lifetime") return "Assurée à vie";
-  if (summary.status === "paid") return `Assurée jusqu’au ${formatSiteDate(summary.endsOn ?? "")}`;
+  if (summary.status === "paid") {
+    const until = `Assurée jusqu’au ${formatSiteDate(summary.endsOn ?? "")}`;
+    return summary.nextStartsOn ? `${until}, puis dès le ${formatSiteDate(summary.nextStartsOn)}` : until;
+  }
+  if (summary.nextStartsOn) return `Assurée à partir du ${formatSiteDate(summary.nextStartsOn)}`;
   if (summary.status === "expired") return `Assurance expirée le ${formatSiteDate(summary.endsOn ?? "")}`;
   return "Non assurée aujourd’hui";
 }

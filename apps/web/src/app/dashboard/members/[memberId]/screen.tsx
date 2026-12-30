@@ -156,8 +156,7 @@ export async function MemberProfileScreen({ params, searchParams, inDialog = fal
       firstHref={sectionHref(membershipOffset, periodOffset)} hasAnchor={insuranceAfterId !== undefined}
       nextHref={member.insuranceHistory.nextAfterId ? `${sectionHref(membershipOffset, periodOffset)}&insuranceAfterId=${encodeURIComponent(member.insuranceHistory.nextAfterId)}` : null}
     /> : null}
-    {member.insuranceEnabled && !isArchived && member.status === "active" && canCollectCash(organization)
-      && (member.insuranceSummary?.status === "unpaid" || member.insuranceSummary?.status === "expired")
+    {member.insuranceDue && !isArchived && canCollectCash(organization)
       ? <CollectInsurance organizationId={organizationId} memberId={member.id} siteId={member.siteId} cashPinRequired={organization.cashPinRequired} /> : null}
     <section aria-labelledby="member-memberships-title" className="flex min-w-0 flex-col gap-3">
       <div className="flex flex-wrap items-center justify-between gap-3">

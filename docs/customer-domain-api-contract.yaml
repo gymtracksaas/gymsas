@@ -3847,14 +3847,22 @@ components:
         membershipSummary: *memberSummary
         insuranceSummary: { $ref: "#/components/schemas/InsuranceSummary" }
         insuranceHistory: { $ref: "#/components/schemas/InsuranceHistory" }
-        insuranceEnabled: { type: boolean }
+        insuranceDue:
+          type: boolean
+          const: true
+          description: Present while insurance is on and the member is not insured on the 30th day from today.
     InsuranceSummary:
       type: object
       additionalProperties: false
-      required: [status, endsOn]
+      required: [status, endsOn, nextStartsOn]
+      description: Omitted while insurance is off and the member has no insurance record.
       properties:
         status: { type: string, enum: [paid, unpaid, expired, lifetime] }
         endsOn: { type: [string, "null"], format: date }
+        nextStartsOn:
+          description: First day of the next paid insurance that has not started yet.
+          type: [string, "null"]
+          format: date
     InsuranceHistory:
       type: object
       additionalProperties: false
@@ -4463,6 +4471,10 @@ components:
         limit: { type: integer, minimum: 1, maximum: 100 }
         offset: { type: integer, minimum: 0, maximum: 100000 }
         hasMore: { $ref: "#/components/schemas/HasMore" }
+        insuranceEnabled:
+          type: boolean
+          const: true
+          description: Present with include=membership-summary while insurance is on and the page is not empty.
         autoArchive:
           type: boolean
           const: true

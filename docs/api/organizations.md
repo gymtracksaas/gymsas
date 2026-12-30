@@ -127,8 +127,8 @@ upcoming, six expired and six overdue deadlines, then the cash summary.
 
 The owner-only checklist is derived from saved data instead of stored progress: gym
 details (logo and phone or address), first plan, first member or import, staff/roles and
-first payment, plus a first [offer](offers.md). Staff and offers are optional and can be skipped: without an offer, nothing
-changes at the desk. State is per organization.
+first payment, plus a first [offer](offers.md). Staff, offers and [insurance](#insurance-settings) are optional and can be skipped: without an offer or
+insurance, nothing changes at the desk. State is per organization.
 
 - New gyms start visible with zero completed steps. Existing gyms are backfilled with
   `hidden = true` by migration `20261229050000`, so they never see the list
@@ -141,7 +141,7 @@ changes at the desk. State is per organization.
 - Hiding the list persists per organization and stays hidden after sign-in until the
   Owner reopens it. Repeated hide/reopen or skip/unskip calls are idempotent.
 - `PATCH /setup-checklist` accepts only `hide` and `reopen` without `step`, or `skip`
-  and `unskip` with `step: "staff"` or `step: "offers"`. It runs one short identity-bound transaction,
+  and `unskip` with `step: "staff"`, `step: "offers"` or `step: "insurance"`. It runs one short identity-bound transaction,
   returns `{ visible, skippedSteps }` directly (never wrapped in a workspace envelope),
   denies Managers, custom roles and foreign Owners with 403, and refuses suspended
   organizations with 409. Unknown fields and steps are `400`.
