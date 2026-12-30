@@ -3,7 +3,7 @@ import { replacePayment, returnCash, reverseCash } from "../deadlines/checkout-a
 import { cashCodeCopy } from "../deadlines/cash-code-copy";
 import { formatMad } from "../../../lib/format.ts";
 import { reverseValidationError } from "./contracts";
-import type { CashSource, CorrectionEffect, ReplacementBlock } from "./correction-contract.ts";
+import type { CashSource, CorrectionEffect, CorrectionReadOutcome, ReplacementBlock } from "./correction-contract.ts";
 
 export type CorrectionCommand =
   | { kind: "cancel"; reason: string }
@@ -21,6 +21,8 @@ export interface CorrectionState {
   notice: string;
   pinDemanded: boolean;
   pinDemandVersion: number;
+  codeAsked: boolean;
+  changed: boolean;
 }
 
 export const initialCorrectionState: CorrectionState = {
@@ -28,6 +30,8 @@ export const initialCorrectionState: CorrectionState = {
   notice: "",
   pinDemanded: false,
   pinDemandVersion: 0,
+  codeAsked: false,
+  changed: false,
 };
 
 export function correctionMayClose(state: CorrectionState, pending: boolean): boolean {
@@ -35,7 +39,7 @@ export function correctionMayClose(state: CorrectionState, pending: boolean): bo
 }
 
 export function correctionPinShown(state: CorrectionState, cashPinRequired: boolean): boolean {
-  return cashPinRequired || state.pinDemanded;
+  return state.attempt ? state.codeAsked : cashPinRequired || state.pinDemanded;
 }
 
 export function correctionPinDemandResolved(state: CorrectionState, codeSavedVersion = 0): boolean {
@@ -62,8 +66,32 @@ type CorrectionOutcome =
   | { kind: "refused"; notice: string; pinDemanded: boolean }
   | { kind: "stale"; notice: string }
   | { kind: "uncertain"; notice: string; attempt: CorrectionAttempt }
+  | { kind: "code"; notice: string; attempt: CorrectionAttempt; pinDemanded: boolean }
   | { kind: "changed"; change: MembershipChanged }
   | { kind: "recorded"; notice: string };
+
+const CODE_REFUSALS = new Set(["CASH_CODE_INVALID", "CASH_CODE_REQUIRED", "CASH_CODE_LOCKED"]);
+
+export function correctionRetry(state: CorrectionState, pin: string | null): CorrectionAttempt | null {
+  return state.attempt && state.codeAsked ? { ...state.attempt, pin } : state.attempt;
+}
+
+export function correctionAnswered(state: CorrectionState, outcome: CorrectionOutcome, codeSavedVersion: number): CorrectionState {
+  const pinDemanded = (outcome.kind === "refused" || outcome.kind === "code") && outcome.pinDemanded;
+  return {
+    attempt: outcome.kind === "uncertain" || outcome.kind === "code" ? outcome.attempt : null,
+    notice: outcome.kind === "changed" ? "" : outcome.notice,
+    pinDemanded: state.pinDemanded || pinDemanded,
+    pinDemandVersion: pinDemanded ? codeSavedVersion : state.pinDemandVersion,
+    codeAsked: outcome.kind === "code",
+    changed: state.changed || outcome.kind === "recorded" || outcome.kind === "stale",
+  };
+}
+
+export function correctionLoaded(state: CorrectionState, outcome: CorrectionReadOutcome, listedCancelled: boolean): CorrectionState {
+  const cancelledElsewhere = !listedCancelled && outcome.result === "ready" && outcome.correction.payment.reversal !== null;
+  return cancelledElsewhere ? { ...state, changed: true } : state;
+}
 
 const RECORDED_NOTICES: Record<CorrectionCommand["kind"], string> = {
   cancel: "Paiement annulé. Le reçu d’origine est conservé et marqué comme inversé.",
@@ -114,11 +142,12 @@ export async function submitCorrection(args: {
         : { kind: "recorded", notice: RECORDED_NOTICES[command.kind] };
     }
     if (result.code === "BUSINESS_CONFLICT") return { kind: "stale", notice: command.kind === "replace" ? REPLACE_STALE_NOTICE : STALE_NOTICE };
+    const pinDemanded = result.code === "CASH_CODE_REQUIRED";
+    const notice = pinDemanded ? CODE_REQUIRED_NOTICE : result.message;
+    if (retry && result.code && CODE_REFUSALS.has(result.code)) return { kind: "code", notice, attempt, pinDemanded };
     if (result.uncertain || retry) return uncertain;
     if (result.failure === "not-found") return { kind: "stale", notice: GONE_NOTICE };
-    return result.code === "CASH_CODE_REQUIRED"
-      ? { kind: "refused", notice: CODE_REQUIRED_NOTICE, pinDemanded: true }
-      : { kind: "refused", notice: result.message, pinDemanded: false };
+    return { kind: "refused", notice, pinDemanded };
   } catch {
     return uncertain;
   }
