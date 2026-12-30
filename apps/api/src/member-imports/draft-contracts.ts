@@ -156,12 +156,31 @@ export type MemberImportResultCounts = {
   waiting: number;
 };
 
+export type MemberImportUndoState = 'none' | 'available' | 'started' | 'done';
+export type MemberImportUndo = {
+  state: MemberImportUndoState;
+  availableUntil: string | null;
+  removed: number;
+  kept: number;
+};
+export type MemberImportUndoReason = 'payment' | 'archive' | 'move' | 'message' | 'group' | 'edit';
+export type MemberImportUndoMember = {
+  memberCode: number;
+  fullName: string;
+  savedAt: string;
+  reason: MemberImportUndoReason | null;
+};
+export type MemberImportUndoPreview = {
+  state: 'available' | 'started' | 'done';
+  removable: number;
+  kept: number;
+  keptByReason: Record<MemberImportUndoReason, number>;
+  members: MemberImportUndoMember[];
+  hasMore: boolean;
+};
+
 export type MemberImportResult = {
-  undoUntil: string | null;
-  undoPreview?: {
-    rows: Array<{ line: number; memberName: string; savedAt: string; protection: string | null }>;
-    more: boolean;
-  };
+  undo: MemberImportUndo;
   draftId: string;
   siteId: string;
   siteName: string;

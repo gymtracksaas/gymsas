@@ -1,5 +1,6 @@
 import { CustomerDomainError } from './customer-domain.error.js';
 import { CredentialGateReadException } from '../../auth/credential-gate.service.js';
+import { pgConstraint } from '../../database/unique-violation.js';
 import { attachSanitizedErrorMetadata } from '../../telemetry/telemetry.errors.js';
 import { isDatabaseTimeout } from '../../telemetry/telemetry.database.js';
 
@@ -59,6 +60,28 @@ const BUSINESS_CONFLICT_CODES = new Set([
 const FORBIDDEN_CODES = new Set([
   '42501', // insufficient_privilege
 ]);
+
+const MISSING_MEMBER_FOREIGN_KEYS = new Set([
+  'member_archive_events_customer_fkey',
+  'member_import_rows_customer_fkey',
+  'member_reminders_customer_fkey',
+  'member_reminders_membership_fkey',
+  'member_site_moves_customer_fkey',
+  'membership_periods_membership_fkey',
+  'memberships_customer_fkey',
+  'site_closure_extension_days_membership_fkey',
+  'site_closure_extension_periods_membership_fkey',
+  'site_closure_extensions_customer_fkey',
+  'site_closure_extensions_membership_fkey',
+  'audit_event_personal_values_member_fkey',
+  'member_auto_archive_work_organization_id_customer_id_fkey',
+]);
+
+function isMissingMemberForeignKey(error: unknown): boolean {
+  if (!databaseCodes(error).includes('23503')) return false;
+  const constraint = pgConstraint(error);
+  return constraint !== undefined && MISSING_MEMBER_FOREIGN_KEYS.has(constraint);
+}
 
 const TRANSIENT_CODES = new Set([
   '40001', // serialization_failure
@@ -137,6 +160,7 @@ export function translateCustomerDatabaseError(
       status === 503 ? (error.failureCategory ?? 'credential_gate_unavailable') : 'credential_gate_denied',
     );
   }
+  if (isMissingMemberForeignKey(error)) return new CustomerDomainError('NOT_FOUND');
   switch (classifyCustomerDatabaseError(error)) {
     case 'member-limit':
       return new CustomerDomainError('MEMBER_LIMIT_REACHED');

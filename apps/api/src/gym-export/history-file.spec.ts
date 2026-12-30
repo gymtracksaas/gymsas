@@ -30,6 +30,17 @@ describe('history file', () => {
     expect(cells({ action: 'member.later_action', metadata: {} })).toMatchObject({ 'Action': 'member.later_action' });
   });
 
+  it('labels an undone import with its removed and kept counts', () => {
+    expect(cells({
+      action: 'member_import.undone', resourceType: 'member_import', resourceId: siteId,
+      memberId: null, memberCode: null, liveMemberCode: null, memberName: null, targetName: null,
+      metadata: { removed: 190, kept: 10 },
+    })).toMatchObject({
+      'Catégorie': 'Membres', 'Action': 'Import annulé',
+      'Détails': 'Membres retirés : 190 ; Membres conservés : 10',
+    });
+  });
+
   it('labels an imported date correction with both dates', () => {
     expect(cells({
       action: 'membership.import_corrected', category: 'membership', resourceType: 'membership',

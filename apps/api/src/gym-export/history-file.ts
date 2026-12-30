@@ -20,6 +20,7 @@ const historyActions: Record<string, string> = {
   'member.auto_archive_kept': 'Membre gardé actif',
   'member_import.cancelled': 'Import annulé',
   'member_import.imported': 'Import terminé',
+  'member_import.undone': 'Import annulé',
   'membership.updated': 'Abonnement modifié',
   'membership.recorded_unpaid': 'Abonnement non payé enregistré',
   'membership.unpaid_cancelled': 'Abonnement non payé annulé',
@@ -72,13 +73,14 @@ function historyDetails(entry: HistoryEntry, siteNames: ReadonlyMap<string, stri
     ['Matricules semblables', entry.duplicateCodes],
     ['Champs personnels modifiés', entry.erasedFields.map((field) => fields[field] ?? field)],
   ];
-  const { membershipTerms: terms, importResult: result, importSummary: summary, messageText } = entry;
+  const { membershipTerms: terms, importResult: result, importUndo: undo, importSummary: summary, messageText } = entry;
   return [
     ...entry.changes.map(({ field, from, to }) => `${fields[field] ?? field} : ${from ?? '-'} → ${to ?? '-'}`),
     ...lists.filter(([, values]) => values.length > 0).map(([label, values]) => `${label} : ${values.join(', ')}`),
     ...(terms ? [`Formule : ${terms.planName}`, `Prix : ${dirhams(terms.priceMinor)} MAD`, `Du ${terms.startDate} au ${terms.endDate}`] : []),
     ...(messageText ? [`Message : ${messages[messageText.message] ?? messageText.message} (${messageText.language})`] : []),
     ...(result ? [`Importés : ${result.imported}`, `Refusés : ${result.refused}`, `Ignorés : ${result.skipped}`, `En attente : ${result.waiting}`] : []),
+    ...(undo ? [`Membres retirés : ${undo.removed}`, `Membres conservés : ${undo.kept}`] : []),
     ...(summary ? [`Lignes du fichier : ${summary.totalRows}`] : []),
   ].join(' ; ');
 }

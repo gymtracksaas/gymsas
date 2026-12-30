@@ -64,6 +64,7 @@ const allowedCallers = new Set([
   'web.memberimports.cancel',
   'web.memberimports.confirm',
   'web.memberimports.continue',
+  'web.memberimports.undo',
   'web.memberimports.patchrow',
   'web.memberimports.select',
   'web.memberships',

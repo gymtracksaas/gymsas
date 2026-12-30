@@ -14,6 +14,7 @@ import {
 } from 'drizzle-orm/pg-core';
 import { organizations } from './organizations.schema.js';
 import { sites } from './sites.schema.js';
+import { memberImportDrafts } from './member-import-drafts.schema.js';
 
 export const memberStatuses = ['active', 'inactive'] as const;
 export const customers = pgSchema('app').table(
@@ -41,6 +42,7 @@ export const customers = pgSchema('app').table(
     photoVersion: uuid('photo_version'),
     memberCode: integer('member_code').notNull(),
     archivedAt: timestamp('archived_at', { withTimezone: true }),
+    importDraftId: uuid('import_draft_id'),
   },
   (t) => [
     foreignKey({
@@ -56,6 +58,11 @@ export const customers = pgSchema('app').table(
       name: 'customers_site_fkey',
       columns: [t.organizationId, t.siteId],
       foreignColumns: [sites.organizationId, sites.id],
+    }).onDelete('restrict'),
+    foreignKey({
+      name: 'customers_import_draft_fkey',
+      columns: [t.organizationId, t.importDraftId],
+      foreignColumns: [memberImportDrafts.organizationId, memberImportDrafts.id],
     }).onDelete('restrict'),
     check('customers_full_name_check', sql`btrim(${t.fullName}) <> ''`),
     check('customers_first_name_check', sql`${t.firstName} IS NULL OR btrim(${t.firstName}) <> ''`),
@@ -81,5 +88,6 @@ export const customers = pgSchema('app').table(
       t.id.desc(),
     ),
     index('customers_org_phone_idx').on(t.organizationId, t.phone).where(sql`${t.phone} IS NOT NULL`),
+    index('customers_import_draft_idx').on(t.organizationId, t.importDraftId, t.memberCode).where(sql`${t.importDraftId} IS NOT NULL`),
   ],
 );

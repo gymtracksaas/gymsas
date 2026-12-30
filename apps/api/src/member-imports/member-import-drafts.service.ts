@@ -41,6 +41,10 @@ import {
   type MemberImportResultCounts,
   type MemberImportDraftStatus,
   type MemberImportRowState,
+  type MemberImportUndoMember,
+  type MemberImportUndoPreview,
+  type MemberImportUndoReason,
+  type MemberImportUndoState,
 } from './draft-contracts.js';
 import { claimDraftForImport, type DraftClaimOutcome } from './draft-transitions.js';
 import { readImportUpload } from './import-file.js';
@@ -67,6 +71,20 @@ type ImportGroupOutcome =
   | { kind: 'no_waiting' }
   | { kind: 'stopped'; result: MemberImportResult };
 
+type UndoGroupResult = {
+  state: 'denied' | 'not_found' | 'inactive' | 'running' | 'expired' | 'done' | 'continue';
+  removed?: number;
+  kept?: number;
+  finished?: boolean;
+  lastCode?: number;
+  snapshot?: ResultDraftRow;
+  freePlaces?: FreePlacesRow;
+};
+
+type UndoOutcome =
+  | { kind: 'continue'; after: number }
+  | { kind: 'result'; result: MemberImportResult };
+
 type TransitionDraft = {
   id: string;
   siteId: string;
@@ -82,7 +100,10 @@ type ResultDraftRow = {
   siteId: string;
   siteName: string;
   status: MemberImportDraftStatus;
-  undoUntil: string | null;
+  undoState: MemberImportUndoState;
+  undoDeadline: string | null;
+  undoRemoved: number;
+  undoKept: number;
   confirmedAt: string;
   expiresAt: string;
   expired: boolean;
@@ -173,6 +194,74 @@ function parseRowNumber(raw: unknown): number {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+}
+
+const UNDO_REASONS: readonly MemberImportUndoReason[] = [
+  'payment', 'archive', 'move', 'message', 'group', 'edit',
+];
+const UNDO_INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
+
+function parseUndoGroup(raw: unknown): 'kept' | 'removable' {
+  if (raw === undefined || raw === null || raw === '') return 'kept';
+  if (raw === 'kept' || raw === 'removable') return raw;
+  invalidRequest();
+}
+
+function parseUndoAfter(raw: unknown): number {
+  if (raw === undefined || raw === null || raw === '') return 0;
+  if (typeof raw !== 'string' || !/^(0|[1-9]\d{0,9})$/.test(raw)) invalidRequest();
+  const value = Number(raw);
+  if (!Number.isSafeInteger(value) || value > 2_147_483_647) invalidRequest();
+  return value;
+}
+
+function isUndoCount(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 100000;
+}
+
+function undoPreviewFromFunction(raw: unknown): MemberImportUndoPreview {
+  if (!isRecord(raw)) throw new CustomerDomainError('INTERNAL_ERROR');
+  if (raw.state === 'not_found') throw new CustomerDomainError('NOT_FOUND');
+  if (raw.state === 'inactive') throw new CustomerDomainError('ORGANIZATION_NOT_ACTIVE');
+  if (raw.state === 'expired') throw new CustomerDomainError('IMPORT_UNDO_EXPIRED');
+  if (raw.state !== 'available' && raw.state !== 'started' && raw.state !== 'done') {
+    throw new CustomerDomainError('INTERNAL_ERROR');
+  }
+  const rawReasons = raw.keptByReason;
+  const rawMembers = raw.members;
+  if (!isUndoCount(raw.removable) || !isUndoCount(raw.kept) || !isRecord(rawReasons)
+    || !Array.isArray(rawMembers) || rawMembers.length > 51) {
+    throw new CustomerDomainError('INTERNAL_ERROR');
+  }
+  const keptByReason = {} as Record<MemberImportUndoReason, number>;
+  for (const reason of UNDO_REASONS) {
+    const value = rawReasons[reason];
+    if (!isUndoCount(value)) throw new CustomerDomainError('INTERNAL_ERROR');
+    keptByReason[reason] = value;
+  }
+  const members: MemberImportUndoMember[] = [];
+  for (const entry of rawMembers) {
+    if (!isRecord(entry) || typeof entry.memberCode !== 'number' || !Number.isInteger(entry.memberCode)
+      || entry.memberCode < 1 || typeof entry.fullName !== 'string'
+      || typeof entry.savedAt !== 'string' || !UNDO_INSTANT.test(entry.savedAt)
+      || (entry.reason !== null && !UNDO_REASONS.includes(entry.reason as MemberImportUndoReason))) {
+      throw new CustomerDomainError('INTERNAL_ERROR');
+    }
+    members.push({
+      memberCode: entry.memberCode,
+      fullName: entry.fullName,
+      savedAt: entry.savedAt,
+      reason: entry.reason as MemberImportUndoReason | null,
+    });
+  }
+  return {
+    state: raw.state,
+    removable: raw.removable,
+    kept: raw.kept,
+    keptByReason,
+    members: members.slice(0, 50),
+    hasMore: members.length > 50,
+  };
 }
 
 function jsonArray(value: unknown): unknown[] {
@@ -367,6 +456,18 @@ export class MemberImportDraftsService {
     }
     if (scope.organizationStatus !== 'active') {
       throw new CustomerDomainError('ORGANIZATION_NOT_ACTIVE');
+    }
+    return scope;
+  }
+
+  private async ownerScopeAllowInactive(
+    tx: DatabaseTransaction,
+    user: AuthenticatedUser,
+    organizationId: string,
+  ): Promise<CustomerScope> {
+    const scope = await resolveScope(tx, user.id, organizationId);
+    if (scope.role !== 'owner') {
+      throw new CustomerDomainError('FORBIDDEN', 'permission_denied');
     }
     return scope;
   }
@@ -850,8 +951,27 @@ export class MemberImportDraftsService {
         (draft.status = 'importing'
           AND draft.run_lease_until IS NOT NULL AND draft.run_lease_until > now()
           AND draft.confirmed_at IS NOT NULL AND draft.confirmed_at > now() - interval '7 days') AS running,
-        to_char(private.import_undo_deadline(draft.organization_id, draft.id)
-          AT TIME ZONE 'UTC', ${ISO_UTC}) AS "undoUntil",
+        CASE
+          WHEN draft.undone_at IS NOT NULL THEN 'done'
+          WHEN draft.undo_started_at IS NOT NULL THEN 'started'
+          WHEN draft.last_saved_at IS NOT NULL
+            AND draft.confirmed_at IS NOT NULL
+            AND LEAST(draft.last_saved_at + interval '24 hours', draft.confirmed_at + interval '192 hours') > now()
+            THEN 'available'
+          ELSE 'none'
+        END AS "undoState",
+        CASE
+          WHEN draft.last_saved_at IS NULL OR draft.confirmed_at IS NULL OR draft.undone_at IS NOT NULL
+            OR LEAST(draft.last_saved_at + interval '24 hours', draft.confirmed_at + interval '192 hours') <= now()
+            THEN NULL
+          ELSE to_char(
+            LEAST(draft.last_saved_at + interval '24 hours', draft.confirmed_at + interval '192 hours')
+              AT TIME ZONE 'UTC',
+            ${ISO_UTC}
+          )
+        END AS "undoDeadline",
+        draft.undo_removed_count AS "undoRemoved",
+        draft.undo_kept_count AS "undoKept",
         draft.preview_counts AS "previewCounts",
         draft.imported_count AS "importedCount", draft.refused_count AS "refusedCount",
         draft.skipped_count AS "skippedCount", draft.waiting_count AS "waitingCount",
@@ -907,7 +1027,14 @@ export class MemberImportDraftsService {
       running: draft.running,
       canContinue,
       blockedReason,
-      undoUntil: draft.undoUntil,
+      undo: {
+        state: draft.undoState,
+        availableUntil: draft.undoState === 'available' || draft.undoState === 'started'
+          ? draft.undoDeadline
+          : null,
+        removed: draft.undoRemoved,
+        kept: draft.undoKept,
+      },
       confirmedAt: draft.confirmedAt,
       expiresAt: draft.expiresAt,
       expired: draft.expired,
@@ -1187,11 +1314,11 @@ export class MemberImportDraftsService {
       }));
       const inserted = await tx.execute<{ id: string; memberCode: number }>(sql`
         INSERT INTO app.customers (
-          organization_id, site_id, full_name, first_name, last_name, phone, email, status
+          organization_id, site_id, full_name, first_name, last_name, phone, email, status, import_draft_id
         )
         SELECT ${scope.organizationId}::uuid, ${leased.siteId}::uuid,
           input.full_name, NULL::varchar(100), NULL::varchar(100),
-          input.phone, input.email, 'active'
+          input.phone, input.email, 'active', ${draftId}::uuid
         FROM jsonb_to_recordset(${JSON.stringify(customersInput)}::jsonb)
           AS input(position integer, full_name varchar(201), phone varchar(30), email varchar(255))
         ORDER BY input.position
@@ -1220,6 +1347,7 @@ export class MemberImportDraftsService {
           UPDATE app.member_import_drafts draft
           SET imported_count = draft.imported_count + (SELECT count(*)::int FROM linked),
             waiting_count = GREATEST(draft.waiting_count - (SELECT count(*)::int FROM linked), 0),
+            last_saved_at = now(),
             updated_at = now()
           WHERE draft.organization_id = ${scope.organizationId}::uuid
             AND draft.id = ${draftId}::uuid
@@ -1512,11 +1640,7 @@ export class MemberImportDraftsService {
     user: AuthenticatedUser,
     rawOrganizationId: unknown,
     rawDraftId: unknown,
-    undoAfter?: unknown,
   ): Promise<MemberImportResult> {
-    if (undoAfter !== undefined && (typeof undoAfter !== 'string' || !/^(0|[1-9]\d{0,4}|100000)$/.test(undoAfter))) {
-      invalidRequest();
-    }
     try {
       const outcome = await this.gate.withAllowedIdentityWrite<TransactionOutcome<MemberImportResult>>(user, async (tx) => {
         const organizationId = organizationHeader(rawOrganizationId);
@@ -1534,19 +1658,115 @@ export class MemberImportDraftsService {
         }
         const snapshot = await this.loadResultSnapshot(tx, scope.organizationId, draftId);
         if (!snapshot || !snapshot.draft.confirmedAt) return { failure: 'NOT_FOUND' };
-        const result = this.toImportResult(snapshot.draft, snapshot.freePlaces);
-        if (undoAfter === undefined) return result;
-        const rows = await tx.execute<{
-          line: number; memberName: string; savedAt: string; protection: string | null;
-        }>(sql`
-          SELECT line, member_name AS "memberName", to_char(saved AT TIME ZONE 'UTC', ${ISO_UTC}) AS "savedAt", protection
-          FROM private.import_undo_preview(${scope.organizationId}::uuid, ${draftId}::uuid, ${Number(undoAfter)}::int)
-          ORDER BY line LIMIT 51
-        `);
-        return { ...result, undoPreview: { rows: rows.slice(0, 50), more: rows.length > 50 } };
+        return this.toImportResult(snapshot.draft, snapshot.freePlaces);
       });
       if ('failure' in outcome) throw new CustomerDomainError(outcome.failure);
       return outcome;
+    } catch (error) {
+      throw translateCustomerDatabaseError(error);
+    }
+  }
+
+  async getImportUndoPreview(
+    user: AuthenticatedUser,
+    rawOrganizationId: unknown,
+    rawDraftId: unknown,
+    rawGroup?: unknown,
+    rawAfter?: unknown,
+  ): Promise<MemberImportUndoPreview> {
+    const group = parseUndoGroup(rawGroup);
+    const after = parseUndoAfter(rawAfter);
+    try {
+      return await this.gate.withAllowedIdentityWrite(user, async (tx) => {
+        const organizationId = organizationHeader(rawOrganizationId);
+        const draftId = uuid(rawDraftId);
+        const scope = await this.ownerScopeAllowInactive(tx, user, organizationId);
+        const [row] = await tx.execute<{ preview: unknown }>(sql`
+          SELECT private.import_undo_preview(
+            ${scope.organizationId}::uuid, ${draftId}::uuid, ${group}, ${after}::integer
+          ) AS preview
+        `);
+        if (!row) throw new CustomerDomainError('INTERNAL_ERROR');
+        return undoPreviewFromFunction(row.preview);
+      });
+    } catch (error) {
+      throw translateCustomerDatabaseError(error);
+    }
+  }
+
+  async undoImport(
+    user: AuthenticatedUser,
+    rawOrganizationId: unknown,
+    rawDraftId: unknown,
+  ): Promise<MemberImportResult> {
+    try {
+      const organizationId = organizationHeader(rawOrganizationId);
+      const draftId = uuid(rawDraftId);
+      let after = 0;
+      for (let iteration = 0; iteration < 11; iteration += 1) {
+        const outcome = await this.gate.withAllowedIdentityWrite<UndoOutcome>(user, async (tx) => {
+          await this.ownerScopeAllowInactive(tx, user, organizationId);
+          const [row] = await tx.execute<{ result: UndoGroupResult }>(sql`
+            SELECT private.undo_member_import_group(
+              ${organizationId}::uuid, ${draftId}::uuid, ${after}::integer
+            ) AS result
+          `);
+          const result = row?.result;
+          if (!result || typeof result !== 'object') throw new CustomerDomainError('INTERNAL_ERROR');
+          if (result.state === 'denied') throw new CustomerDomainError('FORBIDDEN');
+          if (result.state === 'not_found') throw new CustomerDomainError('NOT_FOUND');
+          if (result.state === 'running') throw new CustomerDomainError('BUSINESS_CONFLICT');
+          if (result.state === 'continue') {
+            if (typeof result.lastCode !== 'number') throw new CustomerDomainError('INTERNAL_ERROR');
+            return { kind: 'continue', after: result.lastCode };
+          }
+          if (result.state === 'inactive' || result.state === 'expired') {
+            if (iteration > 0) {
+              const snapshot = await this.loadResultSnapshot(tx, organizationId, draftId);
+              if (snapshot && snapshot.draft.undoState === 'started') {
+                return { kind: 'result', result: this.toImportResult(snapshot.draft, snapshot.freePlaces) };
+              }
+            }
+            throw new CustomerDomainError(
+              result.state === 'inactive' ? 'ORGANIZATION_NOT_ACTIVE' : 'IMPORT_UNDO_EXPIRED',
+            );
+          }
+          if (result.state !== 'done') throw new CustomerDomainError('INTERNAL_ERROR');
+          if (!result.snapshot || !isRecord(result.freePlaces)) {
+            throw new CustomerDomainError('INTERNAL_ERROR');
+          }
+          const draft = result.snapshot;
+          const freePlaces = toFreePlaces(result.freePlaces as unknown as FreePlacesRow);
+          const imported = this.toImportResult(draft, freePlaces);
+          if (result.finished === true) {
+            const removed = typeof result.removed === 'number' ? result.removed : imported.undo.removed;
+            const kept = typeof result.kept === 'number' ? result.kept : imported.undo.kept;
+            await recordAuditEvent(tx, {
+              actorAuthUserId: user.id,
+              eventType: 'member_import.undone',
+              organizationId,
+              resourceType: 'member_import',
+              resourceId: draftId,
+              metadata: { removed, kept },
+              history: { category: 'member', siteId: draft.siteId },
+            });
+            const removedLabel = `${removed} ${plural(removed, 'membre')} retiré${removed > 1 ? 's' : ''}`;
+            const keptLabel = `${kept} conservé${kept > 1 ? 's' : ''}`;
+            await addStaffNotification(tx, {
+              organizationId,
+              recipients: 'owners',
+              siteId: draft.siteId,
+              eventKey: `member_import.undone:${draftId}`,
+              message: `Import annulé : ${removedLabel}, ${keptLabel}.`,
+              link: `/dashboard/members/import?organization=${organizationId}&result=${draftId}`,
+            });
+          }
+          return { kind: 'result', result: imported };
+        });
+        if (outcome.kind === 'result') return outcome.result;
+        after = outcome.after;
+      }
+      throw new CustomerDomainError('INTERNAL_ERROR');
     } catch (error) {
       throw translateCustomerDatabaseError(error);
     }

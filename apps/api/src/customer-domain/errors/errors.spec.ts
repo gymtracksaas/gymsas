@@ -67,6 +67,26 @@ describe('safe domain errors and cache', () => {
     // A check violation mirrors a field the API already prevalidates, so it is
     // a drift signal rather than a caller error and must not be reported as a
     // conflict.
+    it.each([
+      ['memberships_customer_fkey', 'constraint_name'],
+      ['membership_periods_membership_fkey', 'constraint_name'],
+      ['member_reminders_customer_fkey', 'constraint'],
+      ['site_closure_extensions_membership_fkey', 'constraint_name'],
+    ] as const)('maps a stale customer or membership foreign key %s to not found', (name, field) => {
+      const result = translateCustomerDatabaseError({
+        cause: { code: '23503', [field]: name, message: 'constraint detail' },
+      }).getResponse();
+      expect(result).toMatchObject({ statusCode: 404, code: 'NOT_FOUND' });
+      expect(JSON.stringify(result)).not.toContain(name);
+    });
+    it.each(['memberships_plan_fkey', 'member_import_rows_draft_fkey'])(
+      'keeps unrelated foreign key %s as a business conflict',
+      (constraint_name) => {
+        expect(translateCustomerDatabaseError({
+          cause: { code: '23503', constraint_name },
+        }).getResponse()).toMatchObject({ statusCode: 409, code: 'BUSINESS_CONFLICT' });
+      },
+    );
     it.each(['23514', '23502', '22001'])(
       'maps prevalidated-condition failure %s to an internal error',
       (code) => {
