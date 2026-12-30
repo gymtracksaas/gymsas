@@ -470,6 +470,8 @@ export function financialHarness(fixture: FinancialFixture): FinancialHarness {
 
   const tx = {
     transaction: async <T>(work: (nested: DatabaseTransaction) => Promise<T>): Promise<T> => work(tx as unknown as DatabaseTransaction),
+    $with: (name: string) => ({ as: (builder: SelectBuilder): SelectBuilder => builder.as(name) }),
+    with: (): DatabaseTransaction => tx as unknown as DatabaseTransaction,
     select: (projection?: Record<string, unknown>) =>
       selectBuilder((table, params) => {
         if (table !== null) selects.push(table);

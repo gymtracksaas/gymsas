@@ -203,29 +203,19 @@ type ListedCorrection = {
   cashReturnTracked: boolean;
 };
 
-function listedCorrectionColumn(
-  scope: CustomerScope,
-  payment: { organizationId: SQL | AnyPgColumn; id: SQL | AnyPgColumn },
-): SQL<ListedCorrection | null> {
-  if (scope.role !== 'owner') return sql<ListedCorrection | null>`NULL::jsonb`;
-  return sql<ListedCorrection | null>`(
-    SELECT jsonb_build_object(
-      'replacesPaymentId', earlier.replaces_payment_id,
-      'replacedByPaymentId', later.payment_id,
-      'cashDueMinor', CASE WHEN cancelled.id IS NOT NULL THEN (
-        SELECT cash.due_minor::text FROM private.payment_cash_position(${payment.organizationId}, ${payment.id}) AS cash
-      ) ELSE '0' END,
-      'cashReturnTracked', COALESCE(cancelled.cash_return_tracked, true) OR later.payment_id IS NOT NULL
-    )
-    FROM (SELECT 1) AS always
-    LEFT JOIN app.payment_replacements AS earlier
-      ON earlier.organization_id = ${payment.organizationId} AND earlier.payment_id = ${payment.id}
-    LEFT JOIN app.payment_replacements AS later
-      ON later.organization_id = ${payment.organizationId} AND later.replaces_payment_id = ${payment.id}
-    LEFT JOIN app.payment_reversals AS cancelled
-      ON cancelled.organization_id = ${payment.organizationId} AND cancelled.payment_id = ${payment.id}
-    WHERE earlier.payment_id IS NOT NULL OR cancelled.id IS NOT NULL
-  )`;
+const listedCorrection = sql<ListedCorrection | null>`marks.correction`;
+
+function listedCorrections(scope: CustomerScope, pageIds: SQL): SQL {
+  if (scope.role !== 'owner') return sql`(SELECT NULL::uuid AS payment_id, NULL::jsonb AS correction WHERE false) AS marks`;
+  return sql`(
+    SELECT mark.payment_id, jsonb_build_object(
+      'replacesPaymentId', mark.replaces_payment_id,
+      'replacedByPaymentId', mark.replaced_by_payment_id,
+      'cashDueMinor', mark.cash_due_minor::text,
+      'cashReturnTracked', mark.cash_return_tracked
+    ) AS correction
+    FROM private.payment_corrections(${scope.organizationId}::uuid, ARRAY(${pageIds})) AS mark
+  ) AS marks`;
 }
 
 function cashReturnResource(cashReturn: CashReturn | null | undefined): CashReturn | null {
@@ -294,12 +284,18 @@ async function firstLedgerPage(tx: DatabaseTransaction, scope: CustomerScope, li
       reason: sql<string>`ledger.reason`,
       reversedAt: sql`ledger.reversed_at`.mapWith(paymentReversals.reversedAt),
     },
-    correction: listedCorrectionColumn(scope, { organizationId: sql`ledger.organization_id`, id: sql`ledger.id` }),
+    correction: sql<ListedCorrection | null>`ledger.correction`,
     recordedByEmail: sql<string | null>`ledger.contact_email`,
     recordedByName: sql<string | null>`ledger.display_name`,
     recordedByRole: sql<'owner' | 'manager' | null>`ledger.collector_role`,
     recordedByMembershipId: sql<string | null>`ledger.collector_id`,
-  }).from(sql`(SELECT * FROM private.payment_ledger_first_page(${scope.organizationId}::uuid, ${limit}::integer) LIMIT ${limit}::integer) AS ledger`)
+  }).from(sql`(
+    WITH page AS MATERIALIZED (
+      SELECT * FROM private.payment_ledger_first_page(${scope.organizationId}::uuid, ${limit}::integer) LIMIT ${limit}::integer
+    )
+    SELECT page.*, marks.correction FROM page
+    LEFT JOIN ${listedCorrections(scope, sql`SELECT page.id FROM page`)} ON marks.payment_id = page.id
+  ) AS ledger`)
     .leftJoin(customers, and(
       sql`${customers.organizationId} = ledger.organization_id`,
       sql`${customers.id} = ledger.member_id`,
@@ -389,7 +385,7 @@ function ledgerPage(tx: DatabaseTransaction, scope: CustomerScope, query: Paymen
     where ${paymentReversals.organizationId} = ${payments.organizationId}
       and ${paymentReversals.paymentId} = ${payments.id}
   )`;
-  const rows = base
+  const rows = tx.$with('ledger_page').as(base
     .where(and(
       pageFilters,
       query.reversal === undefined ? undefined : query.reversal === 'reversed' ? reversed : sql`not ${reversed}`,
@@ -400,10 +396,10 @@ function ledgerPage(tx: DatabaseTransaction, scope: CustomerScope, query: Paymen
     ))
     .orderBy(direction(payments.recordedAt), direction(payments.id))
     .limit(query.limit + 1)
-    .offset(query.offset)
-    .as('ledger_page');
+    .offset(query.offset));
   const collector = paymentCollector(tx, rows.payment);
   return tx
+    .with(rows)
     .select({
       payment: { ...rows.payment },
       collectionSiteId: collectionSites.id,
@@ -412,7 +408,7 @@ function ledgerPage(tx: DatabaseTransaction, scope: CustomerScope, query: Paymen
       memberCode: customers.memberCode,
       state: visiblePeriodState(),
       reversal: paymentReversals,
-      correction: listedCorrectionColumn(scope, rows.payment),
+      correction: listedCorrection,
       recordedByEmail: collector.contactEmail,
       recordedByName: collector.displayName,
       recordedByRole: collector.role,
@@ -461,6 +457,7 @@ function ledgerPage(tx: DatabaseTransaction, scope: CustomerScope, query: Paymen
         eq(customers.id, membershipPeriods.customerId),
       ),
     )
+    .leftJoin(listedCorrections(scope, sql`SELECT ${rows.payment.id} FROM ${rows}`), sql`marks.payment_id = ${rows.payment.id}`)
     .leftJoinLateral(collector, sql`true`)
     .orderBy(direction(rows.payment.recordedAt), direction(rows.payment.id));
 }

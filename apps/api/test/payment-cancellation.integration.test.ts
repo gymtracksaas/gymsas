@@ -631,6 +631,77 @@ describe('payment cancellation and returns on real PostgreSQL', () => {
     }
   });
 
+  it('gives the reason when an old membership has an amount again or its dates moved, and the replacement is refused', async () => {
+    const gym = await createGym(admin);
+    const cancelledSettlement = async () => {
+      const [memberId, membershipId] = [randomUUID(), randomUUID()];
+      await admin`INSERT INTO app.customers(id,organization_id,site_id,first_name,last_name) VALUES (${memberId},${gym.org},${gym.casa},'Lina','Fassi')`;
+      await admin`INSERT INTO app.memberships(id,organization_id,site_id,customer_id,membership_plan_id,start_date,end_date)
+        VALUES (${membershipId},${gym.org},${gym.casa},${memberId},${gym.plan},${DATES.startDate},${DATES.endDate})`;
+      const settle = (payment: 'cash' | 'later') =>
+        send(gym, `/memberships/${membershipId}/settlement`, { price: '350.00', payment }).expect(201);
+      const paymentId = String((await settle('cash')).body.receipt.paymentId);
+      await cancel(gym, paymentId).expect(201);
+      return { membershipId, paymentId, settle };
+    };
+    const owed = await cancelledSettlement();
+    await owed.settle('later');
+    const extended = await cancelledSettlement();
+    await admin.begin(async (tx) => {
+      await tx`SET LOCAL session_replication_role = replica`;
+      await tx`UPDATE app.memberships SET end_date = '2027-01-05' WHERE id = ${extended.membershipId}`;
+    });
+    for (const [{ paymentId }, blocked] of [[owed, 'has_amount'], [extended, 'dates_changed']] as const) {
+      expect((await correction(gym, paymentId)).replacement).toEqual({ terms: 'same', blocked, plans: [] });
+      await replace(gym, paymentId).expect(409);
+    }
+    await replace(gym, extended.paymentId, { endDate: '2027-01-05' }).expect(409);
+  });
+
+  it('keeps the chains of one page apart', async () => {
+    const gym = await createGym(admin);
+    const [lower, higher] = [await planAt(gym, 300), await planAt(gym, 400)];
+    const start = async () => {
+      const { paymentId } = await register(gym);
+      await cancel(gym, paymentId).expect(201);
+      return paymentId;
+    };
+    const next = async (paymentId: string, terms: object) =>
+      String((await replace(gym, paymentId, terms).expect(201)).body.payment.id);
+    const [valid, waiting, lowered, twice, raised, returned] = [
+      (await register(gym)).paymentId, await start(), await start(), await start(), await start(), await start(),
+    ];
+    const second = await next(lowered, lower);
+    const middle = await next(twice, higher);
+    await cancel(gym, middle).expect(201);
+    const last = await next(middle, { ...lower, heldMinor: '40000' });
+    const cancelledLast = await next(raised, higher);
+    await cancel(gym, cancelledLast).expect(201);
+    await giveBack(gym, returned).expect(201);
+
+    const mark = (cashDueMinor: string, replacesPaymentId: string | null = null, replacedByPaymentId: string | null = null) =>
+      ({ replacesPaymentId, replacedByPaymentId, cashDueMinor, cashReturnTracked: true });
+    const expected = new Map([
+      [valid, null], [waiting, mark(PRICE)], [lowered, mark('5000', null, second)], [second, mark('0', lowered)],
+      [twice, mark('0', null, middle)], [middle, mark('10000', twice, last)], [last, mark('0', middle)],
+      [raised, mark('0', null, cancelledLast)], [cancelledLast, mark('40000', raised)], [returned, mark('0')],
+    ]);
+    const page = async (path: string) => (await read(gym, path)).items as { id: string; correction: unknown }[];
+    for (const path of ['/payments?view=ledger&limit=50', `/payments?view=ledger&limit=50&siteId=${gym.casa}`]) {
+      expect(new Map((await page(path)).map((item) => [item.id, item.correction]))).toEqual(expected);
+    }
+    const reversed = await page('/payments?view=ledger&limit=50&reversal=reversed');
+    expect(reversed).toHaveLength(7);
+    for (const { id, correction: seen } of reversed) {
+      expect(seen).toEqual(expected.get(id));
+      expect(seen).toMatchObject({ cashDueMinor: (await read(gym, `/payments/${id}`)).cashReturn.dueMinor });
+    }
+    for (const { id } of reversed) {
+      expect((await page(`/payments?view=ledger&limit=1&siteId=${gym.casa}&reversal=reversed&offset=${reversed.findIndex((item) => item.id === id)}`)))
+        .toMatchObject([{ id, correction: expected.get(id) }]);
+    }
+  });
+
   it('says why a cancelled payment cannot be replaced', async () => {
     const [gym, other] = [await createGym(admin), await createGym(admin)];
     const unpaid = await register(gym, 'later');

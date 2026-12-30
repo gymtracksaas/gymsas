@@ -939,7 +939,7 @@ components:
           required: [terms, blocked, plans]
           properties:
             terms: {type: string, enum: [same, new], description: 'same keeps the first plan, dates and price.'}
-            blocked: {type: [string, 'null'], enum: [paid_again, member_inactive, has_amount, return_first, null]}
+            blocked: {type: [string, 'null'], enum: [paid_again, member_inactive, has_amount, dates_changed, return_first, null]}
             plans:
               type: array
               maxItems: 200

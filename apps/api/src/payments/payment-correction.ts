@@ -2,6 +2,7 @@ import { sql } from 'drizzle-orm';
 import { CustomerDomainError } from '../customer-domain/errors/customer-domain.error.js';
 import type { CustomerScope } from '../customer-domain/scope/customer-scope.js';
 import type { DatabaseTransaction } from '../database/database.service.js';
+import { membershipEndDate } from '../memberships/membership-creation.js';
 
 const CHOICE_LIMIT = 200;
 
@@ -16,7 +17,7 @@ type CorrectionPlan = { id: string; name: string; price: string; months: number 
 type CashPerson = { staffMembershipId: string; name: string | null; role: 'owner' | 'manager' | null; self: boolean };
 type ReplacementOption = {
   terms: 'same' | 'new';
-  blocked: 'paid_again' | 'member_inactive' | 'has_amount' | 'return_first' | null;
+  blocked: 'paid_again' | 'member_inactive' | 'has_amount' | 'dates_changed' | 'return_first' | null;
   plans: CorrectionPlan[];
 };
 
@@ -40,6 +41,7 @@ type CorrectionRow = Omit<PaymentCorrection, 'replacement'> & {
   replacementTerms: ReplacementOption['terms'] | null;
   blocked: 'paid_again' | 'member_inactive' | 'has_amount' | null;
   replacementSiteId: string | null;
+  keptMembership: { startDate: string; endDate: string; months: number } | null;
   plans: CorrectionPlan[];
 };
 
@@ -55,7 +57,7 @@ export async function readCorrection(
     WITH target AS (
       SELECT period.id, period.site_id, period.status, period.starts_on, period.ends_on_exclusive, period.price_minor,
         membership.id AS membership_id, membership.status AS membership_status, membership.membership_plan_id,
-        plan.name AS plan_name, member.site_id AS member_site_id,
+        membership.start_date, membership.end_date, membership.interval_months, plan.name AS plan_name, member.site_id AS member_site_id,
         member.archived_at IS NULL AND member.status = 'active' AS member_active,
         CASE
           WHEN reversal.id IS NOT NULL THEN CASE
@@ -109,6 +111,9 @@ export async function readCorrection(
             AND other.status <> 'cancelled'
         ) THEN 'has_amount'
       END AS blocked,
+      CASE WHEN target.status = 'cancelled' AND target.membership_status <> 'cancelled' THEN jsonb_build_object(
+        'startDate', target.start_date, 'endDate', target.end_date, 'months', target.interval_months
+      ) END AS "keptMembership",
       CASE WHEN ${replaceable}::boolean AND target.replacement_terms = 'new' THEN COALESCE((
         SELECT jsonb_agg(jsonb_build_object('id', choice.id, 'name', choice.name, 'price', choice.price::text, 'months', choice.duration_months)
           ORDER BY choice.name, choice.id)
@@ -137,13 +142,19 @@ export async function readCorrection(
     LEFT JOIN target ON true
   `);
   if (!row) throw new CustomerDomainError('INTERNAL_ERROR');
-  const { effect, terms, replacementTerms, replacementSiteId, blocked, plans, people } = row;
+  const { effect, terms, replacementTerms, replacementSiteId, blocked, keptMembership, plans, people } = row;
   if (!replaceable || replacementTerms === null) return { effect, terms, replacement: null, people };
+  const datesChanged = keptMembership !== null
+    && keptMembership.endDate !== membershipEndDate(keptMembership.startDate, keptMembership.months);
   const heldElsewhere = payment.cashReturn?.heldMinor !== '0' && replacementSiteId !== payment.collectedSiteId;
   return {
     effect,
     terms,
-    replacement: { terms: replacementTerms, blocked: blocked ?? (heldElsewhere ? 'return_first' : null), plans },
+    replacement: {
+      terms: replacementTerms,
+      blocked: blocked ?? (datesChanged ? 'dates_changed' : heldElsewhere ? 'return_first' : null),
+      plans,
+    },
     people,
   };
 }

@@ -218,7 +218,8 @@ Cancelling a payment and giving its money back are two separate facts.
   - `replacement` is null until the payment is cancelled and once it is replaced. `terms` is
     `same` when the first plan, dates and price stay, `new` when the Owner chooses among `plans`
     (active, not free, at most 200). `blocked` says why it is not possible now: `paid_again`,
-    `has_amount`, `member_inactive` or `return_first`.
+    `has_amount`, `dates_changed` (an old membership whose end date moved, for example after a
+    closure), `member_inactive` or `return_first`.
   - `people` lists who can give the money back (Owners and the active staff of the collecting
     site, at most 200, the caller first), only while money is due.
   - It is a preview. Each command checks the same rules again under the organization lock.
@@ -264,8 +265,9 @@ page shape.
 - **Correction:** for the Owner, each item of `GET /payments` and of the stream has `correction`:
   the two payment links, `cashDueMinor` (still to give back on this payment) and
   `cashReturnTracked` (false when nobody noted the money of an older cancellation). It is null
-  for other staff and for a payment that is neither cancelled nor a replacement. It is read in
-  the page statement: primary or unique key lookups per row, and the money only for cancelled rows.
+  for other staff and for a payment that is neither cancelled nor a replacement. The page
+  statement calls `private.payment_corrections` once with the ids of the page. Its plan is kept per
+  connection, and it reads the links, cancellations and money of all their chains in one query.
 - **Site:** each item carries `collectedSiteId`. The Caisse shows received and reversal
   times in that site's timezone. `siteId` is the same site.
 
