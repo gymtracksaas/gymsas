@@ -19,9 +19,8 @@ export function QuoteLines({ quote }: { quote: Quote | undefined }) {
 }
 
 export function MembershipChangedNotice({ change, movedTo }: { change: MembershipChanged; movedTo?: string }) {
-  const price = change.quote ? formatMad(change.quote.totalMinor) : formatPrice(change.price);
   return <div aria-live="polite" className={NOTICE} role="status">
-    {movedTo ? <>Le membre est maintenant au site <strong>{movedTo}</strong>.</> : "La formule a changé pendant la saisie."} Rien n’a été enregistré. Prix actuel : <strong>{price}</strong> · Fin : <strong>{formatSiteDate(change.endDate)}</strong>.{change.planActive ? " Confirmez de nouveau." : " Cette formule est inactive : choisissez une autre formule."}
+    {movedTo ? <>Le membre est maintenant au site <strong>{movedTo}</strong>.</> : "La formule a changé pendant la saisie."} Rien n’a été enregistré. Prix actuel : <strong>{change.quote ? formatMad(change.quote.totalMinor) : formatPrice(change.price)}</strong> · Fin : <strong>{formatSiteDate(change.endDate)}</strong>.{change.planActive ? " Confirmez de nouveau." : " Cette formule est inactive : choisissez une autre formule."}
   </div>;
 }
 
