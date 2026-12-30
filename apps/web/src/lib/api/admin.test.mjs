@@ -654,7 +654,7 @@ test("the workspace parses a recorded suspension and a missing suspension field"
           sites: [SITE],
           readiness: READY,
           invitations: [],
-          subscription: null,
+          subscription: { current: null, items: [], plans: [] },
         }),
       }).fetcher,
       resolveAuth: async () => authenticated,
@@ -669,7 +669,7 @@ test("the workspace parses a recorded suspension and a missing suspension field"
           sites: [SITE],
           readiness: READY,
           invitations: [],
-          subscription: null,
+          subscription: { current: null, items: [], plans: [] },
           suspension: { reason: 4, suspendedAt: "2026-12-30T10:00:00.000Z", suspendedBy: null },
         }),
       }).fetcher,
@@ -841,7 +841,7 @@ test("suspending sends the trimmed required reason and activating sends only a n
     const suspended = { ...ORGANIZATION, status: "suspended" };
     const { fetcher, calls } = recorder({
       [`https://api.example.test${ORG_PATH}/suspend`]: json(suspended),
-      [`https://api.example.test${ORG_PATH}/activate`]: json(ORGANIZATION),
+      [`https://api.example.test${ORG_PATH}/activate`]: () => json(ORGANIZATION),
     });
     await suspendAdminOrganization("org-1", "  Impayé depuis novembre  ", {
       fetcher,
@@ -866,15 +866,22 @@ test("suspending sends the trimmed required reason and activating sends only a n
         fetcher,
         resolveAuth: async () => authenticated,
       }),
-      AdminContractError,
+      (error) =>
+        error instanceof AdminApiError &&
+        error.status === 400 &&
+        error.code === "INVALID_ADMIN_INPUT",
     );
     await assert.rejects(
       () => activateAdminOrganization("org-1", "x".repeat(501), {
         fetcher,
         resolveAuth: async () => authenticated,
       }),
-      AdminContractError,
+      (error) =>
+        error instanceof AdminApiError &&
+        error.status === 400 &&
+        error.code === "INVALID_ADMIN_INPUT",
     );
+    assert.equal(calls.length, 3, "refusals send nothing");
   });
 });
 
