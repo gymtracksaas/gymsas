@@ -1930,6 +1930,86 @@
         "default": null
       },
       {
+        "name": "organization_fees",
+        "position": 1,
+        "column": "id",
+        "type": "uuid",
+        "required": true,
+        "default": "gen_random_uuid()"
+      },
+      {
+        "name": "organization_fees",
+        "position": 2,
+        "column": "organization_id",
+        "type": "uuid",
+        "required": true,
+        "default": null
+      },
+      {
+        "name": "organization_fees",
+        "position": 3,
+        "column": "name",
+        "type": "text",
+        "required": true,
+        "default": null
+      },
+      {
+        "name": "organization_fees",
+        "position": 4,
+        "column": "price_minor",
+        "type": "bigint",
+        "required": true,
+        "default": null
+      },
+      {
+        "name": "organization_fees",
+        "position": 5,
+        "column": "required",
+        "type": "boolean",
+        "required": true,
+        "default": "false"
+      },
+      {
+        "name": "organization_fees",
+        "position": 6,
+        "column": "repeatable",
+        "type": "boolean",
+        "required": true,
+        "default": "false"
+      },
+      {
+        "name": "organization_fees",
+        "position": 7,
+        "column": "active",
+        "type": "boolean",
+        "required": true,
+        "default": "true"
+      },
+      {
+        "name": "organization_fees",
+        "position": 8,
+        "column": "active_slot",
+        "type": "smallint",
+        "required": false,
+        "default": null
+      },
+      {
+        "name": "organization_fees",
+        "position": 9,
+        "column": "created_at",
+        "type": "timestamp with time zone",
+        "required": true,
+        "default": "now()"
+      },
+      {
+        "name": "organization_fees",
+        "position": 10,
+        "column": "updated_at",
+        "type": "timestamp with time zone",
+        "required": true,
+        "default": "now()"
+      },
+      {
         "name": "organization_insurance_settings",
         "position": 1,
         "column": "organization_id",
@@ -2061,6 +2141,14 @@
         "name": "organization_setup_checklists",
         "position": 6,
         "column": "skipped_insurance",
+        "type": "boolean",
+        "required": true,
+        "default": "false"
+      },
+      {
+        "name": "organization_setup_checklists",
+        "position": 7,
+        "column": "skipped_fees",
         "type": "boolean",
         "required": true,
         "default": "false"
@@ -4026,6 +4114,41 @@
         "definition": "PRIMARY KEY (organization_id)"
       },
       {
+        "name": "organization_fees",
+        "constraint_name": "organization_fees_active_slot_key",
+        "definition": "UNIQUE (organization_id, active_slot)"
+      },
+      {
+        "name": "organization_fees",
+        "constraint_name": "organization_fees_name_check",
+        "definition": "CHECK (((name = btrim(name)) AND ((char_length(name) >= 1) AND (char_length(name) <= 100))))"
+      },
+      {
+        "name": "organization_fees",
+        "constraint_name": "organization_fees_org_id_key",
+        "definition": "UNIQUE (organization_id, id)"
+      },
+      {
+        "name": "organization_fees",
+        "constraint_name": "organization_fees_organization_id_fkey",
+        "definition": "FOREIGN KEY (organization_id) REFERENCES app.organizations(id) ON DELETE CASCADE"
+      },
+      {
+        "name": "organization_fees",
+        "constraint_name": "organization_fees_pkey",
+        "definition": "PRIMARY KEY (id)"
+      },
+      {
+        "name": "organization_fees",
+        "constraint_name": "organization_fees_price_check",
+        "definition": "CHECK (((price_minor >= 1) AND (price_minor <= '999999999999'::bigint)))"
+      },
+      {
+        "name": "organization_fees",
+        "constraint_name": "organization_fees_slot_check",
+        "definition": "CHECK (((active AND (active_slot IS NOT NULL) AND ((active_slot >= 1) AND (active_slot <= 20))) OR ((NOT active) AND (active_slot IS NULL))))"
+      },
+      {
         "name": "organization_insurance_settings",
         "constraint_name": "insurance_kind_check",
         "definition": "CHECK ((kind = ANY (ARRAY['once'::text, 'yearly'::text, 'calendar'::text])))"
@@ -5051,6 +5174,31 @@
         "name": "organization_cash_settings",
         "index_name": "organization_cash_settings_pkey",
         "definition": "CREATE UNIQUE INDEX organization_cash_settings_pkey ON app.organization_cash_settings USING btree (organization_id)"
+      },
+      {
+        "name": "organization_fees",
+        "index_name": "organization_fees_active_name_key",
+        "definition": "CREATE UNIQUE INDEX organization_fees_active_name_key ON app.organization_fees USING btree (organization_id, lower(name)) WHERE active"
+      },
+      {
+        "name": "organization_fees",
+        "index_name": "organization_fees_active_slot_key",
+        "definition": "CREATE UNIQUE INDEX organization_fees_active_slot_key ON app.organization_fees USING btree (organization_id, active_slot)"
+      },
+      {
+        "name": "organization_fees",
+        "index_name": "organization_fees_list_idx",
+        "definition": "CREATE INDEX organization_fees_list_idx ON app.organization_fees USING btree (organization_id, active DESC, created_at DESC, id DESC)"
+      },
+      {
+        "name": "organization_fees",
+        "index_name": "organization_fees_org_id_key",
+        "definition": "CREATE UNIQUE INDEX organization_fees_org_id_key ON app.organization_fees USING btree (organization_id, id)"
+      },
+      {
+        "name": "organization_fees",
+        "index_name": "organization_fees_pkey",
+        "definition": "CREATE UNIQUE INDEX organization_fees_pkey ON app.organization_fees USING btree (id)"
       },
       {
         "name": "organization_insurance_settings",
@@ -9360,6 +9508,19 @@
         "runtime_execute": false
       },
       {
+        "name": "assign_organization_fee_slot",
+        "arguments": "",
+        "returns": "trigger",
+        "source": "\nBEGIN\n  PERFORM pg_advisory_xact_lock(hashtextextended(NEW.organization_id::text, 230026));\n  IF NOT NEW.active THEN\n    NEW.active_slot := NULL;\n  ELSIF TG_OP = 'UPDATE' AND OLD.active THEN\n    NEW.active_slot := OLD.active_slot;\n  ELSE\n    SELECT candidate.slot INTO NEW.active_slot\n    FROM generate_series(1, 20) AS candidate(slot)\n    WHERE NOT EXISTS (SELECT 1 FROM app.organization_fees fee\n      WHERE fee.organization_id = NEW.organization_id AND fee.active_slot = candidate.slot)\n    ORDER BY candidate.slot LIMIT 1;\n    IF NEW.active_slot IS NULL THEN\n      RAISE EXCEPTION 'active fee limit reached' USING ERRCODE = '23505';\n    END IF;\n  END IF;\n  RETURN NEW;\nEND;\n",
+        "language": "plpgsql",
+        "security_definer": true,
+        "configuration": [
+          "search_path=pg_catalog"
+        ],
+        "runtime_owned": false,
+        "runtime_execute": false
+      },
+      {
         "name": "bootstrap_identity_read",
         "arguments": "p_auth_user_id uuid, p_statement_timeout_ms integer, p_lock_timeout_ms integer",
         "returns": "TABLE(\"authUserId\" uuid, generation integer, state text, \"organizationId\" uuid, \"operationId\" uuid, \"staffOperationId\" uuid, \"issuedAt\" timestamp with time zone, \"expiresAt\" timestamp with time zone, \"invalidBefore\" timestamp with time zone, \"completedAt\" timestamp with time zone, \"revokedAt\" timestamp with time zone, \"mutationId\" uuid, \"mutationKind\" text, \"mutationStatus\" text, \"mutationGeneration\" integer, allowed boolean, \"organizationStatus\" text)",
@@ -10878,6 +11039,17 @@
         "on_insert": true,
         "enabled": "O",
         "definition": "CREATE TRIGGER announcements_realtime_hint AFTER INSERT OR UPDATE OF withdrawn_at ON app.announcements FOR EACH ROW EXECUTE FUNCTION private.send_announcement_hint()"
+      },
+      {
+        "schema": "app",
+        "table": "organization_fees",
+        "name": "assign_organization_fee_slot",
+        "function": "assign_organization_fee_slot",
+        "before": true,
+        "row_level": true,
+        "on_insert": true,
+        "enabled": "O",
+        "definition": "CREATE TRIGGER assign_organization_fee_slot BEFORE INSERT OR UPDATE OF active ON app.organization_fees FOR EACH ROW EXECUTE FUNCTION private.assign_organization_fee_slot()"
       },
       {
         "schema": "private",
@@ -13019,6 +13191,50 @@
       "with_check": null
     },
     {
+      "tablename": "organization_fees",
+      "policyname": "credential_gate_business_access",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "gymtrack_runtime"
+      ],
+      "cmd": "ALL",
+      "qual": "( SELECT private.credential_gate_allows_business_access() AS credential_gate_allows_business_access)",
+      "with_check": "( SELECT private.credential_gate_allows_business_access() AS credential_gate_allows_business_access)"
+    },
+    {
+      "tablename": "organization_fees",
+      "policyname": "fees_owner_insert",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "gymtrack_runtime"
+      ],
+      "cmd": "INSERT",
+      "qual": null,
+      "with_check": "((organization_id = ANY (( SELECT private.actor_owner_organization_ids() AS actor_owner_organization_ids)::uuid[])) AND (EXISTS ( SELECT 1\n   FROM app.organizations organization\n  WHERE ((organization.id = organization_fees.organization_id) AND ((organization.status)::text = 'active'::text)))))"
+    },
+    {
+      "tablename": "organization_fees",
+      "policyname": "fees_owner_select",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "gymtrack_runtime"
+      ],
+      "cmd": "SELECT",
+      "qual": "(organization_id = ANY (( SELECT private.actor_owner_organization_ids() AS actor_owner_organization_ids)::uuid[]))",
+      "with_check": null
+    },
+    {
+      "tablename": "organization_fees",
+      "policyname": "fees_owner_update",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "gymtrack_runtime"
+      ],
+      "cmd": "UPDATE",
+      "qual": "((organization_id = ANY (( SELECT private.actor_owner_organization_ids() AS actor_owner_organization_ids)::uuid[])) AND (EXISTS ( SELECT 1\n   FROM app.organizations organization\n  WHERE ((organization.id = organization_fees.organization_id) AND ((organization.status)::text = 'active'::text)))))",
+      "with_check": "((organization_id = ANY (( SELECT private.actor_owner_organization_ids() AS actor_owner_organization_ids)::uuid[])) AND (EXISTS ( SELECT 1\n   FROM app.organizations organization\n  WHERE ((organization.id = organization_fees.organization_id) AND ((organization.status)::text = 'active'::text)))))"
+    },
+    {
       "tablename": "organization_insurance_settings",
       "policyname": "credential_gate_business_access",
       "permissive": "RESTRICTIVE",
@@ -14343,6 +14559,29 @@
         ]
       },
       {
+        "name": "organization_fees",
+        "select": false,
+        "insert": false,
+        "update": false,
+        "delete": false,
+        "insertColumns": [
+          "organization_id",
+          "name",
+          "price_minor",
+          "required",
+          "repeatable",
+          "active"
+        ],
+        "updateColumns": [
+          "name",
+          "price_minor",
+          "required",
+          "repeatable",
+          "active",
+          "updated_at"
+        ]
+      },
+      {
         "name": "organization_insurance_settings",
         "select": false,
         "insert": false,
@@ -14392,14 +14631,16 @@
           "hidden",
           "skipped_staff",
           "skipped_offers",
-          "skipped_insurance"
+          "skipped_insurance",
+          "skipped_fees"
         ],
         "updateColumns": [
           "hidden",
           "skipped_staff",
           "updated_at",
           "skipped_offers",
-          "skipped_insurance"
+          "skipped_insurance",
+          "skipped_fees"
         ]
       },
       {
