@@ -12,6 +12,11 @@ Prepared imports are **off**. They stay off until the owner of GymTrack has deci
 - [ ] the person who answers gyms on that number;
 - [ ] this procedure.
 
+It also needs one technical condition:
+
+- [ ] a daily purge of expired drafts runs in this environment (#955). Without it, the names and
+  phones of an import that nobody answered stay stored after the 7 days.
+
 To switch them on, set `GYMTRACK_PREPARED_IMPORTS_ENABLED=true` on the API of that
 environment and redeploy it. To switch them off, remove the value and redeploy. Imports
 already sent can still be answered, withdrawn and closed.
@@ -32,5 +37,5 @@ already sent can still be answered, withdrawn and closed.
    of the file. No answer after 7 days counts as a refusal. Then confirm the deletion in the
    admin. The gym stays marked as having a source file to delete until someone does.
 
-Open the page of a gym that did not answer after its last day: this deletes the expired
-drafts and records the missing answer.
+If a gym has not answered after its last day, open its page. This deletes the expired drafts
+and records the missing answer even if the daily purge failed.

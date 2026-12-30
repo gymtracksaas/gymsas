@@ -24,8 +24,8 @@ function file(...rows: string[]): Buffer {
   return Buffer.from([HEADER, ...rows].join('\r\n'), 'utf8');
 }
 
-function readyFile(count: number): Buffer {
-  return file(...Array.from({ length: count }, (_, index) => `Nouveau ${index + 1};${phone(index + 1)};;;`));
+function readyFile(count: number, start = 0): Buffer {
+  return file(...Array.from({ length: count }, (_, index) => `Nouveau ${start + index + 1};${phone(start + index + 1)};;;`));
 }
 
 describe('imports prepared by the GymTrack team on real PostgreSQL', () => {
@@ -118,6 +118,13 @@ describe('imports prepared by the GymTrack team on real PostgreSQL', () => {
     expect(answer.body.columns).toContainEqual({ header: 'Nom complet', field: 'fullName' });
     expect(JSON.stringify(answer.body)).not.toMatch(/Secrète|Autre Nom|\+2127/);
     expect(await stored()).toEqual({ customers: 1, drafts: 0, rows: 0, prepared: 0, notices: 0 });
+    const events = await admin`
+      SELECT event_type, actor_auth_user_id AS actor, resource_id, metadata, history_category
+      FROM private.audit_events WHERE organization_id = ${gym.org}`;
+    expect(events).toEqual([{
+      event_type: 'member_import.checked', actor: team, resource_id: gym.site,
+      metadata: { totalRows: 3 }, history_category: null,
+    }]);
   });
 
   it('AC1 AC2 AC5 AC8 gives the owner the draft, lets only the owner confirm and names both people', async () => {
@@ -209,6 +216,71 @@ describe('imports prepared by the GymTrack team on real PostgreSQL', () => {
     expect((await page(gym.org)).items).toMatchObject([{ id, state: 'expired', sourceDeletedAt: null }]);
     await send();
     expect((await stored())?.prepared).toBe(2);
+  });
+
+  it('AC7 records and announces an unanswered import when the global purge deletes it', async () => {
+    const { id } = await send();
+    await admin`UPDATE app.member_import_drafts SET expires_at = now() - interval '1 minute' WHERE id = ${id}`;
+    await admin`SELECT private.purge_expired_member_import_drafts()`;
+    expect(await stored()).toMatchObject({ drafts: 0, rows: 0 });
+    const [followUp] = await admin<{ outcome: string }[]>`
+      SELECT outcome FROM private.prepared_member_imports WHERE draft_id = ${id}`;
+    expect(followUp?.outcome).toBe('expired');
+    const notices = await admin<{ message: string }[]>`
+      SELECT message FROM private.platform_notifications
+      WHERE event_key = ${`member_import.answered:${id}`} AND auth_user_id = ${team}`;
+    expect(notices.map(({ message }) => message)).toEqual([
+      'The owner did not answer the import for Atlas. Delete the source file within 24 hours.',
+    ]);
+  });
+
+  it('hides a waiting draft from the old and the new owner after a transfer and still withdraws it', async () => {
+    const { id } = await send();
+    const successor = randomUUID();
+    await admin`INSERT INTO auth.users(id) VALUES (${successor})`;
+    await admin`UPDATE app.staff_memberships SET revoked_at = now()
+      WHERE organization_id = ${gym.org} AND auth_user_id = ${gym.owner}`;
+    await admin`INSERT INTO app.staff_memberships(id,organization_id,auth_user_id,role,display_name,contact_email)
+      VALUES (${randomUUID()}, ${gym.org}, ${successor}, 'owner', 'Omar Nouveau', 'omar@example.test')`;
+    for (const [token, status] of [[gym.owner, 403], [successor, 404]] as const) {
+      await call(token, 'get', `/member-imports/drafts/${id}`, gym.org).expect(status);
+      await call(token, 'post', `/member-imports/drafts/${id}/import`, gym.org).expect(status);
+    }
+    await call(team, 'post', `${base(gym.org)}/${id}/withdraw`).expect(200);
+    expect(await stored()).toMatchObject({ customers: 0, drafts: 0, rows: 0 });
+  });
+
+  it('lets exactly one of withdraw and confirm win', async () => {
+    let imported = 0;
+    for (let round = 0; round < 4; round += 1) {
+      const { id } = await send(readyFile(2, round * 2));
+      const [confirmed, withdrawn] = await Promise.all([
+        call(gym.owner, 'post', `/member-imports/drafts/${id}/import`, gym.org),
+        call(team, 'post', `${base(gym.org)}/${id}/withdraw`),
+      ]);
+      expect([confirmed.status === 200, withdrawn.status === 200].filter(Boolean)).toHaveLength(1);
+      if (confirmed.status === 200) {
+        imported += 2;
+        expect(withdrawn.status).toBe(409);
+      } else {
+        expect(confirmed.status).toBeLessThan(500);
+      }
+      expect((await stored())?.customers).toBe(imported);
+    }
+  });
+
+  it('checks and sends 2,000 rows against 2,000 members within the time limit', async () => {
+    await admin`INSERT INTO app.customers(organization_id,site_id,full_name,first_name,last_name,phone)
+      SELECT ${gym.org}::uuid, ${gym.site}::uuid, 'Ancien ' || n, 'Ancien', n::text, '+2127' || lpad((n + 1800)::text, 8, '0')
+      FROM generate_series(1, 2000) AS n`;
+    for (const [action, status] of [['/check', 200], ['', 201]] as const) {
+      const started = performance.now();
+      const answer = await upload(team, gym, readyFile(2000), action).expect(status);
+      const elapsed = Math.round(performance.now() - started);
+      expect(answer.body.counts).toEqual({ total: 2000, ready: 1800, duplicate: 200, error: 0 });
+      console.info(`[measure] prepared import 2000 rows + 2000 members ${action || '/send'}: ${elapsed}ms`);
+      expect(elapsed).toBeLessThan(5_000);
+    }
   });
 
   it('AC9 keeps one waiting import per gym and withdraws a wrong one with its notification', async () => {

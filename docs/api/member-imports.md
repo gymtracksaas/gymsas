@@ -82,9 +82,12 @@ A Platform Admin can prepare a file for a gym (#815). The routes are in
   answer, never member data. A trigger on the draft records `confirmed`, `refused` or
   `expired` and notifies the Platform Admins to delete the source file. The page shows the
   file as still to delete until an admin confirms the deletion.
-- **No answer.** An expired draft is unreadable at once. No scheduled job deletes it: its
-  rows go at the next draft write of any Owner or the next time an admin opens this page,
-  whichever comes first.
+- **No answer.** An expired draft is unreadable at once, but nothing deletes it on time yet.
+  Its rows stay until an admin opens any gym's prepared-import page, sends that gym another
+  file, or the same Owner uploads a file. The `expired` answer and its notification start
+  only then. The daily purge (#955) must run before the feature is switched on.
+- **Audit.** Every check writes `member_import.checked` with the site and row count, outside
+  the rolled-back work. It holds no file content and is not shown to the gym.
 - **Ownership change.** The draft stays tied to the Owner who was notified. After a
   transfer, withdraw it and send the file again.
 

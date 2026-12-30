@@ -106,6 +106,14 @@ export class PreparedImportsService {
       }
       const [result] = checked;
       if (!result) throw new CustomerDomainError('INTERNAL_ERROR');
+      await recordAuditEvent(tx, {
+        actorAuthUserId: user.id,
+        eventType: 'member_import.checked',
+        organizationId,
+        resourceType: 'site',
+        resourceId: siteId,
+        metadata: { totalRows: result.counts.total },
+      });
       return result;
     });
   }
