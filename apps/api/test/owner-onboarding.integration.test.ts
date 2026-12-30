@@ -128,6 +128,7 @@ describe('restricted-runtime Owner first-site command', () => {
         'payments',
         'period_settlements',
         'payment_lines',
+        'payment_replacements',
         'payment_reversals',
         'cash_movements',
         'member_site_moves',

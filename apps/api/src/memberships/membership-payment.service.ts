@@ -166,7 +166,7 @@ export class MembershipPaymentService {
             return { id: membership.id, periodId: period.id, receipt: null };
           }
           const paid = free ? null : await recordCashPayment(
-            tx, scope.organizationId, period.id, period.priceMinor, user.id, siteId, period.createdAt,
+            tx, scope.organizationId, period.id, period.priceMinor, user.id, siteId, { recordedAt: period.createdAt },
           );
           const receipt = buildImmediateCashReceipt({
             member, site: { id: siteId, name: member.siteName }, plan, membership, period, payment: paid,
@@ -223,7 +223,7 @@ export class MembershipPaymentService {
             if (!free) await recordUnpaidMembership(tx, user.id, planName, membership);
           } else if (!free) {
             await recordCashPayment(
-              tx, scope.organizationId, period.id, period.priceMinor, user.id, membership.siteId, period.createdAt,
+              tx, scope.organizationId, period.id, period.priceMinor, user.id, membership.siteId, { recordedAt: period.createdAt },
             );
           }
           return recordedMembership(tx, scope, membership.id, payment);

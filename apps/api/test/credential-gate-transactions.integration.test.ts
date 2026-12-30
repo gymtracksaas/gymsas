@@ -245,7 +245,7 @@ describe('staff provisioning keeps the gate ahead of configuration and input', (
 
 const writePaths = [
   'members', 'members/register-and-collect', 'memberships', 'membership-plans',
-  'membership-deadlines/bad/renewal', 'membership-periods', 'payments', 'payments/bad/reversals', 'payments/bad/returns',
+  'membership-deadlines/bad/renewal', 'membership-periods', 'payments', 'payments/bad/reversals', 'payments/bad/returns', 'payments/bad/replacements',
   'payments/cash-code', 'sites', 'staff', 'staff/bad/assignment-edits',
   'staff/bad/assignment-edits/confirm', 'staff/bad/deactivate', 'staff/bad/cash-pin/reset',
   'staff-roles', 'staff-roles/bad/permission-edits', 'staff-roles/bad/permission-edits/confirm',

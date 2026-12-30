@@ -182,23 +182,47 @@ Cancelling a payment and giving its money back are two separate facts.
 - The first payment, its lines and its receipt never change. Other periods keep their payment.
 - **`app.cash_movements`** holds each movement of cash: `received` (positive) or `returned`
   (negative), with the person, the site, the payment and the time. A trigger writes the
-  received movement of every payment, so all payment writers stay as they were. Existing
+  received movement of a payment, so all payment writers stay as they were. Existing
   payments got one received movement by their collector. Rows are append-only and the runtime
   role can only read them, as the Owner.
 - **Return:** the body has `amountMinor`, `staffMembershipId` (who gave the money), `source`
   (`drawer` or `other`) and `pin` when required. `private.record_payment_return` checks the live
   Owner under the organization lock, reads the money still held again, and accepts exactly
-  that amount. No partial return, no return without a cancellation and no second return: `409`.
+  `cashReturn.dueMinor`. No partial return, no return without a cancellation and no second return: `409`.
   The person must be active and be an Owner or assigned to the collecting site, else `404`. They get
   one [notification](notifications.md), unless they are the Owner who records it.
 - **`cashReturn`** is on `GET /payments/:id` and on the answers that return one payment. It is
   null for everyone but the Owner and for a payment that is not cancelled. `status` is `pending`
   until the return is saved, then `returned`. It is `not_recorded` for a cancellation made
-  before the migration, because nobody noted the money then; the Owner can still record it.
+  before the migration, because nobody noted the money then; the Owner can still record it. It
+  is `none` for a replaced payment with nothing to give back.
+- **Replacement:** `POST /payments/:id/replacements` (Owner, with the PIN when required) records
+  the correct payment of a cancelled one. It has `planId`, `startDate`, `endDate`, `price` and
+  `heldMinor`, the held money the Owner saw. The answer is `{ payment, replaced }`.
+
+  | After the cancellation | What the replacement pays |
+  | --- | --- |
+  | The period is unpaid again | The same period, with its own plan, dates and price. To change them, first cancel the unpaid membership |
+  | The old membership has no amount | The same membership, with its own terms |
+  | The membership is cancelled | A new membership at the member's site, at today's price of the plan. A changed plan, price or end date answers `200` with `membershipChanged` and saves nothing |
+
+  Refused with `409`: a payment that is not cancelled, already replaced, or without a period, a
+  free plan, an overlapping membership of the same plan, and a `heldMinor` that changed.
+- **`app.payment_replacements`** links the new payment, the payment it replaces and the first
+  payment of the chain. Its day decides the offers, insurance and fees still allowed, for the
+  issues that sell them. `replacesPaymentId` and `replacedByPaymentId` are on `GET /payments/:id`
+  for a caller who sees both payments.
+- **Money of a chain:** `private.payment_cash_position` adds the movements of the first payment
+  and all its replacements. `held` is that sum. The replacement receives only its total minus
+  `held`, and nothing when `held` is enough. What is too much is `dueMinor` of the replaced
+  payment. When the last payment is cancelled too, all the held money is due on that one. Its
+  received movement can therefore be lower than its amount, or absent.
 - **When a period was unpaid:** `membership_periods.created_at`, `origin` and `cancelled_at`,
   `payments.recorded_at` and `payment_reversals.reversed_at` give the state on any past day.
-- **Cost:** a return runs one function, one history statement and one notification in the
-  same transaction. The Caisse totals do not use the movements yet.
+- **Cost:** a return runs one function, one history statement and one notification in the same
+  transaction. A replacement is one request and one transaction. Other payments send the same
+  statements; their trigger does one more primary key lookup. The Caisse totals do not use the
+  movements yet.
 - **Release order:** apply the migration before the API. From the migration on, the previous API
   also cancels the membership of a registration or a renewal with its payment.
 

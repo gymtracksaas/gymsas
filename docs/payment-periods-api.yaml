@@ -556,7 +556,7 @@ paths:
       operationId: recordCashReturn
       description: |
         Records that the money of a cancelled payment was given back, once and
-        for exactly the money still held. Owner-only; the Owner's 4-digit PIN is
+        for exactly cashReturn.dueMinor. Owner-only; the Owner's 4-digit PIN is
         verified when the payment PIN is activated for the organization. The
         named person is notified.
       parameters: [{$ref: '#/components/parameters/RetryKey'}]
@@ -575,6 +575,50 @@ paths:
                 pin: {$ref: '#/components/schemas/CashCode'}
       responses:
         '201': *cashResult
+        default: {$ref: '#/components/responses/Error'}
+  /payments/{id}/replacements:
+    parameters: *detailParameters
+    post:
+      operationId: replaceCancelledPayment
+      description: |
+        Records the correct payment of a cancelled one and links both. A period
+        that is unpaid again, or an old membership without an amount, is paid
+        with its own terms; otherwise a new membership is created. Only the
+        difference with heldMinor is received. Owner-only, with the PIN when
+        the payment PIN is activated.
+      parameters: [{$ref: '#/components/parameters/RetryKey'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [planId, startDate, endDate, price, heldMinor]
+              properties:
+                planId: {type: string, format: uuid}
+                startDate: {type: string, format: date}
+                endDate: {type: string, format: date}
+                price: {type: string, pattern: '^(0|[1-9][0-9]{0,9})\.[0-9]{2}$'}
+                heldMinor: {type: string, pattern: '^(0|[1-9][0-9]{0,17})$', description: The cashReturn.heldMinor the Owner saw. 409 when it changed.}
+                pin: {$ref: '#/components/schemas/CashCode'}
+      responses:
+        '200':
+          description: The plan, price or end date changed. Nothing was saved.
+          headers: *cacheHeaders
+          content: {application/json: {schema: {type: object, required: [membershipChanged], properties: {membershipChanged: {type: object}}}}}
+        '201':
+          description: The new payment and the payment it replaces.
+          headers: *cacheHeaders
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [payment, replaced]
+                properties:
+                  payment: {$ref: '#/components/schemas/Receipt'}
+                  replaced: {$ref: '#/components/schemas/Receipt'}
         default: {$ref: '#/components/responses/Error'}
   /payments/{id}:
     parameters: *detailParameters
@@ -824,10 +868,11 @@ components:
           type: [object, 'null']
           additionalProperties: false
           description: Only on answers that return one payment. Null for everyone but the Owner and while the payment is not cancelled.
-          required: [status, heldMinor, returned]
+          required: [status, heldMinor, dueMinor, returned]
           properties:
-            status: {type: string, enum: [not_recorded, pending, returned], description: not_recorded is a cancellation made before returns were saved.}
-            heldMinor: {type: string, pattern: '^[0-9]+$', description: Money received and not given back.}
+            status: {type: string, enum: [not_recorded, pending, returned, none], description: not_recorded is a cancellation made before returns were saved. none is a replaced payment with nothing to give back.}
+            heldMinor: {type: string, pattern: '^[0-9]+$', description: 'Money received and not given back for the first payment and all its replacements.'}
+            dueMinor: {type: string, pattern: '^[0-9]+$', description: The only amount a return on this payment accepts now.}
             returned:
               type: [object, 'null']
               additionalProperties: false
@@ -838,6 +883,14 @@ components:
                 source: {type: string, enum: [drawer, other]}
                 personId: {type: string, format: uuid}
                 personName: {type: [string, 'null']}
+        replacesPaymentId:
+          type: [string, 'null']
+          format: uuid
+          description: Only on answers that return one payment. The cancelled payment this one replaces, when the caller sees both.
+        replacedByPaymentId:
+          type: [string, 'null']
+          format: uuid
+          description: Only on answers that return one payment. The payment that replaces this one, when the caller sees both.
     HiddenReceiptDetails:
       type: object
       additionalProperties: false

@@ -140,14 +140,16 @@ export const exportFiles: readonly ExportFile[] = [
   {
     name: 'paiements.csv',
     columns: ['Référence', 'Reçu le', 'Enregistré le', 'Site', 'Matricule', 'Nom complet', 'Période du', 'Période au', 'Montant', 'Montant net',
-      'Devise', 'Moyen', 'Encaissé par', 'État', 'Annulé le', 'Annulé par', 'Motif d’annulation', 'Motif de date'],
+      'Devise', 'Moyen', 'Encaissé par', 'État', 'Annulé le', 'Annulé par', 'Motif d’annulation', 'Motif de date',
+      'Remplace le paiement', 'Remplacé par le paiement'],
     rows: (organizationId) => sql`
       SELECT ${cells(sql`payment.id`, moment(sql`payment.received_at`, sql`site.timezone`), moment(sql`payment.recorded_at`, sql`site.timezone`),
         sql`site.name`, ...member, sql`period.starts_on`, sql`period.ends_on_exclusive - 1`, mad(sql`payment.amount_minor`),
         sql`CASE WHEN reversal.payment_id IS NULL THEN ${mad(sql`payment.amount_minor`)} ELSE '0,00' END`,
         sql`payment.currency`, choice(sql`payment.method`, { cash: 'Espèces' }), sql`collector.name`,
         sql`CASE WHEN reversal.payment_id IS NULL THEN 'Valide' ELSE 'Annulé' END`,
-        moment(sql`reversal.reversed_at`, sql`site.timezone`), sql`reverser.name`, sql`reversal.reason`, sql`payment.backdate_reason`)}
+        moment(sql`reversal.reversed_at`, sql`site.timezone`), sql`reverser.name`, sql`reversal.reason`, sql`payment.backdate_reason`,
+        sql`replaced.replaces_payment_id`, sql`replacement.payment_id`)}
       FROM app.payments AS payment
       LEFT JOIN app.membership_periods AS period
         ON period.organization_id = payment.organization_id AND period.id = payment.membership_period_id
@@ -157,6 +159,10 @@ export const exportFiles: readonly ExportFile[] = [
       LEFT JOIN app.payment_reversals AS reversal
         ON reversal.organization_id = payment.organization_id AND reversal.payment_id = payment.id
       LEFT JOIN ${people(organizationId)} AS collector ON collector.auth_user_id = payment.recorded_by_auth_user_id
+      LEFT JOIN app.payment_replacements AS replaced
+        ON replaced.organization_id = payment.organization_id AND replaced.payment_id = payment.id
+      LEFT JOIN app.payment_replacements AS replacement
+        ON replacement.organization_id = payment.organization_id AND replacement.replaces_payment_id = payment.id
       LEFT JOIN ${people(organizationId)} AS reverser ON reverser.auth_user_id = reversal.reversed_by_auth_user_id
       WHERE payment.organization_id = ${organizationId}::uuid
       ORDER BY payment.received_at, payment.id`,

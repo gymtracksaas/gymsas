@@ -97,8 +97,8 @@ export type RecordedCashPayment = {
 };
 
 export async function recordCashPayment(tx: DatabaseTransaction, organizationId: string, periodId: string,
-  amountMinor: string, actorId: string, siteId: string, recordedAt: Date = new Date()): Promise<RecordedCashPayment> {
-  const id = randomUUID();
+  amountMinor: string, actorId: string, siteId: string,
+  { id = randomUUID(), recordedAt = new Date() }: { id?: string; recordedAt?: Date } = {}): Promise<RecordedCashPayment> {
   await runObservedDatabaseTransaction('payment_insert', () => tx.execute(sql`INSERT INTO app.payments
     (id,organization_id,membership_period_id,amount_minor,received_at,recorded_by_auth_user_id,collected_site_id)
     VALUES (${id},${organizationId},${periodId},${amountMinor},now(),${actorId},${siteId})`));

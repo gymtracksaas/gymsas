@@ -17,6 +17,7 @@
     "app.organization_message_texts": "The gym's WhatsApp templates.",
     "app.organizations": "The selected gym's business details.",
     "app.payment_lines": "What each payment is for, so the lines add up to the payment.",
+    "app.payment_replacements": "The corrected payment that replaces a cancelled one.",
     "app.payment_reversals": "Cancellations needed to reconcile with Caisse.",
     "app.payments": "Original payment records including cancelled payments.",
     "app.period_settlements": "Payment allocations to membership periods.",

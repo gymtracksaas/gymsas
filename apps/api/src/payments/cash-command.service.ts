@@ -8,6 +8,7 @@ import { RbacRolloutState } from '../authorization/rbac-rollout.js';
 import { recordAuditEvent } from '../admin-provisioning/admin-audit.service.js';
 import { historyChanges } from '../admin-provisioning/history-changes.js';
 import { CustomerDomainError, invalidRequest, type CustomerErrorCode } from '../customer-domain/errors/customer-domain.error.js';
+import { translateCustomerDatabaseError } from '../customer-domain/errors/database-errors.js';
 import {
   deferredInput,
   withCustomerRead,
@@ -19,12 +20,14 @@ import {
 import { bodyRecord } from '../customer-domain/validation/body.js';
 import { enumValue, uuid, trimmedText } from '../customer-domain/validation/scalars.js';
 import { DatabaseService, type DatabaseTransaction } from '../database/database.service.js';
+import type { MembershipChanged } from '../memberships/membership-creation.js';
 import { requeueMembersForAutoArchive } from '../member-auto-archive/requeue.js';
 import { addStaffNotification } from '../notifications/notification-items.js';
 import { bindStaffAdminScope } from '../staff/staff-scope.js';
 import { cashPin, newVerifier, recordCashPayment, withCashGate } from './cash-code.js';
 import { readPayablePeriod, readPayment } from './financial-read.service.js';
 import { recordCommand, recordCommands, replay, type CommandIdentity } from './idempotency.js';
+import { readReplacement, replacementInput, replacePayment, type PaymentReplacement } from './payment-replacement.js';
 import { quoteDiffers, type QuoteChanged } from './quote.js';
 import { idempotencyKey, moneyMinor, quoteVersion } from './validation.js';
 import { addCalendarDays, conflict } from './calendar.js';
@@ -308,6 +311,23 @@ export class CashCommandService {
       }
       return readPayment(tx, scope, id);
     }, () => deferred.value().pin, deferred.validate);
+  }
+
+  async replace(user: AuthenticatedUser, organizationHeader: unknown, rawKey: unknown, rawId: unknown, input: unknown):
+    Promise<PaymentReplacement | MembershipChanged> {
+    const deferred = deferredInput(() => ({ key: idempotencyKey(rawKey), ...replacementInput(uuid(rawId), input) }));
+    try {
+      return await this.authorize(user, ownerScope(organizationHeader), async (tx, scope) => {
+        const { key, payload } = deferred.value();
+        const command = { organizationId: scope.organizationId, actorAuthUserId: user.id, key, operation: 'payment.replace' };
+        const { resourceId, hash } = await replay(tx, command, payload);
+        await bindStaffAdminScope(tx, scope);
+        if (resourceId !== undefined) return readReplacement(tx, scope, resourceId);
+        return replacePayment(tx, scope, { command, hash, payload });
+      }, () => deferred.value().pin, deferred.validate);
+    } catch (error) {
+      throw translateCustomerDatabaseError(error);
+    }
   }
 
   private authorize<T>(user: AuthenticatedUser, operation: CustomerOperation,

@@ -264,7 +264,7 @@ export class RegisterAndCollectService {
           }
           const payment = free
             ? null
-            : await recordCashPayment(tx, organizationId, period.id, period.priceMinor, user.id, body.siteId, period.createdAt);
+            : await recordCashPayment(tx, organizationId, period.id, period.priceMinor, user.id, body.siteId, { recordedAt: period.createdAt });
           return {
             member: toMember(member),
             membership: toMembership(membership),

@@ -282,6 +282,28 @@ describe('gym export on real PostgreSQL', () => {
     expect(files.get('LISEZ-MOI.txt')).toContain('moins la somme de « Montant » avec « Annulé le » dans ces dates.');
   });
 
+  it('AC14 links a cancelled payment and its replacement, and exports only the real movements', async () => {
+    const gym = await createGym(admin, 'Correction');
+    const user = { id: gym.owner };
+    const cash = new CashCommandService(harness.database, new ConfigService());
+    const period = await new FinancialWriteService(harness.database)
+      .period(user, gym.org, 'export-period-replaced', { membershipId: gym.membership, periodIndex: 0 });
+    const first = await cash.collect(user, gym.org, 'export-collect-replaced', { periodId: period.id, amountMinor: '25000' });
+    if (isQuoteChanged(first)) throw new Error('Unexpected quote change');
+    await cash.correct(user, gym.org, 'export-cancel-replaced', first.id, { reason: 'Mauvaise date' });
+    const [terms] = await admin<{ planId: string; startDate: string; endDate: string }[]>`SELECT membership_plan_id AS "planId",
+      start_date::text AS "startDate", end_date::text AS "endDate" FROM app.memberships WHERE id = ${gym.membership}`;
+    const answer = await cash.replace(user, gym.org, 'export-replace-key-1', first.id, { ...terms, price: '250.00', heldMinor: '25000' });
+    if (!('payment' in answer)) throw new Error('Unexpected membership change');
+
+    const { files } = await download(gym.owner, gym.org);
+    const rows = new Map(records(files, 'paiements.csv').map((row) => [row['Référence'], row]));
+    expect(rows.get(first.id)).toMatchObject({ 'État': 'Annulé', 'Remplace le paiement': '', 'Remplacé par le paiement': answer.payment.id });
+    expect(rows.get(answer.payment.id)).toMatchObject({ 'État': 'Valide', 'Remplace le paiement': first.id, 'Remplacé par le paiement': '' });
+    expect(records(files, 'mouvements-de-caisse.csv').map((row) => [row['Paiement'], row['Montant (MAD)']])).toEqual([[first.id, '250,00']]);
+    expect(records(files, 'historique.csv').map((row) => row['Action'])).toContain('Paiement corrigé');
+  });
+
   it('AC9 exports a payment without a period with its member and every line', async () => {
     const gym = await createGym(admin, 'Assurance');
     const payment = randomUUID();

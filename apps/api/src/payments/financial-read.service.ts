@@ -146,19 +146,38 @@ function periodPlanColumn(included: boolean): SQL<PeriodPlan> {
 }
 
 type CashReturn = {
-  status: 'not_recorded' | 'pending' | 'returned';
+  status: 'not_recorded' | 'pending' | 'returned' | 'none';
   heldMinor: string;
+  dueMinor: string;
   returned: { amountMinor: string; returnedAt: string; source: 'drawer' | 'other'; personId: string; personName: string | null } | null;
 };
+
+function replacedByColumn() {
+  return sql<string | null>`(
+    SELECT link.payment_id FROM app.payment_replacements AS link
+    WHERE link.organization_id = ${payments.organizationId} AND link.replaces_payment_id = ${payments.id}
+  )`;
+}
+
+function replacesColumn() {
+  return sql<string | null>`(
+    SELECT link.replaces_payment_id FROM app.payment_replacements AS link
+    WHERE link.organization_id = ${payments.organizationId} AND link.payment_id = ${payments.id}
+  )`;
+}
 
 function cashReturnColumn(scope: CustomerScope): SQL<CashReturn | null> {
   if (scope.role !== 'owner') return sql<CashReturn | null>`NULL::jsonb`;
   return sql<CashReturn | null>`CASE WHEN ${paymentReversals.id} IS NOT NULL THEN (
     SELECT jsonb_build_object(
-      'status', CASE WHEN count(*) FILTER (WHERE movement.kind = 'returned') > 0 THEN 'returned'
-        WHEN ${paymentReversals}.cash_return_tracked THEN 'pending' ELSE 'not_recorded' END,
-      'heldMinor', COALESCE(sum(movement.amount_minor), 0)::text,
-      'returned', (jsonb_agg(jsonb_build_object(
+      'status', CASE
+        WHEN cash.due_minor > 0 AND NOT ${paymentReversals}.cash_return_tracked AND ${replacedByColumn()} IS NULL THEN 'not_recorded'
+        WHEN cash.due_minor > 0 THEN 'pending'
+        WHEN movement.id IS NOT NULL THEN 'returned'
+        ELSE 'none' END,
+      'heldMinor', cash.held_minor::text,
+      'dueMinor', cash.due_minor::text,
+      'returned', CASE WHEN movement.id IS NOT NULL THEN jsonb_build_object(
         'amountMinor', (-movement.amount_minor)::text,
         'returnedAt', movement.occurred_at,
         'source', movement.source,
@@ -168,10 +187,11 @@ function cashReturnColumn(scope: CustomerScope): SQL<CashReturn | null> {
           WHERE person.organization_id = movement.organization_id AND person.auth_user_id = movement.person_auth_user_id
           ORDER BY (person.revoked_at IS NULL) DESC, person.created_at DESC, person.id DESC LIMIT 1
         )
-      )) FILTER (WHERE movement.kind = 'returned')) -> 0
+      ) END
     )
-    FROM app.cash_movements AS movement
-    WHERE movement.organization_id = ${payments.organizationId} AND movement.payment_id = ${payments.id}
+    FROM private.payment_cash_position(${payments.organizationId}, ${payments.id}) AS cash
+    LEFT JOIN app.cash_movements AS movement ON movement.organization_id = ${payments.organizationId}
+      AND movement.payment_id = ${payments.id} AND movement.kind = 'returned'
   ) END`;
 }
 
@@ -467,6 +487,8 @@ function paymentRow(
       state: visiblePeriodState(),
       reversal: paymentReversals,
       cashReturn: cashReturnColumn(scope),
+      replacesPaymentId: replacesColumn(),
+      replacedByPaymentId: replacedByColumn(),
       recordedByEmail: collector.contactEmail,
       recordedByName: collector.displayName,
       recordedByRole: collector.role,
@@ -650,7 +672,12 @@ export async function readPayment(
   const rows = await paymentRow(tx, scope, id);
   const [payment] = await paymentResources(tx, scope, rows, 1, budget);
   if (!payment) throw new CustomerDomainError('NOT_FOUND');
-  return { ...payment, cashReturn: cashReturnResource(rows[0]?.cashReturn) };
+  return {
+    ...payment,
+    cashReturn: cashReturnResource(rows[0]?.cashReturn),
+    replacesPaymentId: rows[0]?.replacesPaymentId ?? null,
+    replacedByPaymentId: rows[0]?.replacedByPaymentId ?? null,
+  };
 }
 
 async function hiddenCollectionSite(tx: DatabaseTransaction, organizationId: string, paymentId: string) {
