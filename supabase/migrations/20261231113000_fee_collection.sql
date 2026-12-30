@@ -186,7 +186,7 @@ BEGIN
   LOOP
     SELECT candidate INTO choice FROM jsonb_array_elements(choices->'candidates') candidate WHERE candidate->>'id' = fee_row.id::text;
     IF choice IS NULL OR (NOT (choice->>'repeatable')::boolean AND (choice->>'paid')::boolean)
-      OR fee_row.quantity IS NULL OR fee_row.quantity NOT BETWEEN 1 AND CASE WHEN (choice->>'repeatable')::boolean THEN 999 ELSE 1 END
+      OR fee_row.quantity IS NULL OR fee_row.quantity < 1 OR fee_row.quantity > (CASE WHEN (choice->>'repeatable')::boolean THEN 999 ELSE 1 END)
       OR fee_row."unitMinor" IS DISTINCT FROM (choice->>'priceMinor')::bigint OR fee_row.name IS DISTINCT FROM choice->>'name'
       THEN RETURN 'conflict'; END IF;
     fee_total := fee_total + fee_row.quantity * fee_row."unitMinor";
