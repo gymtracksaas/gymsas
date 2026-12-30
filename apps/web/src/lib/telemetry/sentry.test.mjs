@@ -47,6 +47,7 @@ test("route normalizer covers exactly the real App Router routes and never retur
     [`${origin}/dashboard/memberships/member-search?q=0612345678`, "/dashboard/memberships/member-search"],
     [`${origin}/admin/organizations/new`, "/admin/organizations/new"],
     [`${origin}/admin/organizations/${id}`, "/admin/organizations/[organizationId]"],
+    [`${origin}/admin/organizations/${id}/import/file?siteId=${id}&action=send`, "/admin/organizations/[organizationId]/import/file"],
     [`${origin}/invite#token=eyJhbGciOiJIUzI1NiJ9.PRIVATE.sig`, "/invite"],
     [`${origin}/`, "/"],
     [`${origin}/dashboard/members/${id}/PRIVATE`, "unknown_route"],

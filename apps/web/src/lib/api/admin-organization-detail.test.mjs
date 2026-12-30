@@ -449,6 +449,7 @@ test("the retired invitation page preserves pending details and revoke without o
     if (name.endsWith("subscription-section")) return { SubscriptionDetails: () => null };
     if (name.endsWith("admin-badge")) return { LifecycleStatusBadge: () => null, ReadinessBadge: () => null };
     if (name.endsWith("section-nav")) return { SectionNav: () => null };
+    if (name.endsWith("organization-directory.ts")) return { preparedImportHref: (id) => `/admin/organizations/${id}/import` };
     throw new Error(`Unexpected page dependency: ${name}`);
   }, exports);
   const render = async () => {
@@ -459,6 +460,7 @@ test("the retired invitation page preserves pending details and revoke without o
   };
   const html = await render();
   assert.match(html, /Subscription data is unavailable/);
+  assert.match(html, /href="\/admin\/organizations\/organization\/import"[^>]*>Prepared import/);
   assert.match(html, /New Owner invitations are retired/);
   assert.match(html, /Outstanding legacy invitations remain valid until their existing expiry/);
   assert.match(html, /legacy@example.test/);

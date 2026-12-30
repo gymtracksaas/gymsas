@@ -356,6 +356,7 @@ export interface ImportDraftSummary {
   totalRows: number;
   counts: ImportDraftCounts;
   savedOnPurpose: boolean;
+  prepared: boolean;
   expiresAt: string;
   createdAt: string;
   updatedAt: string;
@@ -367,6 +368,7 @@ export interface ImportDraftList {
   pageSize: number;
   total: number;
   hasMore: boolean;
+  teamCanPrepare: boolean;
 }
 
 export interface ImportDraftPage {
@@ -673,7 +675,7 @@ function parseDraftSummary(value: unknown): ImportDraftSummary | null {
   if (!counts || typeof savedOnPurpose !== "boolean") return null;
   if (!isIsoInstant(expiresAt) || !isIsoInstant(createdAt) || !isIsoInstant(updatedAt)) return null;
   return {
-    id, siteId, siteName, status, totalRows, counts, savedOnPurpose, expiresAt, createdAt, updatedAt,
+    id, siteId, siteName, status, totalRows, counts, savedOnPurpose, prepared: value.prepared === true, expiresAt, createdAt, updatedAt,
   };
 }
 
@@ -775,7 +777,10 @@ export function validateImportDraftList(value: unknown): ImportDraftList | null 
     if (!summary) return null;
     items.push(summary);
   }
-  return { items, page: value.page, pageSize: value.pageSize, total: value.total, hasMore: value.hasMore };
+  return {
+    items, page: value.page, pageSize: value.pageSize, total: value.total, hasMore: value.hasMore,
+    teamCanPrepare: value.teamCanPrepare === true,
+  };
 }
 
 export function validateImportDraftDetail(value: unknown): ImportDraftDetail | null {

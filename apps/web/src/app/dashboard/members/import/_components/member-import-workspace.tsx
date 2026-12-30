@@ -3,12 +3,14 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ChangeEvent } from "react";
 import { AlertCircle, CheckCircle2, Download, FileSpreadsheet, Info, Upload } from "lucide-react";
 
+import { GymtrackWhatsappContact } from "@/components/gymtrack-whatsapp-contact";
 import { PRIMARY_ACTION_CLASS, SECONDARY_ACTION_CLASS } from "@/components/actions";
 import { StatusMessage, StatusPill } from "@/components/status";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/select";
+import { resolveGymtrackWhatsappContact } from "@/lib/gymtrack-contact";
 import { formatSiteDateTime, MOROCCO_TIME_ZONE } from "@/lib/format";
 import {
   buildMappedPreviewRows,
@@ -42,11 +44,13 @@ export function MemberImportWorkspace({
   initialDraftId,
   initialResultId,
   organizationId,
+  organizationName,
   sites,
 }: {
   initialDraftId: string | null;
   initialResultId: string | null;
   organizationId: string;
+  organizationName: string;
   sites: SiteOption[];
 }) {
   const siteSelectId = useId();
@@ -373,6 +377,17 @@ export function MemberImportWorkspace({
         </div>
       </Card>
 
+      {draftList?.teamCanPrepare && resolveGymtrackWhatsappContact() ? (
+        <Card className="flex flex-col gap-3 p-5">
+          <h2 className="text-base font-semibold text-foreground">Notre équipe peut préparer votre fichier</h2>
+          <GymtrackWhatsappContact
+            context="member_import"
+            gymName={organizationName}
+            lead="C’est gratuit. Envoyez-nous votre liste ou vos photos sur WhatsApp, depuis le numéro enregistré pour votre salle. Vous vérifiez ensuite les lignes et vous confirmez vous-même l’import."
+          />
+        </Card>
+      ) : null}
+
       <Card className="flex flex-col gap-4 p-5">
         <div className="flex flex-col gap-1">
           <h2 className="text-base font-semibold text-foreground">Brouillons en cours</h2>
@@ -420,7 +435,8 @@ export function MemberImportWorkspace({
                 <div className="flex min-w-0 flex-col gap-1 text-sm">
                   <p className="flex flex-wrap items-center gap-2">
                     <span className="font-medium [overflow-wrap:anywhere]">{draft.siteName}</span>
-                    {draft.savedOnPurpose ? <StatusPill label="Enregistré" tone="positive" /> : null}
+                    {draft.prepared ? <StatusPill label="Préparé par GymTrack" tone="neutral" /> : null}
+                    {draft.savedOnPurpose && !draft.prepared ? <StatusPill label="Enregistré" tone="positive" /> : null}
                   </p>
                   <p className="text-xs text-muted-foreground tabular-nums">
                     {draft.totalRows} ligne{draft.totalRows > 1 ? "s" : ""} · {draft.counts.ready} prête{draft.counts.ready > 1 ? "s" : ""} · {draft.counts.duplicate} doublon{draft.counts.duplicate > 1 ? "s" : ""} · {draft.counts.error} à corriger · {draft.counts.skipped} ignorée{draft.counts.skipped > 1 ? "s" : ""}

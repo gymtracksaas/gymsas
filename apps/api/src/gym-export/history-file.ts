@@ -100,7 +100,7 @@ export function historyCells(row: HistoryRow, siteNames: ReadonlyMap<string, str
     entry.createdAt,
     categories[entry.category] ?? entry.category,
     historyActions[entry.action] ?? entry.action,
-    entry.action === 'member.auto_archived' ? 'GymTrack' : entry.actor?.name ?? '',
+    entry.action === 'member.auto_archived' || entry.action === 'member_import.prepared' ? 'GymTrack' : entry.actor?.name ?? '',
     entry.siteId ? siteNames.get(entry.siteId) ?? '' : '',
     entry.member?.code ?? '',
     entry.member?.name ?? '',

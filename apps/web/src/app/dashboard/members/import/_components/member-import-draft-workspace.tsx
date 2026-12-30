@@ -473,11 +473,13 @@ export function MemberImportDraftWorkspace({
         <div className="flex items-start gap-2.5 rounded-xl border border-border bg-muted/40 p-3.5 text-sm text-muted-foreground">
           <CalendarClock aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-primary" />
           <p>
-            {detail.savedOnPurpose
-              ? "Brouillon enregistré : suppression automatique le "
+            {detail.prepared
+              ? "L’équipe GymTrack a préparé ce fichier. Vérifiez les lignes, puis importez-les ou refusez l’import avant le "
+              : detail.savedOnPurpose ? "Brouillon enregistré : suppression automatique le "
               : "Suppression automatique dans 24 heures, le "}
             <span className="font-medium text-foreground tabular-nums">{expiresLabel}</span>
-            {detail.savedOnPurpose ? " (7 jours à partir du premier enregistrement)." : ". Enregistrez le brouillon pour le garder 7 jours."}
+            {detail.prepared ? ". Sans réponse, il sera supprimé et aucun membre ne sera enregistré."
+              : detail.savedOnPurpose ? " (7 jours à partir du premier enregistrement)." : ". Enregistrez le brouillon pour le garder 7 jours."}
           </p>
         </div>
 
@@ -566,7 +568,7 @@ export function MemberImportDraftWorkspace({
             variant="destructive"
           >
             <Trash2 aria-hidden="true" />
-            Annuler l’import
+            {detail.prepared ? "Refuser l’import" : "Annuler l’import"}
           </Button>
         </div>
         {detail.counts.selected === 0 ? (
@@ -730,7 +732,7 @@ export function MemberImportDraftWorkspace({
       <Dialog open={cancelOpen} onOpenChange={(open) => { if (!open && !busy) { setCancelOpen(false); setCancelError(null); } }}>
         <DialogContent className="sm:max-w-md" lang="fr-MA">
           <DialogHeader
-            title="Annuler cet import ?"
+            title={detail.prepared ? "Refuser cet import ?" : "Annuler cet import ?"}
             description={detail.siteName}
           />
           <div className="mt-2 space-y-4">
@@ -766,7 +768,7 @@ export function MemberImportDraftWorkspace({
                 type="button"
                 variant="destructive"
               >
-                {busy ? "Annulation…" : "Confirmer l’annulation"}
+                {busy ? "Annulation…" : detail.prepared ? "Confirmer le refus" : "Confirmer l’annulation"}
               </Button>
             </DialogActions>
           </div>

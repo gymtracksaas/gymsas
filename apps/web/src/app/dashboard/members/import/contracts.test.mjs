@@ -223,6 +223,13 @@ describe("Member import draft web contracts (Issue #811)", () => {
     assert.ok(validateImportDraftCancelResult({ draftId, counts }) !== null);
     assert.equal(validateImportDraftCancelResult({ draftId, counts: { ...counts, selected: -1 } }), null);
     assert.equal(validateImportDraftList({ bad: true }), null);
+    const list = { items: [summary], page: 1, pageSize: 25, total: 1, hasMore: false };
+    const older = validateImportDraftList(list);
+    assert.equal(older?.teamCanPrepare, false);
+    assert.equal(older?.items[0]?.prepared, false);
+    const current = validateImportDraftList({ ...list, items: [{ ...summary, prepared: true }], teamCanPrepare: true });
+    assert.equal(current?.teamCanPrepare, true);
+    assert.equal(current?.items[0]?.prepared, true);
   });
 
   it("explains draft errors and the place limit in French without silently cutting rows", () => {
