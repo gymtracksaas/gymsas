@@ -9412,6 +9412,19 @@
         "runtime_execute": true
       },
       {
+        "name": "can_read_standalone_payment",
+        "arguments": "p_organization_id uuid, p_customer_id uuid, p_collected_site_id uuid",
+        "returns": "boolean",
+        "source": "\n  SELECT private.credential_gate_allows_business_access() AND EXISTS (\n    SELECT 1 FROM app.customers customer\n    JOIN app.staff_memberships staff ON staff.organization_id = customer.organization_id\n    WHERE customer.organization_id = p_organization_id AND customer.id = p_customer_id\n      AND staff.auth_user_id = NULLIF(current_setting('gymtrack.auth_user_id', true), '')::uuid\n      AND staff.revoked_at IS NULL\n      AND (staff.role = 'manager' OR (\n        staff.custom_role_id IS NOT NULL\n        AND EXISTS (SELECT 1 FROM app.staff_role_permissions permission\n          WHERE permission.staff_role_id = staff.custom_role_id AND permission.permission_key = 'members.read')\n        AND EXISTS (SELECT 1 FROM app.staff_role_permissions permission\n          WHERE permission.staff_role_id = staff.custom_role_id AND permission.permission_key IN ('payments.collect', 'payments.read'))\n      ))\n      AND EXISTS (SELECT 1 FROM app.site_assignments assignment\n        WHERE assignment.organization_id = staff.organization_id AND assignment.staff_membership_id = staff.id\n          AND assignment.site_id = customer.site_id AND assignment.revoked_at IS NULL)\n      AND EXISTS (SELECT 1 FROM app.site_assignments assignment\n        WHERE assignment.organization_id = staff.organization_id AND assignment.staff_membership_id = staff.id\n          AND assignment.site_id = p_collected_site_id AND assignment.revoked_at IS NULL)\n  )\n",
+        "language": "sql",
+        "security_definer": true,
+        "configuration": [
+          "search_path=pg_catalog"
+        ],
+        "runtime_owned": false,
+        "runtime_execute": true
+      },
+      {
         "name": "cancel_member_insurance_payment",
         "arguments": "",
         "returns": "trigger",
@@ -13354,7 +13367,7 @@
         "gymtrack_runtime"
       ],
       "cmd": "SELECT",
-      "qual": "((customer_id IS NOT NULL) AND ((organization_id = ANY (( SELECT private.actor_owner_organization_ids() AS actor_owner_organization_ids)::uuid[])) OR ((EXISTS ( SELECT 1\n   FROM app.customers customer\n  WHERE ((customer.organization_id = payments.organization_id) AND (customer.id = payments.customer_id)))) AND ((organization_id, collected_site_id) IN ( SELECT assignment.organization_id,\n    assignment.site_id\n   FROM (app.staff_memberships staff\n     JOIN app.site_assignments assignment ON (((assignment.organization_id = staff.organization_id) AND (assignment.staff_membership_id = staff.id))))\n  WHERE ((staff.auth_user_id = (NULLIF(( SELECT current_setting('gymtrack.auth_user_id'::text, true) AS current_setting), ''::text))::uuid) AND (staff.revoked_at IS NULL) AND (assignment.revoked_at IS NULL) AND ((staff.role = 'manager'::text) OR (EXISTS ( SELECT 1\n           FROM app.staff_role_permissions permission\n          WHERE ((permission.staff_role_id = staff.custom_role_id) AND (permission.permission_key = ANY (ARRAY['payments.collect'::text, 'payments.read'::text]))))))))))))",
+      "qual": "\nCASE\n    WHEN (customer_id IS NULL) THEN false\n    WHEN (organization_id = ANY (( SELECT private.actor_owner_organization_ids() AS actor_owner_organization_ids)::uuid[])) THEN true\n    ELSE private.can_read_standalone_payment(organization_id, customer_id, collected_site_id)\nEND",
       "with_check": null
     },
     {
