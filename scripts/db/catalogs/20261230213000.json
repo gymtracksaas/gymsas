@@ -2154,6 +2154,30 @@
         "default": "1"
       },
       {
+        "name": "payments",
+        "position": 14,
+        "column": "original_price_minor",
+        "type": "bigint",
+        "required": false,
+        "default": null
+      },
+      {
+        "name": "payments",
+        "position": 15,
+        "column": "changed_price_minor",
+        "type": "bigint",
+        "required": false,
+        "default": null
+      },
+      {
+        "name": "payments",
+        "position": 16,
+        "column": "price_change_reason",
+        "type": "text",
+        "required": false,
+        "default": null
+      },
+      {
         "name": "period_settlements",
         "position": 1,
         "column": "id",
@@ -3699,7 +3723,7 @@
       {
         "name": "payment_lines",
         "constraint_name": "payment_lines_kind_check",
-        "definition": "CHECK ((kind = ANY (ARRAY['membership'::text, 'discount'::text, 'insurance'::text, 'fee'::text])))"
+        "definition": "CHECK ((kind = ANY (ARRAY['membership'::text, 'discount'::text, 'supplement'::text, 'insurance'::text, 'fee'::text])))"
       },
       {
         "name": "payment_lines",
@@ -3860,6 +3884,11 @@
         "name": "payments",
         "constraint_name": "payments_pkey",
         "definition": "PRIMARY KEY (id)"
+      },
+      {
+        "name": "payments",
+        "constraint_name": "payments_price_change_check",
+        "definition": "CHECK (((num_nonnulls(original_price_minor, changed_price_minor, price_change_reason) = 0) OR ((num_nonnulls(original_price_minor, changed_price_minor, price_change_reason, membership_period_id) = 4) AND (original_price_minor > 0) AND (changed_price_minor > 0) AND (changed_price_minor <> original_price_minor) AND (btrim(price_change_reason) <> ''::text) AND (char_length(price_change_reason) <= 500))))"
       },
       {
         "name": "payments",
@@ -4149,7 +4178,7 @@
       {
         "name": "staff_role_permissions",
         "constraint_name": "staff_role_permissions_key_check",
-        "definition": "CHECK ((permission_key = ANY (ARRAY['members.read'::text, 'members.create'::text, 'members.update'::text, 'members.move'::text, 'members.archive'::text, 'plans.read'::text, 'memberships.read'::text, 'memberships.create'::text, 'memberships.update'::text, 'periods.read'::text, 'periods.generate'::text, 'payments.read'::text, 'payments.collect'::text, 'payments.summary.read'::text, 'closures.manage'::text])))"
+        "definition": "CHECK ((permission_key = ANY (ARRAY['members.read'::text, 'members.create'::text, 'members.update'::text, 'members.move'::text, 'members.archive'::text, 'plans.read'::text, 'memberships.read'::text, 'memberships.create'::text, 'memberships.update'::text, 'periods.read'::text, 'periods.generate'::text, 'payments.read'::text, 'payments.collect'::text, 'payments.price.change'::text, 'payments.summary.read'::text, 'closures.manage'::text])))"
       },
       {
         "name": "staff_role_permissions",
@@ -8949,7 +8978,7 @@
         "name": "check_payment_lines",
         "arguments": "",
         "returns": "trigger",
-        "source": "\nDECLARE\n  target_payment_id uuid;\n  payment app.payments%ROWTYPE;\n  found_lines integer;\n  first_position smallint;\n  last_position smallint;\n  total_minor numeric;\n  membership_minor numeric;\nBEGIN\n  IF TG_TABLE_NAME = 'payments' THEN\n    target_payment_id := NEW.id;\n  ELSE\n    target_payment_id := NEW.payment_id;\n  END IF;\n\n  SELECT * INTO payment\n  FROM app.payments p\n  WHERE p.organization_id = NEW.organization_id\n    AND p.id = target_payment_id;\n  IF NOT FOUND THEN\n    RETURN NULL;\n  END IF;\n\n  IF TG_TABLE_NAME = 'payments'\n    AND payment.membership_period_id IS NOT NULL\n    AND NOT EXISTS (\n      SELECT 1 FROM app.payment_lines l\n      WHERE l.organization_id = payment.organization_id\n        AND l.payment_id = payment.id\n    )\n  THEN\n    INSERT INTO app.payment_lines (\n      organization_id, payment_id, position, kind, label, amount_minor, membership_period_id\n    )\n    SELECT payment.organization_id, payment.id, 1, 'membership',\n      COALESCE(NULLIF(btrim(plan.name), ''), 'Abonnement'),\n      payment.amount_minor, payment.membership_period_id\n    FROM app.membership_periods period\n    LEFT JOIN app.memberships membership\n      ON membership.organization_id = period.organization_id\n     AND membership.id = period.membership_id\n    LEFT JOIN app.membership_plans plan\n      ON plan.organization_id = membership.organization_id\n     AND plan.id = membership.membership_plan_id\n    WHERE period.organization_id = payment.organization_id\n      AND period.id = payment.membership_period_id;\n    RETURN NULL;\n  END IF;\n\n  SELECT count(*)::integer, min(l.position), max(l.position), sum(l.amount_minor),\n    sum(l.amount_minor) FILTER (WHERE l.kind = 'membership')\n  INTO found_lines, first_position, last_position, total_minor, membership_minor\n  FROM app.payment_lines l\n  WHERE l.organization_id = payment.organization_id\n    AND l.payment_id = payment.id;\n\n  IF found_lines <> payment.line_count\n    OR first_position IS DISTINCT FROM 1\n    OR last_position IS DISTINCT FROM payment.line_count\n    OR total_minor IS DISTINCT FROM payment.amount_minor::numeric\n    OR (membership_minor IS NULL) <> (payment.membership_period_id IS NULL)\n  THEN\n    RAISE EXCEPTION 'payment lines must equal the payment'\n      USING ERRCODE = '23514';\n  END IF;\n\n  IF EXISTS (\n    SELECT 1\n    FROM app.period_settlements settlement\n    JOIN app.membership_periods period\n      ON period.organization_id = settlement.organization_id\n     AND period.id = settlement.membership_period_id\n    WHERE settlement.organization_id = payment.organization_id\n      AND settlement.payment_id = payment.id\n      AND period.price_minor <> membership_minor\n  ) THEN\n    RAISE EXCEPTION 'membership line must equal period price'\n      USING ERRCODE = '23514';\n  END IF;\n\n  RETURN NULL;\nEND\n",
+        "source": "\nDECLARE\n  target_payment_id uuid;\n  payment app.payments%ROWTYPE;\n  found_lines integer;\n  first_position smallint;\n  last_position smallint;\n  total_minor numeric;\n  membership_minor numeric;\n  change_minor numeric;\nBEGIN\n  IF TG_TABLE_NAME = 'payments' THEN\n    target_payment_id := NEW.id;\n  ELSE\n    target_payment_id := NEW.payment_id;\n  END IF;\n\n  SELECT * INTO payment\n  FROM app.payments p\n  WHERE p.organization_id = NEW.organization_id\n    AND p.id = target_payment_id;\n  IF NOT FOUND THEN\n    RETURN NULL;\n  END IF;\n\n  IF TG_TABLE_NAME = 'payments'\n    AND payment.membership_period_id IS NOT NULL\n    AND NOT EXISTS (\n      SELECT 1 FROM app.payment_lines l\n      WHERE l.organization_id = payment.organization_id\n        AND l.payment_id = payment.id\n    )\n  THEN\n    INSERT INTO app.payment_lines (\n      organization_id, payment_id, position, kind, label, amount_minor, membership_period_id\n    )\n    SELECT payment.organization_id, payment.id, 1, 'membership',\n      COALESCE(NULLIF(btrim(plan.name), ''), 'Abonnement'),\n      payment.amount_minor, payment.membership_period_id\n    FROM app.membership_periods period\n    LEFT JOIN app.memberships membership\n      ON membership.organization_id = period.organization_id\n     AND membership.id = period.membership_id\n    LEFT JOIN app.membership_plans plan\n      ON plan.organization_id = membership.organization_id\n     AND plan.id = membership.membership_plan_id\n    WHERE period.organization_id = payment.organization_id\n      AND period.id = payment.membership_period_id;\n    RETURN NULL;\n  END IF;\n\n  SELECT count(*)::integer, min(l.position), max(l.position), sum(l.amount_minor),\n    sum(l.amount_minor) FILTER (WHERE l.kind = 'membership'),\n    COALESCE(sum(l.amount_minor) FILTER (WHERE l.kind IN ('discount', 'supplement')), 0)\n  INTO found_lines, first_position, last_position, total_minor, membership_minor, change_minor\n  FROM app.payment_lines l\n  WHERE l.organization_id = payment.organization_id\n    AND l.payment_id = payment.id;\n\n  IF found_lines <> payment.line_count\n    OR first_position IS DISTINCT FROM 1\n    OR last_position IS DISTINCT FROM payment.line_count\n    OR total_minor IS DISTINCT FROM payment.amount_minor::numeric\n    OR (membership_minor IS NULL) <> (payment.membership_period_id IS NULL)\n  THEN\n    RAISE EXCEPTION 'payment lines must equal the payment'\n      USING ERRCODE = '23514';\n  END IF;\n\n  IF payment.original_price_minor IS NOT NULL AND (\n    membership_minor IS DISTINCT FROM payment.original_price_minor::numeric\n    OR change_minor <> payment.changed_price_minor::numeric - payment.original_price_minor::numeric\n  ) THEN\n    RAISE EXCEPTION 'payment lines must show the price change'\n      USING ERRCODE = '23514';\n  END IF;\n\n  IF EXISTS (\n    SELECT 1\n    FROM app.period_settlements settlement\n    JOIN app.membership_periods period\n      ON period.organization_id = settlement.organization_id\n     AND period.id = settlement.membership_period_id\n    WHERE settlement.organization_id = payment.organization_id\n      AND settlement.payment_id = payment.id\n      AND period.price_minor <> membership_minor\n  ) THEN\n    RAISE EXCEPTION 'membership line must equal period price'\n      USING ERRCODE = '23514';\n  END IF;\n\n  RETURN NULL;\nEND\n",
         "language": "plpgsql",
         "security_definer": true,
         "configuration": [
@@ -9700,6 +9729,19 @@
         ],
         "runtime_owned": false,
         "runtime_execute": false
+      },
+      {
+        "name": "record_changed_price_payment",
+        "arguments": "p_organization_id uuid, p_payment_id uuid, p_period_id uuid, p_site_id uuid, p_original_minor bigint, p_changed_minor bigint, p_reason text",
+        "returns": "text",
+        "source": "\nDECLARE\n  actor uuid := NULLIF(current_setting('gymtrack.auth_user_id', true), '')::uuid;\n  reason text := btrim(COALESCE(p_reason, ''));\n  period_price bigint;\n  plan_name text;\nBEGIN\n  IF actor IS NULL OR NOT private.credential_gate_allows_business_access() THEN\n    RETURN 'denied';\n  END IF;\n\n  PERFORM pg_advisory_xact_lock(hashtextextended(p_organization_id::text, 230026));\n\n  PERFORM 1 FROM app.staff_memberships m\n  WHERE m.organization_id = p_organization_id\n    AND m.auth_user_id = actor\n    AND m.revoked_at IS NULL\n    AND (\n      m.role = 'owner'\n      OR EXISTS (\n        SELECT 1 FROM app.staff_role_permissions granted\n        WHERE granted.staff_role_id = m.custom_role_id\n          AND granted.permission_key = 'payments.price.change'\n      )\n    )\n  FOR SHARE;\n  IF NOT FOUND\n    OR NOT private.can_insert_payment(p_organization_id, p_period_id, p_site_id, actor, now(), NULL)\n  THEN\n    RETURN 'denied';\n  END IF;\n\n  SELECT period.price_minor, COALESCE(NULLIF(btrim(plan.name), ''), 'Abonnement')\n  INTO period_price, plan_name\n  FROM app.membership_periods period\n  LEFT JOIN app.memberships membership\n    ON membership.organization_id = period.organization_id\n   AND membership.id = period.membership_id\n  LEFT JOIN app.membership_plans plan\n    ON plan.organization_id = membership.organization_id\n   AND plan.id = membership.membership_plan_id\n  WHERE period.organization_id = p_organization_id\n    AND period.id = p_period_id;\n\n  IF p_payment_id IS NULL\n    OR period_price IS DISTINCT FROM p_original_minor\n    OR p_changed_minor IS NULL\n    OR p_changed_minor <= 0\n    OR p_changed_minor = period_price\n    OR reason = ''\n    OR char_length(reason) > 500\n  THEN\n    RETURN 'conflict';\n  END IF;\n\n  INSERT INTO app.payments (\n    id, organization_id, membership_period_id, line_count, amount_minor, received_at,\n    recorded_by_auth_user_id, collected_site_id, original_price_minor, changed_price_minor, price_change_reason\n  ) VALUES (\n    p_payment_id, p_organization_id, p_period_id, 2, p_changed_minor, now(),\n    actor, p_site_id, period_price, p_changed_minor, reason\n  );\n\n  INSERT INTO app.payment_lines (\n    organization_id, payment_id, position, kind, label, amount_minor, membership_period_id\n  ) VALUES\n    (p_organization_id, p_payment_id, 1, 'membership', plan_name, period_price, p_period_id),\n    (p_organization_id, p_payment_id, 2,\n      CASE WHEN p_changed_minor < period_price THEN 'discount' ELSE 'supplement' END,\n      CASE WHEN p_changed_minor < period_price THEN 'Réduction' ELSE 'Supplément' END,\n      p_changed_minor - period_price, NULL);\n\n  RETURN 'recorded';\nEND\n",
+        "language": "plpgsql",
+        "security_definer": true,
+        "configuration": [
+          "search_path=pg_catalog"
+        ],
+        "runtime_owned": false,
+        "runtime_execute": true
       },
       {
         "name": "record_imported_coverage",
