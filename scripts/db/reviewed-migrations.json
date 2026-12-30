@@ -82,11 +82,11 @@
     "reason": "Fills only the three new columns of app.dashboard_cash_daily, from the payments and cancellations already saved. No existing column value changes, no row is removed, and the previous API reads the same totals as before."
   },
   "20261230213000_membership_price_changes.sql": {
-    "checksum": "4817550cd539f32199cb42116cc49408114f1ab2a0ff87363d72154af95a190d",
+    "checksum": "5a1e29fc08603b700cb801c1a00a69880396a7aca2df2bc1e905ccd51dacdd0c",
     "risks": [
       "DROP",
       "ALTER TABLE DROP"
     ],
-    "reason": "Replaces the staff-permission and payment-line kind CHECK constraints under the same names in the same transaction, each with the same values plus one (payments.price.change, supplement). Adds three nullable columns with one CHECK to app.payments, a rule in private.check_payment_lines that applies only when those columns are set, and one function for gymtrack_runtime. No row, column or table is removed or rewritten. The previous API never sets the new columns and ignores a permission it does not know, so its payments and roles keep working."
+    "reason": "Replaces the staff-permission and payment-line kind CHECK constraints under the same names in the same transaction, each with the same values plus one (payments.price.change, supplement). Adds three nullable columns with one CHECK to app.payments, a rule in private.check_payment_lines that applies only when those columns are set, and one function for gymtrack_runtime. No row, column or table is removed or rewritten. The previous API never sets the new columns, so its payments keep working. It ignores a permission it does not know, so roles keep their access, but it refuses to save a role with payments.price.change until the new API is back."
   }
 }

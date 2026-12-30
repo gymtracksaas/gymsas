@@ -179,6 +179,24 @@ describe('membership price changes on real PostgreSQL', () => {
     expect(again.body).not.toHaveProperty('priceChange');
   });
 
+  it.each([
+    { final: '250.00', held: '25000', movements: [25000, 5000], cashReturn: { status: 'none', dueMinor: '0' } },
+    { final: '350.00', held: '35000', movements: [35000], cashReturn: { status: 'pending', dueMinor: '5000' } },
+  ])('replaces a cancelled payment of $final at the normal price', async ({ final, held, movements, cashReturn }) => {
+    const gym = await createGym(admin);
+    const { receipt } = await register(gym, { priceChange: { price: final, reason: REASON } });
+    await send(gym, `/payments/${receipt.paymentId}/reversals`, { reason: 'Erreur' }).expect(201);
+    const { body } = await send(gym, `/payments/${receipt.paymentId}/replacements`,
+      { planId: gym.plan, price: '300.00', heldMinor: held, ...DATES }).expect(201);
+    expect(body).toMatchObject({
+      payment: { amountMinor: '30000', periodState: 'paid' },
+      replaced: { amountMinor: held, priceChange: { originalMinor: '30000', finalMinor: held }, cashReturn },
+    });
+    expect(body.payment).not.toHaveProperty('priceChange');
+    const cash = await admin`SELECT amount_minor::int AS amount FROM app.cash_movements WHERE organization_id = ${gym.org} ORDER BY recorded_at`;
+    expect(cash.map(({ amount }) => amount)).toEqual(movements);
+  });
+
   it('AC3 and AC7 refuse a missing reason and a price that is not above 0, without saving anything', async () => {
     const gym = await createGym(admin);
     const key = randomUUID();

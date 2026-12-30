@@ -3,7 +3,7 @@ BEGIN;
 SET LOCAL lock_timeout = '5s';
 SET LOCAL statement_timeout = '30s';
 
-LOCK TABLE app.payments, app.payment_lines, app.staff_role_permissions IN ACCESS EXCLUSIVE MODE;
+LOCK TABLE app.staff_role_permissions, app.payments, app.payment_lines IN ACCESS EXCLUSIVE MODE;
 
 ALTER TABLE app.staff_role_permissions
   DROP CONSTRAINT staff_role_permissions_key_check;
