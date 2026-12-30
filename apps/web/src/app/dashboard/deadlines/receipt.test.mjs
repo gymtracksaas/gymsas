@@ -260,3 +260,15 @@ test("a receipt with an offer shows its name and the reduction, in the three lan
   }
   assert.throws(() => parseReceiptSummary({ ...receipt, offer: { name: " ", originalMinor: "35000" } }));
 });
+
+test("insurance receipts show exact separate cash and never imply a deferred membership is paid", () => {
+  const insurance = { priceMinor: "10000", kind: "yearly", startsOn: "2026-11-01", endsOn: "2027-10-31", membershipPaid: false };
+  const standalone = parseReceiptSummary({ ...receipt, amountMinor: "10000", insurance });
+  assert.match(receiptText(standalone), /Assurance.*100/);
+  assert.match(receiptText(standalone), /Non encaissé dans ce reçu/);
+  assert.equal(receiptRenewalFrom(standalone, "registration"), undefined);
+  assert.throws(() => parseReceiptSummary({ ...receipt, amountMinor: "30000", insurance }));
+  const mixed = parseReceiptSummary({ ...receipt, amountMinor: "40000", insurance: { ...insurance, membershipPaid: true } });
+  assert.match(receiptText(mixed), /Abonnement.*300/);
+  assert.equal(mixed.amountMinor, "40000");
+});

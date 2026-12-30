@@ -313,6 +313,113 @@ describe('payment lines on real PostgreSQL', () => {
     expect(await linesOf(admin, payment)).toEqual(before);
   });
 
+  it('quotes before collecting required insurance, preserves free and unpaid membership semantics, and repeats safely', async () => {
+    const gym = await createGym(admin);
+    const old = await send(gym, '/members/register-and-collect', registration(gym, 'later')).expect(201);
+    await admin`INSERT INTO app.organization_insurance_settings(organization_id,enabled,kind,price_minor,required)
+      VALUES (${gym.org},true,'yearly',10000,true)`;
+    const confirm = async (body: object, expectedMinor: string) => {
+      const key = randomUUID();
+      const preview = await send(gym, '/members/register-and-collect', { ...body, includeInsurance: false }, key).expect(200);
+      const confirmation = preview.body.membershipChanged.insuranceConfirmation;
+      expect(confirmation.quote.totalMinor).toBe(expectedMinor);
+      expect(confirmation.insurance).toMatchObject({ required: true, selected: true, priceMinor: '10000' });
+      const request = { ...body, includeInsurance: true, insuranceVersion: confirmation.version };
+      const saved = await send(gym, '/members/register-and-collect', request, key).expect(201);
+      const replayed = await send(gym, '/members/register-and-collect', request, key).expect(201);
+      expect(replayed.body.receipt.paymentId).toBe(saved.body.receipt.paymentId);
+      expect(saved.body.receipt.amountMinor).toBe(expectedMinor);
+      return saved.body;
+    };
+    const paid = await confirm(registration(gym, 'cash', { lastName: 'Paid' }), '40000');
+    const free = await confirm(registration(gym, 'cash', { lastName: 'Free', planId: gym.free, price: '0.00' }), '10000');
+    const later = await confirm(registration(gym, 'later', { lastName: 'Later' }), '10000');
+    expect(paid.receipt.insurance.membershipPaid).toBe(true);
+    expect(free.receipt.insurance.membershipPaid).toBe(false);
+    expect(later.receipt.insurance.membershipPaid).toBe(false);
+    expect(await linesOf(admin, paid.receipt.paymentId)).toMatchObject([{ kind: 'membership', amount: '30000' }, { kind: 'insurance', amount: '10000' }]);
+    for (const row of [free, later]) expect(await linesOf(admin, row.receipt.paymentId)).toMatchObject([{ kind: 'insurance', amount: '10000' }]);
+    expect(await admin`SELECT membership_period_id AS period FROM app.period_settlements WHERE organization_id = ${gym.org}`)
+      .toEqual([{ period: paid.periodId }]);
+    const renewed = await send(gym, `/membership-deadlines/${paid.membership.id}/renewal`, {
+      planId: gym.paid, price: '300.00', payment: 'cash', ...NEXT_DATES, includeInsurance: false,
+    }).expect(201);
+    expect(renewed.body.receipt.amountMinor).toBe('30000');
+    expect(renewed.body.receipt.insurance).toBeUndefined();
+    const payable = await memberApi(app, gym.owner, gym.org).get(`/membership-periods/${old.body.periodId}/checkout`).expect(200);
+    expect(payable.body.period.insuranceDue).toBe(true);
+    expect(payable.body.quote.totalMinor).toBe('30000');
+    const previousDebt = await send(gym, '/payments', { periodId: old.body.periodId, amountMinor: '30000' }).expect(201);
+    expect(previousDebt.body.amountMinor).toBe('30000');
+    expect((await memberApi(app, gym.owner, gym.org).get('/members?insurance=due&include=membership-summary&limit=10&offset=0').expect(200)).body.items
+      .map((member: { id: string }) => member.id)).toContain(old.body.member.id);
+    const standaloneKey = randomUUID();
+    const standaloneRequest = { memberId: old.body.member.id, siteId: gym.casa };
+    const standalone = await send(gym, '/payments/insurance', standaloneRequest, standaloneKey).expect(200);
+    expect(standalone.body.quote).toMatchObject({ priceMinor: '10000' });
+    const confirmed = { ...standaloneRequest, quoteVersion: standalone.body.quote.version };
+    const collected = await send(gym, '/payments/insurance', confirmed, standaloneKey).expect(201);
+    expect((await send(gym, '/payments/insurance', confirmed, standaloneKey).expect(201)).body.receipt).toEqual(collected.body.receipt);
+    expect(await linesOf(admin, collected.body.receipt.paymentId)).toMatchObject([{ kind: 'insurance', amount: '10000' }]);
+    const ledger = await memberApi(app, gym.owner, gym.org).get('/payments?view=ledger&limit=20&offset=0').expect(200);
+    expect(ledger.body.items).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: collected.body.receipt.paymentId, membershipId: null, insuranceAmountMinor: '10000' }),
+      expect.objectContaining({ id: paid.receipt.paymentId, insuranceAmountMinor: '10000' }),
+    ]));
+  });
+
+  it('collects required insurance atomically through the scoped runtime, without paying a deferred membership', async () => {
+    const [gym, other] = await Promise.all([createGym(admin), createGym(admin)]);
+    const [cash, later, forbidden] = await Promise.all([createPeriod(admin, gym), createPeriod(admin, gym), createPeriod(admin, gym, gym.rabat)]);
+    await admin`INSERT INTO app.organization_insurance_settings(organization_id,enabled,kind,price_minor,required)
+      VALUES (${gym.org},true,'yearly',10000,true)`;
+    const [clock] = await admin<{ today: string }[]>`SELECT (now() AT TIME ZONE 'Africa/Casablanca')::date::text AS today`;
+    if (!clock) throw new Error('Missing calendar day');
+    const window = insuranceWindow('yearly', { paidOn: clock.today, membershipStartsOn: DATES.startDate });
+    const collect = async (actor: string, target: typeof cash, paid: boolean, site = gym.casa, price = '10000') => {
+      const id = randomUUID();
+      const [result] = await database.withIdentityWrite(actor, tx => tx.execute<{ status: string }>(sql`
+        SELECT private.record_insurance_collection(${gym.org}::uuid,${target.member}::uuid,${site}::uuid,
+          ${id}::uuid,${target.period}::uuid,${paid},'yearly',${price}::bigint,
+          ${window.startsOn}::date,${window.endsOn}::date,NULL::bigint,NULL::text) AS status`));
+      return { id, status: result?.status };
+    };
+    const limited = randomUUID();
+    const limitedRole = randomUUID();
+    const limitedStaff = randomUUID();
+    await admin`INSERT INTO auth.users(id) VALUES (${limited})`;
+    await admin`INSERT INTO app.staff_roles(id,organization_id,name,catalog_version) VALUES (${limitedRole},${gym.org},'Sans caisse',1)`;
+    await admin`INSERT INTO app.staff_role_permissions(staff_role_id,permission_key) VALUES (${limitedRole},'members.read')`;
+    await admin`INSERT INTO app.staff_memberships(id,organization_id,auth_user_id,role,custom_role_id)
+      VALUES (${limitedStaff},${gym.org},${limited},NULL,${limitedRole})`;
+    await admin`INSERT INTO app.site_assignments(organization_id,staff_membership_id,site_id)
+      VALUES (${gym.org},${limitedStaff},${gym.casa})`;
+    expect((await collect(limited, cash, true)).status).toBe('denied');
+    await memberApi(app, limited, gym.org).post('/payments/insurance').set('Idempotency-Key', randomUUID())
+      .send({ memberId: cash.member, siteId: gym.casa }).expect(403);
+    expect((await collect(other.owner, cash, true)).status).toBe('denied');
+    expect((await collect(gym.manager, forbidden, true, gym.rabat)).status).toBe('denied');
+    expect((await collect(gym.owner, cash, true, gym.casa, '9999')).status).toBe('conflict');
+    const paid = await collect(gym.manager, cash, true);
+    expect(paid.status).toBe('recorded');
+    expect(await linesOf(admin, paid.id)).toMatchObject([
+      { kind: 'membership', amount: '30000', period: cash.period }, { kind: 'insurance', amount: '10000', period: null },
+    ]);
+    expect((await collect(gym.owner, cash, true)).status).toBe('conflict');
+    const unpaid = await collect(gym.manager, later, false);
+    expect(unpaid.status).toBe('recorded');
+    expect(await linesOf(admin, unpaid.id)).toMatchObject([{ kind: 'insurance', amount: '10000', period: null }]);
+    expect(await admin`SELECT membership_period_id AS period FROM app.period_settlements WHERE organization_id = ${gym.org}`)
+      .toEqual([{ period: cash.period }]);
+    expect(await paymentsAndLines(admin, gym)).toEqual({ payments: 2, lines: 3 });
+    await admin`INSERT INTO app.payment_reversals(organization_id,payment_id,reversed_by_auth_user_id,reason)
+      VALUES (${gym.org},${unpaid.id},${gym.owner},'Erreur')`;
+    expect(await admin`SELECT cancelled_at IS NOT NULL AS cancelled FROM app.member_insurance_periods WHERE payment_id = ${unpaid.id}`)
+      .toEqual([{ cancelled: true }]);
+    expect(await admin`SELECT membership_period_id AS period FROM app.period_settlements WHERE organization_id = ${gym.org}`)
+      .toEqual([{ period: cash.period }]);
+  });
+
   it('AC11 shows the lines to the current owner only and lets nobody write them', async () => {
     const [gym, other] = [await createGym(admin), await createGym(admin)];
     const { member, period } = await createPeriod(admin, gym);

@@ -5,7 +5,7 @@ import { memberResponseValidator, type Member } from "./contracts.ts";
 
 const PROFILE_REMINDERS_LIMIT = 5;
 
-export type MemberProfile = Member & { reminders: Reminder[] | null; insuranceHistory?: InsuranceHistory };
+export type MemberProfile = Member & { reminders: Reminder[] | null; insuranceHistory?: InsuranceHistory; insuranceEnabled?: boolean };
 
 export function memberProfileValidator(organizationId: string, memberId: string): ResponseValidator<MemberProfile> {
   const validateMember = memberResponseValidator(organizationId, memberId);
@@ -14,8 +14,10 @@ export function memberProfileValidator(organizationId: string, memberId: string)
     const record = value as Record<string, unknown>;
     const reminders = record.reminders ?? null;
     const insurance = record.insuranceHistory === undefined ? {} : { insuranceHistory: parseInsuranceHistory(record.insuranceHistory) };
-    if (reminders === null) return { ...member, ...insurance, reminders };
+    if (record.insuranceEnabled !== undefined && typeof record.insuranceEnabled !== "boolean") throw new Error("Invalid insurance availability");
+    const insuranceEnabled = record.insuranceEnabled === undefined ? {} : { insuranceEnabled: record.insuranceEnabled };
+    if (reminders === null) return { ...member, ...insurance, ...insuranceEnabled, reminders };
     if (!Array.isArray(reminders) || reminders.length > PROFILE_REMINDERS_LIMIT) throw new Error("Invalid member reminders");
-    return { ...member, ...insurance, reminders: reminders.map(parseReminder) };
+    return { ...member, ...insurance, ...insuranceEnabled, reminders: reminders.map(parseReminder) };
   };
 }

@@ -29,6 +29,10 @@ function receiptSiteId() {
     ), ${memberships.siteId}) END`;
 }
 
+export type ReceiptInsurance = {
+  priceMinor: string; kind: 'once' | 'yearly' | 'calendar'; startsOn: string; endsOn: string | null; membershipPaid: boolean;
+};
+
 export type CashReceipt = {
   membershipId: string;
   paymentId: string | null;
@@ -52,6 +56,7 @@ export type CashReceipt = {
   recordedAt: string;
   priceChange?: PaidPrices;
   offer?: PaidOffer;
+  insurance?: ReceiptInsurance;
 };
 
 export function buildImmediateCashReceipt(input: {
@@ -68,9 +73,14 @@ export function buildImmediateCashReceipt(input: {
   plan: { id: string; name: string; durationMonths: number };
   membership: { id: string; startDate: string; endDate: string };
   period: { status: string; createdAt: Date; offer?: PaidOffer };
-  payment: { id: string; amountMinor: string | bigint; recordedAt: Date; priceChange?: PaidPrices } | null;
+  payment: { id: string; amountMinor: string | bigint; recordedAt: Date; priceChange?: PaidPrices;
+    insurance?: Omit<ReceiptInsurance, 'membershipPaid'>; membershipPaid?: boolean } | null;
 }): CashReceipt {
-  const exempt = input.period.status === 'exempt';
+  const insurance = input.payment?.insurance && {
+    priceMinor: input.payment.insurance.priceMinor, kind: input.payment.insurance.kind,
+    startsOn: input.payment.insurance.startsOn, endsOn: input.payment.insurance.endsOn, membershipPaid: input.payment.membershipPaid === true,
+  };
+  const exempt = input.period.status === 'exempt' && !insurance;
   return {
     membershipId: input.membership.id,
     paymentId: exempt ? null : input.payment?.id ?? null,
@@ -95,7 +105,8 @@ export function buildImmediateCashReceipt(input: {
     currency: 'MAD',
     recordedAt: (exempt || !input.payment ? input.period.createdAt : input.payment.recordedAt).toISOString(),
     ...(!exempt && input.payment?.priceChange ? { priceChange: input.payment.priceChange } : {}),
-    ...(!exempt && input.payment && input.period.offer ? { offer: input.period.offer } : {}),
+    ...(!exempt && input.payment && input.period.offer && (!insurance || insurance.membershipPaid) ? { offer: input.period.offer } : {}),
+    ...(insurance ? { insurance } : {}),
   };
 }
 
@@ -104,7 +115,11 @@ export function currentPeriodFirst() {
 }
 
 export async function readCashResult(tx: DatabaseTransaction, scope: CustomerScope,
-  membershipId: string) {
+  membershipId: string, insuranceOnly = false) {
+  const standaloneInsurance = sql`(${payments}.customer_id = ${memberships.customerId}
+    AND EXISTS (SELECT 1 FROM app.member_insurance_periods insurance
+      WHERE insurance.organization_id = ${memberships.organizationId}
+        AND insurance.source_period_id = ${membershipPeriods.id} AND insurance.payment_id = ${payments.id}))`;
   const [row] = await tx.select({
     membership: memberships,
     member: customers,
@@ -114,6 +129,11 @@ export async function readCashResult(tx: DatabaseTransaction, scope: CustomerSco
     payment: { id: payments.id, amountMinor: payments.amountMinor, recordedAt: payments.recordedAt },
     priceChange: paidPricesColumn(),
     offer: paidOfferColumn(),
+    insurance: sql<ReceiptInsurance | null>`(SELECT jsonb_build_object(
+      'priceMinor', insurance.price_minor::text, 'kind', insurance.kind, 'startsOn', insurance.starts_on::text,
+      'endsOn', insurance.ends_on::text, 'membershipPaid', ${payments.membershipPeriodId} IS NOT NULL)
+      FROM app.member_insurance_periods insurance WHERE insurance.organization_id = ${memberships.organizationId}
+        AND insurance.payment_id = ${payments.id})`,
   }).from(memberships)
     .innerJoin(customers, and(customerPredicate(scope, customers), eq(customers.id, memberships.customerId)))
     .innerJoin(membershipPlans, and(eq(membershipPlans.organizationId, memberships.organizationId),
@@ -121,18 +141,18 @@ export async function readCashResult(tx: DatabaseTransaction, scope: CustomerSco
     .leftJoin(membershipPeriods, and(customerPredicate(scope, membershipPeriods),
       eq(membershipPeriods.membershipId, memberships.id)))
     .leftJoin(payments, and(eq(payments.organizationId, memberships.organizationId),
-      eq(payments.membershipPeriodId, membershipPeriods.id)))
+      insuranceOnly ? standaloneInsurance : sql`(${eq(payments.membershipPeriodId, membershipPeriods.id)} OR ${standaloneInsurance})`))
     .leftJoin(sites, and(eq(sites.organizationId, memberships.organizationId), eq(sites.id, receiptSiteId())))
     .where(and(customerPredicate(scope, memberships), eq(memberships.id, membershipId)))
     .orderBy(...currentPeriodFirst(), asc(payments.recordedAt), asc(payments.id))
     .limit(1);
   if (!row) throw new CustomerDomainError('NOT_FOUND');
-  const { membership, member, site, plan, period, payment, priceChange, offer } = row;
+  const { membership, member, site, plan, period, payment, priceChange, offer, insurance } = row;
   if (!period) conflict();
   const siteName = site.name
     ?? (payment ? (await readReceiptDetails(tx, scope.organizationId, [payment.id])).get(payment.id)?.siteName : undefined);
   if (siteName === undefined) throw new CustomerDomainError('NOT_FOUND');
-  const exempt = period.status === 'exempt';
+  const exempt = period.status === 'exempt' && !insurance;
   const receipt: CashReceipt = {
     membershipId: membership.id,
     paymentId: exempt ? null : payment?.id ?? null,
@@ -151,7 +171,8 @@ export async function readCashResult(tx: DatabaseTransaction, scope: CustomerSco
     currency: 'MAD',
     recordedAt: (exempt || !payment ? period.createdAt : payment.recordedAt).toISOString(),
     ...(priceChange ? { priceChange } : {}),
-    ...(payment && offer ? { offer } : {}),
+    ...(payment && offer && (!insurance || insurance.membershipPaid) ? { offer } : {}),
+    ...(insurance ? { insurance } : {}),
   };
   return { membership, member, periodId: period.id, receipt };
 }

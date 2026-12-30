@@ -21,7 +21,7 @@ import {
   type Reminder,
   type ReminderKind,
 } from '../member-reminders/member-reminders.js';
-import { insuranceSummaryColumn, insuranceHistoryColumn, type InsuranceHistory, type WithInsuranceSummary } from '../insurance/insurance-read.js';
+import { insuranceSummaryColumn, insuranceHistoryColumn, insuranceDuePredicate, type InsuranceHistory, type WithInsuranceSummary } from '../insurance/insurance-read.js';
 import { memberArchived } from './member-archive.js';
 import { requireMemberSite } from './member-site-access.js';
 import { memberPageQuery, showsFirstPageOnly, type MemberMatchReason } from './member-search.js';
@@ -88,8 +88,9 @@ export class MembersReadService {
         if (query.siteId !== undefined) filters.push(eq(customers.siteId, query.siteId));
         if (query.status !== undefined) filters.push(eq(customers.status, query.status));
         if (query.coverage === 'none') filters.push(noMembershipPredicate());
+        if (query.insurance === 'due') filters.push(insuranceDuePredicate());
         const summary = query.include !== undefined && readsSummary;
-        const insurance = query.include === 'search';
+        const insurance = query.include === 'search' || query.insurance === 'due';
         const rows = await memberPageQuery(tx, filters, query, {
           ...(summary ? { membershipSummary: membershipSummaryColumn() } : {}),
           ...(insurance ? { insuranceSummary: insuranceSummaryColumn() } : {}),
@@ -147,7 +148,7 @@ export class MembersReadService {
   }
 
   private async findMember(tx: DatabaseTransaction, scope: CustomerScope, memberId: string, readsSummary: boolean, readsInsurance: boolean, insuranceAfterId: string | undefined):
-    Promise<Member & WithMembershipSummary & WithInsuranceSummary & { insuranceHistory?: InsuranceHistory }> {
+    Promise<Member & WithMembershipSummary & WithInsuranceSummary & { insuranceHistory?: InsuranceHistory; insuranceEnabled?: boolean }> {
     const chosen = and(customerPredicate(scope, customers), eq(customers.id, memberId));
     if (!readsSummary && !readsInsurance) {
       const [row] = await tx.select().from(customers).where(chosen);
@@ -157,11 +158,13 @@ export class MembersReadService {
     const [row] = await tx.select({ customer: customers,
       membershipSummary: readsSummary ? membershipSummaryColumn() : sql<null>`NULL::jsonb`,
       insuranceSummary: readsInsurance ? insuranceSummaryColumn() : sql<null>`NULL::jsonb`,
-      insuranceHistory: readsInsurance ? insuranceHistoryColumn(insuranceAfterId, scope.role === 'owner') : sql<null>`NULL::jsonb` })
+      insuranceHistory: readsInsurance ? insuranceHistoryColumn(insuranceAfterId, scope.role === 'owner') : sql<null>`NULL::jsonb`,
+      insuranceEnabled: readsInsurance ? sql<boolean>`EXISTS (SELECT 1 FROM app.organization_insurance_settings insurance
+        WHERE insurance.organization_id = customers.organization_id AND insurance.enabled)` : sql<null>`NULL::boolean` })
       .from(customers).where(chosen);
     if (!row) throw new CustomerDomainError('NOT_FOUND');
     return { ...toMember(row.customer), ...(readsSummary ? { membershipSummary: row.membershipSummary } : {}),
-      ...(readsInsurance && row.insuranceSummary !== null && row.insuranceHistory !== null ? { insuranceSummary: row.insuranceSummary, insuranceHistory: row.insuranceHistory } : {}) };
+      ...(readsInsurance && row.insuranceSummary !== null && row.insuranceHistory !== null ? { insuranceSummary: row.insuranceSummary, insuranceHistory: row.insuranceHistory, ...(row.insuranceEnabled === true ? { insuranceEnabled: true } : {}) } : {}) };
   }
 
   async lastReminderForRequest(

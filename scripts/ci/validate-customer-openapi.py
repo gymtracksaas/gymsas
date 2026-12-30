@@ -289,7 +289,7 @@ def validate_customer():
     check(params("/announcements/{id}/readers", "get") == ["limit", "offset"], "announcement reader query keys")
     check(params("/history", "get") == ["actorAuthUserId", "afterId", "beforeId", "category", "from", "limit", "member", "siteId", "to"],
           "history query keys")
-    check(params("/members", "get") == ["afterId", "archived", "coverage", "include", "limit", "offset", "q", "siteId", "status"],
+    check(params("/members", "get") == ["afterId", "archived", "coverage", "include", "insurance", "limit", "offset", "q", "siteId", "status"],
           f"member list query keys: {params('/members', 'get')}")
     check(params("/members/auto-archive/upcoming", "get") == ["after", "limit"],
           "auto archive upcoming query keys")

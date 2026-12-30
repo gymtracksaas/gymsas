@@ -41,3 +41,16 @@ export function insuranceHistoryColumn(afterId: string | undefined, showPayment:
       ORDER BY insurance.starts_on DESC, insurance.id DESC LIMIT ${HISTORY_LIMIT + 1}) AS page
   )`;
 }
+
+export function insuranceDuePredicate(): SQL {
+  return sql`EXISTS (SELECT 1 FROM app.organization_insurance_settings settings
+      WHERE settings.organization_id = customers.organization_id AND settings.enabled)
+    AND customers.status = 'active' AND customers.archived_at IS NULL
+    AND NOT EXISTS (
+      SELECT 1 FROM app.member_insurance_periods insurance
+      JOIN app.sites site ON site.organization_id = insurance.organization_id AND site.id = customers.site_id
+      WHERE insurance.organization_id = customers.organization_id AND insurance.customer_id = customers.id
+        AND insurance.cancelled_at IS NULL AND insurance.starts_on <= (now() AT TIME ZONE site.timezone)::date
+        AND (insurance.ends_on IS NULL OR insurance.ends_on > (now() AT TIME ZONE site.timezone)::date + 30)
+    )`;
+}

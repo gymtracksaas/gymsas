@@ -90,7 +90,7 @@ async function readCheckout(input: unknown, signal: AbortSignal) {
       const row = record(payload.period);
       if (row.id !== id) throw Error("Wrong period");
       return { period: checkoutPeriod({ timeZone: row.timezone, amount: row.priceMinor, from: row.startsOn, until: row.endsOnExclusive,
-        paymentId: row.paymentId, state: row.state }), receipt: payload.receipt, ...quoteField(payload.quote) };
+        paymentId: row.paymentId, state: row.state, insuranceDue: row.insuranceDue, memberId: row.memberId }), receipt: payload.receipt, ...quoteField(payload.quote) };
     },
   });
   if (!period.ok) return message(period);

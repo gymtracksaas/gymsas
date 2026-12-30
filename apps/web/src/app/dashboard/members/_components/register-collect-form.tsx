@@ -25,6 +25,7 @@ import { useCheckoutWorkspace } from "../../deadlines/checkout-workspace";
 import { formatPrice, formatSiteDate, MOROCCO_TIME_ZONE } from "@/lib/format";
 import { membershipWindow, receiptLabels, siteToday } from "../../deadlines/receipt";
 import { PaymentChoiceField } from "../../_components/payment-choice";
+import { InsuranceChoice, useInsuranceChoice } from "../../_components/insurance-choice";
 import { MembershipChangedNotice, QuoteLines } from "../../_components/quote-detail";
 import { freePlanPaymentChoice, paymentSubmitLabel, priceFromMinor, type PaymentChoice } from "../../_lib/membership-payment";
 import { OfferChoiceField, useOfferChoice } from "../../_components/offer-choice";
@@ -177,6 +178,7 @@ export function RegisterCollectForm({
   const plan = plans.find((item) => item.id === planId);
   const planChange = state.confirmedChange?.planId.toLowerCase() === planId.toLowerCase() ? state.confirmedChange : null;
   const changed = planChange?.startDate === draft.startDate ? planChange : null;
+  const insuranceChoice = useInsuranceChoice(changed?.insuranceConfirmation);
   const displayPrice = planChange?.price ?? plan?.price ?? "";
   const { offer, offers, pickOffer, quote } = useOfferChoice({ change: planChange, plan });
   const displayTotal = quote ? priceFromMinor(quote.totalMinor) : displayPrice;
@@ -207,13 +209,13 @@ export function RegisterCollectForm({
   if (!pinDemanded && (state.code === "CASH_CODE_REQUIRED" || state.code === "CASH_CODE_INVALID" || state.code === "CASH_CODE_LOCKED")) {
     setPinDemanded(true);
   }
-  const pinRequired = effectivePayment === "cash" && registerPinRequired({
+  const pinRequired = (insuranceChoice.selected && (cashPinRequired || pinDemanded)) || (effectivePayment === "cash" && registerPinRequired({
     cashPinRequired: cashPinRequired || pinDemanded,
     recoveryCode: state.code,
     recovery: activeRecovery,
     planPrice: displayPrice || null,
     payment: effectivePayment,
-  });
+  }));
   const setupNeeded = pinRequired && (!effectiveHasCashPin || activeRecovery === "required");
   const submittedAt = useRef<number | null>(null);
   useEffect(() => {
@@ -536,6 +538,8 @@ export function RegisterCollectForm({
         <input name="price" type="hidden" value={displayPrice} />
         <input name="endDate" type="hidden" value={displayEnd} />
         <input name="quoteVersion" type="hidden" value={quote?.version ?? ""} />
+        <input name="includeInsurance" type="hidden" value={String(insuranceChoice.fields.includeInsurance)} />
+        <input name="insuranceVersion" type="hidden" value={insuranceChoice.fields.insuranceVersion ?? ""} />
         <input name="offerId" type="hidden" value={offer?.id ?? ""} />
         {plan ? <OfferChoiceField canChangePrice={workspace?.canChangePrice === true} normalPrice={displayPrice} offer={offer} offers={offers} onPick={(offerId) => {
           pickOffer(offerId);
@@ -552,6 +556,7 @@ export function RegisterCollectForm({
         {changed && state.membershipChanged ? (
           <MembershipChangedNotice change={changed} total={displayTotal} offerOnly={onlyOffersChanged(changed, plan)} />
         ) : null}
+        <InsuranceChoice choice={insuranceChoice} canCollect={canCollect} disabled={pending || lookupPending || unresolved} />
         {plan ? <PaymentChoiceField canCollect={canCollect} disabled={pending || lookupPending || unresolved} free={free} onChange={setPayment} value={effectivePayment} /> : null}
         {priceOffered ? <PriceChangeField disabled={pending || lookupPending || unresolved} draft={priceDraft} onChange={setPriceDraft} problem={decision.problem} /> : null}
         {warning.duplicates ? (
@@ -588,8 +593,8 @@ export function RegisterCollectForm({
           Annuler
         </Link>
 
-        {warning.duplicates ? null : <Button variant="unstyled" className={FORM_SUBMIT_CLASS + " sm:w-auto"} disabled={!hydrated || !storageReady || pending || retryPending || lookupPending || unresolved || !plan || !effectivePayment || !decision.ready || planChange?.planActive === false} type="submit">
-          {pending ? "Enregistrement…" : recovering ? "Reprendre l’inscription précédente" : !decision.ready ? "Compléter le nouveau prix" : effectivePayment && displayTotal ? paymentSubmitLabel(effectivePayment, amountToPay, free) : "Choisir le paiement"}
+        {warning.duplicates ? null : <Button variant="unstyled" className={FORM_SUBMIT_CLASS + " sm:w-auto"} disabled={!hydrated || !storageReady || pending || retryPending || lookupPending || unresolved || !plan || !effectivePayment || !decision.ready || planChange?.planActive === false || (insuranceChoice.selected && !canCollect)} type="submit">
+          {pending ? "Enregistrement…" : recovering ? "Reprendre l’inscription précédente" : !decision.ready ? "Compléter le nouveau prix" : insuranceChoice.selected && insuranceChoice.current ? `Encaisser · ${formatPrice(priceFromMinor(insuranceChoice.current.quote.totalMinor))}` : effectivePayment && displayTotal ? paymentSubmitLabel(effectivePayment, amountToPay, free) : "Choisir le paiement"}
         </Button>}
       </div>
       {unresolved && attempt ? (

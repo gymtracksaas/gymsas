@@ -31,6 +31,7 @@ export type PaymentCorrection = {
 type CorrectionSource = {
   id: string;
   membershipPeriodId: string | null;
+  insuranceAmountMinor?: string;
   collectedSiteId: string;
   reversal: object | null;
   replacedByPaymentId: string | null;
@@ -52,7 +53,7 @@ export async function readCorrection(
   payment: CorrectionSource,
 ): Promise<PaymentCorrection> {
   const { organizationId } = scope;
-  const replaceable = payment.reversal !== null && payment.replacedByPaymentId === null && payment.membershipPeriodId !== null;
+  const replaceable = !payment.insuranceAmountMinor && payment.reversal !== null && payment.replacedByPaymentId === null && payment.membershipPeriodId !== null;
   const [row] = await tx.execute<CorrectionRow>(sql`
     WITH target AS (
       SELECT period.id, period.site_id, period.status, period.starts_on, period.ends_on_exclusive, period.price_minor,

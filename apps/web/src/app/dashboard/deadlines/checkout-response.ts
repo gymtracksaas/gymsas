@@ -52,9 +52,16 @@ function receipt(value: unknown) {
   return receiptFields(row, row.reversal !== null);
 }
 
+function membershipReceiptAmount(amount: string, insurance: unknown): { membershipAmount: string; insuranceAmountMinor?: string } {
+  if (insurance === undefined) return { membershipAmount: amount };
+  if (typeof insurance !== "string" || !/^[1-9][0-9]{0,11}$/.test(insurance) || BigInt(insurance) > BigInt(amount)) throw Error("Invalid insurance amount");
+  return { membershipAmount: (BigInt(amount) - BigInt(insurance)).toString(), insuranceAmountMinor: insurance };
+}
 function receiptFields(row: Record<string, unknown>, reversed: boolean) {
   const amount = string(row.amountMinor);
-  return { id: string(row.id), amount, receivedAt: string(row.receivedAt), reversed, ...paidPricesField(row.priceChange, amount, row.offer) };
+  const { membershipAmount, insuranceAmountMinor } = membershipReceiptAmount(amount, row.insuranceAmountMinor);
+  return { id: string(row.id), amount, receivedAt: string(row.receivedAt), reversed, ...paidPricesField(row.priceChange, membershipAmount, row.offer),
+    ...(insuranceAmountMinor ? { insuranceAmountMinor } : {}) };
 }
 
 interface ReceiptSite {
@@ -106,7 +113,7 @@ export function checkoutPeriod(value: unknown) {
   if (row.paymentId !== null && (typeof row.paymentId !== "string" || !safeId(row.paymentId))) {
     throw Error("Invalid period payment");
   }
-  return { timeZone: string(row.timeZone), amount: string(row.amount), from: string(row.from), until: string(row.until), paymentId: row.paymentId, state: string(row.state) };
+  return { timeZone: string(row.timeZone), amount: string(row.amount), from: string(row.from), until: string(row.until), paymentId: row.paymentId, state: string(row.state), ...(row.insuranceDue === true ? { insuranceDue: true as const } : {}), ...(row.insuranceDue === true && typeof row.memberId === "string" && safeId(row.memberId) ? { memberId: row.memberId } : {}) };
 }
 
 function failure(row: Record<string, unknown>) {
@@ -122,9 +129,11 @@ function checkoutReceipt(value: unknown) {
   if (typeof data.reversed !== "boolean") throw Error("Invalid receipt reversal status");
   const site = data.site ? record(data.site) : null;
   const amount = string(data.amount);
+  const { membershipAmount, insuranceAmountMinor } = membershipReceiptAmount(amount, data.insuranceAmountMinor);
   const saved: PaymentReceipt = {
     id: string(data.id), amount, receivedAt: string(data.receivedAt), reversed: data.reversed,
-    ...paidPricesField(data.priceChange, amount),
+    ...paidPricesField(data.priceChange, membershipAmount),
+    ...(insuranceAmountMinor ? { insuranceAmountMinor } : {}),
     ...(typeof data.receivedAtText === "string" ? { receivedAtText: data.receivedAtText } : {}),
     ...(site ? { site: { id: string(site.id), name: string(site.name) } } : {}),
   };

@@ -19,6 +19,7 @@ import { PaymentChoiceField } from "../../_components/payment-choice";
 import { CodeButton } from "../../deadlines/checkout-triggers";
 import { useCheckoutWorkspace } from "../../deadlines/checkout-workspace";
 import { membershipWindow } from "../../deadlines/receipt";
+import { InsuranceChoice, useInsuranceChoice } from "../../_components/insurance-choice";
 import { MembershipChangedNotice, QuoteLines } from "../../_components/quote-detail";
 import { freePlanPaymentChoice, paymentSubmitLabel, priceFromMinor, type PaymentChoice } from "../../_lib/membership-payment";
 import { OfferChoiceField, useOfferChoice } from "../../_components/offer-choice";
@@ -114,11 +115,13 @@ export function MembershipForm({ action, organizationId, siteId, sites, memberPi
   const priceOffered = !editing && Boolean(chosenPlan) && (workspace?.canChangePrice === true || priceDraft !== null) && effectivePayment === "cash" && !free && !offer;
   const decision = priceDecision(priceOffered ? priceDraft : null, displayPrice);
   const amountToPay = finalPrice(decision, displayTotal);
-  const pinShown = !editing && effectivePayment === "cash" && !free && (cashPinRequired || pinDemanded);
+  const insuranceChoice = useInsuranceChoice(changed?.insuranceConfirmation);
+  const pinShown = !editing && (insuranceChoice.selected || (effectivePayment === "cash" && !free)) && (cashPinRequired || pinDemanded);
   const complete = editing || (Boolean(chosenPlan) && Boolean(startDate) && Boolean(shownEndDate) && Boolean(effectivePayment) && decision.ready);
-  const ready = complete && samePlanChange?.planActive !== false && !memberOffers.loading;
+  const ready = complete && samePlanChange?.planActive !== false && !memberOffers.loading && (!insuranceChoice.selected || canCollect);
   const submitLabel = editing ? "Enregistrer l’abonnement"
     : locked ? "Vérifier le résultat"
+    : insuranceChoice.selected && insuranceChoice.current ? `Encaisser · ${formatPrice(priceFromMinor(insuranceChoice.current.quote.totalMinor))}`
     : complete && effectivePayment && displayTotal ? paymentSubmitLabel(effectivePayment, amountToPay, free)
     : decision.ready ? "Choisir le paiement" : "Compléter le nouveau prix";
   return <form ref={track} action={formAction} className="space-y-5">
@@ -150,12 +153,15 @@ export function MembershipForm({ action, organizationId, siteId, sites, memberPi
         <input name="endDate" type="hidden" value={shownEndDate} />
         <input name="price" type="hidden" value={displayPrice} />
         <input name="quoteVersion" type="hidden" value={quote?.version ?? ""} />
+        <input name="includeInsurance" type="hidden" value={String(insuranceChoice.fields.includeInsurance)} />
+        <input name="insuranceVersion" type="hidden" value={insuranceChoice.fields.insuranceVersion ?? ""} />
         <input name="offerId" type="hidden" value={offer?.id ?? ""} />
         <p>Fin de l’abonnement : <strong>{shownEndDate ? formatSiteDate(shownEndDate) : "À choisir"}</strong></p>
         <QuoteLines paid={decision.paid} quote={quote} />
         <p>Montant : <strong>{displayTotal ? formatPrice(amountToPay) : "À choisir"}{free ? " (Formule gratuite)" : ""}</strong></p>
       </div>}
     {changed && state.membershipChanged ? <MembershipChangedNotice change={changed} total={displayTotal} movedTo={currentSiteId === siteId ? undefined : siteName} offerOnly={onlyOffersChanged(changed, offeredPlan)} /> : null}
+    {editing ? null : <InsuranceChoice choice={insuranceChoice} canCollect={canCollect} disabled={locked} />}
     {editing ? null : <PaymentChoiceField canCollect={canCollect} disabled={!chosenPlan || !startDate} free={free} onChange={setPayment} value={effectivePayment} />}
     {priceOffered ? <PriceChangeField draft={priceDraft} onChange={setPriceDraft} problem={decision.problem} /> : null}
     </fieldset>

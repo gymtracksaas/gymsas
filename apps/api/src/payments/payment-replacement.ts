@@ -162,7 +162,7 @@ export async function replacePayment(
 ): Promise<PaymentReplacement | MembershipChanged> {
   const first = await readPayment(tx, scope, payload.paymentId);
   const { memberId, membershipPeriodId, reversal, replacedByPaymentId, collectedSiteId } = first;
-  if (!reversal || replacedByPaymentId !== null || memberId === null || membershipPeriodId === null) conflict();
+  if (first.insuranceAmountMinor || !reversal || replacedByPaymentId !== null || memberId === null || membershipPeriodId === null) conflict();
   const period = await payAgain(tx, scope, command, { payload, memberId, periodId: membershipPeriodId });
   if (isMembershipChanged(period)) return period;
   if (payload.heldMinor !== '0' && period.siteId !== collectedSiteId) conflict();

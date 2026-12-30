@@ -1338,6 +1338,14 @@ export async function inspectCatalog(tx, creatorContract = 'dev') {
             AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog']
             AND has_function_privilege('gymtrack_runtime', p.oid, 'EXECUTE')
             AND NOT has_function_privilege('gymtrack_archive', p.oid, 'EXECUTE'))
+          AND NOT (${history.some(row => row.version === '20261231073000')}
+            AND p.proname = 'record_insurance_collection'
+            AND pg_get_function_identity_arguments(p.oid) = 'p_organization_id uuid, p_member_id uuid, p_site_id uuid, p_payment_id uuid, p_period_id uuid, p_pay_membership boolean, p_kind text, p_price_minor bigint, p_starts_on date, p_ends_on date, p_changed_minor bigint, p_reason text'
+            AND p.pronargs = 12 AND p.pronargdefaults = 0 AND NOT p.proretset
+            AND p.prorettype = 'text'::regtype AND p.prosecdef AND p.provolatile = 'v'
+            AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog']
+            AND has_function_privilege('gymtrack_runtime', p.oid, 'EXECUTE')
+            AND NOT has_function_privilege('gymtrack_archive', p.oid, 'EXECUTE'))
           AND NOT (${history.some(row => row.version === '20261231013000')}
             AND p.proname = 'member_offers'
             AND pg_get_function_identity_arguments(p.oid) = 'p_organization_id uuid, p_site_id uuid, p_member_id uuid, p_new_membership_id uuid'

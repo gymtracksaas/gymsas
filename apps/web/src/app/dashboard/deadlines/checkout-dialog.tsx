@@ -31,6 +31,7 @@ import { onlyOffersChanged } from "../_lib/offers";
 import { PriceChangeField } from "../_components/price-change-field";
 import { finalPrice, PRICE_FORBIDDEN_MESSAGE, priceDecision, type PriceDraft } from "../_lib/price-change";
 import { dayAfter, type Quote, type QuoteChange } from "../_lib/quote";
+import { InsuranceChoice, useInsuranceChoice } from "../_components/insurance-choice";
 import { MembershipChangedNotice, QuoteChangedNotice, QuoteLines } from "../_components/quote-detail";
 
 type Loaded<F extends (...args: never[]) => Promise<unknown>> =
@@ -81,6 +82,7 @@ export default function CheckoutDialog({ capabilities, task, dismiss, onCloseAut
   const plan = options?.plans.find(item => item.id === planId);
   const planChange = changed?.planId.toLowerCase() === planId.toLowerCase() ? changed : null;
   const changedMatch = planChange?.startDate === start ? planChange : null;
+  const insuranceChoice = useInsuranceChoice(changedMatch?.insuranceConfirmation);
   const displayPrice = planChange?.price ?? plan?.price ?? "";
   const { offer, offers, pickOffer, quote: renewalQuote } = useOfferChoice({ change: planChange, plan });
   const displayTotal = renewalQuote ? priceFromMinor(renewalQuote.totalMinor) : displayPrice;
@@ -107,7 +109,7 @@ export default function CheckoutDialog({ capabilities, task, dismiss, onCloseAut
   const permissionDenied = recovery === "permission";
   const pinShown = !showCode && (
     (task.kind === "cash" && (cashPinRequired || pinFallback)) ||
-    (task.kind === "renew" && !!plan && !free && effectivePayment === "cash" && (cashPinRequired || pinFallback)) ||
+    (task.kind === "renew" && !!plan && (insuranceChoice.selected || (!free && effectivePayment === "cash")) && (cashPinRequired || pinFallback)) ||
     (task.kind === "settle" && !!settlement && !settleFree && effectivePayment === "cash" && (cashPinRequired || pinFallback)));
   const frozen = pending || (attempt !== undefined && !done) || !!lockedFields;
 
@@ -247,12 +249,13 @@ export default function CheckoutDialog({ capabilities, task, dismiss, onCloseAut
         if (operation === "renewal" && task.kind === "renew" && plan && end) {
           const chosenPayment = effectivePayment;
           if (!chosenPayment) return;
-          const active = attempt ?? (changedMatch
+          const candidate = (changedMatch
             ? { planId: changedMatch.planId, startDate: changedMatch.startDate, endDate: changedMatch.endDate, price: changedMatch.price, payment: chosenPayment,
               ...(renewalQuote ? { quoteVersion: renewalQuote.version } : {}),
               ...(decision.change ? { priceChange: decision.change } : {}),
               ...(offer ? { offerId: offer.id } : {}) }
             : captureRenewalAttempt({ ...plan, price: displayPrice, quote: renewalQuote }, start, chosenPayment, decision.change, offer?.id));
+          const active = attempt ?? (candidate ? { ...candidate, ...insuranceChoice.fields } : null);
           if (!active) return;
           if (attempt === undefined) setAttempt(active);
           const result = await renew(org, key, task.row.membershipId, active, pin);
@@ -315,7 +318,7 @@ export default function CheckoutDialog({ capabilities, task, dismiss, onCloseAut
 
   const timeZone = period?.timeZone ?? (summary ? capabilities.siteTimeZones[summary.site.id.toLowerCase()] : undefined) ?? MOROCCO_TIME_ZONE;
   const ready = !done && !memberGone && (showCode || (decision.ready && (!!canCollectPeriod ||
-    (task.kind === "renew" && !!plan && !!end && !!effectivePayment && (planChange === null || planChange.planActive)) ||
+    (task.kind === "renew" && !!plan && !!end && !!effectivePayment && (planChange === null || planChange.planActive) && (!insuranceChoice.selected || capabilities.canRenewWithCollect)) ||
     (task.kind === "settle" && !!settlement && !!effectivePayment && !importedSettlement))));
   const choiceReady = task.kind === "renew" ? !!plan && !!end : task.kind === "settle" ? !!settlement && !importedSettlement : false;
   const target = task.kind === "cash" ? task.row : null;
@@ -328,7 +331,8 @@ export default function CheckoutDialog({ capabilities, task, dismiss, onCloseAut
     receipt ? "Reçu d’encaissement" : "Confirmer l’encaissement";
   const submitLabel = showCode ? cashCodeCopy.save : lockedFields ? "Vérifier le résultat" : !decision.ready ? "Compléter le nouveau prix" :
     task.kind === "renew" || task.kind === "settle"
-      ? (effectivePayment && displayTotal && task.kind === "renew" ? paymentSubmitLabel(effectivePayment, amountToPay, free)
+      ? (task.kind === "renew" && insuranceChoice.selected && insuranceChoice.current ? `Encaisser · ${formatPrice(priceFromMinor(insuranceChoice.current.quote.totalMinor))}`
+        : effectivePayment && displayTotal && task.kind === "renew" ? paymentSubmitLabel(effectivePayment, amountToPay, free)
         : effectivePayment && settlePrice && task.kind === "settle" ? paymentSubmitLabel(effectivePayment, amountToPay, settleFree)
           : "Choisir le paiement")
       : "Confirmer les " + formatPrice(amountToPay);
@@ -342,7 +346,12 @@ export default function CheckoutDialog({ capabilities, task, dismiss, onCloseAut
       />
       {!showCode && task.kind === "cash" && period && <p className="mt-1 rounded-xl bg-muted px-4 py-3 text-sm text-muted-foreground tabular-nums">Espèces · <strong className="text-lg font-semibold text-foreground">{receipt ? formatMad(receipt.amount) : formatPrice(amountToPay)}</strong><br/>
         Du {formatSiteDate(period.from)} au {formatSiteDate(new Date(Date.parse(period.until + "T00:00:00Z") - 86400000).toISOString().slice(0,10))}</p>}
-      {!showCode && canCollectPeriod && !done && <div className="px-4 pt-3"><QuoteLines paid={decision.paid} quote={periodQuote} /></div>}
+      {!showCode && canCollectPeriod && !done && <div className="px-4 pt-3"><QuoteLines paid={decision.paid} quote={periodQuote} />
+        {period?.insuranceDue && task.kind === "cash" && period.memberId ? <p className="mt-2 text-sm">
+          Assurance à régler séparément. Le montant de cet abonnement ne change pas.{" "}
+          <Link href={`/dashboard/members/${period.memberId}?organization=${org}`} className="underline" prefetch={false}>Voir le membre</Link>
+        </p> : null}
+      </div>}
       {!showCode && task.kind === "settle" && settlement && <p className="mt-1 rounded-xl bg-muted px-4 py-3 text-sm text-muted-foreground tabular-nums">
         {formatPrice(summary ? priceFromMinor(summary.amountMinor) : amountToPay)} · du {formatSiteDate(settlement.startDate)} au {formatSiteDate(settlement.endDate)}
       </p>}
@@ -352,6 +361,7 @@ export default function CheckoutDialog({ capabilities, task, dismiss, onCloseAut
       </p>}
       {!showCode && summary && <ReceiptSummaryCard className="my-3" operation={task.kind === "renew" ? "renewal" : "late-payment"} receipt={summary} timeZone={timeZone} />}
       {!showCode && receipt?.priceChange && !summary && <div className="px-4 pt-3"><QuoteLines paid={receipt.priceChange} /></div>}
+      {!showCode && receipt?.insuranceAmountMinor && !summary && <p className="px-4 pt-3 text-sm">Assurance : <strong>{formatMad(receipt.insuranceAmountMinor)}</strong> · Abonnement : {formatMad((BigInt(receipt.amount) - BigInt(receipt.insuranceAmountMinor)).toString())}</p>}
       {!showCode && receipt && !summary && <p className="my-3 break-all text-sm tabular-nums">Reçu {receipt.id}<br/>{receipt.receivedAtText || formatSiteDateTime(receipt.receivedAt, timeZone)}</p>}
       {!showCode && sendable && <PrepareReceipt organizationId={org} membershipId={sendable.membershipId}
         onReady={membership => setSummary(collectionReceipt({ membership, target: sendable, payment: sendable.payment, period: sendable.period }))}
@@ -390,6 +400,7 @@ export default function CheckoutDialog({ capabilities, task, dismiss, onCloseAut
           {end && <QuoteLines paid={decision.paid} quote={renewalQuote} />}
           {end && <p>Montant : <strong>{formatPrice(amountToPay)}</strong> · Fin de validité le <strong>{formatSiteDate(end)}</strong></p>}
         </>}
+        {!showCode && task.kind === "renew" && !done && <InsuranceChoice choice={insuranceChoice} canCollect={capabilities.canRenewWithCollect} disabled={frozen} />}
         {!showCode && task.kind === "renew" && options && !done && plan && <PaymentChoiceField canCollect={capabilities.canRenewWithCollect}
           disabled={frozen || (planChange !== null && !planChange.planActive)} free={free} onChange={setPayment} value={effectivePayment} />}
         {!showCode && task.kind === "settle" && settlement && !done && !importedSettlement && <PaymentChoiceField canCollect={capabilities.canSettleWithCollect}

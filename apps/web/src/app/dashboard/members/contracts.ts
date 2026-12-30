@@ -171,7 +171,7 @@ export function memberFailureMessage(failure: CustomerFailure, code?: string): s
   }
 }
 
-const memberListFilterKeys = ["q", "siteId", "status", "coverage", "offset"] as const;
+const memberListFilterKeys = ["q", "siteId", "status", "coverage", "insurance", "offset"] as const;
 export type MemberListFilters = Partial<Record<(typeof memberListFilterKeys)[number], string | string[]>>;
 
 function memberNavigationQuery(organizationId: string, filters: MemberListFilters) {
