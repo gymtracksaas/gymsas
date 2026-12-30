@@ -13,6 +13,8 @@
     "app.membership_periods": "Coverage dates for each membership.",
     "app.membership_plans": "The gym's membership offers and prices.",
     "app.memberships": "Member enrolments and their status.",
+    "app.offer_plans": "Membership plans chosen for each offer.",
+    "app.offers": "Offers on membership plans with their reduction and dates.",
     "app.organization_cash_settings": "Cash policy setting only, without credentials.",
     "app.organization_message_texts": "The gym's WhatsApp templates.",
     "app.organizations": "The selected gym's business details.",

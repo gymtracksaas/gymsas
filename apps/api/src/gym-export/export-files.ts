@@ -94,6 +94,25 @@ export const exportFiles: readonly ExportFile[] = [
       ORDER BY plan.name, plan.id`,
   },
   {
+    name: 'promotions.csv',
+    columns: ['Nom', 'Pour', 'Formules', 'Prix spécial (MAD)', 'Réduction (MAD)', 'Réduction (%)', 'Premier jour', 'Dernier jour',
+      'Arrêtée le', 'Créée le'],
+    rows: (organizationId) => sql`
+      SELECT ${cells(sql`offer.name`,
+        choice(sql`offer.audience`, { new: 'Nouveaux membres', renewal: 'Renouvellements', all: 'Tous' }),
+        sql`(SELECT string_agg(plan.name, ', ' ORDER BY plan.name, plan.id) FROM app.offer_plans AS chosen
+          JOIN app.membership_plans AS plan
+            ON plan.organization_id = chosen.organization_id AND plan.id = chosen.membership_plan_id
+          WHERE chosen.organization_id = offer.organization_id AND chosen.offer_id = offer.id)`,
+        sql`CASE WHEN offer.reduction = 'price' THEN ${mad(sql`offer.amount_minor`)} END`,
+        sql`CASE WHEN offer.reduction = 'amount' THEN ${mad(sql`offer.amount_minor`)} END`,
+        sql`offer.percent_off`, sql`offer.starts_on`, sql`offer.ends_on`,
+        moment(sql`offer.stopped_at`, sql`gym.timezone`), moment(sql`offer.created_at`, sql`gym.timezone`))}
+      FROM app.offers AS offer ${joinGym(sql`offer`)}
+      WHERE offer.organization_id = ${organizationId}::uuid
+      ORDER BY offer.created_at, offer.id`,
+  },
+  {
     name: 'membres.csv',
     columns: ['Matricule', 'Nom complet', 'Prénom', 'Nom', 'Téléphone', 'E-mail', 'Site', 'État', 'Archivé le', 'Inscrit le'],
     rows: (organizationId) => sql`

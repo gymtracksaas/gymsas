@@ -69,6 +69,19 @@ describe('history file', () => {
     });
   });
 
+  it('writes the change of an offer in French', () => {
+    expect(cells({
+      action: 'offer.updated', category: 'plan', resourceType: 'offer', resourceId: siteId,
+      memberId: null, memberCode: null, liveMemberCode: null, memberName: null, targetName: null,
+      metadata: { name: 'Rentrée', changes: {
+        audience: { from: 'new', to: 'all' }, percentOff: { from: '20', to: null }, amountOff: { from: null, to: '50.00' },
+      } },
+    })).toMatchObject({
+      'Catégorie': 'Formules', 'Action': 'Offre modifiée', 'Élément': 'Rentrée',
+      'Détails': 'Pour : Nouveaux membres → Tous ; Réduction (MAD) : - → 50.00 ; Réduction (%) : 20 → -',
+    });
+  });
+
   it('names a changed personal field without its values', () => {
     const change = { from: '+212600000001', to: '+212600000002' };
     const line = cells({ metadata: { fields: ['phone', 'reason'] }, personal: { changes: { phone: change }, reason: 'Privé' } });

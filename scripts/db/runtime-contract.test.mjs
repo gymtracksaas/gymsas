@@ -329,6 +329,17 @@ selectedColumns['20261230183000'] = {
   'app.member_import_drafts': [...selectedColumns['20261230163000']['app.member_import_drafts'], 'prepared'],
 };
 selectedColumns['20261230213000'] = selectedColumns['20261230183000'];
+selectedColumns['20261230233000'] = {
+  ...selectedColumns['20261230213000'],
+  'app.offers': [
+    'id', 'organization_id', 'name', 'audience', 'reduction', 'amount_minor', 'percent_off', 'starts_on', 'ends_on',
+    'stopped_at', 'created_at',
+  ],
+  'app.offer_plans': ['organization_id', 'offer_id', 'membership_plan_id'],
+  'app.organization_setup_checklists': [
+    ...selectedColumns['20261230213000']['app.organization_setup_checklists'], 'skipped_offers',
+  ],
+};
 
 test('financial indexes and policy changes retain all reviewed column grants', () => {
   const before = reviewedSelectColumnsFor('20261212095226');

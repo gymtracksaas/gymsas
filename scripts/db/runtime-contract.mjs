@@ -317,6 +317,17 @@ reviewedSelectColumns['20261230183000'] = {
   'app.member_import_drafts': [...reviewedSelectColumns['20261230163000']['app.member_import_drafts'], 'prepared'],
 };
 reviewedSelectColumns['20261230213000'] = reviewedSelectColumns['20261230183000'];
+reviewedSelectColumns['20261230233000'] = {
+  ...reviewedSelectColumns['20261230213000'],
+  'app.offers': [
+    'id', 'organization_id', 'name', 'audience', 'reduction', 'amount_minor', 'percent_off', 'starts_on', 'ends_on',
+    'stopped_at', 'created_at',
+  ],
+  'app.offer_plans': ['organization_id', 'offer_id', 'membership_plan_id'],
+  'app.organization_setup_checklists': [
+    ...reviewedSelectColumns['20261230213000']['app.organization_setup_checklists'], 'skipped_offers',
+  ],
+};
 
 /**
  * The reviewed column-scoped SELECT pins of one catalog version.

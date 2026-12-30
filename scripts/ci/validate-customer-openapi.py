@@ -220,6 +220,7 @@ def validate_customer():
         "/announcements", "/announcements/count", "/announcements/history", "/announcements/recipients",
         "/announcements/{id}/withdraw", "/announcements/{id}/read", "/announcements/{id}/readers",
         "/membership-plans", "/membership-plans/{planId}",
+        "/offers", "/offers/{offerId}", "/offers/{offerId}/state",
         "/memberships", "/memberships/{membershipId}", "/memberships/record",
         "/memberships/coverage-batch", "/memberships/coverage-batch/preview",
         "/memberships/{membershipId}/settlement", "/memberships/{membershipId}/cancel-unpaid",
@@ -270,7 +271,7 @@ def validate_customer():
             if method in ("post", "patch", "put"):
                 check(op["requestBody"]["required"] is True,
                       f"{label}: requestBody not required")
-    check(ops == 58, f"expected 58 operations, found {ops}")
+    check(ops == 63, f"expected 63 operations, found {ops}")
 
     # --- query allowlists --------------------------------------------------------
     def params(path, method, location="query"):
@@ -280,7 +281,7 @@ def validate_customer():
             if resolve(p)["in"] == location
         )
 
-    for projected in ("/announcements", "/announcements/count", "/announcements/history", "/members", "/membership-plans", "/memberships", "/membership-deadlines", "/closures", "/history", "/message-texts", "/subscription"):
+    for projected in ("/announcements", "/announcements/count", "/announcements/history", "/members", "/membership-plans", "/offers", "/memberships", "/membership-deadlines", "/closures", "/history", "/message-texts", "/subscription"):
         check("X-Gymtrack-Workspace" in params(projected, "get", "header"),
               f"{projected} list must accept the workspace projection header")
 
@@ -308,6 +309,7 @@ def validate_customer():
     check(params("/members/{memberId}/last-reminder", "get") == ["kind"], "last reminder query keys")
     check(params("/membership-plans", "get") == ["isActive", "limit", "offset", "q"],
           f"plan list query keys: {params('/membership-plans', 'get')}")
+    check(params("/offers", "get") == ["limit", "offset", "siteId"], "offer list query keys")
     check(params("/memberships", "get") == ["effectiveStatus", "include", "limit", "memberId", "offset", "siteId", "status"],
           f"membership list query keys: {params('/memberships', 'get')}")
     check(params("/setup-checklist", "patch") == [], "setup checklist update accepts no query parameters")

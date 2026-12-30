@@ -21,6 +21,7 @@ import { visibleMembershipEntrySummary } from '../me/me.service.js';
 import { OwnerSubscriptionService } from '../gym-subscriptions/owner-subscription.service.js';
 import { cashSummaryPermission, FinancialReadService } from '../payments/financial-read.service.js';
 import { platformAdminEligibility } from '../platform-admin/platform-admin.service.js';
+import type { OptionalSetupStep } from '../setup-checklist/optional-steps.js';
 import { bindStaffAdminScope } from '../staff/staff-scope.js';
 import { isDatabaseTimeout, recordRequestMetric, runObservedDatabaseTransaction } from '../telemetry/telemetry.database.js';
 
@@ -348,6 +349,7 @@ type SetupChecklistRow = {
   plan: boolean;
   member: boolean;
   staff: boolean;
+  offers: boolean;
   payment: boolean;
 };
 
@@ -357,15 +359,16 @@ type SetupChecklist = {
     plan: boolean;
     member: boolean;
     staff: boolean;
+    offers: boolean;
     payment: boolean;
   };
-  skippedSteps: 'staff'[];
+  skippedSteps: OptionalSetupStep[];
 };
 
 async function readSetupChecklist(
   tx: DatabaseTransaction,
   organizationId: string,
-  skippedSteps: 'staff'[],
+  skippedSteps: OptionalSetupStep[],
 ): Promise<SetupChecklist> {
   const [row] = await tx.execute<SetupChecklistRow>(sql`
     SELECT
@@ -398,6 +401,11 @@ async function readSetupChecklist(
         LIMIT 1
       ) AS staff,
       EXISTS (
+        SELECT 1 FROM app.offers AS offer
+        WHERE offer.organization_id = ${organizationId}
+        LIMIT 1
+      ) AS offers,
+      EXISTS (
         SELECT 1 FROM app.payments AS payment
         WHERE payment.organization_id = ${organizationId}
         LIMIT 1
@@ -410,6 +418,7 @@ async function readSetupChecklist(
       plan: row.plan === true,
       member: row.member === true,
       staff: row.staff === true,
+      offers: row.offers === true,
       payment: row.payment === true,
     },
     skippedSteps,

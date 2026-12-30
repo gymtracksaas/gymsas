@@ -18,7 +18,7 @@ announcements and normal daily work (payments, paid registrations and renewals).
 | `payment` | `payment.reverse`, `payment.return`, `payment.replace`, `payment.price_changed` |
 | `staff` | `staff.created`, `staff_membership.deactivated`, `staff.assignment_changed`, `staff.cash_pin_reset` |
 | `role` | `staff_role.created`, `staff_role.permissions_updated` |
-| `plan` | `membership_plan.created`, `membership_plan.updated` |
+| `plan` | `membership_plan.created`, `membership_plan.updated`, `offer.created`, `offer.updated`, `offer.started`, `offer.stopped`, `offer.deleted` |
 | `site` | `site.created`, `site.updated` by the Owner |
 | `settings` | `settings.cash_pin_policy_updated`, `settings.message_text_updated`, `settings.message_text_restored`, `settings.data_exported` |
 
@@ -38,6 +38,9 @@ announcements and normal daily work (payments, paid registrations and renewals).
   personal value.
 - A WhatsApp text line names its message and language in `messageText`, never the text
   ([rules](memberships.md#whatsapp-message-texts)). `messageText` is null for other actions.
+- An offer line keeps the name of the offer, also after its deletion, and its old and new terms
+  in `changes`: `audience`, `offerPrice`, `amountOff`, `percentOff`, `startsOn`, `endsOn` and
+  `offerPlans` ([rules](offers.md#history)).
 - A cancelled member import keeps only its row counts (`totalRows`, `readyRows`,
   `duplicateRows`, `errorRows`, `skippedRows`, `correctedRows`) in `importSummary`. It never
   keeps a name, phone, email or corrected value ([rules](member-imports.md#history)).

@@ -1,8 +1,10 @@
 import { invalidRequest } from '../customer-domain/errors/customer-domain.error.js';
+import { enumValue } from '../customer-domain/validation/scalars.js';
+import { optionalSetupSteps, type OptionalSetupStep } from './optional-steps.js';
 
 type SetupChecklistUpdate =
   | { action: 'hide' | 'reopen' }
-  | { action: 'skip' | 'unskip'; step: 'staff' };
+  | { action: 'skip' | 'unskip'; step: OptionalSetupStep };
 
 const ALLOWED_KEYS = new Set(['action', 'step']);
 
@@ -23,8 +25,7 @@ export function parseSetupChecklistUpdate(body: unknown): SetupChecklistUpdate {
     return { action };
   }
   if (action === 'skip' || action === 'unskip') {
-    if (record.step !== 'staff') invalidRequest();
-    return { action, step: 'staff' };
+    return { action, step: enumValue(optionalSetupSteps)(record.step) };
   }
   invalidRequest();
 }

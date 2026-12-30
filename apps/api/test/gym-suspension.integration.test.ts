@@ -29,6 +29,7 @@ import { MembershipDeadlinesModule } from '../src/membership-deadlines/membershi
 import { MembershipPlansModule } from '../src/membership-plans/membership-plans.module.js';
 import { MembershipsModule } from '../src/memberships/memberships.module.js';
 import { MessageTextsModule } from '../src/message-texts/message-texts.module.js';
+import { OffersModule } from '../src/offers/offers.module.js';
 import { NotificationsModule } from '../src/notifications/notifications.module.js';
 import { PaymentsModule } from '../src/payments/payments.module.js';
 import { PlatformAdminModule } from '../src/platform-admin/platform-admin.module.js';
@@ -160,6 +161,10 @@ async function createGym(admin: Admin, name: string, options: CreateGymOptions =
     (${secondMember}, ${org}, ${site}, 'Membre', 'Deux', '+212600000102', 'active')`;
   await admin`INSERT INTO app.membership_plans(id, organization_id, name, duration_months, price)
     VALUES (${plan}, ${org}, 'Mensuel', 1, 250)`;
+  const offer = randomUUID();
+  await admin`INSERT INTO app.offers(id, organization_id, name, audience, reduction, percent_off)
+    VALUES (${offer}, ${org}, 'Rentrée', 'all', 'percent', 20)`;
+  await admin`INSERT INTO app.offer_plans(organization_id, offer_id, membership_plan_id) VALUES (${org}, ${offer}, ${plan})`;
   await admin`INSERT INTO app.memberships(id, organization_id, site_id, customer_id, membership_plan_id, start_date, end_date)
     VALUES (${membership}, ${org}, ${site}, ${member}, ${plan}, '2026-10-01', '2026-11-01')`;
   await admin`INSERT INTO app.membership_periods(
@@ -251,6 +256,8 @@ async function snapshotGym(admin: Admin, organizationId: string) {
     sites: await tableRows('sites'),
     customers: await tableRows('customers'),
     plans: await tableRows('membership_plans'),
+    offers: await tableRows('offers'),
+    offerPlans: await tableRows('offer_plans'),
     memberships: await tableRows('memberships'),
     periods: await tableRows('membership_periods'),
     payments: await tableRows('payments'),
@@ -322,6 +329,7 @@ describe('gym suspension integration', () => {
         MembershipsModule,
         MessageTextsModule,
         NotificationsModule,
+        OffersModule,
         PaymentsModule,
         ProfilePhotosModule,
         SetupChecklistModule,

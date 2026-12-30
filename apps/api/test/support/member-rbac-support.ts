@@ -28,6 +28,8 @@ import { MembershipDeadlinesService } from '../../src/membership-deadlines/membe
 import { RenewalService } from '../../src/membership-deadlines/renewal.service.js';
 import { MessageTextsController } from '../../src/message-texts/message-texts.controller.js';
 import { MessageTextsService } from '../../src/message-texts/message-texts.service.js';
+import { OffersController } from '../../src/offers/offers.controller.js';
+import { OffersService } from '../../src/offers/offers.service.js';
 import { MembershipPlansController } from '../../src/membership-plans/membership-plans.controller.js';
 import { MembershipPlansReadService } from '../../src/membership-plans/membership-plans-read.service.js';
 import { MembershipPlansWriteService } from '../../src/membership-plans/membership-plans-write.service.js';
@@ -144,6 +146,7 @@ export async function buildRbacTestApp(options: {
       PaymentsController,
       CashCommandController,
       MessageTextsController,
+      OffersController,
       StaffController,
       MeController,
     ],
@@ -162,6 +165,7 @@ export async function buildRbacTestApp(options: {
       { provide: MemberAutoArchiveService, useValue: new MemberAutoArchiveService(database, config) },
       { provide: MembershipDeadlinesService, useValue: new MembershipDeadlinesService(database, rollout) },
       { provide: MessageTextsService, useValue: new MessageTextsService(database, new CredentialGateService(database), rollout) },
+      { provide: OffersService, useValue: new OffersService(database, new CredentialGateService(database), rollout) },
       { provide: RenewalService, useValue: new RenewalService(database, rollout) },
       { provide: MembershipPlansReadService, useValue: new MembershipPlansReadService(database) },
       { provide: MembershipPlansWriteService, useValue: new MembershipPlansWriteService(database) },

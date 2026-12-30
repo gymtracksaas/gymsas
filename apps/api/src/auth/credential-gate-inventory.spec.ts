@@ -25,6 +25,7 @@ import { OwnerSubscriptionController } from '../gym-subscriptions/owner-subscrip
 import { AdminNotificationsController } from '../notifications/admin-notifications.controller.js';
 import { NotificationsController } from '../notifications/notifications.controller.js';
 import { MessageTextsController } from '../message-texts/message-texts.controller.js';
+import { OffersController } from '../offers/offers.controller.js';
 import { MembershipPlansController } from '../membership-plans/membership-plans.controller.js';
 import { MembershipsController } from '../memberships/memberships.controller.js';
 import { CashCommandController } from '../payments/cash-command.controller.js';
@@ -46,7 +47,7 @@ const controllers = [
   AccessCheckController, AnnouncementManagementController, AnnouncementsController, ClosuresController, DashboardOverviewController, MemberImportsController, MembersController, MembershipDeadlinesController, MembershipPlansController,
   MembershipsController, CashCommandController, MembershipPeriodsController, PaymentsController,
   SitesController, StaffRolesController, StaffController, ProfilePhotosController, SessionActivityController,
-  GymDetailsController, SetupChecklistController, GymExportController, GymHistoryController, MessageTextsController, NotificationsController, OwnerSubscriptionController,
+  GymDetailsController, SetupChecklistController, GymExportController, GymHistoryController, MessageTextsController, NotificationsController, OffersController, OwnerSubscriptionController,
 ];
 
 

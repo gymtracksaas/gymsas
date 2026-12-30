@@ -134,7 +134,7 @@ describe('setup checklist on real PostgreSQL', () => {
     expect(initial[0]?.[0]).toBe('workspace');
     expect(initial[1]).toEqual([
       'setupChecklist',
-      { steps: { gym: false, plan: false, member: false, staff: false, payment: false }, skippedSteps: [] },
+      { steps: { gym: false, plan: false, member: false, staff: false, offers: false, payment: false }, skippedSteps: [] },
     ]);
 
     const planId = randomUUID();
@@ -151,6 +151,8 @@ describe('setup checklist on real PostgreSQL', () => {
     await addStaff(otherGym, 'manager');
     expect((await dashboard(gym, gym.owner))[1]).toMatchObject(['setupChecklist', { steps: { staff: false } }]);
     await addStaff(gym, 'cashier');
+    await admin`INSERT INTO app.offers(id,organization_id,name,audience,reduction,percent_off)
+      VALUES (${randomUUID()},${gym.org},'Rentrée','all','percent',20)`;
     await admin`INSERT INTO app.memberships(id,organization_id,site_id,customer_id,membership_plan_id,start_date,end_date)
       VALUES (${membershipId},${gym.org},${gym.site},${customerId},${planId},CURRENT_DATE,CURRENT_DATE + 30)`;
     await admin`INSERT INTO app.membership_periods(id,organization_id,site_id,customer_id,membership_id,starts_on,ends_on_exclusive,due_date,price_minor,status)
@@ -161,7 +163,7 @@ describe('setup checklist on real PostgreSQL', () => {
     const completed = await dashboard(gym, gym.owner);
     expect(completed[1]).toEqual([
       'setupChecklist',
-      { steps: { gym: true, plan: true, member: true, staff: true, payment: true }, skippedSteps: [] },
+      { steps: { gym: true, plan: true, member: true, staff: true, offers: true, payment: true }, skippedSteps: [] },
     ]);
   });
 
@@ -206,7 +208,7 @@ describe('setup checklist on real PostgreSQL', () => {
     });
     expect((await dashboard(gym, gym.owner))[1]).toEqual([
       'setupChecklist',
-      { steps: { gym: false, plan: false, member: false, staff: false, payment: false }, skippedSteps: ['staff'] },
+      { steps: { gym: false, plan: false, member: false, staff: false, offers: false, payment: false }, skippedSteps: ['staff'] },
     ]);
 
     const hiddenWithSkip = await patch(gym, gym.owner, { action: 'hide' }).expect(200);
@@ -214,7 +216,15 @@ describe('setup checklist on real PostgreSQL', () => {
     const unskipped = await patch(gym, gym.owner, { action: 'unskip', step: 'staff' }).expect(200);
     expect(unskipped.body).toEqual({ visible: false, skippedSteps: [] });
 
+    const withoutOffers = await patch(gym, gym.owner, { action: 'skip', step: 'offers' }).expect(200);
+    expect(withoutOffers.body).toEqual({ visible: false, skippedSteps: ['offers'] });
+    const both = await patch(gym, gym.owner, { action: 'skip', step: 'staff' }).expect(200);
+    expect(both.body).toEqual({ visible: false, skippedSteps: ['staff', 'offers'] });
     await patch(gym, gym.owner, { action: 'reopen' }).expect(200);
+    expect((await dashboard(gym, gym.owner))[1]).toMatchObject(['setupChecklist', { skippedSteps: ['staff', 'offers'] }]);
+    const wanted = await patch(gym, gym.owner, { action: 'unskip', step: 'offers' }).expect(200);
+    expect(wanted.body).toEqual({ visible: true, skippedSteps: ['staff'] });
+
     for (const invalid of [
       {},
       { action: 'hide', step: 'staff' },

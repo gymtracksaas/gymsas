@@ -7,6 +7,7 @@ export function readMe(gymName: string, createdAt: Date): string {
     '',
     '- salle, sites, formules : votre salle et ses offres.',
     '- abonnement-gymtrack, paiements-gymtrack, prolongations-gymtrack : votre offre GymTrack et ce que vous avez payé.',
+    '- promotions : vos offres, avec les formules, la réduction et les dates.',
     '- membres : tous les membres, avec les membres archivés.',
     '- abonnements, periodes : les abonnements et ce qui est dû pour chaque période.',
     '- paiements : tous les encaissements, avec les paiements annulés.',

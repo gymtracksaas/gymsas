@@ -21,7 +21,8 @@ info:
     Platform Admin alone grants no access. Suspended organizations retain reads
     according to RLS; all mutations require active organization status.
     PostgreSQL RLS is the final guard. No physical deletion is supported,
-    except that restoring a WhatsApp message text deletes the text saved by the gym.
+    except that restoring a WhatsApp message text deletes the text saved by the gym
+    and that the Owner can delete an offer that was never used.
     Staff directory reads used for ledger collector resolution accept an optional
     exact authUserId filter under the same Owner authority and tenant checks.
     The Staff page adds excludeOwner=true; the default keeps the Owner. The
@@ -1802,7 +1803,7 @@ paths:
       description: >-
         Owner-only state of the dashboard setup checklist. hide and reopen
         change visibility without changing skipped steps; skip and unskip
-        change only the optional staff step. Each action is idempotent and
+        change only one optional step, staff or offers. Each action is idempotent and
         returns the resulting state directly, never wrapped in a workspace
         envelope. Active Owners may call it; Managers, custom roles, foreign
         Owners and suspended organizations are refused.
@@ -2212,6 +2213,144 @@ paths:
         "409": *conflict
         "500": *internal
         "503": *unavailable
+  /offers:
+    parameters:
+      - $ref: "#/components/parameters/Organization"
+    get:
+      operationId: listOffers
+      description: |
+        Offers of the gym: active, then planned, then ended, newest first.
+        Requires plans.read. The Owner receives every offer. Every other role
+        must send an assigned siteId and receives only the active offers. The
+        state is calculated for today in the time zone of the site, or of the
+        gym without siteId. offerPriceMinor is null when the offer no longer
+        lowers the current price of that plan or would leave nothing to pay.
+      parameters:
+        - $ref: "#/components/parameters/WorkspaceProjection"
+        - $ref: "#/components/parameters/SiteFilter"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Offset"
+      responses:
+        "200":
+          description: Page of offers
+          headers: *cache
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/OfferPage"
+                  - $ref: "#/components/schemas/WorkspaceEnvelope"
+        "400": *bad
+        "401": *unauth
+        "403": *forbidden
+        "500": *internal
+        "503": *unavailable
+    post:
+      operationId: createOffer
+      description: |
+        Owner only. The offer must lower the price of every chosen plan and
+        keep it above 0 MAD, otherwise 400 OFFER_PRICE_INVALID names the
+        refused plans. The last day cannot be in the past.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SaveOffer" }
+            example: { name: Rentrée, audience: new, reduction: percent, amount: null, percentOff: 20, startsOn: "2026-09-01", endsOn: "2026-09-30", planIds: ["11111111-1111-4111-8111-111111111111"] }
+      responses:
+        "201":
+          description: Created offer
+          headers: *cache
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [id]
+                properties:
+                  id: { $ref: "#/components/schemas/Uuid" }
+        "400": { $ref: "#/components/responses/OfferRefused" }
+        "401": *unauth
+        "403": *forbidden
+        "404": *missing
+        "409": *conflict
+        "500": *internal
+        "503": *unavailable
+  /offers/{offerId}:
+    parameters:
+      - $ref: "#/components/parameters/Organization"
+      - &offerId
+        name: offerId
+        in: path
+        required: true
+        schema: { $ref: "#/components/schemas/Uuid" }
+    put:
+      operationId: updateOffer
+      description: |
+        Owner only. Replaces every value of a planned or active offer with the
+        rules of creation. An ended offer is refused with 409.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SaveOffer" }
+      responses:
+        "204":
+          description: Offer saved
+          headers: *cache
+        "400": { $ref: "#/components/responses/OfferRefused" }
+        "401": *unauth
+        "403": *forbidden
+        "404": *missing
+        "409": *conflict
+        "500": *internal
+        "503": *unavailable
+    delete:
+      operationId: deleteOffer
+      description: Owner only. Deletes an offer that was never used.
+      responses:
+        "204":
+          description: Offer deleted
+          headers: *cache
+        "400": *bad
+        "401": *unauth
+        "403": *forbidden
+        "404": *missing
+        "409": *conflict
+        "500": *internal
+        "503": *unavailable
+  /offers/{offerId}/state:
+    parameters:
+      - $ref: "#/components/parameters/Organization"
+      - *offerId
+    put:
+      operationId: changeOfferState
+      description: |
+        Owner only. active starts a planned offer today, even before its first
+        day. ended stops a planned or active offer for good. Asking for the
+        current state changes nothing. Starting an ended offer is 409.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [state]
+              properties:
+                state: { type: string, enum: [active, ended] }
+            example: { state: active }
+      responses:
+        "204":
+          description: The offer has this state
+          headers: *cache
+        "400": *bad
+        "401": *unauth
+        "403": *forbidden
+        "404": *missing
+        "409": *conflict
+        "500": *internal
+        "503": *unavailable
   /message-texts:
     parameters:
       - $ref: "#/components/parameters/Organization"
@@ -2379,6 +2518,12 @@ components:
       content: &errorContent
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
+    OfferRefused:
+      description: 400 VALIDATION_ERROR, or OFFER_PRICE_INVALID with the names of the refused plans
+      headers: *cache
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/OfferError" }
     Unauthenticated:
       description: 401 UNAUTHENTICATED, or SESSION_INVALIDATED from a read that checks the credential gate
       headers: *cache
@@ -2469,7 +2614,7 @@ components:
           additionalProperties: false
           required: [type, id, name]
           properties:
-            type: { type: string, enum: [member, membership, payment, membership_plan, staff_membership, staff_role, site, cash_settings, message_texts, organization, member_import] }
+            type: { type: string, enum: [member, membership, payment, membership_plan, offer, staff_membership, staff_role, site, cash_settings, message_texts, organization, member_import] }
             id: { $ref: "#/components/schemas/Uuid" }
             name: { type: [string, "null"] }
         membershipId:
@@ -2487,7 +2632,7 @@ components:
             properties:
               field:
                 type: string
-                enum: [fullName, firstName, lastName, phone, email, status, planName, startDate, endDate, name, description, durationMonths, price, currency, isActive, roleName, timezone, cashPinRequired]
+                enum: [fullName, firstName, lastName, phone, email, status, planName, startDate, endDate, name, description, durationMonths, price, currency, isActive, roleName, timezone, cashPinRequired, audience, offerPrice, amountOff, percentOff, startsOn, endsOn, offerPlans]
               from: { type: [string, "null"] }
               to: { type: [string, "null"] }
         erasedFields:
@@ -2703,25 +2848,26 @@ components:
         steps:
           type: object
           additionalProperties: false
-          required: [gym, plan, member, staff, payment]
+          required: [gym, plan, member, staff, offers, payment]
           properties:
             gym: { type: boolean }
             plan: { type: boolean }
             member: { type: boolean }
             staff: { type: boolean }
+            offers: { type: boolean }
             payment: { type: boolean }
         skippedSteps:
           type: array
           uniqueItems: true
-          maxItems: 1
-          items: { type: string, enum: [staff] }
+          maxItems: 2
+          items: { type: string, enum: [staff, offers] }
     SetupChecklistUpdate:
       type: object
       additionalProperties: false
       required: [action]
       properties:
         action: { type: string, enum: [hide, reopen, skip, unskip] }
-        step: { type: string, enum: [staff] }
+        step: { type: string, enum: [staff, offers] }
       oneOf:
         - properties: { action: { const: hide } }
           not: { required: [step] }
@@ -2740,8 +2886,8 @@ components:
         skippedSteps:
           type: array
           uniqueItems: true
-          maxItems: 1
-          items: { type: string, enum: [staff] }
+          maxItems: 2
+          items: { type: string, enum: [staff, offers] }
     CredentialGateError:
       type: object
       additionalProperties: false
@@ -3773,6 +3919,66 @@ components:
               extensionId: { $ref: "#/components/schemas/Uuid" }
               reason: { type: string, enum: [changed, successor_site] }
         detail: { $ref: "#/components/schemas/ClosureDetail" }
+    OfferTerms:
+      type: object
+      required: [name, audience, reduction, percentOff, startsOn, endsOn]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 100 }
+        audience: { type: string, enum: [new, renewal, all], description: "New members, renewals, or both" }
+        reduction: { type: string, enum: [price, amount, percent], description: "Special price, amount off, or percentage off" }
+        percentOff: { type: [integer, "null"], minimum: 1, maximum: 99, description: "Only with reduction percent, rounded down to the centime" }
+        startsOn: { type: [string, "null"], format: date, description: "First day included, null until the Owner starts the offer" }
+        endsOn: { type: [string, "null"], format: date, description: "Last day included, null until the Owner stops the offer" }
+    SaveOffer:
+      unevaluatedProperties: false
+      allOf:
+        - $ref: "#/components/schemas/OfferTerms"
+        - type: object
+          required: [amount, planIds]
+          properties:
+            amount: { type: [string, "null"], pattern: '^(0|[1-9][0-9]{0,9})\.[0-9]{2}$', description: "MAD above 0 with reduction price or amount, null with percent" }
+            planIds: { type: array, minItems: 1, maxItems: 50, uniqueItems: true, items: { $ref: "#/components/schemas/Uuid" } }
+    Offer:
+      unevaluatedProperties: false
+      allOf:
+        - $ref: "#/components/schemas/OfferTerms"
+        - type: object
+          required: [id, amountMinor, state, plans]
+          properties:
+            id: { $ref: "#/components/schemas/Uuid" }
+            amountMinor: { type: [string, "null"], pattern: '^[1-9][0-9]{0,18}$' }
+            state: { type: string, enum: [planned, active, ended] }
+            plans:
+              type: array
+              items:
+                type: object
+                additionalProperties: false
+                required: [id, name, isActive, priceMinor, offerPriceMinor]
+                properties:
+                  id: { $ref: "#/components/schemas/Uuid" }
+                  name: { type: string }
+                  isActive: { type: boolean }
+                  priceMinor: { type: string, pattern: '^(0|[1-9][0-9]{0,18})$' }
+                  offerPriceMinor: { type: [string, "null"], pattern: '^[1-9][0-9]{0,18}$' }
+    OfferPage:
+      type: object
+      additionalProperties: false
+      required: [items, limit, offset, hasMore]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/Offer" } }
+        limit: { type: integer, minimum: 1, maximum: 100 }
+        offset: { type: integer, minimum: 0, maximum: 100000 }
+        hasMore: { $ref: "#/components/schemas/HasMore" }
+    OfferError:
+      type: object
+      additionalProperties: false
+      required: [statusCode, error, code, message]
+      properties:
+        statusCode: { type: integer, const: 400 }
+        error: { type: string }
+        code: { type: string, enum: [VALIDATION_ERROR, OFFER_PRICE_INVALID] }
+        message: { type: string }
+        planNames: { type: array, items: { type: string }, description: "Refused plans, only with OFFER_PRICE_INVALID" }
     MessageTextMessage:
       type: string
       enum: [welcome, ending, comeback, unpaid, receipt, closure]

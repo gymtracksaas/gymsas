@@ -35,6 +35,7 @@ export const customerErrorDefinitions = {
   CASH_CODE_LOCKED: [429, 'Too Many Requests', 'Cash code temporarily locked'],
   PRICE_CHANGE_INVALID: [400, 'Bad Request', 'The final price must be above 0 and differ from the normal price'],
   PRICE_CHANGE_REASON_REQUIRED: [400, 'Bad Request', 'A price change needs a reason'],
+  OFFER_PRICE_INVALID: [400, 'Bad Request', 'The offer must lower the price of every plan and keep it above 0'],
   REAUTH_REQUIRED: [403, 'Forbidden', 'Fresh authentication required'],
   NOT_FOUND: [404, 'Not Found', 'Resource not found'],
   ORGANIZATION_NOT_ACTIVE: [409, 'Conflict', 'Organization is not active'],
@@ -57,16 +58,18 @@ export type CustomerErrorResponse = {
   error: string;
   code: CustomerErrorCode;
   message: string;
+  planNames?: string[];
 };
 
 export class CustomerDomainError extends HttpException {
   constructor(
     code: CustomerErrorCode,
     readonly authFailure?: AuthorizationDenial | CredentialGateFailureCategory,
+    details: Pick<CustomerErrorResponse, 'planNames'> = {},
   ) {
     const [statusCode, error, message] = customerErrorDefinitions[code];
     super(
-      { statusCode, error, code, message } satisfies CustomerErrorResponse,
+      { statusCode, error, code, message, ...details } satisfies CustomerErrorResponse,
       statusCode,
     );
   }

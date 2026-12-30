@@ -33,6 +33,7 @@ import {
   type SelectedWorkspace,
 } from '../../me/selected-workspace.js';
 import { platformAdminEligibility } from '../../platform-admin/platform-admin.service.js';
+import { skippedSetupSteps, type OptionalSetupStep } from '../../setup-checklist/optional-steps.js';
 import { acquireOrganizationMutex } from '../../admin-provisioning/organization-write-lock.js';
 import { statementTimeoutConfigSql } from '../../database/read-budget.js';
 import { CustomerDomainError } from '../errors/customer-domain.error.js';
@@ -128,6 +129,7 @@ type SelectedScopeWorkspaceRow = {
   sectionTimeoutSet?: boolean;
   setupChecklistVisible?: boolean;
   setupChecklistSkippedStaff?: boolean;
+  setupChecklistSkippedOffers?: boolean;
 };
 
 export async function resolveScopeWithWorkspace(
@@ -140,7 +142,7 @@ export async function resolveScopeWithWorkspace(
   scope: CustomerScope;
   workspace: SelectedWorkspace | null;
   sectionTimeoutSet?: boolean;
-  setupChecklist?: { visible: boolean; skippedSteps: 'staff'[] };
+  setupChecklist?: { visible: boolean; skippedSteps: OptionalSetupStep[] };
 }> {
   const [row] = await runObservedDatabaseTransaction('customer_workspace', async () => tx.execute<SelectedScopeWorkspaceRow>(sql`
     SELECT
@@ -186,7 +188,8 @@ export async function resolveScopeWithWorkspace(
         ? sql``
         : sql`, (CASE WHEN m.role IS NOT NULL THEN ${statementTimeoutConfigSql(sectionTimeoutMs)} END) IS NOT NULL AS "sectionTimeoutSet",
       (CASE WHEN m.role = 'owner' THEN (c.organization_id IS NULL OR NOT c.hidden) ELSE false END) AS "setupChecklistVisible",
-      (CASE WHEN m.role = 'owner' THEN COALESCE(c.skipped_staff, false) ELSE false END) AS "setupChecklistSkippedStaff"`
+      (CASE WHEN m.role = 'owner' THEN COALESCE(c.skipped_staff, false) ELSE false END) AS "setupChecklistSkippedStaff",
+      (CASE WHEN m.role = 'owner' THEN COALESCE(c.skipped_offers, false) ELSE false END) AS "setupChecklistSkippedOffers"`
       }
     FROM app.staff_memberships AS m
     JOIN app.organizations AS o ON o.id = m.organization_id
@@ -245,7 +248,9 @@ export async function resolveScopeWithWorkspace(
     sectionTimeoutSet: row.sectionTimeoutSet === true,
     setupChecklist: {
       visible: row.setupChecklistVisible === true,
-      skippedSteps: row.setupChecklistSkippedStaff === true ? ['staff'] : [],
+      skippedSteps: skippedSetupSteps({
+        skippedStaff: row.setupChecklistSkippedStaff, skippedOffers: row.setupChecklistSkippedOffers,
+      }),
     },
   };
 }
