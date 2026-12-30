@@ -670,11 +670,13 @@ describe('payment cancellation and returns on real PostgreSQL', () => {
       { site: gym.rabat, amount: PRICE }, { site: gym.rabat, amount: `-${PRICE}` },
     ]);
 
-    for (const [user, seen] of [[gym.fatima, paymentId], [gym.nadia, second]] as const) {
-      expect(await read(gym, `/payments/${seen}`, user)).toMatchObject({ replacesPaymentId: null, replacedByPaymentId: null });
-      expect(await database.withIdentity(user, (tx) =>
-        tx.execute(sql`SELECT 1 FROM app.payment_replacements WHERE organization_id = ${gym.org}::uuid`))).toHaveLength(0);
-    }
+    const links = (user: string) => database.withIdentity(user, (tx) =>
+      tx.execute(sql`SELECT 1 FROM app.payment_replacements WHERE organization_id = ${gym.org}::uuid`));
+    expect(await read(gym, `/payments/${paymentId}`, gym.fatima)).toMatchObject({ replacedByPaymentId: null, cashReturn: null });
+    await memberApi(app, gym.fatima, gym.org).get(`/payments/${second}`).expect(404);
+    expect(await links(gym.fatima)).toHaveLength(0);
+    expect(await read(gym, `/payments/${second}`, gym.nadia)).toMatchObject({ replacesPaymentId: paymentId, cashReturn: null });
+    expect(await links(gym.nadia)).toHaveLength(1);
   });
 
   it.each([true, false])('replaces a payment cancelled before returns were saved (money noted as given back: %s)', async (noted) => {
