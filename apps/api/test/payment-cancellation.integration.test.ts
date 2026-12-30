@@ -1,0 +1,431 @@
+import type { INestApplication } from '@nestjs/common';
+import { sql } from 'drizzle-orm';
+import { randomUUID } from 'node:crypto';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { rbacRolloutFromList } from '../src/authorization/rbac-rollout.js';
+import type { DatabaseService } from '../src/database/database.service.js';
+import { MembershipDeadlinesService } from '../src/membership-deadlines/membership-deadlines.service.js';
+import { expectDatabaseCode, startCustomerPostgres, type CustomerPostgresHarness } from './support/customer-postgres-harness.js';
+import { applyCustomerMigrations } from './support/isolated-customer-db.js';
+import { buildRbacTestApp, memberApi } from './support/member-rbac-support.js';
+
+const PREVIOUS_VERSION = '20261230033000';
+const MOVEMENTS_VERSION = '20261230103000';
+const DATES = { startDate: '2026-12-01', endDate: '2026-12-31' };
+const NEXT_DATES = { startDate: '2027-01-01', endDate: '2027-01-31' };
+const PRICE = '35000';
+
+type Admin = CustomerPostgresHarness['admin'];
+
+async function createGym(admin: Admin) {
+  const gym = {
+    org: randomUUID(), owner: randomUUID(), casa: randomUUID(), rabat: randomUUID(), plan: randomUUID(),
+    hamza: randomUUID(), hamzaStaff: randomUUID(), fatima: randomUUID(), fatimaStaff: randomUUID(),
+    rabatStaff: randomUUID(), ownerStaff: randomUUID(),
+  };
+  const [rabatManager, cashierRole] = [randomUUID(), randomUUID()];
+  await admin`INSERT INTO auth.users(id) VALUES (${gym.owner}), (${gym.hamza}), (${gym.fatima}), (${rabatManager})`;
+  await admin`INSERT INTO app.organizations(id,name,slug,status) VALUES (${gym.org},'Cancel gym',${`cancel-${gym.org}`},'active')`;
+  await admin`INSERT INTO app.sites(id,organization_id,name) VALUES (${gym.casa},${gym.org},'Casa'), (${gym.rabat},${gym.org},'Rabat')`;
+  await admin`INSERT INTO app.membership_plans(id,organization_id,name,duration_months,price) VALUES (${gym.plan},${gym.org},'Mensuel',1,350)`;
+  await admin`INSERT INTO app.staff_roles(id,organization_id,name,catalog_version) VALUES (${cashierRole},${gym.org},'Caisse',1)`;
+  await admin`INSERT INTO app.staff_role_permissions(staff_role_id,permission_key)
+    SELECT ${cashierRole}, unnest(ARRAY['members.read','members.create','plans.read','memberships.read','memberships.create',
+      'periods.read','periods.generate','payments.read','payments.collect'])`;
+  await admin`INSERT INTO app.staff_memberships(id,organization_id,auth_user_id,role,custom_role_id,display_name) VALUES
+    (${gym.ownerStaff},${gym.org},${gym.owner},'owner',NULL,'Karim'),
+    (${gym.hamzaStaff},${gym.org},${gym.hamza},NULL,${cashierRole},'Hamza'),
+    (${gym.fatimaStaff},${gym.org},${gym.fatima},'manager',NULL,'Fatima'),
+    (${gym.rabatStaff},${gym.org},${rabatManager},'manager',NULL,'Nadia')`;
+  await admin`INSERT INTO app.site_assignments(organization_id,staff_membership_id,site_id) VALUES
+    (${gym.org},${gym.hamzaStaff},${gym.casa}), (${gym.org},${gym.fatimaStaff},${gym.casa}), (${gym.org},${gym.rabatStaff},${gym.rabat})`;
+  return gym;
+}
+type Gym = Awaited<ReturnType<typeof createGym>>;
+
+const movements = (admin: Admin, gym: Gym) => admin`SELECT kind, amount_minor::text AS amount, person_auth_user_id AS person,
+    recorded_by_auth_user_id AS recorder, source, site_id AS site, payment_id AS payment
+  FROM app.cash_movements WHERE organization_id = ${gym.org} ORDER BY recorded_at, kind`;
+
+const membershipState = async (admin: Admin, membershipId: string) => (await admin`SELECT membership.status AS membership,
+    period.status AS period, period.origin, period.cancel_reason AS reason, period.cancelled_by_auth_user_id AS canceller,
+    period.price_minor::text AS price, period.starts_on::text AS starts, (period.ends_on_exclusive - 1)::text AS ends,
+    EXISTS (SELECT 1 FROM app.period_settlements s WHERE s.membership_period_id = period.id) AS paid
+  FROM app.memberships membership JOIN app.membership_periods period ON period.membership_id = membership.id
+  WHERE membership.id = ${membershipId}`)[0];
+
+const membershipLines = (admin: Admin, gym: Gym) => admin`SELECT event_type AS event, resource_id AS membership, site_id AS site,
+    history_category AS category, metadata->>'planName' AS plan, metadata->>'priceMinor' AS price,
+    metadata->>'startDate' AS starts, metadata->>'endDate' AS ends
+  FROM private.audit_events WHERE organization_id = ${gym.org}
+    AND event_type IN ('membership.payment_cancelled', 'membership.settlement_cancelled', 'membership.unpaid_again')
+  ORDER BY created_at`;
+
+describe('payment cancellation and returns on real PostgreSQL', () => {
+  let harness: CustomerPostgresHarness;
+  let admin: Admin;
+  let database: DatabaseService;
+  let app: INestApplication;
+  let secondApp: INestApplication;
+  const rollout = rbacRolloutFromList('*');
+
+  beforeAll(async () => {
+    harness = await startCustomerPostgres({ isolation: 'template', runtimeConnections: 2 });
+    admin = harness.admin;
+    database = harness.runtimeDatabases[0];
+    const verifyJwt = async (token: string) => ({ id: token });
+    app = await buildRbacTestApp({ database, rollout, verifyJwt });
+    secondApp = await buildRbacTestApp({ database: harness.runtimeDatabases[1], rollout, verifyJwt });
+  });
+
+  afterAll(async () => {
+    try {
+      await app?.close();
+      await secondApp?.close();
+    } finally {
+      await harness?.close();
+    }
+  });
+
+  type Options = { user?: string; key?: string; target?: INestApplication };
+  const send = (gym: Gym, path: string, body: object, { user = gym.owner, key = randomUUID(), target = app }: Options = {}) =>
+    memberApi(target, user, gym.org).post(path).set('Idempotency-Key', key).send(body);
+  const read = async (gym: Gym, path: string, user: string = gym.owner) =>
+    (await memberApi(app, user, gym.org).get(path).expect(200)).body;
+  const register = async (gym: Gym, payment: 'cash' | 'later' = 'cash', options: Options = {}) => {
+    const { body } = await send(gym, '/members/register-and-collect', {
+      siteId: gym.casa, firstName: 'Salma', lastName: 'Idrissi', planId: gym.plan, price: '350.00', payment, ...DATES,
+    }, options).expect(201);
+    return {
+      memberId: String(body.member.id), memberCode: String(body.member.memberCode), membershipId: String(body.membership.id),
+      periodId: String(body.periodId), paymentId: String(body.receipt?.paymentId),
+    };
+  };
+  const renew = async (gym: Gym, membershipId: string) => {
+    const { body } = await send(gym, `/membership-deadlines/${membershipId}/renewal`,
+      { planId: gym.plan, price: '350.00', payment: 'cash', ...NEXT_DATES }).expect(201);
+    return { membershipId: String(body.id), paymentId: String(body.receipt.paymentId) };
+  };
+  const collect = async (gym: Gym, periodId: string) =>
+    String((await send(gym, '/payments', { periodId, amountMinor: PRICE }).expect(201)).body.id);
+  const cancel = (gym: Gym, paymentId: string, options?: Options) =>
+    send(gym, `/payments/${paymentId}/reversals`, { reason: 'Mauvais membre' }, options);
+  const giveBack = (gym: Gym, paymentId: string, changes: object = {}, options?: Options) =>
+    send(gym, `/payments/${paymentId}/returns`,
+      { amountMinor: PRICE, staffMembershipId: gym.fatimaStaff, source: 'drawer', ...changes }, options);
+  const toCollect = async (gym: Gym) => (await new MembershipDeadlinesService(database, rollout)
+    .listForRequest({ id: gym.owner }, () => ({ organizationId: gym.org, filters: { view: 'overdue' }, page: { limit: 25, offset: 0 } })))
+    .items.map(({ periodId }) => periodId);
+
+  it('AC8 cancels a registration with its payment and leaves nothing to collect', async () => {
+    const gym = await createGym(admin);
+    const mistake = await register(gym);
+    const { body } = await cancel(gym, mistake.paymentId).expect(201);
+
+    expect(body).toMatchObject({ periodState: 'cancelled', reversal: { reason: 'Mauvais membre' } });
+    expect(await membershipState(admin, mistake.membershipId)).toEqual({
+      membership: 'cancelled', period: 'cancelled', origin: 'collected', reason: 'Mauvais membre', canceller: gym.owner,
+      price: PRICE, starts: DATES.startDate, ends: DATES.endDate, paid: false,
+    });
+    expect(await membershipLines(admin, gym)).toEqual([{
+      event: 'membership.payment_cancelled', membership: mistake.membershipId, site: gym.casa, category: 'membership',
+      plan: 'Mensuel', price: PRICE, starts: DATES.startDate, ends: DATES.endDate,
+    }]);
+    expect(await toCollect(gym)).toEqual([]);
+    await send(gym, '/payments', { periodId: mistake.periodId, amountMinor: PRICE }).expect(409);
+
+    await send(gym, '/memberships/record', {
+      memberId: mistake.memberId, siteId: gym.casa, planId: gym.plan, price: '350.00', payment: 'later', ...DATES,
+    }).expect(201);
+    expect(await toCollect(gym)).toHaveLength(1);
+  });
+
+  it('AC8 cancels a renewal and leaves the earlier membership paid', async () => {
+    const gym = await createGym(admin);
+    const first = await register(gym);
+    const second = await renew(gym, first.membershipId);
+    await cancel(gym, second.paymentId).expect(201);
+    expect(await membershipState(admin, second.membershipId)).toMatchObject({ membership: 'cancelled', period: 'cancelled' });
+    expect(await membershipState(admin, first.membershipId)).toMatchObject({ membership: 'active', period: 'expected', paid: true });
+    expect(await toCollect(gym)).toEqual([]);
+    expect((await renew(gym, first.membershipId)).membershipId).not.toBe(second.membershipId);
+  });
+
+  it('AC8 cancels a membership recorded and paid at once for an existing member', async () => {
+    const gym = await createGym(admin);
+    const { memberId, membershipId, paymentId } = await register(gym);
+    await cancel(gym, paymentId).expect(201);
+    const { body } = await send(gym, '/memberships/record', {
+      memberId, siteId: gym.casa, planId: gym.plan, price: '350.00', payment: 'cash', ...DATES,
+    }).expect(201);
+    expect(body.id).not.toBe(membershipId);
+    await cancel(gym, String(body.receipt.paymentId)).expect(201);
+    expect(await membershipState(admin, String(body.id))).toMatchObject({ membership: 'cancelled', period: 'cancelled' });
+    expect(await toCollect(gym)).toEqual([]);
+  });
+
+  it.each(['cash', 'later'] as const)('keeps an old membership when the payment of its settlement is cancelled, then settles it again (%s)', async (payment) => {
+    const gym = await createGym(admin);
+    const [memberId, membershipId] = [randomUUID(), randomUUID()];
+    await admin`INSERT INTO app.customers(id,organization_id,site_id,first_name,last_name)
+      VALUES (${memberId},${gym.org},${gym.casa},'Lina','Fassi')`;
+    await admin`INSERT INTO app.memberships(id,organization_id,site_id,customer_id,membership_plan_id,start_date,end_date)
+      VALUES (${membershipId},${gym.org},${gym.casa},${memberId},${gym.plan},${DATES.startDate},${DATES.endDate})`;
+    await admin`UPDATE app.membership_plans SET price = 400 WHERE id = ${gym.plan}`;
+    const settle = (choice: 'cash' | 'later') =>
+      send(gym, `/memberships/${membershipId}/settlement`, { price: '350.00', payment: choice }).expect(201);
+    const summary = async () => (await read(gym, `/members/${memberId}?include=membership-summary`)).membershipSummary;
+
+    const { body } = await settle('cash');
+    await cancel(gym, String(body.receipt.paymentId)).expect(201);
+    expect(await membershipState(admin, membershipId)).toMatchObject({ membership: 'active', period: 'cancelled', origin: 'collected' });
+    expect(await summary()).toMatchObject({ membershipId, payment: 'unrecorded', dueAmountMinor: null });
+    expect(await toCollect(gym)).toEqual([]);
+    expect(await membershipLines(admin, gym)).toMatchObject([{ event: 'membership.settlement_cancelled', membership: membershipId, price: PRICE }]);
+
+    const { body: again } = await settle(payment);
+    const [current] = await admin`SELECT id FROM app.membership_periods WHERE membership_id = ${membershipId} AND status <> 'cancelled'`;
+    expect(again.periodId).toBe(current?.id);
+    if (payment === 'cash') {
+      expect(again.receipt).toMatchObject({ amountMinor: PRICE });
+      expect(again.receipt.paymentId).not.toBe(body.receipt.paymentId);
+    } else expect(again.receipt).toBeNull();
+    expect(await summary()).toMatchObject({ membershipId, payment: payment === 'cash' ? 'paid' : 'unpaid' });
+    expect(await admin`SELECT origin, price_minor::text AS price, starts_on::text AS starts, (ends_on_exclusive - 1)::text AS ends
+      FROM app.membership_periods WHERE membership_id = ${membershipId} AND status <> 'cancelled'`).toEqual([{
+      origin: payment === 'cash' ? 'collected' : 'unpaid', price: PRICE, starts: DATES.startDate, ends: DATES.endDate,
+    }]);
+  });
+
+  it('AC2 keeps a later payment valid', async () => {
+    const gym = await createGym(admin);
+    const april = await register(gym);
+    const may = await renew(gym, april.membershipId);
+    await cancel(gym, april.paymentId).expect(201);
+    expect(await membershipState(admin, april.membershipId)).toMatchObject({ membership: 'cancelled', period: 'cancelled' });
+    expect(await membershipState(admin, may.membershipId)).toMatchObject({ membership: 'active', period: 'expected', paid: true });
+  });
+
+  it('AC7 owes an amount recorded as unpaid again, once, with its first price and dates', async () => {
+    const gym = await createGym(admin);
+    const unpaid = await register(gym, 'later');
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const payment = await collect(gym, unpaid.periodId);
+      expect(await toCollect(gym)).toEqual([]);
+      await cancel(gym, payment).expect(201);
+      expect(await toCollect(gym)).toEqual([unpaid.periodId]);
+    }
+    expect((await membershipLines(admin, gym)).map(({ event }) => event)).toEqual(['membership.unpaid_again', 'membership.unpaid_again']);
+    expect(await membershipState(admin, unpaid.membershipId)).toEqual({
+      membership: 'active', period: 'expected', origin: 'unpaid', reason: null, canceller: null,
+      price: PRICE, starts: DATES.startDate, ends: DATES.endDate, paid: false,
+    });
+  });
+
+  it('AC18 keeps the amount of an archived member out of the daily list', async () => {
+    const gym = await createGym(admin);
+    const unpaid = await register(gym, 'later');
+    const payment = await collect(gym, unpaid.periodId);
+    await admin`UPDATE app.customers SET archived_at = now() WHERE id = ${unpaid.memberId}`;
+    await cancel(gym, payment).expect(201);
+    expect(await membershipState(admin, unpaid.membershipId)).toMatchObject({ membership: 'active', period: 'expected', paid: false, starts: DATES.startDate });
+    expect(await toCollect(gym)).toEqual([]);
+    expect((await read(gym, `/membership-periods?memberId=${unpaid.memberId}`)).items).toMatchObject([{ id: unpaid.periodId, startsOn: DATES.startDate }]);
+  });
+
+  it('AC9 cancels insurance sold alone without a membership debt, and its money can be given back', async () => {
+    const gym = await createGym(admin);
+    const paid = await register(gym);
+    const insurance = randomUUID();
+    await admin.begin(async (tx) => {
+      await tx`INSERT INTO app.payments(id,organization_id,customer_id,amount_minor,received_at,recorded_by_auth_user_id,collected_site_id)
+        VALUES (${insurance},${gym.org},${paid.memberId},10000,now(),${gym.hamza},${gym.casa})`;
+      await tx`INSERT INTO app.payment_lines(organization_id,payment_id,position,kind,label,amount_minor)
+        VALUES (${gym.org},${insurance},1,'insurance','Assurance',10000)`;
+    });
+    await cancel(gym, insurance).expect(201);
+    expect(await toCollect(gym)).toEqual([]);
+    expect(await membershipState(admin, paid.membershipId)).toMatchObject({ membership: 'active', period: 'expected', paid: true });
+    expect(await membershipLines(admin, gym)).toEqual([]);
+    const { body } = await giveBack(gym, insurance, { amountMinor: '10000' }).expect(201);
+    expect(body.cashReturn).toMatchObject({ status: 'returned', heldMinor: '0' });
+  });
+
+  it('AC11 and AC17 mark the payment until the money is given back, and name who received and who gave', async () => {
+    const gym = await createGym(admin);
+    const { paymentId, memberId, memberCode } = await register(gym, 'cash', { user: gym.hamza });
+    expect((await read(gym, `/payments/${paymentId}`)).cashReturn).toBeNull();
+    const key = randomUUID();
+    const { body: cancelled } = await cancel(gym, paymentId, { key }).expect(201);
+    expect(cancelled.cashReturn).toEqual({ status: 'pending', heldMinor: PRICE, returned: null });
+
+    const { body } = await giveBack(gym, paymentId).expect(201);
+    const returned = {
+      status: 'returned', heldMinor: '0',
+      returned: {
+        amountMinor: PRICE, source: 'drawer', personId: gym.fatima, personName: 'Fatima',
+        returnedAt: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T.*Z$/),
+      },
+    };
+    expect(body.cashReturn).toEqual(returned);
+    expect((await read(gym, `/payments/${paymentId}`)).cashReturn).toEqual(returned);
+    expect((await cancel(gym, paymentId, { key }).expect(201)).body.cashReturn).toEqual(returned);
+    expect((await read(gym, `/payments/${paymentId}`, gym.fatima)).cashReturn).toBeNull();
+
+    const shared = { site: gym.casa, payment: paymentId };
+    expect(await movements(admin, gym)).toEqual([
+      { ...shared, kind: 'received', amount: PRICE, person: gym.hamza, recorder: gym.hamza, source: null },
+      { ...shared, kind: 'returned', amount: `-${PRICE}`, person: gym.fatima, recorder: gym.owner, source: 'drawer' },
+    ]);
+    expect(await admin`SELECT staff_membership_id AS person, message, link FROM app.staff_notifications WHERE organization_id = ${gym.org}`)
+      .toEqual([{
+        person: gym.fatimaStaff, message: `Le propriétaire a noté que vous avez rendu 350,00 MAD au membre ${memberCode}.`,
+        link: `/dashboard/members/${memberId}?organization=${gym.org}`,
+      }]);
+    expect(await admin`SELECT event_type, history_category, site_id, member_id, metadata->>'amountMinor' AS amount
+      FROM private.audit_events WHERE organization_id = ${gym.org} AND event_type LIKE 'payment.%' AND history_category IS NOT NULL
+      ORDER BY created_at`).toEqual([
+      { event_type: 'payment.reverse', history_category: 'payment', site_id: gym.casa, member_id: memberId, amount: PRICE },
+      { event_type: 'payment.return', history_category: 'payment', site_id: gym.casa, member_id: memberId, amount: PRICE },
+    ]);
+  });
+
+  it('does not notify the owner about their own return', async () => {
+    const gym = await createGym(admin);
+    const { paymentId } = await register(gym);
+    await cancel(gym, paymentId).expect(201);
+    await giveBack(gym, paymentId, { staffMembershipId: gym.ownerStaff, source: 'other' }).expect(201);
+    expect(await admin`SELECT 1 FROM app.staff_notifications WHERE organization_id = ${gym.org}`).toHaveLength(0);
+  });
+
+  it('AC4, AC13 and AC15 save one cancellation and one return, whatever is sent again', async () => {
+    const gym = await createGym(admin);
+    const { paymentId } = await register(gym);
+    const cancellations = await Promise.all([cancel(gym, paymentId), cancel(gym, paymentId, { target: secondApp })]);
+    expect(cancellations.map(({ status }) => status).toSorted()).toEqual([201, 409]);
+
+    const key = randomUUID();
+    const returns = await Promise.all([giveBack(gym, paymentId, {}, { key }), giveBack(gym, paymentId, {}, { key, target: secondApp })]);
+    expect(returns.map(({ status }) => status)).toEqual([201, 201]);
+    expect(returns[1]?.body).toEqual(returns[0]?.body);
+    await giveBack(gym, paymentId).expect(409);
+    await giveBack(gym, paymentId, { staffMembershipId: gym.hamzaStaff }, { key }).expect(409);
+    expect((await movements(admin, gym)).map(({ kind }) => kind)).toEqual(['received', 'returned']);
+
+    const other = await register(gym);
+    await cancel(gym, other.paymentId).expect(201);
+    const twoDevices = await Promise.all([giveBack(gym, other.paymentId), giveBack(gym, other.paymentId, {}, { target: secondApp })]);
+    expect(twoDevices.map(({ status }) => status).toSorted()).toEqual([201, 409]);
+    expect(await movements(admin, gym)).toHaveLength(4);
+  });
+
+  it('refuses a return that is not exactly the money still held', async () => {
+    const gym = await createGym(admin);
+    const { paymentId } = await register(gym);
+    await giveBack(gym, paymentId).expect(409);
+    await cancel(gym, paymentId).expect(201);
+    for (const amountMinor of ['34999', '35001']) await giveBack(gym, paymentId, { amountMinor }).expect(409);
+    for (const changes of [{ amountMinor: '0' }, { amountMinor: 35000 }, { source: 'bank' }, { staffMembershipId: 'x' }, { extra: true }]) {
+      await giveBack(gym, paymentId, changes).expect(400);
+    }
+    await giveBack(gym, paymentId, { staffMembershipId: gym.rabatStaff }).expect(404);
+    await admin`UPDATE app.staff_memberships SET revoked_at = now() WHERE id = ${gym.hamzaStaff}`;
+    await giveBack(gym, paymentId, { staffMembershipId: gym.hamzaStaff }).expect(404);
+    expect(await movements(admin, gym)).toHaveLength(1);
+  });
+
+  it('AC5, AC20 and AC24 refuse everyone but the owner of the gym', async () => {
+    const [gym, other] = [await createGym(admin), await createGym(admin)];
+    const { paymentId } = await register(gym);
+    await send(gym, `/payments/${paymentId}/reversals`, {}).expect(400);
+    for (const user of [gym.hamza, gym.fatima, other.owner]) await cancel(gym, paymentId, { user }).expect(403);
+    await cancel(other, paymentId).expect(404);
+    await cancel(gym, paymentId).expect(201);
+    for (const user of [gym.hamza, gym.fatima, other.owner]) await giveBack(gym, paymentId, {}, { user }).expect(403);
+    await giveBack(other, paymentId).expect(404);
+
+    const direct = (user: string, org: string) => database.withIdentityWrite(user, (tx) => tx.execute<{ result: unknown }>(sql`
+      SELECT private.record_payment_return(${org}::uuid, ${paymentId}::uuid, ${PRICE}::bigint, ${gym.fatimaStaff}::uuid, 'drawer') AS result`));
+    for (const user of [gym.hamza, gym.fatima, other.owner]) expect((await direct(user, gym.org))[0]?.result).toEqual({ state: 'denied' });
+    expect((await direct(other.owner, other.org))[0]?.result).toEqual({ state: 'not_found' });
+    await admin`UPDATE app.organizations SET status = 'suspended' WHERE id = ${gym.org}`;
+    expect((await direct(gym.owner, gym.org))[0]?.result).toEqual({ state: 'inactive' });
+    expect(await movements(admin, gym)).toHaveLength(1);
+  });
+
+  it('shows the movements to the current owner only and lets nobody write them', async () => {
+    const [gym, other] = [await createGym(admin), await createGym(admin)];
+    const { paymentId } = await register(gym);
+    const visible = (user: string) => database.withIdentity(user, (tx) =>
+      tx.execute(sql`SELECT id FROM app.cash_movements WHERE organization_id = ${gym.org}::uuid`));
+    expect(await visible(gym.owner)).toHaveLength(1);
+    for (const user of [gym.hamza, gym.fatima, other.owner]) expect(await visible(user)).toHaveLength(0);
+    for (const statement of [
+      sql`INSERT INTO app.cash_movements(organization_id,site_id,payment_id,kind,amount_minor,person_auth_user_id,source,recorded_by_auth_user_id,occurred_at)
+        VALUES (${gym.org}::uuid,${gym.casa}::uuid,${paymentId}::uuid,'returned',-100,${gym.owner}::uuid,'drawer',${gym.owner}::uuid,now())`,
+      sql`UPDATE app.cash_movements SET amount_minor = 1 WHERE payment_id = ${paymentId}::uuid`,
+      sql`DELETE FROM app.cash_movements WHERE payment_id = ${paymentId}::uuid`,
+    ]) {
+      const refusal = await database.withIdentityWrite(gym.owner, (tx) => tx.execute(statement)).then(() => null, (error: unknown) => error);
+      expectDatabaseCode(refusal, '42501');
+    }
+    for (const change of [
+      admin`UPDATE app.cash_movements SET amount_minor = 1 WHERE payment_id = ${paymentId}`,
+      admin`DELETE FROM app.cash_movements WHERE payment_id = ${paymentId}`,
+    ]) await expect(change).rejects.toMatchObject({ code: '55000' });
+  });
+});
+
+describe('the migration on a gym that already cancelled payments', () => {
+  let harness: CustomerPostgresHarness;
+
+  beforeAll(async () => {
+    harness = await startCustomerPostgres({ isolation: 'cluster', throughVersion: PREVIOUS_VERSION });
+  }, 180_000);
+
+  afterAll(async () => harness?.close());
+
+  it('AC21 gives each payment one received movement, changes no older cancellation, and uses the saved origin next', async () => {
+    const { admin } = harness;
+    const gym = await createGym(admin);
+    const sale = async () => {
+      const [member, membership, period, payment] = [randomUUID(), randomUUID(), randomUUID(), randomUUID()];
+      await admin.begin(async (tx) => {
+        await tx`INSERT INTO app.customers(id,organization_id,site_id,first_name,last_name) VALUES (${member},${gym.org},${gym.casa},'Lina','Fassi')`;
+        await tx`INSERT INTO app.memberships(id,organization_id,site_id,customer_id,membership_plan_id,start_date,end_date)
+          VALUES (${membership},${gym.org},${gym.casa},${member},${gym.plan},${DATES.startDate},${DATES.endDate})`;
+        await tx`INSERT INTO app.membership_periods(id,organization_id,site_id,customer_id,membership_id,starts_on,ends_on_exclusive,due_date,price_minor,status)
+          VALUES (${period},${gym.org},${gym.casa},${member},${membership},${DATES.startDate},'2027-01-01',${DATES.startDate},35000,'expected')`;
+        await tx`INSERT INTO app.payments(id,organization_id,membership_period_id,amount_minor,received_at,recorded_by_auth_user_id,collected_site_id)
+          VALUES (${payment},${gym.org},${period},35000,now(),${gym.hamza},${gym.casa})`;
+        await tx`INSERT INTO app.period_settlements(organization_id,membership_period_id,payment_id) VALUES (${gym.org},${period},${payment})`;
+      });
+      return { membership, period, payment };
+    };
+    const reverse = (payment: string) => admin`INSERT INTO app.payment_reversals(organization_id,payment_id,reversed_by_auth_user_id,reason)
+      VALUES (${gym.org},${payment},${gym.owner},'Erreur')`;
+    const [older, kept] = [await sale(), await sale()];
+    await reverse(older.payment);
+    const before = await membershipState(admin, older.membership);
+    expect(before).toMatchObject({ membership: 'active', period: 'expected', origin: 'collected', paid: false });
+
+    await applyCustomerMigrations(admin, { afterVersion: PREVIOUS_VERSION, throughVersion: MOVEMENTS_VERSION });
+
+    expect(await membershipState(admin, older.membership)).toEqual(before);
+    expect(new Set((await movements(admin, gym)).map((row) => JSON.stringify(row)))).toEqual(new Set([older, kept].map(({ payment }) =>
+      JSON.stringify({ kind: 'received', amount: PRICE, person: gym.hamza, recorder: gym.hamza, source: null, site: gym.casa, payment }))));
+    const tracked = () => admin`SELECT cash_return_tracked AS tracked FROM app.payment_reversals WHERE organization_id = ${gym.org} ORDER BY reversed_at`;
+    expect(await tracked()).toEqual([{ tracked: false }]);
+
+    await reverse(kept.payment);
+    expect(await tracked()).toEqual([{ tracked: false }, { tracked: true }]);
+    expect(await membershipState(admin, kept.membership)).toMatchObject({ membership: 'cancelled', period: 'cancelled' });
+
+    const again = randomUUID();
+    await admin`INSERT INTO app.payments(id,organization_id,membership_period_id,amount_minor,received_at,recorded_by_auth_user_id,collected_site_id)
+      VALUES (${again},${gym.org},${older.period},35000,now(),${gym.owner},${gym.casa})`;
+    await admin`INSERT INTO app.period_settlements(organization_id,membership_period_id,payment_id) VALUES (${gym.org},${older.period},${again})`;
+    await reverse(again);
+    expect(await membershipState(admin, older.membership)).toEqual(before);
+  });
+});

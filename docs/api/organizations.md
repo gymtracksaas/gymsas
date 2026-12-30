@@ -263,6 +263,7 @@ Notifications and announcements in a suspended gym:
 
 - It holds `LISEZ-MOI.txt` and one semicolon-separated CSV for each subject, with a byte
   order mark for Excel. Cells that start like a formula get an apostrophe.
+  A negative amount such as `-250,00` stays a number.
 - The file is never stored, so no link can be shared, stolen or left behind. Each file
   needs the password again.
 - Three short steps keep remote calls outside transactions: check the Owner, check the
@@ -284,6 +285,8 @@ Notifications and announcements in a suspended gym:
   of "Reçu le" equals Caisse.
 - `lignes-de-paiement.csv` holds every [payment line](payments.md#payment-lines). Its "Montant
   net (MAD)" follows the same rule, so both files give the same total.
+- `mouvements-de-caisse.csv` holds every [cash movement](payments.md#cancellation-and-money-given-back).
+  Money given back is negative.
 - `abonnements.csv` ends with an `Origine` column: `Repris de votre ancien fichier` for an
   imported membership, `GymTrack` otherwise.
 - What the gym paid to Gymtrack comes from `private.owner_gym_subscription_payments` and

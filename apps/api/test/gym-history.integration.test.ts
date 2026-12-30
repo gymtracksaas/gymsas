@@ -191,11 +191,17 @@ describe('gym history on real PostgreSQL', () => {
       await cash.correct(user, gym.org, 'history-reverse-key-1', payment.id, { reason: 'Mauvais membre' });
     }
 
-    expect((await ownerPage(gym)).items).toEqual([expect.objectContaining({
+    const { items } = await ownerPage(gym);
+    expect(items).toHaveLength(2);
+    expect(items).toContainEqual(expect.objectContaining({
+      action: 'membership.unpaid_again', category: 'membership', siteId: gym.site, membershipId: gym.membership,
+      reason: 'Mauvais membre', membershipTerms: expect.objectContaining({ planName: 'Mensuel', priceMinor: '25000' }),
+    }));
+    expect(items).toContainEqual(expect.objectContaining({
       action: 'payment.reverse', category: 'payment', siteId: gym.site, membershipId: gym.membership,
       amountMinor: '25000', reason: 'Mauvais membre', target: { type: 'payment', id: payment.id, name: null },
       member: { id: gym.member, code: '100', name: 'Sara Test', available: true },
-    })]);
+    }));
     expect(JSON.stringify(await lines(gym))).not.toContain('Mauvais membre');
   });
 

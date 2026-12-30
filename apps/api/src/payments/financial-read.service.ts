@@ -145,6 +145,42 @@ function periodPlanColumn(included: boolean): SQL<PeriodPlan> {
   )`;
 }
 
+type CashReturn = {
+  status: 'not_recorded' | 'pending' | 'returned';
+  heldMinor: string;
+  returned: { amountMinor: string; returnedAt: string; source: 'drawer' | 'other'; personId: string; personName: string | null } | null;
+};
+
+function cashReturnColumn(scope: CustomerScope): SQL<CashReturn | null> {
+  if (scope.role !== 'owner') return sql<CashReturn | null>`NULL::jsonb`;
+  return sql<CashReturn | null>`CASE WHEN ${paymentReversals.id} IS NOT NULL THEN (
+    SELECT jsonb_build_object(
+      'status', CASE WHEN count(*) FILTER (WHERE movement.kind = 'returned') > 0 THEN 'returned'
+        WHEN ${paymentReversals}.cash_return_tracked THEN 'pending' ELSE 'not_recorded' END,
+      'heldMinor', COALESCE(sum(movement.amount_minor), 0)::text,
+      'returned', (jsonb_agg(jsonb_build_object(
+        'amountMinor', (-movement.amount_minor)::text,
+        'returnedAt', movement.occurred_at,
+        'source', movement.source,
+        'personId', movement.person_auth_user_id,
+        'personName', (
+          SELECT person.display_name FROM app.staff_memberships AS person
+          WHERE person.organization_id = movement.organization_id AND person.auth_user_id = movement.person_auth_user_id
+          ORDER BY (person.revoked_at IS NULL) DESC, person.created_at DESC, person.id DESC LIMIT 1
+        )
+      )) FILTER (WHERE movement.kind = 'returned')) -> 0
+    )
+    FROM app.cash_movements AS movement
+    WHERE movement.organization_id = ${payments.organizationId} AND movement.payment_id = ${payments.id}
+  ) END`;
+}
+
+function cashReturnResource(cashReturn: CashReturn | null | undefined): CashReturn | null {
+  if (!cashReturn) return null;
+  const { returned } = cashReturn;
+  return { ...cashReturn, returned: returned && { ...returned, returnedAt: new Date(returned.returnedAt).toISOString() } };
+}
+
 function periodRows(
   tx: DatabaseTransaction,
   scope: CustomerScope,
@@ -430,6 +466,7 @@ function paymentRow(
       memberCode: customers.memberCode,
       state: visiblePeriodState(),
       reversal: paymentReversals,
+      cashReturn: cashReturnColumn(scope),
       recordedByEmail: collector.contactEmail,
       recordedByName: collector.displayName,
       recordedByRole: collector.role,
@@ -610,9 +647,10 @@ export async function readPayment(
   id: string,
   budget?: IdentityReadBudget,
 ) {
-  const [payment] = await paymentResources(tx, scope, await paymentRow(tx, scope, id), 1, budget);
+  const rows = await paymentRow(tx, scope, id);
+  const [payment] = await paymentResources(tx, scope, rows, 1, budget);
   if (!payment) throw new CustomerDomainError('NOT_FOUND');
-  return payment;
+  return { ...payment, cashReturn: cashReturnResource(rows[0]?.cashReturn) };
 }
 
 async function hiddenCollectionSite(tx: DatabaseTransaction, organizationId: string, paymentId: string) {

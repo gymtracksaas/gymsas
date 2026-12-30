@@ -307,8 +307,10 @@ describe('AC1 atomic register-and-collect for a paid plan', () => {
       LEFT JOIN private.audit_events a
         ON a.organization_id = i.organization_id AND a.resource_id = i.resource_id AND a.event_type = i.operation
       WHERE i.organization_id = ${orgA} AND (i.idempotency_key = 'ac1-register-statements-00001'
-        OR i.idempotency_key = (SELECT resource_id::text FROM private.idempotency_requests
-          WHERE organization_id = ${orgA} AND idempotency_key = 'ac1-register-statements-00001'))
+        OR i.resource_id IN (SELECT period.id FROM app.membership_periods period
+          JOIN private.idempotency_requests request
+            ON request.organization_id = period.organization_id AND request.resource_id = period.membership_id
+          WHERE request.organization_id = ${orgA} AND request.idempotency_key = 'ac1-register-statements-00001'))
       GROUP BY i.operation, i.resource_type ORDER BY i.operation`;
     expect(recorded).toEqual([
       { operation: 'member.register', resource_type: 'membership', audits: 1 },
@@ -1002,18 +1004,10 @@ describe('AC4 renewal options and atomic renewal', () => {
       .post('/payments')
       .set('Idempotency-Key', 'ac4-key-recollect-000001')
       .send({ periodId: first.body.periodId, amountMinor: '25000', pin: '4321' })
-      .expect(201);
-    const afterRecollection = await api('owner')
-      .post(`/membership-deadlines/${keyAgreementOne}/renewal`)
-      .set('Idempotency-Key', 'ac4-key-shared-00000001')
-      .send(firstBody)
-      .expect(201);
-    expect(afterRecollection.body.receipt).toMatchObject({
-      paymentId: originalPaymentId, exempt: false, amountMinor: '25000',
-    });
+      .expect(409);
     expect(await businessRowCounts(orgA)).toEqual({
       customers: before.customers, memberships: before.memberships + 2,
-      periods: before.periods + 2, payments: before.payments + 3,
+      periods: before.periods + 2, payments: before.payments + 2,
     });
   });
 

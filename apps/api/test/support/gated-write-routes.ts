@@ -1,6 +1,6 @@
 export const writesGatedInTransaction = [
   'AnnouncementManagementController.publish', 'AnnouncementManagementController.withdraw', 'AnnouncementsController.markRead',
-  'CashCommandController.collect', 'CashCommandController.configure', 'CashCommandController.correct',
+  'CashCommandController.collect', 'CashCommandController.configure', 'CashCommandController.correct', 'CashCommandController.giveBack',
   'CashCommandController.policy', 'ClosuresController.create', 'ClosuresController.extend', 'ClosuresController.undo', 'MembersController.archive', 'MembersController.archiveBatch', 'MembersController.bringBack', 'MembersController.keepMember', 'MembersController.notifyLimitReached', 'MembersController.create', 'MembersController.moveSite', 'MembersController.patch',
   'MembersController.register', 'MemberImportsController.cancelDraft', 'MemberImportsController.confirmImport',
   'MemberImportsController.continueImport', 'MemberImportsController.createDraft', 'MemberImportsController.getImportResult',

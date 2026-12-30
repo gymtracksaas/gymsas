@@ -419,6 +419,7 @@ describe('financial route contract over HTTP (GYM-93)', () => {
             reason: 'Duplicate entry',
             reversedAt: '2026-01-04T09:00:00.000Z',
           },
+          cashReturn: null,
         });
     } finally {
       await app.close();

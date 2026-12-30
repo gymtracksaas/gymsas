@@ -39,4 +39,11 @@ export class CashCommandController {
     @Headers('idempotency-key') key: unknown, @Body() body: unknown) {
     return this.cash.correct(user, org, key, id, body);
   }
+
+  @CredentialGateInTransaction()
+  @Post(':id/returns')
+  giveBack(@CurrentUser() user: AuthenticatedUser, @Headers('x-organization-id') org: unknown, @Param('id') id: unknown,
+    @Headers('idempotency-key') key: unknown, @Body() body: unknown) {
+    return this.cash.giveBack(user, org, key, id, body);
+  }
 }

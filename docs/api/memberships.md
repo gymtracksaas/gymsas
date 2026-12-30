@@ -67,6 +67,9 @@ Shapes are in [customer-domain-api-contract.yaml](../customer-domain-api-contrac
 - **Cancellation:** `private.cancel_unpaid_membership` checks the live Owner again under the
   organization lock. A settled period is a `409`. The rows stay, with the time, the person
   and the reason, and the same dates can be used again.
+- **Paid by mistake:** [cancelling the payment](payments.md#cancellation-and-money-given-back) of a
+  registration or a renewal collected at once cancels the membership too. Cancelling the payment
+  of a settlement keeps the membership without an amount, ready to be settled again.
 - **`membership_periods.origin`** is `collected`, `unpaid` or `free`. Only the database sets
   it: a payment written in the transaction of the period makes it `collected`. A later
   collection keeps `unpaid`, so a report can tell late payments apart.

@@ -4,6 +4,7 @@
     "app.announcement_roles": "Roles targeted by gym announcements.",
     "app.announcement_sites": "Sites targeted by gym announcements.",
     "app.announcements": "Messages authored for this gym.",
+    "app.cash_movements": "Money received and given back for each payment.",
     "app.customers": "Active and archived members with their member codes and archive state.",
     "app.gym_subscriptions": "The gym's current subscription and access dates.",
     "app.member_archive_events": "Member archive and reactivation history.",

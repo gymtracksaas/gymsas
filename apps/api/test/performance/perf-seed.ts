@@ -75,6 +75,9 @@ export async function seedPayments(
       SELECT payment_id, ${atlas}, period_id, 25000, received_at, received_at, collector, site_id FROM perf_payments`;
     await sql`INSERT INTO app.payment_lines(organization_id, payment_id, position, kind, label, amount_minor, membership_period_id)
       SELECT ${atlas}, payment_id, 1, 'membership', 'Atlas Monthly', 25000, period_id FROM perf_payments`;
+    await sql`INSERT INTO app.cash_movements(organization_id, site_id, payment_id, kind, amount_minor,
+        person_auth_user_id, recorded_by_auth_user_id, occurred_at, recorded_at)
+      SELECT ${atlas}, site_id, payment_id, 'received', 25000, collector, collector, received_at, received_at FROM perf_payments`;
     await sql`INSERT INTO app.period_settlements(organization_id, membership_period_id, payment_id)
       SELECT ${atlas}, period_id, payment_id FROM perf_payments WHERE g % 33 <> 0`;
     await sql`INSERT INTO app.payment_reversals(organization_id, payment_id, reversed_by_auth_user_id, reason, reversed_at)

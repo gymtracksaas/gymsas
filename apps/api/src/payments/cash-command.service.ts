@@ -7,7 +7,7 @@ import type { PermissionKey } from '../authorization/permission-catalog.js';
 import { RbacRolloutState } from '../authorization/rbac-rollout.js';
 import { recordAuditEvent } from '../admin-provisioning/admin-audit.service.js';
 import { historyChanges } from '../admin-provisioning/history-changes.js';
-import { CustomerDomainError, invalidRequest } from '../customer-domain/errors/customer-domain.error.js';
+import { CustomerDomainError, invalidRequest, type CustomerErrorCode } from '../customer-domain/errors/customer-domain.error.js';
 import {
   deferredInput,
   withCustomerRead,
@@ -17,8 +17,11 @@ import {
   type CustomerScope,
 } from '../customer-domain/scope/customer-scope.js';
 import { bodyRecord } from '../customer-domain/validation/body.js';
-import { uuid, trimmedText } from '../customer-domain/validation/scalars.js';
+import { enumValue, uuid, trimmedText } from '../customer-domain/validation/scalars.js';
 import { DatabaseService, type DatabaseTransaction } from '../database/database.service.js';
+import { requeueMembersForAutoArchive } from '../member-auto-archive/requeue.js';
+import { addStaffNotification } from '../notifications/notification-items.js';
+import { bindStaffAdminScope } from '../staff/staff-scope.js';
 import { cashPin, newVerifier, recordCashPayment, withCashGate } from './cash-code.js';
 import { readPayablePeriod, readPayment } from './financial-read.service.js';
 import { recordCommand, recordCommands, replay, type CommandIdentity } from './idempotency.js';
@@ -43,6 +46,59 @@ function collectScope(organizationHeader: unknown): CustomerOperation & { permis
     permission: 'payments.collect',
     alsoRequireAcross: collectCoGrants,
   };
+}
+
+const returnSource = enumValue(['drawer', 'other'] as const);
+
+const returnErrors = {
+  denied: 'FORBIDDEN',
+  inactive: 'ORGANIZATION_NOT_ACTIVE',
+  not_found: 'NOT_FOUND',
+  conflict: 'BUSINESS_CONFLICT',
+} as const satisfies Record<string, CustomerErrorCode>;
+
+type ReturnResult =
+  | { state: 'returned'; siteId: string; memberId: string; memberCode: string; membershipId: string | null }
+  | { state: keyof typeof returnErrors };
+
+function returnMessage(amountMinor: string, memberCode: string): string {
+  const minor = BigInt(amountMinor);
+  const amount = `${minor / 100n},${(minor % 100n).toString().padStart(2, '0')} MAD`;
+  return `Le propriétaire a noté que vous avez rendu ${amount} au membre ${memberCode}.`;
+}
+
+async function payerWithoutPeriod(tx: DatabaseTransaction, organizationId: string, paymentId: string): Promise<string> {
+  const [row] = await tx.execute<{ memberId: string | null }>(sql`
+    SELECT customer_id AS "memberId" FROM app.payments
+    WHERE organization_id = ${organizationId} AND id = ${paymentId}`);
+  if (!row?.memberId) throw new CustomerDomainError('NOT_FOUND');
+  return row.memberId;
+}
+
+type CancelledTerms = {
+  resourceId: string;
+  siteId: string;
+  operation: 'membership.payment_cancelled' | 'membership.settlement_cancelled' | 'membership.unpaid_again';
+  planName: string;
+  priceMinor: string;
+  startDate: string;
+  endDate: string;
+};
+
+async function cancelledTerms(tx: DatabaseTransaction, organizationId: string, periodId: string | null): Promise<CancelledTerms[]> {
+  if (periodId === null) return [];
+  return tx.execute<CancelledTerms>(sql`
+    SELECT membership.id AS "resourceId", period.site_id AS "siteId", plan.name AS "planName", period.price_minor::text AS "priceMinor",
+      period.starts_on::text AS "startDate", (period.ends_on_exclusive - 1)::text AS "endDate",
+      CASE WHEN period.status <> 'cancelled' THEN 'membership.unpaid_again'
+        WHEN membership.status = 'cancelled' THEN 'membership.payment_cancelled'
+        ELSE 'membership.settlement_cancelled' END AS operation
+    FROM app.membership_periods AS period
+    JOIN app.memberships AS membership
+      ON membership.organization_id = period.organization_id AND membership.id = period.membership_id
+    JOIN app.membership_plans AS plan
+      ON plan.organization_id = membership.organization_id AND plan.id = membership.membership_plan_id
+    WHERE period.organization_id = ${organizationId} AND period.id = ${periodId}`);
 }
 
 @Injectable()
@@ -162,12 +218,14 @@ export class CashCommandService {
       const { id, key, payload } = deferred.value();
       const cmd = { organizationId: scope.organizationId, actorAuthUserId: user.id, key, operation: 'payment.reverse' };
       const previous = await replay(tx, cmd, payload);
+      await bindStaffAdminScope(tx, scope);
       const receipt = await readPayment(tx, scope, id);
       if (previous.resourceId) return receipt;
       if (receipt.reversal) conflict();
-      if (receipt.memberId === null) throw new CustomerDomainError('NOT_FOUND');
+      const memberId = receipt.memberId ?? await payerWithoutPeriod(tx, scope.organizationId, id);
       await tx.execute(sql`INSERT INTO app.payment_reversals (organization_id,payment_id,reversed_by_auth_user_id,reason)
         VALUES (${scope.organizationId},${id},${user.id},${payload.reason})`);
+      const undone = await cancelledTerms(tx, scope.organizationId, receipt.membershipPeriodId);
       await recordCommands(tx, [{
         command: cmd,
         hash: previous.hash,
@@ -177,10 +235,77 @@ export class CashCommandService {
         history: {
           category: 'payment',
           siteId: receipt.collectedSiteId,
-          memberId: receipt.memberId,
+          memberId,
           personal: { reason: payload.reason },
         },
+      }, ...undone.map(({ operation, resourceId, siteId, ...terms }) => ({
+        command: { ...cmd, operation },
+        hash: previous.hash,
+        resourceType: 'membership',
+        resourceId,
+        metadata: terms,
+        history: {
+          category: 'membership' as const,
+          siteId,
+          memberId,
+          personal: { reason: payload.reason },
+        },
+      }))]);
+      await requeueMembersForAutoArchive(tx, this.config, scope.organizationId, [memberId]);
+      return readPayment(tx, scope, id);
+    }, () => deferred.value().pin, deferred.validate);
+  }
+
+  giveBack(user: AuthenticatedUser, organizationHeader: unknown, rawKey: unknown, rawId: unknown, input: unknown) {
+    const deferred = deferredInput(() => {
+      const id = uuid(rawId);
+      const body = bodyRecord(input, ['pin', 'amountMinor', 'staffMembershipId', 'source']);
+      return {
+        id,
+        key: idempotencyKey(rawKey),
+        payload: {
+          paymentId: id,
+          amountMinor: moneyMinor(body.amountMinor),
+          staffMembershipId: uuid(body.staffMembershipId),
+          source: returnSource(body.source),
+        },
+        pin: body.pin === undefined ? null : cashPin(body.pin),
+      };
+    });
+    return this.authorize(user, ownerScope(organizationHeader), async (tx, scope) => {
+      const { id, key, payload } = deferred.value();
+      const { amountMinor, staffMembershipId, source } = payload;
+      const { organizationId } = scope;
+      await bindStaffAdminScope(tx, scope);
+      const command = { organizationId, actorAuthUserId: user.id, key, operation: 'payment.return' };
+      const previous = await replay(tx, command, payload);
+      if (previous.resourceId) return readPayment(tx, scope, id);
+      const [row] = await tx.execute<{ result: ReturnResult }>(sql`
+        SELECT private.record_payment_return(
+          ${organizationId}::uuid, ${id}::uuid, ${amountMinor}::bigint, ${staffMembershipId}::uuid, ${source}::text
+        ) AS result
+      `);
+      if (!row?.result) throw new CustomerDomainError('INTERNAL_ERROR');
+      if (row.result.state !== 'returned') throw new CustomerDomainError(returnErrors[row.result.state]);
+      const { siteId, memberId, memberCode, membershipId } = row.result;
+      await recordCommands(tx, [{
+        command,
+        hash: previous.hash,
+        resourceType: 'payment',
+        resourceId: id,
+        metadata: { amountMinor, membershipId, staffMembershipId, source },
+        history: { category: 'payment', siteId, memberId },
       }]);
+      if (staffMembershipId !== scope.membershipId) {
+        await addStaffNotification(tx, {
+          organizationId,
+          recipients: [staffMembershipId],
+          siteId,
+          eventKey: `payment.returned:${id}`,
+          message: returnMessage(amountMinor, memberCode),
+          link: `/dashboard/members/${memberId}?organization=${organizationId}`,
+        });
+      }
       return readPayment(tx, scope, id);
     }, () => deferred.value().pin, deferred.validate);
   }

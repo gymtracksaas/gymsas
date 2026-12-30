@@ -16,7 +16,8 @@ in [members](members.md#register-and-collect) and renewal in
 | `GET /payments/ledger-stream` | Owner-only Caisse read; requires `view=ledger` |
 | `GET /payments/summary` | Net cash for today, this week and this month |
 | `POST /payments` | Collects the full price in cash with an `Idempotency-Key`, and the cash PIN when required |
-| `POST /payments/:id/reversals` | Owner-only. Reverses a settlement with a reason, an `Idempotency-Key`, and the cash PIN when required |
+| `POST /payments/:id/reversals` | Owner-only. [Cancels a whole payment](#cancellation-and-money-given-back) with a reason, an `Idempotency-Key`, and the cash PIN when required |
+| `POST /payments/:id/returns` | Owner-only. Records the money given back for a cancelled payment, with an `Idempotency-Key`, and the cash PIN when required |
 | `POST /payments/cash-code` | Creates or replaces the caller's personal cash PIN after a fresh password check |
 | `PATCH /payments/cash-pin-policy` | Owner-only. Sets whether collection requires a personal cash PIN |
 
@@ -34,7 +35,7 @@ in [members](members.md#register-and-collect) and renewal in
 - Custom roles need both the stored grant and activation in `RBAC_CUSTOM_ROLE_ACTIONS`,
   which is empty by default. A missing grant is `403`. Custom roles see only assigned
   sites.
-- `view=ledger`, `/payments/ledger-stream`, reversals and the PIN policy are Owner-only
+- `view=ledger`, `/payments/ledger-stream`, reversals, returns and the PIN policy are Owner-only
   whatever the grants. Other roles get `403` before any payment row is read.
 - Legacy Managers receive `403` on `/payments/summary`.
 - `payments.summary.read` alone is enough for the summary. A live site assignment for
@@ -151,13 +152,55 @@ change.
   `private.payment_ledger_first_page`, `private.payment_receipt_details`, the ledger, member
   and period filters of `financial-read.service.ts`, `receipt.ts`, the "paid since the
   notice" checks of the automatic archive jobs, "last payment" in `member-limit.ts`,
-  `correct()` in `cash-command.service.ts`, and the last branch of the
+  and the last branch of the
   `payments_staff_select` policy. Test that such a payment keeps a member after an archive
-  notice, and that the Owner can cancel it.
+  notice. The Owner can already cancel it and give its money back.
 - **Older labels:** the migration names the line of an existing payment after its plan on that
   day. The name at the time of the sale was never saved, so a renamed plan shows its new name.
 - **Release order:** apply the migration before the API that reads `app.payment_lines`. The
   previous API keeps working on the new schema.
+
+## Cancellation and money given back
+
+Cancelling a payment and giving its money back are two separate facts.
+
+- **What a cancellation undoes:** the saved `membership_periods.origin` decides, inside the
+  database, in the same transaction.
+
+  | What the payment did | After the cancellation |
+  | --- | --- |
+  | It created the period (`collected`, first payment of the period) | The period is cancelled with the same reason, person and time. Its membership is cancelled too when it was created with that period and no other period is left. Nothing is owed |
+  | It [settled an old membership](memberships.md) that had no amount | The new period is cancelled. The membership stays, without an amount, and can be settled again with its first price and dates |
+  | It settled a period that was already unpaid | The period is unpaid again, once, with its first price and dates |
+  | It has no period (insurance or fee alone) | No membership changes |
+
+- A period left unpaid by a cancellation made before migration `20261230103000` is not
+  changed. A later payment of that period makes it unpaid again when it is cancelled.
+- **Historique:** a cancellation writes `payment.reverse` and, for a payment with a period, a
+  second line with the plan, price and dates: `membership.payment_cancelled`,
+  `membership.settlement_cancelled` or `membership.unpaid_again`.
+- The first payment, its lines and its receipt never change. Other periods keep their payment.
+- **`app.cash_movements`** holds each movement of cash: `received` (positive) or `returned`
+  (negative), with the person, the site, the payment and the time. A trigger writes the
+  received movement of every payment, so all payment writers stay as they were. Existing
+  payments got one received movement by their collector. Rows are append-only and the runtime
+  role can only read them, as the Owner.
+- **Return:** the body has `amountMinor`, `staffMembershipId` (who gave the money), `source`
+  (`drawer` or `other`) and `pin` when required. `private.record_payment_return` checks the live
+  Owner under the organization lock, reads the money still held again, and accepts exactly
+  that amount. No partial return, no return without a cancellation and no second return: `409`.
+  The person must be active and be an Owner or assigned to the collecting site, else `404`. They get
+  one [notification](notifications.md), unless they are the Owner who records it.
+- **`cashReturn`** is on `GET /payments/:id` and on the answers that return one payment. It is
+  null for everyone but the Owner and for a payment that is not cancelled. `status` is `pending`
+  until the return is saved, then `returned`. It is `not_recorded` for a cancellation made
+  before the migration, because nobody noted the money then; the Owner can still record it.
+- **When a period was unpaid:** `membership_periods.created_at`, `origin` and `cancelled_at`,
+  `payments.recorded_at` and `payment_reversals.reversed_at` give the state on any past day.
+- **Cost:** a return runs one function, one history statement and one notification in the
+  same transaction. The Caisse totals do not use the movements yet.
+- **Release order:** apply the migration before the API. From the migration on, the previous API
+  also cancels the membership of a registration or a renewal with its payment.
 
 ## Caisse ledger
 

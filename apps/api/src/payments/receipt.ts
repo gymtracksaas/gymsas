@@ -1,4 +1,4 @@
-import { and, asc, eq, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, sql } from 'drizzle-orm';
 import { conflict } from './calendar.js';
 import { readReceiptDetails } from './receipt-details.js';
 import type { DatabaseTransaction } from '../database/database.service.js';
@@ -93,6 +93,10 @@ export function buildImmediateCashReceipt(input: {
   };
 }
 
+export function currentPeriodFirst() {
+  return [asc(membershipPeriods.startsOn), sql`${membershipPeriods.status} = 'cancelled'`, desc(membershipPeriods.createdAt)];
+}
+
 export async function readCashResult(tx: DatabaseTransaction, scope: CustomerScope,
   membershipId: string) {
   const [row] = await tx.select({
@@ -112,7 +116,7 @@ export async function readCashResult(tx: DatabaseTransaction, scope: CustomerSco
       eq(payments.membershipPeriodId, membershipPeriods.id)))
     .leftJoin(sites, and(eq(sites.organizationId, memberships.organizationId), eq(sites.id, receiptSiteId())))
     .where(and(customerPredicate(scope, memberships), eq(memberships.id, membershipId)))
-    .orderBy(asc(membershipPeriods.startsOn), asc(payments.recordedAt), asc(payments.id))
+    .orderBy(...currentPeriodFirst(), asc(payments.recordedAt), asc(payments.id))
     .limit(1);
   if (!row) throw new CustomerDomainError('NOT_FOUND');
   const { membership, member, site, plan, period, payment } = row;
