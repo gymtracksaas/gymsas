@@ -4,7 +4,9 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { currentSessionRevision } from "@/lib/auth/session-revision";
 import { formatMad } from "@/lib/format";
+import { markDashboardDataChanged } from "@/lib/view-data/route-freshness";
 import { FeeChoice, useFeeChoice } from "../../_components/fee-choice";
 import type { FeeFields } from "../../_lib/fee-confirmation";
 import { collectFees, type FeeAnswer } from "../fee-actions";
@@ -36,6 +38,7 @@ export function CollectFees({ organizationId, memberId, siteId, cashPinRequired 
           return;
         }
         setNotice(quote && "feeConfirmation" in result.data ? "Les frais ont changé. Rien n’a été encaissé. Vérifiez votre choix." : "");
+        if ("receipt" in result.data) markDashboardDataChanged({ sessionRevision: currentSessionRevision(), organizationId });
         setAnswer(result.data); setLocked(undefined);
       } catch {
         setLocked(fields); setNotice("Résultat non confirmé. Réessayez avec la même demande.");

@@ -5133,11 +5133,6 @@
         "definition": "CREATE INDEX member_fee_source_idx ON app.member_fee_payments USING btree (organization_id, source_period_id) WHERE (source_period_id IS NOT NULL)"
       },
       {
-        "name": "member_fee_payments",
-        "index_name": "member_fee_totals_idx",
-        "definition": "CREATE INDEX member_fee_totals_idx ON app.member_fee_payments USING btree (organization_id, recorded_at, fee_id)"
-      },
-      {
         "name": "member_import_drafts",
         "index_name": "member_import_drafts_confirmed_idx",
         "definition": "CREATE INDEX member_import_drafts_confirmed_idx ON app.member_import_drafts USING btree (confirmed_at) WHERE (confirmed_at IS NOT NULL)"

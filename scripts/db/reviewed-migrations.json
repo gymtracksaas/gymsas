@@ -90,7 +90,7 @@
     "reason": "Replaces the staff-permission and payment-line kind CHECK constraints under the same names in the same transaction, each with the same values plus one (payments.price.change, supplement). Adds three nullable columns with one CHECK to app.payments, a rule in private.check_payment_lines that applies only when those columns are set, and one function for gymtrack_runtime. No row, column or table is removed or rewritten. The previous API never sets the new columns, so its payments keep working. It ignores a permission it does not know, so roles keep their access, but it refuses to save a role with payments.price.change until the new API is back."
   },
   "20261231113000_fee_collection.sql": {
-    "checksum": "a0ffb3b580f334447d135feadaa27fd38e7d80fb7e4327754b736a13eb3d291c",
+    "checksum": "97ba4b939b6fda9737666365317db67469668a546bbf1fe07451074c80499f60",
     "risks": [
       "DROP",
       "ALTER TABLE DROP"

@@ -502,6 +502,96 @@ describe('payment lines on real PostgreSQL', () => {
       .send({memberId:old.body.member.id,siteId:foreign.casa,feeSelections:[]}).expect(404);
   });
 
+  it('proposes a new required fee with a late payment, and collects it only when staff choose it', async () => {
+    const gym = await createGym(admin);
+    const late = async (lastName: string): Promise<string> =>
+      (await send(gym, '/members/register-and-collect', registration(gym, 'later', { lastName })).expect(201)).body.periodId;
+    const [refusedFee, chosenFee] = [await late('Sans'), await late('Avec')];
+    const fee = randomUUID();
+    await admin`INSERT INTO app.organization_fees(id,organization_id,name,price_minor,required,repeatable)
+      VALUES (${fee},${gym.org},'Inscription',5000,true,false)`;
+    const pay = async (periodId: string, feeSelections: { id: string; quantity: number }[], feeAmountMinor: string) => {
+      const body = { periodId, amountMinor: '30000', feeSelections: [] };
+      const { feeConfirmation } = (await send(gym, '/payments', body).expect(200)).body.quoteChanged;
+      expect(feeConfirmation.choices).toMatchObject([{ id: fee, required: false }]);
+      expect(await admin`SELECT id FROM app.payments WHERE membership_period_id = ${periodId}`).toHaveLength(0);
+      const paid = (await send(gym, '/payments', { ...body, feeSelections, feeVersion: feeConfirmation.version, feeAmountMinor }).expect(201)).body;
+      expect(await admin`SELECT payment_id FROM app.period_settlements WHERE membership_period_id = ${periodId}`).toEqual([{ payment_id: paid.id }]);
+      return paid;
+    };
+
+    const alone = await pay(refusedFee, [], '0');
+    expect(alone.amountMinor).toBe('30000');
+    expect(await linesOf(admin, alone.id)).toMatchObject([{ position: 1, kind: 'membership', amount: '30000' }]);
+    const both = await pay(chosenFee, [{ id: fee, quantity: 1 }], '5000');
+    expect(both).toMatchObject({ amountMinor: '35000', fees: [{ id: fee, quantity: 1 }] });
+    expect(await linesOf(admin, both.id)).toMatchObject([
+      { position: 1, kind: 'membership', amount: '30000', period: chosenFee }, { position: 2, kind: 'fee', amount: '5000', period: null },
+    ]);
+    expect(await admin`SELECT payment_id, source_period_id FROM app.member_fee_payments WHERE organization_id = ${gym.org}`)
+      .toEqual([{ payment_id: both.id, source_period_id: null }]);
+  });
+
+  it('applies the fee rules to a renewal, a membership recorded again and an imported member', async () => {
+    const gym = await createGym(admin);
+    const [once, locker] = [randomUUID(), randomUUID()];
+    await admin`INSERT INTO app.organization_fees(id,organization_id,name,price_minor,required,repeatable) VALUES
+      (${once},${gym.org},'Inscription',5000,true,false), (${locker},${gym.org},'Casier',3000,false,true)`;
+    const quoteThenSave = async (path: string, body: object, feeSelections: { id: string; quantity: number }[], feeAmountMinor: string) => {
+      const asked = { ...body, feeSelections: [] };
+      const { choices, version } = (await send(gym, path, asked).expect(200)).body.membershipChanged.feeConfirmation;
+      return { choices, version, save: () => send(gym, path, { ...body, feeSelections, feeVersion: version, feeAmountMinor }) };
+    };
+    const enroll = async (lastName: string) => {
+      const { save } = await quoteThenSave('/members/register-and-collect', registration(gym, 'cash', { lastName }), [{ id: once, quantity: 1 }], '5000');
+      return (await save().expect(201)).body;
+    };
+    const terms = { planId: gym.paid, price: '300.00', payment: 'cash' };
+
+    for (const [lastName, price, kind, amount, total] of [
+      ['Moins', '250.00', 'discount', '-5000', '31000'], ['Plus', '320.00', 'supplement', '2000', '38000'],
+    ] as const) {
+      const member = await enroll(lastName);
+      const renewal = await quoteThenSave(`/membership-deadlines/${member.membership.id}/renewal`,
+        { ...terms, ...NEXT_DATES, priceChange: { price, reason: 'Accord' } }, [{ id: locker, quantity: 2 }], '6000');
+      expect(renewal.choices).toMatchObject([{ id: locker, required: false, repeatable: true }]);
+      const renewed = (await renewal.save().expect(201)).body;
+      expect(renewed.receipt.amountMinor).toBe(total);
+      expect(await linesOf(admin, renewed.receipt.paymentId)).toMatchObject([
+        { position: 1, kind: 'membership', amount: '30000', period: renewed.periodId },
+        { position: 2, kind, amount }, { position: 3, kind: 'fee', amount: '6000' },
+      ]);
+      expect(await admin`SELECT source_period_id FROM app.member_fee_payments WHERE payment_id = ${renewed.receipt.paymentId}`)
+        .toEqual([{ source_period_id: renewed.periodId }]);
+    }
+
+    const cancelled = await enroll('Annulé');
+    await send(gym, `/payments/${cancelled.receipt.paymentId}/reversals`, { reason: 'Erreur' }).expect(201);
+    const again = await quoteThenSave('/memberships/record',
+      { ...terms, ...DATES, memberId: cancelled.member.id, siteId: gym.casa }, [{ id: once, quantity: 1 }], '5000');
+    expect(again.choices).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: once, required: true }), expect.objectContaining({ id: locker, required: false }),
+    ]));
+    const before = await paymentsAndLines(admin, gym);
+    const omitted = await send(gym, '/memberships/record', {
+      ...terms, ...DATES, memberId: cancelled.member.id, siteId: gym.casa, feeSelections: [], feeVersion: again.version, feeAmountMinor: '0',
+    }).expect(200);
+    expect(omitted.body.membershipChanged.feeConfirmation.version).toBe(again.version);
+    expect(await paymentsAndLines(admin, gym)).toEqual(before);
+    expect(await admin`SELECT id FROM app.memberships WHERE customer_id = ${cancelled.member.id} AND status <> 'cancelled'`).toHaveLength(0);
+    const recorded = (await again.save().expect(201)).body;
+    expect(recorded.receipt.amountMinor).toBe('35000');
+    expect(await linesOf(admin, recorded.receipt.paymentId)).toMatchObject([{ kind: 'membership', amount: '30000' }, { kind: 'fee', amount: '5000' }]);
+
+    const [imported, draft] = [await createPeriod(admin, gym), randomUUID()];
+    await admin`INSERT INTO app.member_import_drafts(id,organization_id,site_id,created_by_auth_user_id,status,total_rows,expires_at,confirmed_at)
+      VALUES (${draft},${gym.org},${gym.casa},${gym.owner},'imported',1,now() + interval '1 day',now())`;
+    await admin`UPDATE app.customers SET import_draft_id = ${draft} WHERE id = ${imported.member}`;
+    const first = await quoteThenSave(`/membership-deadlines/${imported.membership}/renewal`, { ...terms, ...NEXT_DATES }, [], '0');
+    expect(first.choices).toEqual(expect.arrayContaining([expect.objectContaining({ id: once, required: false, noPayment: true })]));
+    expect((await first.save().expect(201)).body.receipt.amountMinor).toBe('30000');
+  });
+
   it('renews insurance alone before its end, and paid future cover never blocks a membership', async () => {
     const gym = await createGym(admin);
     const register = (lastName: string) => send(gym, '/members/register-and-collect', registration(gym, 'later', { lastName })).expect(201);

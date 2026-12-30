@@ -406,6 +406,14 @@ test("the Members coverage filter is offered only to roles that read summaries a
   assert.match(forged.text, /Vérifiez les informations du membre, puis réessayez/);
 });
 
+test("collecting fees or insurance marks the other open screens as changed only after a payment", () => {
+  for (const file of ["collect-fees.tsx", "collect-insurance.tsx"]) {
+    const source = readFileSync(new URL(`./_components/${file}`, import.meta.url), "utf8");
+    assert.match(source, /if \("receipt" in result\.data\) markDashboardDataChanged\(\{ sessionRevision: currentSessionRevision\(\), organizationId \}\);/);
+    assert.equal(source.match(/markDashboardDataChanged\(/g).length, 1);
+  }
+});
+
 test("the coverage selection and dialog keep the agreed controls, texts and single refresh", () => {
   const source = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
   const selection = source("./_components/coverage-selection.tsx");

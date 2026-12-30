@@ -36,7 +36,6 @@ CREATE UNIQUE INDEX member_fee_once_key ON app.member_fee_payments (organization
 CREATE INDEX member_fee_history_idx ON app.member_fee_payments (organization_id,customer_id,recorded_at DESC,id DESC);
 CREATE INDEX member_fee_availability_idx ON app.member_fee_payments (organization_id,customer_id,fee_id,cancelled_at);
 CREATE INDEX member_fee_source_idx ON app.member_fee_payments (organization_id,source_period_id) WHERE source_period_id IS NOT NULL;
-CREATE INDEX member_fee_totals_idx ON app.member_fee_payments (organization_id,recorded_at,fee_id);
 
 ALTER TABLE app.member_fee_payments OWNER TO postgres;
 ALTER TABLE app.member_fee_payments ENABLE ROW LEVEL SECURITY;
