@@ -21,7 +21,7 @@ export const payments = pgSchema('app').table(
   {
     id: uuid('id').primaryKey().defaultRandom(),
     organizationId: uuid('organization_id').notNull(),
-    membershipPeriodId: uuid('membership_period_id').notNull(),
+    membershipPeriodId: uuid('membership_period_id'),
     amountMinor: bigint('amount_minor', { mode: 'bigint' }).notNull(),
     currency: varchar('currency', { length: 3 }).notNull().default('MAD'),
     method: text('method')

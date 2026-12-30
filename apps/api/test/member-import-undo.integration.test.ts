@@ -532,6 +532,23 @@ describe('member import undo on real PostgreSQL', () => {
     expect(paid).toEqual({ membership: 1, period: 1, payment: 1 });
   });
 
+  it('keeps a member who paid without a period', async () => {
+    const gym = await createGym(admin, 'Assurance');
+    const { draftId } = await importRows(gym, readyRows(2, 7200));
+    const [member] = await draftImportedRows(draftId);
+    if (!member) throw new Error('Expected an imported member');
+    const paymentId = randomUUID();
+    await admin.begin(async (tx) => {
+      await tx`INSERT INTO app.payments(id, organization_id, customer_id, amount_minor, received_at, recorded_by_auth_user_id, collected_site_id)
+        VALUES (${paymentId}, ${gym.org}, ${member.customerId}, 10000, now(), ${gym.owner}, ${gym.site})`;
+      await tx`INSERT INTO app.payment_lines(organization_id, payment_id, position, kind, label, amount_minor)
+        VALUES (${gym.org}, ${paymentId}, 1, 'insurance', 'Assurance', 10000)`;
+    });
+    await undoImport(gym, gym.owner, draftId).expect(200);
+    expect(await admin`SELECT id FROM app.customers WHERE import_draft_id = ${draftId}`).toEqual([{ id: member.customerId }]);
+    expect(await admin`SELECT customer_id FROM app.payments WHERE id = ${paymentId}`).toEqual([{ customer_id: member.customerId }]);
+  });
+
   it('AC5 leaves members who existed before the import byte-identical', async () => {
     const gym = await createGym(admin, 'AC5');
     const existingId = randomUUID();

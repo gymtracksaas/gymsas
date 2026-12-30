@@ -84,6 +84,8 @@ describe('payment domain SQL mapping', () => {
       'backdate_reason',
     ]);
     
+    expect(payments.membershipPeriodId.notNull).toBe(false);
+
     const fkNames = config.foreignKeys.map((fk) => fk.getName());
     expect(fkNames).toContain('payments_period_fkey');
     expect(fkNames).toContain('payments_collection_site_fkey');

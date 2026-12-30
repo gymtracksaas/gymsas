@@ -41,11 +41,11 @@ function flattenedRules() {
 
 function functionFourBranches() {
   const source = readFileSync(
-    new URL('../../supabase/migrations/20261230003000_import_undo.sql', import.meta.url),
+    new URL('../../supabase/migrations/20261230033000_payment_lines.sql', import.meta.url),
     'utf8',
   );
-  const start = source.indexOf('CREATE FUNCTION private.import_undo_members');
-  const end = source.indexOf('REVOKE ALL ON FUNCTION private.import_undo_members');
+  const start = source.indexOf('CREATE OR REPLACE FUNCTION private.import_undo_members');
+  const end = source.indexOf('$$;', start);
   assert.ok(start >= 0 && end > start, 'function 4 definition');
   const body = source.slice(start, end);
   const branches = {};
@@ -87,6 +87,7 @@ test('import undo keep rules match function 4', () => {
     'app.member_reminders': 'message',
     'app.member_site_moves': 'move',
     'app.membership_periods': 'payment',
+    'app.payments': 'payment',
     'app.site_closure_extension_days': 'group',
     'app.site_closure_extension_periods': 'group',
     'app.site_closure_extensions': 'group',

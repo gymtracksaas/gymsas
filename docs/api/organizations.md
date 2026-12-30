@@ -282,6 +282,8 @@ Notifications and announcements in a suspended gym:
   password is checked.
 - In `paiements.csv`, "Montant net" is zero for a cancelled payment, so its sum for a range
   of "Reçu le" equals Caisse.
+- `lignes-de-paiement.csv` holds every [payment line](payments.md#payment-lines). Its "Montant
+  net (MAD)" follows the same rule, so both files give the same total.
 - `abonnements.csv` ends with an `Origine` column: `Repris de votre ancien fichier` for an
   imported membership, `GymTrack` otherwise.
 - What the gym paid to Gymtrack comes from `private.owner_gym_subscription_payments` and

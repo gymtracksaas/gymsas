@@ -172,6 +172,11 @@ describe('gym export on real PostgreSQL', () => {
         { 'Matricule': '100', 'Montant': '250,00', 'Montant net': '250,00', 'État': 'Valide', 'Encaissé par': 'Karim Alaoui' },
         { 'Matricule': '101', 'Montant': '250,00', 'Montant net': '0,00', 'État': 'Annulé', 'Annulé par': 'Karim Alaoui', 'Motif d’annulation': 'Mauvais membre' },
       ]);
+    expect(records(files, 'lignes-de-paiement.csv').toSorted((left, right) => amount(right['Montant net (MAD)']) - amount(left['Montant net (MAD)'])))
+      .toMatchObject([
+        { 'Ligne': '1', 'Type': 'Abonnement', 'Libellé': 'Mensuel', 'Montant (MAD)': '250,00', 'Montant net (MAD)': '250,00', 'État': 'Valide' },
+        { 'Ligne': '1', 'Type': 'Abonnement', 'Libellé': 'Mensuel', 'Montant (MAD)': '250,00', 'Montant net (MAD)': '0,00', 'État': 'Annulé' },
+      ]);
     expect(records(files, 'periodes.csv').map((period) => period['État']).toSorted()).toEqual(['Payée', 'À payer']);
     expect(records(files, 'equipe.csv').map((person) => [person['Nom'], person['Rôle'], person['Sites']]).toSorted()).toEqual([
       ['Karim Alaoui', 'Propriétaire', ''], ['Nadia', 'Gérant', 'Centre'], ['Omar', 'Caisse', ''],
@@ -226,6 +231,27 @@ describe('gym export on real PostgreSQL', () => {
     const total = records(files, 'paiements.csv').reduce((sum, payment) => sum + amount(payment['Montant net']), 0);
     expect(total).toBe(25_000);
     expect(String(total)).toBe(summary.today.netAmountMinor);
+    const lines = records(files, 'lignes-de-paiement.csv').reduce((sum, line) => sum + amount(line['Montant net (MAD)']), 0);
+    expect(lines).toBe(total);
+  });
+
+  it('AC9 exports a payment without a period with its member and every line', async () => {
+    const gym = await createGym(admin, 'Assurance');
+    const payment = randomUUID();
+    await admin.begin(async (tx) => {
+      await tx`INSERT INTO app.payments(id,organization_id,customer_id,line_count,amount_minor,received_at,recorded_by_auth_user_id,collected_site_id)
+        VALUES (${payment},${gym.org},${gym.member},3,14000,now(),${gym.owner},${gym.site})`;
+      await tx`INSERT INTO app.payment_lines(organization_id,payment_id,position,kind,label,amount_minor) VALUES
+        (${gym.org},${payment},1,'insurance','=Assurance',10000), (${gym.org},${payment},2,'fee','Carte',5000),
+        (${gym.org},${payment},3,'discount','Remise carte',-1000)`;
+    });
+    const { files } = await download(gym.owner, gym.org);
+    expect(records(files, 'paiements.csv')).toMatchObject([{ 'Matricule': '100', 'Montant': '140,00', 'État': 'Valide' }]);
+    const lines = records(files, 'lignes-de-paiement.csv');
+    expect(lines.map((line) => [line['Paiement'], line['Ligne'], line['Type'], line['Libellé']])).toEqual([
+      [payment, '1', 'Assurance', "'=Assurance"], [payment, '2', 'Frais', 'Carte'], [payment, '3', 'Remise', 'Remise carte'],
+    ]);
+    expect(lines.reduce((sum, line) => sum + amount(line['Montant net (MAD)']), 0)).toBe(14_000);
   });
 
   it('still works for a suspended gym', async () => {
@@ -307,9 +333,12 @@ describe('gym export on real PostgreSQL', () => {
       process.stdout.write(`${label}: ${bytes.length} bytes\n`);
 
       const payments = records(files, 'paiements.csv');
+      const lines = records(files, 'lignes-de-paiement.csv');
       expect(records(files, 'membres.csv')).toHaveLength(expected?.members ?? -1);
       expect(payments).toHaveLength(expected?.payments ?? -1);
       expect(String(payments.reduce((sum, payment) => sum + amount(payment['Montant net']), 0))).toBe(expected?.net);
+      expect(lines).toHaveLength(expected?.payments ?? -1);
+      expect(String(lines.reduce((sum, line) => sum + amount(line['Montant net (MAD)']), 0))).toBe(expected?.net);
     });
   });
 });
