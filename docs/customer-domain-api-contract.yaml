@@ -1844,6 +1844,116 @@ paths:
         "404": *missing
         "500": *internal
         "503": *unavailable
+  /member-answers/totals:
+    parameters:
+      - $ref: "#/components/parameters/Organization"
+    get:
+      operationId: readMemberDepartureTotals
+      description: Owner-only monthly actual departures by reason.
+      parameters:
+        - { in: query, name: month, schema: { type: string } }
+      responses:
+        "200":
+          description: Successful result
+          headers: *cache
+          content:
+            application/json:
+              schema: { type: object }
+        "400": *bad
+        "401": *unauth
+        "403": *forbidden
+        "404": *missing
+        "409": *conflict
+        "500": *internal
+        "503": *unavailable
+  /member-answers/{memberId}:
+    parameters:
+      - $ref: "#/components/parameters/Organization"
+    get:
+      operationId: readMemberAnswers
+      description: Read bounded answer history with actor and recorded time.
+      parameters:
+        - { in: path, name: memberId, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: Successful result
+          headers: *cache
+          content:
+            application/json:
+              schema: { type: object }
+        "400": *bad
+        "401": *unauth
+        "403": *forbidden
+        "404": *missing
+        "409": *conflict
+        "500": *internal
+        "503": *unavailable
+    post:
+      operationId: recordMemberAnswer
+      description: Save an answer and optionally confirm archive.
+      parameters:
+        - { in: path, name: memberId, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                id: { type: string }
+                answer: { type: string }
+                reason: { type: string }
+                note: { type: string }
+                confirmArchive: { type: boolean }
+                confirmRunningMembership: { type: boolean }
+      responses:
+        "201":
+          description: Successful result
+          headers: *cache
+          content:
+            application/json:
+              schema: { type: object }
+        "400": *bad
+        "401": *unauth
+        "403": *forbidden
+        "404": *missing
+        "409": *conflict
+        "500": *internal
+        "503": *unavailable
+  /member-answers/{memberId}/{answerId}/resolve:
+    parameters:
+      - $ref: "#/components/parameters/Organization"
+    post:
+      operationId: resolveMemberAnswer
+      description: Owner archives or dismisses a pending answer.
+      parameters:
+        - { in: path, name: memberId, required: true, schema: { type: string } }
+        - { in: path, name: answerId, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                archive: { type: boolean }
+                confirmRunningMembership: { type: boolean }
+      responses:
+        "201":
+          description: Successful result
+          headers: *cache
+          content:
+            application/json:
+              schema: { type: object }
+        "400": *bad
+        "401": *unauth
+        "403": *forbidden
+        "404": *missing
+        "409": *conflict
+        "500": *internal
+        "503": *unavailable
   /fees:
     parameters:
       - $ref: "#/components/parameters/Organization"

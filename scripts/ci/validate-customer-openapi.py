@@ -225,7 +225,7 @@ def validate_customer():
         "/memberships/coverage-batch", "/memberships/coverage-batch/preview",
         "/memberships/{membershipId}/settlement", "/memberships/{membershipId}/cancel-unpaid",
         "/memberships/{membershipId}/correct-import",
-        "/dashboard-overview", "/gym-details", "/gym-details/insurance", "/fees", "/fees/{id}", "/fees/totals", "/setup-checklist", "/membership-deadlines", "/membership-deadlines/export", "/membership-deadlines/reminder-queue",
+        "/member-answers/totals", "/member-answers/{memberId}", "/member-answers/{memberId}/{answerId}/resolve", "/dashboard-overview", "/gym-details", "/gym-details/insurance", "/fees", "/fees/{id}", "/fees/totals", "/setup-checklist", "/membership-deadlines", "/membership-deadlines/export", "/membership-deadlines/reminder-queue",
         "/membership-deadlines/{membershipId}/reminder-state", "/history", "/gym-export",
         "/message-texts", "/message-texts/{message}/{language}",
         "/closures", "/closures/preview", "/closures/{id}", "/closures/{id}/extend", "/closures/{id}/undo",
@@ -271,7 +271,7 @@ def validate_customer():
             if method in ("post", "patch", "put"):
                 check(op["requestBody"]["required"] is True,
                       f"{label}: requestBody not required")
-    check(ops == 69, f"expected 69 operations, found {ops}")
+    check(ops == 73, f"expected 73 operations, found {ops}")
 
     # --- query allowlists --------------------------------------------------------
     def params(path, method, location="query"):
