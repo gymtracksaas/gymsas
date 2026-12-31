@@ -2020,6 +2020,17 @@ test("required and repeatable fees share one cash payment on a phone", async ({ 
   await expect.poll(() => harness.queryRows(`SELECT amount_minor::text AS total FROM app.payments WHERE organization_id='${organization}'`)).toEqual([{ total: "31000" }]);
   await expect(page.getByRole("region", { name: /Reçu d.encaissement/ }).getByText("100", { exact: true })).toBeVisible();
   await captureProofScreenshot(page, testInfo, "numbered-fee-receipt");
+  await page.goto(`/dashboard/receipts?organization=${organization}&q=100`);
+  await expect(page.getByRole("heading", { name: "Reçu par numéro" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Membres correspondants" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Reçu d’encaissement n° 100" })).toBeVisible();
+  await expect(page.getByText(/Casier ×2/)).toBeVisible();
+  await page.getByRole("button", { name: "Copier / WhatsApp" }).press("Enter");
+  await expect(page.getByRole("textbox", { name: "Texte du reçu" })).toHaveValue(/310,00/);
+  await captureProofScreenshot(page, testInfo, "detailed-fee-receipt-phone");
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("heading", { name: "Reçu d’encaissement n° 100" })).toBeVisible();
+
   await expect.poll(() => harness.queryRows(`SELECT quantity::int AS quantity, amount_minor::text AS amount FROM app.member_fee_payments WHERE organization_id='${organization}' ORDER BY quantity`))
     .toEqual([{ quantity: 1, amount: "5000" }, { quantity: 2, amount: "6000" }]);
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);

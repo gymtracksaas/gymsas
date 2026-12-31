@@ -409,3 +409,21 @@ Every committed payment receives an immutable gym-wide `receiptNumber` starting 
 The owner export includes the short number, captured gym/site/member/collector/plan names, dates and historical copy date. New receipts use the day's names even after later profile edits; old ones use available later name-change history to recover an earlier name where possible, and otherwise capture the migration-day name. Historical receipts always indicate **Noms repris le …** so current copied names are not presented as original evidence. The actor name falls back to a role label if a display name was unavailable; phones and authentication identifiers are not captured. For a free or deferred membership with separately collected extras, its source period is attached during that same transaction only. Dates come from before any later gym closure extension. Anyone who can read a payment gets its number; the copied names also need access to the member. After a member moves, staff of the old site get the number and the names of that day from `private.payment_receipt_details`. Search and the dedicated detailed receipt screen are a separate change (#837).
 
 Migration `20261231133000_numbered_receipts.sql` precedes the API. Ordinary cash collection returns the snapshot in the existing settlement statement; extras use one additional bounded lookup, and the receipt read/export uses a scoped indexed lookup or join without a second HTTP request.
+
+### Find a numbered receipt
+
+`GET /receipts?number=100` returns one exact receipt or an empty page. Alternatively
+`GET /receipts?memberId=<uuid>&before=<receipt-number>` returns at most 25 receipts,
+newest first, with an optional nextBefore cursor. The member variant also needs
+members.read. No general list, date, collector, count, or aggregate is available.
+Owner and legacy Manager, or effective receipts.find (or both payments.read and
+periods.read), can search receipts within the original collection sites. Historic
+names, paid lines and totals use saved snapshots; cancellation reason is never
+returned. Current phone is only returned with current member/site access.
+A receipt with a membership that was not collected says so in every language. The web reads
+the receipt (or, right after a collection, the member's phone) again on each click that opens
+WhatsApp; a changed phone or receipt opens nothing. A retried insurance collection returns
+`cancelledAt` when its payment was cancelled since.
+The API is additive; deploy it before the web. An explicit RBAC_CUSTOM_ROLE_ACTIONS
+list needs receipts.find before adding staff with the new preset; wildcard uses
+the implemented action catalogue. No deployment is part of this change.

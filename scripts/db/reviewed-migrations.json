@@ -103,5 +103,13 @@
       "DROP"
     ],
     "reason": "Replaces private.payment_receipt_details in the same transaction, with the same arguments, scope checks and grant, to add the receipt number and to read the names and dates saved on the receipt. The previous API selects its columns by name, so it keeps working. No table, column, constraint or row is removed or rewritten."
+  },
+  "20261231153000_receipt_search.sql": {
+    "checksum": "844de2b61b53760056f84d2d40f654ec2d1a74790965311fef0ae11bd3994fb0",
+    "risks": [
+      "DROP",
+      "ALTER TABLE DROP"
+    ],
+    "reason": "Replaces the staff permission CHECK with the same existing values plus receipts.find. Adds the permission only to precisely matching Caissier presets, leaving edited and other roles unchanged. Adds a bounded, credential-checked, tenant and site scoped read-only receipt search function, with no data removal, payment rewrite, or broad payment permission."
   }
 }

@@ -247,7 +247,7 @@ test("the phone bar keeps up to four daily links and never adds a page the menu 
   const owner = dashboardNavigation({ organizationId: ORGANIZATION, role: "owner", allowedPages: allowedWorkspacePages({ role: "owner", status: "active" }) });
   assert.deepEqual(quickNavigation(owner).map((item) => item.key), ["dashboard", "members", "deadlines", "payments"]);
   const manager = dashboardNavigation({ organizationId: ORGANIZATION, role: "manager", allowedPages: allowedWorkspacePages({ role: "manager", status: "active" }) });
-  assert.deepEqual(quickNavigation(manager).map((item) => item.key), ["dashboard", "members", "deadlines", "memberships"]);
+  assert.deepEqual(quickNavigation(manager).map((item) => item.key), ["dashboard", "members", "deadlines", "receipts"]);
   const closed = dashboardNavigation({ organizationId: ORGANIZATION, role: "custom" });
   assert.deepEqual(quickNavigation(closed), []);
 });

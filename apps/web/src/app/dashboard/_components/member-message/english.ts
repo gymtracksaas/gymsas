@@ -35,7 +35,10 @@ export const insuranceEnglish = {
   insurance: "Insurance",
   membership: "Membership",
   notCollected: "Not collected in this receipt",
+  lifetime: "lifetime",
   reminder: (name: string, date: string | null) => `Hello ${name}, ${date ? `your insurance is due or expired on ${date}.` : "your insurance has not been recorded yet."} Please visit reception to arrange payment.`,
 };
 
 export const receiptSnapshotEnglish = { namesCopiedOn: 'Names copied on', collector: 'Collected by' };
+
+export const detailedReceiptEnglish = { cancelled: "Cancelled", replacement: "Replacement receipt", collector: "Collected by", free: "Free membership", copied: "Names copied on" };

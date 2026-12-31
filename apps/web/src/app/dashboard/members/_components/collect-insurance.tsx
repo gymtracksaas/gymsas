@@ -2,6 +2,8 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
+import { ReceiptShare } from "../../receipts/receipt-share";
+import { detailedReceiptText } from "../../receipts/contracts";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { currentSessionRevision } from "@/lib/auth/session-revision";
@@ -43,6 +45,10 @@ export function CollectInsurance({ organizationId, memberId, siteId, cashPinRequ
       <p className="font-semibold">Reçu d’assurance · {formatMad(receipt.amountMinor)}</p>
       <p>Du {formatSiteDate(receipt.startsOn)} {receipt.endsOn ? `au ${formatSiteDate(receipt.endsOn)}` : "à vie"}</p>
       <p className="break-all">Reçu {receipt.receiptNumber ?? receipt.paymentId}</p>
+      {receipt.detail ? <>
+        <p className="whitespace-pre-wrap break-words">{detailedReceiptText(receipt.detail)}</p>
+        <ReceiptShare organizationId={organizationId} receipt={receipt.detail} immediate />
+      </> : null}
       <Button type="button" size="operational" onClick={() => router.refresh()}>Terminer</Button>
     </div> : <>
       {quote && <div className="space-y-2 text-sm">

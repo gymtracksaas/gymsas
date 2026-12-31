@@ -60,7 +60,7 @@ describe('permission requirements (GYM-82)', () => {
       /both the current site and the new site/i,
     );
     for (const key of permissionKeys) {
-      if (key === 'memberships.update' || key === 'members.move') continue;
+      if (key === 'memberships.update' || key === 'members.move' || key === 'receipts.find') continue;
       expect(permissionRequirementFor(key).limitation).toBeNull();
     }
   });

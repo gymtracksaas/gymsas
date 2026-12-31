@@ -1,4 +1,4 @@
-import { receiptNumberColumn } from './receipt-snapshot.js';
+import { receiptSnapshotColumn, receiptNumberColumn, type ReceiptSnapshot } from './receipt-snapshot.js';
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { sql } from 'drizzle-orm';
@@ -250,17 +250,20 @@ export class CashCommandService {
         const previous = await replay(tx, command, payload);
         if (previous.resourceId) {
           const [receipt] = await tx.execute<{ paymentId: string; memberId: string; siteId: string; amountMinor: string;
-            startsOn: string; endsOn: string | null; kind: string; recordedAt: string; receiptNumber: string | null }>(sql`
+            startsOn: string; endsOn: string | null; kind: string; recordedAt: string; cancelledAt: string | null; receiptNumber: string | null; receiptSnapshot: ReceiptSnapshot | null }>(sql`
             SELECT insurance.payment_id AS "paymentId", insurance.customer_id AS "memberId",
               payment.collected_site_id AS "siteId", insurance.price_minor::text AS "amountMinor",
               insurance.starts_on::text AS "startsOn", insurance.ends_on::text AS "endsOn", insurance.kind,
-              payment.recorded_at::text AS "recordedAt", ${receiptNumberColumn(sql`payment.organization_id`,sql`payment.id`)} AS "receiptNumber"
+              payment.recorded_at::text AS "recordedAt", reversal.reversed_at::text AS "cancelledAt", ${receiptNumberColumn(sql`payment.organization_id`,sql`payment.id`)} AS "receiptNumber", ${receiptSnapshotColumn(sql`payment.organization_id`,sql`payment.id`)} AS "receiptSnapshot"
             FROM app.member_insurance_periods insurance JOIN app.payments payment
               ON payment.organization_id = insurance.organization_id AND payment.id = insurance.payment_id
+            LEFT JOIN app.payment_reversals reversal ON reversal.organization_id = payment.organization_id AND reversal.payment_id = payment.id
             WHERE insurance.organization_id = ${scope.organizationId}::uuid AND insurance.payment_id = ${previous.resourceId}::uuid
               AND insurance.customer_id = ${memberId}::uuid`);
           if (!receipt) throw new CustomerDomainError('NOT_FOUND');
-          return { receipt: { ...receipt, recordedAt: new Date(receipt.recordedAt).toISOString() } };
+          const { cancelledAt, ...saved } = receipt;
+          return { receipt: { ...saved, recordedAt: new Date(saved.recordedAt).toISOString(),
+            ...(cancelledAt ? { cancelledAt: new Date(cancelledAt).toISOString() } : {}) } };
         }
         const insurance = decideInsuranceCollection(member.insuranceDecision, { membershipStartsOn: null, selected: true });
         if (insurance.status !== 'due') return { status: insurance.status };
@@ -272,7 +275,7 @@ export class CashCommandService {
         });
         await recordCommand(tx, command, previous.hash, 'payment', paid.id);
         return { receipt: { paymentId: paid.id, memberId, siteId, amountMinor: insurance.priceMinor, startsOn: insurance.startsOn,
-          endsOn: insurance.endsOn, kind: insurance.kind, recordedAt: paid.recordedAt.toISOString(), ...(paid.snapshot ? { receiptNumber: paid.snapshot.receiptNumber } : {}) } };
+          endsOn: insurance.endsOn, kind: insurance.kind, recordedAt: paid.recordedAt.toISOString(), ...(paid.snapshot ? { receiptNumber: paid.snapshot.receiptNumber, receiptSnapshot: paid.snapshot } : {}) } };
       }, deferred.validate);
     } catch (error) {
       throw translateCustomerDatabaseError(error);

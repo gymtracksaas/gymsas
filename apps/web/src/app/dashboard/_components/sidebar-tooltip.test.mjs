@@ -73,6 +73,7 @@ const stubs = new Map([
      export const Menu = Icon("Menu");
      export const BadgeCheck = Icon("BadgeCheck");
 export const MessageCircle = Icon("MessageCircle");
+export const ReceiptText = Icon("ReceiptText");
      export const PanelLeft = Icon("PanelLeft");
      export const PanelLeftClose = Icon("PanelLeftClose");
      export const ShieldCheck = Icon("ShieldCheck");

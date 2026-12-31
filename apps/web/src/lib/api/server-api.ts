@@ -216,6 +216,7 @@ const readCallers = new Map([
   ["offers", "web.offers"],
   ["owner", "web.owneronboarding"],
   ["profile-photos", "web.profilephotos"],
+  ["receipts", "web.receipts"],
   ["session", "web.session"],
   ["setup-checklist", "web.setupchecklist"],
   ["staff-invitations", "web.invitations"],

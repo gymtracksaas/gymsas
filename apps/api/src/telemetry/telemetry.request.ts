@@ -83,6 +83,7 @@ const allowedCallers = new Set([
   'web.deadlines.remind',
   'web.deadlines.messagecheck',
   'web.payments',
+  'web.receipts',
   'web.payments.collect',
   'web.payments.fees',
   'web.payments.insurance',

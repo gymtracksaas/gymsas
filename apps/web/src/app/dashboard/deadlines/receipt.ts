@@ -3,8 +3,8 @@ import { formatMad, formatSiteDate, formatSiteDateTime, MOROCCO_TIME_ZONE } from
 import { memberReference, parseMemberCode } from "../../../lib/member-code.ts";
 import { memberFullName } from "../members/contracts.ts";
 import { receiptSnapshotFields } from './receipt-number.ts';
-import { insuranceEnglish, receiptSnapshotEnglish } from "../_components/member-message/english.ts";
-import { receiptWords, type MessageLanguage } from "../_components/member-message/texts.ts";
+import { receiptSnapshotEnglish } from "../_components/member-message/english.ts";
+import { collectedWords, receiptWords, type MessageLanguage } from "../_components/member-message/texts.ts";
 import { paidPricesField, priceDifference, type PaidPrices } from "../_lib/price-change.ts";
 import type { ResponseValidator } from "@/lib/api/customer-api";
 
@@ -29,6 +29,7 @@ export interface ReceiptSummary {
   priceChange?: PaidPrices;
   fees?: PaidFee[];
   membershipPaid?: boolean;
+  membershipFree?: boolean;
   insurance?: { priceMinor: string; kind: "once" | "yearly" | "calendar"; startsOn: string; endsOn: string | null; membershipPaid: boolean };
   currency: "MAD";
   recordedAt: string;
@@ -184,16 +185,14 @@ export function receiptAmountLine(receipt: ReceiptSummary, language: MessageLang
   return receipt.exempt ? `${amount} (${receiptWords[language].free})` : amount;
 }
 
-export function receiptPriceLines({ priceChange, insurance, amountMinor, fees, membershipPaid }: Pick<ReceiptSummary, "priceChange" | "insurance" | "fees" | "membershipPaid"> & Partial<Pick<ReceiptSummary, "amountMinor">>, language: MessageLanguage = "fr"): Array<[string, string]> {
-  const insuranceLabel = language === "fr" ? "Assurance" : language === "en" ? insuranceEnglish.insurance : "التأمين";
-  const membershipLabel = language === "fr" ? "Abonnement" : language === "en" ? insuranceEnglish.membership : "الاشتراك";
-  const notPaid = language === "fr" ? "Non encaissé dans ce reçu" : language === "en" ? insuranceEnglish.notCollected : "ما تخلصش فهاد الوصل";
+export function receiptPriceLines({ priceChange, insurance, amountMinor, fees, membershipPaid, membershipFree }: Pick<ReceiptSummary, "priceChange" | "insurance" | "fees" | "membershipPaid" | "membershipFree"> & Partial<Pick<ReceiptSummary, "amountMinor">>, language: MessageLanguage = "fr"): Array<[string, string]> {
+  const { insurance: insuranceLabel, membership: membershipLabel, notCollected: notPaid } = collectedWords[language];
   const feeLines: Array<[string,string]> = (fees ?? []).map(fee => [fee.quantity > 1 ? `${fee.name} · ${fee.quantity} × ${formatMad(fee.unitMinor)}` : fee.name, formatMad(fee.amountMinor)]);
   const insuranceLines: Array<[string, string]> = insurance || fees?.length ? [
     ...(insurance ? [[insuranceLabel, formatMad(insurance.priceMinor)] as [string,string]] : []),
     ...feeLines,
     ...((insurance?.membershipPaid ?? membershipPaid) && amountMinor && !priceChange ? [[membershipLabel, formatMad((BigInt(amountMinor) - BigInt(insurance?.priceMinor ?? "0") - feesTotal(fees)).toString())] as [string, string]] : []),
-    ...(!(insurance?.membershipPaid ?? membershipPaid) ? [[membershipLabel, notPaid] as [string, string]] : []),
+    ...(!(insurance?.membershipPaid ?? membershipPaid) ? [[membershipLabel, membershipFree ? receiptWords[language].free : notPaid] as [string, string]] : []),
   ] : [];
   if (!priceChange) return insuranceLines;
   const { lowered, amountMinor: differenceMinor } = priceDifference(priceChange);
@@ -234,8 +233,8 @@ export function receiptText(
     ? `${copy.receipt} ${receipt.receiptNumber ?? receipt.paymentId}`
     : `${copy.exempt} · ${receipt.exempt ? copy.free : receiptLabels.cash}`;
   return [
-    `${title} — ${(() => { const gym = (gymName ?? receipt.gymName)?.trim(); return gym && gym !== receipt.site.name ? `${gym} · ${receipt.site.name}` : gym || receipt.site.name; })()}`,
     ...(cancelled ? [copy.cancelled] : []),
+    `${title} — ${(() => { const gym = (gymName ?? receipt.gymName)?.trim(); return gym && gym !== receipt.site.name ? `${gym} · ${receipt.site.name}` : gym || receipt.site.name; })()}`,
     ...(receipt.namesCopiedOn ? [line(language === "fr" ? "Noms repris le" : language === "en" ? receiptSnapshotEnglish.namesCopiedOn : "الأسماء تسجلات نهار", formatSiteDate(receipt.namesCopiedOn))] : []),
     ...(receipt.collectorName ? [line(language === "fr" ? "Encaissé par" : language === "en" ? receiptSnapshotEnglish.collector : "تخلص عند", receipt.collectorName)] : []),
     line(copy.member, `${memberFullName(receipt.member)} (${memberReference(receipt.member)})`),

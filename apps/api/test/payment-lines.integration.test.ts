@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { rbacRolloutFromList } from '../src/authorization/rbac-rollout.js';
 import { addCalendarDays } from '../src/payments/calendar.js';
 import { insuranceWindow } from '../src/insurance/insurance-window.js';
+import { cashierRolePreset } from '../src/staff-roles/cashier-role-preset.js';
 import type { DatabaseService } from '../src/database/database.service.js';
 import { expectDatabaseCode, startCustomerPostgres, type CustomerPostgresHarness } from './support/customer-postgres-harness.js';
 import { applyCustomerMigrations } from './support/isolated-customer-db.js';
@@ -165,6 +166,75 @@ describe('payment lines on real PostgreSQL', () => {
     const { body } = await send(gym, '/members/register-and-collect', registration(gym, 'later', free)).expect(201);
     await send(gym, `/membership-deadlines/${body.membership.id}/renewal`, { ...free, payment: 'later', ...NEXT_DATES }).expect(201);
     expect(await paymentsAndLines(admin, gym)).toEqual({ payments: 0, lines: 0 });
+  });
+
+  it('finds only a full receipt or a selected member, respecting live site and role access and cancellation', async () => {
+    const gym = await createGym(admin), other = await createGym(admin);
+    const saved = await send(gym, '/members/register-and-collect', registration(gym,'cash',{phone:'+212612345678'})).expect(201);
+    const remote = await send(gym, '/members/register-and-collect', registration(gym,'cash',{siteId:gym.rabat,lastName:'Autre'})).expect(201);
+    const memberId = saved.body.member.id;
+    const search = (actor: string, query: string, org = gym.org) => memberApi(app,actor,org).get('/receipts?' + query);
+    const owner = await search(gym.owner,'number=100').expect(200);
+    expect(owner.body).toMatchObject({items:[{receiptNumber:'100',memberId,amountMinor:'30000',memberName:'Salma Idrissi',lines:[{kind:'membership',amountMinor:'30000',quantity:1}],phone:'+212612345678'}],nextBefore:null});
+    expect((await search(gym.manager,'number=100').expect(200)).body.items).toHaveLength(1);
+    const unknown = await search(gym.manager,'number=999').expect(200);
+    expect((await search(gym.manager,'number=' + remote.body.receipt.receiptNumber).expect(200)).body).toEqual(unknown.body);
+    for (const query of ['','number=10','date=2026-12-01','number=100&number=101','number=100&memberId='+memberId])
+      await search(gym.owner,query).expect(400);
+    await search(other.owner,'number=100').expect(403);
+    expect((await search(gym.owner,'memberId='+memberId).expect(200)).body.items).toHaveLength(1);
+    const actor=randomUUID(), role=randomUUID(), staff=randomUUID();
+    await admin`INSERT INTO auth.users(id) VALUES (${actor})`;
+    await admin`INSERT INTO app.staff_roles(id,organization_id,name,catalog_version) VALUES (${role},${gym.org},'Recherche reçus',1)`;
+    await admin`INSERT INTO app.staff_role_permissions(staff_role_id,permission_key) VALUES (${role},'members.read')`;
+    await admin`INSERT INTO app.staff_memberships(id,organization_id,auth_user_id,role,custom_role_id) VALUES (${staff},${gym.org},${actor},NULL,${role})`;
+    await admin`INSERT INTO app.site_assignments(organization_id,staff_membership_id,site_id) VALUES (${gym.org},${staff},${gym.casa})`;
+    await search(actor,'number=100').expect(403);
+    await admin`INSERT INTO app.staff_role_permissions(staff_role_id,permission_key) VALUES (${role},'receipts.find')`;
+    expect((await search(actor,'number=100').expect(200)).body.items).toHaveLength(1);
+    await memberApi(app,actor,gym.org).get('/payments?limit=10&offset=0').expect(403);
+    await admin`DELETE FROM app.staff_role_permissions WHERE staff_role_id=${role} AND permission_key='members.read'`;
+    await search(actor,'memberId='+memberId).expect(403);
+    expect((await search(actor,'number=100').expect(200)).body.items[0].phone).toBeNull();
+    await send(gym,'/payments/'+saved.body.receipt.paymentId+'/reversals',{reason:'Secret motif interne'}).expect(201);
+    const cancelled=(await search(actor,'number=100').expect(200)).body.items[0];
+    expect(cancelled.cancelledAt).toBeTruthy();
+    expect(JSON.stringify(cancelled)).not.toContain('Secret motif interne');
+  });
+
+  it('shows every line of a receipt, its replacement, and no phone after the member moved away', async () => {
+    const gym = await createGym(admin);
+    const search = async (user: string, query: string) => (await memberApi(app, user, gym.org).get(`/receipts?${query}`).expect(200)).body;
+    const { member, period } = await createPeriod(admin, gym);
+    await payWithLines(admin, gym, 30000, { period }, [
+      { kind: 'membership', amount: 20000, period, label: 'Mensuel' }, { kind: 'discount', amount: -5000, label: 'Réduction' },
+      { kind: 'insurance', amount: 10000, label: 'Assurance' }, { kind: 'fee', amount: 5000, label: 'Inscription' },
+    ]);
+    const [detailed] = (await search(gym.owner, 'number=100')).items;
+    expect(detailed).toMatchObject({ amountMinor: '30000', membershipPaid: true });
+    expect(detailed.lines.map(({ kind, amountMinor }: { kind: string; amountMinor: string }) => [kind, amountMinor]))
+      .toEqual([['membership', '20000'], ['discount', '-5000'], ['insurance', '10000'], ['fee', '5000']]);
+
+    const paid = await send(gym, '/members/register-and-collect', registration(gym, 'cash', { phone: '+212612345678' })).expect(201);
+    await send(gym, `/payments/${paid.body.receipt.paymentId}/reversals`, { reason: 'Erreur' }).expect(201);
+    await send(gym, `/payments/${paid.body.receipt.paymentId}/replacements`,
+      { planId: gym.paid, price: '300.00', heldMinor: '30000', ...DATES }).expect(201);
+    const [cancelled] = (await search(gym.manager, 'number=101')).items;
+    expect(cancelled).toMatchObject({ replacementNumber: '102', phone: '+212612345678' });
+    expect(cancelled.cancelledAt).toBeTruthy();
+
+    await admin`UPDATE app.customers SET site_id=${gym.rabat} WHERE id=${paid.body.member.id}`;
+    expect((await search(gym.manager, 'number=102')).items).toMatchObject([{ receiptNumber: '102', phone: null }]);
+    expect(await search(gym.manager, `memberId=${paid.body.member.id}`)).toEqual({ items: [], nextBefore: null });
+    expect((await search(gym.owner, `memberId=${paid.body.member.id}`)).items).toHaveLength(2);
+
+    for (let index = 0; index < 25; index += 1) {
+      await payWithLines(admin, gym, 1000, { member }, [{ kind: 'fee', amount: 1000, label: 'Casier' }]);
+    }
+    const first = await search(gym.manager, `memberId=${member}`);
+    expect(first.items).toHaveLength(25);
+    expect(first.nextBefore).toBe('103');
+    expect(await search(gym.manager, `memberId=${member}&before=103`)).toMatchObject({ items: [{ receiptNumber: '100' }], nextBefore: null });
   });
 
   it('numbers every gym from 100 and keeps receipt names through retries, changes and cancellation', async () => {
@@ -490,6 +560,10 @@ describe('payment lines on real PostgreSQL', () => {
       expect.objectContaining({ id: collected.body.receipt.paymentId, membershipId: null, insuranceAmountMinor: '10000' }),
       expect.objectContaining({ id: paid.receipt.paymentId, insuranceAmountMinor: '10000' }),
     ]));
+    await send(gym, `/payments/${collected.body.receipt.paymentId}/reversals`, { reason: 'Erreur' }).expect(201);
+    const { cancelledAt, ...kept } = (await send(gym, '/payments/insurance', confirmed, standaloneKey).expect(201)).body.receipt;
+    expect(kept).toEqual(collected.body.receipt);
+    expect(Number.isFinite(Date.parse(cancelledAt))).toBe(true);
   });
 
   it('collects selected fees in one payment, preserves snapshots, and permits a cancelled once fee again', async () => {
@@ -516,7 +590,8 @@ describe('payment lines on real PostgreSQL', () => {
     const refreshed = await send(gym, '/payments/fees', target).expect(200);
     expect(refreshed.body.feeConfirmation.choices).toEqual(expect.arrayContaining([expect.objectContaining({ id: once, required: false })]));
     const purchase = { ...target, feeSelections: [{ id: once, quantity: 1 }], feeVersion: refreshed.body.feeConfirmation.version, feeAmountMinor: '5000' };
-    const results = await Promise.all([send(gym, '/payments/fees', purchase), send(gym, '/payments/fees', purchase)]);
+    const purchaseKeys = [randomUUID(), randomUUID()];
+    const results = await Promise.all(purchaseKeys.map(key => send(gym, '/payments/fees', purchase, key)));
     expect(results.filter(result => result.status === 201)).toHaveLength(1);
     expect(await admin`SELECT count(*)::int AS count FROM app.member_fee_payments WHERE fee_id=${once} AND cancelled_at IS NULL`).toEqual([{ count: 1 }]);
     const profile = await memberApi(app,gym.owner,gym.org).get(`/members/${saved.body.member.id}?include=profile`).expect(200);
@@ -524,6 +599,10 @@ describe('payment lines on real PostgreSQL', () => {
     const totals = await memberApi(app,gym.owner,gym.org).get('/fees/totals?limit=25&offset=0').expect(200);
     expect(totals.body.items).toEqual(expect.arrayContaining([expect.objectContaining({ id: once,totalMinor:'5000' })]));
     await memberApi(app,gym.manager,gym.org).get('/fees/totals?limit=25&offset=0').expect(403);
+    const won = results.findIndex(result => result.status === 201);
+    await send(gym, `/payments/${results[won].body.receipt.id}/reversals`, { reason: 'Erreur' }).expect(201);
+    const replayed = await send(gym, '/payments/fees', purchase, purchaseKeys[won]).expect(201);
+    expect(replayed.body.receipt).toMatchObject({ id: results[won].body.receipt.id, reversal: { reversedAt: expect.any(String) } });
   });
 
   it('keeps the promotion when fees are added, and hides the details from staff of an old site', async () => {
@@ -583,6 +662,9 @@ describe('payment lines on real PostgreSQL', () => {
       expect(saved.body.receipt).toMatchObject({ amountMinor:'15000',membershipPaid:false,insurance:{membershipPaid:false} });
       expect(await linesOf(admin,saved.body.receipt.paymentId)).toMatchObject([{kind:'insurance',amount:'10000'},{kind:'fee',amount:'5000'}]);
       expect((await send(gym,'/members/register-and-collect',body,key).expect(201)).body.receipt).toEqual(saved.body.receipt);
+      const found = await memberApi(app,gym.owner,gym.org).get(`/receipts?number=${saved.body.receipt.receiptNumber}`).expect(200);
+      expect(found.body.items).toMatchObject([{ membershipPaid:false,membershipFree:price==='0.00',planName:price==='0.00'?'Offert':'Mensuel',
+        periodStart:DATES.startDate,periodEnd:DATES.endDate,amountMinor:'15000' }]);
       await send(gym,`/payments/${saved.body.receipt.paymentId}/reversals`,{reason:'Erreur'}).expect(201);
       expect(await admin`SELECT status FROM app.membership_periods WHERE id=${saved.body.periodId}`).toEqual([{status:price==='0.00'?'exempt':'expected'}]);
     }
@@ -976,5 +1058,27 @@ describe('receipt numbering migration on existing payments', () => {
     expect(await savedNames(p3)).toEqual([{ name: 'Lina Fassi', first: 'Lina', last: 'Fassi' }]);
     const next=await payOldWay(admin,gym,(await createPeriod(admin,gym)).period);
     expect(await admin`SELECT receipt_number::int AS number,names_copied_on AS copied FROM app.payment_receipts WHERE payment_id=${next}`).toEqual([{number:102,copied:null}]);
+  });
+});
+
+describe('receipt permission upgrade', () => {
+  let harness: CustomerPostgresHarness;
+  beforeAll(async () => { harness = await startCustomerPostgres({ isolation:'cluster', throughVersion:'20261231133100' }); },180000);
+  afterAll(async () => { await harness?.close(); });
+  it('adds the new right to the untouched preset, not to an edited or differently named role', async () => {
+    const admin = harness.admin, gym = await createGym(admin), second = await createGym(admin);
+    const preset = ['members.create','members.read','memberships.create','memberships.read','payments.collect','periods.generate','periods.read','plans.read'];
+    const exact = randomUUID(), edited = randomUUID(), named = randomUUID();
+    await admin`INSERT INTO app.staff_roles(id,organization_id,name,catalog_version) VALUES
+      (${exact},${gym.org},'Caissier',1),(${edited},${second.org},'Caissier',1),(${named},${gym.org},'Accueil',1)`;
+    for (const key of preset) {
+      await admin`INSERT INTO app.staff_role_permissions(staff_role_id,permission_key) VALUES (${exact},${key}),(${edited},${key}),(${named},${key})`;
+    }
+    await admin`INSERT INTO app.staff_role_permissions(staff_role_id,permission_key) VALUES (${edited},'members.update')`;
+    await applyCustomerMigrations(admin,{afterVersion:'20261231133100',throughVersion:'20261231153000'});
+    expect(await admin`SELECT staff_role_id AS id FROM app.staff_role_permissions WHERE permission_key='receipts.find' ORDER BY staff_role_id`)
+      .toEqual([{id:exact}]);
+    expect((await admin`SELECT permission_key AS key FROM app.staff_role_permissions WHERE staff_role_id=${exact}`).map(({key})=>String(key)).sort())
+      .toEqual([...cashierRolePreset.permissionKeys].sort());
   });
 });

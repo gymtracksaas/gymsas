@@ -1,6 +1,7 @@
 "use server";
 
 import { receiptNumberField } from '../deadlines/receipt-number';
+import { type DetailedReceipt, immediateReceipt } from "../receipts/contracts";
 import { requestCustomerApi } from "@/lib/api/customer-api";
 import { validCalendarDate } from "../../../lib/api/timestamp";
 import { canCollectCash } from "../deadlines/contracts";
@@ -12,7 +13,7 @@ const MINOR = /^[1-9][0-9]{0,11}$/;
 type InsuranceDetails = { amountMinor: string; startsOn: string; endsOn: string | null; kind: "once" | "yearly" | "calendar" };
 export type InsuranceAnswer =
   | { quote: InsuranceDetails & { version: string } }
-  | { receipt: InsuranceDetails & { paymentId: string; recordedAt: string; receiptNumber?: string } }
+  | { receipt: InsuranceDetails & { paymentId: string; recordedAt: string; receiptNumber?: string; detail?: DetailedReceipt } }
   | { status: "disabled" | "covered" | "unavailable" };
 
 function details(value: Record<string, unknown>, amountMinor: unknown): InsuranceDetails {
@@ -44,7 +45,12 @@ export async function collectInsurance(org: string, memberId: string, siteId: st
           !UUID.test(receipt.paymentId) || typeof receipt.recordedAt !== "string" || !Number.isFinite(Date.parse(receipt.recordedAt))) {
           throw new Error("Invalid insurance receipt");
         }
-        return { receipt: { ...details(receipt, receipt.amountMinor), paymentId: receipt.paymentId, recordedAt: receipt.recordedAt, ...receiptNumberField(receipt.receiptNumber) } };
+        const insurance = details(receipt, receipt.amountMinor);
+        const { detail } = immediateReceipt(receipt.receiptSnapshot, {
+          memberId, paymentId: receipt.paymentId, amountMinor: insurance.amountMinor, recordedAt: receipt.recordedAt, receivedAt: receipt.recordedAt, cancelledAt: receipt.cancelledAt,
+          lines: [{ kind: "insurance", label: "Assurance", quantity: 1, unitMinor: insurance.amountMinor, amountMinor: insurance.amountMinor, startsOn: insurance.startsOn, endsOn: insurance.endsOn }],
+        });
+        return { receipt: { ...insurance, paymentId: receipt.paymentId, recordedAt: receipt.recordedAt, ...receiptNumberField(receipt.receiptNumber), ...(detail ? {detail} : {}) } };
       }
       if (row.status === "covered" || row.status === "disabled" || row.status === "unavailable") return { status: row.status };
       throw new Error("Invalid insurance response");

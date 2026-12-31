@@ -65,6 +65,7 @@ export type CashReceipt = {
   insurance?: ReceiptInsurance;
   fees?: PaidFee[];
   membershipPaid?: boolean;
+  membershipFree?: boolean;
 };
 
 export function buildImmediateCashReceipt(input: {

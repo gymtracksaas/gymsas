@@ -24,6 +24,7 @@ export function receiptNumberColumn(organizationId: string | SQLWrapper, payment
 
 export function receiptSnapshotFields(snapshot: ReceiptSnapshot | null | undefined) {
   return snapshot ? { receiptNumber: snapshot.receiptNumber, gymName: snapshot.gymName, collectorName: snapshot.collectorName,
+    ...(snapshot.membershipFree ? { membershipFree: true } : {}),
     ...(snapshot.namesCopiedOn ? { namesCopiedOn: snapshot.namesCopiedOn } : {}) } : {};
 }
 

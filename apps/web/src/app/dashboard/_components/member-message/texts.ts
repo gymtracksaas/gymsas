@@ -1,4 +1,4 @@
-import { englishReceipt, englishTexts } from "./english.ts";
+import { englishReceipt, englishTexts, insuranceEnglish } from "./english.ts";
 
 export const messageLanguages = [
   { key: "fr", label: "Français", lang: "fr-MA" },
@@ -96,6 +96,12 @@ export const receiptWords: Record<MessageLanguage, ReceiptWords> = {
     separator: ": ",
   },
   en: englishReceipt,
+};
+
+export const collectedWords: Record<MessageLanguage, { insurance: string; membership: string; notCollected: string; lifetime: string }> = {
+  fr: { insurance: "Assurance", membership: "Abonnement", notCollected: "Non encaissé dans ce reçu", lifetime: "à vie" },
+  darija: { insurance: "Assurance", membership: "Abonnement", notCollected: "Ma tkhellesch f had reçu", lifetime: "dima" },
+  en: insuranceEnglish,
 };
 
 export function owesMoney(amountMinor: string | null): amountMinor is string {

@@ -11,6 +11,7 @@ export const cashierRolePreset = {
     'periods.generate',
     'periods.read',
     'plans.read',
+    'receipts.find',
   ],
 } as const satisfies { name: string; permissionKeys: readonly PermissionKey[] };
 

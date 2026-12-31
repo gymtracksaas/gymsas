@@ -476,6 +476,7 @@ test("the role directory paths reach the API through the reviewed transport", as
       "/gym-details",
       "/setup-checklist",
       "/fees?limit=25&offset=0",
+      "/receipts?number=100",
       "/fees/00000000-0000-4000-8000-000000000080",
     ]) {
       const result = await requestCustomerApi({
@@ -514,6 +515,7 @@ test("the role directory path allowlist still rejects traversal and non-role tar
       "/history-extra",
       "/setup-checklist-extra",
       "/fees-extra",
+      "/receipts-extra",
       "/v1/me/context",
       "//other.example/staff-roles",
     ]) {
