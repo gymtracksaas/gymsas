@@ -182,6 +182,33 @@ describe('money to collect and memberships to renew on real PostgreSQL', () => {
       .toBe(await statementsOf(() => list(gym, 'view=unpaid&limit=25')) + 1);
   });
 
+  it('moves the latest returns-soon answer after every other page without changing its debt', async () => {
+    const gym=await createGym();
+    const first=await addUnpaid(gym,-30);
+    const second=await addUnpaid(gym,-20);
+    const third=await addUnpaid(gym,-10);
+    const before=await list(gym,'view=unpaid&limit=1');
+    expect(before.items[0]?.memberId).toBe(first.memberId);
+    const beforeDays=before.items[0]?.daysPast;
+    const beforeTotal=before.unpaidTotal;
+    const save=async(answer:string)=>memberApi(app,gym.owner,gym.org).post(`/member-answers/${first.memberId}`).send({id:randomUUID(),answer}).expect(201);
+    const beforeStatements=await statementsOf(()=>list(gym,'view=unpaid&limit=1'));
+    await save('returns_soon');
+    expect(await statementsOf(()=>list(gym,'view=unpaid&limit=1'))).toBe(beforeStatements);
+    const pages=await Promise.all([0,1,2].map(offset=>list(gym,`view=unpaid&limit=1&offset=${offset}`)));
+    expect(pages.map(page=>page.items[0]?.memberId)).toEqual([second.memberId,third.memberId,first.memberId]);
+    expect(pages[2]?.items[0]).toMatchObject({amountMinor:'20000',daysPast:beforeDays,lastAnswer:{answer:'returns_soon'}});
+    for(const page of pages)expect(page.unpaidTotal).toEqual(beforeTotal);
+    await save('will_pay');
+    expect((await list(gym,'view=unpaid&limit=1')).items[0]?.memberId).toBe(first.memberId);
+    await save('returns_soon');
+    const {startDate,endDate}=oneMonth(await day(1));
+    const membership=await addMembership(gym,first.memberId,startDate,endDate);
+    await admin`INSERT INTO app.membership_periods(organization_id,site_id,customer_id,membership_id,starts_on,ends_on_exclusive,due_date,price_minor)
+      VALUES(${gym.org},${gym.sites.casa},${first.memberId},${membership},${startDate},${addCalendarDays(endDate,1)},${startDate},${PRICE})`;
+    expect((await list(gym,'view=unpaid&limit=1')).items[0]?.memberId).toBe(first.memberId);
+  });
+
   it('AC5, AC7, AC9 and AC10 follow the payments and can calculate the total of a past moment', async () => {
     const gym = await createGym();
     const moment = async () => (await admin<{ at: string }[]>`SELECT clock_timestamp()::text AS at`)[0].at;

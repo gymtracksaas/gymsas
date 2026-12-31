@@ -2,7 +2,7 @@
 import { createCustomerApiRequester } from "@/lib/api/customer-api";
 import { parseAnswers,parseAnswerState,type Answer,type Reason } from "./contracts";
 export async function readMemberAnswers(org:string,member:string,offset=0) {
-  const r=await createCustomerApiRequester()({organizationId:org,path:`/member-answers/${member}?offset=${offset}`,validateResponse:parseAnswers});
+  const r=await createCustomerApiRequester().lookup({organizationId:org,path:`/member-answers/${member}?offset=${offset}`,validateResponse:parseAnswers});
   return r.ok ? {ok:true as const,data:r.data} : {ok:false as const,message:"Impossible de charger les réponses."};
 }
 export async function saveMemberAnswer(org:string,member:string,body:{id:string;answer:Answer;reason:Reason|null;note:string;confirmArchive:boolean;confirmRunningMembership:boolean}) {

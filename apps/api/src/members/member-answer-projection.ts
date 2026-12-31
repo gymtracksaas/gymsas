@@ -8,9 +8,8 @@ export type LastMemberAnswer = {
 };
 export function lastMemberAnswer() {
   return sql<LastMemberAnswer | null>`(
-    SELECT jsonb_build_object('answer',a.answer,'actorName',a.actor_name,'createdAt',a.created_at::text)
+    SELECT jsonb_build_object('answer',a.answer,'actorName',CASE WHEN a.actor_name='Personnel' THEN a.actor_name||' · '||right(a.actor_auth_user_id::text,6) ELSE a.actor_name END,'createdAt',a.created_at::text)
     FROM app.member_answers a WHERE a.organization_id=${customers.organizationId} AND a.customer_id=${customers.id}
-      AND a.site_id=${customers.siteId}
     ORDER BY a.created_at DESC,a.id DESC LIMIT 1
   )`;
 }
@@ -23,7 +22,6 @@ export function memberAnswerPriority() {
         AND p.created_at>a.created_at AND p.origin='unpaid'
     )
     FROM app.member_answers a WHERE a.organization_id=${customers.organizationId} AND a.customer_id=${customers.id}
-      AND a.site_id=${customers.siteId}
     ORDER BY a.created_at DESC,a.id DESC LIMIT 1
   ),false)`;
 }

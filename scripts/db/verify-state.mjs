@@ -887,14 +887,14 @@ export async function inspectCatalog(tx, creatorContract = 'dev') {
             AND p.pronargs = 4 AND p.pronargdefaults = 0 AND NOT p.proretset
             AND p.prorettype = 'jsonb'::regtype AND p.prosecdef AND p.provolatile = 'v'
             AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog'])
-          AND NOT (${history.some(row => row.version === '20261231205200')}
+          AND NOT (${history.some(row => row.version === '20261231232600')}
             AND p.proname = 'record_member_answer'
             AND pg_get_function_identity_arguments(p.oid) = 'p_org uuid, p_member uuid, p_id uuid, p_answer text, p_reason text, p_note text, p_confirm boolean, p_archive boolean'
             AND p.pronargs = 8 AND p.pronargdefaults = 0 AND NOT p.proretset
             AND p.prorettype = 'text'::regtype AND p.prosecdef AND p.provolatile = 'v'
             AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog']
             AND has_function_privilege('gymtrack_runtime', p.oid, 'EXECUTE'))
-          AND NOT (${history.some(row => row.version === '20261231205200')}
+          AND NOT (${history.some(row => row.version === '20261231232600')}
             AND p.proname = 'resolve_member_answer'
             AND pg_get_function_identity_arguments(p.oid) = 'p_org uuid, p_member uuid, p_answer_id uuid, p_archive boolean, p_confirm boolean'
             AND p.pronargs = 5 AND p.pronargdefaults = 0 AND NOT p.proretset

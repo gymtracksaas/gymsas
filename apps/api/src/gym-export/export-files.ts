@@ -154,7 +154,7 @@ export const exportFiles: readonly ExportFile[] = [
         }),
         sql`CASE WHEN answer.answer='not_returning' THEN ${choice(sql`COALESCE(answer.reason,'unspecified')`, { price: 'Prix', moved: 'Déménagement', no_time: 'Manque de temps', other_gym: 'Autre salle', personal: 'Personnel', other: 'Autre', unspecified: 'Non précisé' })} END`,
         sql`answer.note`,
-        sql`answer.actor_name`,
+        sql`CASE WHEN answer.actor_name='Personnel' THEN answer.actor_name||' · '||right(answer.actor_auth_user_id::text,6) ELSE answer.actor_name END`,
         moment(sql`answer.created_at`, sql`site.timezone`),
         sql`answer.state`,
         sql`answer.archive_event_id`,
