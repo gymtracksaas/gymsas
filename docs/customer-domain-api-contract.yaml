@@ -1851,14 +1851,14 @@ paths:
       operationId: readMemberDepartureTotals
       description: Owner-only monthly actual departures by reason.
       parameters:
-        - { in: query, name: month, schema: { type: string } }
+        - { in: query, name: month, required: true, schema: { type: string, pattern: "^[0-9]{4}-(0[1-9]|1[0-2])$" } }
       responses:
         "200":
           description: Successful result
           headers: *cache
           content:
             application/json:
-              schema: { type: object }
+              schema: { $ref: "#/components/schemas/MemberDepartureTotals" }
         "400": *bad
         "401": *unauth
         "403": *forbidden
@@ -1881,7 +1881,7 @@ paths:
           headers: *cache
           content:
             application/json:
-              schema: { type: object }
+              schema: { $ref: "#/components/schemas/MemberAnswerHistory" }
         "400": *bad
         "401": *unauth
         "403": *forbidden
@@ -1902,10 +1902,10 @@ paths:
               type: object
               additionalProperties: false
               properties:
-                id: { type: string }
-                answer: { type: string }
-                reason: { type: string }
-                note: { type: string }
+                id: { type: string, format: uuid }
+                answer: { type: string, enum: [will_pay, returns_soon, not_returning] }
+                reason: { type: [string, "null"], enum: [price, moved, no_time, other_gym, personal, other, null] }
+                note: { type: [string, "null"], maxLength: 500 }
                 confirmArchive: { type: boolean }
                 confirmRunningMembership: { type: boolean }
       responses:
@@ -1914,7 +1914,7 @@ paths:
           headers: *cache
           content:
             application/json:
-              schema: { type: object }
+              schema: { $ref: "#/components/schemas/MemberAnswerResult" }
         "400": *bad
         "401": *unauth
         "403": *forbidden
@@ -1947,7 +1947,7 @@ paths:
           headers: *cache
           content:
             application/json:
-              schema: { type: object }
+              schema: { $ref: "#/components/schemas/MemberAnswerResult" }
         "400": *bad
         "401": *unauth
         "403": *forbidden
@@ -3367,6 +3367,10 @@ components:
           anyOf:
             - $ref: "./payment-periods-api.yaml#/components/schemas/MinorUnits"
             - type: "null"
+        lastAnswer:
+          anyOf:
+            - $ref: "#/components/schemas/MemberLastAnswer"
+            - { type: "null" }
         daysPast:
           description: >-
             Days from date to the site's current date: positive in the past,
@@ -4133,12 +4137,62 @@ components:
           enum: [code, phone, name]
         membershipSummary: *memberSummary
         insuranceSummary: { $ref: "#/components/schemas/InsuranceSummary" }
+    MemberLastAnswer:
+      type: object
+      required: [answer, actorName, createdAt]
+      properties:
+        answer: { type: string, enum: [will_pay, returns_soon, not_returning] }
+        actorName: { type: string }
+        createdAt: { type: string }
+    MemberAnswerHistory:
+      type: object
+      required: [items, canArchive, canResolve, hasMore]
+      properties:
+        canArchive: { type: boolean }
+        canResolve: { type: boolean }
+        hasMore: { type: boolean }
+        items:
+          type: array
+          maxItems: 100
+          items:
+            type: object
+            required: [id, answer, reason, note, actorName, createdAt, state]
+            properties:
+              id: { $ref: "#/components/schemas/Uuid" }
+              answer: { type: string, enum: [will_pay, returns_soon, not_returning] }
+              reason: { type: [string, "null"], enum: [price, moved, no_time, other_gym, personal, other, null] }
+              note: { type: [string, "null"], maxLength: 500 }
+              actorName: { type: string }
+              createdAt: { type: string }
+              state: { type: string, enum: [recorded, pending, dismissed, departed] }
+    MemberAnswerResult:
+      type: object
+      required: [state]
+      properties:
+        state: { type: string, enum: [recorded, pending, dismissed, departed] }
+    MemberDepartureTotals:
+      type: object
+      required: [items, automatic]
+      properties:
+        automatic: { type: integer, minimum: 0 }
+        items:
+          type: array
+          items:
+            type: object
+            required: [reason, count]
+            properties:
+              reason: { type: string, enum: [price, moved, no_time, other_gym, personal, other, unspecified] }
+              count: { type: integer, minimum: 0 }
     MemberProfile:
       type: object
       additionalProperties: false
       required: [id, organizationId, siteId, memberNumber, memberCode, fullName, firstName, lastName, phone, email, status, photoVersion, archivedAt, createdAt, updatedAt, reminders]
       properties:
         <<: *memberProperties
+        lastAnswer:
+          anyOf:
+            - $ref: "#/components/schemas/MemberLastAnswer"
+            - { type: "null" }
         reminders: *memberReminders
         membershipSummary: *memberSummary
         insuranceSummary: { $ref: "#/components/schemas/InsuranceSummary" }

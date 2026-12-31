@@ -267,6 +267,26 @@ describe('automatic archive storage', () => {
     expect(stored?.imported_from_file).toBe(true);
   });
 
+  it('keeps an automatically archived pending answer separate from confirmed departure reasons', async () => {
+    await cleanArchiveQueue();
+    const gym=await createAutoGym();
+    const manager=await addManager(gym);
+    const member=await addAutoMember(gym,'2025-01-10T00:00:00Z');
+    const answerId=randomUUID();
+    await memberApi(app,manager,gym.org).post(`/member-answers/${member.id}`)
+      .send({id:answerId,answer:'not_returning',reason:'moved'}).expect(201);
+    expect((await runBatch()).noticed).toBe(1);
+    await admin`UPDATE private.member_auto_archive_lease SET epoch_started_at=now()-interval '30 days' WHERE singleton`;
+    await admin`UPDATE private.member_auto_archive_work SET notice_delivered_at=now()-interval '8 days 1 hour',next_action_at=now()-interval '1 minute' WHERE organization_id=${gym.org}`;
+    expect((await runBatch()).archived).toBe(1);
+    const owner=memberApi(app,gym.owner,gym.org);
+    const month=(await casablancaToday()).slice(0,7);
+    expect((await owner.get(`/member-answers/totals?month=${month}`).expect(200)).body).toEqual({items:[],automatic:1});
+    expect((await owner.get(`/member-answers/${member.id}`).expect(200)).body.items[0]).toMatchObject({id:answerId,state:'dismissed'});
+    expect((await owner.post(`/member-answers/${member.id}/${answerId}/resolve`).send({archive:true}).expect(201)).body).toEqual({state:'dismissed'});
+    expect((await owner.get(`/member-answers/totals?month=${month}`).expect(200)).body).toEqual({items:[],automatic:1});
+  });
+
   it('notifies before archiving, runs twice without a second effect, and records the automatic history', async () => {
     await cleanArchiveQueue();
     const day = await casablancaToday();

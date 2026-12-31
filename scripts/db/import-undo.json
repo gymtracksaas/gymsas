@@ -1,5 +1,9 @@
 {
   "keeps": {
+    "app.member_answers": {
+      "reason": "edit",
+      "why": "The answer write records a member-scoped history event in the same transaction, so the existing audit-events keep rule protects the member and answer history."
+    },
     "app.member_archive_events": {
       "reason": "archive",
       "why": "Archive events are kept history and archive the member from undo removal."
