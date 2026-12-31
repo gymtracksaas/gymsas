@@ -1079,13 +1079,14 @@ components:
             note: {type: [string, 'null']}
     CashSessionDetails:
       type: object
-      required: [state, openingMinor, people, adjustments, ownerSessions, returns]
+      required: [state, openingMinor, people, adjustments, movements, ownerSessions, returns]
       description: Own session projection, with expected cash omitted until the count is saved. Owner sessions and adjustment history are site scoped.
       properties:
         state: {enum: [empty, open, counted, closed]}
         openingMinor: {type: string}
         people: {type: array, items: {type: object}}
         adjustments: {type: array, items: {type: object}}
+        movements: {type: array, items: {type: object}}
         ownerSessions: {type: array, items: {type: object}}
         returns: {type: array, items: {type: object}}
     CashSessionCommand:

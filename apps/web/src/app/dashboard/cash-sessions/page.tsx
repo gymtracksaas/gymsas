@@ -29,7 +29,7 @@ export default async function CashSessionsPage({searchParams}:{searchParams:Prom
   const paymentId=organization.role==="owner"&&typeof params.payment==="string"&&validUuid(params.payment)?params.payment:undefined;
   if(!site)return <WorkspaceShell organization={organization}><PageHeader title="Ma caisse"/><p role="status">Aucun site accessible.</p></WorkspaceShell>;
   const [detail,payment]=await Promise.all([
-    request({path:`/cash-sessions/sites/${site.id}`,organizationId:org,authorizeOrganization:canUseCashSessions,validateResponse:parseSessionDetails}),
+    request({path:`/cash-sessions/sites/${site.id}`,organizationId:org,workspace:false,authorizeOrganization:canUseCashSessions,validateResponse:parseSessionDetails}),
     paymentId?request({path:`/payments/${paymentId}/correction`,organizationId:org,authorizeOrganization:o=>o.role==="owner",validateResponse:value=>parsePaymentCorrection(value,paymentId)}):undefined,
   ]);
   if(!detail.ok&&detail.failure==="unauthenticated")redirectUnauthenticated(detail.code);

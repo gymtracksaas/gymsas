@@ -68,14 +68,18 @@ export function cashSessionDetails(raw: unknown) {
     adjustments: list(row.adjustments).map(value => {
       const a = object(value);
       return { id: field(a, 'id'), kind: field(a, 'kind'), amountMinor: field(a, 'amountMinor'), reason: field(a, 'reason'),
-        relatedId: nullable(a, 'relatedId'), occurredAt: field(a, 'occurredAt'), giver: field(a, 'giver'), recorder: field(a, 'recorder'), isGiver: bool(a, 'isGiver'), sessionId: field(a, 'sessionId'), canCancel: bool(a, 'canCancel') };
+        relatedId: nullable(a, 'relatedId'), occurredAt: field(a, 'occurredAt'), giver: field(a, 'giver'), recorder: field(a, 'recorder'), isGiver: bool(a, 'isGiver'), sessionId: field(a, 'sessionId'), canCancel: bool(a, 'canCancel'), contested: bool(a, 'contested') };
     }),
-    ownerSessions: list(row.ownerSessions).map(value => ({ ...cashSessionResult(value), person: field(object(value), 'person') })),
+    movements: list(row.movements).map(value => {
+      const a=object(value);
+      return { id:field(a,'id'),sessionId:field(a,'sessionId'),kind:field(a,'kind'),amountMinor:field(a,'amountMinor'),occurredAt:field(a,'occurredAt'),person:field(a,'person') };
+    }),
+    ownerSessions: list(row.ownerSessions).map(value => ({ ...cashSessionResult(value), person: field(object(value), 'person'), canCancelOpening:bool(object(value),'canCancelOpening') })),
     returns: list(row.returns).map(value => {
       const a = object(value);
       return { id: field(a, 'id'), memberName: field(a, 'memberName'), memberCode: field(a, 'memberCode'),
         amountMinor: field(a, 'amountMinor'), authorizedAt: field(a, 'authorizedAt'), state: field(a, 'state'), own: bool(a, 'own'),
-        ...(typeof a.paymentId === 'string' ? { paymentId: a.paymentId, person: nullable(a, 'person'), siteId: field(a, 'siteId') } : {}) };
+        ...(typeof a.paymentId === 'string' ? { paymentId: a.paymentId, person: nullable(a, 'person'), siteId: field(a, 'siteId'), authorizedBy:field(a,'authorizedBy'), endedAt:nullable(a,'endedAt') } : {}) };
     }),
   };
 }

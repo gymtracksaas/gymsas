@@ -31,7 +31,7 @@ export function CashSessionPanel({organizationId,siteId,initial,owner,pinRequire
   const request=useRef<{key:string;id:string}|null>(null);
   const state=result??initial;
   const openSessions=initial.ownerSessions.filter(s=>s.state==="open");
-  const sessions=state.state==="open"&&!openSessions.some(x=>"id" in x&&x.id===state.id)?[{...state,person:"Moi"},...openSessions]:openSessions;
+  const sessions=state.state==="open"&&!openSessions.some(x=>"id" in x&&x.id===state.id)?[{...state,person:"Moi",canCancelOpening:state.openingMinor!=="0"},...openSessions]:openSessions;
 
   function reject(value:string){setMessage(value);setError(true);}
   function key(data:unknown){const k=JSON.stringify(data);if(request.current?.key!==k)request.current={key:k,id:crypto.randomUUID()};return request.current.id;}
@@ -118,8 +118,8 @@ export function CashSessionPanel({organizationId,siteId,initial,owner,pinRequire
     {initial.adjustments.length>0?<article className={card}>
       <h2 className="font-semibold">Historique des ajouts</h2>
       {initial.adjustments.map(a=><div key={a.id} className="space-y-2 rounded-lg border p-3">
-        <p className="break-words text-sm"><strong>{a.kind==="added"?"Ajout":a.kind==="contested"?"Contesté":"Annulé"} · {formatMad(a.amountMinor)}</strong> · {a.giver}</p>
-        <p className="break-words text-sm">{a.reason} · Enregistré par {a.recorder}</p>
+        <p className="break-words text-sm"><strong>{a.kind==="added"?"Ajout":a.kind==="contested"?"Contesté":"Annulé"} · {formatMad(a.amountMinor)}</strong> · {a.giver}{a.contested?" · Contesté":""}</p>
+        <p className="break-words text-sm">{a.reason} · Enregistré par {a.recorder} · {new Date(a.occurredAt).toLocaleString("fr-MA",{timeZone:"Africa/Casablanca"})}</p>
         {a.kind==="added"&&(owner||a.isGiver||a.canCancel)?<form className="space-y-2" onSubmit={e=>submit(e,d=>{
           const reason=text(d,"reason").trim(),action=text(d,"action")==="contested"?"contested":"cancelled_addition";
           if(!reason)return null;const b={sessionId:a.sessionId,relatedId:a.id,action,reason} as const;return {kind:"adjust",...b,requestId:key(b)};
@@ -150,6 +150,7 @@ export function CashSessionPanel({organizationId,siteId,initial,owner,pinRequire
       {initial.returns.length===0?<p className="text-sm text-muted-foreground">Aucune autorisation pour ce site.</p>:initial.returns.map(a=><div key={a.id} className="space-y-2 rounded-lg border p-3">
         <p className="break-words font-medium">{a.memberName} · {a.memberCode} · {formatMad(a.amountMinor)}</p>
         <p className="text-sm text-muted-foreground">{a.state==="pending"?"En attente":a.state==="confirmed"?"Argent rendu":a.state==="revoked"?"Retirée":"À revoir"}{a.person?` · ${a.person}`:""}</p>
+        <p className="text-sm text-muted-foreground">Autorisé le {new Date(a.authorizedAt).toLocaleString("fr-MA",{timeZone:"Africa/Casablanca"})}{a.authorizedBy?` par ${a.authorizedBy}`:""}{a.endedAt?` · Terminé le ${new Date(a.endedAt).toLocaleString("fr-MA",{timeZone:"Africa/Casablanca"})}`:""}</p>
         {a.state==="pending"&&a.own?<form className="space-y-3" onSubmit={e=>submit(e,d=>{
           const opening=needOpening===a.id?amount(d,"opening"):undefined;if(opening===null)return null;
           return {kind:"confirm",authorizationId:a.id,openingMinor:opening,pin:pinRequired?text(d,"pin"):undefined};
@@ -165,6 +166,15 @@ export function CashSessionPanel({organizationId,siteId,initial,owner,pinRequire
         <p className="font-medium">{s.person} · {s.state==="open"?"Ouverte":s.state==="counted"?"Motif attendu":"Clôturée"}</p>
         <p>Fond initial : {formatMad(s.openingMinor)}</p>
         {s.state!=="open"?<p>Compté : {formatMad(s.countedMinor)} · Attendu : {formatMad(s.expectedMinor)} · Écart : {formatMad(s.differenceMinor)}{s.note?` · ${s.note}`:""}</p>:null}
+        <ul className="mt-2 space-y-1">
+          {initial.movements.filter(m=>m.sessionId===s.id).map(m=><li key={m.id}>{m.kind==="received"?"Encaissement":"Argent rendu"} · {formatMad(m.amountMinor)} · {m.person} · {new Date(m.occurredAt).toLocaleString("fr-MA",{timeZone:"Africa/Casablanca"})}</li>)}
+          {initial.adjustments.filter(a=>a.sessionId===s.id).map(a=><li key={a.id}>{a.kind==="added"?"Ajout":a.kind==="contested"?"Contesté":"Annulation"} · {formatMad(a.amountMinor)} · {a.giver} · {a.recorder} · {a.reason}</li>)}
+        </ul>
+        {s.canCancelOpening&&s.state==="open"?<form className="mt-3 space-y-2" onSubmit={e=>submit(e,d=>{
+          const reason=text(d,"reason").trim();if(!reason)return null;
+          const b={sessionId:s.id,action:"cancelled_opening" as const,reason};return {kind:"adjust",...b,requestId:key(b)};
+        },true)}><label className={label}>Motif d’annulation du fond initial<Input name="reason" required maxLength={500}/></label><Button variant="outline" type="submit" disabled={disabled}>Annuler le fond initial</Button></form>:null}
+
       </div>:null)}
     </article>:null}
   </>;

@@ -239,10 +239,8 @@ BEGIN
   END LOOP;
   INSERT INTO app.cash_return_authorizations(id,organization_id,payment_id,site_id,person_auth_user_id,staff_membership_id,authorized_by_auth_user_id,amount_minor,held_minor)
     VALUES(p_request_id,p_organization_id,p_payment_id,p_site_id,person,p_staff_id,actor,p_amount_minor,held);
-  IF person<>actor THEN
-    PERFORM private.add_staff_notification(p_organization_id,ARRAY[p_staff_id],p_site_id,'cash.return.authorized:'||p_request_id::text,
-      'Le propriétaire vous autorise à rendre de l’argent.','/dashboard/cash-sessions?organization='||p_organization_id::text||'&site='||p_site_id::text);
-  END IF;
+  PERFORM private.add_staff_notification(p_organization_id,ARRAY[p_staff_id],p_site_id,'cash.return.authorized:'||p_request_id::text,
+    'Le propriétaire vous autorise à rendre de l’argent.','/dashboard/cash-sessions?organization='||p_organization_id::text||'&site='||p_site_id::text);
   RETURN jsonb_build_object('state','pending','id',p_request_id);
 END
 $$;
@@ -278,12 +276,6 @@ BEGIN
   UPDATE app.cash_return_authorizations SET state='confirmed',ended_at=clock_timestamp(),ended_by_auth_user_id=actor,movement_id=movement WHERE id=a.id;
   INSERT INTO app.cash_movements(id,organization_id,site_id,payment_id,kind,amount_minor,person_auth_user_id,source,recorded_by_auth_user_id,occurred_at)
     VALUES(movement,p_organization_id,a.site_id,a.payment_id,'returned',-a.amount_minor,actor,'drawer',actor,clock_timestamp());
-  INSERT INTO private.audit_events(id,actor_auth_user_id,event_type,organization_id,resource_type,resource_id,metadata,history_category,site_id,member_id)
-    SELECT gen_random_uuid(),actor,'payment.return',p_organization_id,'payment',p.id,
-      jsonb_build_object('amountMinor',a.amount_minor::text,'source','drawer','staffMembershipId',a.staff_membership_id,'membershipId',period.membership_id),
-      'payment',a.site_id,COALESCE(period.customer_id,p.customer_id)
-    FROM app.payments p LEFT JOIN app.membership_periods period ON period.organization_id=p.organization_id AND period.id=p.membership_period_id
-    WHERE p.organization_id=p_organization_id AND p.id=a.payment_id;
   RETURN jsonb_build_object('state','confirmed','id',a.id);
 END
 $$;
@@ -415,7 +407,6 @@ BEGIN
   END IF;
 
   IF p_source='drawer' THEN
-    IF EXISTS(SELECT 1 FROM app.cash_return_authorizations a WHERE a.organization_id=p_organization_id AND a.payment_id=p_payment_id AND a.state='pending') THEN RETURN jsonb_build_object('state','conflict'); END IF;
     authorization_id:=md5(p_organization_id::text||p_payment_id::text||p_staff_membership_id::text||p_amount_minor::text||actor::text)::uuid;
     authorized:=private.authorize_cash_drawer_return(p_organization_id,p_payment_id,p_staff_membership_id,payment.collected_site_id,p_amount_minor,authorization_id);
     IF authorized->>'state' NOT IN ('pending','confirmed') THEN RETURN jsonb_build_object('state','conflict'); END IF;

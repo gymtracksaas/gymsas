@@ -31,9 +31,10 @@ export function parseCashSession(value: unknown): CashSession {
 
 export type SessionDetails = CashSession & {
   people:{id:string;name:string;collects:boolean}[];
-  adjustments:{id:string;kind:string;amountMinor:string;reason:string;relatedId:string|null;occurredAt:string;giver:string;recorder:string;isGiver:boolean;sessionId:string;canCancel:boolean}[];
-  ownerSessions:(CashSession & {person:string})[];
-  returns:{id:string;memberName:string;memberCode:string;amountMinor:string;authorizedAt:string;state:string;own:boolean;paymentId?:string;person?:string|null;siteId?:string}[];
+  adjustments:{id:string;kind:string;amountMinor:string;reason:string;relatedId:string|null;occurredAt:string;giver:string;recorder:string;isGiver:boolean;sessionId:string;canCancel:boolean;contested:boolean}[];
+  movements:{id:string;sessionId:string;kind:string;amountMinor:string;occurredAt:string;person:string}[];
+  ownerSessions:(CashSession & {person:string;canCancelOpening:boolean})[];
+  returns:{id:string;memberName:string;memberCode:string;amountMinor:string;authorizedAt:string;state:string;own:boolean;paymentId?:string;person?:string|null;siteId?:string;authorizedBy?:string;endedAt?:string|null}[];
 };
 export function parseSessionDetails(value: unknown): SessionDetails {
   const r=record(value);
@@ -41,11 +42,12 @@ export function parseSessionDetails(value: unknown): SessionDetails {
     ...parseCashSession(value),
     people:list(r.people).map(value=>{const a=record(value);return {id:uuid(a.id),name:string(a.name),collects:boolean(a.collects)};}),
     adjustments:list(r.adjustments).map(value=>{const a=record(value);return {id:uuid(a.id),kind:string(a.kind),amountMinor:minor(a.amountMinor,true),reason:string(a.reason),relatedId:optional(a.relatedId),
-      occurredAt:string(a.occurredAt),giver:string(a.giver),recorder:string(a.recorder),isGiver:boolean(a.isGiver),sessionId:uuid(a.sessionId),canCancel:boolean(a.canCancel)};}),
-    ownerSessions:list(r.ownerSessions).map(value=>({...parseCashSession(value),person:string(record(value).person)})),
+      occurredAt:string(a.occurredAt),giver:string(a.giver),recorder:string(a.recorder),isGiver:boolean(a.isGiver),sessionId:uuid(a.sessionId),canCancel:boolean(a.canCancel),contested:boolean(a.contested)};}),
+    movements:list(r.movements).map(value=>{const a=record(value);return {id:uuid(a.id),sessionId:uuid(a.sessionId),kind:string(a.kind),amountMinor:minor(a.amountMinor,true),occurredAt:string(a.occurredAt),person:string(a.person)};}),
+    ownerSessions:list(r.ownerSessions).map(value=>({...parseCashSession(value),person:string(record(value).person),canCancelOpening:boolean(record(value).canCancelOpening)})),
     returns:list(r.returns).map(value=>{const a=record(value);return {id:uuid(a.id),memberName:string(a.memberName),memberCode:string(a.memberCode),
       amountMinor:minor(a.amountMinor),authorizedAt:string(a.authorizedAt),state:string(a.state),own:boolean(a.own),
-      ...(a.paymentId===undefined?{}:{paymentId:uuid(a.paymentId),person:optional(a.person),siteId:uuid(a.siteId)})};}),
+      ...(a.paymentId===undefined?{}:{paymentId:uuid(a.paymentId),person:optional(a.person),siteId:uuid(a.siteId),authorizedBy:string(a.authorizedBy),endedAt:optional(a.endedAt)})};}),
   };
 }
 export type CashCommandResult = {state:"insufficient"|"needs_opening"} | {state:"saved"|"pending"|"confirmed"|"revoked"|"invalidated";id:string};

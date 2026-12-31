@@ -1361,6 +1361,12 @@ export async function inspectCatalog(tx, creatorContract = 'dev') {
                   ('revoke_cash_drawer_return', 'p_organization_id uuid, p_authorization_id uuid'),
                   ('cash_drawer_return_list', 'p_organization_id uuid, p_site_id uuid')))
             ))
+          AND NOT (${history.some(row => row.version === '20261231190617')}
+            AND p.proname = 'lock_cash_session_organization' AND p.pronargs = 0
+            AND p.prorettype = 'trigger'::regtype AND p.prosecdef AND p.provolatile = 'v'
+            AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog']
+            AND NOT has_function_privilege('gymtrack_runtime', p.oid, 'EXECUTE')
+            AND NOT has_function_privilege('gymtrack_archive', p.oid, 'EXECUTE'))
           AND NOT (${history.some(row => row.version === '20261230183000')}
             AND p.pronargdefaults = 0 AND NOT p.proretset AND p.provolatile = 'v'
             AND NOT has_function_privilege('gymtrack_archive', p.oid, 'EXECUTE')
