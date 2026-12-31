@@ -301,7 +301,14 @@ function MemberRows({ page, organization, canCreate, filters, offset }: { page: 
               </div>
               {filters.insurance === "due" && member.insuranceSummary ? <div className="mt-2 space-y-2">
                 <StatusPill label={insuranceStatusText(member.insuranceSummary)} tone="caution" />
-                <InsuranceReminder name={memberFullName(member)} phone={member.phone} end={member.insuranceSummary.endsOn} />
+                <InsuranceReminder
+                  organizationId={organizationId}
+                  memberId={member.id}
+                  siteId={member.siteId}
+                  name={memberFullName(member)}
+                  phone={member.phone}
+                  summary={member.insuranceSummary}
+                />
               </div> : null}
               <MemberSummaryFacts
                 canCreateMembership={canCreateMembership(organization) && member.status === "active" && !member.archivedAt}
