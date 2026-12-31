@@ -47,7 +47,7 @@ export async function collectInsurance(org: string, memberId: string, siteId: st
         }
         const insurance = details(receipt, receipt.amountMinor);
         const { detail } = immediateReceipt(receipt.receiptSnapshot, {
-          memberId, paymentId: receipt.paymentId, amountMinor: insurance.amountMinor, recordedAt: receipt.recordedAt, receivedAt: receipt.recordedAt,
+          memberId, paymentId: receipt.paymentId, amountMinor: insurance.amountMinor, recordedAt: receipt.recordedAt, receivedAt: receipt.recordedAt, cancelledAt: receipt.cancelledAt,
           lines: [{ kind: "insurance", label: "Assurance", quantity: 1, unitMinor: insurance.amountMinor, amountMinor: insurance.amountMinor, startsOn: insurance.startsOn, endsOn: insurance.endsOn }],
         });
         return { receipt: { ...insurance, paymentId: receipt.paymentId, recordedAt: receipt.recordedAt, ...receiptNumberField(receipt.receiptNumber), ...(detail ? {detail} : {}) } };

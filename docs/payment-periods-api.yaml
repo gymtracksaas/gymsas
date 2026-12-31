@@ -657,6 +657,7 @@ paths:
                       endsOn: {type: [string, 'null'], format: date}
                       kind: {type: string, enum: [once, yearly, calendar]}
                       recordedAt: {type: string, format: date-time}
+                      cancelledAt: {type: string, format: date-time, description: Present on a retry when the payment was cancelled since.}
         default: {$ref: '#/components/responses/Error'}
   /payments/fees:
     parameters: [{$ref: '#/components/parameters/Organization'}]

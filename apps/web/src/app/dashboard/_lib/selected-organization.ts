@@ -11,7 +11,7 @@ type SelectionFailure = {
   workspace?: Pick<SelectedWorkspace, "organizationCount" | "user" | "announcementSummary" | "accessFingerprint">;
 };
 
-function redirectUnauthenticated(code?: string): never {
+export function redirectUnauthenticated(code?: string): never {
   redirect(code === "SESSION_INVALIDATED" ? SESSION_INVALIDATED_REAUTH_PATH : "/login");
 }
 

@@ -23,6 +23,7 @@ export async function collectFees(org: string, memberId: string, siteId: string,
         typeof receipt.amountMinor !== "string" || feesTotal(fees).toString() !== receipt.amountMinor || !fees.length) throw Error("Invalid fee receipt");
       const { detail } = immediateReceipt(receipt.receiptSnapshot, {
         memberId, paymentId: receipt.id, amountMinor: receipt.amountMinor, recordedAt: receipt.recordedAt, receivedAt: receipt.receivedAt,
+        ...(receipt.reversal ? { cancelledAt: record(receipt.reversal).reversedAt } : {}),
         lines: fees.map(fee => ({ kind: "fee", label: fee.name, quantity: fee.quantity, unitMinor: fee.unitMinor, amountMinor: fee.amountMinor })),
       });
       return { receipt: { id: receipt.id, amountMinor: receipt.amountMinor, fees, ...receiptNumberField(receipt.receiptNumber), ...(detail ? {detail} : {}) } };

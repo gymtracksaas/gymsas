@@ -1,6 +1,6 @@
 import { formatMad, formatSignedMad, formatSiteDate, formatSiteDateTime, MOROCCO_TIME_ZONE } from "../../../lib/format.ts";
 import { parseReceiptSnapshot } from "../deadlines/receipt-number.ts";
-import { receiptWords, type MessageLanguage } from "../_components/member-message/texts.ts";
+import { collectedWords, receiptWords, type MessageLanguage } from "../_components/member-message/texts.ts";
 import { detailedReceiptEnglish } from "../_components/member-message/english.ts";
 
 export function isReceiptNumber(value: unknown): value is string {
@@ -71,13 +71,13 @@ export function parseDetailedReceipt(value: unknown) {
 export type DetailedReceipt = ReturnType<typeof parseDetailedReceipt>;
 
 export function immediateReceipt(snapshot: unknown, payment: {
-  memberId: string; paymentId: string; amountMinor: string; recordedAt: unknown; receivedAt: unknown;
+  memberId: string; paymentId: string; amountMinor: string; recordedAt: unknown; receivedAt: unknown; cancelledAt?: unknown;
   lines: ReadonlyArray<Pick<DetailedReceipt["lines"][number], "kind" | "label" | "quantity" | "unitMinor" | "amountMinor"> & { startsOn?: string; endsOn?: string | null }>;
 }): { detail?: DetailedReceipt } {
   if (!snapshot) return {};
   return { detail: parseDetailedReceipt({
     ...parseReceiptSnapshot(snapshot), ...payment, timezone: MOROCCO_TIME_ZONE,
-    membershipPaid: false, cancelledAt: null, replacementNumber: null, phone: null,
+    membershipPaid: false, cancelledAt: payment.cancelledAt ?? null, replacementNumber: null, phone: null,
     lines: payment.lines.map(line => ({ startsOn: null, endsOn: null, ...line })),
   }) };
 }
@@ -99,7 +99,7 @@ export function receiptPageValidator(search: { number?: string; memberId?: strin
 }
 
 export function detailedReceiptText(receipt: DetailedReceipt, language: MessageLanguage = "fr"): string {
-  const words = receiptWords[language];
+  const words = receiptWords[language], collected = collectedWords[language];
   const extra = language === "en" ? detailedReceiptEnglish : language === "darija" ?
     { cancelled: "Lkhlass tlgha", replacement: "Reçu jdid", collector: "Khelles 3nd", free: "Abonnement fabor", copied: "Tsma n9el nhar" } :
     { cancelled: "Annulé", replacement: "Reçu de remplacement", collector: "Encaissé par", free: "Abonnement gratuit", copied: "Noms repris le" };
@@ -112,8 +112,9 @@ export function detailedReceiptText(receipt: DetailedReceipt, language: MessageL
     ...(receipt.planName ? [words.plan + words.separator + receipt.planName] : []),
     ...(receipt.membershipFree ? [extra.free] : []),
     ...(receipt.periodStart && receipt.periodEnd ? [words.period + words.separator + formatSiteDate(receipt.periodStart) + " – " + formatSiteDate(receipt.periodEnd)] : []),
+    ...(receipt.planName && !receipt.membershipFree && !receipt.membershipPaid ? [collected.membership + words.separator + collected.notCollected] : []),
     ...receipt.lines.map(line => line.label + (line.quantity > 1 ? " ×" + line.quantity + " (" + formatSignedMad(line.unitMinor) + ")" : "") +
-      words.separator + formatSignedMad(line.amountMinor) + (line.startsOn ? " · " + formatSiteDate(line.startsOn) + (line.endsOn ? " – " + formatSiteDate(line.endsOn) : "") : "")),
+      words.separator + formatSignedMad(line.amountMinor) + (line.startsOn ? " · " + formatSiteDate(line.startsOn) + (line.endsOn ? " – " + formatSiteDate(line.endsOn) : " (" + collected.lifetime + ")") : "")),
     words.amount + words.separator + formatMad(receipt.amountMinor),
     words.recorded + words.separator + formatSiteDateTime(receipt.receivedAt, receipt.timezone),
     extra.collector + words.separator + receipt.collectorName,

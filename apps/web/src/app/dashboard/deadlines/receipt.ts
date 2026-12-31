@@ -3,8 +3,8 @@ import { formatMad, formatSiteDate, formatSiteDateTime, MOROCCO_TIME_ZONE } from
 import { memberReference, parseMemberCode } from "../../../lib/member-code.ts";
 import { memberFullName } from "../members/contracts.ts";
 import { receiptSnapshotFields } from './receipt-number.ts';
-import { insuranceEnglish, receiptSnapshotEnglish } from "../_components/member-message/english.ts";
-import { receiptWords, type MessageLanguage } from "../_components/member-message/texts.ts";
+import { receiptSnapshotEnglish } from "../_components/member-message/english.ts";
+import { collectedWords, receiptWords, type MessageLanguage } from "../_components/member-message/texts.ts";
 import { paidPricesField, priceDifference, type PaidPrices } from "../_lib/price-change.ts";
 import type { ResponseValidator } from "@/lib/api/customer-api";
 
@@ -186,9 +186,7 @@ export function receiptAmountLine(receipt: ReceiptSummary, language: MessageLang
 }
 
 export function receiptPriceLines({ priceChange, insurance, amountMinor, fees, membershipPaid, membershipFree }: Pick<ReceiptSummary, "priceChange" | "insurance" | "fees" | "membershipPaid" | "membershipFree"> & Partial<Pick<ReceiptSummary, "amountMinor">>, language: MessageLanguage = "fr"): Array<[string, string]> {
-  const insuranceLabel = language === "fr" ? "Assurance" : language === "en" ? insuranceEnglish.insurance : "التأمين";
-  const membershipLabel = language === "fr" ? "Abonnement" : language === "en" ? insuranceEnglish.membership : "الاشتراك";
-  const notPaid = language === "fr" ? "Non encaissé dans ce reçu" : language === "en" ? insuranceEnglish.notCollected : "ما تخلصش فهاد الوصل";
+  const { insurance: insuranceLabel, membership: membershipLabel, notCollected: notPaid } = collectedWords[language];
   const feeLines: Array<[string,string]> = (fees ?? []).map(fee => [fee.quantity > 1 ? `${fee.name} · ${fee.quantity} × ${formatMad(fee.unitMinor)}` : fee.name, formatMad(fee.amountMinor)]);
   const insuranceLines: Array<[string, string]> = insurance || fees?.length ? [
     ...(insurance ? [[insuranceLabel, formatMad(insurance.priceMinor)] as [string,string]] : []),

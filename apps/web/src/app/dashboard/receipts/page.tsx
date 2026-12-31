@@ -1,5 +1,4 @@
 import Link from "next/link";
-import { redirect } from "next/navigation";
 import { createCustomerApiRequester } from "@/lib/api/customer-api";
 import { APP_EYEBROW } from "@/lib/ui/presentation";
 import { AppScreen } from "@/components/app-screen";
@@ -9,7 +8,7 @@ import { Input } from "@/components/ui/input";
 import { formatMad } from "@/lib/format";
 import { WorkspaceShell } from "../_components/workspace-shell";
 import { WorkspaceScopeClear } from "../_components/dashboard-shell";
-import { selectedOrganization } from "../_lib/selected-organization";
+import { redirectUnauthenticated, selectedOrganization } from "../_lib/selected-organization";
 import { canFindReceipts, canReadMembers } from "../_lib/page-access";
 import { memberFullName, memberPageResponseValidator, validUuid } from "../members/contracts";
 import { detailedReceiptText, isReceiptNumber, receiptPageValidator } from "./contracts";
@@ -27,7 +26,7 @@ export default async function ReceiptsPage({ searchParams }: {
   const organizationId = selection.organizationId.toLowerCase();
   const context = await request.getContext();
   if (!context.ok) {
-    if (context.reason === "unauthenticated") redirect("/login");
+    if (context.reason === "unauthenticated") redirectUnauthenticated(context.code);
     return <Unavailable />;
   }
   const organization = context.context.organizations.find(item => item.id.toLowerCase() === organizationId);
@@ -48,6 +47,9 @@ export default async function ReceiptsPage({ searchParams }: {
       authorizeOrganization:canReadMembers, validateResponse:memberPageResponseValidator(organizationId,10,0),
     }) : undefined,
   ]);
+  for (const answer of [receipts, members]) {
+    if (answer && !answer.ok && answer.failure === "unauthenticated") redirectUnauthenticated(answer.code);
+  }
   const failed = receipts && !receipts.ok;
   const showReceipts = search !== undefined || (q !== "" && (/^\d+$/.test(q) || !canReadMembers(organization)));
   if (failed && receipts.failure === "forbidden") return <Unavailable denied />;

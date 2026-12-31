@@ -560,6 +560,10 @@ describe('payment lines on real PostgreSQL', () => {
       expect.objectContaining({ id: collected.body.receipt.paymentId, membershipId: null, insuranceAmountMinor: '10000' }),
       expect.objectContaining({ id: paid.receipt.paymentId, insuranceAmountMinor: '10000' }),
     ]));
+    await send(gym, `/payments/${collected.body.receipt.paymentId}/reversals`, { reason: 'Erreur' }).expect(201);
+    const { cancelledAt, ...kept } = (await send(gym, '/payments/insurance', confirmed, standaloneKey).expect(201)).body.receipt;
+    expect(kept).toEqual(collected.body.receipt);
+    expect(Number.isFinite(Date.parse(cancelledAt))).toBe(true);
   });
 
   it('collects selected fees in one payment, preserves snapshots, and permits a cancelled once fee again', async () => {
@@ -586,7 +590,8 @@ describe('payment lines on real PostgreSQL', () => {
     const refreshed = await send(gym, '/payments/fees', target).expect(200);
     expect(refreshed.body.feeConfirmation.choices).toEqual(expect.arrayContaining([expect.objectContaining({ id: once, required: false })]));
     const purchase = { ...target, feeSelections: [{ id: once, quantity: 1 }], feeVersion: refreshed.body.feeConfirmation.version, feeAmountMinor: '5000' };
-    const results = await Promise.all([send(gym, '/payments/fees', purchase), send(gym, '/payments/fees', purchase)]);
+    const purchaseKeys = [randomUUID(), randomUUID()];
+    const results = await Promise.all(purchaseKeys.map(key => send(gym, '/payments/fees', purchase, key)));
     expect(results.filter(result => result.status === 201)).toHaveLength(1);
     expect(await admin`SELECT count(*)::int AS count FROM app.member_fee_payments WHERE fee_id=${once} AND cancelled_at IS NULL`).toEqual([{ count: 1 }]);
     const profile = await memberApi(app,gym.owner,gym.org).get(`/members/${saved.body.member.id}?include=profile`).expect(200);
@@ -594,6 +599,10 @@ describe('payment lines on real PostgreSQL', () => {
     const totals = await memberApi(app,gym.owner,gym.org).get('/fees/totals?limit=25&offset=0').expect(200);
     expect(totals.body.items).toEqual(expect.arrayContaining([expect.objectContaining({ id: once,totalMinor:'5000' })]));
     await memberApi(app,gym.manager,gym.org).get('/fees/totals?limit=25&offset=0').expect(403);
+    const won = results.findIndex(result => result.status === 201);
+    await send(gym, `/payments/${results[won].body.receipt.id}/reversals`, { reason: 'Erreur' }).expect(201);
+    const replayed = await send(gym, '/payments/fees', purchase, purchaseKeys[won]).expect(201);
+    expect(replayed.body.receipt).toMatchObject({ id: results[won].body.receipt.id, reversal: { reversedAt: expect.any(String) } });
   });
 
   it('keeps the promotion when fees are added, and hides the details from staff of an old site', async () => {
@@ -653,6 +662,9 @@ describe('payment lines on real PostgreSQL', () => {
       expect(saved.body.receipt).toMatchObject({ amountMinor:'15000',membershipPaid:false,insurance:{membershipPaid:false} });
       expect(await linesOf(admin,saved.body.receipt.paymentId)).toMatchObject([{kind:'insurance',amount:'10000'},{kind:'fee',amount:'5000'}]);
       expect((await send(gym,'/members/register-and-collect',body,key).expect(201)).body.receipt).toEqual(saved.body.receipt);
+      const found = await memberApi(app,gym.owner,gym.org).get(`/receipts?number=${saved.body.receipt.receiptNumber}`).expect(200);
+      expect(found.body.items).toMatchObject([{ membershipPaid:false,membershipFree:price==='0.00',planName:price==='0.00'?'Offert':'Mensuel',
+        periodStart:DATES.startDate,periodEnd:DATES.endDate,amountMinor:'15000' }]);
       await send(gym,`/payments/${saved.body.receipt.paymentId}/reversals`,{reason:'Erreur'}).expect(201);
       expect(await admin`SELECT status FROM app.membership_periods WHERE id=${saved.body.periodId}`).toEqual([{status:price==='0.00'?'exempt':'expected'}]);
     }

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parseDetailedReceipt, detailedReceiptText, receiptPageValidator, isReceiptNumber } from "./contracts.ts";
+import { immediateReceipt, parseDetailedReceipt, detailedReceiptText, receiptPageValidator, isReceiptNumber } from "./contracts.ts";
 import { isLongMessage, whatsappHref } from "../_components/member-message/link.ts";
 
 const id="00000000-0000-4000-8000-000000000001";
@@ -40,4 +40,24 @@ test("long text retains every saved line and is recognised for manual paste",()=
   assert.ok(text.includes(lines.at(-1).label));
   assert.equal(isLongMessage(value.phone,text),true);
   assert.ok(whatsappHref(value.phone,"").length<100);
+});
+test("says in every language that the membership was not collected, only when it applies",()=>{
+  const extras={membershipPaid:false,amountMinor:"15000",lines:receipt.lines.slice(2)};
+  const text=(changes,language)=>detailedReceiptText(parseDetailedReceipt({...receipt,...extras,...changes}),language);
+  assert.match(text({}),/^Abonnement : Non encaissé dans ce reçu$/m);
+  assert.match(text({},"en"),/^Membership: Not collected in this receipt$/m);
+  assert.match(text({},"darija"),/^Abonnement: Ma tkhellesch f had reçu$/m);
+  for(const other of [text({membershipFree:true}),text({planName:null,periodStart:null,periodEnd:null}),detailedReceiptText(parseDetailedReceipt(receipt))])
+    assert.doesNotMatch(other,/Non encaissé/);
+});
+test("a lifetime insurance says so, and a dated one shows both dates",()=>{
+  const insured=(endsOn)=>detailedReceiptText(parseDetailedReceipt({...receipt,amountMinor:"10000",lines:[{...receipt.lines[2],startsOn:"2026-12-30",endsOn}]}));
+  assert.match(insured(null),/30\/12\/2026 \(à vie\)/);
+  assert.match(insured("2027-12-29"),/30\/12\/2026 – 29\/12\/2027/);
+});
+test("an immediate receipt read again after a cancellation starts with it",()=>{
+  const snapshot={receiptNumber:"100",memberName:"Salma",memberCode:"100",memberFirstName:"Salma",memberLastName:null,gymName:"Atlas",siteName:"Casa",collectorName:"Karim",planName:null,periodStart:null,periodEnd:null,membershipFree:false,namesCopiedOn:null};
+  const payment={memberId:id,paymentId:id,amountMinor:"5000",recordedAt:receipt.recordedAt,receivedAt:receipt.receivedAt,lines:[{kind:"fee",label:"Inscription",quantity:1,unitMinor:"5000",amountMinor:"5000"}]};
+  assert.match(detailedReceiptText(immediateReceipt(snapshot,{...payment,cancelledAt:receipt.recordedAt}).detail),/^Annulé/);
+  assert.doesNotMatch(detailedReceiptText(immediateReceipt(snapshot,payment).detail),/Annulé/);
 });

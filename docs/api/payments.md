@@ -420,6 +420,10 @@ Owner and legacy Manager, or effective receipts.find (or both payments.read and
 periods.read), can search receipts within the original collection sites. Historic
 names, paid lines and totals use saved snapshots; cancellation reason is never
 returned. Current phone is only returned with current member/site access.
+A receipt with a membership that was not collected says so in every language. The web reads
+the receipt (or, right after a collection, the member's phone) again on each click that opens
+WhatsApp; a changed phone or receipt opens nothing. A retried insurance collection returns
+`cancelledAt` when its payment was cancelled since.
 The API is additive; deploy it before the web. An explicit RBAC_CUSTOM_ROLE_ACTIONS
 list needs receipts.find before adding staff with the new preset; wildcard uses
 the implemented action catalogue. No deployment is part of this change.

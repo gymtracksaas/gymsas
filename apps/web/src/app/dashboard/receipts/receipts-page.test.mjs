@@ -17,12 +17,13 @@ const receipt = {
   lines: [{ kind: "membership", label: "Mensuel", quantity: 1, unitMinor: "30000", amountMinor: "30000", startsOn: null, endsOn: null }],
 };
 
-async function render(organization, query, items = [receipt]) {
+async function render(organization, query, items = [receipt], status = 200) {
   const calls = [];
   globalThis.fetch = async (input) => {
     const { pathname, search } = new URL(String(input));
     if (pathname === "/v1/me/context") return Response.json({ user, organizations: [organization], platformAdmin: false });
     calls.push(pathname + search);
+    if (status !== 200) return Response.json({ error: { code: "UNAUTHENTICATED", message: "Sign in" } }, { status });
     return Response.json(pathname === "/receipts" ? { items, nextBefore: null } : { items: [], limit: 10, offset: 0, hasMore: false });
   };
   const html = await renderDashboardFile("receipts/page.tsx", "default", { searchParams: Promise.resolve({ organization: organization.id, ...query }) });
@@ -58,4 +59,8 @@ test("a role without the right is refused before any receipt is read", async () 
   const { html, calls } = await render(custom(["members.read", "payments.collect"]), { number: "100" });
   assert.match(html, /Accès refusé/);
   assert.deepEqual(calls, []);
+});
+
+test("a session that ends before the receipt is read goes to sign in", async () => {
+  await assert.rejects(render(owner, { number: "100" }, [receipt], 401), (error) => /^NEXT_REDIRECT;.*\/login/.test(error.digest));
 });
