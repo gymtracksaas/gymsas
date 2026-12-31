@@ -1991,7 +1991,15 @@ test("required insurance is quoted before payment, supports a separate receipt a
   await expect(standalone).toBeVisible();
   await standalone.getByText("Rappel d’assurance WhatsApp").click();
   await standalone.getByLabel("Langue").selectOption("darija");
-  await expect(standalone.getByRole("link", { name: "Ouvrir WhatsApp" })).toHaveAttribute("href", /^https:\/\/wa\.me\//);
+  await expect(standalone.getByText(/Salam Insurance Standalone/)).toBeVisible();
+  const openInsurance = standalone.getByRole("button", { name: "Ouvrir WhatsApp" });
+  await expect(openInsurance).toBeEnabled();
+  harness.adminSql(`UPDATE app.customers SET phone='+212600000098'
+    WHERE organization_id='${organization}' AND id='${standaloneMember}'`);
+  await openInsurance.click();
+  await expect(standalone.getByText(/La fiche a changé/)).toBeVisible();
+  await expect(standalone).toContainText("+212600000098");
+  await expect(openInsurance).toBeEnabled();
   await standalone.getByLabel("Langue").selectOption("en");
   await expect(standalone.getByText(/your insurance has not been recorded yet/)).toBeVisible();
   await page.goto(`/dashboard/members/${standaloneMember}?organization=${organization}`);
