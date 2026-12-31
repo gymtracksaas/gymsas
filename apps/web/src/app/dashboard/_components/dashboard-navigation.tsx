@@ -44,6 +44,7 @@ const NAV_ICONS: Record<DashboardNavKey, LucideIcon> = {
   staff: UserRound,
   announcements: Megaphone,
   closures: CalendarX,
+  schedule: CalendarX,
   roles: ShieldCheck,
   messages: MessageCircle,
   gym: Store,

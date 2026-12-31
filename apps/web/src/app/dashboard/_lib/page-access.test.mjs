@@ -48,6 +48,7 @@ test("Owner, legacy manager, and Caissier-equivalent custom role keep today's pe
     "plans",
     "deadlines",
     "receipts",
+    "schedule",
   ]);
   assert.deepEqual(allowedWorkspacePages(org({ role: "manager", status: "suspended" })), [
     "dashboard",

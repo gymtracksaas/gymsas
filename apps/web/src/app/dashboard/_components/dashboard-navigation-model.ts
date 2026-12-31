@@ -16,6 +16,7 @@ export type DashboardNavKey =
   | "staff"
   | "announcements"
   | "closures"
+  | "schedule"
   | "roles"
   | "messages"
   | "gym"
@@ -187,6 +188,7 @@ export function dashboardNavigation({
     { key: "memberships" as const, label: "Abonnements", href: href("/dashboard/memberships") },
     { key: "plans" as const, label: "Formules", href: href("/dashboard/plans") },
     { key: "promotions" as const, label: "Promotions", href: href("/dashboard/promotions") },
+    ...(owner ? [{ key: "schedule" as const, label: "Planning", href: href("/dashboard/schedule") }] : []),
     { key: "closures" as const, label: "Fermetures", href: href("/dashboard/closures") },
   ].filter((item) => allowed.has(item.key));
   const administration: DashboardNavItem[] = owner
@@ -223,6 +225,7 @@ export function activeKeyFor(pathname: string): DashboardNavKey {
   if (pathname.startsWith("/dashboard/sites")) return "sites";
   if (pathname.startsWith("/dashboard/staff")) return "staff";
   if (pathname.startsWith("/dashboard/announcements")) return "announcements";
+  if (pathname.startsWith("/dashboard/schedule")) return "schedule";
   if (pathname.startsWith("/dashboard/closures")) return "closures";
   if (pathname.startsWith("/dashboard/roles")) return "roles";
   if (pathname.startsWith("/dashboard/messages")) return "messages";

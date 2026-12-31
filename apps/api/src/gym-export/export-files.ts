@@ -32,16 +32,17 @@ const languages = { fr: 'Français', darija: 'Darija', en: 'Anglais' };
 export const exportFiles: readonly ExportFile[] = [
   {
     name: 'salle.csv',
-    columns: ['Nom', 'Téléphone', 'E-mail', 'Adresse', 'Devise', 'Fuseau horaire', 'État', 'Créée le', 'Code de caisse exigé', 'Assurance activée', 'Type d’assurance', 'Prix de l’assurance (MAD)', 'Assurance obligatoire'],
+    columns: ['Nom', 'Téléphone', 'E-mail', 'Adresse', 'Devise', 'Fuseau horaire', 'État', 'Créée le', 'Code de caisse exigé', 'Assurance activée', 'Type d’assurance', 'Prix de l’assurance (MAD)', 'Assurance obligatoire', 'Planning activé'],
     rows: (organizationId) => sql`
       SELECT ${cells(sql`gym.name`, sql`gym.phone`, sql`gym.email`, sql`gym.address`, sql`gym.currency`, sql`gym.timezone`,
         choice(sql`gym.status`, { active: 'Active', suspended: 'Suspendue', provisioning: 'En préparation' }),
         moment(sql`gym.created_at`, sql`gym.timezone`), yesNo(sql`cash.cash_pin_required`), yesNo(sql`insurance.enabled`),
         choice(sql`insurance.kind`, { once: 'Une seule fois', yearly: '12 mois', calendar: 'Année civile' }),
-        mad(sql`insurance.price_minor`), yesNo(sql`insurance.required`))}
+        mad(sql`insurance.price_minor`), yesNo(sql`insurance.required`), yesNo(sql`schedule.enabled`))}
       FROM app.organizations AS gym
       LEFT JOIN app.organization_cash_settings AS cash ON cash.organization_id = gym.id
       LEFT JOIN app.organization_insurance_settings AS insurance ON insurance.organization_id = gym.id
+      LEFT JOIN app.organization_schedule_settings AS schedule ON schedule.organization_id=gym.id
       WHERE gym.id = ${organizationId}::uuid`,
   },
   {
@@ -128,6 +129,30 @@ export const exportFiles: readonly ExportFile[] = [
       JOIN app.sites AS site ON site.organization_id = member.organization_id AND site.id = member.site_id
       WHERE member.organization_id = ${organizationId}::uuid
       ORDER BY member.member_code`,
+  },
+  {
+    name: 'planning.csv',
+    columns: [
+      'Série',
+      'Site',
+      'Personne',
+      'Premier jour',
+      'Dernier jour',
+      'Début',
+      'Fin',
+      'Chaque semaine',
+    ],
+    rows: (organizationId) => sql`
+      SELECT ${cells(sql`shift.series_id`, sql`site.name`, sql`shift.staff_name`, sql`shift.first_day`, sql`shift.last_day`, sql`shift.start_time::text`, sql`shift.end_time::text`, yesNo(sql`shift.last_day IS NULL OR shift.last_day>shift.first_day`))}
+      FROM app.staff_schedule_shifts shift JOIN app.sites site ON site.organization_id=shift.organization_id AND site.id=shift.site_id
+      WHERE shift.organization_id=${organizationId}::uuid ORDER BY shift.site_id,shift.first_day,shift.id`,
+  },
+  {
+    name: 'planning-exceptions.csv',
+    columns: ['Série', 'Jour', 'Début', 'Fin', 'Annulé'],
+    rows: (organizationId) => sql`
+      SELECT ${cells(sql`exc.series_id`, sql`exc.day`, sql`exc.start_time::text`, sql`exc.end_time::text`, yesNo(sql`exc.cancelled`))}
+      FROM app.staff_schedule_exceptions exc WHERE exc.organization_id=${organizationId}::uuid ORDER BY exc.series_id,exc.day`,
   },
   {
     name: 'frais.csv',

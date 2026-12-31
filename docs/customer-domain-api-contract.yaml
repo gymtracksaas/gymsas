@@ -1931,6 +1931,71 @@ paths:
         "409": *conflict
         "500": *internal
         "503": *unavailable
+  /staff-schedule/shifts/change:
+    parameters:
+      - $ref: "#/components/parameters/Organization"
+    post:
+      operationId: changeStaffScheduleShift
+      description: Change or remove an occurrence or future recurring shifts.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                siteId: { type: string }
+                seriesId: { type: string }
+                day: { type: string }
+                start: { type: string }
+                end: { type: string }
+                future: { type: boolean }
+                remove: { type: boolean }
+      responses:
+        "201":
+          description: Successful result
+          headers: *cache
+          content:
+            application/json:
+              schema: { type: object }
+        "400": *bad
+        "401": *unauth
+        "403": *forbidden
+        "404": *missing
+        "409": *conflict
+        "500": *internal
+        "503": *unavailable
+  /staff-schedule/copy:
+    parameters:
+      - $ref: "#/components/parameters/Organization"
+    post:
+      operationId: copyStaffScheduleWeek
+      description: Copy missing shifts from the previous week.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                siteId: { type: string }
+                week: { type: string }
+      responses:
+        "201":
+          description: Successful result
+          headers: *cache
+          content:
+            application/json:
+              schema: { type: object }
+        "400": *bad
+        "401": *unauth
+        "403": *forbidden
+        "404": *missing
+        "409": *conflict
+        "500": *internal
+        "503": *unavailable
   /fees:
     parameters:
       - $ref: "#/components/parameters/Organization"
@@ -2075,7 +2140,7 @@ paths:
       description: >-
         Owner-only state of the dashboard setup checklist. hide and reopen
         change visibility without changing skipped steps; skip and unskip
-        change only one optional step: staff, offers, insurance or fees. Each action is idempotent and
+        change only one optional step: staff, offers, insurance, fees or schedule. Each action is idempotent and
         returns the resulting state directly, never wrapped in a workspace
         envelope. Active Owners may call it; Managers, custom roles, foreign
         Owners and suspended organizations are refused.
@@ -3200,19 +3265,20 @@ components:
             offers: { type: boolean }
             insurance: { type: boolean }
             fees: { type: boolean }
+            schedule: { type: boolean }
             payment: { type: boolean }
         skippedSteps:
           type: array
           uniqueItems: true
           maxItems: 3
-          items: { type: string, enum: [staff, offers, insurance, fees] }
+          items: { type: string, enum: [staff, offers, insurance, fees, schedule] }
     SetupChecklistUpdate:
       type: object
       additionalProperties: false
       required: [action]
       properties:
         action: { type: string, enum: [hide, reopen, skip, unskip] }
-        step: { type: string, enum: [staff, offers, insurance, fees] }
+        step: { type: string, enum: [staff, offers, insurance, fees, schedule] }
       oneOf:
         - properties: { action: { const: hide } }
           not: { required: [step] }
@@ -3232,7 +3298,7 @@ components:
           type: array
           uniqueItems: true
           maxItems: 3
-          items: { type: string, enum: [staff, offers, insurance, fees] }
+          items: { type: string, enum: [staff, offers, insurance, fees, schedule] }
     CredentialGateError:
       type: object
       additionalProperties: false

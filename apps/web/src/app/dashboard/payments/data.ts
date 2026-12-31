@@ -80,9 +80,19 @@ function parseSection<T>(value: unknown, parse: (value: unknown) => T): T | null
   }
 }
 
-export type DashboardOverviewSections = { showDeadlines: boolean; showCash: boolean; showOverdue: boolean; showSubscription?: boolean; showSetupChecklist?: boolean };
+export type ScheduleToday = {id:string;siteName:string;staffName:string;day:string;start:string;end:string};
+function parseScheduleToday(value:unknown): ScheduleToday[] {
+ if(!Array.isArray(value)) throw new Error("Invalid schedule");
+ return value.map(row=>{
+   if(!row||typeof row!=="object"||!["id","siteName","staffName","day","start","end"].every(key=>typeof row[key]==="string"))throw new Error("Invalid schedule");
+   const {id,siteName,staffName,day,start,end}=row;
+   return {id,siteName,staffName,day,start,end};
+ });
+}
 
-type OverviewSection = "setupChecklist" | "subscription" | "upcoming" | "expired" | "overdue" | "summary";
+export type DashboardOverviewSections = { showDeadlines: boolean; showCash: boolean; showOverdue: boolean; showSubscription?: boolean; showSetupChecklist?: boolean; showSchedule?: boolean };
+
+type OverviewSection = "staffSchedule" | "setupChecklist" | "subscription" | "upcoming" | "expired" | "overdue" | "summary";
 
 const dashboardSections = channel("gymtrack.web.dashboard");
 
@@ -131,6 +141,7 @@ export function loadDashboardOverview(
   const overdue = Promise.withResolvers<ReturnType<typeof deadlinePage> | null>();
   const subscription = Promise.withResolvers<OwnerSubscription | null>();
   const setupChecklist = Promise.withResolvers<SetupChecklistState | null>();
+  const staffSchedule = Promise.withResolvers<ScheduleToday[] | null>();
   const workspace = Promise.withResolvers<DashboardWorkspaceResult>();
   const controller = new AbortController();
   const started = performance.now();
@@ -139,12 +150,13 @@ export function loadDashboardOverview(
   let wanted: DashboardOverviewSections | null | undefined;
   const decided = Promise.resolve(sections).then((value) => {
     wanted = value;
+    if (value?.showSchedule) unsettled.add("staffSchedule");
     if (value?.showSetupChecklist) unsettled.add("setupChecklist");
     if (value?.showDeadlines) unsettled.add("upcoming").add("expired");
     if (value?.showCash) unsettled.add("summary");
     if (value?.showOverdue) unsettled.add("overdue");
     if (value?.showSubscription) unsettled.add("subscription");
-    if (!value || (!value.showDeadlines && !value.showCash && !value.showOverdue && !value.showSubscription && !value.showSetupChecklist)) controller.abort();
+    if (!value || (!value.showDeadlines && !value.showCash && !value.showOverdue && !value.showSubscription && !value.showSetupChecklist && !value.showSchedule)) controller.abort();
     return value;
   }, () => {
     wanted = null;
@@ -205,6 +217,7 @@ export function loadDashboardOverview(
             workspace.resolve({ ok: false, failure: "unsupported" });
             const current = wanted === undefined ? await decided : wanted;
             if (!current) return;
+            if (current.showSchedule && "staffSchedule" in data) settle("staffSchedule", staffSchedule, data.staffSchedule, parseScheduleToday);
             if (current.showSetupChecklist && "setupChecklist" in data) settle("setupChecklist", setupChecklist, data.setupChecklist, parseSetupChecklist);
             if (current.showSubscription && "subscription" in data) settle("subscription", subscription, data.subscription, ownerSubscription);
             if (current.showDeadlines && "upcoming" in data) settle("upcoming", upcoming, data.upcoming, deadlinePage);
@@ -222,6 +235,7 @@ export function loadDashboardOverview(
       workspace.resolve({ ok: false, failure: "unavailable" });
       await decided;
       for (const section of [...unsettled]) report(section, "missing");
+      staffSchedule.resolve(null);
       setupChecklist.resolve(null);
       upcoming.resolve(null);
       expired.resolve(null);
@@ -234,6 +248,7 @@ export function loadDashboardOverview(
   void read();
   return {
     setupChecklist: setupChecklist.promise,
+    staffSchedule: staffSchedule.promise,
     subscription: subscription.promise,
     upcoming: upcoming.promise,
     expired: expired.promise,

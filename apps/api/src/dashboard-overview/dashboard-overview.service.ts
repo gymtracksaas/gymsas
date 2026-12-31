@@ -92,7 +92,7 @@ export class DashboardOverviewService {
         start();
         return { route: entry.route };
       }
-      const { scope, workspace, sectionTimeoutSet, setupChecklist } = await resolveScopeWithWorkspace(
+      const { scope, workspace, sectionTimeoutSet, setupChecklist, scheduleToday } = await resolveScopeWithWorkspace(
         tx, user, entry.organizationId, this.rbacRollout, sectionStatementTimeoutMs.dashboard_upcoming,
       );
       const canReadDeadlines = isCustomerPermissionEffective(scope, deadlinePermission, this.rbacRollout)
@@ -104,6 +104,7 @@ export class DashboardOverviewService {
       signal.throwIfAborted();
       start();
       delivery.push({ workspace });
+      if (scheduleToday != null && isCustomerPermissionEffective(scope, {resource:'schedule', permission:'schedule.read'}, this.rbacRollout)) delivery.push({ staffSchedule: scheduleToday });
       const timeout: SectionTimeoutState = {
         effectiveMs: sectionTimeoutSet ? sectionStatementTimeoutMs.dashboard_upcoming : initialTimeoutMs,
       };
@@ -352,6 +353,7 @@ type SetupChecklistRow = {
   offers: boolean;
   insurance: boolean;
   fees: boolean;
+  schedule: boolean;
   payment: boolean;
 };
 
@@ -364,6 +366,7 @@ type SetupChecklist = {
     offers: boolean;
     insurance: boolean;
     fees: boolean;
+    schedule: boolean;
     payment: boolean;
   };
   skippedSteps: OptionalSetupStep[];
@@ -411,6 +414,7 @@ async function readSetupChecklist(
       ) AS offers,
       EXISTS (SELECT 1 FROM app.organization_insurance_settings AS insurance
         WHERE insurance.organization_id = ${organizationId} AND insurance.enabled) AS insurance,
+      EXISTS (SELECT 1 FROM app.organization_schedule_settings setting WHERE setting.organization_id = ${organizationId} AND setting.enabled) AS schedule,
       EXISTS (SELECT 1 FROM app.organization_fees fee WHERE fee.organization_id = ${organizationId} AND fee.active) AS fees,
       EXISTS (
         SELECT 1 FROM app.payments AS payment
@@ -428,6 +432,7 @@ async function readSetupChecklist(
       offers: row.offers === true,
       insurance: row.insurance === true,
       fees: row.fees === true,
+      schedule: row.schedule === true,
       payment: row.payment === true,
     },
     skippedSteps,

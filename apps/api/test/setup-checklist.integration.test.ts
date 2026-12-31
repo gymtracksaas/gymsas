@@ -236,7 +236,7 @@ describe('setup checklist on real PostgreSQL', () => {
     expect(initial[0]?.[0]).toBe('workspace');
     expect(initial[1]).toEqual([
       'setupChecklist',
-      { steps: { gym: false, plan: false, member: false, staff: false, offers: false, insurance: false, fees: false, payment: false }, skippedSteps: [] },
+      { steps: { gym: false, plan: false, member: false, staff: false, offers: false, insurance: false, fees: false, schedule: false, payment: false }, skippedSteps: [] },
     ]);
 
     const planId = randomUUID();
@@ -265,7 +265,7 @@ describe('setup checklist on real PostgreSQL', () => {
     const completed = await dashboard(gym, gym.owner);
     expect(completed[1]).toEqual([
       'setupChecklist',
-      { steps: { gym: true, plan: true, member: true, staff: true, offers: true, insurance: false, fees: false, payment: true }, skippedSteps: [] },
+      { steps: { gym: true, plan: true, member: true, staff: true, offers: true, insurance: false, fees: false, schedule: false, payment: true }, skippedSteps: [] },
     ]);
   });
 
@@ -310,7 +310,7 @@ describe('setup checklist on real PostgreSQL', () => {
     });
     expect((await dashboard(gym, gym.owner))[1]).toEqual([
       'setupChecklist',
-      { steps: { gym: false, plan: false, member: false, staff: false, offers: false, insurance: false, fees: false, payment: false }, skippedSteps: ['staff'] },
+      { steps: { gym: false, plan: false, member: false, staff: false, offers: false, insurance: false, fees: false, schedule: false, payment: false }, skippedSteps: ['staff'] },
     ]);
 
     const hiddenWithSkip = await patch(gym, gym.owner, { action: 'hide' }).expect(200);

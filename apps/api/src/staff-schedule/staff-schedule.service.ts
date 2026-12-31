@@ -9,6 +9,7 @@ import {
 } from '../customer-domain/errors/customer-domain.error.js';
 import { translateCustomerDatabaseError } from '../customer-domain/errors/database-errors.js';
 import {
+  assertActiveOrganization,
   assertCustomerPermission,
   resolveScope,
 } from '../customer-domain/scope/customer-scope.js';
@@ -86,11 +87,11 @@ export class StaffScheduleService {
           return {
             schedule: row.result,
             canEdit:
-              scope.role === 'owner' ||
+              scope.organizationStatus === 'active' && (scope.role === 'owner' ||
               (scope.role === 'custom' &&
                 scope.permissions.has('schedule.edit') &&
-                this.rollout.isActionEnabled('schedule.edit')),
-            canConfigure: scope.role === 'owner',
+                this.rollout.isActionEnabled('schedule.edit'))),
+            canConfigure: scope.role === 'owner' && scope.organizationStatus === 'active',
           };
         },
         budget,
@@ -106,6 +107,7 @@ export class StaffScheduleService {
         const org = organizationHeader(header);
         const scope = await resolveScope(tx, user.id, org);
         if (scope.role !== 'owner') throw new CustomerDomainError('FORBIDDEN');
+        assertActiveOrganization(scope);
         const input = bodyRecord(body, ['enabled']);
         const enabled = boolean(input.enabled);
         const [row] = await tx.execute<{ saved: boolean }>(
@@ -166,6 +168,82 @@ export class StaffScheduleService {
         );
         checkResult(row?.state);
         return { id };
+      })
+      .catch((error) => {
+        throw translateCustomerDatabaseError(error);
+      });
+  }
+  change(user: AuthenticatedUser, header: unknown, body: unknown) {
+    return this.gate
+      .withAllowedIdentityWrite(user, async (tx) => {
+        const org = organizationHeader(header);
+        const scope = await resolveScope(tx, user.id, org);
+        const input = bodyRecord(body, [
+          'siteId',
+          'seriesId',
+          'day',
+          'start',
+          'end',
+          'future',
+          'remove',
+        ]);
+        const site = uuid(input.siteId),
+          series = uuid(input.seriesId),
+          day = scheduleDay(input.day);
+        const future = boolean(input.future),
+          remove = boolean(input.remove);
+        const start = remove ? null : scheduleTime(input.start),
+          end = remove ? null : scheduleTime(input.end);
+        if (!remove && start === end) invalidRequest();
+        assertCustomerPermission(
+          scope,
+          { resource: 'schedule', permission: 'schedule.read', siteId: site },
+          false,
+          this.rollout,
+        );
+        assertCustomerPermission(
+          scope,
+          { resource: 'schedule', permission: 'schedule.edit', siteId: site },
+          true,
+          this.rollout,
+        );
+        const [row] = await tx.execute<{ state: string }>(
+          sql`SELECT private.change_staff_schedule_shift(${org}::uuid,${site}::uuid,${series}::uuid,${day}::date,${start}::time,${end}::time,${future},${remove}) AS state`,
+        );
+        checkResult(row?.state);
+        return { saved: true };
+      })
+      .catch((error) => {
+        throw translateCustomerDatabaseError(error);
+      });
+  }
+
+  copy(user: AuthenticatedUser, header: unknown, body: unknown) {
+    return this.gate
+      .withAllowedIdentityWrite(user, async (tx) => {
+        const org = organizationHeader(header);
+        const scope = await resolveScope(tx, user.id, org);
+        const input = bodyRecord(body, ['siteId', 'week']);
+        const site = uuid(input.siteId),
+          week = scheduleDay(input.week);
+        if (new Date(week + 'T00:00:00Z').getUTCDay() !== 1) invalidRequest();
+        assertCustomerPermission(
+          scope,
+          { resource: 'schedule', permission: 'schedule.read', siteId: site },
+          false,
+          this.rollout,
+        );
+        assertCustomerPermission(
+          scope,
+          { resource: 'schedule', permission: 'schedule.edit', siteId: site },
+          true,
+          this.rollout,
+        );
+        const [row] = await tx.execute<{ copied: number }>(
+          sql`SELECT private.copy_staff_schedule_week(${org}::uuid,${site}::uuid,${week}::date) AS copied`,
+        );
+        if (!row || row.copied < 0) throw new CustomerDomainError('FORBIDDEN');
+        return { copied: row.copied };
       })
       .catch((error) => {
         throw translateCustomerDatabaseError(error);

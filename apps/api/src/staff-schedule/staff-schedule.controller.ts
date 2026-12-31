@@ -53,4 +53,23 @@ export class StaffScheduleController {
   ) {
     return this.schedule.create(user, org, body);
   }
+  @Post('shifts/change')
+  @CredentialGateInTransaction()
+  change(
+    @CurrentUser() user: AuthenticatedUser,
+    @Headers('x-organization-id') org: unknown,
+    @Body() body: unknown,
+  ) {
+    return this.schedule.change(user, org, body);
+  }
+
+  @Post('copy')
+  @CredentialGateInTransaction()
+  copy(
+    @CurrentUser() user: AuthenticatedUser,
+    @Headers('x-organization-id') org: unknown,
+    @Body() body: unknown,
+  ) {
+    return this.schedule.copy(user, org, body);
+  }
 }

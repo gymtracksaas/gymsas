@@ -14,7 +14,7 @@ export const routeTemplates = [
   "/admin/organizations/[organizationId]/import", "/admin/organizations/[organizationId]/import/file",
   "/admin/plans", "/api/profile-photos/me",
   "/api/profile-photos/members/[memberId]", "/api/profile-photos/organization", "/api/profile-photos/staff/[staffMembershipId]", "/api/session/activity", "/auth/callback", "/free-trial", "/free-trial/submit",
-  "/dashboard", "/dashboard/announcements", "/dashboard/caisse", "/dashboard/closures", "/dashboard/receipts", "/dashboard/deadlines", "/dashboard/deadlines/checkout-read", "/dashboard/deadlines/export", "/dashboard/deadlines/last-reminder", "/dashboard/deadlines/message-check", "/dashboard/deadlines/message-texts", "/dashboard/deadlines/reminder-queue", "/dashboard/deadlines/reminder-state", "/dashboard/history",
+  "/dashboard/schedule", "/dashboard", "/dashboard/announcements", "/dashboard/caisse", "/dashboard/closures", "/dashboard/receipts", "/dashboard/deadlines", "/dashboard/deadlines/checkout-read", "/dashboard/deadlines/export", "/dashboard/deadlines/last-reminder", "/dashboard/deadlines/message-check", "/dashboard/deadlines/message-texts", "/dashboard/deadlines/reminder-queue", "/dashboard/deadlines/reminder-state", "/dashboard/history",
   "/dashboard/member-search", "/dashboard/members", "/dashboard/members/auto-archive", "/dashboard/members/new", "/dashboard/members/payments-read", "/dashboard/members/register", "/dashboard/members/[memberId]",
   "/dashboard/members/[memberId]/edit", "/dashboard/members/import", "/dashboard/members/import/inspect", "/dashboard/members/import/template",
   "/dashboard/members/import/drafts", "/dashboard/members/import/drafts/[draftId]", "/dashboard/members/import/drafts/[draftId]/rows/[rowNumber]",

@@ -1,3 +1,4 @@
+import { StaffScheduleModule } from '../src/staff-schedule/staff-schedule.module.js';
 import { type INestApplication } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
@@ -74,6 +75,9 @@ const BUSINESS_TABLES = [
   'memberships',
   'offer_plans',
   'offers',
+  'organization_schedule_settings',
+  'staff_schedule_shifts',
+  'staff_schedule_exceptions',
   'organization_cash_settings',
   'organization_insurance_settings',
   'organization_fees',
@@ -160,6 +164,46 @@ const routes: Record<string, RouteCase> = ((): Record<string, RouteCase> => {
   const operationId = randomUUID();
   const until = new Date(Date.now() + 60_000).toISOString();
   return {
+    'StaffScheduleController.configure': {
+      method: 'post',
+      path: '/staff-schedule/settings',
+      body: { enabled: true },
+      expected: 'refused',
+    },
+    'StaffScheduleController.create': {
+      method: 'post',
+      path: '/staff-schedule/shifts',
+      body: {
+        siteId: gym.site,
+        staffId: staffMembershipId,
+        id: randomUUID(),
+        day: '2027-01-04',
+        start: '08:00',
+        end: '16:00',
+        weekly: true,
+      },
+      expected: 'refused',
+    },
+    'StaffScheduleController.change': {
+      method: 'post',
+      path: '/staff-schedule/shifts/change',
+      body: {
+        siteId: gym.site,
+        seriesId: randomUUID(),
+        day: '2027-01-04',
+        start: '08:00',
+        end: '16:00',
+        future: false,
+        remove: false,
+      },
+      expected: 'refused',
+    },
+    'StaffScheduleController.copy': {
+      method: 'post',
+      path: '/staff-schedule/copy',
+      body: { siteId: gym.site, week: '2027-01-04' },
+      expected: 'refused',
+    },
     'AnnouncementManagementController.publish': {
       method: 'post',
       path: '/announcements',
@@ -723,6 +767,7 @@ describe('suspended gym write routes', () => {
         FeesModule,
         ProfilePhotosModule,
         SetupChecklistModule,
+        StaffScheduleModule,
         SitesModule,
         StaffModule,
         StaffRolesModule,

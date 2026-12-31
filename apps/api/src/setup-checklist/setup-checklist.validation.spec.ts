@@ -14,6 +14,8 @@ describe('parseSetupChecklistUpdate', () => {
     { action: 'skip', step: 'fees' },
     { action: 'unskip', step: 'fees' },
     { action: 'unskip', step: 'insurance' },
+    { action: 'skip', step: 'schedule' },
+    { action: 'unskip', step: 'schedule' },
   ])('accepts %j', (body) => {
     expect(parseSetupChecklistUpdate(body)).toEqual(body);
   });

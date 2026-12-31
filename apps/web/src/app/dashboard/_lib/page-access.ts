@@ -13,6 +13,7 @@ export const WORKSPACE_PAGE_KEYS = [
   "staff",
   "announcements",
   "closures",
+  "schedule",
   "roles",
   "messages",
   "gym",
@@ -35,6 +36,7 @@ const WORKSPACE_PAGE_LABELS: Record<WorkspacePageKey, string> = {
   staff: "Équipe",
   announcements: "Annonces",
   closures: "Fermetures",
+  schedule: "Planning",
   roles: "Rôles",
   messages: "Messages WhatsApp",
   gym: "Ma salle",
@@ -102,6 +104,8 @@ export function canOpenWorkspacePage(
       return canReadPlans(organization);
     case "deadlines":
       return canViewDeadlines(organization);
+    case "schedule":
+      return organization.role === "owner" || (organization.status === "active" && (organization.role === "manager" || customRoleHoldsAll(organization, ["schedule.read"])));
     case "closures":
       return canViewClosures(organization);
     case "receipts":

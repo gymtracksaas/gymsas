@@ -44,7 +44,7 @@ export function dashboardWidgetLayout({ setupChecklist, subscriptionBanner, cash
   );
 }
 
-export function dashboardWidgets({ organizationId, organizationName, identityId, showCash, showDeadlines, showOverdue, showSubscription = false, showSetupChecklist = false, ledgerHref, overview: started }: {
+export function dashboardWidgets({ organizationId, organizationName, identityId, showCash, showDeadlines, showOverdue, showSubscription = false, showSetupChecklist = false, showSchedule = false, ledgerHref, overview: started }: {
   organizationId: string;
   organizationName?: string;
   identityId: string;
@@ -53,17 +53,18 @@ export function dashboardWidgets({ organizationId, organizationName, identityId,
   showOverdue: boolean;
   showSubscription?: boolean;
   showSetupChecklist?: boolean;
+  showSchedule?: boolean;
   ledgerHref: string | null;
   overview?: OverviewRequest;
 }) {
-  if (!showCash && !showDeadlines && !showOverdue && !showSubscription && !showSetupChecklist) return null;
-  const overview = started ?? loadDashboardOverview(organizationId, identityId, { showCash, showDeadlines, showOverdue, showSubscription, showSetupChecklist });
+  if (!showCash && !showDeadlines && !showOverdue && !showSubscription && !showSetupChecklist && !showSchedule) return null;
+  const overview = started ?? loadDashboardOverview(organizationId, identityId, { showCash, showDeadlines, showOverdue, showSubscription, showSetupChecklist, showSchedule });
   return dashboardWidgetLayout({
-    setupChecklist: showSetupChecklist ? (
+    setupChecklist: <> {showSchedule ? <Suspense fallback={null}><ScheduleWidget organizationId={organizationId} overview={overview}/></Suspense> : null}{showSetupChecklist ? (
       <Suspense fallback={null}>
         <SetupChecklistWidget organizationId={organizationId} overview={overview} />
       </Suspense>
-    ) : null,
+    ) : null}</>,
     subscriptionBanner: showSubscription ? (
       <Suspense fallback={null}>
         <SubscriptionBannerWidget organizationId={organizationId} organizationName={organizationName} overview={overview} />
@@ -276,4 +277,10 @@ async function SubscriptionBannerWidget({ organizationId, organizationName, over
 async function SetupChecklistWidget({ organizationId, overview }: { organizationId: string; overview: OverviewRequest }) {
   const checklist = await overview.setupChecklist;
   return checklist ? <SetupChecklistCard organizationId={organizationId} checklist={checklist} /> : null;
+}
+
+async function ScheduleWidget({organizationId,overview}:{organizationId:string;overview:OverviewRequest}){
+ const rows=await overview.staffSchedule;
+ if(rows===null)return null;
+ return <section className="rounded-xl border border-border bg-card p-4" aria-label="Planning de l’équipe"><div className="flex flex-wrap justify-between gap-2"><h2 className="font-semibold">Planning de l’équipe</h2><Link href={`/dashboard/schedule?organization=${organizationId}`} className={DASHBOARD_LINK_CLASS}>Voir le planning</Link></div>{rows.length?<ul className="mt-3 grid gap-2">{rows.map(row=><li key={row.id+row.day} className="flex flex-wrap justify-between gap-2 text-sm"><span>{row.staffName} · {row.siteName}</span><span>{row.day} · {row.start}–{row.end}{row.end<row.start?" (+1 j)":""}</span></li>)}</ul>:<p className="mt-2 text-sm text-muted-foreground">Aucun horaire prévu.</p>}</section>;
 }

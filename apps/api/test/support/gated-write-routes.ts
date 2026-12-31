@@ -1,6 +1,8 @@
 export const writesGatedInTransaction = [
   'StaffScheduleController.configure',
   'StaffScheduleController.create',
+  'StaffScheduleController.change',
+  'StaffScheduleController.copy',
 
   'AnnouncementManagementController.publish', 'AnnouncementManagementController.withdraw', 'AnnouncementsController.markRead',
   'CashCommandController.collect', 'CashCommandController.collectInsurance', 'CashCommandController.collectFees', 'CashCommandController.configure', 'CashCommandController.correct', 'CashCommandController.giveBack',

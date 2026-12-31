@@ -887,6 +887,27 @@ export async function inspectCatalog(tx, creatorContract = 'dev') {
             AND p.pronargs = 4 AND p.pronargdefaults = 0 AND NOT p.proretset
             AND p.prorettype = 'jsonb'::regtype AND p.prosecdef AND p.provolatile = 'v'
             AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog'])
+          AND NOT (${history.some(row => row.version === '20261231231500')}
+            AND p.proname = 'may_edit_staff_schedule'
+            AND pg_get_function_identity_arguments(p.oid) = 'p_org uuid, p_site uuid'
+            AND p.pronargs = 2 AND p.pronargdefaults = 0 AND NOT p.proretset
+            AND p.prorettype = 'boolean'::regtype AND p.prosecdef AND p.provolatile = 's'
+            AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog']
+            AND NOT has_function_privilege('gymtrack_runtime', p.oid, 'EXECUTE'))
+          AND NOT (${history.some(row => row.version === '20261231231500')}
+            AND p.proname = 'change_staff_schedule_shift'
+            AND pg_get_function_identity_arguments(p.oid) = 'p_org uuid, p_site uuid, p_series uuid, p_day date, p_start time without time zone, p_end time without time zone, p_future boolean, p_remove boolean'
+            AND p.pronargs = 8 AND p.pronargdefaults = 0 AND NOT p.proretset
+            AND p.prorettype = 'text'::regtype AND p.prosecdef AND p.provolatile = 'v'
+            AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog']
+            AND has_function_privilege('gymtrack_runtime', p.oid, 'EXECUTE'))
+          AND NOT (${history.some(row => row.version === '20261231231500')}
+            AND p.proname = 'copy_staff_schedule_week'
+            AND pg_get_function_identity_arguments(p.oid) = 'p_org uuid, p_site uuid, p_monday date'
+            AND p.pronargs = 3 AND p.pronargdefaults = 0 AND NOT p.proretset
+            AND p.prorettype = 'integer'::regtype AND p.prosecdef AND p.provolatile = 'v'
+            AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog']
+            AND has_function_privilege('gymtrack_runtime', p.oid, 'EXECUTE'))
           AND NOT (${history.some(row => row.version === '20261231205100')}
             AND p.proname = 'set_schedule_enabled'
             AND pg_get_function_identity_arguments(p.oid) = 'p_org uuid, p_enabled boolean'
