@@ -191,6 +191,18 @@ describe('payment lines on real PostgreSQL', () => {
     expect(foreign).toEqual([]);
   });
 
+  it('names a member saved with a full name only on the receipt, its replay and after a rename', async () => {
+    const gym = await createGym(admin);
+    const key = randomUUID();
+    const body = registration(gym, 'cash', { firstName: undefined, lastName: undefined, fullName: 'Salma Idrissi' });
+    const names = { fullName: 'Salma Idrissi', firstName: 'Salma Idrissi', lastName: '' };
+    const first = await send(gym, '/members/register-and-collect', body, key).expect(201);
+    expect(first.body.receipt.member).toMatchObject(names);
+    expect((await send(gym, '/members/register-and-collect', body, key).expect(201)).body.receipt.member).toMatchObject(names);
+    await admin`UPDATE app.customers SET full_name='Nouveau nom' WHERE id=${first.body.member.id}`;
+    expect((await send(gym, '/members/register-and-collect', body, key).expect(201)).body.receipt.member).toMatchObject(names);
+  });
+
   it('shows a receipt in the database only to staff who can read its payment', async () => {
     const gym = await createGym(admin);
     const hire = async (permissions: readonly string[]) => {
@@ -925,6 +937,20 @@ describe('receipt numbering migration on existing payments', () => {
       VALUES (${event},'member.updated',${gym.owner},${gym.org},'member',${a.member},'{}','member',${gym.casa},${a.member},now()+interval '1 second')`;
     await admin`INSERT INTO private.audit_event_personal_values(event_id,organization_id,member_id,personal_values)
       VALUES (${event},${gym.org},${a.member},'{"fullName":{"from":"Lina Fassi","to":"Nouveau nom"}}'::jsonb)`;
+    const renamed = async (target: Gym, member: string, after: string, values: Record<string, { from: string; to: string }>) => {
+      const change = randomUUID();
+      await admin`INSERT INTO private.audit_events(id,event_type,actor_auth_user_id,organization_id,resource_type,resource_id,metadata,history_category,site_id,member_id,created_at)
+        VALUES (${change},'member.updated',${target.owner},${target.org},'member',${member},'{}','member',${target.casa},${member},now()+${after}::interval)`;
+      await admin`INSERT INTO private.audit_event_personal_values(event_id,organization_id,member_id,personal_values)
+        VALUES (${change},${target.org},${member},${admin.json(values)})`;
+    };
+    await admin`UPDATE app.customers SET first_name='Lena' WHERE id=${b.member}`;
+    await renamed(gym, b.member, '1 second', { firstName: { from: 'Lina', to: 'Lena' } });
+    await admin`UPDATE app.customers SET full_name='Autre nom',first_name=NULL,last_name=NULL WHERE id=${b.member}`;
+    await renamed(gym, b.member, '2 seconds', { fullName: { from: 'Lena Fassi', to: 'Autre nom' } });
+    await admin`UPDATE app.customers SET first_name='Lena',last_name='Alami' WHERE id=${c.member}`;
+    await renamed(other, c.member, '1 second', { firstName: { from: 'Lina', to: 'Lena' } });
+    await renamed(other, c.member, '2 seconds', { lastName: { from: 'Fassi', to: 'Alami' } });
     const [closure, extension] = [randomUUID(), randomUUID()];
     await admin`INSERT INTO app.site_closures(id,organization_id,site_id,starts_on,ends_on,reason,created_by_auth_user_id)
       VALUES (${closure},${gym.org},${gym.casa},'2026-12-10','2026-12-14','Travaux',${gym.owner})`;
@@ -944,6 +970,10 @@ describe('receipt numbering migration on existing payments', () => {
       .toEqual([p1,p2].sort().map((id,index)=>({id,number:100+index})));
     expect(await admin`SELECT receipt_number::int AS number FROM app.payment_receipts WHERE payment_id=${p3}`).toEqual([{number:100}]);
     expect(await admin`SELECT member_name AS name,names_copied_on IS NOT NULL AS copied FROM app.payment_receipts WHERE payment_id=${p1}`).toEqual([{name:'Lina Fassi',copied:true}]);
+    const savedNames = (payment: string) => admin`SELECT member_name AS name,member_first_name AS first,member_last_name AS last
+      FROM app.payment_receipts WHERE payment_id=${payment}`;
+    expect(await savedNames(p2)).toEqual([{ name: 'Lena Fassi', first: null, last: null }]);
+    expect(await savedNames(p3)).toEqual([{ name: 'Lina Fassi', first: 'Lina', last: 'Fassi' }]);
     const next=await payOldWay(admin,gym,(await createPeriod(admin,gym)).period);
     expect(await admin`SELECT receipt_number::int AS number,names_copied_on AS copied FROM app.payment_receipts WHERE payment_id=${next}`).toEqual([{number:102,copied:null}]);
   });

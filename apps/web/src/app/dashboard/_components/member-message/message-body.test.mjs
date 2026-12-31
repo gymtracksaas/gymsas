@@ -7,6 +7,7 @@ import "../../../../../test-support/page-render.mjs";
 
 const { MessageBody } = await import("./message-body.tsx");
 const { newMessageDraft } = await import("./sent-question.ts");
+const { collectionReceipt } = await import("../../deadlines/collection-receipt.ts");
 const { ReceiptSummaryCard } = await import("../../deadlines/receipt-summary.tsx");
 const id = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const person = { membershipId: id(1), memberId: id(2), siteId: id(3), name: "Amina Idrissi", firstName: "Amina", memberCode: "124", phone: "+212612345678" };
@@ -79,6 +80,22 @@ test("a closure message names the new end date and opens WhatsApp", () => {
   assert.match(html, /Fermeture de la salle/);
   assert.match(html, /05\/04\/2027/);
   assert.match(show(subject, read()).texts.message, /^Bonjour Amina, votre abonnement chez Atlas Gym est prolongé jusqu’au 05\/04\/2027/);
+});
+
+test("a member saved with one name field is named in the receipt and welcome messages", () => {
+  const saved = collectionReceipt({
+    membership: { membershipId: id(1), siteId: id(3), member: { id: id(2), fullName: "Nouveau nom", firstName: "Nouveau nom", lastName: "" }, plan: receipt.plan, startDate: "2026-12-01", endDate: "2026-12-31" },
+    target: { phone: person.phone, memberCode: "124", memberNumber: "GT-000124", site: "Centre" },
+    payment: { id: id(4), amount: "20000", receivedAt: receipt.recordedAt, receiptSnapshot: {
+      receiptNumber: "118", gymName: "Atlas Gym", siteName: "Centre", memberName: "Salma Idrissi", memberCode: "124", memberFirstName: null,
+      memberLastName: null, collectorName: "Karim", planName: "Mensuel", periodStart: "2026-12-01", periodEnd: "2026-12-31", membershipFree: false, namesCopiedOn: null,
+    } },
+    period: { from: "2026-12-01", until: "2027-01-01" },
+  });
+  assert.deepEqual([saved.member.fullName, saved.member.firstName, saved.member.lastName], ["Salma Idrissi", "Salma Idrissi", ""]);
+  const named = { ...paid, receipt: saved, name: saved.member.fullName, firstName: saved.member.firstName };
+  assert.match(show(named, read()).texts.message, /Salma Idrissi/);
+  assert.match(show({ ...person, facts, welcome: true, firstName: saved.member.firstName }, read()).texts.message, /^Bienvenue chez Atlas Gym, Salma Idrissi !/);
 });
 
 test("the welcome message has no receipt lines", () => {

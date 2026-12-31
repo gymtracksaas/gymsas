@@ -1,4 +1,4 @@
-import { receiptSnapshotFields, type ReceiptSnapshot } from './receipt-number.ts';
+import { receiptMemberNames, receiptSnapshotFields, type ReceiptSnapshot } from './receipt-number.ts';
 import type { ReceiptSummary } from "./receipt.ts";
 import { memberFullName } from "../members/contracts.ts";
 import { createResponseReaders, UUID } from "./response-fields.ts";
@@ -73,7 +73,7 @@ export function collectionReceipt({ membership, target, payment, period }: {
     endDate,
     paymentId: payment.id,
     exempt: false,
-    member: { ...member, ...(snapshot ? { fullName: snapshot.memberName, firstName: snapshot.memberFirstName ?? '', lastName: snapshot.memberLastName ?? '' } : {}), phone: target.phone, memberCode: snapshot?.memberCode ?? target.memberCode, memberNumber: target.memberNumber },
+    member: { ...member, ...receiptMemberNames(snapshot), phone: target.phone, memberCode: snapshot?.memberCode ?? target.memberCode, memberNumber: target.memberNumber },
     site: { id: payment.site?.id ?? siteId, name: snapshot?.siteName ?? payment.site?.name ?? target.site },
     paidPeriod,
     nextPaymentDate: endDate,

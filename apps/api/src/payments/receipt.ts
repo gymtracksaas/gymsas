@@ -1,5 +1,5 @@
 import { and, asc, desc, eq, sql } from 'drizzle-orm';
-import { receiptSnapshotColumn, receiptSnapshotFields, type ReceiptSnapshot } from './receipt-snapshot.js';
+import { receiptMemberNames, receiptSnapshotColumn, receiptSnapshotFields, type ReceiptSnapshot } from './receipt-snapshot.js';
 import type { PaidFee } from '../fees/fee-collection.js';
 import { conflict } from './calendar.js';
 import { paidPricesColumn, type PaidPrices } from './price-change.js';
@@ -99,7 +99,7 @@ export function buildImmediateCashReceipt(input: {
     member: {
       id: input.member.id,
       ...publicMemberNames(input.member),
-      ...(snapshot ? { fullName: snapshot.memberName, firstName: snapshot.memberFirstName ?? '', lastName: snapshot.memberLastName ?? '' } : {}),
+      ...receiptMemberNames(snapshot),
       phone: input.member.phone,
       memberNumber: formatMemberNumber(input.member.memberNumber),
       memberCode: snapshot?.memberCode ?? String(input.member.memberCode),
@@ -186,7 +186,7 @@ export async function readCashResult(tx: DatabaseTransaction, scope: CustomerSco
     ...receiptSnapshotFields(snapshot),
     member: {
       id: member.id, ...publicMemberNames(member),
-      ...(snapshot ? { fullName: snapshot.memberName, firstName: snapshot.memberFirstName ?? '', lastName: snapshot.memberLastName ?? '' } : {}),
+      ...receiptMemberNames(snapshot),
       phone: member.phone, memberNumber: formatMemberNumber(member.memberNumber),
       memberCode: snapshot?.memberCode ?? String(member.memberCode),
     },

@@ -27,6 +27,10 @@ export function receiptSnapshotFields(snapshot: ReceiptSnapshot | null | undefin
     ...(snapshot.namesCopiedOn ? { namesCopiedOn: snapshot.namesCopiedOn } : {}) } : {};
 }
 
+export function receiptMemberNames(snapshot: ReceiptSnapshot | null | undefined) {
+  return snapshot ? { fullName: snapshot.memberName, firstName: snapshot.memberFirstName ?? snapshot.memberName, lastName: snapshot.memberLastName ?? '' } : {};
+}
+
 export async function readReceiptSnapshot(tx: DatabaseTransaction, organizationId: string, id: string) {
   const [row] = await tx.execute<{ snapshot: ReceiptSnapshot | null }>(sql`SELECT ${receiptSnapshotColumn(organizationId,id)} AS snapshot`);
   return row?.snapshot ?? null;
