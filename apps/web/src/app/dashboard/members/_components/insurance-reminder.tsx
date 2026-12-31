@@ -36,7 +36,7 @@ export function InsuranceReminder(props: ReminderDetails & { organizationId: str
         setNotice("Vérification impossible. Vérifiez votre accès et réessayez.");
         return;
       }
-      const checkedPhone = checkedInsurancePhone(props, current);
+      const checkedPhone = current === "access-changed" ? null : checkedInsurancePhone(props, current);
       const href = checkedPhone && whatsappHref(checkedPhone, messages[language]);
       if (!href) {
         setNotice("La fiche a changé. Vérifiez les informations actualisées avant de réessayer.");
@@ -47,7 +47,7 @@ export function InsuranceReminder(props: ReminderDetails & { organizationId: str
     });
   }
 
-  return <details ref={panel} className="max-w-md space-y-2 text-sm">
+  return <details ref={panel} className="relative z-10 max-w-md space-y-2 text-sm break-words">
     <summary className="cursor-pointer font-medium">Rappel d’assurance WhatsApp</summary>
     <label className="block">Langue
       <select disabled={pending} className="ml-2 rounded-md border bg-background p-1" value={language} onChange={event => {
@@ -57,7 +57,7 @@ export function InsuranceReminder(props: ReminderDetails & { organizationId: str
       </select>
     </label>
     <p className="rounded-md border p-2 break-words" dir="ltr">{messages[language]}</p>
-    {validPhone ? <Button disabled={pending} onClick={openWhatsapp} size="operational" type="button">
+    {validPhone ? <Button className="h-auto min-h-11 max-w-full whitespace-normal" disabled={pending} onClick={openWhatsapp} size="operational" type="button">
       {pending ? "Vérification…" : "Ouvrir WhatsApp"}
     </Button> : <p className="text-muted-foreground">Aucun numéro WhatsApp valide.</p>}
     <p role="status">{notice}</p>

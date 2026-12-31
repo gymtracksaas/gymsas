@@ -14,7 +14,10 @@ export async function checkInsuranceReminder(organizationId: string, memberId: s
     authorizeOrganization: canReadMembers,
     validateResponse: memberProfileValidator(organizationId, memberId),
   });
-  if (!result.ok) return null;
+  if (!result.ok) {
+    return ["not-found", "forbidden", "unauthenticated", "organization-inactive"].includes(result.failure)
+      ? "access-changed" : null;
+  }
   const member = result.data;
   return {
     siteId: member.siteId,
