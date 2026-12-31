@@ -200,8 +200,9 @@ describe('payment lines on real PostgreSQL', () => {
     await admin`INSERT INTO app.staff_memberships(id,organization_id,auth_user_id,role,custom_role_id)
       VALUES (${staff},${gym.org},${cashier},NULL,${role})`;
     await admin`INSERT INTO app.site_assignments(organization_id,staff_membership_id,site_id) VALUES (${gym.org},${staff},${gym.casa})`;
-    await admin.begin(async (tx) => payOldWay(tx, gym, (await createPeriod(admin, gym)).period));
-    const own = await admin.begin(async (tx) => payOldWay(tx, gym, (await createPeriod(admin, gym)).period, { collector: cashier }));
+    const [colleague, mine] = [await createPeriod(admin, gym), await createPeriod(admin, gym)];
+    await admin.begin((tx) => payOldWay(tx, gym, colleague.period));
+    const own = await admin.begin((tx) => payOldWay(tx, gym, mine.period, { collector: cashier }));
     expect(await database.withIdentity(cashier, (tx) => tx.execute(sql`
       SELECT payment_id FROM app.payment_receipts WHERE organization_id = ${gym.org}::uuid`))).toEqual([{ payment_id: own }]);
   });
