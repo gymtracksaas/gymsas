@@ -88,13 +88,13 @@ export function SetupChecklistCard({
             {setupChecklistProgressText(language, doneCount, totalCount)}
           </p>
         </div>
-        <div className="flex min-w-0 flex-wrap items-center gap-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-2 max-[376px]:gap-1">
           <div aria-label={setupChecklistCopy.languageLabel[language]} className="flex rounded-full bg-background p-0.5" role="group">
             {setupChecklistLanguages.map(({ key, label, lang }) => (
               <button
                 aria-pressed={language === key}
                 className={cn(
-                  "min-h-9 rounded-full px-3 text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
+                  "min-h-9 rounded-full px-3 max-[376px]:px-2 text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
                   language === key ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground",
                 )}
                 key={key}
@@ -110,7 +110,7 @@ export function SetupChecklistCard({
             ))}
           </div>
           <Button
-            className="min-h-11"
+            className="min-h-11 max-[376px]:px-2"
             disabled={pending !== null}
             onClick={() => update({ action: "hide" }, "hide")}
             size="operational"

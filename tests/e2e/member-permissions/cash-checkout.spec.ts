@@ -462,11 +462,23 @@ test("Owner confirms cash with a personal code, corrects a receipt and renews on
   const sale = { periodId: period, amountMinor: "30000", pin };
   try {
     await signIn(page, owner);
+    expect((await patch("/payments/cash-pin-policy", { cashPinRequired: true })).status()).toBe(200);
+    await page.goto("/dashboard/staff?organization=" + org);
+    const disable = page.getByRole("button", { name: "Désactiver le code de caisse", exact: true });
+    const confirmation = page.getByRole("dialog", { name: "Désactiver le code de caisse ?" });
+    await disable.click();
+    await confirmation.getByRole("button", { name: "Annuler" }).click();
+    await expect(confirmation).toHaveCount(0);
+    expect(harness.queryRows(`SELECT cash_pin_required FROM app.organization_cash_settings WHERE organization_id='${org}'`))
+      .toEqual([{ cash_pin_required: true }]);
+    await disable.click();
+    await confirmation.getByRole("button", { name: "Confirmer la désactivation" }).click();
+    await page.getByRole("button", { name: "Activer le code de caisse", exact: true }).click();
+    await expect(disable).toBeEnabled();
     await page.goto("/dashboard/deadlines?organization=" + org + "&view=overdue");
     const row = page.getByRole("row").filter({ hasText: "01/01/2020" });
     await expect(row).toBeVisible();
     expect((await post("/payments/cash-code", { pin, password: "incorrect-password" })).status()).toBe(403);
-    expect((await patch("/payments/cash-pin-policy", { cashPinRequired: true })).status()).toBe(200);
     const manager = JOURNEY_FIXTURES.manager;
     expect((await patch("/payments/cash-pin-policy", { cashPinRequired: false },
       { authorization: "Bearer " + auth.tokenFor(manager), "x-organization-id": manager.organizationId })).status()).toBe(403);

@@ -2,6 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogActions, DialogClose, DialogContent, DialogHeader, DialogTrigger } from "@/components/ui/dialog";
 import { resetStaffCashPin, setCashPinPolicy } from "./pin-actions";
 
 const CATCH_ALL_MESSAGE = "L’opération est indisponible. Vérifiez votre accès et réessayez.";
@@ -41,9 +42,35 @@ export function CashPinToggle({ organizationId, cashPinRequired: initialRequired
           ? "Les encaissements et les corrections demandent le code personnel à 4 chiffres de l’encaisseur. Une personne sans code doit d’abord en créer un."
           : "Les encaissements ne demandent pas de code. Activez le code pour que chaque encaisseur confirme avec son code personnel à 4 chiffres."}
       </p>
-      <Button className="min-h-11" disabled={pending} type="button" variant="outline" onClick={toggle}>
-        {cashPinRequired ? "Désactiver le code de caisse" : "Activer le code de caisse"}
-      </Button>
+      {cashPinRequired ? (
+        <Dialog>
+          <DialogTrigger asChild>
+            <Button className="min-h-11" disabled={pending} type="button" variant="outline">
+              Désactiver le code de caisse
+            </Button>
+          </DialogTrigger>
+          <DialogContent>
+            <DialogHeader
+              title="Désactiver le code de caisse ?"
+              description="Les encaissements et les corrections ne demanderont plus le code personnel à 4 chiffres."
+            />
+            <DialogActions>
+              <DialogClose asChild>
+                <Button type="button" variant="outline">Annuler</Button>
+              </DialogClose>
+              <DialogClose asChild>
+                <Button disabled={pending} type="button" variant="destructive" onClick={toggle}>
+                  Confirmer la désactivation
+                </Button>
+              </DialogClose>
+            </DialogActions>
+          </DialogContent>
+        </Dialog>
+      ) : (
+        <Button className="min-h-11" disabled={pending} type="button" variant="outline" onClick={toggle}>
+          Activer le code de caisse
+        </Button>
+      )}
       <p aria-live="polite" role="status" className="text-sm text-muted-foreground">
         {pending ? "Enregistrement…" : notice}
       </p>
