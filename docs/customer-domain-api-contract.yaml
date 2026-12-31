@@ -1874,6 +1874,7 @@ paths:
       description: Read bounded answer history with actor and recorded time.
       parameters:
         - { in: path, name: memberId, required: true, schema: { type: string } }
+        - { in: query, name: offset, schema: { type: integer, minimum: 0, maximum: 100000 } }
       responses:
         "200":
           description: Successful result

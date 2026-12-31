@@ -519,7 +519,7 @@ function hasRowReferenceArgument(argBody) {
     /::\s*(?:double\s+precision|character\s+varying|time(?:stamp)?(?:\s+with(?:out)?\s+time\s+zone)?|[a-zA-Z_][a-zA-Z0-9_."]*)(?:\[\])*/gi,
     ' ',
   );
-  const tokens = withoutCasts.match(/[a-zA-Z_][a-zA-Z0-9_.]*/g) ?? [];
+  const tokens = withoutCasts.replace(/\bARRAY\s*\[/gi, '[').match(/[a-zA-Z_][a-zA-Z0-9_.]*/g) ?? [];
   const constantKeywords = new Set(['true', 'false', 'null']);
   return tokens.some((token) => !constantKeywords.has(token.toLowerCase()));
 }

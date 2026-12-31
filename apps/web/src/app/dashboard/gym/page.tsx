@@ -97,6 +97,7 @@ export default async function GymPage({
             <ReopenSetupChecklistButton organizationId={organizationId} />
           </Card>
         ) : null}
+        <Card className="grid gap-2 rounded-2xl p-5"><h2 className="font-semibold">Départs des membres</h2><p className="text-sm text-muted-foreground">Consultez les motifs des départs confirmés.</p><ActionLink emphasis="secondary" href={`/dashboard/gym/departures?organization=${organizationId}`}>Voir les départs</ActionLink></Card>
         <GymExportCard key={`export-${organizationId}`} organizationId={organizationId} />
       </section>
     </WorkspaceShell>

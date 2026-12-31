@@ -11,6 +11,8 @@ const categories: Record<string, string> = {
 };
 
 const historyActions: Record<string, string> = {
+  'member.answer_recorded': 'Réponse du membre enregistrée',
+  'member.answer_resolved': 'Décision sur la réponse',
   'member.updated': 'Fiche modifiée',
   'member.duplicate_confirmed': 'Membre créé malgré un profil semblable',
   'member.site_moved': 'Changement de site',

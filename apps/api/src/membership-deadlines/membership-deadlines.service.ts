@@ -1,3 +1,4 @@
+import { lastMemberAnswer, memberAnswerPriority, type LastMemberAnswer } from '../members/member-answer-projection.js';
 import { Injectable } from '@nestjs/common';
 import { and, asc, desc, eq, gt, isNull, lt, lte, ne, or, sql, type SQL } from 'drizzle-orm';
 import type { AuthenticatedUser } from '../auth/auth-user.js';
@@ -45,6 +46,7 @@ export type DeadlineRow = {
   amountMinor: string | null;
   daysPast?: number;
   ended?: boolean;
+  lastAnswer?: LastMemberAnswer | null;
 };
 
 export type DeadlinePreviewPage = {
@@ -212,6 +214,7 @@ function deadlineRows(
       totalCount: sql<number>`(count(*) OVER ())::int`.as('total_count'),
       totalMinor: sql<string>`(sum(${membershipPeriods.priceMinor}) OVER ())::text`.as('total_minor'),
     } : {}),
+    ...((filters.view === 'unpaid' || filters.view === 'renewal') ? { lastAnswer: lastMemberAnswer() } : {}),
   })
     .from(memberships)
     .innerJoin(sites, and(eq(sites.organizationId, memberships.organizationId), eq(sites.id, memberships.siteId)))
@@ -247,6 +250,7 @@ function deadlineRows(
       deadlineEligibility(filters),
     ))
     .orderBy(
+      ...(filters.view === 'unpaid' ? [asc(memberAnswerPriority())] : []),
       latestFirst ? desc(date) : asc(date),
       latestFirst ? desc(memberships.id) : asc(memberships.id),
       asc(membershipPeriods.id),

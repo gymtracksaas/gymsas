@@ -40,10 +40,11 @@ export class MemberAnswersController {
     @CurrentUser() user: AuthenticatedUser,
     @Headers('x-organization-id') org: unknown,
     @Param('memberId') member: unknown,
+    @Query('offset') offset: unknown,
     @Res({ passthrough: true }) res: Response,
   ) {
     return boundedRead(res, (budget) =>
-      this.answers.list(user, org, member, budget),
+      this.answers.list(user, org, member, budget, offset),
     );
   }
   @Post(':memberId')

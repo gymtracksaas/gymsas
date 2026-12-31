@@ -9,6 +9,7 @@ import {
 } from '../customer-domain/errors/customer-domain.error.js';
 import { translateCustomerDatabaseError } from '../customer-domain/errors/database-errors.js';
 import {
+  assertActiveOrganization,
   assertCustomerPermission,
   isCustomerPermissionEffective,
   resolveScope,
@@ -98,6 +99,7 @@ export class MemberAnswersService {
     header: unknown,
     rawMember: unknown,
     budget: IdentityReadBudget,
+    rawOffset: unknown = undefined,
   ) {
     return this.gate
       .withAllowedIdentityRead(
@@ -112,6 +114,14 @@ export class MemberAnswersService {
             this.rollout,
           );
           const member = uuid(rawMember);
+          const offset =
+            rawOffset === undefined
+              ? 0
+              : typeof rawOffset === 'string' && /^\d+$/.test(rawOffset)
+                ? Number(rawOffset)
+                : -1;
+          if (!Number.isSafeInteger(offset) || offset < 0 || offset > 100000)
+            invalidRequest();
           const [row] = await tx.execute<{ siteId: string }>(
             sql`SELECT site_id AS "siteId" FROM app.customers WHERE organization_id=${org}::uuid AND id=${member}::uuid`,
           );
@@ -135,10 +145,11 @@ export class MemberAnswersService {
             createdAt: string;
             state: string;
           }>(sql`
-        SELECT id,answer,reason,note,actor_name AS "actorName",created_at::text AS "createdAt",state
-        FROM app.member_answers WHERE organization_id=${org}::uuid AND customer_id=${member}::uuid ORDER BY created_at DESC,id DESC LIMIT 100`);
+        SELECT id,answer,reason,note,actor_name AS "actorName",created_at::text AS "createdAt",CASE WHEN state='pending' AND EXISTS (SELECT 1 FROM app.member_archive_events ev WHERE ev.organization_id=member_answers.organization_id AND ev.customer_id=member_answers.customer_id AND ev.id>member_answers.archive_cycle) THEN 'dismissed' ELSE state END AS state
+        FROM app.member_answers WHERE organization_id=${org}::uuid AND customer_id=${member}::uuid ORDER BY created_at DESC,id DESC LIMIT 101 OFFSET ${offset}`);
           return {
-            items,
+            items: items.slice(0, 100),
+            hasMore: items.length > 100,
             canArchive:
               scope.role === 'owner' ||
               (scope.role === 'custom' &&
@@ -214,6 +225,7 @@ export class MemberAnswersService {
         const org = organizationHeader(header);
         const scope = await resolveScope(tx, user.id, org);
         if (scope.role !== 'owner') throw new CustomerDomainError('FORBIDDEN');
+        assertActiveOrganization(scope);
         const member = uuid(rawMember),
           answer = uuid(rawAnswer),
           input = bodyRecord(raw, ['archive', 'confirmRunningMembership']);
@@ -259,7 +271,14 @@ export class MemberAnswersService {
           AND event.occurred_at >= (${date}::date::timestamp AT TIME ZONE site.timezone)
           AND event.occurred_at < ((${date}::date+interval '1 month') AT TIME ZONE site.timezone)
         GROUP BY answer.reason ORDER BY reason`);
-          return { items };
+          const [automatic] = await tx.execute<{ count: number }>(sql`
+            SELECT count(*)::int AS count FROM app.member_archive_events event
+            JOIN app.customers member ON member.organization_id=event.organization_id AND member.id=event.customer_id
+            JOIN app.sites site ON site.organization_id=member.organization_id AND site.id=member.site_id
+            WHERE event.organization_id=${org}::uuid AND event.action='archived' AND event.origin='automatic'
+            AND event.occurred_at >= (${date}::date::timestamp AT TIME ZONE site.timezone)
+            AND event.occurred_at < ((${date}::date+interval '1 month') AT TIME ZONE site.timezone)`);
+          return { items, automatic: automatic?.count ?? 0 };
         },
         budget,
       )

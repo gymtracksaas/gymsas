@@ -5,15 +5,10 @@ import {
   startCustomerPostgres,
   type CustomerPostgresHarness,
 } from './support/customer-postgres-harness.js';
-import {
-  seedCustomerScopeFixture,
-  customerFixture as f,
-  id,
-} from './support/customer-test-fixtures.js';
+import { customerFixture as f, id } from './support/customer-test-fixtures.js';
 let harness: CustomerPostgresHarness;
 beforeAll(async () => {
   harness = await startCustomerPostgres({ isolation: 'template' });
-  await seedCustomerScopeFixture(harness.admin);
 }, 60_000);
 afterAll(async () => harness?.close());
 it('records history without moving money, denies an unassigned site and counts only an actual confirmed archive', async () => {

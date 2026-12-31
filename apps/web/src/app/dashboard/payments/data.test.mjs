@@ -40,6 +40,7 @@ const presentationModules = new Map([
   ["@/components/ui/button", "export const Button = ({ children }) => children"],
   ["@/components/ui/card", "export const Card = ({ children }) => children"],
   ["@/components/unsaved-changes", "export const WorkspaceLink = ({ children }) => children"],
+  ["../_components/member-answer/answer-dialog", "export const AnswerSummary = () => null; export const MemberAnswerDialog = () => null"],
   ["../deadlines/checkout-workspace", "export const CheckoutWorkspace = ({ children }) => children"],
   ["../deadlines/checkout-triggers", "export const CodeButton = () => null; export const PeriodCollectButton = () => null; export const RenewButton = () => null; export const SettlementButton = () => null"],
   ["./checkout-workspace", "export const CheckoutWorkspace = ({ children }) => children"],

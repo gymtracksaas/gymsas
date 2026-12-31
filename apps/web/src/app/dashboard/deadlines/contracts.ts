@@ -1,3 +1,4 @@
+import { parseLastAnswer, type LastAnswer } from "../_components/member-answer/contracts.ts";
 import type { MeContextOrganization } from "@/lib/api/me-context";
 import type { StatusTone } from "@/lib/ui/presentation";
 
@@ -94,6 +95,7 @@ export type Deadline = {
   imported: boolean;
   daysPast?: number;
   ended?: boolean;
+  lastAnswer?: LastAnswer | null;
 };
 
 export type DeadlineTotal = { count: number; amountMinor: string };
@@ -188,7 +190,7 @@ export function deadlineList(value: unknown): { items: Deadline[]; hasMore: bool
 
 export function deadlineRow(value: unknown): Deadline {
   if (!value || typeof value !== "object") throw new Error("Invalid deadline");
-  const { membershipId, memberId, siteId, periodId, name, firstName, memberCode, memberNumber, phone, site, plan, date, amountMinor, paymentState, imported, daysPast, ended } = value as Record<string, unknown>;
+  const { membershipId, memberId, siteId, periodId, name, firstName, memberCode, memberNumber, phone, site, plan, date, amountMinor, paymentState, imported, daysPast, ended, lastAnswer } = value as Record<string, unknown>;
   if (typeof membershipId !== "string" || typeof memberId !== "string" || !UUID.test(memberId) ||
     typeof siteId !== "string" || !UUID.test(siteId) ||
     !(amountMinor === null || (typeof amountMinor === "string" && /^\d+$/.test(amountMinor))) || !(periodId === null || typeof periodId === "string") ||
@@ -203,6 +205,7 @@ export function deadlineRow(value: unknown): Deadline {
   }
   return {
     membershipId, memberId, siteId, periodId, name, firstName: firstName ?? null, memberCode: parseMemberCode(memberCode), memberNumber, phone, site, plan, date, amountMinor, paymentState: paymentState as keyof typeof paymentLabels, imported: imported === true,
+    ...(lastAnswer === undefined ? {} : { lastAnswer: parseLastAnswer(lastAnswer) }),
     ...(daysPast === undefined ? {} : { daysPast }), ...(ended === undefined ? {} : { ended }),
   };
 }
