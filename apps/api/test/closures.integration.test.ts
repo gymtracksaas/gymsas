@@ -1276,9 +1276,9 @@ describe('gym closures on real PostgreSQL', () => {
     await generate(owner, 2).expect(409);
   });
 
-  it('extends 2000 memberships in bounded groups under the write timeout budget', async () => {
+  async function prepareClosureLoad() {
+    const started = performance.now();
     const gym = await createGym(admin);
-    const owner = memberApi(app, gym.owner, gym.org);
     await admin`
       INSERT INTO app.customers(id, organization_id, site_id, full_name, first_name, last_name, status)
       SELECT ('00000000-0000-4000-8000-' || lpad((400000 + g)::text, 12, '0'))::uuid,
@@ -1333,7 +1333,6 @@ describe('gym closures on real PostgreSQL', () => {
         25000, 'expected'
       FROM generate_series(2, 2000, 2) AS g
     `;
-    await admin`ANALYZE app.customers, app.memberships, app.membership_periods`;
     await admin`
       WITH inserted_payments AS (
         INSERT INTO app.payments(
@@ -1353,70 +1352,86 @@ describe('gym closures on real PostgreSQL', () => {
       SELECT organization_id, membership_period_id, id FROM inserted_payments
     `;
     await admin`ANALYZE app.customers, app.memberships, app.membership_periods`;
-    const created = await owner.post('/closures').set('Idempotency-Key', 'perf-create-0001')
-      .send({ siteId: gym.siteA, ...CLOSURE, reason: 'Travaux' }).expect(201);
-    const closureId = created.body.closure.id as string;
-    const pagedPreview = await owner.post('/closures/preview?limit=100&offset=1900')
-      .send({ siteId: gym.siteA, ...CLOSURE }).expect(200);
-    expect(pagedPreview.body).toMatchObject({
-      concernedCount: 2000, limit: 100, offset: 1900, hasMore: false,
+    console.info(`[closures performance] fixture setup: ${(performance.now() - started).toFixed(0)}ms`);
+    return gym;
+  }
+
+  describe('large closure', () => {
+    let gym: Gym;
+
+    beforeAll(async () => {
+      gym = await prepareClosureLoad();
     });
-    expect(pagedPreview.body.candidates).toHaveLength(100);
-    const membershipIds = (await admin<{ id: string }[]>`
-      SELECT id::text AS id FROM app.memberships
-      WHERE organization_id = ${gym.org} AND start_date = '2026-01-01'::date
-      ORDER BY id`).map((row) => row.id);
-    expect(membershipIds).toHaveLength(2000);
 
-    const timings: number[] = [];
-    const startedAll = performance.now();
-    for (let index = 0; index < membershipIds.length; index += 200) {
-      const chunk = membershipIds.slice(index, index + 200);
-      const started = performance.now();
-      const extended = await owner.post(`/closures/${closureId}/extend`)
-        .set('Idempotency-Key', `perf-extend-group-${index}`)
-        .send({ membershipIds: chunk }).expect(200);
-      timings.push(performance.now() - started);
-      expect(extended.body).toMatchObject({ extendedCount: 300, alreadyExtended: 0, skippedCount: 0 });
-      if (index === 0) {
-        await admin`ANALYZE app.site_closure_extensions, app.site_closure_extension_periods, app.site_closure_extension_days`;
+    it('extends 2000 memberships in bounded groups under the write timeout budget', async () => {
+      const startedCommand = performance.now();
+      const owner = memberApi(app, gym.owner, gym.org);
+      const created = await owner.post('/closures').set('Idempotency-Key', 'perf-create-0001')
+        .send({ siteId: gym.siteA, ...CLOSURE, reason: 'Travaux' }).expect(201);
+      const closureId = created.body.closure.id as string;
+      const pagedPreview = await owner.post('/closures/preview?limit=100&offset=1900')
+        .send({ siteId: gym.siteA, ...CLOSURE }).expect(200);
+      expect(pagedPreview.body).toMatchObject({
+        concernedCount: 2000, limit: 100, offset: 1900, hasMore: false,
+      });
+      expect(pagedPreview.body.candidates).toHaveLength(100);
+      const membershipIds = (await admin<{ id: string }[]>`
+        SELECT id::text AS id FROM app.memberships
+        WHERE organization_id = ${gym.org} AND start_date = '2026-01-01'::date
+        ORDER BY id`).map((row) => row.id);
+      expect(membershipIds).toHaveLength(2000);
+
+      console.info(`[closures performance] create and preview: ${(performance.now() - startedCommand).toFixed(0)}ms`);
+      const timings: number[] = [];
+      const startedAll = performance.now();
+      for (let index = 0; index < membershipIds.length; index += 200) {
+        const chunk = membershipIds.slice(index, index + 200);
+        const started = performance.now();
+        const extended = await owner.post(`/closures/${closureId}/extend`)
+          .set('Idempotency-Key', `perf-extend-group-${index}`)
+          .send({ membershipIds: chunk }).expect(200);
+        timings.push(performance.now() - started);
+        expect(extended.body).toMatchObject({ extendedCount: 300, alreadyExtended: 0, skippedCount: 0 });
+        if (index === 0) {
+          await admin`ANALYZE app.site_closure_extensions, app.site_closure_extension_periods, app.site_closure_extension_days`;
+        }
       }
-    }
-    const totalMs = performance.now() - startedAll;
-    const maxMs = Math.max(...timings);
-    console.info(
-      `[closures performance] 2000 memberships and 1000 paid successors extended in ${timings.length} groups: ` +
-      `total ${totalMs.toFixed(0)}ms, slowest group ${maxMs.toFixed(0)}ms`,
-    );
+      const totalMs = performance.now() - startedAll;
+      const maxMs = Math.max(...timings);
+      console.info(
+        `[closures performance] 2000 memberships and 1000 paid successors extended in ${timings.length} groups: ` +
+        `total ${totalMs.toFixed(0)}ms, slowest group ${maxMs.toFixed(0)}ms`,
+      );
 
-    const lastChunk = membershipIds.slice(-200);
-    const repeated = await owner.post(`/closures/${closureId}/extend`)
-      .set('Idempotency-Key', 'perf-extend-repeat').send({ membershipIds: lastChunk }).expect(200);
-    expect(repeated.body).toMatchObject({ extendedCount: 0, alreadyExtended: 200, extended: [] });
-    const [extensions] = await admin<{ count: number }[]>`
-      SELECT count(*)::int AS count FROM app.site_closure_extensions
-      WHERE organization_id = ${gym.org} AND closure_id = ${closureId}::uuid AND status = 'active'`;
-    expect(extensions?.count).toBe(3000);
-    const [days] = await admin<{ count: number }[]>`
-      SELECT count(*)::int AS count FROM app.site_closure_extension_days
-      WHERE organization_id = ${gym.org} AND active`;
-    expect(days?.count).toBe(10000);
-    const [ended] = await admin<{ count: number }[]>`
-      SELECT count(*)::int AS count FROM app.memberships
-      WHERE organization_id = ${gym.org} AND end_date = '2026-05-05'::date`;
-    expect(ended?.count).toBe(2000);
-    const [movedSuccessors] = await admin<{ count: number }[]>`
-      SELECT count(*)::int AS count FROM app.memberships
-      WHERE organization_id = ${gym.org}
-        AND start_date = '2026-05-06'::date AND end_date = '2026-06-05'::date`;
-    expect(movedSuccessors?.count).toBe(1000);
-    const [paidSuccessors] = await admin<{ count: number }[]>`
-      SELECT count(*)::int AS count FROM app.period_settlements s
-      JOIN app.membership_periods p
-        ON p.organization_id = s.organization_id AND p.id = s.membership_period_id
-      JOIN app.memberships m
-        ON m.organization_id = p.organization_id AND m.id = p.membership_id
-      WHERE m.organization_id = ${gym.org} AND m.start_date = '2026-05-06'::date`;
-    expect(paidSuccessors?.count).toBe(1000);
+      const lastChunk = membershipIds.slice(-200);
+      const repeated = await owner.post(`/closures/${closureId}/extend`)
+        .set('Idempotency-Key', 'perf-extend-repeat').send({ membershipIds: lastChunk }).expect(200);
+      expect(repeated.body).toMatchObject({ extendedCount: 0, alreadyExtended: 200, extended: [] });
+      const [extensions] = await admin<{ count: number }[]>`
+        SELECT count(*)::int AS count FROM app.site_closure_extensions
+        WHERE organization_id = ${gym.org} AND closure_id = ${closureId}::uuid AND status = 'active'`;
+      expect(extensions?.count).toBe(3000);
+      const [days] = await admin<{ count: number }[]>`
+        SELECT count(*)::int AS count FROM app.site_closure_extension_days
+        WHERE organization_id = ${gym.org} AND active`;
+      expect(days?.count).toBe(10000);
+      const [ended] = await admin<{ count: number }[]>`
+        SELECT count(*)::int AS count FROM app.memberships
+        WHERE organization_id = ${gym.org} AND end_date = '2026-05-05'::date`;
+      expect(ended?.count).toBe(2000);
+      const [movedSuccessors] = await admin<{ count: number }[]>`
+        SELECT count(*)::int AS count FROM app.memberships
+        WHERE organization_id = ${gym.org}
+          AND start_date = '2026-05-06'::date AND end_date = '2026-06-05'::date`;
+      expect(movedSuccessors?.count).toBe(1000);
+      const [paidSuccessors] = await admin<{ count: number }[]>`
+        SELECT count(*)::int AS count FROM app.period_settlements s
+        JOIN app.membership_periods p
+          ON p.organization_id = s.organization_id AND p.id = s.membership_period_id
+        JOIN app.memberships m
+          ON m.organization_id = p.organization_id AND m.id = p.membership_id
+        WHERE m.organization_id = ${gym.org} AND m.start_date = '2026-05-06'::date`;
+      expect(paidSuccessors?.count).toBe(1000);
+    });
   });
 });
