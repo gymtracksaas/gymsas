@@ -199,6 +199,16 @@ test("Owner setup checklist starts empty, follows real data, hides, reopens and 
       expect(acceptance.harness.queryRows(`SELECT hidden, skipped_staff FROM app.organization_setup_checklists WHERE organization_id = '${freshOrganizationId}'`))
         .toEqual([{ hidden: false, skipped_staff: true }]);
       const hide = page.getByRole("button", { name: "Masquer la liste", exact: true });
+      await page.setViewportSize({ width: 360, height: 800 });
+      await page.evaluate(() => document.fonts.ready.then(() => undefined));
+      const french = checklist.getByRole("button", { name: "Français", exact: true });
+      await expect(french).toBeVisible();
+      await expect(hide).toBeVisible();
+      const center = (element: Element) => {
+        const box = element.getBoundingClientRect();
+        return box.top + box.height / 2;
+      };
+      expect(Math.abs(await french.evaluate(center) - await hide.evaluate(center))).toBeLessThan(2);
       await hide.focus();
       await page.keyboard.press("Enter");
       await expect(page.getByRole("region", { name: "Bien démarrer votre salle" })).toHaveCount(0);
