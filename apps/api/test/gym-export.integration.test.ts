@@ -135,6 +135,23 @@ describe('gym export on real PostgreSQL', () => {
   const exportLines = (gym: Gym) => admin`SELECT actor_auth_user_id, history_category, metadata FROM private.audit_events
     WHERE organization_id = ${gym.org} AND event_type = 'settings.data_exported'`;
 
+  it('exports schedule settings, wall hours and exceptions only to the owner of the gym',async()=>{
+    const gym=await createGym(admin,'Planning export');
+    const foreign=await createGym(admin,'Foreign planning');
+    const [staff]=await admin<{id:string}[]>`SELECT id FROM app.staff_memberships WHERE organization_id=${gym.org} AND auth_user_id=${gym.manager}`;
+    const series=randomUUID();
+    await harness.database.withIdentityWrite(gym.owner,async(tx)=>{
+      await tx.execute(sql`SELECT private.set_schedule_enabled(${gym.org}::uuid,true)`);
+      await tx.execute(sql`SELECT private.create_staff_schedule_shift(${gym.org}::uuid,${gym.site}::uuid,${staff.id}::uuid,${series}::uuid,'2027-01-04','18:00','01:00',true)`);
+      await tx.execute(sql`SELECT private.change_staff_schedule_shift(${gym.org}::uuid,${gym.site}::uuid,${series}::uuid,'2027-01-11','09:00','14:00',false,false)`);
+    });
+    const {files}=await download(gym.owner,gym.org);
+    expect(records(files,'salle.csv')).toMatchObject([{'Planning activé':'Oui'}]);
+    expect(records(files,'planning.csv')).toMatchObject([{'Série':series,'Personne':'Nadia','Début':'18:00:00','Fin':'01:00:00'}]);
+    expect(records(files,'planning-exceptions.csv')).toMatchObject([{'Série':series,'Jour':'2027-01-11','Début':'09:00:00'}]);
+    expect(records((await download(foreign.owner,foreign.org)).files,'planning.csv')).toEqual([]);
+  });
+
   async function collectAndCancel(gym: Gym) {
     const user = { id: gym.owner };
     const periods = new FinancialWriteService(harness.database);

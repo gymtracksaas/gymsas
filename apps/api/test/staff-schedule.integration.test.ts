@@ -1,3 +1,5 @@
+import { resolveScopeWithWorkspace } from '../src/customer-domain/scope/customer-scope.js';
+import { RbacRolloutState } from '../src/authorization/rbac-rollout.js';
 import { randomUUID } from 'node:crypto';
 import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, expect, it } from 'vitest';
@@ -130,4 +132,39 @@ it('copies only missing occurrences and edits a single day independently of futu
   expect(await at('2027-02-15')).toBe('16:00');
   expect(await at('2027-02-22')).toBe('10:00');
   expect(await at('2027-03-01')).toBe('16:00');
+});
+
+it('warns of overlapping shifts across sites, retains past shifts after staff leave, and denies cross-tenant reads',async()=>{
+  const subject=id(32),first=randomUUID(),second=randomUUID(),old=randomUUID();
+  const owner=(query:ReturnType<typeof sql>)=>harness.database.withIdentityWrite(f.atlasOwner,tx=>tx.execute<{state:string;result:{shifts:{seriesId:string;needsReplacement:boolean;overlaps:{siteName:string}[]}[]}}>(query));
+  expect((await owner(sql`SELECT private.create_staff_schedule_shift(${f.atlas}::uuid,${f.atlasOne}::uuid,${subject}::uuid,${first}::uuid,'2027-03-22','08:00','16:00',true) AS state`))[0]?.state).toBe('saved');
+  expect((await owner(sql`SELECT private.create_staff_schedule_shift(${f.atlas}::uuid,${f.atlasTwo}::uuid,${subject}::uuid,${second}::uuid,'2027-03-22','12:00','18:00',true) AS state`))[0]?.state).toBe('saved');
+  const [row]=await owner(sql`SELECT private.read_staff_schedule_week(${f.atlas}::uuid,${f.atlasOne}::uuid,'2027-03-22') AS result`);
+  expect(row?.result.shifts.find(shift=>shift.seriesId===first)?.overlaps).toMatchObject([{siteName:'Atlas Two',start:'12:00',end:'18:00'}]);
+  const [foreign]=await owner(sql`SELECT private.read_staff_schedule_week(${f.rif}::uuid,${f.rifOnly}::uuid,'2027-03-22') AS result`);
+  expect(foreign?.result).toBeNull();
+  expect((await owner(sql`SELECT private.create_staff_schedule_shift(${f.atlas}::uuid,${f.atlasOne}::uuid,${id(30)}::uuid,${old}::uuid,'2020-01-06','08:00','16:00',true) AS state`))[0]?.state).toBe('saved');
+  await harness.admin`UPDATE app.staff_memberships SET revoked_at=now() WHERE id=${id(30)}`;
+  try{
+    const [past]=await owner(sql`SELECT private.read_staff_schedule_week(${f.atlas}::uuid,${f.atlasOne}::uuid,'2020-01-06') AS result`);
+    const [future]=await owner(sql`SELECT private.read_staff_schedule_week(${f.atlas}::uuid,${f.atlasOne}::uuid,'2090-01-02') AS result`);
+    expect(past?.result.shifts.find(shift=>shift.seriesId===old)?.needsReplacement).toBe(false);
+    expect(future?.result.shifts.find(shift=>shift.seriesId===old)?.needsReplacement).toBe(true);
+  }finally{await harness.admin`UPDATE app.staff_memberships SET revoked_at=NULL WHERE id=${id(30)}`;}
+});
+
+it('projects today for the owner and only the assigned staff member’s next shifts, with no schedule projection when disabled',async()=>{
+ const day=(await harness.admin<{day:string}[]>`SELECT (now() AT TIME ZONE 'Africa/Casablanca')::date::text AS day`)[0].day;
+ const first=randomUUID(), second=randomUUID();
+ const write=(query:ReturnType<typeof sql>)=>harness.database.withIdentityWrite(f.atlasOwner,tx=>tx.execute(query));
+ await write(sql`SELECT private.create_staff_schedule_shift(${f.atlas}::uuid,${f.atlasOne}::uuid,${id(33)}::uuid,${first}::uuid,${day}::date,'06:00','14:00',false)`);
+ await write(sql`SELECT private.create_staff_schedule_shift(${f.atlas}::uuid,${f.atlasOne}::uuid,${id(32)}::uuid,${second}::uuid,${day}::date,'14:00','22:00',false)`);
+ const projection=(actor:string)=>harness.database.withIdentity(actor,tx=>resolveScopeWithWorkspace(tx,{id:actor},f.atlas,RbacRolloutState.disabled(),1000));
+ const owner=await projection(f.atlasOwner);
+ expect(owner.scheduleToday).toEqual(expect.arrayContaining([expect.objectContaining({id:first,start:'06:00'}),expect.objectContaining({id:second,start:'14:00'})]));
+ const staff=await projection(f.atlasManager);
+ expect(staff.scheduleToday).toEqual(expect.arrayContaining([expect.objectContaining({id:first})]));
+ expect(staff.scheduleToday).not.toEqual(expect.arrayContaining([expect.objectContaining({id:second})]));
+ await write(sql`SELECT private.set_schedule_enabled(${f.atlas}::uuid,false)`);
+ expect((await projection(f.atlasOwner)).scheduleToday).toBeNull();
 });
