@@ -327,7 +327,7 @@ def validate_customer():
     overview = resolve(media["application/x-ndjson"]["x-ndjson-line-schema"])
     check(overview["minProperties"] == overview["maxProperties"] == 1,
           "each overview line carries exactly one section")
-    check(set(overview["properties"]) == {"workspace", "route", "setupChecklist", "upcoming", "expired", "overdue", "summary"},
+    check(set(overview["properties"]) == {"workspace", "route", "setupChecklist", "staffSchedule", "upcoming", "expired", "overdue", "summary"},
           "overview section names")
     check(overview["properties"]["route"]["enum"] == ["start", "admin", "choose", "no-access"],
           "overview entry routes are allowlisted")

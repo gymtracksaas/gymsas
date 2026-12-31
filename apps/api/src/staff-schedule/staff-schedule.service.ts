@@ -80,9 +80,16 @@ export class StaffScheduleService {
           );
           const week = scheduleDay(rawWeek);
           if (new Date(week + 'T00:00:00Z').getUTCDay() !== 1) invalidRequest();
-          const canEdit = scope.organizationStatus === 'active' && (scope.role === 'owner' ||
-            (scope.role === 'custom' && scope.permissions.has('schedule.edit') && this.rollout.isActionEnabled('schedule.edit')));
-          const [row] = await tx.execute<{ result: unknown; exceptions: {seriesId:string;day:string}[] }>(
+          const canEdit =
+            scope.organizationStatus === 'active' &&
+            (scope.role === 'owner' ||
+              (scope.role === 'custom' &&
+                scope.permissions.has('schedule.edit') &&
+                this.rollout.isActionEnabled('schedule.edit')));
+          const [row] = await tx.execute<{
+            result: unknown;
+            exceptions: { seriesId: string; day: string }[];
+          }>(
             sql`SELECT private.read_staff_schedule_week(${org}::uuid,${site}::uuid,${week}::date) AS result,
               CASE WHEN ${canEdit} AND EXISTS(SELECT 1 FROM app.organization_schedule_settings WHERE organization_id=${org}::uuid AND enabled)
               THEN (SELECT COALESCE(jsonb_agg(jsonb_build_object('seriesId',e.series_id,'day',e.day::text) ORDER BY e.day),'[]'::jsonb)
@@ -95,7 +102,8 @@ export class StaffScheduleService {
             schedule: row.result,
             exceptions: row.exceptions,
             canEdit,
-            canConfigure: scope.role === 'owner' && scope.organizationStatus === 'active',
+            canConfigure:
+              scope.role === 'owner' && scope.organizationStatus === 'active',
           };
         },
         budget,

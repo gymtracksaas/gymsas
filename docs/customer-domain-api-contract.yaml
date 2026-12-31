@@ -1851,15 +1851,15 @@ paths:
       operationId: readStaffScheduleWeek
       description: Read one site and Monday-based schedule week.
       parameters:
-        - { in: query, name: siteId, schema: { type: string } }
-        - { in: query, name: week, schema: { type: string } }
+        - { in: query, name: siteId, required: true, schema: { type: string, format: uuid } }
+        - { in: query, name: week, required: true, schema: { type: string, format: date } }
       responses:
         "200":
           description: Successful result
           headers: *cache
           content:
             application/json:
-              schema: { type: object }
+              schema: { $ref: "#/components/schemas/StaffScheduleWeek" }
         "400": *bad
         "401": *unauth
         "403": *forbidden
@@ -1888,7 +1888,7 @@ paths:
           headers: *cache
           content:
             application/json:
-              schema: { type: object }
+              schema: { type: object, required: [enabled], properties: { enabled: { type: boolean } } }
         "400": *bad
         "401": *unauth
         "403": *forbidden
@@ -1923,7 +1923,7 @@ paths:
           headers: *cache
           content:
             application/json:
-              schema: { type: object }
+              schema: { type: object, required: [id], properties: { id: { type: string, format: uuid } } }
         "400": *bad
         "401": *unauth
         "403": *forbidden
@@ -1958,7 +1958,7 @@ paths:
           headers: *cache
           content:
             application/json:
-              schema: { type: object }
+              schema: { type: object, required: [saved], properties: { saved: { type: boolean, const: true } } }
         "400": *bad
         "401": *unauth
         "403": *forbidden
@@ -1988,7 +1988,7 @@ paths:
           headers: *cache
           content:
             application/json:
-              schema: { type: object }
+              schema: { type: object, required: [copied], properties: { copied: { type: integer, minimum: 0 } } }
         "400": *bad
         "401": *unauth
         "403": *forbidden
@@ -3172,6 +3172,19 @@ components:
           oneOf:
             - $ref: "#/components/schemas/SetupChecklist"
             - { type: "null" }
+        staffSchedule:
+          description: Owner's shifts today, or current staff member's next shifts; omitted when scheduling is off.
+          type: array
+          items:
+            type: object
+            required: [id, siteName, staffName, day, start, end]
+            properties:
+              id: { $ref: "#/components/schemas/Uuid" }
+              siteName: { type: string }
+              staffName: { type: string }
+              day: { type: string, format: date }
+              start: { type: string }
+              end: { type: string }
         route:
           description: >-
             Only with entry=login, as the only line. start covers a platform
@@ -3196,6 +3209,60 @@ components:
           oneOf:
             - $ref: "./payment-periods-api.yaml#/components/schemas/CashSummary"
             - { type: "null" }
+    StaffScheduleWeek:
+      type: object
+      additionalProperties: false
+      required: [schedule, exceptions, canEdit, canConfigure]
+      properties:
+        canEdit: { type: boolean }
+        canConfigure: { type: boolean }
+        exceptions:
+          type: array
+          items:
+            type: object
+            required: [seriesId, day]
+            properties:
+              seriesId: { $ref: "#/components/schemas/Uuid" }
+              day: { type: string, format: date }
+        schedule:
+          type: object
+          required: [enabled, siteName, staff, shifts]
+          properties:
+            enabled: { type: boolean }
+            siteName: { type: string }
+            staff:
+              type: array
+              items:
+                type: object
+                required: [id, name]
+                properties:
+                  id: { $ref: "#/components/schemas/Uuid" }
+                  name: { type: string }
+            shifts:
+              type: array
+              items:
+                type: object
+                required: [id, seriesId, staffId, staffName, day, start, end, weekly, needsReplacement, overlaps]
+                properties:
+                  id: { $ref: "#/components/schemas/Uuid" }
+                  seriesId: { $ref: "#/components/schemas/Uuid" }
+                  staffId: { $ref: "#/components/schemas/Uuid" }
+                  staffName: { type: string }
+                  day: { type: string, format: date }
+                  start: { type: string, pattern: '^[0-2][0-9]:[0-5][0-9]$' }
+                  end: { type: string, pattern: '^[0-2][0-9]:[0-5][0-9]$' }
+                  weekly: { type: boolean }
+                  needsReplacement: { type: boolean }
+                  overlaps:
+                    type: array
+                    items:
+                      type: object
+                      required: [day, siteName, start, end]
+                      properties:
+                        day: { type: string, format: date }
+                        siteName: { type: string }
+                        start: { type: string }
+                        end: { type: string }
     GymDetailsWithInsurance:
       type: object
       additionalProperties: false
