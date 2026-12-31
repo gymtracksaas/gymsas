@@ -1333,6 +1333,9 @@ describe('gym closures on real PostgreSQL', () => {
         25000, 'expected'
       FROM generate_series(2, 2000, 2) AS g
     `;
+    await admin`ANALYZE app.customers, app.memberships, app.membership_periods`;
+    const paymentsStarted = performance.now();
+    console.info(`[closures performance] members and periods: ${(paymentsStarted - started).toFixed(0)}ms`);
     await admin`
       WITH inserted_payments AS (
         INSERT INTO app.payments(
@@ -1351,6 +1354,7 @@ describe('gym closures on real PostgreSQL', () => {
       INSERT INTO app.period_settlements(organization_id, membership_period_id, payment_id)
       SELECT organization_id, membership_period_id, id FROM inserted_payments
     `;
+    console.info(`[closures performance] payments and settlements: ${(performance.now() - paymentsStarted).toFixed(0)}ms`);
     await admin`ANALYZE app.customers, app.memberships, app.membership_periods`;
     console.info(`[closures performance] fixture setup: ${(performance.now() - started).toFixed(0)}ms`);
     return gym;
