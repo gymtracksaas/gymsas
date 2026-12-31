@@ -388,11 +388,99 @@ describe('payment cancellation and returns on real PostgreSQL', () => {
     expect(await movements(admin,gym)).toHaveLength(race[0]?.status===201?2:1);
   });
 
+  it('keeps distinct drawers and the 350-to-300 correction exact, and records a contested top-up once', async () => {
+    const [gym,other]=[await createGym(admin),await createGym(admin)];
+    const {paymentId}=await register(gym,'cash',{user:gym.hamza});
+    const path=`/cash-sessions/sites/${gym.casa}`;
+    const hamza=await read(gym,path,gym.hamza);
+    const outsider=memberApi(app,other.owner,gym.org);
+    await outsider.get(path).expect(403);
+    await memberApi(app,gym.nadia,gym.org).get(path).expect(403);
+    const reader=randomUUID(),staffId=randomUUID(),roleId=randomUUID();
+    await admin`INSERT INTO auth.users(id) VALUES(${reader})`;
+    await admin`INSERT INTO app.staff_roles(id,organization_id,name,catalog_version) VALUES(${roleId},${gym.org},'Lecture',1)`;
+    await admin`INSERT INTO app.staff_role_permissions(staff_role_id,permission_key) VALUES(${roleId},'members.read')`;
+    await admin`INSERT INTO app.staff_memberships(id,organization_id,auth_user_id,custom_role_id,display_name) VALUES(${staffId},${gym.org},${reader},${roleId},'Lecteur')`;
+    await admin`INSERT INTO app.site_assignments(organization_id,staff_membership_id,site_id) VALUES(${gym.org},${staffId},${gym.casa})`;
+    await memberApi(app,reader,gym.org).get(path).expect(403);
+    await send(gym,`/cash-sessions/${hamza.id}/count`,{amountMinor:PRICE},{user:reader}).expect(403);
+    await cancel(gym,paymentId).expect(201);
+    await replace(gym,paymentId,await planAt(gym,300)).expect(201);
+    const authorization=randomUUID();
+    await send(gym,'/cash-sessions/returns/authorize',{requestId:authorization,paymentId,staffMembershipId:gym.fatimaStaff,siteId:gym.casa,amountMinor:'5000'}).expect(201);
+    await send(gym,`/cash-sessions/returns/${authorization}/confirm`,{openingMinor:'10000'},{user:gym.fatima}).expect(201);
+    const fatima=await read(gym,path,gym.fatima);
+    const addition={requestId:randomUUID(),action:'added',giverId:gym.ownerStaff,amountMinor:'20000',reason:'Réserve'};
+    await send(gym,`/cash-sessions/${fatima.id}/adjustments`,addition,{user:gym.hamza}).expect(403);
+    await send(gym,`/cash-sessions/${fatima.id}/adjustments`,addition).expect(201);
+    const hAddition={...addition,requestId:randomUUID()};
+    await send(gym,`/cash-sessions/${hamza.id}/adjustments`,hAddition,{user:gym.hamza}).expect(201);
+    await send(gym,`/cash-sessions/${hamza.id}/adjustments`,hAddition,{user:gym.hamza}).expect(201);
+    expect(await admin`SELECT 1 FROM app.staff_notifications WHERE organization_id=${gym.org} AND event_key=${'cash.added:'+hAddition.requestId}`).toHaveLength(1);
+    await send(gym,`/cash-sessions/${hamza.id}/adjustments`,{requestId:randomUUID(),action:'contested',relatedId:hAddition.requestId,reason:'Vérifier'}).expect(201);
+    expect((await read(gym,path)).adjustments).toContainEqual(expect.objectContaining({id:hAddition.requestId,contested:true,amountMinor:'20000',recorder:'Hamza'}));
+    const hCount=await send(gym,`/cash-sessions/${hamza.id}/count`,{amountMinor:'55000'},{user:gym.hamza}).expect(201);
+    const fCount=await send(gym,`/cash-sessions/${fatima.id}/count`,{amountMinor:'25000'},{user:gym.fatima}).expect(201);
+    expect(hCount.body).toMatchObject({expectedMinor:'55000',state:'closed'});
+    expect(fCount.body).toMatchObject({expectedMinor:'25000',state:'closed'});
+    expect((await read(gym,'/payments/summary')).today).toMatchObject({netAmountMinor:'30000'});
+  });
+
+  it('records a cross-site physical return without moving the original income after a member move', async () => {
+    const gym=await createGym(admin);
+    const {paymentId,memberId}=await register(gym,'cash',{user:gym.hamza});
+    await moveToRabat(gym,memberId);
+    await cancel(gym,paymentId).expect(201);
+    const id=randomUUID();
+    await send(gym,'/cash-sessions/returns/authorize',{requestId:id,paymentId,staffMembershipId:gym.rabatStaff,siteId:gym.rabat,amountMinor:PRICE}).expect(201);
+    await send(gym,`/cash-sessions/returns/${id}/confirm`,{openingMinor:PRICE},{user:gym.nadia}).expect(201);
+    expect((await movements(admin,gym)).map(({site,amount})=>({site,amount}))).toEqual([{site:gym.casa,amount:PRICE},{site:gym.rabat,amount:'-35000'}]);
+    expect((await read(gym,'/payments/summary')).today).toMatchObject({netAmountMinor:'0',reversedCount:1});
+    const drawer=await read(gym,`/cash-sessions/sites/${gym.rabat}`,gym.nadia);
+    expect((await send(gym,`/cash-sessions/${drawer.id}/count`,{amountMinor:'0'},{user:gym.nadia}).expect(201)).body).toMatchObject({expectedMinor:'0'});
+  });
+
+  it.each([false,true])('counts only real cash after a 350 to 300 replacement (returned first: %s)', async returnedFirst => {
+    const gym=await createGym(admin);
+    const {paymentId}=await register(gym);
+    const path=`/cash-sessions/sites/${gym.casa}`;
+    const first=await read(gym,path);
+    await cancel(gym,paymentId).expect(201);
+    if(returnedFirst){
+      await giveBack(gym,paymentId,{staffMembershipId:gym.ownerStaff}).expect(201);
+      const count=await send(gym,`/cash-sessions/${first.id}/count`,{amountMinor:'0'}).expect(201);
+      expect(count.body).toMatchObject({expectedMinor:'0',state:'closed'});
+    }
+    await replace(gym,paymentId,{...await planAt(gym,300),heldMinor:returnedFirst?'0':PRICE}).expect(201);
+    if(!returnedFirst)await giveBack(gym,paymentId,{staffMembershipId:gym.ownerStaff,amountMinor:'5000'}).expect(201);
+    const current=await read(gym,path);
+    const count=await send(gym,`/cash-sessions/${current.id}/count`,{amountMinor:'30000'}).expect(201);
+    expect(count.body).toMatchObject({expectedMinor:'30000',state:'closed'});
+    expect((await read(gym,'/payments/summary')).today).toMatchObject({netAmountMinor:'30000'});
+  });
+
+  it('serializes a reassignment against the original recipient confirmation', async () => {
+    const gym=await createGym(admin);
+    const {paymentId}=await register(gym,'cash',{user:gym.hamza});
+    await cancel(gym,paymentId).expect(201);
+    const id=randomUUID(),next=randomUUID();
+    await send(gym,'/cash-sessions/returns/authorize',{requestId:id,paymentId,staffMembershipId:gym.hamzaStaff,siteId:gym.casa,amountMinor:PRICE}).expect(201);
+    const race=await Promise.all([
+      send(gym,`/cash-sessions/returns/${id}/confirm`,{},{user:gym.hamza}),
+      send(gym,'/cash-sessions/returns/authorize',{requestId:next,paymentId,staffMembershipId:gym.fatimaStaff,siteId:gym.casa,amountMinor:PRICE},{target:secondApp}),
+    ]);
+    expect(race.map(row=>row.status).toSorted()).toEqual([201,409]);
+    const drawer=await read(gym,`/cash-sessions/sites/${gym.casa}`,gym.hamza);
+    expect(drawer.returns).toContainEqual(expect.objectContaining({id,state:race[0]?.status===201?'confirmed':'revoked'}));
+    expect(await movements(admin,gym)).toHaveLength(race[0]?.status===201?2:1);
+  });
+
   it('does not notify the owner about their own return', async () => {
     const gym = await createGym(admin);
     const { paymentId } = await register(gym);
     await cancel(gym, paymentId).expect(201);
     await giveBack(gym, paymentId, { staffMembershipId: gym.ownerStaff, source: 'other' }).expect(201);
+    expect(await admin`SELECT count(*)::int AS n FROM app.cash_session_movements WHERE organization_id=${gym.org}`).toEqual([{n:1}]);
     expect(await admin`SELECT 1 FROM app.staff_notifications WHERE organization_id = ${gym.org}`).toHaveLength(0);
   });
 

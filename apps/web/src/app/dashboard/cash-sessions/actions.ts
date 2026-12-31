@@ -40,6 +40,6 @@ export async function mutateCashSession(organizationId:string, command:Mutation)
     if(answer.code==="CASH_CODE_INVALID"||answer.code==="CASH_CODE_REQUIRED"||answer.code==="CASH_CODE_LOCKED")return {ok:false,message:"Code de caisse refusé ou indisponible."};
     return {ok:false,message:answer.failure==="forbidden"?"Accès refusé.":"Action refusée. Vérifiez les informations et réessayez."};
   }
-  if(!sessionWrite)revalidatePath("/dashboard/cash-sessions");
+  revalidatePath("/dashboard/cash-sessions");
   return {ok:true,value:answer.data};
 }

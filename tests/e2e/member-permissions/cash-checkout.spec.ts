@@ -2059,17 +2059,18 @@ test("required and repeatable fees share one cash payment on a phone", async ({ 
 test("cash session keeps the count blind on mobile and freezes the counted amount", async ({ page, request, acceptance }, testInfo) => {
   const { owner } = JOURNEY_FIXTURES;
   const { harness, auth } = acceptance;
-  const org=randomUUID(),site=randomUUID(),member=randomUUID(),plan=randomUUID(),membership=randomUUID(),period=randomUUID();
+  const org=randomUUID(),site=randomUUID(),plan=randomUUID(),entries=Array.from({length:4},()=>({member:randomUUID(),membership:randomUUID(),period:randomUUID()}));
   harness.adminSql(`
     INSERT INTO app.organizations(id,name,slug,status) VALUES ('${org}','Cash session test','session-${org}','active');
     INSERT INTO app.staff_memberships(organization_id,auth_user_id,role,display_name) VALUES ('${org}','${owner.userId}','owner','Cash Owner');
     INSERT INTO app.sites(id,organization_id,name,timezone) VALUES ('${site}','${org}','Cash site','Africa/Casablanca');
-    INSERT INTO app.customers(id,organization_id,site_id,first_name,last_name) VALUES ('${member}','${org}','${site}','Session','Member');
-    INSERT INTO app.membership_plans(id,organization_id,name,duration_months,price) VALUES ('${plan}','${org}','Monthly',1,2400);
-    INSERT INTO app.memberships(id,organization_id,site_id,customer_id,membership_plan_id,start_date,end_date)
-      VALUES ('${membership}','${org}','${site}','${member}','${plan}','2026-12-01','2026-12-31');
-    INSERT INTO app.membership_periods(id,organization_id,site_id,customer_id,membership_id,starts_on,ends_on_exclusive,due_date,price_minor)
-      VALUES ('${period}','${org}','${site}','${member}','${membership}','2026-12-01','2027-01-01','2026-12-01',240000);`);
+    INSERT INTO app.membership_plans(id,organization_id,name,duration_months,price) VALUES ('${plan}','${org}','Monthly',1,800);
+    ${entries.map(({member,membership,period})=>`
+      INSERT INTO app.customers(id,organization_id,site_id,first_name,last_name) VALUES ('${member}','${org}','${site}','Session','Member');
+      INSERT INTO app.memberships(id,organization_id,site_id,customer_id,membership_plan_id,start_date,end_date)
+        VALUES ('${membership}','${org}','${site}','${member}','${plan}','2026-12-01','2026-12-31');
+      INSERT INTO app.membership_periods(id,organization_id,site_id,customer_id,membership_id,starts_on,ends_on_exclusive,due_date,price_minor)
+        VALUES ('${period}','${org}','${site}','${member}','${membership}','2026-12-01','2027-01-01','2026-12-01',80000);`).join("\n")}`);
   const headers={authorization:"Bearer "+auth.tokenFor(owner),"x-organization-id":org,"idempotency-key":randomUUID()};
   await page.setViewportSize({width:390,height:844});
   await signIn(page,owner);
@@ -2077,19 +2078,85 @@ test("cash session keeps the count blind on mobile and freezes the counted amoun
   await page.getByLabel("Fond initial (MAD)").fill("100");
   await page.getByRole("button",{name:"Enregistrer le fond initial"}).click();
   await expect(page.getByRole("status").filter({hasText:"Fond initial enregistré."})).toBeVisible();
-  const paid=await request.post(LOCAL_API_URL+"/payments",{headers,data:{periodId:period,amountMinor:"240000"}});
-  expect(paid.status()).toBe(201);
+  const collect=async(period:string)=>{const paid=await request.post(LOCAL_API_URL+"/payments",{headers:{...headers,"idempotency-key":randomUUID()},data:{periodId:period,amountMinor:"80000"}});expect(paid.status()).toBe(201);};
+  for(const entry of entries.slice(0,3))await collect(entry.period);
   await page.reload();
   await expect(page.getByText("Attendu",{exact:true})).toHaveCount(0);
   await expect(page.getByLabel("Montant compté (MAD)")).toHaveAttribute("inputmode","decimal");
   await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth-document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
   await page.getByLabel("Montant compté (MAD)").fill("2400");
-  await page.getByRole("button",{name:"Valider mon comptage"}).click();
+  await captureProofScreenshot(page,testInfo,"cash-session-blind");
+  await page.getByRole("button",{name:"Valider mon comptage"}).press("Enter");
   await expect(page.getByText("Attendu",{exact:true})).toBeVisible();
   await expect(page.getByLabel("Motif de l’écart")).toBeVisible();
+  await expect(page.getByText("−100,00 MAD",{exact:true})).toBeVisible();
+  await captureProofScreenshot(page,testInfo,"cash-session-difference");
   await page.getByLabel("Motif de l’écart").fill("Écart constaté");
   await page.getByRole("button",{name:"Clôturer avec le motif"}).click();
   await expect(page.getByText("Écart constaté",{exact:true})).toBeVisible();
   expect(harness.queryRows(`SELECT counted_minor::text,expected_minor::text,note FROM app.cash_sessions WHERE organization_id='${org}'`)).toEqual([{counted_minor:"240000",expected_minor:"250000",note:"Écart constaté"}]);
+  await expect(page.getByRole("heading",{name:"Ajouter de l’argent"})).toHaveCount(0);
   await captureProofScreenshot(page,testInfo,"cash-session-count");
+  await collect(entries[3]!.period);
+  await page.reload();
+  await expect(page.getByLabel("Montant compté (MAD)")).toBeVisible();
+  expect(harness.queryRows(`SELECT count(*)::int AS n FROM app.cash_sessions WHERE organization_id='${org}'`)).toEqual([{n:2}]);
+  expect(harness.queryRows(`SELECT count(*)::int AS n FROM app.cash_session_movements WHERE organization_id='${org}'`)).toEqual([{n:4}]);
+});
+
+test("the recipient confirms only an authorized return after an insufficient drawer is topped up", async ({ page, request, acceptance }, testInfo) => {
+  const { owner, manager } = JOURNEY_FIXTURES;
+  const { harness, auth } = acceptance;
+  const org=randomUUID(),site=randomUUID(),member=randomUUID(),plan=randomUUID(),membership=randomUUID(),period=randomUUID(),staff=randomUUID(),ownerStaff=randomUUID();
+  harness.adminSql(`
+    INSERT INTO app.organizations(id,name,slug,status) VALUES ('${org}','Return session','returns-${org}','active');
+    INSERT INTO app.staff_memberships(id,organization_id,auth_user_id,role,display_name) VALUES ('${ownerStaff}','${org}','${owner.userId}','owner','Karim'), ('${staff}','${org}','${manager.userId}','manager','Fatima');
+    INSERT INTO app.sites(id,organization_id,name,timezone) VALUES ('${site}','${org}','Cash site','Africa/Casablanca');
+    INSERT INTO app.site_assignments(organization_id,staff_membership_id,site_id) VALUES ('${org}','${staff}','${site}');
+    INSERT INTO app.customers(id,organization_id,site_id,first_name,last_name) VALUES ('${member}','${org}','${site}','Session','Member');
+    INSERT INTO app.membership_plans(id,organization_id,name,duration_months,price) VALUES ('${plan}','${org}','Monthly',1,200);
+    INSERT INTO app.memberships(id,organization_id,site_id,customer_id,membership_plan_id,start_date,end_date)
+      VALUES ('${membership}','${org}','${site}','${member}','${plan}','2026-12-01','2026-12-31');
+    INSERT INTO app.membership_periods(id,organization_id,site_id,customer_id,membership_id,starts_on,ends_on_exclusive,due_date,price_minor)
+      VALUES ('${period}','${org}','${site}','${member}','${membership}','2026-12-01','2027-01-01','2026-12-01',20000);`);
+  const headers={authorization:"Bearer "+auth.tokenFor(owner),"x-organization-id":org,"idempotency-key":randomUUID()};
+  const paid=await request.post(LOCAL_API_URL+"/payments",{headers,data:{periodId:period,amountMinor:"20000"}});
+  expect(paid.status()).toBe(201);
+  const paymentId=String((await paid.json()).id);
+  const cancelled=await request.post(LOCAL_API_URL+`/payments/${paymentId}/reversals`,{headers:{...headers,"idempotency-key":randomUUID()},data:{reason:"Retour membre"}});
+  expect(cancelled.status()).toBe(201);
+  const path=`/dashboard/cash-sessions?organization=${org}&site=${site}`;
+  await signIn(page,owner);
+  await page.goto(path+`&payment=${paymentId}`);
+  await page.getByRole("combobox",{name:"Personne",exact:true}).selectOption({label:"Fatima"});
+  await page.getByRole("button",{name:"Autoriser",exact:true}).click();
+  await expect(page.getByText("Autorisation enregistrée. Le montant ne change qu’après la confirmation.")).toBeVisible();
+  expect(harness.queryRows(`SELECT kind FROM app.cash_movements WHERE organization_id='${org}'`)).toEqual([{kind:"received"}]);
+  await signOut(page);
+  await signIn(page,manager);
+  await page.setViewportSize({width:390,height:844});
+  await page.goto(path);
+  await expect(page.getByRole("heading",{name:"Argent à rendre"})).toBeVisible();
+  await expect(page.getByText("Attendu",{exact:true})).toHaveCount(0);
+  const refund=page.getByRole("button",{name:"Argent rendu",exact:true});
+  await refund.click();
+  await expect(page.getByText("Indiquez le fond initial de votre caisse.")).toBeVisible();
+  await page.getByLabel("Fond initial (MAD)").last().fill("100");
+  await refund.click();
+  await expect(page.getByRole("alert").filter({hasText:"Votre caisse ne contient pas assez d'argent"})).toBeVisible();
+  await expect(page.getByLabel("Fond initial (MAD)")).toHaveCount(0);
+  await captureProofScreenshot(page,testInfo,"cash-return-insufficient");
+  await page.getByRole("combobox",{name:"Personne qui donne l’argent",exact:true}).selectOption({label:"Karim"});
+  await page.getByLabel("Montant (MAD)",{exact:true}).fill("100");
+  await page.getByLabel("Motif",{exact:true}).fill("Réserve");
+  await page.getByRole("button",{name:"Enregistrer l’ajout"}).click();
+  await expect(page.getByText("Action enregistrée.")).toBeVisible();
+  await refund.click();
+  await expect(page.getByText("Argent rendu enregistré.")).toBeVisible();
+  await expect(refund).toHaveCount(0);
+  await page.getByLabel("Montant compté (MAD)").fill("0");
+  await page.getByRole("button",{name:"Valider mon comptage"}).press("Enter");
+  await expect(page.getByText("Caisse clôturée.")).toBeVisible();
+  expect(harness.queryRows(`SELECT opening_minor::text,expected_minor::text,counted_minor::text FROM app.cash_sessions WHERE organization_id='${org}' AND person_auth_user_id='${manager.userId}'`)).toEqual([{opening_minor:"10000",expected_minor:"0",counted_minor:"0"}]);
+  await captureProofScreenshot(page,testInfo,"cash-return-confirmed");
 });

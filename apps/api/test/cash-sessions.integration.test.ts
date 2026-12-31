@@ -36,6 +36,8 @@ describe('cash sessions', () => {
     const [count] = await harness.database.withIdentityWrite(f.atlasManager, tx => tx.execute<{ result: { state: string; expectedMinor: string; countedMinor: string } }>(sql`
       SELECT private.count_cash_session(${f.atlas}::uuid, ${open.id}::uuid, 240000::bigint) AS result`));
     expect(count?.result).toMatchObject({ state: 'counted', expectedMinor: '250000', countedMinor: '240000' });
+    const [income]=await harness.admin`SELECT sum(amount_minor)::text AS amount FROM app.payments WHERE organization_id=${f.atlas}`;
+    expect(income.amount).toBe('240000');
     const [duplicate] = await harness.database.withIdentityWrite(f.atlasManager, tx => tx.execute<{ result: { state: string } }>(sql`
       SELECT private.count_cash_session(${f.atlas}::uuid, ${open.id}::uuid, 250000::bigint) AS result`));
     expect(duplicate?.result.state).toBe('conflict');

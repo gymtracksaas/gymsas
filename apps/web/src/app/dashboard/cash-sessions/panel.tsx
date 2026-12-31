@@ -5,7 +5,7 @@ import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/select";
-import { formatMad } from "@/lib/format";
+import { formatMad, formatSignedMad } from "@/lib/format";
 import { mutateCashSession } from "./actions";
 import { minorFromMad, type CashSession, type SessionDetails } from "./contracts";
 
@@ -30,7 +30,8 @@ export function CashSessionPanel({organizationId,siteId,initial,owner,pinRequire
   const busy=useRef(false);
   const request=useRef<{key:string;id:string}|null>(null);
   const state=result??initial;
-  const openSessions=initial.ownerSessions.filter(s=>s.state==="open");
+  const ownerSessions=initial.ownerSessions.map(session=>result&&"id" in result&&"id" in session&&result.id===session.id?{...session,...result,canCancelOpening:result.state==="open"&&session.canCancelOpening}:session);
+  const openSessions=ownerSessions.filter(s=>s.state==="open");
   const sessions=state.state==="open"&&!openSessions.some(x=>"id" in x&&x.id===state.id)?[{...state,person:"Moi",canCancelOpening:state.openingMinor!=="0"},...openSessions]:openSessions;
 
   function reject(value:string){setMessage(value);setError(true);}
@@ -49,7 +50,7 @@ export function CashSessionPanel({organizationId,siteId,initial,owner,pinRequire
         if(value.state==="empty"||value.state==="open"||value.state==="counted"||value.state==="closed"){
           setResult(value);setMessage(value.state==="counted"?"Comptage enregistré. Ajoutez le motif de l’écart.":value.state==="closed"?"Caisse clôturée.":"Fond initial enregistré.");
         }else if(value.state==="insufficient"){
-          reject("Votre caisse ne contient pas assez d'argent");setResult(null);
+          reject("Votre caisse ne contient pas assez d'argent");setResult(null);setNeedOpening(null);
         }else if(value.state==="needs_opening"){
           if(command.kind==="confirm")setNeedOpening(command.authorizationId);
           reject("Indiquez le fond initial de votre caisse.");
@@ -85,7 +86,7 @@ export function CashSessionPanel({organizationId,siteId,initial,owner,pinRequire
         <dl className="grid grid-cols-1 gap-2 sm:grid-cols-3">
           <div><dt className="text-sm text-muted-foreground">Compté</dt><dd className="font-semibold tabular-nums">{formatMad(state.countedMinor)}</dd></div>
           <div><dt className="text-sm text-muted-foreground">Attendu</dt><dd className="font-semibold tabular-nums">{formatMad(state.expectedMinor)}</dd></div>
-          <div><dt className="text-sm text-muted-foreground">Écart</dt><dd className="font-semibold tabular-nums">{formatMad(state.differenceMinor)}</dd></div>
+          <div><dt className="text-sm text-muted-foreground">Écart</dt><dd className="font-semibold tabular-nums">{formatSignedMad(state.differenceMinor)}</dd></div>
         </dl>
         {state.state==="counted"?<form className="space-y-3" onSubmit={e=>submit(e,d=>{const note=text(d,"note").trim();return note?{kind:"note",sessionId:state.id,note}:null;})}>
           <label className={label}>Motif de l’écart<Input name="note" required maxLength={500}/></label>
@@ -107,7 +108,7 @@ export function CashSessionPanel({organizationId,siteId,initial,owner,pinRequire
         <label className={label}>Motif<Input name="reason" required maxLength={500}/></label>
         <Button type="submit" disabled={disabled}>Enregistrer l’ajout</Button>
       </form>
-      {(state.state==="open"&&state.openingMinor!=="0")?<form className="space-y-2 border-t pt-3" onSubmit={e=>submit(e,d=>{
+      {(!owner&&state.state==="open"&&state.openingMinor!=="0")?<form className="space-y-2 border-t pt-3" onSubmit={e=>submit(e,d=>{
         const reason=text(d,"reason").trim();if(!reason)return null;
         const b={sessionId:state.id,action:"cancelled_opening" as const,reason};return {kind:"adjust",...b,requestId:key(b)};
       },true)}>
@@ -118,7 +119,7 @@ export function CashSessionPanel({organizationId,siteId,initial,owner,pinRequire
     {initial.adjustments.length>0?<article className={card}>
       <h2 className="font-semibold">Historique des ajouts</h2>
       {initial.adjustments.map(a=><div key={a.id} className="space-y-2 rounded-lg border p-3">
-        <p className="break-words text-sm"><strong>{a.kind==="added"?"Ajout":a.kind==="contested"?"Contesté":"Annulé"} · {formatMad(a.amountMinor)}</strong> · {a.giver}{a.contested?" · Contesté":""}</p>
+        <p className="break-words text-sm"><strong>{a.kind==="added"?"Ajout":a.kind==="contested"?"Contesté":"Annulé"} · {formatSignedMad(a.amountMinor)}</strong> · {a.giver}{a.contested?" · Contesté":""}</p>
         <p className="break-words text-sm">{a.reason} · Enregistré par {a.recorder} · {new Date(a.occurredAt).toLocaleString("fr-MA",{timeZone:"Africa/Casablanca"})}</p>
         {a.kind==="added"&&(owner||a.isGiver||a.canCancel)?<form className="space-y-2" onSubmit={e=>submit(e,d=>{
           const reason=text(d,"reason").trim(),action=text(d,"action")==="contested"?"contested":"cancelled_addition";
@@ -162,13 +163,13 @@ export function CashSessionPanel({organizationId,siteId,initial,owner,pinRequire
       </div>)}
     </article>
     {owner?<article className={card}><h2 className="font-semibold">Caisses du site</h2>
-      {initial.ownerSessions.length===0?<p className="text-sm text-muted-foreground">Aucune session enregistrée.</p>:initial.ownerSessions.map(s=>"id" in s?<div key={s.id} className="rounded-lg border p-3 text-sm">
+      {ownerSessions.length===0?<p className="text-sm text-muted-foreground">Aucune session enregistrée.</p>:ownerSessions.map(s=>"id" in s?<div key={s.id} className="rounded-lg border p-3 text-sm">
         <p className="font-medium">{s.person} · {s.state==="open"?"Ouverte":s.state==="counted"?"Motif attendu":"Clôturée"}</p>
         <p>Fond initial : {formatMad(s.openingMinor)}</p>
-        {s.state!=="open"?<p>Compté : {formatMad(s.countedMinor)} · Attendu : {formatMad(s.expectedMinor)} · Écart : {formatMad(s.differenceMinor)}{s.note?` · ${s.note}`:""}</p>:null}
+        {s.state!=="open"?<p>Compté : {formatMad(s.countedMinor)} · Attendu : {formatMad(s.expectedMinor)} · Écart : {formatSignedMad(s.differenceMinor)}{s.note?` · ${s.note}`:""}</p>:null}
         <ul className="mt-2 space-y-1">
-          {initial.movements.filter(m=>m.sessionId===s.id).map(m=><li key={m.id}>{m.kind==="received"?"Encaissement":"Argent rendu"} · {formatMad(m.amountMinor)} · {m.person} · {new Date(m.occurredAt).toLocaleString("fr-MA",{timeZone:"Africa/Casablanca"})}</li>)}
-          {initial.adjustments.filter(a=>a.sessionId===s.id).map(a=><li key={a.id}>{a.kind==="added"?"Ajout":a.kind==="contested"?"Contesté":"Annulation"} · {formatMad(a.amountMinor)} · {a.giver} · {a.recorder} · {a.reason}</li>)}
+          {initial.movements.filter(m=>m.sessionId===s.id).map(m=><li key={m.id}>{m.kind==="received"?"Encaissement":"Argent rendu"} · {formatSignedMad(m.amountMinor)} · {m.person} · {new Date(m.occurredAt).toLocaleString("fr-MA",{timeZone:"Africa/Casablanca"})}</li>)}
+          {initial.adjustments.filter(a=>a.sessionId===s.id).map(a=><li key={a.id}>{a.kind==="added"?"Ajout":a.kind==="contested"?"Contesté":"Annulation"} · {formatSignedMad(a.amountMinor)} · {a.giver} · {a.recorder} · {a.reason}</li>)}
         </ul>
         {s.canCancelOpening&&s.state==="open"?<form className="mt-3 space-y-2" onSubmit={e=>submit(e,d=>{
           const reason=text(d,"reason").trim();if(!reason)return null;
