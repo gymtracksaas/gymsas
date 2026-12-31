@@ -2,6 +2,7 @@ import test from "node:test";
 import { createHmac } from "node:crypto";
 import { channel } from "node:diagnostics_channel";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 
 import {
   API_URL_UNCONFIGURED_CODE,
@@ -179,6 +180,8 @@ test("signed action callers distinguish registration, renewal, collection and st
     ["POST", "/members/register-and-collect", "web.members.register"],
     ["POST", `/membership-deadlines/${memberId}/renewal`, "web.deadlines.renew"],
     ["POST", "/payments", "web.payments.collect"],
+    ["POST", "/payments/fees", "web.payments.fees"],
+    ["POST", "/payments/insurance", "web.payments.insurance"],
     ["POST", "/staff", "web.staff.create"],
     ["POST", "/members", "web.members.create"],
     ["PATCH", `/members/${memberId}`, "web.members.update"],
@@ -188,6 +191,8 @@ test("signed action callers distinguish registration, renewal, collection and st
     ["POST", `/payments/${memberId}/replacements`, "web.payments.replace"],
     ["POST", `/staff/${staffId}/deactivate`, "web.staff.deactivate"],
     ["POST", "/closures/preview?page=1", "web.closures.preview"],
+    ["POST", "/fees", "web.fees.create"],
+    ["PATCH", `/fees/${memberId}`, "web.fees.update"],
     ["POST", "/offers", "web.offers.create"],
     ["PUT", `/offers/${memberId}`, "web.offers.update"],
     ["PUT", `/offers/${memberId}/state`, "web.offers.state"],
@@ -1198,4 +1203,12 @@ test("gym export posts the password for one organization and accepts only a ZIP"
     const page = await tryRequestGymtrackGymExport("secret", init(async () => new Response("<html>", { headers: { "content-type": "text/html" } })), signal);
     assert.equal(page.ok, false);
   });
+});
+
+test("the API accepts every caller name the web can sign", () => {
+  const names = (path, pattern) => new Set(readFileSync(new URL(path, import.meta.url), "utf8").match(pattern)?.map((name) => name.slice(1, -1)));
+  const sent = names("./server-api.ts", /"web\.[a-z.]+"/g);
+  const accepted = names("../../../../api/src/telemetry/telemetry.request.ts", /'web\.[a-z.]+'/g);
+  assert.ok(sent.size > 50);
+  assert.deepEqual([...sent].filter((name) => !accepted.has(name)), []);
 });

@@ -170,7 +170,7 @@ describe('gym export on real PostgreSQL', () => {
         VALUES (${gym.org},${gym.member},${fee!.id},${payment},1,'Inscription',1,5000,5000,true)`;
     });
     const { files } = await download(gym.owner, gym.org);
-    expect(records(files,'paiements.csv')).toMatchObject([{ 'Numéro de reçu':'100','Nom complet':expect.any(String) }]);
+    expect(records(files,'paiements.csv')).toMatchObject([{ 'Numéro de reçu':'100','Nom complet':expect.any(String), 'Encaisseur sur reçu':expect.stringMatching(/\S/), 'Encaissé par':expect.stringMatching(/\S/) }]);
     expect(records(files, 'frais-payes.csv')).toMatchObject([{ Frais:'Inscription', Quantité:'1', 'Montant (MAD)':'50,00', 'Net (MAD)':'50,00', Paiement:payment }]);
     expect(records(files, 'frais.csv')).toMatchObject([
       { Nom: 'Inscription', 'Prix (MAD)': '50,00', Obligatoire: 'Oui', Fréquence: 'Une seule fois', État: 'Actif' },

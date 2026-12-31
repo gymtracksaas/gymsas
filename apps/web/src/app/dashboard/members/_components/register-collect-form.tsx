@@ -26,7 +26,7 @@ import { formatPrice, formatSiteDate, MOROCCO_TIME_ZONE } from "@/lib/format";
 import { membershipWindow, receiptLabels, siteToday } from "../../deadlines/receipt";
 import { PaymentChoiceField } from "../../_components/payment-choice";
 import { FeeFieldsInput } from "../../_components/fee-choice";
-import { extrasTotal, InsuranceChoice, useInsuranceChoice } from "../../_components/insurance-choice";
+import { extrasSubmitLabel, InsuranceChoice, useInsuranceChoice } from "../../_components/insurance-choice";
 import { MembershipChangedNotice, QuoteLines } from "../../_components/quote-detail";
 import { freePlanPaymentChoice, paymentSubmitLabel, priceFromMinor, type PaymentChoice } from "../../_lib/membership-payment";
 import { OfferChoiceField, useOfferChoice } from "../../_components/offer-choice";
@@ -179,7 +179,6 @@ export function RegisterCollectForm({
   const plan = plans.find((item) => item.id === planId);
   const planChange = state.confirmedChange?.planId.toLowerCase() === planId.toLowerCase() ? state.confirmedChange : null;
   const changed = planChange?.startDate === draft.startDate ? planChange : null;
-  const insuranceChoice = useInsuranceChoice(changed?.insuranceConfirmation, changed?.feeConfirmation);
   const displayPrice = planChange?.price ?? plan?.price ?? "";
   const { offer, offers, pickOffer, quote } = useOfferChoice({ change: planChange, plan });
   const displayTotal = quote ? priceFromMinor(quote.totalMinor) : displayPrice;
@@ -194,6 +193,8 @@ export function RegisterCollectForm({
   const priceOffered = Boolean(plan) && (workspace?.canChangePrice === true || priceDraft !== null) && effectivePayment === "cash" && !free && !offer;
   const decision = priceDecision(priceOffered ? priceDraft : null, displayPrice);
   const amountToPay = finalPrice(decision, displayTotal);
+  const insuranceChoice = useInsuranceChoice(changed?.insuranceConfirmation, { payment: effectivePayment, amount: amountToPay, offerId: offer?.id }, changed?.feeConfirmation);
+  const extrasLabel = extrasSubmitLabel(insuranceChoice);
   const codeSavedVersion = workspace?.codeSavedVersion ?? 0;
   const effectiveHasCashPin = workspace?.hasCashPin ?? hasCashPin;
   const [requiredStamp, setRequiredStamp] = useState<{ state: RegisterCollectFormState; version: number } | null>(null);
@@ -596,7 +597,7 @@ export function RegisterCollectForm({
         </Link>
 
         {warning.duplicates ? null : <Button variant="unstyled" className={FORM_SUBMIT_CLASS + " sm:w-auto"} disabled={!hydrated || !storageReady || pending || retryPending || lookupPending || unresolved || !plan || !effectivePayment || !decision.ready || planChange?.planActive === false || (insuranceChoice.selected && !canCollect)} type="submit">
-          {pending ? "Enregistrement…" : recovering ? "Reprendre l’inscription précédente" : !decision.ready ? "Compléter le nouveau prix" : insuranceChoice.selected ? `Encaisser · ${formatPrice(extrasTotal(insuranceChoice, amountToPay, effectivePayment))}` : effectivePayment && displayTotal ? paymentSubmitLabel(effectivePayment, amountToPay, free) : "Choisir le paiement"}
+          {pending ? "Enregistrement…" : recovering ? "Reprendre l’inscription précédente" : !decision.ready ? "Compléter le nouveau prix" : extrasLabel ? extrasLabel : effectivePayment && displayTotal ? paymentSubmitLabel(effectivePayment, amountToPay, free) : "Choisir le paiement"}
         </Button>}
       </div>
       {unresolved && attempt ? (

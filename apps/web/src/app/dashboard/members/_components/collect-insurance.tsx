@@ -4,7 +4,9 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { currentSessionRevision } from "@/lib/auth/session-revision";
 import { formatMad, formatSiteDate } from "@/lib/format";
+import { markDashboardDataChanged } from "@/lib/view-data/route-freshness";
 import { collectInsurance, type InsuranceAnswer } from "../insurance-actions";
 
 export function CollectInsurance({ organizationId, memberId, siteId, cashPinRequired }: {
@@ -28,8 +30,8 @@ export function CollectInsurance({ organizationId, memberId, siteId, cashPinRequ
           setUncertain("uncertain" in result && result.uncertain === true);
           return;
         }
+        if ("receipt" in result.data) markDashboardDataChanged({ sessionRevision: currentSessionRevision(), organizationId });
         setAnswer(result.data); setNotice(""); setPin(""); setUncertain(false);
-
       } catch {
         setNotice("Résultat non confirmé. Réessayez avec la même demande avant tout nouvel encaissement.");
         setUncertain(true);

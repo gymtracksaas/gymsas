@@ -32,6 +32,10 @@ export function QuoteLines({ quote, paid }: { quote?: Quote; paid?: PaidPrices }
 
 export function MembershipChangedNotice({ change, movedTo, offerOnly = false, total }: { change: MembershipChanged; movedTo?: string; offerOnly?: boolean; total?: string }) {
   const answered = change.quote ? formatMad(change.quote.totalMinor) : formatPrice(change.price);
+  if ((change.insuranceConfirmation || change.feeConfirmation?.choices.length) && !movedTo) return <div aria-live="polite" className={NOTICE} role="status">
+    {change.insuranceConfirmation && change.feeConfirmation?.choices.length ? "Une assurance et des frais sont proposés"
+      : change.insuranceConfirmation ? "Une assurance est proposée" : "Des frais sont proposés"} avec cet abonnement. Rien n’a été enregistré. Vérifiez votre choix et le total, puis confirmez.
+  </div>;
   return <div aria-live="polite" className={NOTICE} role="status">
     {movedTo ? <>Le membre est maintenant au site <strong>{movedTo}</strong>.</> : offerOnly ? "La promotion a changé pendant la saisie." : "La formule a changé pendant la saisie."} Rien n’a été enregistré. Prix actuel : <strong>{total ? formatPrice(total) : answered}</strong> · Fin : <strong>{formatSiteDate(change.endDate)}</strong>.{change.planActive ? " Confirmez de nouveau." : " Cette formule est inactive : choisissez une autre formule."}
   </div>;
@@ -39,6 +43,6 @@ export function MembershipChangedNotice({ change, movedTo, offerOnly = false, to
 
 export function QuoteChangedNotice({ change, movedTo }: { change: QuoteChange; movedTo?: string }) {
   return <div aria-live="polite" className={NOTICE} role="status">
-    {movedTo ? <>Le membre est maintenant au site <strong>{movedTo}</strong>.</> : "Le détail a changé pendant la saisie."} Rien n’a été enregistré. Total actuel : <strong>{formatMad(change.quote.totalMinor)}</strong>. Confirmez de nouveau.
+    {movedTo ? <>Le membre est maintenant au site <strong>{movedTo}</strong>.</> : change.feeConfirmation?.choices.length ? "Des frais sont proposés avec ce paiement." : "Le détail a changé pendant la saisie."} Rien n’a été enregistré. Total actuel : <strong>{formatMad(change.quote.totalMinor)}</strong>. Confirmez de nouveau.
   </div>;
 }

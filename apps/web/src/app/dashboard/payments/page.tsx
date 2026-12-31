@@ -197,7 +197,7 @@ function LedgerRow({ item, organizationId, siteName, timeZone, canReverse }: {
       {canReverse && (
         <td className={`${phoneRows.cell} ${phoneRows.actions} ${phoneRows.pinned}`}>
           <div className="flex min-w-0 flex-wrap items-center gap-2 sm:flex-nowrap">
-            <CorrectionButton amountMinor={item.amountMinor} cancelled={item.reversal !== null} paymentId={item.id} />
+            <CorrectionButton amountMinor={item.amountMinor} cancelled={item.reversal !== null} paymentId={item.id} receiptNumber={item.receiptNumber} />
             {item.reversal || !item.membershipId ? null : (
               <Button asChild className="h-9 px-3 text-sm max-sm:h-11" variant="ghost">
                 <Link href={`/dashboard/memberships/${item.membershipId}?organization=${organizationId}`} prefetch={false}>Voir l’abonnement</Link>

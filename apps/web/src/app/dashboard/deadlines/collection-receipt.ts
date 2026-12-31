@@ -62,17 +62,21 @@ export function collectionReceipt({ membership, target, payment, period }: {
 }): ReceiptSummary {
   const { siteId, member, ...agreement } = membership;
   const snapshot = payment.receiptSnapshot;
+  const paidPeriod = { startDate: snapshot?.periodStart ?? period.from, endDate: snapshot?.periodEnd ?? dayBefore(period.until) };
+  const startDate = agreement.startDate === period.from ? paidPeriod.startDate : agreement.startDate;
+  const endDate = agreement.endDate === dayBefore(period.until) ? paidPeriod.endDate : agreement.endDate;
   return {
     ...agreement,
     ...receiptSnapshotFields(snapshot ?? { receiptNumber: payment.receiptNumber }),
     ...(snapshot?.planName ? { plan: { ...agreement.plan, name: snapshot.planName } } : {}),
-    ...(snapshot?.periodStart && snapshot.periodEnd ? { startDate: snapshot.periodStart, endDate: snapshot.periodEnd } : {}),
+    startDate,
+    endDate,
     paymentId: payment.id,
     exempt: false,
     member: { ...member, ...(snapshot ? { fullName: snapshot.memberName, firstName: snapshot.memberFirstName ?? '', lastName: snapshot.memberLastName ?? '' } : {}), phone: target.phone, memberCode: snapshot?.memberCode ?? target.memberCode, memberNumber: target.memberNumber },
     site: { id: payment.site?.id ?? siteId, name: snapshot?.siteName ?? payment.site?.name ?? target.site },
-    paidPeriod: { startDate: snapshot?.periodStart ?? period.from, endDate: snapshot?.periodEnd ?? dayBefore(period.until) },
-    nextPaymentDate: snapshot?.periodEnd ?? membership.endDate,
+    paidPeriod,
+    nextPaymentDate: endDate,
     amountMinor: payment.amount,
     ...(payment.priceChange ? { priceChange: payment.priceChange } : {}),
     ...(payment.fees?.length ? { fees: payment.fees, membershipPaid: true } : {}),

@@ -39,7 +39,7 @@ export default async function FeesPage({ searchParams }: {
         back={{ href: `/dashboard/gym?organization=${organizationId}`, label: "Ma salle" }} />
       {readOnly ? <ReadOnlyNotice>Cette salle est en lecture seule.</ReadOnlyNotice> : offset === 0 ? <FeeForm organizationId={organizationId} readOnly={false} /> : null}
       {items.length === 0 ? <p role="status" className="rounded-xl border p-4 text-sm text-muted-foreground">Aucun frais enregistré.</p> :
-        <div className="grid gap-3 lg:grid-cols-2">{items.map(fee => <FeeForm key={`${fee.id}:${fee.name}:${fee.priceMinor}:${fee.active}:${fee.required}:${fee.repeatable}`} initial={fee} organizationId={organizationId} readOnly={readOnly} />)}</div>}
+        <div className="grid gap-3 lg:grid-cols-2">{items.map(fee => <FeeForm key={fee.id} initial={fee} organizationId={organizationId} readOnly={readOnly} />)}</div>}
       {offset > 0 || hasMore ? <Pagination label="Pages des frais" previous={offset > 0 ? href(Math.max(0, offset - FEE_PAGE_SIZE)) : null}
         next={hasMore && offset + FEE_PAGE_SIZE <= 100000 ? href(offset + FEE_PAGE_SIZE) : null} /> : null}
     </section>

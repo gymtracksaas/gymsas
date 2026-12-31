@@ -36,7 +36,6 @@ CREATE UNIQUE INDEX member_fee_once_key ON app.member_fee_payments (organization
 CREATE INDEX member_fee_history_idx ON app.member_fee_payments (organization_id,customer_id,recorded_at DESC,id DESC);
 CREATE INDEX member_fee_availability_idx ON app.member_fee_payments (organization_id,customer_id,fee_id,cancelled_at);
 CREATE INDEX member_fee_source_idx ON app.member_fee_payments (organization_id,source_period_id) WHERE source_period_id IS NOT NULL;
-CREATE INDEX member_fee_totals_idx ON app.member_fee_payments (organization_id,recorded_at,fee_id);
 
 ALTER TABLE app.member_fee_payments OWNER TO postgres;
 ALTER TABLE app.member_fee_payments ENABLE ROW LEVEL SECURITY;
@@ -205,12 +204,11 @@ BEGIN
   IF NOT FOUND OR policy.kind IS DISTINCT FROM p_kind OR policy.price_minor IS DISTINCT FROM p_price_minor
     OR p_pay_membership IS NULL OR p_payment_id IS NULL OR p_starts_on IS NULL THEN RETURN 'conflict'; END IF;
 
-  IF EXISTS (SELECT 1 FROM app.member_insurance_periods
-    WHERE organization_id = p_organization_id AND customer_id = p_member_id AND cancelled_at IS NULL
-      AND starts_on <= target_day AND (ends_on IS NULL OR ends_on >= target_day)) THEN RETURN 'conflict'; END IF;
   SELECT ends_on INTO previous_end FROM app.member_insurance_periods
     WHERE organization_id = p_organization_id AND customer_id = p_member_id AND cancelled_at IS NULL
       AND starts_on <= target_day ORDER BY starts_on DESC, id DESC LIMIT 1;
+  IF FOUND AND (previous_end IS NULL OR (previous_end >= target_day
+    AND (p_period_id IS NOT NULL OR previous_end > paid_on + 30))) THEN RETURN 'conflict'; END IF;
   expected_start := CASE WHEN previous_end >= paid_on THEN previous_end + 1 ELSE target_day END;
   expected_end := CASE policy.kind
     WHEN 'once' THEN NULL

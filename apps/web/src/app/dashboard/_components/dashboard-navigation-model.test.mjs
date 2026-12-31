@@ -274,6 +274,7 @@ test("member and membership sub-pages keep their own section active", () => {
   assert.equal(activeKeyFor(`/dashboard/members/${ORGANIZATION}`), "members");
   assert.equal(activeKeyFor(`/dashboard/memberships/${ORGANIZATION}`), "memberships");
   assert.equal(activeKeyFor("/dashboard/memberships"), "memberships");
+  assert.equal(activeKeyFor("/dashboard/fees"), "gym");
   assert.equal(activeKeyFor("/dashboard"), "dashboard");
   assert.equal(activeKeyFor("/dashboard/unknown-page"), "dashboard");
 });

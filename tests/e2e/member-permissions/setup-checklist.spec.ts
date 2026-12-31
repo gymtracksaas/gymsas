@@ -149,6 +149,7 @@ test("Owner setup checklist starts empty, follows real data, hides, reopens and 
       await edit.getByRole("button", { name: "Enregistrer", exact: true }).click();
       await expect.poll(() => acceptance.harness.queryRows(`SELECT price_minor::text AS price FROM app.organization_fees WHERE organization_id='${returningOrganizationId}'`))
         .toEqual([{ price: "2500" }]);
+      await expect(edit.getByRole("status")).toContainText("Frais enregistré");
       await edit.getByLabel("Statut").selectOption("false");
       await edit.getByRole("button", { name: "Arrêter le frais" }).click();
       await expect.poll(() => acceptance.harness.queryRows(`SELECT active FROM app.organization_fees WHERE organization_id='${returningOrganizationId}'`)).toEqual([{ active: false }]);

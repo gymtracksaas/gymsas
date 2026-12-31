@@ -90,11 +90,18 @@
     "reason": "Replaces the staff-permission and payment-line kind CHECK constraints under the same names in the same transaction, each with the same values plus one (payments.price.change, supplement). Adds three nullable columns with one CHECK to app.payments, a rule in private.check_payment_lines that applies only when those columns are set, and one function for gymtrack_runtime. No row, column or table is removed or rewritten. The previous API never sets the new columns, so its payments keep working. It ignores a permission it does not know, so roles keep their access, but it refuses to save a role with payments.price.change until the new API is back."
   },
   "20261231113000_fee_collection.sql": {
-    "checksum": "3affca27051f315532a8ee71f4ab88be13824337825e4d81d9358f55d65a6d1c",
+    "checksum": "97ba4b939b6fda9737666365317db67469668a546bbf1fe07451074c80499f60",
     "risks": [
       "DROP",
       "ALTER TABLE DROP"
     ],
     "reason": "Replaces only the two line count and position CHECK constraints under their original names in the same transaction, widening 1–20 to 1–23 for up to twenty selected fees plus membership, insurance and one adjustment. No table, column, data, sum check or immutability trigger is removed or rewritten. Adds empty paid fee snapshot table and scoped functions with read-only runtime access to snapshots. Real PostgreSQL tests confirm existing and mixed payments, reversal and concurrency; no deployment is authorized by this review."
+  },
+  "20261231133100_receipt_replay_policy.sql": {
+    "checksum": "560106d44122d220248a696c492b3104cd53e6b02b8e42009e6622050ebbf957",
+    "risks": [
+      "DROP"
+    ],
+    "reason": "Replaces private.payment_receipt_details in the same transaction, with the same arguments, scope checks and grant, to add the receipt number and to read the names and dates saved on the receipt. The previous API selects its columns by name, so it keeps working. No table, column, constraint or row is removed or rewritten."
   }
 }

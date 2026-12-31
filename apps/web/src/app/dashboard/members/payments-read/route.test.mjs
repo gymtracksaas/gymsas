@@ -53,20 +53,38 @@ const send = (body) => POST(new Request("https://web.example.test/dashboard/memb
 const request = { organizationId: id(1), memberId: id(5) };
 
 test("one bounded read returns only the allowed fields with the time of the collecting site", async () => {
-  respond = () => Response.json({ items: [payment(), payment({ id: id(23), reversal: { reason: "Erreur" } })], limit: 25, offset: 0, hasMore: true });
+  respond = () => Response.json({ items: [payment({ receiptNumber: "104" }), payment({ id: id(23), reversal: { reason: "Erreur" } })], limit: 25, offset: 0, hasMore: true });
   const response = await send(request);
   assert.equal(response.headers.get("Cache-Control"), "private, no-store");
   const body = await response.text();
   assert.doesNotMatch(body, /collector|Collector|recordedBy|Erreur|membershipId/);
   const answer = JSON.parse(body);
-  assert.deepEqual(Object.keys(answer.payments[0]).sort(), ["amountMinor", "correction", "id", "periodId", "receivedAtText", "reversed"]);
+  assert.deepEqual(Object.keys(answer.payments[0]).sort(), ["amountMinor", "correction", "feesAmountMinor", "id", "insuranceAmountMinor", "periodId", "receiptNumber", "receivedAtText", "reversed"]);
   assert.match(answer.payments[0].receivedAtText, /01\/12\/2026.*06:00:00/);
+  assert.deepEqual(answer.payments.map(({ receiptNumber }) => receiptNumber), ["104", null]);
   assert.deepEqual(answer.payments.map(({ reversed }) => reversed), [false, true]);
   assert.equal(answer.hasMore, true);
   assert.deepEqual(parseMemberPaymentsOutcome(answer), answer);
   assert.equal(reads.length, 1);
   assert.ok(reads[0].pathname.endsWith("/payments"));
   assert.deepEqual(Object.fromEntries(reads[0].searchParams), { memberId: id(5), limit: "25" });
+});
+
+test("insurance paid alone stays in the list without a period", async () => {
+  const alone = payment({ id: id(25), membershipPeriodId: null, membershipId: null, amountMinor: "10000", insuranceAmountMinor: "10000" });
+  respond = () => Response.json({ items: [payment({ insuranceAmountMinor: "10000" }), alone], limit: 25, offset: 0, hasMore: false });
+  const answer = await (await send(request)).json();
+  assert.deepEqual(answer.payments.map((entry) => [entry.periodId, entry.insuranceAmountMinor]), [[id(21), "10000"], [null, "10000"]]);
+  assert.deepEqual(parseMemberPaymentsOutcome(answer), answer);
+});
+
+test("fees paid alone or with a membership reach the profile as one amount", async () => {
+  const fees = [{ id: id(31), name: "Casier", quantity: 2, unitMinor: "3000", amountMinor: "6000" }, { id: id(32), name: "Carte", quantity: 1, unitMinor: "2000", amountMinor: "2000" }];
+  const alone = payment({ id: id(25), membershipPeriodId: null, membershipId: null, amountMinor: "8000", fees });
+  respond = () => Response.json({ items: [payment({ fees }), alone, payment({ id: id(26) })], limit: 25, offset: 0, hasMore: false });
+  const answer = await (await send(request)).json();
+  assert.deepEqual(answer.payments.map((entry) => [entry.periodId, entry.feesAmountMinor]), [[id(21), "8000"], [null, "8000"], [id(21), null]]);
+  assert.deepEqual(parseMemberPaymentsOutcome(answer), answer);
 });
 
 test("the correction marks of a payment reach the profile, and an older API has none", async () => {

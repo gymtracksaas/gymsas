@@ -82,7 +82,7 @@ SELECT payment.organization_id,payment.id,
   site.id,COALESCE(site_change.original_name,site.name),
   COALESCE(NULLIF(btrim(collector.display_name),''),CASE WHEN collector.role='owner' THEN 'Propriétaire' WHEN collector.role='manager' THEN 'Gestionnaire' WHEN collector.id IS NOT NULL THEN 'Assistant' ELSE 'Auteur inconnu' END),
   period.id,CASE WHEN period.id IS NOT NULL THEN COALESCE(plan_change.original_name,line.label,plan.name,'Abonnement') END,
-  period.starts_on,period.ends_on_exclusive-1,COALESCE(period.price_minor=0,false),CURRENT_DATE
+  COALESCE(sold.before_starts_on,period.starts_on),COALESCE(sold.before_ends_on_exclusive,period.ends_on_exclusive)-1,COALESCE(period.price_minor=0,false),CURRENT_DATE
 FROM app.payments payment
 JOIN app.organizations gym ON gym.id=payment.organization_id
 JOIN app.sites site ON site.organization_id=payment.organization_id AND site.id=payment.collected_site_id
@@ -91,6 +91,10 @@ LEFT JOIN LATERAL (SELECT f.source_period_id FROM app.member_fee_payments f WHER
   AND f.payment_id=payment.id AND f.source_period_id IS NOT NULL ORDER BY f.payment_position LIMIT 1) fee ON true
 LEFT JOIN app.membership_periods period ON period.organization_id=payment.organization_id
   AND period.id=COALESCE(payment.membership_period_id,insurance.source_period_id,fee.source_period_id)
+LEFT JOIN LATERAL (SELECT moved.before_starts_on,moved.before_ends_on_exclusive FROM app.site_closure_extension_periods moved
+  JOIN app.site_closure_extensions extension ON extension.organization_id=moved.organization_id AND extension.id=moved.extension_id
+  WHERE moved.organization_id=period.organization_id AND moved.period_id=period.id AND extension.created_at>payment.recorded_at
+  ORDER BY extension.created_at,extension.id LIMIT 1) sold ON true
 JOIN app.customers member ON member.organization_id=payment.organization_id AND member.id=COALESCE(payment.customer_id,period.customer_id)
 LEFT JOIN app.memberships membership ON membership.organization_id=period.organization_id AND membership.id=period.membership_id
 LEFT JOIN app.membership_plans plan ON plan.organization_id=membership.organization_id AND plan.id=membership.membership_plan_id
