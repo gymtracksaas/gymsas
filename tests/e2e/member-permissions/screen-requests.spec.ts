@@ -152,6 +152,7 @@ test("each staff screen stays inside its request budget", async ({ page, accepta
     { path: `/dashboard/plans/${planId}`, heading: `Budget ${stamp}`, budget: ["GET /membership-plans/:id"] },
     { path: `/dashboard/plans/${planId}/edit`, heading: "Modifier la formule", budget: ["GET /membership-plans/:id"] },
     { path: "/dashboard/promotions", heading: "Promotions", budget: ["GET /offers"], bell: 0 },
+    { path: "/dashboard/fees", heading: "Frais", budget: ["GET /fees"], bell: 0 },
     { path: "/dashboard/memberships", heading: "Abonnements", budget: ["GET /memberships"], bell: 0 },
     { path: `/dashboard/memberships/${membershipId}`, heading: "Détails de l’abonnement", budget: ["GET /memberships/:id", "GET /membership-periods"] },
     { path: "/dashboard/payments", heading: "Caisse", budget: ["GET /payments/ledger-stream"], bell: 0 },

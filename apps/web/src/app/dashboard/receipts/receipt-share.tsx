@@ -23,10 +23,11 @@ export function ReceiptShare({ organizationId, receipt, immediate = false }: {
     setFresh(null); setNotice(""); setOpen(true);
     startTransition(async () => {
       try {
-        const current = immediate ? { ...receipt, phone: await receiptRecipient(organizationId,receipt.memberId) } :
+        const checked = immediate ? { receipt: { ...receipt, phone: await receiptRecipient(organizationId,receipt.memberId) } } :
           await refreshReceipt(organizationId,receipt.receiptNumber);
-        setFresh(current);
-        if (!current) setNotice("Ce reçu n’est plus accessible.");
+        setFresh(checked?.receipt ?? null);
+        if (!checked) setNotice("Vérification impossible. Réessayez.");
+        else if (!checked.receipt) setNotice("Ce reçu n’est plus accessible.");
       } catch { setNotice("Vérification impossible. Réessayez."); }
     });
   }

@@ -1,7 +1,7 @@
 "use server";
 
-import { parseReceiptSnapshot, receiptNumberField } from '../deadlines/receipt-number';
-import { type DetailedReceipt, parseDetailedReceipt } from "../receipts/contracts";
+import { receiptNumberField } from '../deadlines/receipt-number';
+import { type DetailedReceipt, immediateReceipt } from "../receipts/contracts";
 import { requestCustomerApi } from "@/lib/api/customer-api";
 import { canCollectCash } from "../deadlines/contracts";
 import { message, record, safeId } from "../deadlines/checkout-response";
@@ -21,12 +21,10 @@ export async function collectFees(org: string, memberId: string, siteId: string,
       const fees = parsePaidFees(receipt.fees);
       if (typeof receipt.id !== "string" || !safeId(receipt.id) || receipt.memberId !== memberId || receipt.siteId !== siteId ||
         typeof receipt.amountMinor !== "string" || feesTotal(fees).toString() !== receipt.amountMinor || !fees.length) throw Error("Invalid fee receipt");
-      const detail = receipt.receiptSnapshot ? parseDetailedReceipt({
-        ...parseReceiptSnapshot(receipt.receiptSnapshot), memberId, paymentId:receipt.id, amountMinor:receipt.amountMinor,
-        recordedAt:receipt.recordedAt, receivedAt:receipt.receivedAt, timezone:"Africa/Casablanca",
-        membershipPaid:false, cancelledAt:null, replacementNumber:null, phone:null,
-        lines:fees.map(fee => ({kind:"fee",label:fee.name,quantity:fee.quantity,unitMinor:fee.unitMinor,amountMinor:fee.amountMinor,startsOn:null,endsOn:null})),
-      }) : undefined;
+      const { detail } = immediateReceipt(receipt.receiptSnapshot, {
+        memberId, paymentId: receipt.id, amountMinor: receipt.amountMinor, recordedAt: receipt.recordedAt, receivedAt: receipt.receivedAt,
+        lines: fees.map(fee => ({ kind: "fee", label: fee.name, quantity: fee.quantity, unitMinor: fee.unitMinor, amountMinor: fee.amountMinor })),
+      });
       return { receipt: { id: receipt.id, amountMinor: receipt.amountMinor, fees, ...receiptNumberField(receipt.receiptNumber), ...(detail ? {detail} : {}) } };
     },
   }));

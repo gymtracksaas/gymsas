@@ -20,7 +20,7 @@ import { CodeButton } from "../../deadlines/checkout-triggers";
 import { useCheckoutWorkspace } from "../../deadlines/checkout-workspace";
 import { membershipWindow } from "../../deadlines/receipt";
 import { FeeFieldsInput } from "../../_components/fee-choice";
-import { extrasTotal, InsuranceChoice, useInsuranceChoice } from "../../_components/insurance-choice";
+import { extrasSubmitLabel, InsuranceChoice, useInsuranceChoice } from "../../_components/insurance-choice";
 import { MembershipChangedNotice, QuoteLines } from "../../_components/quote-detail";
 import { freePlanPaymentChoice, paymentSubmitLabel, priceFromMinor, type PaymentChoice } from "../../_lib/membership-payment";
 import { OfferChoiceField, useOfferChoice } from "../../_components/offer-choice";
@@ -116,13 +116,14 @@ export function MembershipForm({ action, organizationId, siteId, sites, memberPi
   const priceOffered = !editing && Boolean(chosenPlan) && (workspace?.canChangePrice === true || priceDraft !== null) && effectivePayment === "cash" && !free && !offer;
   const decision = priceDecision(priceOffered ? priceDraft : null, displayPrice);
   const amountToPay = finalPrice(decision, displayTotal);
-  const insuranceChoice = useInsuranceChoice(changed?.insuranceConfirmation, changed?.feeConfirmation);
+  const insuranceChoice = useInsuranceChoice(changed?.insuranceConfirmation, { payment: effectivePayment, amount: amountToPay, offerId: offer?.id }, changed?.feeConfirmation);
+  const extrasLabel = extrasSubmitLabel(insuranceChoice);
   const pinShown = !editing && (insuranceChoice.selected || (effectivePayment === "cash" && !free)) && (cashPinRequired || pinDemanded);
   const complete = editing || (Boolean(chosenPlan) && Boolean(startDate) && Boolean(shownEndDate) && Boolean(effectivePayment) && decision.ready);
   const ready = complete && samePlanChange?.planActive !== false && !memberOffers.loading && (!insuranceChoice.selected || canCollect);
   const submitLabel = editing ? "Enregistrer l’abonnement"
     : locked ? "Vérifier le résultat"
-    : insuranceChoice.selected ? `Encaisser · ${formatPrice(extrasTotal(insuranceChoice, amountToPay, effectivePayment))}`
+    : extrasLabel ? extrasLabel
     : complete && effectivePayment && displayTotal ? paymentSubmitLabel(effectivePayment, amountToPay, free)
     : decision.ready ? "Choisir le paiement" : "Compléter le nouveau prix";
   return <form ref={track} action={formAction} className="space-y-5">

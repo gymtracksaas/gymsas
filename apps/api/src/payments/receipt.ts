@@ -1,5 +1,5 @@
 import { and, asc, desc, eq, sql } from 'drizzle-orm';
-import { receiptSnapshotColumn, receiptSnapshotFields, type ReceiptSnapshot } from './receipt-snapshot.js';
+import { receiptMemberNames, receiptSnapshotColumn, receiptSnapshotFields, type ReceiptSnapshot } from './receipt-snapshot.js';
 import type { PaidFee } from '../fees/fee-collection.js';
 import { conflict } from './calendar.js';
 import { paidPricesColumn, type PaidPrices } from './price-change.js';
@@ -100,7 +100,7 @@ export function buildImmediateCashReceipt(input: {
     member: {
       id: input.member.id,
       ...publicMemberNames(input.member),
-      ...(snapshot ? { fullName: snapshot.memberName, firstName: snapshot.memberFirstName ?? '', lastName: snapshot.memberLastName ?? '' } : {}),
+      ...receiptMemberNames(snapshot),
       phone: input.member.phone,
       memberNumber: formatMemberNumber(input.member.memberNumber),
       memberCode: snapshot?.memberCode ?? String(input.member.memberCode),
@@ -130,11 +130,20 @@ export function currentPeriodFirst() {
 
 export async function readCashResult(tx: DatabaseTransaction, scope: CustomerScope,
   membershipId: string, insuranceOnly = false) {
-  const standaloneInsurance = sql`(${payments}.customer_id = ${memberships.customerId}
-    AND (EXISTS (SELECT 1 FROM app.member_insurance_periods insurance
-      WHERE insurance.organization_id = ${memberships.organizationId}
-        AND insurance.source_period_id = ${membershipPeriods.id} AND insurance.payment_id = ${payments.id}) OR EXISTS (SELECT 1 FROM app.member_fee_payments fee
-      WHERE fee.organization_id = ${memberships.organizationId} AND fee.source_period_id = ${membershipPeriods.id} AND fee.payment_id = ${payments.id})))`;
+  const periodPayments = insuranceOnly ? sql`` : sql`
+      SELECT paid.id AS payment_id, 0 AS rank, paid.recorded_at FROM app.payments AS paid
+      WHERE paid.organization_id = ${memberships.organizationId} AND paid.membership_period_id = ${membershipPeriods.id}
+      UNION ALL`;
+  const cashSource = sql`LATERAL (
+    SELECT candidate.payment_id FROM (${periodPayments}
+      SELECT insurance.payment_id, 1 AS rank, NULL::timestamptz AS recorded_at FROM app.member_insurance_periods AS insurance
+      WHERE insurance.organization_id = ${memberships.organizationId} AND insurance.source_period_id = ${membershipPeriods.id}
+      UNION ALL
+      SELECT fee.payment_id, 1 AS rank, NULL::timestamptz AS recorded_at FROM app.member_fee_payments AS fee
+      WHERE fee.organization_id = ${memberships.organizationId} AND fee.source_period_id = ${membershipPeriods.id}
+    ) AS candidate
+    ORDER BY candidate.rank, candidate.recorded_at, candidate.payment_id LIMIT 1
+  ) AS cash_source`;
   const [row] = await tx.select({
     membership: memberships,
     member: customers,
@@ -158,11 +167,11 @@ export async function readCashResult(tx: DatabaseTransaction, scope: CustomerSco
       eq(membershipPlans.id, memberships.membershipPlanId)))
     .leftJoin(membershipPeriods, and(customerPredicate(scope, membershipPeriods),
       eq(membershipPeriods.membershipId, memberships.id)))
-    .leftJoin(payments, and(eq(payments.organizationId, memberships.organizationId),
-      insuranceOnly ? standaloneInsurance : sql`(${eq(payments.membershipPeriodId, membershipPeriods.id)} OR ${standaloneInsurance})`))
+    .leftJoin(cashSource, sql`true`)
+    .leftJoin(payments, and(eq(payments.organizationId, memberships.organizationId), sql`${payments.id} = cash_source.payment_id`))
     .leftJoin(sites, and(eq(sites.organizationId, memberships.organizationId), eq(sites.id, receiptSiteId())))
     .where(and(customerPredicate(scope, memberships), eq(memberships.id, membershipId)))
-    .orderBy(...currentPeriodFirst(), asc(payments.recordedAt), asc(payments.id))
+    .orderBy(...currentPeriodFirst())
     .limit(1);
   if (!row) throw new CustomerDomainError('NOT_FOUND');
   const { membership, member, site, plan, period, payment, priceChange, offer, insurance, fees, membershipPaid, snapshot } = row;
@@ -178,7 +187,7 @@ export async function readCashResult(tx: DatabaseTransaction, scope: CustomerSco
     ...receiptSnapshotFields(snapshot),
     member: {
       id: member.id, ...publicMemberNames(member),
-      ...(snapshot ? { fullName: snapshot.memberName, firstName: snapshot.memberFirstName ?? '', lastName: snapshot.memberLastName ?? '' } : {}),
+      ...receiptMemberNames(snapshot),
       phone: member.phone, memberNumber: formatMemberNumber(member.memberNumber),
       memberCode: snapshot?.memberCode ?? String(member.memberCode),
     },

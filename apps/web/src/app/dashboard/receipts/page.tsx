@@ -49,6 +49,7 @@ export default async function ReceiptsPage({ searchParams }: {
     }) : undefined,
   ]);
   const failed = receipts && !receipts.ok;
+  const showReceipts = search !== undefined || (q !== "" && (/^\d+$/.test(q) || !canReadMembers(organization)));
   if (failed && receipts.failure === "forbidden") return <Unavailable denied />;
   return <WorkspaceShell organization={organization} workspace={receipts?.ok ? receipts.workspace : members?.ok ? members.workspace : undefined}>
     <section lang="fr-MA" className="space-y-4">
@@ -60,27 +61,27 @@ export default async function ReceiptsPage({ searchParams }: {
         </label>
         <Button type="submit">Rechercher</Button>
       </form>
-      {search || q ? <section className="min-w-0 space-y-3">
+      {showReceipts ? <section className="min-w-0 space-y-3">
         <h2 className="font-semibold">{memberId ? "Reçus du membre" : "Reçu par numéro"}</h2>
         {failed ? <p role="alert">Reçu indisponible. Réessayez.</p> :
           !receipts?.ok || receipts.data.items.length === 0 ? <p>Aucun reçu trouvé.</p> :
           receipts.data.items.map(receipt => <article key={receipt.receiptNumber} className="min-w-0 space-y-3 rounded-lg border p-4">
             {receipt.cancelledAt ? <p className="font-bold text-danger-foreground">Annulé</p> : null}
-            {memberId ? <Link className="block break-words underline" href={href({number:receipt.receiptNumber})}>
+            {memberId ? <Link prefetch={false} className="block break-words underline" href={href({number:receipt.receiptNumber})}>
               Reçu {receipt.receiptNumber} · {receipt.memberName} · {formatMad(receipt.amountMinor)}
             </Link> : <>
               <h3 className="font-semibold">Reçu d’encaissement n° {receipt.receiptNumber}</h3>
               <p className="whitespace-pre-wrap break-words text-sm">{detailedReceiptText(receipt)}</p>
-              {receipt.replacementNumber ? <Link className="block underline" href={href({number:receipt.replacementNumber})}>Reçu de remplacement {receipt.replacementNumber}</Link> : null}
+              {receipt.replacementNumber ? <Link prefetch={false} className="block underline" href={href({number:receipt.replacementNumber})}>Reçu de remplacement {receipt.replacementNumber}</Link> : null}
               <ReceiptShare receipt={receipt} organizationId={organizationId} />
             </>}
           </article>)}
-        {memberId && receipts?.ok && receipts.data.nextBefore ? <Link className="underline" href={href({memberId,before:receipts.data.nextBefore})}>Reçus précédents</Link> : null}
-      </section> : <p>Indiquez un numéro complet ou recherchez un membre.</p>}
+        {memberId && receipts?.ok && receipts.data.nextBefore ? <Link prefetch={false} className="underline" href={href({memberId,before:receipts.data.nextBefore})}>Reçus précédents</Link> : null}
+      </section> : q ? null : <p>Indiquez un numéro complet ou recherchez un membre.</p>}
       {q && canReadMembers(organization) ? <section className="space-y-2">
         <h2 className="font-semibold">Membres correspondants</h2>
         {members?.ok ? members.data.items.length ? members.data.items.map(member =>
-          <Link key={member.id} className="block break-words rounded border p-3 underline" href={href({memberId:member.id})}>
+          <Link prefetch={false} key={member.id} className="block break-words rounded border p-3 underline" href={href({memberId:member.id})}>
             {memberFullName(member)} · {member.memberCode}
           </Link>) : <p>Aucun membre trouvé.</p> : <p role="alert">Recherche de membres indisponible.</p>}
       </section> : null}
@@ -91,6 +92,6 @@ export default async function ReceiptsPage({ searchParams }: {
 function Unavailable({ denied = false }: { denied?: boolean }) {
   return <><WorkspaceScopeClear /><AppScreen lang="fr-MA" eyebrow={APP_EYEBROW}
     title={denied ? "Accès refusé" : "Reçus indisponibles"} width="wide">
-    <Link href="/dashboard">Retour au tableau de bord</Link>
+    <Link prefetch={false} href="/dashboard">Retour au tableau de bord</Link>
   </AppScreen></>;
 }

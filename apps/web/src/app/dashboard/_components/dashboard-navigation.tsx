@@ -1,7 +1,6 @@
 import {
   BadgeCheck,
   Banknote,
-
   Building2,
   CalendarClock,
   CalendarX,
@@ -11,6 +10,7 @@ import {
   LayoutDashboard,
   Megaphone,
   MessageCircle,
+  ReceiptText,
   ShieldCheck,
   Store,
   Tag,
@@ -39,7 +39,7 @@ const NAV_ICONS: Record<DashboardNavKey, LucideIcon> = {
   promotions: Tag,
   deadlines: CalendarClock,
   payments: Banknote,
-  receipts: IdCard,
+  receipts: ReceiptText,
   sites: Building2,
   staff: UserRound,
   announcements: Megaphone,

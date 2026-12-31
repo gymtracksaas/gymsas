@@ -22,6 +22,10 @@ export function receiptSnapshotFields(row: Record<string,unknown>) {
     ...(typeof namesCopiedOn === "string" ? { namesCopiedOn } : {}) };
 }
 
+export function receiptMemberNames(snapshot: ReceiptSnapshot | undefined) {
+  return snapshot ? { fullName: snapshot.memberName, firstName: snapshot.memberFirstName ?? snapshot.memberName, lastName: snapshot.memberLastName ?? "" } : {};
+}
+
 export function parseReceiptSnapshot(value: unknown): ReceiptSnapshot {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw Error("Invalid receipt snapshot");
   const row = value as Record<string,unknown>;

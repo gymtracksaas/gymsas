@@ -204,19 +204,19 @@ export const exportFiles: readonly ExportFile[] = [
     columns: ['Référence', 'Numéro de reçu', 'Reçu le', 'Enregistré le', 'Site', 'Matricule', 'Nom complet', 'Période du', 'Période au', 'Montant', 'Montant net',
       'Devise', 'Moyen', 'Encaissé par', 'État', 'Annulé le', 'Annulé par', 'Motif d’annulation', 'Motif de date',
       'Remplace le paiement', 'Remplacé par le paiement', 'Prix d’origine', 'Prix final', 'Motif du prix',
-      'Promotion', 'Prix normal', 'Réduction', 'Salle sur reçu', 'Formule sur reçu', 'Noms repris le'],
+      'Promotion', 'Prix normal', 'Réduction', 'Salle sur reçu', 'Formule sur reçu', 'Encaisseur sur reçu', 'Noms repris le'],
     rows: (organizationId) => sql`
       SELECT ${cells(sql`payment.id`, sql`receipt.receipt_number::text`, moment(sql`payment.received_at`, sql`site.timezone`), moment(sql`payment.recorded_at`, sql`site.timezone`),
         sql`COALESCE(receipt.site_name,site.name)`,sql`COALESCE(receipt.member_code,member.member_code)`,sql`COALESCE(receipt.member_name,member.full_name)`,
         sql`COALESCE(receipt.period_start,period.starts_on)`,sql`COALESCE(receipt.period_end,period.ends_on_exclusive-1)`, mad(sql`payment.amount_minor`),
         sql`CASE WHEN reversal.payment_id IS NULL THEN ${mad(sql`payment.amount_minor`)} ELSE '0,00' END`,
-        sql`payment.currency`, choice(sql`payment.method`, { cash: 'Espèces' }), sql`COALESCE(receipt.collector_name,collector.name)`,
+        sql`payment.currency`, choice(sql`payment.method`, { cash: 'Espèces' }), sql`COALESCE(collector.name,receipt.collector_name)`,
         sql`CASE WHEN reversal.payment_id IS NULL THEN 'Valide' ELSE 'Annulé' END`,
         moment(sql`reversal.reversed_at`, sql`site.timezone`), sql`reverser.name`, sql`reversal.reason`, sql`payment.backdate_reason`,
         sql`replaced.replaces_payment_id`, sql`replacement.payment_id`,
         mad(sql`payment.original_price_minor`), mad(sql`payment.changed_price_minor`), sql`payment.price_change_reason`,
         sql`period.offer_name`, mad(sql`period.normal_price_minor`), mad(sql`(period.normal_price_minor - period.price_minor)`),
-        sql`receipt.gym_name`,sql`receipt.plan_name`,sql`receipt.names_copied_on`)}
+        sql`receipt.gym_name`,sql`receipt.plan_name`,sql`receipt.collector_name`,sql`receipt.names_copied_on`)}
       FROM app.payments AS payment
       LEFT JOIN app.payment_receipts receipt ON receipt.organization_id=payment.organization_id AND receipt.payment_id=payment.id
       LEFT JOIN app.membership_periods AS period
@@ -226,7 +226,7 @@ export const exportFiles: readonly ExportFile[] = [
       JOIN app.sites AS site ON site.organization_id = payment.organization_id AND site.id = payment.collected_site_id
       LEFT JOIN app.payment_reversals AS reversal
         ON reversal.organization_id = payment.organization_id AND reversal.payment_id = payment.id
-      LEFT JOIN ${people(organizationId)} AS collector ON receipt.payment_id IS NULL AND collector.auth_user_id = payment.recorded_by_auth_user_id
+      LEFT JOIN ${people(organizationId)} AS collector ON collector.auth_user_id = payment.recorded_by_auth_user_id
       LEFT JOIN app.payment_replacements AS replaced
         ON replaced.organization_id = payment.organization_id AND replaced.payment_id = payment.id
       LEFT JOIN app.payment_replacements AS replacement

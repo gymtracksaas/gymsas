@@ -479,7 +479,7 @@ Forms ask before discarding typed values, through
 ## Messages WhatsApp
 
 - **Messages WhatsApp**, in **Administration**, is for the Owner only. It makes one read. It lists five messages: **Bienvenue**, **Fin d’abonnement proche**,
-  **Invitation à revenir**, **Paiement à régler** and **Reçu**. The insurance message arrives with insurance (#832).
+  **Invitation à revenir**, **Paiement à régler** and **Reçu**. The insurance reminder in the Members list has a fixed text in the three languages.
 - Each message has one text per language. Buttons insert the allowed details at the cursor. The preview uses an invented member and the
   same filling as the popup. `member-message/message-templates.ts` owns the default texts’ rules, which must equal those of the API.
 - A receipt has **Début du message** and **Fin du message (facultatif)**. Say that the amount, dates and number are always added.
@@ -503,6 +503,17 @@ Forms ask before discarding typed values, through
 - Five days before a paid subscription ends, and after it ends, the Owner sees a short dismissible reminder banner at the top of the Dashboard (in addition to one notification in the bell). Dismissing the banner hides it for the current local day in the gym's time zone; it returns the next day until renewed. Non-owners never see the page, price, or reminder, and gym operations are never blocked.
 
 - When adding or returning a member hits the plan limit (`MEMBER_LIMIT_REACHED`), the form keeps all typed fields intact and opens **Limite atteinte**. Owners see unpaid members with their last payment date, can archive a selection in one batch to free places, or follow the link to **Mon abonnement** to contact GymTrack. Non-owners never see other members or counts; they see a short French notice and **Prévenir le propriétaire**, which sends one notification per day.
+
+## Insurance
+
+- **Assurance** is a card of **Ma salle**, off by default. Type, price and conditions appear only when it is on, with an example date
+  for each type. A refused price is announced, linked to its field and focused.
+- While insurance is off, a member without any insurance record shows nothing about insurance, in the search, the list and the profile.
+- Insurance alone can be collected when the member is not insured, and during the last 30 days of the current one: the new one starts the day after.
+- The insurance quote keeps the chosen promotion. When the payment or the price changes after it, its total is hidden and the button reads
+  **Vérifier le nouveau total** until the API answers again.
+- **Paiements** on the profile lists insurance paid alone as **Assurance seule**, and shows the insurance part of a combined payment.
+- The status describes today. An insurance paid in advance reads **Assurée à partir du …** until its first day.
 
 ## Gym data export
 

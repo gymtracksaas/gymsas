@@ -1,4 +1,5 @@
-import { formatMad, formatSignedMad, formatSiteDate, formatSiteDateTime } from "../../../lib/format.ts";
+import { formatMad, formatSignedMad, formatSiteDate, formatSiteDateTime, MOROCCO_TIME_ZONE } from "../../../lib/format.ts";
+import { parseReceiptSnapshot } from "../deadlines/receipt-number.ts";
 import { receiptWords, type MessageLanguage } from "../_components/member-message/texts.ts";
 import { detailedReceiptEnglish } from "../_components/member-message/english.ts";
 
@@ -54,8 +55,7 @@ export function parseDetailedReceipt(value: unknown) {
     throw Error("Invalid receipt total");
   const replacementNumber = row.replacementNumber;
   if (replacementNumber !== null && !isReceiptNumber(replacementNumber)) throw Error("Invalid replacement");
-  const timezone = string(row.timezone);
-  new Intl.DateTimeFormat("fr-MA",{timeZone:timezone});
+  const timezone = new Intl.DateTimeFormat("fr-MA",{timeZone:string(row.timezone)}).resolvedOptions().timeZone;
   return {
     receiptNumber: row.receiptNumber, memberId: string(row.memberId), paymentId: string(row.paymentId),
     memberName: string(row.memberName), memberCode: nullable(row.memberCode), gymName: string(row.gymName),
@@ -69,6 +69,18 @@ export function parseDetailedReceipt(value: unknown) {
 }
 
 export type DetailedReceipt = ReturnType<typeof parseDetailedReceipt>;
+
+export function immediateReceipt(snapshot: unknown, payment: {
+  memberId: string; paymentId: string; amountMinor: string; recordedAt: unknown; receivedAt: unknown;
+  lines: ReadonlyArray<Pick<DetailedReceipt["lines"][number], "kind" | "label" | "quantity" | "unitMinor" | "amountMinor"> & { startsOn?: string; endsOn?: string | null }>;
+}): { detail?: DetailedReceipt } {
+  if (!snapshot) return {};
+  return { detail: parseDetailedReceipt({
+    ...parseReceiptSnapshot(snapshot), ...payment, timezone: MOROCCO_TIME_ZONE,
+    membershipPaid: false, cancelledAt: null, replacementNumber: null, phone: null,
+    lines: payment.lines.map(line => ({ startsOn: null, endsOn: null, ...line })),
+  }) };
+}
 
 export function receiptPageValidator(search: { number?: string; memberId?: string; before?: string }) {
   return (value: unknown) => {

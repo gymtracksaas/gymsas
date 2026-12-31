@@ -40,7 +40,7 @@ export function checkoutCapabilities(organization: MeContextOrganization): Check
 }
 
 type CheckoutPeriodTarget = Pick<Deadline, "periodId" | "name" | "memberCode" | "memberNumber" | "site"> & Partial<Pick<Deadline, "membershipId" | "phone">>;
-export type CorrectionTarget = { paymentId: string; amountMinor: string; cancelled: boolean };
+export type CorrectionTarget = { paymentId: string; receiptNumber?: string; amountMinor: string; cancelled: boolean };
 export type CheckoutTask =
   | { kind: "code" }
   | { kind: "cash"; row: CheckoutPeriodTarget }

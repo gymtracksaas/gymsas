@@ -38,16 +38,19 @@ RETURNS TABLE(receipt jsonb) LANGUAGE sql STABLE SECURITY DEFINER SET search_pat
       ) OR (EXISTS (SELECT 1 FROM app.staff_role_permissions permission WHERE permission.staff_role_id=staff.custom_role_id AND permission.permission_key='payments.read')
         AND EXISTS (SELECT 1 FROM app.staff_role_permissions permission WHERE permission.staff_role_id=staff.custom_role_id AND permission.permission_key='periods.read')))
   ), selected AS MATERIALIZED (
-    SELECT saved.* FROM app.payment_receipts saved
-    JOIN app.customers current_member ON current_member.organization_id=saved.organization_id AND current_member.id=saved.member_id
-    CROSS JOIN actor
-    WHERE saved.organization_id=p_organization_id AND p_limit BETWEEN 1 AND 26
-      AND num_nonnulls(p_number,p_member_id)=1
-      AND (actor.role='owner' OR saved.collected_site_id=ANY(actor.sites))
-      AND ((p_number >= 100 AND p_before IS NULL AND saved.receipt_number=p_number) OR
-        (p_member_id=saved.member_id AND actor.can_read_members AND (actor.role='owner' OR current_member.site_id=ANY(actor.sites))
-          AND (p_before IS NULL OR p_before>=100 AND saved.receipt_number<p_before)))
-    ORDER BY saved.receipt_number DESC LIMIT least(greatest(COALESCE(p_limit,0),0),26)
+    (SELECT saved.* FROM app.payment_receipts saved CROSS JOIN actor
+      WHERE saved.organization_id=p_organization_id AND saved.receipt_number=p_number AND p_number>=100
+        AND p_member_id IS NULL AND p_before IS NULL AND p_limit BETWEEN 1 AND 26
+        AND (actor.role='owner' OR saved.collected_site_id=ANY(actor.sites)))
+    UNION ALL
+    (SELECT saved.* FROM app.payment_receipts saved CROSS JOIN actor
+      WHERE saved.organization_id=p_organization_id AND saved.member_id=p_member_id
+        AND saved.receipt_number<=COALESCE(p_before-1,9223372036854775807)
+        AND p_number IS NULL AND p_limit BETWEEN 1 AND 26 AND actor.can_read_members
+        AND (actor.role='owner' OR (saved.collected_site_id=ANY(actor.sites) AND EXISTS (
+          SELECT 1 FROM app.customers current_member WHERE current_member.organization_id=p_organization_id
+            AND current_member.id=p_member_id AND current_member.site_id=ANY(actor.sites))))
+      ORDER BY saved.receipt_number DESC LIMIT least(greatest(COALESCE(p_limit,0),0),26))
   )
   SELECT jsonb_build_object(
     'receiptNumber',saved.receipt_number::text,'paymentId',saved.payment_id,'memberId',saved.member_id,

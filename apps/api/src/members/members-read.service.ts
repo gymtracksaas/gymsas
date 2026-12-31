@@ -23,7 +23,7 @@ import {
 } from '../member-reminders/member-reminders.js';
 import { feeHistoryColumn, type FeeHistory } from '../fees/fee-history.js';
 import { feeDecisionColumn } from '../fees/fee-collection.js';
-import { insuranceSummaryColumn, insuranceHistoryColumn, insuranceDuePredicate, type InsuranceHistory, type WithInsuranceSummary } from '../insurance/insurance-read.js';
+import { insuranceSummaryColumn, insuranceHistoryColumn, insuranceDuePredicate, insuranceEnabledColumn, type InsuranceHistory, type WithInsuranceSummary } from '../insurance/insurance-read.js';
 import { memberArchived } from './member-archive.js';
 import { requireMemberSite } from './member-site-access.js';
 import { memberPageQuery, showsFirstPageOnly, type MemberMatchReason } from './member-search.js';
@@ -61,7 +61,7 @@ export class MembersReadService {
     user: AuthenticatedUser,
     input: () => { organizationId: string; query: MemberQuery },
     budget?: IdentityReadBudget,
-  ): Promise<Page<Member & { matchReason?: MemberMatchReason } & WithMembershipSummary & WithInsuranceSummary> & { autoArchive?: true }> {
+  ): Promise<Page<Member & { matchReason?: MemberMatchReason } & WithMembershipSummary & WithInsuranceSummary> & { autoArchive?: true; insuranceEnabled?: true }> {
     try {
       return await this.credentialGate.withAllowedIdentityRead(user, async (tx) => {
         const { organizationId, query } = input();
@@ -96,16 +96,18 @@ export class MembersReadService {
         const rows = await memberPageQuery(tx, filters, query, {
           ...(summary ? { membershipSummary: membershipSummaryColumn() } : {}),
           ...(insurance ? { insuranceSummary: insuranceSummaryColumn() } : {}),
+          ...(query.include === 'membership-summary' ? { insuranceEnabled: insuranceEnabledColumn() } : {}),
           forPanel: query.include === 'search',
         });
         const hasMore = !firstPageOnly && rows.length > query.limit;
-        const items = rows.slice(0, query.limit).map(({ membershipSummary, insuranceSummary, matchReason, ...member }) => ({
+        const items = rows.slice(0, query.limit).map(({ membershipSummary, insuranceSummary, insuranceEnabled: _insuranceEnabled, matchReason, ...member }) => ({
           ...toMember(member),
           ...(matchReason === null ? {} : { matchReason }),
           ...(summary ? { membershipSummary } : {}),
           ...(insurance && insuranceSummary !== null ? { insuranceSummary } : {}),
         }));
-        return { items, limit: query.limit, offset: query.offset, hasMore, ...autoArchive };
+        return { items, limit: query.limit, offset: query.offset, hasMore, ...autoArchive,
+          ...(rows.some((row) => row.insuranceEnabled === true) ? { insuranceEnabled: true } : {}) };
       }, budget);
     } catch (error) {
       if (error instanceof CredentialGateReadException) throw error;
@@ -150,7 +152,7 @@ export class MembersReadService {
   }
 
   private async findMember(tx: DatabaseTransaction, scope: CustomerScope, memberId: string, readsSummary: boolean, readsInsurance: boolean, insuranceAfterId: string | undefined, feeAfterId: string | undefined):
-    Promise<Member & WithMembershipSummary & WithInsuranceSummary & { insuranceHistory?: InsuranceHistory; insuranceEnabled?: boolean; feeHistory?: FeeHistory; feesAvailable?: boolean }> {
+    Promise<Member & WithMembershipSummary & WithInsuranceSummary & { insuranceHistory?: InsuranceHistory; insuranceDue?: true; feeHistory?: FeeHistory; feesAvailable?: boolean }> {
     const chosen = and(customerPredicate(scope, customers), eq(customers.id, memberId));
     if (!readsSummary && !readsInsurance) {
       const [row] = await tx.select().from(customers).where(chosen);
@@ -163,13 +165,12 @@ export class MembersReadService {
       feeHistory: readsInsurance ? feeHistoryColumn(feeAfterId) : sql<null>`NULL::jsonb`,
       feeDecision: readsInsurance ? feeDecisionColumn(customers.organizationId, customers.siteId, customers.id) : sql<null>`NULL::jsonb`,
       insuranceHistory: readsInsurance ? insuranceHistoryColumn(insuranceAfterId, scope.role === 'owner') : sql<null>`NULL::jsonb`,
-      insuranceEnabled: readsInsurance ? sql<boolean>`EXISTS (SELECT 1 FROM app.organization_insurance_settings insurance
-        WHERE insurance.organization_id = customers.organization_id AND insurance.enabled)` : sql<null>`NULL::boolean` })
+      insuranceDue: readsInsurance ? insuranceDuePredicate() : sql<null>`NULL::boolean` })
       .from(customers).where(chosen);
     if (!row) throw new CustomerDomainError('NOT_FOUND');
     return { ...toMember(row.customer), ...(readsSummary ? { membershipSummary: row.membershipSummary } : {}),
       ...(readsInsurance && row.feeHistory ? { feeHistory: row.feeHistory, feesAvailable: row.feeDecision?.candidates.some(fee => fee.repeatable || !fee.paid) === true } : {}),
-      ...(readsInsurance && row.insuranceSummary !== null && row.insuranceHistory !== null ? { insuranceSummary: row.insuranceSummary, insuranceHistory: row.insuranceHistory, ...(row.insuranceEnabled === true ? { insuranceEnabled: true } : {}) } : {}) };
+      ...(readsInsurance && row.insuranceSummary !== null && row.insuranceHistory !== null ? { insuranceSummary: row.insuranceSummary, insuranceHistory: row.insuranceHistory, ...(row.insuranceDue === true ? { insuranceDue: true } : {}) } : {}) };
   }
 
   async lastReminderForRequest(

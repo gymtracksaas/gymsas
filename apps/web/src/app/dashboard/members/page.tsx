@@ -230,13 +230,13 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
               </NativeSelect>
             </div>
           ) : null}
-          <div className="flex min-w-36 flex-1 flex-col gap-1.5">
+          {insurance === "due" || result.data.insuranceEnabled ? <div className="flex min-w-36 flex-1 flex-col gap-1.5">
             <Label htmlFor="member-insurance">Assurance</Label>
             <NativeSelect defaultValue={insurance} id="member-insurance" name="insurance">
               <option value="">Tous</option>
               <option value="due">À renouveler / non payée</option>
             </NativeSelect>
-          </div>
+          </div> : null}
           {clearHref ? (
             <div className="basis-full">
               <Link data-clear-filters className={workspaceLinkClass} href={clearHref} prefetch={false}>

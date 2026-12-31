@@ -1,7 +1,7 @@
 "use server";
 
-import { parseReceiptSnapshot, receiptNumberField } from '../deadlines/receipt-number';
-import { type DetailedReceipt, parseDetailedReceipt } from "../receipts/contracts";
+import { receiptNumberField } from '../deadlines/receipt-number';
+import { type DetailedReceipt, immediateReceipt } from "../receipts/contracts";
 import { requestCustomerApi } from "@/lib/api/customer-api";
 import { validCalendarDate } from "../../../lib/api/timestamp";
 import { canCollectCash } from "../deadlines/contracts";
@@ -46,12 +46,10 @@ export async function collectInsurance(org: string, memberId: string, siteId: st
           throw new Error("Invalid insurance receipt");
         }
         const insurance = details(receipt, receipt.amountMinor);
-        const detail = receipt.receiptSnapshot ? parseDetailedReceipt({
-          ...parseReceiptSnapshot(receipt.receiptSnapshot), memberId,paymentId:receipt.paymentId,amountMinor:insurance.amountMinor,
-          recordedAt:receipt.recordedAt,receivedAt:receipt.recordedAt,timezone:"Africa/Casablanca",membershipPaid:false,
-          cancelledAt:null,replacementNumber:null,phone:null,
-          lines:[{kind:"insurance",label:"Assurance",quantity:1,unitMinor:insurance.amountMinor,amountMinor:insurance.amountMinor,startsOn:insurance.startsOn,endsOn:insurance.endsOn}],
-        }) : undefined;
+        const { detail } = immediateReceipt(receipt.receiptSnapshot, {
+          memberId, paymentId: receipt.paymentId, amountMinor: insurance.amountMinor, recordedAt: receipt.recordedAt, receivedAt: receipt.recordedAt,
+          lines: [{ kind: "insurance", label: "Assurance", quantity: 1, unitMinor: insurance.amountMinor, amountMinor: insurance.amountMinor, startsOn: insurance.startsOn, endsOn: insurance.endsOn }],
+        });
         return { receipt: { ...insurance, paymentId: receipt.paymentId, recordedAt: receipt.recordedAt, ...receiptNumberField(receipt.receiptNumber), ...(detail ? {detail} : {}) } };
       }
       if (row.status === "covered" || row.status === "disabled" || row.status === "unavailable") return { status: row.status };

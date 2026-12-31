@@ -6,7 +6,9 @@ import { ReceiptShare } from "../../receipts/receipt-share";
 import { detailedReceiptText } from "../../receipts/contracts";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { currentSessionRevision } from "@/lib/auth/session-revision";
 import { formatMad } from "@/lib/format";
+import { markDashboardDataChanged } from "@/lib/view-data/route-freshness";
 import { FeeChoice, useFeeChoice } from "../../_components/fee-choice";
 import type { FeeFields } from "../../_lib/fee-confirmation";
 import { collectFees, type FeeAnswer } from "../fee-actions";
@@ -15,7 +17,7 @@ export function CollectFees({ organizationId, memberId, siteId, cashPinRequired 
   organizationId: string; memberId: string; siteId: string; cashPinRequired: boolean;
 }) {
   const router = useRouter();
-  const [key] = useState(() => crypto.randomUUID());
+  const [key, setKey] = useState(() => crypto.randomUUID());
   const [answer, setAnswer] = useState<FeeAnswer>();
   const [notice, setNotice] = useState("");
   const [pin, setPin] = useState("");
@@ -37,11 +39,19 @@ export function CollectFees({ organizationId, memberId, siteId, cashPinRequired 
           if ("code" in result && result.code === "CASH_CODE_REQUIRED") setPinFallback(true);
           return;
         }
-        setAnswer(result.data); setNotice(""); setLocked(undefined);
+        setNotice(quote && "feeConfirmation" in result.data ? "Les frais ont changé. Rien n’a été encaissé. Vérifiez votre choix." : "");
+        if ("receipt" in result.data) markDashboardDataChanged({ sessionRevision: currentSessionRevision(), organizationId });
+        setAnswer(result.data); setLocked(undefined);
       } catch {
         setLocked(fields); setNotice("Résultat non confirmé. Réessayez avec la même demande.");
       }
     });
+  }
+  function finish() {
+    setKey(crypto.randomUUID());
+    setAnswer(undefined);
+    choice.clear();
+    router.refresh();
   }
   return <section aria-label="Encaisser des frais" className="space-y-2 rounded-lg border p-3">
     {receipt ? <div role="status" className="space-y-1 text-sm">
@@ -52,7 +62,7 @@ export function CollectFees({ organizationId, memberId, siteId, cashPinRequired 
         <p className="whitespace-pre-wrap break-words">{detailedReceiptText(receipt.detail)}</p>
         <ReceiptShare organizationId={organizationId} receipt={receipt.detail} immediate />
       </> : null}
-      <Button type="button" size="operational" onClick={() => router.refresh()}>Terminer</Button>
+      <Button type="button" size="operational" onClick={finish}>Terminer</Button>
     </div> : <>
       {quote && <FeeChoice choice={choice} canCollect disabled={pending || !!locked} />}
       {quote?.choices.length === 0 ? <p>Aucun frais disponible.</p> : null}

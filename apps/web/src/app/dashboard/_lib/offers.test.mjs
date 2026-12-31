@@ -8,6 +8,7 @@ import { parseMembershipChanged } from "./membership-creation.ts";
 import { offersField, onlyOffersChanged, postedOffer, sameOffers, selectOffer } from "./offers.ts";
 
 const { OfferChoiceField } = await import("../_components/offer-choice.tsx");
+const { extrasSubmitLabel, InsuranceChoice } = await import("../_components/insurance-choice.tsx");
 const { MembershipChangedNotice } = await import("../_components/quote-detail.tsx");
 const id = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const quote = (totalMinor, letter) => ({
@@ -102,4 +103,31 @@ test("the notice says whether the offer or the plan changed", () => {
   assert.match(words(createElement(MembershipChangedNotice, { change, offerOnly: true })), /La promotion a changé pendant la saisie\./);
   assert.match(words(createElement(MembershipChangedNotice, { change })), /La formule a changé pendant la saisie\./);
   assert.match(words(createElement(MembershipChangedNotice, { change, total: "987.00" })), /Prix actuel : 987,00\sMAD/, "the notice follows the offer that staff select after it");
+});
+
+test("an insurance quote keeps the chosen promotion and says what is added", () => {
+  const insured = { ...change, quote: second.quote, offerId: second.id, offers: [best, second], insuranceConfirmation: { version: "x" } };
+  assert.deepEqual(selectOffer(plan, insured, undefined), { offers: [best, second], offer: second, quote: second.quote });
+  const text = words(createElement(MembershipChangedNotice, { change: insured }));
+  assert.match(text, /Une assurance est proposée avec cet abonnement\. Rien n’a été enregistré\./);
+  assert.doesNotMatch(text, /a changé pendant la saisie/);
+});
+
+test("the insurance total is hidden once the payment or the price changed after the quote", () => {
+  const current = { insurance: { required: true, selected: true, kind: "yearly", priceMinor: "10000", startsOn: "2026-12-01", endsOn: "2027-11-30" },
+    quote: { version: "x", totalMinor: "25000", lines: [] }, version: "x" };
+  const fee = { choices: [], quantities: {}, totalMinor: "0", selected: false, pick() {} };
+  const choice = (outdated, more = {}) => ({ current, outdated, basis: { payment: "cash", amount: "150.00" }, fee, insuranceSelected: true, selected: true, pick() {}, ...more });
+  const shown = (outdated) => words(createElement(InsuranceChoice, { canCollect: true, choice: choice(outdated) }));
+  assert.match(shown(false), /À encaisser maintenant : 250,00\sMAD/);
+  assert.match(shown(true), /le total sera recalculé avant l’encaissement/);
+  assert.doesNotMatch(shown(true), /250,00/);
+  const casier = { id: id(7), name: "Casier", priceMinor: "3000", required: false, repeatable: true, noPayment: false };
+  const paidFee = { ...fee, choices: [casier], quantities: { [casier.id]: 2 }, totalMinor: "6000", selected: true };
+  assert.match(extrasSubmitLabel(choice(false, { fee: paidFee })), /Encaisser · 310,00\sMAD/);
+  assert.match(extrasSubmitLabel(choice(false, { fee: paidFee, current: undefined, insuranceSelected: false })), /210,00\sMAD/);
+  assert.match(extrasSubmitLabel(choice(false, { fee: paidFee, current: undefined, insuranceSelected: false, basis: { payment: "later", amount: "150.00" } })), /Encaisser · 60,00\sMAD/);
+  assert.equal(extrasSubmitLabel(choice(true, { fee: paidFee })), "Vérifier le nouveau total");
+  assert.equal(extrasSubmitLabel(choice(false, { current: undefined, insuranceSelected: false, selected: false })), null);
+  assert.match(words(createElement(MembershipChangedNotice, { change: { ...change, feeConfirmation: { version: "x", choices: [casier] } } })), /Des frais sont proposés avec cet abonnement\. Rien n’a été enregistré\./);
 });

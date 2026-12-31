@@ -39,6 +39,13 @@ export function parseFeeConfirmation(value: unknown): FeeConfirmation {
   return { choices, version: row.version };
 }
 
+export function feeQuantities(choices: readonly FeeChoice[], picked: Readonly<Record<string, number>>): Record<string, number> {
+  return Object.fromEntries(choices.map(fee => {
+    const quantity = Math.max(picked[fee.id] ?? 0, fee.required ? 1 : 0);
+    return [fee.id, fee.repeatable ? quantity : Math.min(quantity, 1)];
+  }));
+}
+
 export function postedFees(data: FormData): FeeFields | null {
   const input = data.get("feeSelections");
   if (input === null) return {};

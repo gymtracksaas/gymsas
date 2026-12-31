@@ -1114,6 +1114,7 @@ describe('telemetry trace trust boundary', () => {
       ['web.staff.deactivate', 'POST', '/staff/:id/deactivate'],
       ['web.closures.preview', 'POST', '/closures/preview'],
       ['web.offers', 'GET', '/offers'],
+      ['web.receipts', 'GET', '/receipts'],
       ['web.offers.state', 'PUT', '/offers/:offerId/state'],
       ['web.admin.write', 'POST', '/v1/admin/organizations/example/approve'],
       ['web.credentials.change', 'POST', '/v1/me/password-change'],

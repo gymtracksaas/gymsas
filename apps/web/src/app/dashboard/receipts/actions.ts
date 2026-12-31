@@ -11,7 +11,8 @@ export async function refreshReceipt(organizationId: string, number: string) {
     path: "/receipts?number=" + encodeURIComponent(number), organizationId,
     authorizeOrganization: canFindReceipts, validateResponse: receiptPageValidator({ number }),
   });
-  return result.ok ? result.data.items[0] ?? null : null;
+  if (result.ok) return { receipt: result.data.items[0] ?? null };
+  return result.failure === "forbidden" ? { receipt: null } : null;
 }
 
 export async function receiptRecipient(organizationId: string, memberId: string) {

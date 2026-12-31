@@ -49,6 +49,11 @@ export function decimalFeePrice(value: string): string | null {
   return /^[1-9][0-9]{0,11}$/.test(priceMinor) ? priceMinor : null;
 }
 
+export function feeSubmitLabel(saved: boolean | undefined, chosen: boolean): string {
+  if (saved === undefined || saved === chosen) return "Enregistrer";
+  return chosen ? "Réactiver le frais" : "Arrêter le frais";
+}
+
 export function feePriceText(minor: string): string {
   const digits = minor.padStart(3, "0");
   return `${digits.slice(0, -2)}.${digits.slice(-2)}`;

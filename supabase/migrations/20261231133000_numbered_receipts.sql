@@ -2,7 +2,8 @@ BEGIN;
 SET LOCAL lock_timeout = '5s';
 SET LOCAL statement_timeout = '30s';
 
-LOCK TABLE app.payments IN SHARE ROW EXCLUSIVE MODE;
+LOCK TABLE app.organizations,app.sites,app.customers,app.membership_periods,app.payments,
+  app.member_insurance_periods,app.member_fee_payments IN SHARE ROW EXCLUSIVE MODE;
 
 CREATE TABLE private.organization_receipt_counters (
   organization_id uuid PRIMARY KEY REFERENCES app.organizations(id) ON DELETE RESTRICT,
@@ -72,17 +73,18 @@ INSERT INTO app.payment_receipts (organization_id,payment_id,receipt_number,memb
 SELECT payment.organization_id,payment.id,
   99 + row_number() OVER (PARTITION BY payment.organization_id ORDER BY payment.recorded_at,payment.id),
   member.id,
-  COALESCE(NULLIF(member_change.personal_values->'fullName'->>'from',''),
-    CASE WHEN member_change.personal_values ? 'firstName' OR member_change.personal_values ? 'lastName'
-      THEN NULLIF(btrim(concat_ws(' ',COALESCE(member_change.personal_values->'firstName'->>'from',member.first_name),
-        COALESCE(member_change.personal_values->'lastName'->>'from',member.last_name))),'') END,member.full_name),
-  COALESCE(member_change.personal_values->'firstName'->>'from',member.first_name),
-  COALESCE(member_change.personal_values->'lastName'->>'from',member.last_name),
+  CASE WHEN sold_name.changed IS NULL THEN member.full_name
+    WHEN sold_name.first_name<>'' AND sold_name.last_name<>'' THEN concat_ws(' ',sold_name.first_name,sold_name.last_name)
+    ELSE COALESCE(sold_name.full_name,member.full_name) END,
+  CASE WHEN sold_name.changed IS NULL THEN member.first_name
+    WHEN sold_name.first_name<>'' AND sold_name.last_name<>'' THEN sold_name.first_name END,
+  CASE WHEN sold_name.changed IS NULL THEN member.last_name
+    WHEN sold_name.first_name<>'' AND sold_name.last_name<>'' THEN sold_name.last_name END,
   member.member_code,COALESCE(gym_change.original_name,gym.name),
   site.id,COALESCE(site_change.original_name,site.name),
   COALESCE(NULLIF(btrim(collector.display_name),''),CASE WHEN collector.role='owner' THEN 'Propriétaire' WHEN collector.role='manager' THEN 'Gestionnaire' WHEN collector.id IS NOT NULL THEN 'Assistant' ELSE 'Auteur inconnu' END),
   period.id,CASE WHEN period.id IS NOT NULL THEN COALESCE(plan_change.original_name,line.label,plan.name,'Abonnement') END,
-  period.starts_on,period.ends_on_exclusive-1,COALESCE(period.price_minor=0,false),CURRENT_DATE
+  COALESCE(sold.before_starts_on,period.starts_on),COALESCE(sold.before_ends_on_exclusive,period.ends_on_exclusive)-1,COALESCE(period.price_minor=0,false),CURRENT_DATE
 FROM app.payments payment
 JOIN app.organizations gym ON gym.id=payment.organization_id
 JOIN app.sites site ON site.organization_id=payment.organization_id AND site.id=payment.collected_site_id
@@ -91,18 +93,36 @@ LEFT JOIN LATERAL (SELECT f.source_period_id FROM app.member_fee_payments f WHER
   AND f.payment_id=payment.id AND f.source_period_id IS NOT NULL ORDER BY f.payment_position LIMIT 1) fee ON true
 LEFT JOIN app.membership_periods period ON period.organization_id=payment.organization_id
   AND period.id=COALESCE(payment.membership_period_id,insurance.source_period_id,fee.source_period_id)
+LEFT JOIN LATERAL (SELECT moved.before_starts_on,moved.before_ends_on_exclusive FROM app.site_closure_extension_periods moved
+  JOIN app.site_closure_extensions extension ON extension.organization_id=moved.organization_id AND extension.id=moved.extension_id
+  WHERE moved.organization_id=period.organization_id AND moved.period_id=period.id AND extension.created_at>payment.recorded_at
+  ORDER BY extension.created_at,extension.id LIMIT 1) sold ON true
 JOIN app.customers member ON member.organization_id=payment.organization_id AND member.id=COALESCE(payment.customer_id,period.customer_id)
 LEFT JOIN app.memberships membership ON membership.organization_id=period.organization_id AND membership.id=period.membership_id
 LEFT JOIN app.membership_plans plan ON plan.organization_id=membership.organization_id AND plan.id=membership.membership_plan_id
 LEFT JOIN app.payment_lines line ON line.organization_id=payment.organization_id AND line.payment_id=payment.id AND line.kind='membership'
 LEFT JOIN LATERAL (SELECT staff.id,staff.display_name,staff.role FROM app.staff_memberships staff WHERE staff.organization_id=payment.organization_id
   AND staff.auth_user_id=payment.recorded_by_auth_user_id ORDER BY (staff.revoked_at IS NULL) DESC,staff.created_at DESC,staff.id DESC LIMIT 1) collector ON true
-LEFT JOIN LATERAL (SELECT personal.personal_values FROM private.audit_events event
-  JOIN private.audit_event_personal_values personal ON personal.event_id=event.id
-  WHERE event.organization_id=payment.organization_id AND event.member_id=member.id
-    AND event.history_category='member' AND event.event_type='member.updated' AND event.created_at > payment.recorded_at
-    AND personal.personal_values ?| ARRAY['fullName','firstName','lastName']
-  ORDER BY event.created_at,event.id LIMIT 1) member_change ON true
+LEFT JOIN LATERAL (
+  SELECT true AS changed,
+    (array_agg(NULLIF(btrim(change.names->'fullName'->>'from'),'') ORDER BY change.created_at,change.id)
+      FILTER (WHERE change.names ? 'fullName'))[1] AS full_name,
+    CASE WHEN bool_or(change.names ? 'firstName' AND NOT change.replaced)
+      THEN (array_agg(btrim(change.names->'firstName'->>'from') ORDER BY change.created_at,change.id)
+        FILTER (WHERE change.names ? 'firstName' AND NOT change.replaced))[1]
+      WHEN NOT bool_or(change.replaced) THEN member.first_name END AS first_name,
+    CASE WHEN bool_or(change.names ? 'lastName' AND NOT change.replaced)
+      THEN (array_agg(btrim(change.names->'lastName'->>'from') ORDER BY change.created_at,change.id)
+        FILTER (WHERE change.names ? 'lastName' AND NOT change.replaced))[1]
+      WHEN NOT bool_or(change.replaced) THEN member.last_name END AS last_name
+  FROM (SELECT event.created_at,event.id,personal.personal_values AS names,
+      bool_or(personal.personal_values ? 'fullName') OVER (ORDER BY event.created_at,event.id) AS replaced
+    FROM private.audit_events event
+    JOIN private.audit_event_personal_values personal ON personal.event_id=event.id
+    WHERE event.organization_id=payment.organization_id AND event.member_id=member.id
+      AND event.history_category='member' AND event.event_type='member.updated' AND event.created_at > payment.recorded_at
+      AND personal.personal_values ?| ARRAY['fullName','firstName','lastName']) change
+  HAVING count(*)>0) sold_name ON true
 LEFT JOIN LATERAL (SELECT event.original_name FROM receipt_name_history event WHERE event.organization_id=payment.organization_id
   AND event.resource_id=gym.id AND event.event_type='settings.organization_updated' AND event.created_at>payment.recorded_at
   ORDER BY event.created_at,event.id LIMIT 1) gym_change ON true

@@ -11,7 +11,7 @@ CREATE POLICY insurance_staff_select ON app.organization_insurance_settings FOR 
       AND (staff.role = 'manager' OR EXISTS (
         SELECT 1 FROM app.staff_role_permissions permission
         WHERE permission.staff_role_id = staff.custom_role_id
-          AND permission.permission_key IN ('memberships.create', 'payments.collect')
+          AND permission.permission_key IN ('memberships.create', 'payments.collect', 'members.read')
       ))
       AND EXISTS (
         SELECT 1 FROM app.site_assignments assignment
@@ -112,12 +112,11 @@ BEGIN
   IF NOT FOUND OR policy.kind IS DISTINCT FROM p_kind OR policy.price_minor IS DISTINCT FROM p_price_minor
     OR p_pay_membership IS NULL OR p_payment_id IS NULL OR p_starts_on IS NULL THEN RETURN 'conflict'; END IF;
 
-  IF EXISTS (SELECT 1 FROM app.member_insurance_periods
-    WHERE organization_id = p_organization_id AND customer_id = p_member_id AND cancelled_at IS NULL
-      AND starts_on <= target_day AND (ends_on IS NULL OR ends_on >= target_day)) THEN RETURN 'conflict'; END IF;
   SELECT ends_on INTO previous_end FROM app.member_insurance_periods
     WHERE organization_id = p_organization_id AND customer_id = p_member_id AND cancelled_at IS NULL
       AND starts_on <= target_day ORDER BY starts_on DESC, id DESC LIMIT 1;
+  IF FOUND AND (previous_end IS NULL OR (previous_end >= target_day
+    AND (p_period_id IS NOT NULL OR previous_end > paid_on + 30))) THEN RETURN 'conflict'; END IF;
   expected_start := CASE WHEN previous_end >= paid_on THEN previous_end + 1 ELSE target_day END;
   expected_end := CASE policy.kind
     WHEN 'once' THEN NULL
