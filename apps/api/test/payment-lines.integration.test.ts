@@ -193,18 +193,36 @@ describe('payment lines on real PostgreSQL', () => {
 
   it('shows a receipt in the database only to staff who can read its payment', async () => {
     const gym = await createGym(admin);
-    const [cashier, role, staff] = [randomUUID(), randomUUID(), randomUUID()];
-    await admin`INSERT INTO auth.users(id) VALUES (${cashier})`;
-    await admin`INSERT INTO app.staff_roles(id,organization_id,name,catalog_version) VALUES (${role},${gym.org},'Guichet',1)`;
-    await admin`INSERT INTO app.staff_role_permissions(staff_role_id,permission_key) VALUES (${role},'members.read'),(${role},'payments.collect')`;
-    await admin`INSERT INTO app.staff_memberships(id,organization_id,auth_user_id,role,custom_role_id)
-      VALUES (${staff},${gym.org},${cashier},NULL,${role})`;
-    await admin`INSERT INTO app.site_assignments(organization_id,staff_membership_id,site_id) VALUES (${gym.org},${staff},${gym.casa})`;
-    const [colleague, mine] = [await createPeriod(admin, gym), await createPeriod(admin, gym)];
-    await admin.begin((tx) => payOldWay(tx, gym, colleague.period));
-    const own = await admin.begin((tx) => payOldWay(tx, gym, mine.period, { collector: cashier }));
-    expect(await database.withIdentity(cashier, (tx) => tx.execute(sql`
-      SELECT payment_id FROM app.payment_receipts WHERE organization_id = ${gym.org}::uuid`))).toEqual([{ payment_id: own }]);
+    const hire = async (permissions: readonly string[]) => {
+      const [user, role, staff] = [randomUUID(), randomUUID(), randomUUID()];
+      await admin`INSERT INTO auth.users(id) VALUES (${user})`;
+      await admin`INSERT INTO app.staff_roles(id,organization_id,name,catalog_version) VALUES (${role},${gym.org},${`Role ${role}`},1)`;
+      for (const permission of permissions) {
+        await admin`INSERT INTO app.staff_role_permissions(staff_role_id,permission_key) VALUES (${role},${permission})`;
+      }
+      await admin`INSERT INTO app.staff_memberships(id,organization_id,auth_user_id,role,custom_role_id)
+        VALUES (${staff},${gym.org},${user},NULL,${role})`;
+      await admin`INSERT INTO app.site_assignments(organization_id,staff_membership_id,site_id) VALUES (${gym.org},${staff},${gym.casa})`;
+      return user;
+    };
+    const cashier = await hire(['members.read', 'payments.collect']);
+    const reception = await hire(['members.read']);
+    const [first, second, elsewhere] = [await createPeriod(admin, gym), await createPeriod(admin, gym), await createPeriod(admin, gym, gym.rabat)];
+    const inCasa = [
+      await admin.begin((tx) => payOldWay(tx, gym, first.period)),
+      await admin.begin((tx) => payOldWay(tx, gym, second.period, { collector: cashier })),
+    ];
+    const inRabat = await admin.begin((tx) => payOldWay(tx, gym, elsewhere.period, { site: gym.rabat }));
+    const visible = async (user: string) => {
+      const [row] = await database.withIdentity(user, (tx) => tx.execute<{ receipts: string[]; payments: string[] }>(sql`SELECT
+        to_jsonb(ARRAY(SELECT payment_id::text FROM app.payment_receipts WHERE organization_id = ${gym.org}::uuid ORDER BY 1)) AS receipts,
+        to_jsonb(ARRAY(SELECT id::text FROM app.payments WHERE organization_id = ${gym.org}::uuid ORDER BY 1)) AS payments`));
+      return row;
+    };
+    const everything = [...inCasa, inRabat].sort();
+    expect(await visible(gym.owner)).toEqual({ receipts: everything, payments: everything });
+    expect(await visible(cashier)).toEqual({ receipts: [...inCasa].sort(), payments: [...inCasa].sort() });
+    expect(await visible(reception)).toEqual({ receipts: [], payments: [] });
   });
 
   it('allocates twenty distinct numbers for parallel payments and rolls back a refused payment', async () => {
