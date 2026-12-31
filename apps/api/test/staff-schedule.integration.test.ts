@@ -143,6 +143,12 @@ it('warns of overlapping shifts across sites, retains past shifts after staff le
   expect(row?.result.shifts.find(shift=>shift.seriesId===first)?.overlaps).toMatchObject([{siteName:'Atlas Two',start:'12:00',end:'18:00'}]);
   const [foreign]=await owner(sql`SELECT private.read_staff_schedule_week(${f.rif}::uuid,${f.rifOnly}::uuid,'2027-03-22') AS result`);
   expect(foreign?.result).toBeNull();
+  const managerWeek=async()=>(await harness.database.withIdentity(f.atlasManager,tx=>tx.execute<{result:{shifts:{seriesId:string;overlaps:{siteName:string}[]}[]}}>(sql`SELECT private.read_staff_schedule_week(${f.atlas}::uuid,${f.atlasOne}::uuid,'2027-03-22') AS result`)))[0]?.result.shifts.find(shift=>shift.seriesId===first)?.overlaps;
+  expect(await managerWeek()).toEqual([]);
+  const assignment=randomUUID();
+  await harness.admin`INSERT INTO app.site_assignments(id,organization_id,staff_membership_id,site_id) VALUES(${assignment},${f.atlas},${id(33)},${f.atlasTwo})`;
+  try{expect(await managerWeek()).toMatchObject([{siteName:'Atlas Two'}]);}finally{await harness.admin`DELETE FROM app.site_assignments WHERE id=${assignment}`;}
+
   expect((await owner(sql`SELECT private.create_staff_schedule_shift(${f.atlas}::uuid,${f.atlasOne}::uuid,${id(30)}::uuid,${old}::uuid,'2020-01-06','08:00','16:00',true) AS state`))[0]?.state).toBe('saved');
   await harness.admin`UPDATE app.staff_memberships SET revoked_at=now() WHERE id=${id(30)}`;
   try{

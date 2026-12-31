@@ -80,13 +80,13 @@ function parseSection<T>(value: unknown, parse: (value: unknown) => T): T | null
   }
 }
 
-export type ScheduleToday = {id:string;siteName:string;staffName:string;day:string;start:string;end:string};
+export type ScheduleToday = {id:string;siteName:string;staffName:string;day:string;start:string;end:string;needsReplacement?:boolean};
 function parseScheduleToday(value:unknown): ScheduleToday[] {
  if(!Array.isArray(value)) throw new Error("Invalid schedule");
  return value.map(row=>{
    if(!row||typeof row!=="object"||!["id","siteName","staffName","day","start","end"].every(key=>typeof row[key]==="string"))throw new Error("Invalid schedule");
-   const {id,siteName,staffName,day,start,end}=row;
-   return {id,siteName,staffName,day,start,end};
+   const {id,siteName,staffName,day,start,end,needsReplacement}=row;
+   return {id,siteName,staffName,day,start,end,...(needsReplacement===true?{needsReplacement:true}:{})};
  });
 }
 

@@ -3182,6 +3182,7 @@ components:
               id: { $ref: "#/components/schemas/Uuid" }
               siteName: { type: string }
               staffName: { type: string }
+              needsReplacement: { type: boolean }
               day: { type: string, format: date }
               start: { type: string }
               end: { type: string }
