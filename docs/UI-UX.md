@@ -572,3 +572,7 @@ here. For a changed journey, verify narrow and wide layouts, keyboard operation,
 labels/focus, pending and failure behavior, and each theme the journey supports.
 Record checks not run, including browser or shared-DEV acceptance. A successful
 build does not prove accessibility or a working authenticated journey.
+
+## Ma caisse
+
+Ma caisse is available to collectors at their own sites, separately from the owner's Caisse totals. The phone-first page asks for the actual cash amount before disclosing any expected value; a mismatch requires a note before closure. Opening cash and later additions are never income. A return is authorized by the owner for a collecting person and site, then confirmed by that person. A refused return gives no drawer amount.

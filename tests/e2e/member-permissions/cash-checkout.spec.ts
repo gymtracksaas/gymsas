@@ -1555,11 +1555,11 @@ test("the owner corrects a cancelled payment, then gives back the money of the n
   await active.getByRole("button", { name: "Corriger", exact: true }).click();
   await dialog.getByLabel("Motif de l’annulation").fill("Le membre est parti");
   await dialog.getByRole("button", { name: "Confirmer l’annulation" }).click();
-  await dialog.getByRole("button", { name: "Argent rendu" }).click();
+  await dialog.getByRole("button", { name: "Argent rendu par moi" }).click();
   await expect(dialog.getByLabel("Rendu par").locator("option:checked")).toHaveText("Salma Bennis (vous)");
   await dialog.getByRole("button", { name: "Confirmer l’argent rendu" }).click();
   await expect(dialog.getByText("Argent rendu enregistré.")).toBeVisible();
-  await expect(dialog.getByRole("button", { name: "Argent rendu" }), "a second return is not offered").toHaveCount(0);
+  await expect(dialog.getByRole("button", { name: "Argent rendu par moi" }), "a second return is not offered").toHaveCount(0);
   await dialog.getByRole("button", { name: "Fermer" }).click();
   await expect(page.getByText("À rendre", { exact: false })).toHaveCount(0);
   expect(movements()).toEqual([{ kind: "received", amount: "30000" }, { kind: "returned", amount: "-30000" }]);
@@ -2054,4 +2054,42 @@ test("required and repeatable fees share one cash payment on a phone", async ({ 
   await expect.poll(() => harness.queryRows(`SELECT quantity::int AS quantity, amount_minor::text AS amount FROM app.member_fee_payments WHERE organization_id='${organization}' ORDER BY quantity`))
     .toEqual([{ quantity: 1, amount: "5000" }, { quantity: 2, amount: "6000" }]);
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
+});
+
+test("cash session keeps the count blind on mobile and freezes the counted amount", async ({ page, request, acceptance }, testInfo) => {
+  const { owner } = JOURNEY_FIXTURES;
+  const { harness, auth } = acceptance;
+  const org=randomUUID(),site=randomUUID(),member=randomUUID(),plan=randomUUID(),membership=randomUUID(),period=randomUUID();
+  harness.adminSql(`
+    INSERT INTO app.organizations(id,name,slug,status) VALUES ('${org}','Cash session test','session-${org}','active');
+    INSERT INTO app.staff_memberships(organization_id,auth_user_id,role,display_name) VALUES ('${org}','${owner.userId}','owner','Cash Owner');
+    INSERT INTO app.sites(id,organization_id,name,timezone) VALUES ('${site}','${org}','Cash site','Africa/Casablanca');
+    INSERT INTO app.customers(id,organization_id,site_id,first_name,last_name) VALUES ('${member}','${org}','${site}','Session','Member');
+    INSERT INTO app.membership_plans(id,organization_id,name,duration_months,price) VALUES ('${plan}','${org}','Monthly',1,2400);
+    INSERT INTO app.memberships(id,organization_id,site_id,customer_id,membership_plan_id,start_date,end_date)
+      VALUES ('${membership}','${org}','${site}','${member}','${plan}','2026-12-01','2026-12-31');
+    INSERT INTO app.membership_periods(id,organization_id,site_id,customer_id,membership_id,starts_on,ends_on_exclusive,due_date,price_minor)
+      VALUES ('${period}','${org}','${site}','${member}','${membership}','2026-12-01','2027-01-01','2026-12-01',240000);`);
+  const headers={authorization:"Bearer "+auth.tokenFor(owner),"x-organization-id":org,"idempotency-key":randomUUID()};
+  await page.setViewportSize({width:390,height:844});
+  await signIn(page,owner);
+  await page.goto(`/dashboard/cash-sessions?organization=${org}&site=${site}`);
+  await page.getByLabel("Fond initial (MAD)").fill("100");
+  await page.getByRole("button",{name:"Enregistrer le fond initial"}).click();
+  await expect(page.getByRole("status").filter({hasText:"Fond initial enregistré."})).toBeVisible();
+  const paid=await request.post(LOCAL_API_URL+"/payments",{headers,data:{periodId:period,amountMinor:"240000"}});
+  expect(paid.status()).toBe(201);
+  await page.reload();
+  await expect(page.getByText("Attendu",{exact:true})).toHaveCount(0);
+  await expect(page.getByLabel("Montant compté (MAD)")).toHaveAttribute("inputmode","decimal");
+  await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth-document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
+  await page.getByLabel("Montant compté (MAD)").fill("2400");
+  await page.getByRole("button",{name:"Valider mon comptage"}).click();
+  await expect(page.getByText("Attendu",{exact:true})).toBeVisible();
+  await expect(page.getByLabel("Motif de l’écart")).toBeVisible();
+  await page.getByLabel("Motif de l’écart").fill("Écart constaté");
+  await page.getByRole("button",{name:"Clôturer avec le motif"}).click();
+  await expect(page.getByText("Écart constaté",{exact:true})).toBeVisible();
+  expect(harness.queryRows(`SELECT counted_minor::text,expected_minor::text,note FROM app.cash_sessions WHERE organization_id='${org}'`)).toEqual([{counted_minor:"240000",expected_minor:"250000",note:"Écart constaté"}]);
+  await captureProofScreenshot(page,testInfo,"cash-session-count");
 });

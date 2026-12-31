@@ -827,7 +827,7 @@ paths:
           headers: *cacheHeaders
           content:
             application/json:
-              schema: {$ref: '#/components/schemas/CashSession'}
+              schema: {$ref: '#/components/schemas/CashSessionDetails'}
         default: {$ref: '#/components/responses/Error'}
   /cash-sessions/sites/{siteId}/opening:
     parameters:
@@ -904,6 +904,108 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/CashSession'}
         default: {$ref: '#/components/responses/Error'}
+  /cash-sessions/{sessionId}/adjustments:
+    parameters:
+      - {$ref: '#/components/parameters/Organization'}
+      - {in: path, name: sessionId, required: true, schema: {type: string, format: uuid}}
+    post:
+      operationId: adjustCashSession
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [requestId, action, reason]
+              properties:
+                requestId: {type: string, format: uuid}
+                action: {enum: [added, cancelled_opening, cancelled_addition, contested]}
+                giverId: {type: string, format: uuid}
+                amountMinor: {type: string}
+                relatedId: {type: string, format: uuid}
+                reason: {type: string, minLength: 1, maxLength: 500}
+      responses:
+        '201':
+          description: Recorded state; no expected drawer cash is returned.
+          headers: *cacheHeaders
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CashSessionCommand'}
+        default: {$ref: '#/components/responses/Error'}
+  /cash-sessions/returns/authorize:
+    parameters:
+      - {$ref: '#/components/parameters/Organization'}
+    post:
+      operationId: authorizeDrawerReturn
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [requestId, paymentId, staffMembershipId, siteId, amountMinor]
+              properties:
+                requestId: {type: string, format: uuid}
+                paymentId: {type: string, format: uuid}
+                staffMembershipId: {type: string, format: uuid}
+                siteId: {type: string, format: uuid}
+                amountMinor: {type: string}
+                pin: {$ref: '#/components/schemas/CashCode'}
+      responses:
+        '201':
+          description: Recorded state; no expected drawer cash is returned.
+          headers: *cacheHeaders
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CashSessionCommand'}
+        default: {$ref: '#/components/responses/Error'}
+  /cash-sessions/returns/{authorizationId}/confirm:
+    parameters:
+      - {$ref: '#/components/parameters/Organization'}
+      - {in: path, name: authorizationId, required: true, schema: {type: string, format: uuid}}
+    post:
+      operationId: confirmDrawerReturn
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                openingMinor: {type: string}
+                pin: {$ref: '#/components/schemas/CashCode'}
+      responses:
+        '201':
+          description: Recorded state; no expected drawer cash is returned.
+          headers: *cacheHeaders
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CashSessionCommand'}
+        default: {$ref: '#/components/responses/Error'}
+  /cash-sessions/returns/{authorizationId}/revoke:
+    parameters:
+      - {$ref: '#/components/parameters/Organization'}
+      - {in: path, name: authorizationId, required: true, schema: {type: string, format: uuid}}
+    post:
+      operationId: revokeDrawerReturn
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+      responses:
+        '201':
+          description: Recorded state; no expected drawer cash is returned.
+          headers: *cacheHeaders
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CashSessionCommand'}
+        default: {$ref: '#/components/responses/Error'}
 components:
   securitySchemes:
     bearerAuth: {type: http, scheme: bearer, bearerFormat: JWT}
@@ -975,6 +1077,24 @@ components:
             countedAt: {type: string, format: date-time}
             closedAt: {type: [string, 'null'], format: date-time}
             note: {type: [string, 'null']}
+    CashSessionDetails:
+      type: object
+      required: [state, openingMinor, people, adjustments, ownerSessions, returns]
+      description: Own session projection, with expected cash omitted until the count is saved. Owner sessions and adjustment history are site scoped.
+      properties:
+        state: {enum: [empty, open, counted, closed]}
+        openingMinor: {type: string}
+        people: {type: array, items: {type: object}}
+        adjustments: {type: array, items: {type: object}}
+        ownerSessions: {type: array, items: {type: object}}
+        returns: {type: array, items: {type: object}}
+    CashSessionCommand:
+      type: object
+      required: [state]
+      additionalProperties: false
+      properties:
+        state: {enum: [saved, pending, confirmed, revoked, invalidated, insufficient, needs_opening]}
+        id: {type: string, format: uuid}
     PaymentsPage:
       allOf:
         - {$ref: '#/components/schemas/Page'}

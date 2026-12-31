@@ -275,16 +275,45 @@ export const exportFiles: readonly ExportFile[] = [
   },
   {
     name: 'sessions-de-caisse.csv',
-    columns: ['Session', 'Site', 'Personne', 'Ouverture', 'Fond initial (MAD)', 'Compté (MAD)', 'Attendu (MAD)', 'Clôture', 'Note'],
+    columns: ['Session', 'Site', 'Personne', 'Ouverture', 'Fond initial (MAD)', 'Ajouts nets (MAD)', 'Compté (MAD)', 'Attendu (MAD)', 'Clôture', 'Note'],
     rows: (organizationId) => sql`
       SELECT ${cells(sql`session.id`, sql`site.name`, sql`person.name`, moment(sql`session.opened_at`, sql`site.timezone`),
-        mad(sql`session.opening_minor`), mad(sql`session.counted_minor`), mad(sql`session.expected_minor`),
+        mad(sql`session.opening_minor`), mad(sql`COALESCE((SELECT sum(a.amount_minor) FROM app.cash_session_adjustments a WHERE a.organization_id=session.organization_id AND a.session_id=session.id),0)`), mad(sql`session.counted_minor`), mad(sql`session.expected_minor`),
         moment(sql`session.closed_at`, sql`site.timezone`), sql`session.note`)}
       FROM app.cash_sessions AS session
       JOIN app.sites AS site ON site.organization_id = session.organization_id AND site.id = session.site_id
       LEFT JOIN ${people(organizationId)} AS person ON person.auth_user_id = session.person_auth_user_id
       WHERE session.organization_id = ${organizationId}::uuid
       ORDER BY session.opened_at, session.id`,
+  },
+  {
+    name: 'ajustements-de-caisse.csv',
+    columns: ['Session', 'Site', 'Date', 'Action', 'Montant (MAD)', 'Donneur', 'Enregistré par', 'Motif'],
+    rows: (organizationId) => sql`
+      SELECT ${cells(sql`a.session_id`, sql`site.name`, moment(sql`a.occurred_at`, sql`site.timezone`),
+        choice(sql`a.kind`, { added: 'Ajout', cancelled_opening: 'Fond initial annulé', cancelled_addition: 'Ajout annulé', contested: 'Contesté' }),
+        mad(sql`a.amount_minor`), sql`giver.name`, sql`recorder.name`, sql`a.reason`)}
+      FROM app.cash_session_adjustments a
+      JOIN app.cash_sessions session ON session.organization_id=a.organization_id AND session.id=a.session_id
+      JOIN app.sites site ON site.organization_id=session.organization_id AND site.id=session.site_id
+      LEFT JOIN ${people(organizationId)} AS giver ON giver.auth_user_id=a.giver_auth_user_id
+      LEFT JOIN ${people(organizationId)} AS recorder ON recorder.auth_user_id=a.recorded_by_auth_user_id
+      WHERE a.organization_id=${organizationId}::uuid ORDER BY a.occurred_at,a.id`,
+  },
+  {
+    name: 'autorisations-de-remboursement.csv',
+    columns: ['Paiement', 'Site', 'Personne', 'Autorisé par', 'Autorisé le', 'Montant (MAD)', 'État', 'Terminé le', 'Terminé par'],
+    rows: (organizationId) => sql`
+      SELECT ${cells(sql`a.payment_id`, sql`site.name`, sql`person.name`, sql`author.name`,
+        moment(sql`a.authorized_at`, sql`site.timezone`), mad(sql`a.amount_minor`),
+        choice(sql`a.state`, { pending: 'En attente', confirmed: 'Confirmé', revoked: 'Retiré', invalidated: 'Invalidé' }),
+        moment(sql`a.ended_at`, sql`site.timezone`), sql`ender.name`)}
+      FROM app.cash_return_authorizations a
+      JOIN app.sites site ON site.organization_id=a.organization_id AND site.id=a.site_id
+      LEFT JOIN ${people(organizationId)} AS person ON person.auth_user_id=a.person_auth_user_id
+      LEFT JOIN ${people(organizationId)} AS author ON author.auth_user_id=a.authorized_by_auth_user_id
+      LEFT JOIN ${people(organizationId)} AS ender ON ender.auth_user_id=a.ended_by_auth_user_id
+      WHERE a.organization_id=${organizationId}::uuid ORDER BY a.authorized_at,a.id`,
   },
   {
     name: 'equipe.csv',

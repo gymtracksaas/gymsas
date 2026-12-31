@@ -21,9 +21,13 @@ function nullable(row: Record<string, unknown>, key: string): string | null {
   return row[key] === null ? null : field(row, key);
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
 export function cashSessionResult(raw: unknown): CashSessionResult {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new CustomerDomainError('INTERNAL_ERROR');
-  const row = raw as Record<string, unknown>;
+  if (!isRecord(raw)) throw new CustomerDomainError('INTERNAL_ERROR');
+  const row = raw;
   if (row.state === 'denied') throw new CustomerDomainError('FORBIDDEN');
   if (row.state === 'conflict') throw new CustomerDomainError('BUSINESS_CONFLICT');
   const openingMinor = field(row, 'openingMinor');
@@ -37,4 +41,52 @@ export function cashSessionResult(raw: unknown): CashSessionResult {
     differenceMinor: field(row, 'differenceMinor'), countedAt: field(row, 'countedAt'),
     closedAt: nullable(row, 'closedAt'), note: nullable(row, 'note'),
   };
+}
+
+function object(value: unknown): Record<string, unknown> {
+  if (!isRecord(value)) throw new CustomerDomainError('INTERNAL_ERROR');
+  return value;
+}
+function list(value: unknown): readonly unknown[] {
+  if (!Array.isArray(value)) throw new CustomerDomainError('INTERNAL_ERROR');
+  return value;
+}
+function bool(row: Record<string, unknown>, key: string): boolean {
+  const value = row[key];
+  if (typeof value !== 'boolean') throw new CustomerDomainError('INTERNAL_ERROR');
+  return value;
+}
+export function cashSessionDetails(raw: unknown) {
+  const row = object(raw);
+  const session = cashSessionResult(raw);
+  return {
+    ...session,
+    people: list(row.people).map(value => {
+      const person = object(value);
+      return { id: field(person, 'id'), name: field(person, 'name'), collects: bool(person, 'collects') };
+    }),
+    adjustments: list(row.adjustments).map(value => {
+      const a = object(value);
+      return { id: field(a, 'id'), kind: field(a, 'kind'), amountMinor: field(a, 'amountMinor'), reason: field(a, 'reason'),
+        relatedId: nullable(a, 'relatedId'), occurredAt: field(a, 'occurredAt'), giver: field(a, 'giver'), recorder: field(a, 'recorder'), isGiver: bool(a, 'isGiver'), sessionId: field(a, 'sessionId'), canCancel: bool(a, 'canCancel') };
+    }),
+    ownerSessions: list(row.ownerSessions).map(value => ({ ...cashSessionResult(value), person: field(object(value), 'person') })),
+    returns: list(row.returns).map(value => {
+      const a = object(value);
+      return { id: field(a, 'id'), memberName: field(a, 'memberName'), memberCode: field(a, 'memberCode'),
+        amountMinor: field(a, 'amountMinor'), authorizedAt: field(a, 'authorizedAt'), state: field(a, 'state'), own: bool(a, 'own'),
+        ...(typeof a.paymentId === 'string' ? { paymentId: a.paymentId, person: nullable(a, 'person'), siteId: field(a, 'siteId') } : {}) };
+    }),
+  };
+}
+
+export function cashSessionCommandResult(raw: unknown) {
+  const row = object(raw);
+  if (row.state === 'denied') throw new CustomerDomainError('FORBIDDEN');
+  if (row.state === 'conflict') throw new CustomerDomainError('BUSINESS_CONFLICT');
+  if (row.state === 'insufficient' || row.state === 'needs_opening') return { state: row.state };
+  if (row.state === 'pending' || row.state === 'confirmed' || row.state === 'revoked' || row.state === 'invalidated' || row.state === 'saved') {
+    return { state: row.state, id: field(row, 'id') };
+  }
+  throw new CustomerDomainError('INTERNAL_ERROR');
 }

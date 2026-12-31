@@ -439,3 +439,8 @@ Cash sessions belong to one collecting person and site; the first recorded drawe
 - `POST /cash-sessions/:sessionId/note` closes a counted session with a discrepancy, requiring a nonblank note. Repeating the same note is safe.
 
 All these actions enforce live collection permission and the person's own site. A count seals its movement set; a subsequent payment opens the next session. Owner exports include session records and movement links, with no expected value for uncounted sessions. Hand-over confirmation and reopening are separate features.
+
+- `POST /cash-sessions/:sessionId/adjustments` adds, cancels or contests a recorded cash adjustment, with an exact request ID and required reason. A contest does not change cash.
+- `POST /cash-sessions/returns/authorize` reserves the exact amount due for an eligible person and site; authorization is not a cash movement.
+- `POST /cash-sessions/returns/:authorizationId/confirm` records the return once for the selected person only. Insufficient balance returns a generic state, not the drawer total. A missing session requires an opening amount.
+- `POST /cash-sessions/returns/:authorizationId/revoke` cancels an unused authorization without a cash movement. A stale or confirmed authorization cannot be used for another return.

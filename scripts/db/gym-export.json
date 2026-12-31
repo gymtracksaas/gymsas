@@ -4,6 +4,8 @@
     "app.announcement_roles": "Roles targeted by gym announcements.",
     "app.announcement_sites": "Sites targeted by gym announcements.",
     "app.announcements": "Messages authored for this gym.",
+    "app.cash_return_authorizations": "Owner-visible history of requested and confirmed physical cash returns.",
+    "app.cash_session_adjustments": "Append-only cash additions, cancellations and contests.",
     "app.cash_movements": "Money received and given back for each payment.",
     "app.cash_session_movements": "Links actual cash movements to their session.",
     "app.cash_sessions": "Cash session counts and opening amount for the gym owner.",
