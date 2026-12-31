@@ -30,6 +30,7 @@ import { GymExportModule } from './gym-export/gym-export.module.js';
 import { GymHistoryModule } from './gym-history/gym-history.module.js';
 import { MessageTextsModule } from './message-texts/message-texts.module.js';
 import { OffersModule } from './offers/offers.module.js';
+import { StaffScheduleModule } from './staff-schedule/staff-schedule.module.js';
 import { FeesModule } from './fees/fees.module.js';
 import { ClosuresModule } from './closures/closures.module.js';
 import { SitesModule } from './sites/sites.module.js';
@@ -70,6 +71,7 @@ import { DemoRequestScopedExceptionFilter } from './demo-requests/demo-requests.
     MessageTextsModule,
     OffersModule,
     FeesModule,
+    StaffScheduleModule,
     ClosuresModule,
     StaffRolesModule,
     DemoRequestsModule,

@@ -53,7 +53,8 @@ export type CustomerResource =
   | 'sites'
   | 'membership-deadlines'
   | 'payments-summary'
-  | 'closures';
+  | 'closures'
+  | 'schedule';
 
 /**
  * Effective access for one verified identity in one organization.

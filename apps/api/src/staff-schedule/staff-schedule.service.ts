@@ -1,0 +1,174 @@
+import { Injectable } from '@nestjs/common';
+import { sql } from 'drizzle-orm';
+import type { AuthenticatedUser } from '../auth/auth-user.js';
+import { CredentialGateService } from '../auth/credential-gate.service.js';
+import { RbacRolloutState } from '../authorization/rbac-rollout.js';
+import {
+  CustomerDomainError,
+  invalidRequest,
+} from '../customer-domain/errors/customer-domain.error.js';
+import { translateCustomerDatabaseError } from '../customer-domain/errors/database-errors.js';
+import {
+  assertCustomerPermission,
+  resolveScope,
+} from '../customer-domain/scope/customer-scope.js';
+import { bodyRecord } from '../customer-domain/validation/body.js';
+import {
+  boolean,
+  organizationHeader,
+  uuid,
+} from '../customer-domain/validation/scalars.js';
+import type { IdentityReadBudget } from '../database/database.service.js';
+
+export function scheduleDay(value: unknown): string {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value))
+    invalidRequest();
+  const day = new Date(value + 'T00:00:00Z');
+  if (
+    !Number.isFinite(day.getTime()) ||
+    day.toISOString().slice(0, 10) !== value
+  )
+    invalidRequest();
+  return value;
+}
+function scheduleTime(value: unknown): string {
+  if (typeof value !== 'string' || !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value))
+    invalidRequest();
+  return value;
+}
+function checkResult(state: string | undefined): void {
+  if (state === 'saved') return;
+  if (state === 'denied') throw new CustomerDomainError('FORBIDDEN');
+  if (state === 'conflict') throw new CustomerDomainError('BUSINESS_CONFLICT');
+  if (state === 'disabled' || state === 'invalid') invalidRequest();
+  throw new CustomerDomainError('INTERNAL_ERROR');
+}
+
+@Injectable()
+export class StaffScheduleService {
+  constructor(
+    private readonly gate: CredentialGateService,
+    private readonly rollout: RbacRolloutState,
+  ) {}
+
+  read(
+    user: AuthenticatedUser,
+    header: unknown,
+    rawSite: unknown,
+    rawWeek: unknown,
+    budget: IdentityReadBudget,
+  ) {
+    return this.gate
+      .withAllowedIdentityRead(
+        user,
+        async (tx) => {
+          const org = organizationHeader(header);
+          const scope = await resolveScope(tx, user.id, org);
+          assertCustomerPermission(
+            scope,
+            { resource: 'schedule', permission: 'schedule.read' },
+            false,
+            this.rollout,
+          );
+          const site = uuid(rawSite);
+          assertCustomerPermission(
+            scope,
+            { resource: 'schedule', permission: 'schedule.read', siteId: site },
+            false,
+            this.rollout,
+          );
+          const week = scheduleDay(rawWeek);
+          if (new Date(week + 'T00:00:00Z').getUTCDay() !== 1) invalidRequest();
+          const [row] = await tx.execute<{ result: unknown }>(
+            sql`SELECT private.read_staff_schedule_week(${org}::uuid,${site}::uuid,${week}::date) AS result`,
+          );
+          if (!row?.result) throw new CustomerDomainError('FORBIDDEN');
+          return {
+            schedule: row.result,
+            canEdit:
+              scope.role === 'owner' ||
+              (scope.role === 'custom' &&
+                scope.permissions.has('schedule.edit') &&
+                this.rollout.isActionEnabled('schedule.edit')),
+            canConfigure: scope.role === 'owner',
+          };
+        },
+        budget,
+      )
+      .catch((error) => {
+        throw translateCustomerDatabaseError(error);
+      });
+  }
+
+  configure(user: AuthenticatedUser, header: unknown, body: unknown) {
+    return this.gate
+      .withAllowedIdentityWrite(user, async (tx) => {
+        const org = organizationHeader(header);
+        const scope = await resolveScope(tx, user.id, org);
+        if (scope.role !== 'owner') throw new CustomerDomainError('FORBIDDEN');
+        const input = bodyRecord(body, ['enabled']);
+        const enabled = boolean(input.enabled);
+        const [row] = await tx.execute<{ saved: boolean }>(
+          sql`SELECT private.set_schedule_enabled(${org}::uuid,${enabled}) AS saved`,
+        );
+        if (!row?.saved) throw new CustomerDomainError('FORBIDDEN');
+        return { enabled };
+      })
+      .catch((error) => {
+        throw translateCustomerDatabaseError(error);
+      });
+  }
+
+  create(user: AuthenticatedUser, header: unknown, body: unknown) {
+    return this.gate
+      .withAllowedIdentityWrite(user, async (tx) => {
+        const org = organizationHeader(header);
+        const scope = await resolveScope(tx, user.id, org);
+        if (scope.role === 'manager')
+          throw new CustomerDomainError('FORBIDDEN');
+        assertCustomerPermission(
+          scope,
+          { resource: 'schedule', permission: 'schedule.edit' },
+          true,
+          this.rollout,
+        );
+        const input = bodyRecord(body, [
+          'siteId',
+          'staffId',
+          'id',
+          'day',
+          'start',
+          'end',
+          'weekly',
+        ]);
+        const site = uuid(input.siteId);
+        assertCustomerPermission(
+          scope,
+          { resource: 'schedule', permission: 'schedule.read', siteId: site },
+          false,
+          this.rollout,
+        );
+        assertCustomerPermission(
+          scope,
+          { resource: 'schedule', permission: 'schedule.edit', siteId: site },
+          true,
+          this.rollout,
+        );
+        const staff = uuid(input.staffId),
+          id = uuid(input.id),
+          day = scheduleDay(input.day),
+          start = scheduleTime(input.start),
+          end = scheduleTime(input.end),
+          weekly = boolean(input.weekly);
+        if (start === end) invalidRequest();
+        const [row] = await tx.execute<{ state: string }>(
+          sql`SELECT private.create_staff_schedule_shift(${org}::uuid,${site}::uuid,${staff}::uuid,${id}::uuid,${day}::date,${start}::time,${end}::time,${weekly}) AS state`,
+        );
+        checkResult(row?.state);
+        return { id };
+      })
+      .catch((error) => {
+        throw translateCustomerDatabaseError(error);
+      });
+  }
+}

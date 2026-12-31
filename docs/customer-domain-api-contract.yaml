@@ -1844,6 +1844,93 @@ paths:
         "404": *missing
         "500": *internal
         "503": *unavailable
+  /staff-schedule:
+    parameters:
+      - $ref: "#/components/parameters/Organization"
+    get:
+      operationId: readStaffScheduleWeek
+      description: Read one site and Monday-based schedule week.
+      parameters:
+        - { in: query, name: siteId, schema: { type: string } }
+        - { in: query, name: week, schema: { type: string } }
+      responses:
+        "200":
+          description: Successful result
+          headers: *cache
+          content:
+            application/json:
+              schema: { type: object }
+        "400": *bad
+        "401": *unauth
+        "403": *forbidden
+        "404": *missing
+        "409": *conflict
+        "500": *internal
+        "503": *unavailable
+  /staff-schedule/settings:
+    parameters:
+      - $ref: "#/components/parameters/Organization"
+    post:
+      operationId: configureStaffSchedule
+      description: Owner enables or disables scheduling.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                enabled: { type: boolean }
+      responses:
+        "201":
+          description: Successful result
+          headers: *cache
+          content:
+            application/json:
+              schema: { type: object }
+        "400": *bad
+        "401": *unauth
+        "403": *forbidden
+        "404": *missing
+        "409": *conflict
+        "500": *internal
+        "503": *unavailable
+  /staff-schedule/shifts:
+    parameters:
+      - $ref: "#/components/parameters/Organization"
+    post:
+      operationId: createStaffScheduleShift
+      description: Create an idempotent single or recurring shift.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                siteId: { type: string }
+                staffId: { type: string }
+                id: { type: string }
+                day: { type: string }
+                start: { type: string }
+                end: { type: string }
+                weekly: { type: boolean }
+      responses:
+        "201":
+          description: Successful result
+          headers: *cache
+          content:
+            application/json:
+              schema: { type: object }
+        "400": *bad
+        "401": *unauth
+        "403": *forbidden
+        "404": *missing
+        "409": *conflict
+        "500": *internal
+        "503": *unavailable
   /fees:
     parameters:
       - $ref: "#/components/parameters/Organization"
