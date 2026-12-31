@@ -92,12 +92,12 @@ export function MemberPayments({ organizationId, memberId, target }: {
             <StatusPill label={payment.reversed ? "Inversé" : "Encaissé"} tone={payment.reversed ? "caution" : "positive"} />
             {cashDue ? <StatusPill label={`À rendre : ${formatMad(cashDue)}`} tone="caution" /> : null}
           </p>
-          <p className="mt-0.5 text-muted-foreground tabular-nums">Reçu le {payment.receivedAtText}</p>
+          <p className="mt-0.5 text-muted-foreground tabular-nums">{payment.receiptNumber ? `Reçu n° ${payment.receiptNumber} · ` : ""}Encaissé le {payment.receivedAtText}</p>
           {payment.insuranceAmountMinor ? <p className="mt-0.5 text-muted-foreground tabular-nums">{payment.periodId || payment.feesAmountMinor ? `Dont assurance : ${formatMad(payment.insuranceAmountMinor)}` : "Assurance seule"}</p> : null}
           {payment.feesAmountMinor ? <p className="mt-0.5 text-muted-foreground tabular-nums">{payment.periodId || payment.insuranceAmountMinor ? `Dont frais : ${formatMad(payment.feesAmountMinor)}` : "Frais seuls"}</p> : null}
           {correctionLinkTexts(payment.correction).map((text) => <p className="mt-0.5 text-muted-foreground tabular-nums" key={text}>{text}</p>)}
         </div>
-        {payment.reversed || !payment.periodId ? <CorrectionButton amountMinor={payment.amountMinor} cancelled={payment.reversed} paymentId={payment.id} />
+        {payment.reversed || !payment.periodId ? <CorrectionButton amountMinor={payment.amountMinor} cancelled={payment.reversed} paymentId={payment.id} receiptNumber={payment.receiptNumber ?? undefined} />
           : <PeriodCashButton paymentState="paid" target={{ ...target, periodId: payment.periodId }} />}
       </li>;
       })}

@@ -568,6 +568,7 @@ describe('member site moves on real PostgreSQL', () => {
         expect(row).toMatchObject({
           id: paid.paymentId, siteId: gym.sites.casa, membershipPeriodId: paid.periodId, amountMinor: PRICE,
           memberId: null, membershipId: null, periodState: null, memberCode: paid.code, receiptDetails: details,
+          receiptNumber: expect.stringMatching(/^\d{3,}$/),
         });
         for (const secret of [PHONE, paid.memberId, paid.membershipId, gym.sites.rabat]) {
           expect(JSON.stringify(row)).not.toContain(secret);
@@ -609,7 +610,9 @@ describe('member site moves on real PostgreSQL', () => {
     const gym = await gymWithStaff();
     const paid = await register(gym, app);
     const read = async (user: string) => (await as(gym, user).get(`/payments/${paid.paymentId}`).expect(200)).body;
-    expect(await read(gym.staff.casaReceipts)).toMatchObject({ memberCode: null, receiptDetails: null });
+    expect(await read(gym.staff.casaReceipts)).toMatchObject({
+      memberCode: null, receiptDetails: null, receiptNumber: expect.stringMatching(/^\d{3,}$/),
+    });
     await move(gym, paid.memberId).expect(200);
     const receiptDetails = {
       siteName: 'Casa', timezone: 'Africa/Casablanca', memberCode: null, fullName: null, firstName: null, lastName: null,
@@ -623,7 +626,7 @@ describe('member site moves on real PostgreSQL', () => {
     ];
     expect(rows).toHaveLength(4);
     for (const row of rows) {
-      expect(row).toMatchObject({ id: paid.paymentId, siteId: gym.sites.casa, memberCode: null, receiptDetails });
+      expect(row).toMatchObject({ id: paid.paymentId, siteId: gym.sites.casa, memberCode: null, receiptDetails, receiptNumber: expect.stringMatching(/^\d{3,}$/) });
       for (const secret of [PHONE, 'Anas', 'Berrada']) expect(JSON.stringify(row)).not.toContain(secret);
     }
   });
@@ -639,7 +642,7 @@ describe('member site moves on real PostgreSQL', () => {
       expect(rows, user).toHaveLength(1);
       expect(Object.keys(rows[0]).sort()).toEqual([
         'collected_site_id', 'first_name', 'full_name', 'last_name', 'member_code', 'payment_id', 'period_end', 'period_start',
-        'site_name', 'timezone',
+        'receipt_number', 'site_name', 'timezone',
       ]);
     }
     for (const user of ['casaSummary', 'casaPaymentsOnly', 'casaCollector', 'blindMover'] as const) {

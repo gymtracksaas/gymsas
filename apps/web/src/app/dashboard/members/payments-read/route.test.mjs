@@ -53,14 +53,15 @@ const send = (body) => POST(new Request("https://web.example.test/dashboard/memb
 const request = { organizationId: id(1), memberId: id(5) };
 
 test("one bounded read returns only the allowed fields with the time of the collecting site", async () => {
-  respond = () => Response.json({ items: [payment(), payment({ id: id(23), reversal: { reason: "Erreur" } })], limit: 25, offset: 0, hasMore: true });
+  respond = () => Response.json({ items: [payment({ receiptNumber: "104" }), payment({ id: id(23), reversal: { reason: "Erreur" } })], limit: 25, offset: 0, hasMore: true });
   const response = await send(request);
   assert.equal(response.headers.get("Cache-Control"), "private, no-store");
   const body = await response.text();
   assert.doesNotMatch(body, /collector|Collector|recordedBy|Erreur|membershipId/);
   const answer = JSON.parse(body);
-  assert.deepEqual(Object.keys(answer.payments[0]).sort(), ["amountMinor", "correction", "feesAmountMinor", "id", "insuranceAmountMinor", "periodId", "receivedAtText", "reversed"]);
+  assert.deepEqual(Object.keys(answer.payments[0]).sort(), ["amountMinor", "correction", "feesAmountMinor", "id", "insuranceAmountMinor", "periodId", "receiptNumber", "receivedAtText", "reversed"]);
   assert.match(answer.payments[0].receivedAtText, /01\/12\/2026.*06:00:00/);
+  assert.deepEqual(answer.payments.map(({ receiptNumber }) => receiptNumber), ["104", null]);
   assert.deepEqual(answer.payments.map(({ reversed }) => reversed), [false, true]);
   assert.equal(answer.hasMore, true);
   assert.deepEqual(parseMemberPaymentsOutcome(answer), answer);

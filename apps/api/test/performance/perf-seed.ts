@@ -8,6 +8,7 @@ export async function seedPayments(
   anchor: Date,
   scale: { members: number; payments: number },
   windowShare?: number,
+  numberedReceipts = false,
 ) {
   const windowPermille = windowShare === undefined ? undefined : Math.round(windowShare * 1000);
   const anchorIso = anchor.toISOString();
@@ -70,9 +71,11 @@ export async function seedPayments(
       SELECT period_id, ${atlas}, site_id, customer_id, membership_id, due_date,
         due_date + 31, due_date, 25000, 'expected'
       FROM perf_payments`;
+    if (numberedReceipts) await sql`ALTER TABLE app.payments ENABLE ALWAYS TRIGGER assign_payment_receipts`;
     await sql`INSERT INTO app.payments(id, organization_id, membership_period_id, amount_minor, received_at,
         recorded_at, recorded_by_auth_user_id, collected_site_id)
       SELECT payment_id, ${atlas}, period_id, 25000, received_at, received_at, collector, site_id FROM perf_payments`;
+    if (numberedReceipts) await sql`ALTER TABLE app.payments ENABLE TRIGGER assign_payment_receipts`;
     await sql`INSERT INTO app.payment_lines(organization_id, payment_id, position, kind, label, amount_minor, membership_period_id)
       SELECT ${atlas}, payment_id, 1, 'membership', 'Atlas Monthly', 25000, period_id FROM perf_payments`;
     await sql`INSERT INTO app.cash_movements(organization_id, site_id, payment_id, kind, amount_minor,

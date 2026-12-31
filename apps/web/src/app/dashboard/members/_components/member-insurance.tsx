@@ -23,7 +23,7 @@ export function MemberInsurance({ summary, history, firstHref, nextHref, hasAnch
             <StatusPill label={period.cancelled ? "Annulée" : "Payée"} tone={period.cancelled ? "neutral" : "positive"} />
           </div>
           <span>Du {formatSiteDate(period.startsOn)} {period.endsOn ? `au ${formatSiteDate(period.endsOn)}` : "à vie"}</span>
-          {period.paymentId && period.priceMinor ? <p className="break-all text-muted-foreground">{formatMad(period.priceMinor)} · Paiement {period.paymentId}</p> : null}
+          {period.paymentId && period.priceMinor ? <p className="break-all text-muted-foreground">{formatMad(period.priceMinor)} · Reçu {period.receiptNumber ?? period.paymentId}</p> : null}
         </li>)}
       </ul>}
     <div className="flex flex-wrap gap-2">

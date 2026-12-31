@@ -222,7 +222,7 @@ export default function CorrectionDialog({ capabilities, codeSavedVersion, targe
       <DialogContent lang="fr-MA" className="sm:max-w-md" onCloseAutoFocus={onCloseAutoFocus}>
         <DialogHeader
           closeLabel={null}
-          description={<>Espèces · {formatMad(target.amountMinor) || "Montant indisponible"} · reçu {paymentId}</>}
+          description={<>Espèces · {formatMad(target.amountMinor) || "Montant indisponible"} · reçu {target.receiptNumber ?? paymentId}</>}
           title={title}
         />
         <form onSubmit={submit} className="mt-2" aria-busy={loading || pending}>

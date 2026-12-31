@@ -170,6 +170,7 @@ describe('gym export on real PostgreSQL', () => {
         VALUES (${gym.org},${gym.member},${fee!.id},${payment},1,'Inscription',1,5000,5000,true)`;
     });
     const { files } = await download(gym.owner, gym.org);
+    expect(records(files,'paiements.csv')).toMatchObject([{ 'Numéro de reçu':'100','Nom complet':expect.any(String), 'Encaisseur sur reçu':expect.stringMatching(/\S/), 'Encaissé par':expect.stringMatching(/\S/) }]);
     expect(records(files, 'frais-payes.csv')).toMatchObject([{ Frais:'Inscription', Quantité:'1', 'Montant (MAD)':'50,00', 'Net (MAD)':'50,00', Paiement:payment }]);
     expect(records(files, 'frais.csv')).toMatchObject([
       { Nom: 'Inscription', 'Prix (MAD)': '50,00', Obligatoire: 'Oui', Fréquence: 'Une seule fois', État: 'Actif' },
@@ -502,7 +503,7 @@ describe('gym export on real PostgreSQL', () => {
 
   describe('with 10,000 members and 100,000 payments', () => {
     beforeAll(async () => {
-      await seedPayments(admin, new Date(), { members: 10_000, payments: 100_000 });
+      await seedPayments(admin, new Date(), { members: 10_000, payments: 100_000 }, undefined, true);
       await admin`ANALYZE`;
     }, 120_000);
 
@@ -523,6 +524,8 @@ describe('gym export on real PostgreSQL', () => {
       const lines = records(files, 'lignes-de-paiement.csv');
       expect(records(files, 'membres.csv')).toHaveLength(expected?.members ?? -1);
       expect(payments).toHaveLength(expected?.payments ?? -1);
+      expect(new Set(payments.map(payment=>payment['Numéro de reçu'])).size).toBe(expected?.payments);
+      expect(payments.every(payment=>/^[1-9][0-9]{2,}$/.test(payment['Numéro de reçu'] ?? ''))).toBe(true);
       expect(String(payments.reduce((sum, payment) => sum + amount(payment['Montant net']), 0))).toBe(expected?.net);
       expect(lines).toHaveLength(expected?.payments ?? -1);
       expect(String(lines.reduce((sum, line) => sum + amount(line['Montant net (MAD)']), 0))).toBe(expected?.net);

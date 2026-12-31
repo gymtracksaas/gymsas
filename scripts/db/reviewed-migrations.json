@@ -96,5 +96,12 @@
       "ALTER TABLE DROP"
     ],
     "reason": "Replaces only the two line count and position CHECK constraints under their original names in the same transaction, widening 1–20 to 1–23 for up to twenty selected fees plus membership, insurance and one adjustment. No table, column, data, sum check or immutability trigger is removed or rewritten. Adds empty paid fee snapshot table and scoped functions with read-only runtime access to snapshots. Real PostgreSQL tests confirm existing and mixed payments, reversal and concurrency; no deployment is authorized by this review."
+  },
+  "20261231133100_receipt_replay_policy.sql": {
+    "checksum": "560106d44122d220248a696c492b3104cd53e6b02b8e42009e6622050ebbf957",
+    "risks": [
+      "DROP"
+    ],
+    "reason": "Replaces private.payment_receipt_details in the same transaction, with the same arguments, scope checks and grant, to add the receipt number and to read the names and dates saved on the receipt. The previous API selects its columns by name, so it keeps working. No table, column, constraint or row is removed or rewritten."
   }
 }

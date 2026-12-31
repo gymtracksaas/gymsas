@@ -55,7 +55,7 @@ export function CollectFees({ organizationId, memberId, siteId, cashPinRequired 
     {receipt ? <div role="status" className="space-y-1 text-sm">
       <p className="font-semibold">Reçu d’encaissement · {formatMad(receipt.amountMinor)}</p>
       {receipt.fees.map(fee => <p key={fee.id}>{fee.name} · {fee.quantity} × {formatMad(fee.unitMinor)} = {formatMad(fee.amountMinor)}</p>)}
-      <p className="break-all">Paiement {receipt.id}</p>
+      <p className="break-all">Reçu {receipt.receiptNumber ?? receipt.id}</p>
       <Button type="button" size="operational" onClick={finish}>Terminer</Button>
     </div> : <>
       {quote && <FeeChoice choice={choice} canCollect disabled={pending || !!locked} />}

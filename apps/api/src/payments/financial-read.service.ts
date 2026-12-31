@@ -1,3 +1,4 @@
+import { receiptNumberColumn, receiptSnapshotColumn, receiptSnapshotFields } from './receipt-snapshot.js';
 import { feeDecisionColumn, type PaidFee } from '../fees/fee-collection.js';
 import { Injectable } from '@nestjs/common';
 import { and, asc, desc, eq, getTableColumns, inArray, lte, or, sql, type SQL } from 'drizzle-orm';
@@ -318,6 +319,7 @@ async function firstLedgerPage(tx: DatabaseTransaction, scope: CustomerScope, li
     memberCode: customers.memberCode,
     insuranceAmountMinor: insuranceAmountColumn(sql`ledger.id`, sql`ledger.organization_id`),
     fees: paidFeesColumn(sql`ledger.id`, sql`ledger.organization_id`),
+    receiptNumber: receiptNumberColumn(sql`ledger.organization_id`,sql`ledger.id`),
     state: sql<PaymentState>`ledger.period_state`,
     reversal: {
       id: sql<string>`ledger.reversal_id`,
@@ -445,6 +447,7 @@ function ledgerPage(tx: DatabaseTransaction, scope: CustomerScope, query: Paymen
       memberCode: customers.memberCode,
       insuranceAmountMinor: insuranceAmountColumn(rows.payment.id, rows.payment.organizationId),
       fees: paidFeesColumn(rows.payment.id, rows.payment.organizationId),
+      receiptNumber: receiptNumberColumn(rows.payment.organizationId,rows.payment.id),
       state: sql<PaymentState | null>`CASE WHEN ${rows.payerId} IS NOT NULL THEN CASE WHEN ${paymentReversals.id} IS NULL THEN 'paid' ELSE 'cancelled' END ELSE ${visiblePeriodState()} END`,
       reversal: paymentReversals,
       correction: listedCorrection,
@@ -557,6 +560,8 @@ function paymentRow(
       memberCode: customers.memberCode,
       insuranceAmountMinor: insuranceAmountColumn(payments.id, payments.organizationId),
       fees: paidFeesColumn(payments.id, payments.organizationId),
+      receiptNumber: receiptNumberColumn(payments.organizationId,payments.id),
+      receiptSnapshot: receiptSnapshotColumn(payments.organizationId,payments.id),
       state: sql<PaymentState | null>`CASE WHEN ${payments}.customer_id IS NOT NULL THEN CASE WHEN ${paymentReversals.id} IS NULL THEN 'paid' ELSE 'cancelled' END ELSE ${visiblePeriodState()} END`,
       reversal: paymentReversals,
       cashReturn: cashReturnColumn(scope),
@@ -640,6 +645,7 @@ type PaymentRow = {
   correction?: ListedCorrection | null;
   insuranceAmountMinor?: string | null;
   fees?: PaidFee[] | null;
+  receiptNumber?: string | null;
   recordedByEmail: string | null;
   recordedByName: string | null;
   recordedByRole: 'owner' | 'manager' | null;
@@ -669,15 +675,21 @@ async function paymentResources(
   limit: number,
   budget?: IdentityReadBudget,
 ) {
+  const outsideSites = (row: PaymentRow) => row.memberId === null || row.collectionSiteId === null;
   const hidden = scope.role === 'owner' ? [] : rows.slice(0, limit)
-    .filter((row) => row.memberId === null || row.collectionSiteId === null)
+    .filter((row) => outsideSites(row) || row.receiptNumber === null)
     .map((row) => row.payment.id);
   if (hidden.length === 0) return rows.map((row) => paymentResource(row, null));
   await reserveReadStatement(tx, budget);
   const receipts = await runObservedDatabaseTransaction('payment_receipt_details', async () =>
     readReceiptDetails(tx, scope.organizationId, hidden),
   );
-  return rows.map((row) => paymentResource(row, receipts.get(row.payment.id) ?? null));
+  return rows.map((row) => {
+    const saved = receipts.get(row.payment.id);
+    if (!saved) return paymentResource(row, null);
+    const { receiptNumber, ...details } = saved;
+    return paymentResource({ ...row, receiptNumber: row.receiptNumber ?? receiptNumber ?? null }, outsideSites(row) ? details : null);
+  });
 }
 
 async function listedPayments(
@@ -712,6 +724,7 @@ function paymentResource(row: PaymentRow, receiptDetails: ReceiptDetails | null)
     periodState: row.state,
     ...(row.insuranceAmountMinor ? { insuranceAmountMinor: row.insuranceAmountMinor } : {}),
     ...(row.fees?.length ? { fees: row.fees } : {}),
+    ...(row.receiptNumber ? { receiptNumber: row.receiptNumber } : {}),
     receiptDetails,
     reversal:
       row.reversal === null
@@ -772,6 +785,7 @@ export async function readPayment(
   if (!payment) throw new CustomerDomainError('NOT_FOUND');
   return {
     ...payment,
+    ...(rows[0]?.receiptSnapshot ? { receiptSnapshot: rows[0].receiptSnapshot } : {}),
     ...paidPrices(rows[0]?.priceChange),
     ...(rows[0]?.offer ? { offer: rows[0].offer } : {}),
     cashReturn: cashReturnResource(rows[0]?.cashReturn),
@@ -1657,6 +1671,7 @@ export class FinancialReadService {
             siteName: sites.name, timezone: sites.timezone, priceChange: paidPricesColumn(),
             insuranceAmountMinor: insuranceAmountColumn(payments.id, payments.organizationId),
             fees: paidFeesColumn(payments.id, payments.organizationId),
+            snapshot: receiptSnapshotColumn(payments.organizationId,payments.id),
           }).from(payments)
             .leftJoin(sites, and(eq(sites.organizationId, payments.organizationId), eq(sites.id, payments.collectedSiteId)))
             .leftJoin(paymentReversals, and(eq(paymentReversals.organizationId, payments.organizationId),
@@ -1679,6 +1694,8 @@ export class FinancialReadService {
           ...paidPrices(receipt.payment.priceChange),
           ...(receipt.payment.insuranceAmountMinor ? { insuranceAmountMinor: receipt.payment.insuranceAmountMinor } : {}),
           ...(receipt.payment.fees?.length ? { fees: receipt.payment.fees } : {}),
+          ...receiptSnapshotFields(receipt.payment.snapshot),
+          ...(receipt.payment.snapshot ? { receiptSnapshot: receipt.payment.snapshot } : {}),
           ...(period.offer ? { offer: period.offer } : {}),
         } : null, quote };
       }, budget);

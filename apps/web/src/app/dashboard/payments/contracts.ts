@@ -1,3 +1,4 @@
+import { receiptNumberField } from '../deadlines/receipt-number.ts';
 import { feesTotal, parsePaidFees, type PaidFee } from "../_lib/fee-confirmation.ts";
 import type { ResponseValidator } from "@/lib/api/customer-api";
 import type { MeContextOrganization } from "@/lib/api/me-context";
@@ -6,6 +7,7 @@ import { parseListedCorrection, type ListedCorrection } from "./correction-contr
 
 export interface LedgerPayment {  id: string;
   membershipId: string | null;
+  receiptNumber?: string;
   insuranceAmountMinor?: string;
   fees?: PaidFee[];
   memberCode: string | null;
@@ -119,6 +121,7 @@ function payment(value: unknown): LedgerPayment {
   return {
     id: row.id,
     membershipId: row.membershipId as string | null,
+    ...receiptNumberField(row.receiptNumber),
     ...(insuranceAmountMinor ? { insuranceAmountMinor } : {}),
     ...(fees?.length ? { fees } : {}),
     memberCode: parseMemberCode(row.memberCode),

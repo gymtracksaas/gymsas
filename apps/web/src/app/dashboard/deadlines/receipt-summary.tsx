@@ -40,13 +40,15 @@ export function ReceiptSummaryCard({ receipt, operation, timeZone, className }: 
     [receiptLabels.member, `${memberFullName(receipt.member)} · ${memberReference(receipt.member)}`],
     ...(gymName ? [["Salle", gymName] as [string, string]] : []),
     [receiptLabels.site, receipt.site.name],
+    ...(receipt.collectorName ? [['Encaissé par', receipt.collectorName] as [string,string]] : []),
+    ...(receipt.namesCopiedOn ? [['Noms repris le', formatSiteDate(receipt.namesCopiedOn)] as [string,string]] : []),
     [receiptLabels.plan, `${receipt.plan.name} · ${receipt.plan.durationMonths} mois`],
     [receiptLabels.period, receiptPeriodLine(receipt)],
     [receiptLabels.membershipEnds, formatSiteDate(receipt.endDate)],
     ...(renewalFrom ? [[receiptLabels.renewalFrom, formatSiteDate(renewalFrom)] as [string, string]] : []),
     ...receiptPriceLines(receipt),
     [receiptLabels.amount, receiptAmountLine(receipt)],
-    [receiptLabels.receipt, receipt.paymentId ?? receiptLabels.exempt],
+    [receiptLabels.receipt, receipt.receiptNumber ?? receipt.paymentId ?? receiptLabels.exempt],
   ];
   async function copy() {
     try {

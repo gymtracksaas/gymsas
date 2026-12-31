@@ -75,3 +75,23 @@ test("a receipt keeps the collecting site after the member moved", () => {
   assert.deepEqual(receipt.site, { id: id(6), name: "Casa" });
   assert.match(receiptText(receipt), /^Reçu d’encaissement — Casa/);
 });
+
+test("a saved receipt keeps its own names and paid dates without changing the end of a longer membership", () => {
+  const receiptSnapshot = {
+    receiptNumber: "118", gymName: "Salle", siteName: "Casa", memberName: "Hamza Ancien", memberCode: "142", memberFirstName: "Hamza",
+    memberLastName: "Ancien", collectorName: "Karim", planName: "Ancienne formule", periodStart: "2026-02-15", periodEnd: "2026-03-09",
+    membershipFree: false, namesCopiedOn: null,
+  };
+  const saved = (membership) => collectionReceipt({
+    membership,
+    target: { phone: null, memberCode: "142", memberNumber: "GT-000042", site: "Centre" },
+    payment: { id: id(20), amount: "25000", receivedAt: "2026-02-15T10:00:00.000Z", receiptSnapshot },
+    period: { from: "2026-02-15", until: "2026-03-15" },
+  });
+  const long = saved(expected);
+  assert.deepEqual([long.receiptNumber, long.member.fullName, long.plan.name, long.site.name], ["118", "Hamza Ancien", "Ancienne formule", "Casa"]);
+  assert.deepEqual(long.paidPeriod, { startDate: "2026-02-15", endDate: "2026-03-09" });
+  assert.deepEqual([long.startDate, long.endDate], ["2026-01-15", "2026-12-14"]);
+  const single = saved({ ...expected, startDate: "2026-02-15", endDate: "2026-03-14" });
+  assert.deepEqual([single.startDate, single.endDate], ["2026-02-15", "2026-03-09"]);
+});

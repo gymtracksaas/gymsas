@@ -1,5 +1,6 @@
 "use server";
 
+import { receiptNumberField } from '../deadlines/receipt-number';
 import { requestCustomerApi } from "@/lib/api/customer-api";
 import { validCalendarDate } from "../../../lib/api/timestamp";
 import { canCollectCash } from "../deadlines/contracts";
@@ -11,7 +12,7 @@ const MINOR = /^[1-9][0-9]{0,11}$/;
 type InsuranceDetails = { amountMinor: string; startsOn: string; endsOn: string | null; kind: "once" | "yearly" | "calendar" };
 export type InsuranceAnswer =
   | { quote: InsuranceDetails & { version: string } }
-  | { receipt: InsuranceDetails & { paymentId: string; recordedAt: string } }
+  | { receipt: InsuranceDetails & { paymentId: string; recordedAt: string; receiptNumber?: string } }
   | { status: "disabled" | "covered" | "unavailable" };
 
 function details(value: Record<string, unknown>, amountMinor: unknown): InsuranceDetails {
@@ -43,7 +44,7 @@ export async function collectInsurance(org: string, memberId: string, siteId: st
           !UUID.test(receipt.paymentId) || typeof receipt.recordedAt !== "string" || !Number.isFinite(Date.parse(receipt.recordedAt))) {
           throw new Error("Invalid insurance receipt");
         }
-        return { receipt: { ...details(receipt, receipt.amountMinor), paymentId: receipt.paymentId, recordedAt: receipt.recordedAt } };
+        return { receipt: { ...details(receipt, receipt.amountMinor), paymentId: receipt.paymentId, recordedAt: receipt.recordedAt, ...receiptNumberField(receipt.receiptNumber) } };
       }
       if (row.status === "covered" || row.status === "disabled" || row.status === "unavailable") return { status: row.status };
       throw new Error("Invalid insurance response");

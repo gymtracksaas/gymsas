@@ -26,6 +26,8 @@ test("announces an insurance that is paid but starts later without claiming cove
 test("accepts bounded paid and cancelled history with redacted payment data", () => {
   const item = { id, kind: "yearly", startsOn: "2028-02-29", endsOn: "2029-02-28", cancelled: true, paymentId, priceMinor: "12500" };
   assert.deepEqual(parseInsuranceHistory({ items: [item], nextAfterId: null }), { items: [item], nextAfterId: null });
+  const numbered = { ...item, receiptNumber: "107" };
+  assert.deepEqual(parseInsuranceHistory({ items: [numbered], nextAfterId: null }).items, [numbered]);
   const redacted = { ...item, paymentId: null, priceMinor: null };
   assert.deepEqual(parseInsuranceHistory({ items: [redacted], nextAfterId: null }).items, [redacted]);
   assert.throws(() => parseInsuranceHistory({ items: [{ ...item, priceMinor: "0" }], nextAfterId: null }));

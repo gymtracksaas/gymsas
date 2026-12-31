@@ -81,6 +81,7 @@ const BUSINESS_TABLES = [
   'organization_setup_checklists',
   'organizations',
   'payment_lines',
+  'payment_receipts',
   'payment_replacements',
   'payment_reversals',
   'payments',

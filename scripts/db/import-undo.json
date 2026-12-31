@@ -24,6 +24,10 @@
       "reason": "payment",
       "why": "Periods are financial records and keep the member."
     },
+    "app.payment_receipts": {
+      "reason": "payment",
+      "why": "Every snapshot references an immutable payment for the member, which the existing payment keep rule retains."
+    },
     "app.payments": {
       "reason": "payment",
       "why": "A payment without a period names its member and keeps them."

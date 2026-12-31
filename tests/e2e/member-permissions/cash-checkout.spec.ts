@@ -2018,6 +2018,8 @@ test("required and repeatable fees share one cash payment on a phone", async ({ 
   await captureProofScreenshot(page, testInfo, "fee-checkout-phone");
   await page.getByRole("button", { name: "Encaisser · 310,00 MAD", exact: true }).press("Enter");
   await expect.poll(() => harness.queryRows(`SELECT amount_minor::text AS total FROM app.payments WHERE organization_id='${organization}'`)).toEqual([{ total: "31000" }]);
+  await expect(page.getByRole("region", { name: /Reçu d.encaissement/ }).getByText("100", { exact: true })).toBeVisible();
+  await captureProofScreenshot(page, testInfo, "numbered-fee-receipt");
   await expect.poll(() => harness.queryRows(`SELECT quantity::int AS quantity, amount_minor::text AS amount FROM app.member_fee_payments WHERE organization_id='${organization}' ORDER BY quantity`))
     .toEqual([{ quantity: 1, amount: "5000" }, { quantity: 2, amount: "6000" }]);
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
