@@ -182,3 +182,8 @@ retained policies require a fresh sign-in after one hour. If the previous
 Realtime behavior is required, review and apply a forward migration that
 restores the previous policies before you revert the app. Never replay
 migration history.
+
+
+### Cash sessions (#842)
+
+`20261231183903_cash_sessions.sql` creates session, movement-link and prepared-opening tables. The existing cash-movement trigger records the new link only on future movements. The organization transaction lock and the partial unique live-session index serialize movement assignment and counting; the persisted count and expected snapshot are returned only after counting. Runtime access is limited to authorized functions and owner-scoped export reads; no runtime write grant is added. History links are append-only. Roll forward with a reviewed correction; no old cash or payment rows are rewritten. No shared DEV migration was applied by the pilot.

@@ -9,7 +9,7 @@ import { describeError } from './redact.mjs';
 
 const migrations = new URL('../../supabase/migrations/', import.meta.url);
 export const businessTables = ['organizations', 'site_assignments', 'sites', 'staff_memberships'];
-export const inspectedBusinessTables = ['announcement_people', 'announcement_reads', 'announcement_roles', 'announcement_sites', 'announcements', 'cash_movements', 'customers', 'dashboard_cash_collectors', 'dashboard_cash_daily', 'dashboard_cash_site_state', 'gym_subscriptions', 'member_archive_events', 'member_import_drafts', 'member_import_rows', 'member_fee_payments', 'member_insurance_periods', 'member_reminders', 'member_site_moves', 'membership_periods', 'membership_plans', 'memberships', 'offer_plans', 'offers', 'organization_cash_settings', 'organization_fees', 'organization_insurance_settings', 'organization_message_texts', 'organization_setup_checklists', 'payment_lines', 'payment_receipts', 'payment_replacements', 'payment_reversals', 'payments', 'period_settlements', 'site_closure_extension_days', 'site_closure_extension_periods', 'site_closure_extensions', 'site_closures', 'staff_notifications', 'staff_roles', 'staff_role_permissions', ...businessTables].sort((a, b) => a.localeCompare(b));
+export const inspectedBusinessTables = ['announcement_people', 'announcement_reads', 'announcement_roles', 'announcement_sites', 'announcements', 'cash_movements', 'cash_session_movements', 'cash_session_openings', 'cash_sessions', 'customers', 'dashboard_cash_collectors', 'dashboard_cash_daily', 'dashboard_cash_site_state', 'gym_subscriptions', 'member_archive_events', 'member_import_drafts', 'member_import_rows', 'member_fee_payments', 'member_insurance_periods', 'member_reminders', 'member_site_moves', 'membership_periods', 'membership_plans', 'memberships', 'offer_plans', 'offers', 'organization_cash_settings', 'organization_fees', 'organization_insurance_settings', 'organization_message_texts', 'organization_setup_checklists', 'payment_lines', 'payment_receipts', 'payment_replacements', 'payment_reversals', 'payments', 'period_settlements', 'site_closure_extension_days', 'site_closure_extension_periods', 'site_closure_extensions', 'site_closures', 'staff_notifications', 'staff_roles', 'staff_role_permissions', ...businessTables].sort((a, b) => a.localeCompare(b));
 export const expectedPolicies = JSON.parse(readFileSync(new URL('./context-policies.json', import.meta.url), 'utf8'));
 export const expectedBusinessCatalog = JSON.parse(readFileSync(new URL('./business-catalog.json', import.meta.url), 'utf8'));
 // Operator-supplied authorized read-only DEV audit captured 2026-10-01.
@@ -1319,6 +1319,26 @@ export async function inspectCatalog(tx, creatorContract = 'dev') {
             AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog']
             AND has_function_privilege('gymtrack_runtime', p.oid, 'EXECUTE')
             AND NOT has_function_privilege('gymtrack_archive', p.oid, 'EXECUTE'))
+          AND NOT (${history.some(row => row.version === '20261231183903')}
+            AND p.pronargdefaults = 0 AND NOT p.proretset
+            AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog']
+            AND NOT has_function_privilege('gymtrack_archive', p.oid, 'EXECUTE')
+            AND (
+              (p.proname = 'link_cash_session_movement' AND p.pronargs = 0
+                AND p.prorettype = 'trigger'::regtype AND p.prosecdef AND p.provolatile = 'v'
+                AND NOT has_function_privilege('gymtrack_runtime', p.oid, 'EXECUTE'))
+              OR (NOT p.prosecdef AND p.provolatile = 's'
+                AND NOT has_function_privilege('gymtrack_runtime', p.oid, 'EXECUTE')
+                AND ((p.proname = 'cash_session_can_collect' AND pg_get_function_identity_arguments(p.oid) = 'p_organization_id uuid, p_site_id uuid, p_actor uuid' AND p.prorettype = 'boolean'::regtype)
+                  OR (p.proname = 'cash_session_result' AND pg_get_function_identity_arguments(p.oid) = 'p_session app.cash_sessions' AND p.prorettype = 'jsonb'::regtype)))
+              OR (p.prosecdef AND p.provolatile = 'v' AND p.prorettype = 'jsonb'::regtype
+                AND has_function_privilege('gymtrack_runtime', p.oid, 'EXECUTE')
+                AND (p.proname, pg_get_function_identity_arguments(p.oid)) IN (
+                  ('cash_session_current', 'p_organization_id uuid, p_site_id uuid'),
+                  ('prepare_cash_opening', 'p_organization_id uuid, p_site_id uuid, p_amount_minor bigint'),
+                  ('count_cash_session', 'p_organization_id uuid, p_session_id uuid, p_counted_minor bigint'),
+                  ('note_cash_session_difference', 'p_organization_id uuid, p_session_id uuid, p_note text')))
+            ))
           AND NOT (${history.some(row => row.version === '20261230183000')}
             AND p.pronargdefaults = 0 AND NOT p.proretset AND p.provolatile = 'v'
             AND NOT has_function_privilege('gymtrack_archive', p.oid, 'EXECUTE')

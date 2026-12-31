@@ -427,3 +427,15 @@ WhatsApp; a changed phone or receipt opens nothing. A retried insurance collecti
 The API is additive; deploy it before the web. An explicit RBAC_CUSTOM_ROLE_ACTIONS
 list needs receipts.find before adding staff with the new preset; wildcard uses
 the implemented action catalogue. No deployment is part of this change.
+
+
+## Cash sessions
+
+Cash sessions belong to one collecting person and site; the first recorded drawer movement opens the live session. Older payments are not attached retroactively. The existing payment-movement trigger captures collections, including the actual delta of a replacement, without adding another API request. The session link is separate from the immutable payment ledger. A prepared opening amount is consumed once on opening, defaulting to zero.
+
+- `GET /cash-sessions/sites/:siteId` returns the actor's unclosed session or a pending opening amount. Open-state responses never contain expected cash, difference or movement totals.
+- `POST /cash-sessions/sites/:siteId/opening` prepares an opening amount using integer minor units before the session opens.
+- `POST /cash-sessions/:sessionId/count` takes the counted amount. It persists the count and expected snapshot atomically. The same count can be replayed; a different count is refused. A matching count closes the session; a discrepancy requires a note.
+- `POST /cash-sessions/:sessionId/note` closes a counted session with a discrepancy, requiring a nonblank note. Repeating the same note is safe.
+
+All these actions enforce live collection permission and the person's own site. A count seals its movement set; a subsequent payment opens the next session. Owner exports include session records and movement links, with no expected value for uncounted sessions. Hand-over confirmation and reopening are separate features.
