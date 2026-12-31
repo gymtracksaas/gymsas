@@ -212,7 +212,7 @@ describe('payment lines on real PostgreSQL', () => {
     const periods=[];
     for(let index=0;index<20;index++) periods.push((await createPeriod(admin,gym)).period);
     const started=performance.now();
-    await Promise.all(periods.map(period=>admin.begin(tx=>payOldWay(tx,gym,period))));
+    await Promise.all(periods.map(periodId=>send(gym,'/payments',{periodId,amountMinor:'30000'}).expect(201)));
     const elapsed=performance.now()-started;
     console.log(`receipt allocator: 20 parallel payments in ${elapsed.toFixed(1)} ms`);
     expect(await admin`SELECT receipt_number::int AS number FROM app.payment_receipts WHERE organization_id=${gym.org} ORDER BY receipt_number`)
