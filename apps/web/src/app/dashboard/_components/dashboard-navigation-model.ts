@@ -112,6 +112,7 @@ function sameAnnouncementSummary(
   return previous.total === next.total
     && previous.unread === next.unread
     && (previous.unreadNotifications ?? 0) === (next.unreadNotifications ?? 0)
+    && JSON.stringify(previous.cashShiftReminders??[])===JSON.stringify(next.cashShiftReminders??[])
     && sameImportantAnnouncement(previous.important, next.important)
     && (isReceivedAnnouncementSummary(previous) && isReceivedAnnouncementSummary(next)
       ? sameExpiry(previous.expiresAt, next.expiresAt)

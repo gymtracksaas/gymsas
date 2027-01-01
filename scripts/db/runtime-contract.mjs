@@ -378,6 +378,7 @@ reviewedSelectColumns['20270101013700'] = reviewedSelectColumns['20270101012000'
  * candidate cannot silently inherit an expectation it never earned.
  */
 reviewedSelectColumns['20270101015000'] = reviewedSelectColumns['20270101013700'];
+reviewedSelectColumns['20270101020500'] = reviewedSelectColumns['20270101015000'];
 
 export function reviewedSelectColumnsFor(catalogVersion) {
   return reviewedSelectColumns[catalogVersion];

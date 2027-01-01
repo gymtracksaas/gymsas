@@ -211,3 +211,9 @@ A weekly series is a list of segments. A change of "this day and the next ones" 
 `20261231232600_member_answers.sql` adds `app.member_answers`, its scoped functions, a partial index on unpaid `app.membership_periods` and a trigger on `app.member_archive_events`. It changes no existing row and the previous API keeps working. Apply it before the API: the members page, the unpaid list and the gym export read the new table.
 
 A member has at most one pending departure. The archive trigger closes it in the same transaction as the archive, whichever screen or job archived the member. Access follows the member's current site, so an answer stays readable after a site move.
+
+### Shift history and cash reminders (#840)
+
+`20270101020500_schedule_history_cash_reminders.sql` adds the nullable `history_series_id`, an index on schedule audit events, and two read-only functions. It changes no existing row, and the previous API keeps working. Apply it before the API: the workspace and notification statements call `private.cash_shift_reminders`.
+
+A reminder is computed, not stored. It follows the latest shift end that is due for an uncounted drawer, so a split day or a partial replacement reminds again at its last end.

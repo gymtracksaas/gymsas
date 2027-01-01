@@ -130,3 +130,15 @@ export function scheduleRequestsResponse(value:unknown){
   })};
 }
 export type ScheduleRequests=ReturnType<typeof scheduleRequestsResponse>;
+
+
+export type ScheduleHistoryItem={id:string;at:string;personId:string;person:string;actor:string;siteId:string;site:string;day:string|null;seriesId:string|null;kind:string;oldStart:string|null;oldEnd:string|null;newStart:string|null;newEnd:string|null;reason:string|null;appliedFrom:string|null;appliedUntil:string|null;zone:string};
+export function scheduleHistoryResponse(value:unknown):{items:ScheduleHistoryItem[];people:{id:string;name:string}[]}{
+  const root=object(value);
+  const nullable=(v:unknown)=>v==null?null:str(v);
+  return {people:list(root.people,v=>{const p=object(v);return {id:str(p.id),name:str(p.name)};}),items:list(root.items,v=>{const i=object(v);return {
+    id:str(i.id),at:str(i.at),personId:str(i.personId),person:str(i.person),actor:str(i.actor),siteId:str(i.siteId),site:str(i.site),
+    day:nullable(i.day),seriesId:nullable(i.seriesId),kind:str(i.kind),oldStart:nullable(i.oldStart),oldEnd:nullable(i.oldEnd),
+    newStart:nullable(i.newStart),newEnd:nullable(i.newEnd),reason:nullable(i.reason),appliedFrom:nullable(i.appliedFrom),appliedUntil:nullable(i.appliedUntil),zone:str(i.zone),
+  };})};
+}

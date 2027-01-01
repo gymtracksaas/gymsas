@@ -887,6 +887,18 @@ export async function inspectCatalog(tx, creatorContract = 'dev') {
             AND p.pronargs = 4 AND p.pronargdefaults = 0 AND NOT p.proretset
             AND p.prorettype = 'jsonb'::regtype AND p.prosecdef AND p.provolatile = 'v'
             AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog'])
+          AND NOT (${history.some(row => row.version === '20270101020500')}
+            AND p.pronargdefaults=0 AND NOT p.proretset AND p.prosecdef
+            AND COALESCE(p.proconfig,ARRAY[]::text[])=ARRAY['search_path=pg_catalog']
+            AND NOT has_function_privilege('gymtrack_archive',p.oid,'EXECUTE')
+            AND (
+              (p.provolatile='s' AND p.prorettype='jsonb'::regtype AND has_function_privilege('gymtrack_runtime',p.oid,'EXECUTE')
+                AND (p.proname,pg_get_function_identity_arguments(p.oid)) IN (
+                  ('list_staff_schedule_history','p_org uuid, p_site uuid, p_person uuid, p_series uuid, p_from date, p_until date'),
+                  ('cash_shift_reminders','p_org uuid')))
+              OR (p.proname='refresh_cash_shift_reminders' AND p.pronargs=0 AND p.provolatile='v' AND p.prorettype='trigger'::regtype
+                AND NOT has_function_privilege('gymtrack_runtime',p.oid,'EXECUTE'))
+            ))
           AND NOT (${history.some(row => row.version === '20270101015000')}
             AND p.pronargdefaults=0 AND NOT p.proretset
             AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog']

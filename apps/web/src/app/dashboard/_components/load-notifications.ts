@@ -1,5 +1,6 @@
 "use server";
 
+import { readCashShiftReminders } from "@/lib/api/cash-shift-reminders";
 import { receivedAnnouncement } from "../announcements/contracts";
 import { cookies } from "next/headers";
 import { createCustomerApiRequester } from "@/lib/api/customer-api";
@@ -35,6 +36,7 @@ function parseSummary(value: unknown) {
   return {
     total: value.total, unread: value.unread, unreadNotifications: unreadItems(value), important,
     refreshAfterMs: refreshDelay(value),
+    ...("cashShiftReminders" in value?{cashShiftReminders:readCashShiftReminders(value.cashShiftReminders)}:{}),
   };
 }
 
