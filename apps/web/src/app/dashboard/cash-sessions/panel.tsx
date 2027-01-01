@@ -40,6 +40,8 @@ export function CashSessionPanel({organizationId,siteId,initial,owner,pinRequire
     event.preventDefault();
     if(busy.current||blocked)return;
     const form=event.currentTarget,command=make(new FormData(form));
+    const code=form.elements.namedItem("pin");
+    if(code instanceof HTMLInputElement)code.value="";
     if(!command){reject("Vérifiez le montant et les informations.");return;}
     busy.current=true;setMessage(null);setError(false);
     startTransition(async()=>{
@@ -60,7 +62,7 @@ export function CashSessionPanel({organizationId,siteId,initial,owner,pinRequire
         }
         if(reset)form.reset();
       }catch{reject("Résultat non confirmé. Rechargez la page avant de continuer.");setBlocked(true);}
-      finally{busy.current=false;const code=form.elements.namedItem("pin");if(code instanceof HTMLInputElement)code.value="";}
+      finally{busy.current=false;}
     });
   }
   const disabled=pending||blocked;

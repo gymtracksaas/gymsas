@@ -2081,6 +2081,7 @@ test("cash session keeps the count blind on mobile and freezes the counted amoun
   const collect=async(period:string)=>{const paid=await request.post(LOCAL_API_URL+"/payments",{headers:{...headers,"idempotency-key":randomUUID()},data:{periodId:period,amountMinor:"80000"}});expect(paid.status()).toBe(201);};
   for(const entry of entries.slice(0,3))await collect(entry.period);
   await page.reload();
+  await expect(page.getByRole("listitem").filter({hasText:"Encaissement ·"})).toHaveCount(0);
   await expect(page.getByText("Attendu",{exact:true})).toHaveCount(0);
   await expect(page.getByLabel("Montant compté (MAD)")).toHaveAttribute("inputmode","decimal");
   await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth-document.documentElement.clientWidth)).toBeLessThanOrEqual(1);

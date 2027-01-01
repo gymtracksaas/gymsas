@@ -73,7 +73,7 @@ export function cashSessionDetails(raw: unknown) {
     movements: list(row.movements).map(value => {
       const a=object(value);
       return { id:field(a,'id'),sessionId:field(a,'sessionId'),kind:field(a,'kind'),amountMinor:field(a,'amountMinor'),occurredAt:field(a,'occurredAt'),person:field(a,'person') };
-    }),
+    }).filter(movement => session.state !== 'open' || movement.sessionId !== session.id),
     ownerSessions: list(row.ownerSessions).map(value => ({ ...cashSessionResult(value), person: field(object(value), 'person'), canCancelOpening:bool(object(value),'canCancelOpening') })),
     returns: list(row.returns).map(value => {
       const a = object(value);
