@@ -87,6 +87,7 @@ describe('implemented actions registry', () => {
         'payments.collect',
         'payments.price.change',
         'payments.read',
+        'cash.handover.read',
         'payments.summary.read',
         'periods.generate',
         'periods.read',
@@ -95,6 +96,6 @@ describe('implemented actions registry', () => {
         'schedule.edit',
       ]),
     );
-    expect(implementedActions.length).toBe(gym82Copy.length + 15);
+    expect(implementedActions.length).toBe(gym82Copy.length + 16);
   });
 });

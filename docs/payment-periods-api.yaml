@@ -829,6 +829,51 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/CashSessionDetails'}
         default: {$ref: '#/components/responses/Error'}
+  /cash-sessions/sites/{siteId}/handovers:
+    parameters:
+      - {$ref: '#/components/parameters/Organization'}
+      - {in: path, name: siteId, required: true, schema: {type: string, format: uuid}}
+      - {in: query, name: before, schema: {type: string, format: uuid}}
+      - {in: query, name: status, schema: {type: string, enum: [all, awaiting, confirmed, reopened]}}
+    get:
+      operationId: listCashHandovers
+      description: List closed cash handovers within the caller's authorized site and read scope.
+      responses:
+        '200':
+          description: Paginated history of saved cash counts and handovers.
+          headers: *cacheHeaders
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CashHandovers'}
+        default: {$ref: '#/components/responses/Error'}
+  /cash-sessions/{sessionId}/handover:
+    parameters:
+      - {$ref: '#/components/parameters/Organization'}
+      - {in: path, name: sessionId, required: true, schema: {type: string, format: uuid}}
+    post:
+      operationId: recordCashHandover
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [requestId, round, action]
+              properties:
+                requestId: {type: string, format: uuid}
+                round: {type: integer, minimum: 1}
+                action: {type: string, enum: [confirmed, reopened, counted, noted]}
+                amountMinor: {type: string, pattern: '^(0|[1-9][0-9]{0,18})$'}
+                note: {type: string, minLength: 1, maxLength: 500}
+      responses:
+        '201':
+          description: Saved command identity; no premature expected balance disclosure.
+          headers: *cacheHeaders
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CashSessionCommand'}
+        default: {$ref: '#/components/responses/Error'}
   /cash-sessions/sites/{siteId}/opening:
     parameters:
       - {$ref: '#/components/parameters/Organization'}
@@ -1089,6 +1134,47 @@ components:
         movements: {type: array, items: {type: object}}
         ownerSessions: {type: array, items: {type: object}}
         returns: {type: array, items: {type: object}}
+    CashHandovers:
+      type: object
+      required: [items, nextBefore]
+      properties:
+        nextBefore: {type: [string, 'null'], format: uuid}
+        items:
+          type: array
+          items:
+            type: object
+            required: [id, openedAt, person, own, round, handoverState, openingMinor, addedMinor, contested, contests, history]
+            properties:
+              id: {type: string, format: uuid}
+              openedAt: {type: string, format: date-time}
+              person: {type: string}
+              own: {type: boolean}
+              round: {type: integer, minimum: 1}
+              handoverState: {type: string, enum: [awaiting, confirmed, reopened, note]}
+              openingMinor: {type: string}
+              addedMinor: {type: string}
+              contested: {type: boolean}
+              contests:
+                type: array
+                items:
+                  type: object
+                  required: [amountMinor, reason]
+                  properties:
+                    amountMinor: {type: string}
+                    reason: {type: string}
+              history:
+                type: array
+                items:
+                  type: object
+                  required: [round, action, person, occurredAt, countedMinor, expectedMinor, note]
+                  properties:
+                    round: {type: integer, minimum: 1}
+                    action: {type: string, enum: [confirmed, reopened, counted, noted]}
+                    person: {type: string}
+                    occurredAt: {type: string, format: date-time}
+                    countedMinor: {type: [string, 'null']}
+                    expectedMinor: {type: [string, 'null']}
+                    note: {type: [string, 'null']}
     CashSessionCommand:
       type: object
       required: [state]

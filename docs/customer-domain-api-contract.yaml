@@ -3081,7 +3081,7 @@ components:
           additionalProperties: false
           required: [type, id, name]
           properties:
-            type: { type: string, enum: [member, membership, payment, membership_plan, offer, fee, staff_membership, staff_role, site, cash_settings, message_texts, organization, member_import] }
+            type: { type: string, enum: [member, membership, payment, membership_plan, offer, fee, staff_membership, staff_role, site, cash_settings, cash_session, message_texts, organization, member_import] }
             id: { $ref: "#/components/schemas/Uuid" }
             name: { type: [string, "null"] }
         membershipId:

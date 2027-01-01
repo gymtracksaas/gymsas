@@ -94,3 +94,25 @@ export function cashSessionCommandResult(raw: unknown) {
   }
   throw new CustomerDomainError('INTERNAL_ERROR');
 }
+
+export function cashHandoverList(raw: unknown) {
+  const row = object(raw);
+  if (row.state === 'denied') throw new CustomerDomainError('FORBIDDEN');
+  if (row.state !== 'listed') throw new CustomerDomainError('INTERNAL_ERROR');
+  const round = (value: unknown) => {
+    if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 1) throw new CustomerDomainError('INTERNAL_ERROR');
+    return value;
+  };
+  const items = list(row.items).map(value => {
+    const s = object(value);
+    return {id:field(s,'id'),openedAt:field(s,'openedAt'),person:field(s,'person'),own:bool(s,'own'),round:round(s.round),
+      handoverState:field(s,'handoverState'),openingMinor:field(s,'openingMinor'),addedMinor:field(s,'addedMinor'),contested:bool(s,'contested'),
+      contests:list(s.contests).map(value=>{const c=object(value);return {amountMinor:field(c,'amountMinor'),reason:field(c,'reason')};}),
+      history:list(s.history).map(value=>{
+        const e=object(value);
+        return {round:round(e.round),action:field(e,'action'),person:field(e,'person'),occurredAt:field(e,'occurredAt'),
+          countedMinor:nullable(e,'countedMinor'),expectedMinor:nullable(e,'expectedMinor'),note:nullable(e,'note')};
+      })};
+  });
+  return {items:items.slice(0,25),nextBefore:items.length>25?items[24]?.id??null:null};
+}

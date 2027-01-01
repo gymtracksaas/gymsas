@@ -40,6 +40,7 @@ const metadata: Readonly<Record<PermissionKey, PermissionMetadata>> =
   Object.freeze({
     'schedule.read': { label: 'View site schedule', group: 'members' },
     'schedule.edit': { label: 'Edit site schedule', group: 'members' },
+    'cash.handover.read': { label: 'View colleagues’ cash handovers', group: 'billing' },
     'members.read': { label: 'View members', group: 'members' },
     'members.create': { label: 'Add members', group: 'members' },
     'members.update': { label: 'Edit members', group: 'members' },
@@ -113,6 +114,7 @@ const requirements: Readonly<Record<PermissionKey, PermissionRequirement>> =
   Object.freeze({
     'schedule.read': { requires: [], limitation: null },
     'schedule.edit': { requires: ['schedule.read'], limitation: null },
+    'cash.handover.read': { requires: [], limitation: null },
     'members.read': { requires: [], limitation: null },
     'members.create': { requires: ['members.read'], limitation: null },
     'members.update': { requires: ['members.read'], limitation: null },

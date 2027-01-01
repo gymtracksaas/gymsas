@@ -68,6 +68,7 @@ export const staffRoles = app.table(
  * Owner-only operations have no storable key.
  */
 export const staffRolePermissionKeys = [
+  'cash.handover.read',
   'members.read',
   'members.create',
   'members.update',

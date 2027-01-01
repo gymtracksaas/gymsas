@@ -367,6 +367,7 @@ reviewedSelectColumns['20261231205100'] = {
   'app.organization_setup_checklists': [...reviewedSelectColumns['20261231190617']['app.organization_setup_checklists'], 'skipped_schedule'],
 };
 reviewedSelectColumns['20261231232600'] = reviewedSelectColumns['20261231205100'];
+reviewedSelectColumns['20270101012000'] = reviewedSelectColumns['20261231232600'];
 
 /**
  * The reviewed column-scoped SELECT pins of one catalog version.

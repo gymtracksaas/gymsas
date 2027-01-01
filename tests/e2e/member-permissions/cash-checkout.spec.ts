@@ -2105,6 +2105,24 @@ test("cash session keeps the count blind on mobile and freezes the counted amoun
   await expect(page.getByLabel("Montant compté (MAD)")).toBeVisible();
   expect(harness.queryRows(`SELECT count(*)::int AS n FROM app.cash_sessions WHERE organization_id='${org}'`)).toEqual([{n:2}]);
   expect(harness.queryRows(`SELECT count(*)::int AS n FROM app.cash_session_movements WHERE organization_id='${org}'`)).toEqual([{n:4}]);
+  await page.getByRole("link",{name:"Historique des remises"}).press("Enter");
+  await expect(page.getByRole("heading",{name:"Remises de caisse"})).toBeVisible();
+  await page.getByRole("button",{name:"Argent reçu",exact:true}).press("Enter");
+  await expect(page.getByRole("button",{name:"Rouvrir",exact:true})).toBeVisible();
+  await page.getByLabel("Motif de réouverture").fill("Nouveau contrôle");
+  await page.getByRole("button",{name:"Rouvrir",exact:true}).click();
+  await page.getByLabel("Nouveau montant compté (MAD)").fill("2490");
+  await page.getByRole("button",{name:"Valider le nouveau comptage"}).press("Enter");
+  await page.getByLabel("Motif de l’écart").fill("Deuxième écart");
+  await page.getByRole("button",{name:"Enregistrer le motif"}).click();
+  await page.getByRole("button",{name:"Argent reçu",exact:true}).click();
+  await expect(page.getByRole("button",{name:"Rouvrir",exact:true})).toBeVisible();
+  await expect(page.getByText("Deuxième écart",{exact:true})).toHaveCount(2);
+  await expect(page.getByText("Écart constaté",{exact:true})).toHaveCount(2);
+  await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth-document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
+  expect(harness.queryRows(`SELECT count(*)::int AS n FROM app.cash_session_movements WHERE organization_id='${org}'`)).toEqual([{n:4}]);
+  expect(harness.queryRows(`SELECT count(*)::int AS n FROM app.cash_handover_events WHERE organization_id='${org}' AND action='confirmed'`)).toEqual([{n:2}]);
+  await captureProofScreenshot(page,testInfo,"cash-handover-repeated-confirmation");
 });
 
 test("the recipient confirms only an authorized return after an insufficient drawer is topped up", async ({ page, request, acceptance }, testInfo) => {
