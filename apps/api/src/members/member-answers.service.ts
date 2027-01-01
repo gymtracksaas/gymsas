@@ -145,7 +145,7 @@ export class MemberAnswersService {
             createdAt: string;
             state: string;
           }>(sql`
-        SELECT id,answer,reason,note,CASE WHEN actor_name='Personnel' THEN actor_name||' · '||right(actor_auth_user_id::text,6) ELSE actor_name END AS "actorName",created_at::text AS "createdAt",CASE WHEN state='pending' AND EXISTS (SELECT 1 FROM app.member_archive_events ev WHERE ev.organization_id=member_answers.organization_id AND ev.customer_id=member_answers.customer_id AND ev.id>member_answers.archive_cycle) THEN 'dismissed' ELSE state END AS state
+        SELECT id,answer,reason,note,CASE WHEN actor_name='Personnel' THEN actor_name||' · '||right(actor_auth_user_id::text,6) ELSE actor_name END AS "actorName",created_at::text AS "createdAt",state
         FROM app.member_answers WHERE organization_id=${org}::uuid AND customer_id=${member}::uuid ORDER BY created_at DESC,id DESC LIMIT 101 OFFSET ${offset}`);
           return {
             items: items.slice(0, 100),

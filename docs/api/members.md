@@ -361,7 +361,10 @@ first, with bounded pagination. `POST /member-answers/{memberId}` saves one of
 a short factual note. The client generates a stable answer ID for retries.
 No payment, date or balance is changed. A non-archiver's departure remains
 pending and notifies the owner; the owner resolves it via
-`POST /member-answers/{memberId}/{answerId}/resolve`. Only confirmed manual
+`POST /member-answers/{memberId}/{answerId}/resolve`, or simply archives the
+member: a manual archive closes the pending answer as a departure, an automatic
+one dismisses it. After the owner keeps a member, a new departure answer
+notifies again. History follows the member's current site. Only confirmed manual
 archive events tied to an answer count as departures. Automatic archives are
 reported separately. Notes are included only in the restricted history and
 owner export, never in the list's last-answer projection or audit metadata.

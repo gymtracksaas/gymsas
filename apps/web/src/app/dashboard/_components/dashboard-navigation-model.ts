@@ -12,10 +12,12 @@ export type DashboardNavKey =
   | "deadlines"
   | "payments"
   | "receipts"
+  | "cash-sessions"
   | "sites"
   | "staff"
   | "announcements"
   | "closures"
+  | "schedule"
   | "roles"
   | "messages"
   | "gym"
@@ -182,11 +184,13 @@ export function dashboardNavigation({
     { key: "deadlines" as const, label: "Échéances", href: href("/dashboard/deadlines") },
     ...(owner ? [{ key: "payments" as const, label: "Caisse", href: href("/dashboard/payments") }] : []),
     { key: "receipts" as const, label: "Reçus", href: href("/dashboard/receipts") },
+    { key: "cash-sessions" as const, label: "Ma caisse", href: href("/dashboard/cash-sessions") },
   ].filter((item) => item.key === "dashboard" || allowed.has(item.key));
   const manage: DashboardNavItem[] = [
     { key: "memberships" as const, label: "Abonnements", href: href("/dashboard/memberships") },
     { key: "plans" as const, label: "Formules", href: href("/dashboard/plans") },
     { key: "promotions" as const, label: "Promotions", href: href("/dashboard/promotions") },
+    ...(owner ? [{ key: "schedule" as const, label: "Planning", href: href("/dashboard/schedule") }] : []),
     { key: "closures" as const, label: "Fermetures", href: href("/dashboard/closures") },
   ].filter((item) => allowed.has(item.key));
   const administration: DashboardNavItem[] = owner
@@ -219,10 +223,12 @@ export function activeKeyFor(pathname: string): DashboardNavKey {
   if (pathname.startsWith("/dashboard/promotions")) return "promotions";
   if (pathname.startsWith("/dashboard/deadlines")) return "deadlines";
   if (pathname.startsWith("/dashboard/receipts")) return "receipts";
+  if (pathname.startsWith("/dashboard/cash-sessions")) return "cash-sessions";
   if (pathname.startsWith("/dashboard/payments")) return "payments";
   if (pathname.startsWith("/dashboard/sites")) return "sites";
   if (pathname.startsWith("/dashboard/staff")) return "staff";
   if (pathname.startsWith("/dashboard/announcements")) return "announcements";
+  if (pathname.startsWith("/dashboard/schedule")) return "schedule";
   if (pathname.startsWith("/dashboard/closures")) return "closures";
   if (pathname.startsWith("/dashboard/roles")) return "roles";
   if (pathname.startsWith("/dashboard/messages")) return "messages";

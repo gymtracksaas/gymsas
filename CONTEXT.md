@@ -93,3 +93,6 @@ These rules are implemented. Do not redesign them from an old issue or a generic
 - [Membership validity](docs/api/memberships.md#membership-validity) uses the site timezone and inclusive dates. Manual expired, suspended and cancelled states take precedence. Reads never change the recorded status, and payment state is separate.
 
 Refunds, deletion and retention, and customer identity links still need their own reviewed scope. Do not decide them in engineering guidance.
+
+
+- **Cash session:** one person's physical drawer at one site, opened on the first actual cash movement. The amount counted is immutable once saved; the expected amount is disclosed only after the count. A discrepancy needs a note. The cash session is not income, a payment reversal, or an owner hand-over confirmation.

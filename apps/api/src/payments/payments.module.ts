@@ -8,6 +8,8 @@ import {
 } from './financial.controller.js';
 import { FinancialReadService } from './financial-read.service.js';
 import { FinancialWriteService } from './financial-write.service.js';
+import { CashSessionController } from './cash-session.controller.js';
+import { CashSessionService } from './cash-session.service.js';
 import { CashCommandController } from './cash-command.controller.js';
 import { CashCommandService } from './cash-command.service.js';
 
@@ -19,8 +21,8 @@ import { ReceiptSearchService } from './receipt-search.js';
   // inject. Without it Nest cannot resolve the dependency and the API
   // refuses to start.
   imports: [DatabaseModule, AuthModule, AuthorizationModule],
-  controllers: [MembershipPeriodsController, PaymentsController, CashCommandController, ReceiptSearchController],
-  providers: [FinancialReadService, FinancialWriteService, CashCommandService, ReceiptSearchService],
+  controllers: [MembershipPeriodsController, PaymentsController, CashCommandController, ReceiptSearchController, CashSessionController],
+  providers: [FinancialReadService, FinancialWriteService, CashCommandService, ReceiptSearchService, CashSessionService],
   exports: [FinancialReadService],
 })
 export class PaymentsModule {}

@@ -83,7 +83,7 @@ export default defineConfig({
     {
       name: "chromium-member-permissions",
       testMatch:
-        /(?:member-(?:permissions|rollout|lifecycle|list|auto-archive)|member-picker|plan-(?:permissions|lifecycle)|owner-journey|setup-checklist|gym-export|cash-checkout|membership-(?:journey|permissions|validity|recovery|deadlines)|session-scope|validation-layers|admin-(?:directory|onboarding)|roles-staff|site-management|authenticated-interactions|theme|frontend-screens|screen-requests|member-import|member-import-requests|password-recovery|profile-photo|member-answers)\.spec\.ts/,
+        /(?:member-(?:permissions|rollout|lifecycle|list|auto-archive)|member-picker|plan-(?:permissions|lifecycle)|owner-journey|setup-checklist|gym-export|cash-checkout|membership-(?:journey|permissions|validity|recovery|deadlines)|session-scope|validation-layers|admin-(?:directory|onboarding)|roles-staff|site-management|authenticated-interactions|theme|frontend-screens|screen-requests|member-import|member-import-requests|password-recovery|profile-photo|staff-schedule|member-answers)\.spec\.ts/,
       use: { ...devices["Desktop Chrome"], ...journeyEvidence },
     },
     {

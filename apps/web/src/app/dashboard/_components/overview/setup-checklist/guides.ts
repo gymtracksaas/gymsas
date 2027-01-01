@@ -129,6 +129,11 @@ export const setupChecklistCopy: {
       guide: { fr: "Créez vos frais fixes, par exemple l’inscription ou la carte. Cette étape est facultative.", darija: "Creyi les frais bhal l'inscription wla la carte. Had lkhatwa ikhtiyariya." },
       action: { fr: "Gérer les frais", darija: "Ft7 les frais" },
     },
+    schedule: {
+      title: { fr: "Planning", darija: "Planning" },
+      guide: { fr: "Activez le planning de votre équipe si nécessaire. Cette étape est facultative.", darija: "Active planning dyal l'équipe ila bghiti. Had lkhatwa ikhtiyariya." },
+      action: { fr: "Ouvrir le planning", darija: "Ft7 planning" },
+    },
     payment: {
       title: { fr: "Premier encaissement", darija: "Awwel khlass" },
       guide: {
@@ -148,6 +153,7 @@ export const setupChecklistStepPaths: Record<SetupChecklistStep, string> = {
   offers: "/dashboard/promotions",
   insurance: "/dashboard/gym",
   fees: "/dashboard/fees",
+  schedule: "/dashboard/schedule",
   payment: "/dashboard/payments",
 };
 

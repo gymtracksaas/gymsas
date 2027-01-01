@@ -182,3 +182,26 @@ retained policies require a fresh sign-in after one hour. If the previous
 Realtime behavior is required, review and apply a forward migration that
 restores the previous policies before you revert the app. Never replay
 migration history.
+
+
+### Cash sessions (#842)
+
+`20261231183903_cash_sessions.sql` creates session, movement-link and prepared-opening tables. The existing cash-movement trigger records the new link only on future movements. The organization transaction lock and the partial unique live-session index serialize movement assignment and counting; the persisted count and expected snapshot are returned only after counting. Runtime access is limited to authorized functions and owner-scoped export reads; no runtime write grant is added. History links are append-only. Roll forward with a reviewed correction; no old cash or payment rows are rewritten. No shared DEV migration was applied by the pilot.
+
+`20261231184902_cash_session_adjustments_and_returns.sql` introduces append-only additions, cancellation and contest history and a separate owner-authorized physical return lifecycle. The same transaction lock serializes authorization, confirmation, revocation, movement assignment, and counts. Existing income and payment rows are unchanged. Owner exports include records of both histories. The previous endpoint no longer records a third-party drawer movement before recipient confirmation.
+
+`20261231190403_cash_session_receipts_and_return_audit.sql` is a forward correction of the registered candidate, preserving the original migration checksum. It records actual drawer-return history only upon confirmation and provides the owner with the actor, timestamp and movement details; it adds no direct runtime grant.
+
+`20261231190617_cash_session_lock_order_and_legacy_uuid.sql` acquires the shared organization lock before existing dashboard site locks on payment/reversal inserts, preserving the earlier lock order on commands and preventing the reproduced projection deadlock. It also generates valid RFC-style UUIDs for legacy authorizations, so a selected recipient can confirm them through the new API. No deployed migration was changed.
+
+### Staff schedule (#838)
+
+`20261231205100_staff_schedule.sql` adds `app.organization_schedule_settings`, `app.staff_schedule_shifts` and `app.staff_schedule_exceptions`, the `skipped_schedule` setup column, the `schedule.read` and `schedule.edit` permission keys, and the scoped schedule functions. It changes no existing row and the previous API keeps working. Apply it before the API: the dashboard workspace statement reads the new settings table and setup column. Runtime can read the tables under RLS and writes only through the functions.
+
+A weekly series is a list of segments. A change of "this day and the next ones" keeps the end of a series that was already stopped, and a removed day refuses a later change. Reads use only the segments that touch the requested days, through `staff_schedule_current_idx`, so old shifts do not slow the week or the Dashboard.
+
+### Member answers (#845)
+
+`20261231232600_member_answers.sql` adds `app.member_answers`, its scoped functions, a partial index on unpaid `app.membership_periods` and a trigger on `app.member_archive_events`. It changes no existing row and the previous API keeps working. Apply it before the API: the members page, the unpaid list and the gym export read the new table.
+
+A member has at most one pending departure. The archive trigger closes it in the same transaction as the archive, whichever screen or job archived the member. Access follows the member's current site, so an answer stays readable after a site move.

@@ -1,3 +1,4 @@
+import { StaffScheduleModule } from '../src/staff-schedule/staff-schedule.module.js';
 import { type INestApplication } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
@@ -57,6 +58,7 @@ const BUSINESS_TABLES = [
   'announcement_sites',
   'announcements',
   'cash_movements',
+  'cash_sessions', 'cash_session_movements', 'cash_session_openings', 'cash_session_adjustments', 'cash_return_authorizations',
   'customers',
   'dashboard_cash_collectors',
   'dashboard_cash_daily',
@@ -75,6 +77,9 @@ const BUSINESS_TABLES = [
   'memberships',
   'offer_plans',
   'offers',
+  'organization_schedule_settings',
+  'staff_schedule_shifts',
+  'staff_schedule_exceptions',
   'organization_cash_settings',
   'organization_insurance_settings',
   'organization_fees',
@@ -161,6 +166,46 @@ const routes: Record<string, RouteCase> = ((): Record<string, RouteCase> => {
   const operationId = randomUUID();
   const until = new Date(Date.now() + 60_000).toISOString();
   return {
+    'StaffScheduleController.configure': {
+      method: 'post',
+      path: '/staff-schedule/settings',
+      body: { enabled: true },
+      expected: 'refused',
+    },
+    'StaffScheduleController.create': {
+      method: 'post',
+      path: '/staff-schedule/shifts',
+      body: {
+        siteId: gym.site,
+        staffId: staffMembershipId,
+        id: randomUUID(),
+        day: '2027-01-04',
+        start: '08:00',
+        end: '16:00',
+        weekly: true,
+      },
+      expected: 'refused',
+    },
+    'StaffScheduleController.change': {
+      method: 'post',
+      path: '/staff-schedule/shifts/change',
+      body: {
+        siteId: gym.site,
+        seriesId: randomUUID(),
+        day: '2027-01-04',
+        start: '08:00',
+        end: '16:00',
+        future: false,
+        remove: false,
+      },
+      expected: 'refused',
+    },
+    'StaffScheduleController.copy': {
+      method: 'post',
+      path: '/staff-schedule/copy',
+      body: { siteId: gym.site, week: '2027-01-04' },
+      expected: 'refused',
+    },
     'MemberAnswersController.save': {
       method: 'post',
       path: `/member-answers/${memberId}`,
@@ -222,6 +267,13 @@ const routes: Record<string, RouteCase> = ((): Record<string, RouteCase> => {
       body: { amountMinor: '25000', staffMembershipId, source: 'drawer' },
       expected: 'refused',
     },
+    'CashSessionController.opening': {method:'post',path:`/cash-sessions/sites/${gym.site}/opening`,body:{amountMinor:'0'},expected:'refused'},
+    'CashSessionController.count': {method:'post',path:`/cash-sessions/${operationId}/count`,body:{amountMinor:'0'},expected:'refused'},
+    'CashSessionController.note': {method:'post',path:`/cash-sessions/${operationId}/note`,body:{note:'Test'},expected:'refused'},
+    'CashSessionController.adjust': {method:'post',path:`/cash-sessions/${operationId}/adjustments`,body:{requestId:operationId,action:'added',giverId:staffMembershipId,amountMinor:'100',reason:'Test'},expected:'refused'},
+    'CashSessionController.authorizeReturn': {method:'post',path:'/cash-sessions/returns/authorize',body:{requestId:operationId,paymentId,staffMembershipId,siteId:gym.site,amountMinor:'25000'},expected:'refused'},
+    'CashSessionController.confirmReturn': {method:'post',path:`/cash-sessions/returns/${operationId}/confirm`,body:{},expected:'refused'},
+    'CashSessionController.revokeReturn': {method:'post',path:`/cash-sessions/returns/${operationId}/revoke`,body:{},expected:'refused'},
     'CashCommandController.replace': {
       method: 'post',
       path: `/payments/${paymentId}/replacements`,
@@ -736,6 +788,7 @@ describe('suspended gym write routes', () => {
         FeesModule,
         ProfilePhotosModule,
         SetupChecklistModule,
+        StaffScheduleModule,
         SitesModule,
         StaffModule,
         StaffRolesModule,

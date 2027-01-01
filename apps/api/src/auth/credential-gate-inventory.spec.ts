@@ -8,6 +8,7 @@ import { AdminLifecycleController } from '../admin-lifecycle/admin-lifecycle.con
 import { AdminProvisioningController } from '../admin-provisioning/admin-provisioning.controller.js';
 import { OwnerInvitationsController } from '../owner-invitations/owner-invitations.controller.js';
 import { ReceiptSearchController } from '../payments/receipt-search.controller.js';
+import { StaffScheduleController } from '../staff-schedule/staff-schedule.controller.js';
 import { MemberAnswersController } from '../members/member-answers.controller.js';
 import { FeesController } from '../fees/fees.controller.js';
 import { GymDetailsController } from '../gym-details/gym-details.controller.js';
@@ -31,6 +32,7 @@ import { MessageTextsController } from '../message-texts/message-texts.controlle
 import { OffersController } from '../offers/offers.controller.js';
 import { MembershipPlansController } from '../membership-plans/membership-plans.controller.js';
 import { MembershipsController } from '../memberships/memberships.controller.js';
+import { CashSessionController } from '../payments/cash-session.controller.js';
 import { CashCommandController } from '../payments/cash-command.controller.js';
 import { ClosuresController } from '../closures/closures.controller.js';
 import { MembershipPeriodsController, PaymentsController } from '../payments/financial.controller.js';
@@ -47,9 +49,10 @@ import { SupabaseJwtGuard } from './supabase-jwt.guard.js';
 import { writesGatedInTransaction } from '../../test/support/gated-write-routes.js';
 
 const controllers = [
+  StaffScheduleController,
   MemberAnswersController,
   AccessCheckController, AnnouncementManagementController, AnnouncementsController, ClosuresController, DashboardOverviewController, FeesController, MemberImportsController, MembersController, MembershipDeadlinesController, MembershipPlansController,
-  MembershipsController, CashCommandController, MembershipPeriodsController, PaymentsController, ReceiptSearchController,
+  MembershipsController, CashCommandController, MembershipPeriodsController, PaymentsController, ReceiptSearchController, CashSessionController,
   SitesController, StaffRolesController, StaffController, ProfilePhotosController, SessionActivityController,
   GymDetailsController, SetupChecklistController, GymExportController, GymHistoryController, MessageTextsController, NotificationsController, OffersController, OwnerSubscriptionController,
 ];

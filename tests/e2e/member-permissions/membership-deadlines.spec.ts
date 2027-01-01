@@ -289,6 +289,7 @@ test("Owner views local membership deadlines, exports all matching rows and sees
           (now() AT TIME ZONE 'Etc/GMT+11')::date - 5, (now() AT TIME ZONE 'Etc/GMT+11')::date,'active'
         FROM app.customers
         WHERE organization_id='${organizationId}' AND site_id='${otherSiteId}' AND first_name='=1+2';
+      ANALYZE app.memberships;
     `);
     const membershipMs = performance.now() - membershipStarted;
     const largeExport = `/dashboard/deadlines/export?organization=${organizationId}&siteId=${otherSiteId}&view=today`;

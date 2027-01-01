@@ -11,6 +11,9 @@ const categories: Record<string, string> = {
 };
 
 const historyActions: Record<string, string> = {
+  'settings.schedule_updated': 'Planning activé ou désactivé',
+  'staff.schedule_created': 'Horaire ajouté',
+  'staff.schedule_changed': 'Horaire modifié',
   'member.answer_recorded': 'Réponse du membre enregistrée',
   'member.answer_resolved': 'Décision sur la réponse',
   'member.updated': 'Fiche modifiée',

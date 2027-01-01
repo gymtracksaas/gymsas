@@ -34,7 +34,7 @@ beforeEach(() => {
 });
 
 test("setup checklist contract parses only complete step and skip states", () => {
-  const valid = { steps: { gym: true, plan: false, member: true, staff: false, offers: false, insurance: false, fees: false, payment: false }, skippedSteps: ["staff", "offers"] };
+  const valid = { steps: { gym: true, plan: false, member: true, staff: false, offers: false, insurance: false, fees: false, schedule: false, payment: false }, skippedSteps: ["staff", "offers"] };
   assert.deepEqual(parseSetupChecklist(valid), valid);
   assert.throws(() => parseSetupChecklist(null));
   assert.throws(() => parseSetupChecklist({ steps: { gym: true }, skippedSteps: [] }));
@@ -50,7 +50,7 @@ test("setup checklist updates accept only hide, reopen, and skip or unskip for a
   assert.deepEqual(parseSetupChecklistUpdateInput({ action: "hide" }), { action: "hide" });
   assert.deepEqual(parseSetupChecklistUpdateInput({ action: "reopen" }), { action: "reopen" });
   for (const action of ["skip", "unskip"]) {
-    for (const step of ["staff", "offers", "insurance", "fees"]) assert.deepEqual(parseSetupChecklistUpdateInput({ action, step }), { action, step });
+    for (const step of ["staff", "offers", "insurance", "fees", "schedule"]) assert.deepEqual(parseSetupChecklistUpdateInput({ action, step }), { action, step });
   }
   for (const invalid of [
     null,
@@ -79,7 +79,7 @@ test("every setup step has a French and Latin-letter Darija guide and progress c
       assert.doesNotMatch(copy.guide.darija, /[\u0600-\u06FF]/);
     }
   }
-  assert.deepEqual(setupChecklistSteps.filter(isOptionalSetupStep), ["staff", "offers", "insurance", "fees"]);
+  assert.deepEqual(setupChecklistSteps.filter(isOptionalSetupStep), ["staff", "offers", "insurance", "fees", "schedule"]);
   assert.equal(setupChecklistProgressText("fr", 0, 5), "0 sur 5 étapes terminées");
   assert.equal(setupChecklistProgressText("darija", 0, 5), "0 mn 5 khatwat kamlin");
   assert.equal(setupChecklistProgressText("fr", 4, 4), setupChecklistCopy.complete.fr);

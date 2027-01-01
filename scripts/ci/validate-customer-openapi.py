@@ -225,7 +225,7 @@ def validate_customer():
         "/memberships/coverage-batch", "/memberships/coverage-batch/preview",
         "/memberships/{membershipId}/settlement", "/memberships/{membershipId}/cancel-unpaid",
         "/memberships/{membershipId}/correct-import",
-        "/member-answers/totals", "/member-answers/{memberId}", "/member-answers/{memberId}/{answerId}/resolve", "/dashboard-overview", "/gym-details", "/gym-details/insurance", "/fees", "/fees/{id}", "/fees/totals", "/setup-checklist", "/membership-deadlines", "/membership-deadlines/export", "/membership-deadlines/reminder-queue",
+        "/staff-schedule", "/staff-schedule/settings", "/staff-schedule/shifts", "/staff-schedule/shifts/change", "/staff-schedule/copy", "/member-answers/totals", "/member-answers/{memberId}", "/member-answers/{memberId}/{answerId}/resolve", "/dashboard-overview", "/gym-details", "/gym-details/insurance", "/fees", "/fees/{id}", "/fees/totals", "/setup-checklist", "/membership-deadlines", "/membership-deadlines/export", "/membership-deadlines/reminder-queue",
         "/membership-deadlines/{membershipId}/reminder-state", "/history", "/gym-export",
         "/message-texts", "/message-texts/{message}/{language}",
         "/closures", "/closures/preview", "/closures/{id}", "/closures/{id}/extend", "/closures/{id}/undo",
@@ -271,7 +271,7 @@ def validate_customer():
             if method in ("post", "patch", "put"):
                 check(op["requestBody"]["required"] is True,
                       f"{label}: requestBody not required")
-    check(ops == 73, f"expected 73 operations, found {ops}")
+    check(ops == 78, f"expected 78 operations, found {ops}")
 
     # --- query allowlists --------------------------------------------------------
     def params(path, method, location="query"):
@@ -327,7 +327,7 @@ def validate_customer():
     overview = resolve(media["application/x-ndjson"]["x-ndjson-line-schema"])
     check(overview["minProperties"] == overview["maxProperties"] == 1,
           "each overview line carries exactly one section")
-    check(set(overview["properties"]) == {"workspace", "route", "setupChecklist", "upcoming", "expired", "overdue", "summary"},
+    check(set(overview["properties"]) == {"workspace", "route", "setupChecklist", "staffSchedule", "upcoming", "expired", "overdue", "summary"},
           "overview section names")
     check(overview["properties"]["route"]["enum"] == ["start", "admin", "choose", "no-access"],
           "overview entry routes are allowlisted")

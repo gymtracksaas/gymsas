@@ -9,10 +9,12 @@ export const WORKSPACE_PAGE_KEYS = [
   "deadlines",
   "payments",
   "receipts",
+  "cash-sessions",
   "sites",
   "staff",
   "announcements",
   "closures",
+  "schedule",
   "roles",
   "messages",
   "gym",
@@ -31,10 +33,12 @@ const WORKSPACE_PAGE_LABELS: Record<WorkspacePageKey, string> = {
   deadlines: "Échéances",
   payments: "Caisse",
   receipts: "Reçus",
+  "cash-sessions": "Ma caisse",
   sites: "Sites",
   staff: "Équipe",
   announcements: "Annonces",
   closures: "Fermetures",
+  schedule: "Planning",
   roles: "Rôles",
   messages: "Messages WhatsApp",
   gym: "Ma salle",
@@ -87,6 +91,10 @@ export function canFindReceipts(organization: MeContextOrganization): boolean {
     customRoleHoldsAll(organization, ["payments.read", "periods.read"]);
 }
 
+export function canUseCashSessions(organization: MeContextOrganization): boolean {
+  return organization.status === "active" && (organization.role === "owner" || organization.role === "manager" || customRoleHoldsAll(organization, ["payments.collect"]));
+}
+
 export function canOpenWorkspacePage(
   organization: MeContextOrganization,
   page: WorkspacePageKey,
@@ -102,10 +110,14 @@ export function canOpenWorkspacePage(
       return canReadPlans(organization);
     case "deadlines":
       return canViewDeadlines(organization);
+    case "schedule":
+      return organization.role === "owner" || (organization.status === "active" && (organization.role === "manager" || customRoleHoldsAll(organization, ["schedule.read"])));
     case "closures":
       return canViewClosures(organization);
     case "receipts":
       return canFindReceipts(organization);
+    case "cash-sessions":
+      return canUseCashSessions(organization);
     case "promotions":
     case "payments":
     case "sites":

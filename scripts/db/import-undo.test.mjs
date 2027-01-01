@@ -103,7 +103,7 @@ test('import undo keep rules match function 4', () => {
       : table === 'app.member_insurance_periods' ? 'app.payments' : table === 'app.member_answers' ? 'private.audit_events' : table;
     assert.match(branches[reason], new RegExp(branchTable.replace('.', '\\.')), table);
   }
-  const answerSource = readFileSync(new URL('../../supabase/migrations/20261231232700_member_answer_audit.sql', import.meta.url), 'utf8');
+  const answerSource = readFileSync(new URL('../../supabase/migrations/20261231232600_member_answers.sql', import.meta.url), 'utf8');
   assert.match(answerSource, /INSERT INTO private\.audit_events\([^)]*history_category[^)]*member_id\)/);
   assert.match(answerSource, /'member.answer_recorded'[^;]*'member',member.site_id,p_member/);
   const insuranceSource = readFileSync(new URL('../../supabase/migrations/20261231053000_member_insurance_periods.sql', import.meta.url), 'utf8');

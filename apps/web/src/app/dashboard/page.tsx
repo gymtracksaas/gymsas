@@ -137,6 +137,7 @@ function overviewSections(organization: MeContextOrganization): DashboardOvervie
     showOverdue: canViewOverduePayments(organization),
     showSubscription: organization.role === "owner",
     showSetupChecklist: organization.role === "owner" && organization.status === "active",
+    showSchedule: organization.status === "active" && canOpenWorkspacePage(organization,"schedule"),
   };
 }
 
@@ -261,12 +262,12 @@ async function renderReadyWorkspace({
     ? `/dashboard/members/register?organization=${organizationQuery}`
     : null;
   const ledgerHref = isOwner ? `/dashboard/payments?organization=${organizationQuery}` : null;
-  const { showCash, showDeadlines, showOverdue, showSubscription, showSetupChecklist } = overviewSections(organization);
+  const { showCash, showDeadlines, showOverdue, showSubscription, showSetupChecklist, showSchedule } = overviewSections(organization);
   const shortcuts = (["members", "memberships", "plans", "staff", "roles"] as const)
     .filter((shortcut) => canOpenWorkspacePage(organization, shortcut));
   const hasOverview = showCash || showDeadlines || showOverdue || showSetupChecklist;
   const organizationId = organization.id;
-  const widgetOptions = { organizationId, organizationName: organization.name, identityId, showCash, showDeadlines, showOverdue, showSubscription, showSetupChecklist, ledgerHref };
+  const widgetOptions = { organizationId, organizationName: organization.name, identityId, showCash, showDeadlines, showOverdue, showSubscription, showSetupChecklist, showSchedule, ledgerHref };
   async function openOverview() {
     "use server";
     return dashboardWidgets(widgetOptions);

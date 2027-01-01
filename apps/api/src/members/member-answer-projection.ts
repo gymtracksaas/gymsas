@@ -18,7 +18,7 @@ export function memberAnswerPriority() {
   return sql`COALESCE((
     SELECT a.answer='returns_soon' AND NOT EXISTS (
       SELECT 1 FROM app.membership_periods p
-      WHERE p.organization_id=a.organization_id AND p.customer_id=a.customer_id AND p.site_id=a.site_id
+      WHERE p.organization_id=a.organization_id AND p.customer_id=a.customer_id
         AND p.created_at>a.created_at AND p.origin='unpaid'
     )
     FROM app.member_answers a WHERE a.organization_id=${customers.organizationId} AND a.customer_id=${customers.id}

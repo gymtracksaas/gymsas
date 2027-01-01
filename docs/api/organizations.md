@@ -414,3 +414,28 @@ identity directly at the provider grants no organization access.
 ### Frais de la salle (#833)
 
 Owner-only `GET /fees?limit=25&offset=0` lists active and stopped fees, with the existing bounded page contract. `POST /fees` creates and `PATCH /fees/{id}` edits the exact fee from the selected gym. The body contains `name`, positive exact MAD minor units `priceMinor`, `required`, `repeatable`, and `active`. The owner can stop or reactivate a fee; no delete route or runtime delete privilege exists. Active names are unique within the gym, and a unique slot between 1 and 20 enforces the active limit across concurrent transactions. A fee's price/name changes never rewrite past payment lines. Collection is separate (#834), so no fee is automatically added to an existing payment in this change. The optional checklist step `fees` can be skipped without activating anything. `frais.csv` exports settings and states. The migration `20261231093000_organization_fees.sql` is additive and must precede the API.
+
+### Optional staff planning (#838)
+
+The owner enables planning explicitly. Site-local wall dates and start/end times
+are retained even on clock-change weeks; an overnight shift is one occurrence on
+its start day. A weekly series can be split from a chosen Monday-based occurrence
+without modifying earlier occurrences. Single-day exceptions are retained when
+later shifts are edited. Copying a week fills missing occurrences and skips
+already represented shifts, including recurring shifts. Overlap is a warning.
+Inactive or unassigned staff cannot receive a new shift.
+
+`GET /staff-schedule?siteId=&week=` reads a site week; `POST /staff-schedule/settings`,
+`/shifts`, `/shifts/change` and `/copy` use the existing identity/credential gate.
+Only owners can configure the feature; custom editors need both schedule grants
+and an assigned site. The schedule is opt-in, and at the desk the existing
+dashboard overview request supplies the next shifts only when enabled.
+Owner export includes planning segments and one-day exceptions separately.
+
+The week read adds one bounded projection statement after the existing identity
+and scope checks. The Dashboard schedule projection is part of the existing
+workspace SQL (no additional HTTP request or client waterfall); an off schedule
+does not evaluate the occurrence subquery. Copy executes under the organization
+transaction lock and reuses the existing recurrence projection. Verify this
+against the real isolated runner and normal per-screen request budgets before
+readiness.
