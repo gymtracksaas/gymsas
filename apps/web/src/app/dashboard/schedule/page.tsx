@@ -54,7 +54,7 @@ export default async function SchedulePage({
   if(!canOpenWorkspacePage(context.organization,"schedule"))return <Unavailable/>;
   if(params.view==="history"){
     const query=new URLSearchParams();
-    for(const [key,value] of [["siteId",params.site],["personId",params.person],["seriesId",params.series],["from",params.from],["until",params.until]]){
+    for(const [key,value] of [["siteId",params.site],["personId",params.person],["seriesId",params.series],["from",params.from],["until",params.until]] as const){
       if(typeof value==="string"&&value)query.set(key,value);
     }
     const result=await request({organizationId:selection.organizationId,path:`/staff-schedule/history?${query}`,validateResponse:scheduleHistoryResponse,authorizeOrganization:o=>canOpenWorkspacePage(o,"schedule")});
