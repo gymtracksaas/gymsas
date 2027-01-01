@@ -661,6 +661,13 @@ const routes: Record<string, RouteCase> = ((): Record<string, RouteCase> => {
       expected: 'allowed',
       proof: 'gym-export.integration.test.ts still works for a suspended gym',
     },
+    'MonthlyReportController.file': {
+      method: 'post',
+      path: '/monthly-report/file',
+      body: { month: '2026-08', format: 'csv' },
+      expected: 'allowed',
+      proof: 'monthly-report.integration.test.ts still gives the files of a suspended gym',
+    },
     'SetupChecklistController.update': {
       method: 'patch',
       path: '/setup-checklist',

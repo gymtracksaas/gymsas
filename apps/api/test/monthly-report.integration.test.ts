@@ -359,6 +359,18 @@ describe('access', () => {
     expect(await downloads()).toEqual([...known, f.atlasOwner]);
   });
 
+  it('still gives the files of a suspended gym', async () => {
+    const known = await downloads();
+    await harness.admin`UPDATE app.organizations SET status='suspended' WHERE id=${f.atlas}`;
+    try {
+      const { bytes } = await file({ month: '2026-08', format: 'csv' });
+      expect(csvRows(bytes).find((cells) => cells[4] === 'Encaissé')?.[6]).toBe('750,00');
+      expect(await downloads()).toHaveLength(known.length + 1);
+    } finally {
+      await harness.admin`UPDATE app.organizations SET status='active' WHERE id=${f.atlas}`;
+    }
+  });
+
   it('checks the owner again inside the database and hides the inner functions', async () => {
     const call = (actor: string, organization: string) => harness.database.withIdentity(actor, (tx) =>
       tx.execute<{ answer: { state: string } }>(
