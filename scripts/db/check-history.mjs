@@ -6,6 +6,9 @@ import { pathToFileURL } from 'node:url';
 const MIGRATION_NAME = /^\d{14}_[a-z0-9_]+\.sql$/;
 const CATALOG_NAME = /^scripts\/db\/catalogs\/\d{14}\.json$/;
 const VERSION = /^(\d{14})_/;
+const GIT_FILE_MAX_BYTES = 64 * 1024 * 1024;
+
+const readGitFile = (ref, path) => runTrustedProcess('git', ['show', `${ref}:${path}`], { maxBuffer: GIT_FILE_MAX_BYTES });
 
 export const migrationVersion = (name) => VERSION.exec(name)?.[1] ?? null;
 
@@ -57,19 +60,19 @@ function collect(base, target) {
   const catalogPaths = runTrustedProcess('git', ['ls-tree', '-r', '--name-only', base, 'scripts/db/catalogs'], { encoding: 'utf8' }).trim().split('\n').filter(Boolean);
   const historicalCatalogs = catalogPaths.map(path => ({
     path,
-    base: runTrustedProcess('git', ['show', `${base}:${path}`]),
+    base: readGitFile(base, path),
     head: readFileSync(path),
   }));
   const baseNames = runTrustedProcess('git', ['ls-tree', '--name-only', `${base}:supabase/migrations`], { encoding: 'utf8' }).trim().split('\n').filter(name => name.endsWith('.sql'));
   const historicalMigrations = baseNames.map(name => ({
     name,
-    base: runTrustedProcess('git', ['show', `${base}:supabase/migrations/${name}`]),
+    base: readGitFile(base, `supabase/migrations/${name}`),
     head: readFileSync(join('supabase/migrations', name)),
   }));
   const targetNames = runTrustedProcess('git', ['ls-tree', '--name-only', `${target}:supabase/migrations`], { encoding: 'utf8' }).trim().split('\n').filter(name => name.endsWith('.sql'));
   const targetMigrations = targetNames.map(name => ({
     name,
-    bytes: runTrustedProcess('git', ['show', `${target}:supabase/migrations/${name}`]),
+    bytes: readGitFile(target, `supabase/migrations/${name}`),
   }));
   const headNames = readdirSync('supabase/migrations').filter(name => name.endsWith('.sql'));
   const headMigrations = headNames.map(name => ({
