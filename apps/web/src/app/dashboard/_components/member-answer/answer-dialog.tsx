@@ -49,7 +49,7 @@ export function MemberAnswerDialog({
     [reason, setReason] = useState<Reason | "">(""),
     [note, setNote] = useState(""),
     [confirm, setConfirm] = useState(false),
-    [running, setRunning] = useState(false),
+    [confirmedRequest, setConfirmedRequest] = useState<string | null>(null),
     [request, setRequest] = useState("");
   async function load(offset = 0) {
     setBusy(true);
@@ -76,7 +76,7 @@ export function MemberAnswerDialog({
     setReason("");
     setNote("");
     setConfirm(false);
-    setRunning(false);
+    setConfirmedRequest(null);
     setRequest(crypto.randomUUID());
     dialog.current?.showModal();
     void load();
@@ -95,13 +95,13 @@ export function MemberAnswerDialog({
         note,
         confirmArchive:
           answer === "not_returning" && page.canArchive && confirm,
-        confirmRunningMembership: running,
+        confirmRunningMembership: answer === "not_returning" && page.canArchive && confirmedRequest === request,
       });
       if (r.ok) {
+        setConfirmedRequest(null);
         setRequest(crypto.randomUUID());
         setNote("");
         setConfirm(false);
-        setRunning(false);
         router.refresh();
         await load();
       } else setError(r.message);
@@ -121,9 +121,10 @@ export function MemberAnswerDialog({
         memberId,
         id,
         archive,
-        running,
+        archive && confirmedRequest === id,
       );
       if (r.ok) {
+        setConfirmedRequest(null);
         router.refresh();
         await load();
       } else setError(r.message);
@@ -196,6 +197,7 @@ export function MemberAnswerDialog({
                 disabled={busy}
                 onChange={(e) => {
                   setAnswer(e.target.value as Answer);
+                  setConfirmedRequest(null);
                   setConfirm(false);
                   setRequest(crypto.randomUUID());
                 }}
@@ -228,6 +230,7 @@ export function MemberAnswerDialog({
                 <label className="flex min-h-11 items-center gap-2 text-sm">
                   <input
                     type="checkbox"
+                    disabled={busy}
                     checked={confirm}
                     onChange={(e) => setConfirm(e.target.checked)}
                   />
@@ -257,8 +260,9 @@ export function MemberAnswerDialog({
               <label className="flex min-h-11 items-center gap-2 text-sm">
                 <input
                   type="checkbox"
-                  checked={running}
-                  onChange={(e) => setRunning(e.target.checked)}
+                  disabled={busy}
+                  checked={confirmedRequest === request}
+                  onChange={(e) => setConfirmedRequest(e.target.checked ? request : null)}
                 />
                 Confirmer aussi si un abonnement est en cours
               </label>
@@ -298,8 +302,9 @@ export function MemberAnswerDialog({
                       <label className="flex items-center gap-2">
                         <input
                           type="checkbox"
-                          checked={running}
-                          onChange={(e) => setRunning(e.target.checked)}
+                          disabled={busy}
+                          checked={confirmedRequest === row.id}
+                          onChange={(e) => setConfirmedRequest(e.target.checked ? row.id : null)}
                         />
                         Confirmer si abonnement en cours
                       </label>

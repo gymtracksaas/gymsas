@@ -120,7 +120,12 @@ test("member answer history and confirmed reason reach the owner on desk and pho
     ).toBeLessThanOrEqual(1);
     await captureProofScreenshot(page, testInfo, `member-answer-${width}`);
   }
+  await dialog.getByRole("combobox", { name: "Réponse", exact: true }).selectOption("not_returning");
+  const direct = dialog.getByLabel("Confirmer aussi si un abonnement est en cours");
+  await direct.check();
+  await expect(dialog.getByLabel("Confirmer si abonnement en cours")).not.toBeChecked();
   await dialog.getByLabel("Confirmer si abonnement en cours").check();
+  await expect(direct).not.toBeChecked();
   await dialog.getByRole("button", { name: "Archiver", exact: true }).click();
   await expect
     .poll(
