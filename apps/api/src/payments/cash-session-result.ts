@@ -105,7 +105,7 @@ export function cashHandoverList(raw: unknown) {
   };
   const items = list(row.items).map(value => {
     const s = object(value);
-    return {id:field(s,'id'),openedAt:field(s,'openedAt'),person:field(s,'person'),own:bool(s,'own'),round:round(s.round),
+    return {id:field(s,'id'),openedAt:field(s,'openedAt'),person:field(s,'person'),own:bool(s,'own'),canCount:bool(s,'canCount'),round:round(s.round),
       handoverState:field(s,'handoverState'),openingMinor:field(s,'openingMinor'),addedMinor:field(s,'addedMinor'),contested:bool(s,'contested'),
       contests:list(s.contests).map(value=>{const c=object(value);return {amountMinor:field(c,'amountMinor'),reason:field(c,'reason')};}),
       history:list(s.history).map(value=>{

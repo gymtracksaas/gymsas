@@ -48,7 +48,7 @@ export default async function CashSessionsPage({searchParams}:{searchParams:Prom
           <label className="min-w-0 flex-1 text-sm">État<NativeSelect name="status" defaultValue={status} className="w-full"><option value="all">Tous</option><option value="awaiting">À confirmer</option><option value="confirmed">Argent reçu</option><option value="reopened">Rouverts</option></NativeSelect></label>
           <Button type="submit">Afficher</Button>
         </form>
-        {handovers.ok?<><HandoverPanel organizationId={org} siteId={site.id} rows={handovers.data.items} owner={organization.role==="owner"} canCollect={canCollectCashSessions(organization)}/>
+        {handovers.ok?<><HandoverPanel organizationId={org} siteId={site.id} rows={handovers.data.items} owner={organization.role==="owner"}/>
           {handovers.data.nextBefore?<Link className="underline" prefetch={false} href={viewHref("handover",{status,before:handovers.data.nextBefore})}>Remises précédentes</Link>:null}
           {before?<Link className="underline" prefetch={false} href={viewHref("handover",{status})}>Retour aux plus récentes</Link>:null}</>:<p role="alert">Historique indisponible. Rechargez la page.</p>}
       </section>

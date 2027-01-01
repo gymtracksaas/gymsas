@@ -93,7 +93,7 @@ BEGIN
   )
   SELECT COALESCE(jsonb_agg(jsonb_build_object(
     'id',s.id,'openedAt',s.opened_at,'person',COALESCE(person.display_name,'Personne'),
-    'own',s.person_auth_user_id=actor,'round',s.round,'handoverState',s.handover_state,
+    'own',s.person_auth_user_id=actor,'canCount',CASE WHEN private.cash_session_can_collect(p_organization_id,p_site_id,s.person_auth_user_id) THEN s.person_auth_user_id=actor ELSE owner END,'round',s.round,'handoverState',s.handover_state,
     'openingMinor',s.opening_minor::text,'addedMinor',COALESCE(adjustments.amount,0)::text,'contested',COALESCE(adjustments.contested,false),'contests',COALESCE(contests.items,'[]'::jsonb),
     'history',jsonb_build_array(jsonb_build_object('round',1,'action','counted','person',COALESCE(person.display_name,'Personne'),
       'occurredAt',s.counted_at,'countedMinor',s.counted_minor::text,'expectedMinor',s.expected_minor::text,'note',s.note))||COALESCE(events.items,'[]'::jsonb)
@@ -131,7 +131,8 @@ BEGIN
   PERFORM pg_advisory_xact_lock(hashtextextended(p_organization_id::text,230026));
   SELECT * INTO s FROM app.cash_sessions WHERE organization_id=p_organization_id AND id=p_session_id AND closed_at IS NOT NULL FOR UPDATE;
   IF NOT FOUND OR (p_action IN ('confirmed','reopened') AND NOT private.cash_session_is_owner(p_organization_id,actor))
-    OR (p_action IN ('counted','noted') AND (s.person_auth_user_id<>actor OR NOT private.cash_session_can_collect(p_organization_id,s.site_id,actor)))
+    OR (p_action IN ('counted','noted') AND NOT CASE WHEN private.cash_session_can_collect(p_organization_id,s.site_id,s.person_auth_user_id)
+      THEN s.person_auth_user_id=actor ELSE private.cash_session_is_owner(p_organization_id,actor) END)
     OR p_action IS NULL OR p_action NOT IN ('confirmed','reopened','counted','noted') THEN RETURN jsonb_build_object('state','denied'); END IF;
   IF p_request_id IS NULL OR p_round IS NULL OR p_round<1 OR p_round>=2147483647
     OR ((p_action='counted') IS DISTINCT FROM (p_amount IS NOT NULL))

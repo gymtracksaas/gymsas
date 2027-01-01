@@ -54,3 +54,21 @@ it('preserves original cash and both confirmations while a separate drawer stays
   expect((await save(f.dualUser,2,'reopened',randomUUID(),null,'Non'))[0]?.result.state).toBe('denied');
   expect((await harness.database.withIdentity(f.dualUser,tx=>tx.execute(sql`SELECT id FROM app.cash_handover_events`))).length).toBe(0);
 });
+
+it('lets only the owner recount a reopened session after the collector lost the access',async()=>{
+  const session=randomUUID();
+  await harness.admin`INSERT INTO app.cash_sessions(id,organization_id,site_id,person_auth_user_id,opening_minor,counted_minor,expected_minor,counted_at,closed_at)
+    VALUES(${session},${f.atlas},${f.atlasOne},${f.atlasManager},5000,5000,5000,now(),now())`;
+  const save=async(actor:string,round:number,action:string,amount:string|null=null,note:string|null=null)=>(await harness.database.withIdentityWrite(actor,tx=>tx.execute<{result:{state:string}}>(sql`SELECT private.cash_handover_command(${f.atlas}::uuid,${session}::uuid,${randomUUID()}::uuid,${round},${action},${amount}::bigint,${note}) AS result`)))[0]?.result.state;
+  const canCount=async()=>(await harness.database.withIdentity(f.atlasOwner,tx=>tx.execute<{result:{items:{id:string;canCount:boolean}[]}}>(sql`SELECT private.cash_handover_list(${f.atlas}::uuid,${f.atlasOne}::uuid,NULL,'all',true) AS result`)))[0]?.result.items.find(row=>row.id===session)?.canCount;
+  expect(await save(f.atlasOwner,1,'confirmed')).toBe('saved');
+  expect(await save(f.atlasOwner,1,'reopened',null,'Vérifier')).toBe('saved');
+  expect(await canCount()).toBe(false);
+  expect(await save(f.atlasOwner,2,'counted','4000')).toBe('denied');
+  await harness.admin`UPDATE app.staff_memberships SET revoked_at=now() WHERE id=${id(33)}`;
+  expect(await canCount()).toBe(true);
+  expect(await save(f.atlasManager,2,'counted','4000')).toBe('denied');
+  expect(await save(f.atlasOwner,2,'counted','4000')).toBe('saved');
+  expect(await save(f.atlasOwner,2,'noted',null,'Accès retiré')).toBe('saved');
+  expect(await save(f.atlasOwner,2,'confirmed')).toBe('saved');
+});

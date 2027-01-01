@@ -74,7 +74,7 @@ export function parseCashHandovers(value: unknown) {
   const action=(value:unknown)=>{const found=actions.find(s=>s===value);if(!found)throw invalid();return found;};
   const items=list(r.items).map(value=>{
     const s=record(value);
-    return {id:uuid(s.id),openedAt:string(s.openedAt),person:string(s.person),own:boolean(s.own),round:round(s.round),handoverState:state(s.handoverState),
+    return {id:uuid(s.id),openedAt:string(s.openedAt),person:string(s.person),own:boolean(s.own),canCount:boolean(s.canCount),round:round(s.round),handoverState:state(s.handoverState),
       openingMinor:minor(s.openingMinor),addedMinor:minor(s.addedMinor,true),contested:boolean(s.contested),
       contests:list(s.contests).map(value=>{const c=record(value);return {amountMinor:minor(c.amountMinor,true),reason:string(c.reason)};}),
       history:list(s.history).map(value=>{

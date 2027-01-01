@@ -121,7 +121,7 @@
     "reason": "Replaces only staff role permission CHECK under original name, preserving all existing permission keys and adding schedule.read and schedule.edit. Adds opt-in scheduling data and scoped functions; no existing data removed."
   },
   "20270101012000_cash_handovers.sql": {
-    "checksum": "452cfdf64f8bed23ddc01afb2fe4165005f71d2acd0572f3cf7277506f754975",
+    "checksum": "ea7c43353d9cf72bd5dcca06dabb639c50ceaa4e70bd59c4bec0eb30452ba13c",
     "risks": [
       "DROP",
       "ALTER TABLE DROP"

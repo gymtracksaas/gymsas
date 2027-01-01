@@ -17,7 +17,7 @@ test("French amount entry is exact and rejects ambiguous or invalid numbers",()=
 
 test("handover history retains signed historical values and rejects invalid states",()=>{
   const event={round:1,action:"counted",person:"Fatima",occurredAt:open.openedAt,countedMinor:"900",expectedMinor:"1000",note:"Écart"};
-  const row={id,openedAt:open.openedAt,person:"Fatima",own:true,round:1,handoverState:"awaiting",openingMinor:"1000",addedMinor:"-100",contested:false,contests:[],history:[event]};
+  const row={id,openedAt:open.openedAt,person:"Fatima",own:true,canCount:true,round:1,handoverState:"awaiting",openingMinor:"1000",addedMinor:"-100",contested:false,contests:[],history:[event]};
   assert.deepEqual(parseCashHandovers({items:[row],nextBefore:null}),{items:[row],nextBefore:null});
   assert.throws(()=>parseCashHandovers({items:[{...row,round:0}],nextBefore:null}));
   assert.throws(()=>parseCashHandovers({items:[{...row,handoverState:"unknown"}],nextBefore:null}));

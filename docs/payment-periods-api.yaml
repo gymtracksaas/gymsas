@@ -1143,12 +1143,13 @@ components:
           type: array
           items:
             type: object
-            required: [id, openedAt, person, own, round, handoverState, openingMinor, addedMinor, contested, contests, history]
+            required: [id, openedAt, person, own, canCount, round, handoverState, openingMinor, addedMinor, contested, contests, history]
             properties:
               id: {type: string, format: uuid}
               openedAt: {type: string, format: date-time}
               person: {type: string}
               own: {type: boolean}
+              canCount: {type: boolean, description: The caller may recount this session when it is reopened.}
               round: {type: integer, minimum: 1}
               handoverState: {type: string, enum: [awaiting, confirmed, reopened, note]}
               openingMinor: {type: string}

@@ -15,7 +15,7 @@ const date=(value:string)=>new Intl.DateTimeFormat("fr-MA",{dateStyle:"short",ti
 type Action=keyof typeof actions;
 type Row=CashHandovers["items"][number];
 
-export function HandoverPanel({organizationId,siteId,rows,owner,canCollect}:{organizationId:string;siteId:string;rows:Row[];owner:boolean;canCollect:boolean}){
+export function HandoverPanel({organizationId,siteId,rows,owner}:{organizationId:string;siteId:string;rows:Row[];owner:boolean}){
   const router=useRouter();
   const [pending,startTransition]=useTransition();
   const [notice,setNotice]=useState<string|null>(null);
@@ -61,8 +61,8 @@ export function HandoverPanel({organizationId,siteId,rows,owner,canCollect}:{org
       </ol>
       {owner&&row.handoverState==="awaiting"?<form onSubmit={e=>submit(e,row,"confirmed")}><Button type="submit" disabled={pending||blocked}>Argent reçu</Button></form>:null}
       {owner&&row.handoverState==="confirmed"?<form className="space-y-2" onSubmit={e=>submit(e,row,"reopened")}><label className="block text-sm">Motif de réouverture<Input name="note" required maxLength={500}/></label><Button type="submit" variant="outline" disabled={pending||blocked}>Rouvrir</Button></form>:null}
-      {row.own&&canCollect&&row.handoverState==="reopened"?<form className="space-y-2" onSubmit={e=>submit(e,row,"counted")}><label className="block text-sm">Nouveau montant compté (MAD)<Input name="amount" inputMode="decimal" required/></label><Button type="submit" disabled={pending||blocked}>Valider le nouveau comptage</Button></form>:null}
-      {row.own&&canCollect&&row.handoverState==="note"?<form className="space-y-2" onSubmit={e=>submit(e,row,"noted")}><label className="block text-sm">Motif de l’écart<Input name="note" required maxLength={500}/></label><Button type="submit" disabled={pending||blocked}>Enregistrer le motif</Button></form>:null}
+      {row.canCount&&row.handoverState==="reopened"?<form className="space-y-2" onSubmit={e=>submit(e,row,"counted")}><label className="block text-sm">Nouveau montant compté (MAD)<Input name="amount" inputMode="decimal" required/></label><Button type="submit" disabled={pending||blocked}>Valider le nouveau comptage</Button></form>:null}
+      {row.canCount&&row.handoverState==="note"?<form className="space-y-2" onSubmit={e=>submit(e,row,"noted")}><label className="block text-sm">Motif de l’écart<Input name="note" required maxLength={500}/></label><Button type="submit" disabled={pending||blocked}>Enregistrer le motif</Button></form>:null}
     </article>)}
   </div>;
 }
