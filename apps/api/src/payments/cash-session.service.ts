@@ -29,12 +29,20 @@ export class CashSessionService {
   }
   async current(user: AuthenticatedUser, org: unknown, site: unknown, budget?: IdentityReadBudget) {
     try {
-      return await withCustomerRead(this.database, user, this.operation(org, site),
+      const details = await withCustomerRead(this.database, user, this.operation(org, site),
         async (tx, scope) => {
-          const [row] = await tx.execute<{ result: unknown }>(sql`SELECT private.cash_session_details(${scope.organizationId}::uuid,${uuid(site)}::uuid) || jsonb_build_object('returns',private.cash_drawer_return_list(${scope.organizationId}::uuid,${uuid(site)}::uuid)->'items') AS result`);
+          const [row] = await tx.execute<{ result: unknown }>(sql`SELECT private.cash_session_details(${scope.organizationId}::uuid,${uuid(site)}::uuid) || jsonb_build_object('returns',private.cash_drawer_return_list(${scope.organizationId}::uuid,${uuid(site)}::uuid)->'items','lateOverview',private.cash_late_overview(${scope.organizationId}::uuid,${uuid(site)}::uuid),'needsLateNotice',private.cash_late_notice_needed(${scope.organizationId}::uuid)) AS result`);
           return cashSessionDetails(row?.result);
         },
         undefined, budget);
+      if (details.needsLateNotice) {
+        try {
+          await this.credentialGate.withAllowedIdentityWrite(user, async tx => {
+            await tx.execute(sql`SELECT private.sync_cash_late_notices(${organizationHeader(org)}::uuid)`);
+          });
+        } catch { return details; }
+      }
+      return details;
     } catch (error) { throw translateCustomerDatabaseError(error); }
   }
   async opening(user: AuthenticatedUser, org: unknown, site: unknown, input: unknown) {
@@ -155,6 +163,36 @@ export class CashSessionService {
         return this.command(tx,sql`SELECT private.cash_handover_command(${scope.organizationId}::uuid,${b.session}::uuid,${b.request}::uuid,${b.round}::integer,${b.action},${b.amount}::bigint,${b.note}) AS result`);
       },deferred.validate);
     } catch(error) { throw translateCustomerDatabaseError(error); }
+  }
+
+  async closingTime(user: AuthenticatedUser, org: unknown, site: unknown, input: unknown) {
+    const deferred=deferredInput(()=>{
+      const raw=bodyRecord(input,['closingTime']).closingTime;
+      if(typeof raw!=='string'||!/^(0[0-9]|1[0-9]|2[0-3]):[0-5][0-9]$/.test(raw))invalidRequest();
+      return {siteId:uuid(site),time:raw};
+    });
+    try {
+      return await withCustomerWrite(this.database,user,{organizationHeader:org,resource:'sites'},(tx,scope)=>{
+        const b=deferred.value();
+        return this.command(tx,sql`SELECT private.set_cash_closing_time(${scope.organizationId}::uuid,${b.siteId}::uuid,${b.time}) AS result`);
+      },deferred.validate);
+    } catch(error){throw translateCustomerDatabaseError(error);}
+  }
+  async exceptional(user: AuthenticatedUser, org: unknown, session: unknown, input: unknown) {
+    const deferred=deferredInput(()=>{
+      const b=bodyRecord(input,['action','amountMinor','reason']);
+      const action=enumValue(['count','close'] as const)(b.action);
+      const amount=b.amountMinor===undefined?null:nonnegativeMinor(b.amountMinor);
+      const reason=b.reason===undefined?null:trimmedText(b.reason,500);
+      if((action==='count')!==(amount!==null)||(action==='close')!==(reason!==null))invalidRequest();
+      return {sessionId:uuid(session),action,amount,reason};
+    });
+    try {
+      return await withCustomerWrite(this.database,user,{organizationHeader:org,resource:'sites'},(tx,scope)=>{
+        const b=deferred.value();
+        return this.select(tx,sql`SELECT private.cash_exceptional_closing(${scope.organizationId}::uuid,${b.sessionId}::uuid,${b.action},${b.amount}::bigint,${b.reason}) AS result`);
+      },deferred.validate);
+    } catch(error){throw translateCustomerDatabaseError(error);}
   }
 
 }

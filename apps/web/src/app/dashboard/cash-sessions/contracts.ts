@@ -30,6 +30,7 @@ export function parseCashSession(value: unknown): CashSession {
 }
 
 export type SessionDetails = CashSession & {
+  lateOverview?:CashLateOverview;
   people:{id:string;name:string;collects:boolean}[];
   adjustments:{id:string;kind:string;amountMinor:string;reason:string;relatedId:string|null;occurredAt:string;giver:string;recorder:string;isGiver:boolean;sessionId:string;canCancel:boolean;contested:boolean}[];
   movements:{id:string;sessionId:string;kind:string;amountMinor:string;occurredAt:string;person:string}[];
@@ -40,6 +41,7 @@ export function parseSessionDetails(value: unknown): SessionDetails {
   const r=record(value);
   return {
     ...parseCashSession(value),
+    ...(r.lateOverview==null?{}:{lateOverview:parseLateOverview(r.lateOverview)}),
     people:list(r.people).map(value=>{const a=record(value);return {id:uuid(a.id),name:string(a.name),collects:boolean(a.collects)};}),
     adjustments:list(r.adjustments).map(value=>{const a=record(value);return {id:uuid(a.id),kind:string(a.kind),amountMinor:minor(a.amountMinor,true),reason:string(a.reason),relatedId:optional(a.relatedId),
       occurredAt:string(a.occurredAt),giver:string(a.giver),recorder:string(a.recorder),isGiver:boolean(a.isGiver),sessionId:uuid(a.sessionId),canCancel:boolean(a.canCancel),contested:boolean(a.contested)};}),
@@ -77,6 +79,7 @@ export function parseCashHandovers(value: unknown) {
     return {id:uuid(s.id),openedAt:string(s.openedAt),person:string(s.person),own:boolean(s.own),round:round(s.round),handoverState:state(s.handoverState),
       openingMinor:minor(s.openingMinor),addedMinor:minor(s.addedMinor,true),contested:boolean(s.contested),
       contests:list(s.contests).map(value=>{const c=record(value);return {amountMinor:minor(c.amountMinor,true),reason:string(c.reason)};}),
+      ...(s.corrections===undefined?{}:{corrections:list(s.corrections).map(value=>{const c=record(value);return {paymentId:uuid(c.paymentId),occurredAt:string(c.occurredAt),amountMinor:minor(c.amountMinor),returnedMinor:minor(c.returnedMinor),returnedAt:optional(c.returnedAt),source:optional(c.source)};})}),
       history:list(s.history).map(value=>{
         const e=record(value);
         return {round:round(e.round),action:action(e.action),person:string(e.person),occurredAt:string(e.occurredAt),
@@ -86,3 +89,18 @@ export function parseCashHandovers(value: unknown) {
   return {items,nextBefore:r.nextBefore===null?null:uuid(r.nextBefore)};
 }
 export type CashHandovers=ReturnType<typeof parseCashHandovers>;
+
+function parseLateOverview(value:unknown){
+  const r=record(value);
+  return {closingTime:string(r.closingTime),sessions:list(r.sessions).map(value=>{
+    const s=record(value);
+    return {id:uuid(s.id),person:string(s.person),own:boolean(s.own),openedAt:string(s.openedAt),deadline:string(s.deadline),
+      late:boolean(s.late),exceptional:boolean(s.exceptional),countedMinor:s.countedMinor===null?null:minor(s.countedMinor),
+      expectedMinor:s.expectedMinor===null?null:minor(s.expectedMinor,true)};
+  }),corrections:list(r.corrections).map(value=>{
+    const c=record(value);
+    return {sessionId:uuid(c.sessionId),paymentId:uuid(c.paymentId),occurredAt:string(c.occurredAt),amountMinor:minor(c.amountMinor),
+      returnedMinor:minor(c.returnedMinor),returnedAt:optional(c.returnedAt),source:optional(c.source)};
+  })};
+}
+export type CashLateOverview=ReturnType<typeof parseLateOverview>;

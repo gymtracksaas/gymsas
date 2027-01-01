@@ -1361,6 +1361,31 @@ export async function inspectCatalog(tx, creatorContract = 'dev') {
                   ('revoke_cash_drawer_return', 'p_organization_id uuid, p_authorization_id uuid'),
                   ('cash_drawer_return_list', 'p_organization_id uuid, p_site_id uuid')))
             ))
+          AND NOT (${history.some(row => row.version === '20270101013700')}
+            AND p.pronargdefaults = 0 AND NOT p.proretset
+            AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog']
+            AND NOT has_function_privilege('gymtrack_archive', p.oid, 'EXECUTE')
+            AND (
+              (p.proname = 'cash_closing_deadline' AND NOT p.prosecdef AND p.provolatile = 's'
+                AND pg_get_function_identity_arguments(p.oid) = 'p_opened_at timestamp with time zone, p_zone text, p_time time without time zone'
+                AND p.prorettype = 'timestamp with time zone'::regtype AND NOT has_function_privilege('gymtrack_runtime', p.oid, 'EXECUTE'))
+              OR (p.proname IN ('revoke_ineligible_drawer_returns','cash_late_notice_on_payment') AND p.prosecdef AND p.provolatile = 'v' AND p.pronargs=0
+                AND p.prorettype = 'trigger'::regtype AND NOT has_function_privilege('gymtrack_runtime', p.oid, 'EXECUTE'))
+              OR (p.prosecdef AND has_function_privilege('gymtrack_runtime', p.oid, 'EXECUTE') AND (
+                (p.proname = 'cash_late_notice_needed' AND p.provolatile = 's' AND p.prorettype = 'boolean'::regtype
+                  AND pg_get_function_identity_arguments(p.oid) = 'p_organization_id uuid')
+                OR (p.proname = 'payment_entered_late_cash' AND p.provolatile = 's' AND p.prorettype = 'boolean'::regtype
+                  AND pg_get_function_identity_arguments(p.oid) = 'p_organization_id uuid, p_payment_id uuid')
+                OR (p.proname = 'sync_cash_late_notices' AND p.provolatile = 'v' AND p.prorettype = 'integer'::regtype
+                  AND pg_get_function_identity_arguments(p.oid) = 'p_organization_id uuid')
+                OR (p.proname = 'cash_late_overview' AND p.provolatile = 's' AND p.prorettype = 'jsonb'::regtype
+                  AND pg_get_function_identity_arguments(p.oid) = 'p_organization_id uuid, p_site_id uuid')
+                OR (p.provolatile = 'v' AND p.prorettype = 'jsonb'::regtype
+                  AND (p.proname,pg_get_function_identity_arguments(p.oid)) IN (
+                    ('set_cash_closing_time','p_organization_id uuid, p_site_id uuid, p_time text'),
+                    ('cash_exceptional_closing','p_organization_id uuid, p_session_id uuid, p_action text, p_amount bigint, p_reason text')))
+              ))
+            ))
           AND NOT (${history.some(row => row.version === '20270101012000')}
             AND p.pronargdefaults = 0 AND NOT p.proretset AND p.prosecdef
             AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog']

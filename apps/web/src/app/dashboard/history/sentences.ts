@@ -242,6 +242,10 @@ function actionWords(entry: HistoryEntry, sites: readonly { id: string; name: st
       return `a remis un abonnement en non payé${termsSuffix(entry)}`;
     case "payment.price_changed":
       return `a changé le prix d’un paiement ${ofMember(entry)}`;
+    case "cash.exceptional.counted":
+      return "a compté une caisse dont l’accès a été retiré";
+    case "cash.exceptional.closed":
+      return "a clôturé une caisse exceptionnellement";
     case "cash.handover.confirmed":
       return "a confirmé la remise de caisse";
     case "cash.handover.reopened":

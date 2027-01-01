@@ -64,7 +64,7 @@ function receiptFields(row: Record<string, unknown>, reversed: boolean) {
   const fees = row.fees === undefined ? undefined : parsePaidFees(row.fees);
   if (feesTotal(fees) > BigInt(amount)) throw Error("Invalid fee amount");
   const { membershipAmount, insuranceAmountMinor } = membershipReceiptAmount((BigInt(amount) - feesTotal(fees)).toString(), row.insuranceAmountMinor);
-  return { ...receiptSnapshotFields(row), ...(row.receiptSnapshot ? { receiptSnapshot: parseReceiptSnapshot(row.receiptSnapshot) } : {}), id: string(row.id), amount, receivedAt: string(row.receivedAt), reversed, ...paidPricesField(row.priceChange, membershipAmount, row.offer),
+  return { ...(row.lateCash===true?{lateCash:true}:{}), ...receiptSnapshotFields(row), ...(row.receiptSnapshot ? { receiptSnapshot: parseReceiptSnapshot(row.receiptSnapshot) } : {}), id: string(row.id), amount, receivedAt: string(row.receivedAt), reversed, ...paidPricesField(row.priceChange, membershipAmount, row.offer),
     ...(insuranceAmountMinor ? { insuranceAmountMinor } : {}), ...(fees?.length ? { fees } : {}) };
 }
 

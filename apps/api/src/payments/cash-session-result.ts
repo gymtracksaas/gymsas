@@ -59,8 +59,12 @@ function bool(row: Record<string, unknown>, key: string): boolean {
 export function cashSessionDetails(raw: unknown) {
   const row = object(raw);
   const session = cashSessionResult(raw);
+  const lateOverview=row.lateOverview===undefined?null:cashLateOverview(row.lateOverview);
+  const blindExceptional=new Set(lateOverview?.sessions.filter(s=>s.exceptional&&s.countedMinor===null).map(s=>s.id)??[]);
   return {
     ...session,
+    lateOverview,
+    needsLateNotice:row.needsLateNotice===undefined?false:bool(row,"needsLateNotice"),
     people: list(row.people).map(value => {
       const person = object(value);
       return { id: field(person, 'id'), name: field(person, 'name'), collects: bool(person, 'collects') };
@@ -73,7 +77,7 @@ export function cashSessionDetails(raw: unknown) {
     movements: list(row.movements).map(value => {
       const a=object(value);
       return { id:field(a,'id'),sessionId:field(a,'sessionId'),kind:field(a,'kind'),amountMinor:field(a,'amountMinor'),occurredAt:field(a,'occurredAt'),person:field(a,'person') };
-    }).filter(movement => session.state !== 'open' || movement.sessionId !== session.id),
+    }).filter(movement => (session.state !== 'open' || movement.sessionId !== session.id)&&!blindExceptional.has(movement.sessionId)),
     ownerSessions: list(row.ownerSessions).map(value => ({ ...cashSessionResult(value), person: field(object(value), 'person'), canCancelOpening:bool(object(value),'canCancelOpening') })),
     returns: list(row.returns).map(value => {
       const a = object(value);
@@ -108,6 +112,7 @@ export function cashHandoverList(raw: unknown) {
     return {id:field(s,'id'),openedAt:field(s,'openedAt'),person:field(s,'person'),own:bool(s,'own'),round:round(s.round),
       handoverState:field(s,'handoverState'),openingMinor:field(s,'openingMinor'),addedMinor:field(s,'addedMinor'),contested:bool(s,'contested'),
       contests:list(s.contests).map(value=>{const c=object(value);return {amountMinor:field(c,'amountMinor'),reason:field(c,'reason')};}),
+      corrections:s.corrections===undefined?[]:list(s.corrections).map(value=>{const c=object(value);return {paymentId:field(c,'paymentId'),occurredAt:field(c,'occurredAt'),amountMinor:field(c,'amountMinor'),returnedMinor:field(c,'returnedMinor'),returnedAt:nullable(c,'returnedAt'),source:nullable(c,'source')};}),
       history:list(s.history).map(value=>{
         const e=object(value);
         return {round:round(e.round),action:field(e,'action'),person:field(e,'person'),occurredAt:field(e,'occurredAt'),
@@ -115,4 +120,18 @@ export function cashHandoverList(raw: unknown) {
       })};
   });
   return {items:items.slice(0,25),nextBefore:items.length>25?items[24]?.id??null:null};
+}
+
+function cashLateOverview(raw: unknown) {
+  const row=object(raw);
+  if(row.state!=='listed')throw new CustomerDomainError('FORBIDDEN');
+  return {closingTime:field(row,'closingTime'),sessions:list(row.sessions).map(value=>{
+    const s=object(value);
+    return {id:field(s,'id'),person:field(s,'person'),own:bool(s,'own'),openedAt:field(s,'openedAt'),deadline:field(s,'deadline'),
+      late:bool(s,'late'),exceptional:bool(s,'exceptional'),countedMinor:nullable(s,'countedMinor'),expectedMinor:nullable(s,'expectedMinor')};
+  }),corrections:list(row.corrections).map(value=>{
+    const c=object(value);
+    return {sessionId:field(c,'sessionId'),paymentId:field(c,'paymentId'),occurredAt:field(c,'occurredAt'),
+      amountMinor:field(c,'amountMinor'),returnedMinor:field(c,'returnedMinor'),returnedAt:nullable(c,'returnedAt'),source:nullable(c,'source')};
+  })};
 }

@@ -123,5 +123,6 @@
   "20261231184902_cash_session_adjustments_and_returns.sql": "4285236184449fb4bed15c519f09edb2e01b488a54cda7bab96a2f02b5f17aef",
   "20261231190403_cash_session_receipts_and_return_audit.sql": "49d83213ad4a91cfbd787b86b66a64e351460c5595193f5b5971db1c7205a40d",
   "20261231190617_cash_session_lock_order_and_legacy_uuid.sql": "21d9b4f30bacefa350a7e6b19124936f554e93efa4868a5c92c12e967d1cfe5b",
-  "20270101012000_cash_handovers.sql": "68e4ec6d2b76ec36186189a03a4350741b93efa80d027bd8702affcb05fcec33"
+  "20270101012000_cash_handovers.sql": "68e4ec6d2b76ec36186189a03a4350741b93efa80d027bd8702affcb05fcec33",
+  "20270101013700_late_cash_closing.sql": "e6ac7b76c12b2213f5aed2a15304316a55ab40820f3c330841e62b747234ca85"
 }

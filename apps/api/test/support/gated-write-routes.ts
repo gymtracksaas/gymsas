@@ -1,7 +1,7 @@
 export const writesGatedInTransaction = [
   'AnnouncementManagementController.publish', 'AnnouncementManagementController.withdraw', 'AnnouncementsController.markRead',
   'CashCommandController.collect', 'CashCommandController.collectInsurance', 'CashCommandController.collectFees', 'CashCommandController.configure', 'CashCommandController.correct', 'CashCommandController.giveBack',
-  'CashSessionController.handover', 'CashSessionController.opening', 'CashSessionController.count', 'CashSessionController.note', 'CashSessionController.adjust',
+  'CashSessionController.closingTime', 'CashSessionController.exceptional', 'CashSessionController.handover', 'CashSessionController.opening', 'CashSessionController.count', 'CashSessionController.note', 'CashSessionController.adjust',
   'CashSessionController.authorizeReturn', 'CashSessionController.confirmReturn', 'CashSessionController.revokeReturn',
   'CashCommandController.policy', 'CashCommandController.replace', 'ClosuresController.create', 'ClosuresController.extend', 'ClosuresController.undo', 'MembersController.archive', 'MembersController.archiveBatch', 'MembersController.bringBack', 'MembersController.keepMember', 'MembersController.notifyLimitReached', 'MembersController.create', 'MembersController.moveSite', 'MembersController.patch',
   'MembersController.register', 'MemberImportsController.cancelDraft', 'MemberImportsController.confirmImport',

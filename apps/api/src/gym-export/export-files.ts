@@ -79,9 +79,9 @@ export const exportFiles: readonly ExportFile[] = [
   },
   {
     name: 'sites.csv',
-    columns: ['Nom', 'Fuseau horaire', 'Créé le'],
+    columns: ['Nom', 'Fuseau horaire', 'Créé le', 'Heure de fermeture'],
     rows: (organizationId) => sql`
-      SELECT ${cells(sql`site.name`, sql`site.timezone`, moment(sql`site.created_at`, sql`site.timezone`))}
+      SELECT ${cells(sql`site.name`, sql`site.timezone`, moment(sql`site.created_at`, sql`site.timezone`),sql`left(site.cash_closing_time::text,5)`)}
       FROM app.sites AS site
       WHERE site.organization_id = ${organizationId}::uuid
       ORDER BY site.name, site.id`,
@@ -275,16 +275,34 @@ export const exportFiles: readonly ExportFile[] = [
   },
   {
     name: 'sessions-de-caisse.csv',
-    columns: ['Session', 'Site', 'Personne', 'Ouverture', 'Fond initial (MAD)', 'Ajouts nets (MAD)', 'Compté (MAD)', 'Attendu (MAD)', 'Clôture', 'Note'],
+    columns: ['Session', 'Site', 'Personne', 'Ouverture', 'Fond initial (MAD)', 'Ajouts nets (MAD)', 'Compté (MAD)', 'Attendu (MAD)', 'Clôture', 'Note', 'Compté par', 'Motif exceptionnel'],
     rows: (organizationId) => sql`
       SELECT ${cells(sql`session.id`, sql`site.name`, sql`person.name`, moment(sql`session.opened_at`, sql`site.timezone`),
         mad(sql`session.opening_minor`), mad(sql`COALESCE((SELECT sum(a.amount_minor) FROM app.cash_session_adjustments a WHERE a.organization_id=session.organization_id AND a.session_id=session.id),0)`), mad(sql`session.counted_minor`), mad(sql`session.expected_minor`),
-        moment(sql`session.closed_at`, sql`site.timezone`), sql`session.note`)}
+        moment(sql`session.closed_at`, sql`site.timezone`), sql`session.note`,sql`counter.name`,sql`session.exceptional_reason`)}
       FROM app.cash_sessions AS session
       JOIN app.sites AS site ON site.organization_id = session.organization_id AND site.id = session.site_id
       LEFT JOIN ${people(organizationId)} AS person ON person.auth_user_id = session.person_auth_user_id
+      LEFT JOIN ${people(organizationId)} AS counter ON counter.auth_user_id=COALESCE(session.counted_by_auth_user_id,session.person_auth_user_id)
       WHERE session.organization_id = ${organizationId}::uuid
       ORDER BY session.opened_at, session.id`,
+  },
+  {
+    name: 'corrections-de-caisse.csv',
+    columns: ['Session', 'Paiement', 'Site', 'Annulé le', 'Annulation (MAD)', 'Argent rendu (MAD)', 'Rendu le', 'Origine'],
+    rows: (organizationId) => sql`
+      SELECT ${cells(sql`session.id`,sql`payment.id`,sql`site.name`,moment(sql`r.reversed_at`,sql`site.timezone`),
+        mad(sql`payment.amount_minor`),mad(sql`COALESCE(-returned.amount_minor,0)`),moment(sql`returned.occurred_at`,sql`site.timezone`),
+        choice(sql`returned.source`,{drawer:'Caisse',other:'Hors caisse'}))}
+      FROM app.payment_reversals r
+      JOIN app.cash_movements received ON received.organization_id=r.organization_id AND received.payment_id=r.payment_id AND received.kind='received'
+      JOIN app.cash_session_movements link ON link.organization_id=received.organization_id AND link.movement_id=received.id
+      JOIN app.cash_sessions session ON session.organization_id=link.organization_id AND session.id=link.session_id
+      JOIN app.sites site ON site.organization_id=session.organization_id AND site.id=session.site_id
+      JOIN app.payments payment ON payment.organization_id=r.organization_id AND payment.id=r.payment_id
+      LEFT JOIN app.cash_movements returned ON returned.organization_id=r.organization_id AND returned.payment_id=r.payment_id AND returned.kind='returned'
+      WHERE r.organization_id=${organizationId}::uuid AND session.closed_at IS NOT NULL AND r.reversed_at>=session.closed_at
+      ORDER BY r.reversed_at,r.id`,
   },
   {
     name: 'remises-de-caisse.csv',

@@ -104,7 +104,7 @@ export class StaffReadService {
             await bindStaffAdminScope(tx, scope);
             await reserveReadStatement(tx, budget);
             const [row] = await tx
-              .select({ membership: staffMemberships, customRoleName: staffRoles.name, photoVersion: accountPhotos.photoVersion })
+              .select({ membership: staffMemberships, customRoleName: staffRoles.name, photoVersion: accountPhotos.photoVersion, hasOpenCash:sql<boolean>`EXISTS(SELECT 1 FROM app.cash_sessions s WHERE s.organization_id=${staffMemberships.organizationId} AND s.person_auth_user_id=${staffMemberships.authUserId} AND s.closed_at IS NULL)` })
               .from(staffMemberships)
               .leftJoin(staffRoles, eq(staffMemberships.customRoleId, staffRoles.id))
               .leftJoin(accountPhotos, eq(accountPhotos.authUserId, staffMemberships.authUserId))
@@ -120,7 +120,7 @@ export class StaffReadService {
               scope.organizationId,
               [row.membership.id],
             );
-            return toStaffMember(row.membership, siteIds.get(row.membership.id) ?? [], row.customRoleName, row.photoVersion);
+            return {...toStaffMember(row.membership, siteIds.get(row.membership.id) ?? [], row.customRoleName, row.photoVersion),hasOpenCash:row.hasOpenCash};
           },
         );
       }, budget);

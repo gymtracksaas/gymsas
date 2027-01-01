@@ -100,7 +100,7 @@ export default async function PaymentsPage({ searchParams }: PageParams) {
             description="Tous les encaissements de la salle. Filtrez par site, encaisseur et date d’encaissement."
             headingId="payments-heading"
             title="Caisse"
-            actions={<ActionLink emphasis="secondary" href={`/dashboard/receipts?organization=${organizationId}`}>Retrouver un reçu</ActionLink>}
+            actions={<div className="flex flex-wrap gap-2"><ActionLink emphasis="secondary" href={`/dashboard/receipts?organization=${organizationId}`}>Retrouver un reçu</ActionLink><ActionLink emphasis="secondary" href={`/dashboard/cash-sessions?organization=${organizationId}${filters.siteId?`&site=${filters.siteId}`:""}`}>Remises et corrections</ActionLink></div>}
           />
 
           <LiveFilterForm manual key={JSON.stringify([organizationId, workspace.user.id, projected?.ok ? projected.data.accessFingerprint : null, filters.siteId, selectedAuthUserId])} className={filterBarClass}>

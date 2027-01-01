@@ -554,6 +554,7 @@ function paymentRow(
   return tx
     .select({
       payment: payments,
+      lateCash:sql<boolean>`private.payment_entered_late_cash(${payments.organizationId},${payments.id})`,
       collectionSiteId: collectionSites.id,
       memberId: sql<string | null>`COALESCE(${membershipPeriods.customerId}, ${customers.id})`,
       membershipId: membershipPeriods.membershipId,
@@ -785,6 +786,7 @@ export async function readPayment(
   if (!payment) throw new CustomerDomainError('NOT_FOUND');
   return {
     ...payment,
+    ...(rows[0]?.lateCash ? { lateCash: true } : {}),
     ...(rows[0]?.receiptSnapshot ? { receiptSnapshot: rows[0].receiptSnapshot } : {}),
     ...paidPrices(rows[0]?.priceChange),
     ...(rows[0]?.offer ? { offer: rows[0].offer } : {}),

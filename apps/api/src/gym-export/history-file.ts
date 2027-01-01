@@ -35,6 +35,8 @@ const historyActions: Record<string, string> = {
   'payment.price_changed': 'Prix modifié',
   'payment.reverse': 'Paiement annulé',
   'payment.return': 'Argent rendu',
+  'cash.exceptional.counted': 'Comptage exceptionnel',
+  'cash.exceptional.closed': 'Clôture exceptionnelle',
   'cash.handover.confirmed': 'Argent reçu',
   'cash.handover.reopened': 'Caisse rouverte',
   'cash.handover.counted': 'Nouveau comptage',
