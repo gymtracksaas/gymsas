@@ -87,6 +87,7 @@ export const staffRolePermissionKeys = [
   'closures.manage',
   'schedule.read',
   'schedule.edit',
+  'schedule.own.edit',
 ] as const;
 
 export type StaffRolePermissionKey = (typeof staffRolePermissionKeys)[number];

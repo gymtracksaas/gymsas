@@ -2,6 +2,7 @@
 import { useState, useRef, useEffect } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { RequestComposer } from "./schedule-requests";
 import { mutateSchedule } from "./actions";
 import { addDay, type Week, type Shift } from "./contracts";
 const control =
@@ -41,6 +42,7 @@ export function ScheduleWorkspace({
     [error, setError] = useState(""),
     [form, setForm] = useState(false),
     [chosen, setChosen] = useState<Shift | null>(null),
+    [requestShift,setRequestShift]=useState<Shift|null>(null),
     [staff, setStaff] = useState(schedule.staff[0]?.id ?? ""),
     [day, setDay] = useState(week),
     [start, setStart] = useState("08:00"),
@@ -92,6 +94,7 @@ export function ScheduleWorkspace({
     );
   }
   function open(shift: Shift | null) {
+    setRequestShift(null);
     setChosen(shift);
     setStaff(shift?.staffId ?? schedule.staff[0]?.id ?? "");
     setDay(shift?.day ?? active);
@@ -132,7 +135,7 @@ export function ScheduleWorkspace({
             Chevauchement : {o.siteName}, {label(o.day)} {o.start}–{o.end}
           </span>
         ))}
-        {canEdit ? (
+        {canEdit||(initial.canEditOwn&&initial.actorStaffId===shift.staffId) ? (
           <button
             type="button"
             className="min-h-11 text-left underline"
@@ -142,6 +145,7 @@ export function ScheduleWorkspace({
             Modifier / retirer
           </button>
         ) : null}
+        {initial.canEditOwn&&initial.actorStaffId===shift.staffId?<button type="button" className="min-h-11 text-left underline" disabled={busy} onClick={()=>{setForm(false);setRequestShift(shift);}}>Se faire remplacer / Échanger</button>:null}
       </div>
     );
   }
@@ -293,6 +297,7 @@ export function ScheduleWorkspace({
               Aucun horaire pour cette semaine.
             </p>
           ) : null}
+          {requestShift?<RequestComposer key={`${requestShift.id}:${requestShift.day}`} organizationId={organizationId} siteId={siteId} week={week} source={requestShift} staff={schedule.staff} shifts={schedule.shifts} sites={sites} close={()=>setRequestShift(null)}/>:null}
           {form ? (
             <form
               ref={formRef}

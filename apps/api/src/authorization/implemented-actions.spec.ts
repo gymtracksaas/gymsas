@@ -93,8 +93,9 @@ describe('implemented actions registry', () => {
         'receipts.find',
         'schedule.read',
         'schedule.edit',
+        'schedule.own.edit',
       ]),
     );
-    expect(implementedActions.length).toBe(gym82Copy.length + 15);
+    expect(implementedActions.length).toBe(gym82Copy.length + 16);
   });
 });

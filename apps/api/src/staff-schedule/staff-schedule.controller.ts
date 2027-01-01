@@ -72,4 +72,22 @@ export class StaffScheduleController {
   ) {
     return this.schedule.copy(user, org, body);
   }
+  @Get('requests')
+  @CredentialGateInService()
+  requests(@CurrentUser() user:AuthenticatedUser,@Headers('x-organization-id') org:unknown,@Res({passthrough:true}) res:Response){
+    return boundedRead(res,budget=>this.schedule.requests(user,org,budget));
+  }
+
+  @Post('requests')
+  @CredentialGateInTransaction()
+  propose(@CurrentUser() user:AuthenticatedUser,@Headers('x-organization-id') org:unknown,@Body() body:unknown){
+    return this.schedule.propose(user,org,body);
+  }
+
+  @Post('requests/respond')
+  @CredentialGateInTransaction()
+  respond(@CurrentUser() user:AuthenticatedUser,@Headers('x-organization-id') org:unknown,@Body() body:unknown){
+    return this.schedule.respond(user,org,body);
+  }
+
 }

@@ -131,6 +131,22 @@ export const exportFiles: readonly ExportFile[] = [
       ORDER BY member.member_code`,
   },
   {
+    name: 'demandes-planning.csv',
+    columns: ['Demande', 'Type', 'État', 'Demandeur', 'Collègue', 'Site initial', 'Jour initial', 'Début initial', 'Fin initial', 'Site échangé', 'Jour échangé', 'Début échangé', 'Fin échangée', 'Remplacement demandé début', 'Remplacement demandé fin', 'Remplacement effectif début', 'Remplacement effectif fin', 'Motif', 'Créée le', 'Résolue le'],
+    rows: (organizationId) => sql`
+      SELECT ${cells(sql`r.id`,choice(sql`r.kind`,{replacement:'Remplacement',swap:'Échange'}),
+        choice(sql`r.state`,{pending:'En attente',accepted:'Acceptée',refused:'Refusée',cancelled:'Retirée',stale:'Périmée'}),
+        sql`r.source_snapshot->>'staffName'`,sql`COALESCE(recipient.display_name,'Personnel')`,
+        sql`r.source_snapshot->>'siteName'`,sql`r.source_snapshot->>'day'`,sql`r.source_snapshot->>'start'`,sql`r.source_snapshot->>'end'`,
+        sql`r.target_snapshot->>'siteName'`,sql`r.target_snapshot->>'day'`,sql`r.target_snapshot->>'start'`,sql`r.target_snapshot->>'end'`,
+        moment(sql`r.requested_from`,sql`(r.source_snapshot->>'zone')`),moment(sql`r.requested_until`,sql`(r.source_snapshot->>'zone')`),
+        moment(sql`r.applied_from`,sql`(r.source_snapshot->>'zone')`),moment(sql`r.applied_until`,sql`(r.source_snapshot->>'zone')`),
+        sql`r.reason`,moment(sql`r.created_at`,sql`(r.source_snapshot->>'zone')`),moment(sql`r.resolved_at`,sql`(r.source_snapshot->>'zone')`))}
+      FROM app.staff_schedule_requests r
+      JOIN app.staff_memberships recipient ON recipient.organization_id=r.organization_id AND recipient.id=r.recipient_staff_id
+      WHERE r.organization_id=${organizationId}::uuid ORDER BY r.created_at,r.id`,
+  },
+  {
     name: 'planning.csv',
     columns: [
       'Série',

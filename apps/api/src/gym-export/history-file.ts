@@ -14,6 +14,8 @@ const historyActions: Record<string, string> = {
   'settings.schedule_updated': 'Planning activé ou désactivé',
   'staff.schedule_created': 'Horaire ajouté',
   'staff.schedule_changed': 'Horaire modifié',
+  'staff.schedule_replacement_accepted': 'Remplacement accepté',
+  'staff.schedule_swap_accepted': 'Échange accepté',
   'member.updated': 'Fiche modifiée',
   'member.duplicate_confirmed': 'Membre créé malgré un profil semblable',
   'member.site_moved': 'Changement de site',

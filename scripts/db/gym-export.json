@@ -43,6 +43,7 @@
     "app.staff_role_permissions": "Business permissions attached to the gym's roles.",
     "app.staff_roles": "Role names needed to interpret staff assignments.",
     "app.staff_schedule_exceptions": "Owner single-day exceptions in planning-exceptions.csv.",
+    "app.staff_schedule_requests": "Owner replacement and exchange request and outcome history.",
     "app.staff_schedule_shifts": "Owner planning segments and wall-clock hours in planning.csv.",
     "private.audit_events": "Owner-visible gym history only, without raw metadata or platform events.",
     "private.gym_subscription_extensions": "Owner-visible subscription date changes without internal notes.",

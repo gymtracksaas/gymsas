@@ -268,6 +268,10 @@ function actionWords(entry: HistoryEntry, sites: readonly { id: string; name: st
       return `a arrêté ${quoted(entry, "l’offre", "une offre")}`;
     case "offer.deleted":
       return `a supprimé ${quoted(entry, "l’offre", "une offre")}`;
+    case "staff.schedule_replacement_accepted":
+      return "a accepté un remplacement d’horaire";
+    case "staff.schedule_swap_accepted":
+      return "a accepté un échange d’horaires";
     case "staff.created":
       return `a ajouté ${targetName(entry) ?? "une personne"} à l’équipe`;
     case "staff_membership.deactivated":

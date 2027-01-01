@@ -9,7 +9,7 @@ import { describeError } from './redact.mjs';
 
 const migrations = new URL('../../supabase/migrations/', import.meta.url);
 export const businessTables = ['organizations', 'site_assignments', 'sites', 'staff_memberships'];
-export const inspectedBusinessTables = ['organization_schedule_settings', 'staff_schedule_shifts', 'staff_schedule_exceptions', 'announcement_people', 'announcement_reads', 'announcement_roles', 'announcement_sites', 'announcements', 'cash_movements', 'cash_return_authorizations', 'cash_session_adjustments', 'cash_session_movements', 'cash_session_openings', 'cash_sessions', 'customers', 'dashboard_cash_collectors', 'dashboard_cash_daily', 'dashboard_cash_site_state', 'gym_subscriptions', 'member_archive_events', 'member_import_drafts', 'member_import_rows', 'member_fee_payments', 'member_insurance_periods', 'member_reminders', 'member_site_moves', 'membership_periods', 'membership_plans', 'memberships', 'offer_plans', 'offers', 'organization_cash_settings', 'organization_fees', 'organization_insurance_settings', 'organization_message_texts', 'organization_setup_checklists', 'payment_lines', 'payment_receipts', 'payment_replacements', 'payment_reversals', 'payments', 'period_settlements', 'site_closure_extension_days', 'site_closure_extension_periods', 'site_closure_extensions', 'site_closures', 'staff_notifications', 'staff_roles', 'staff_role_permissions', ...businessTables].sort((a, b) => a.localeCompare(b));
+export const inspectedBusinessTables = ['organization_schedule_settings', 'staff_schedule_shifts', 'staff_schedule_exceptions', 'staff_schedule_requests', 'announcement_people', 'announcement_reads', 'announcement_roles', 'announcement_sites', 'announcements', 'cash_movements', 'cash_return_authorizations', 'cash_session_adjustments', 'cash_session_movements', 'cash_session_openings', 'cash_sessions', 'customers', 'dashboard_cash_collectors', 'dashboard_cash_daily', 'dashboard_cash_site_state', 'gym_subscriptions', 'member_archive_events', 'member_import_drafts', 'member_import_rows', 'member_fee_payments', 'member_insurance_periods', 'member_reminders', 'member_site_moves', 'membership_periods', 'membership_plans', 'memberships', 'offer_plans', 'offers', 'organization_cash_settings', 'organization_fees', 'organization_insurance_settings', 'organization_message_texts', 'organization_setup_checklists', 'payment_lines', 'payment_receipts', 'payment_replacements', 'payment_reversals', 'payments', 'period_settlements', 'site_closure_extension_days', 'site_closure_extension_periods', 'site_closure_extensions', 'site_closures', 'staff_notifications', 'staff_roles', 'staff_role_permissions', ...businessTables].sort((a, b) => a.localeCompare(b));
 export const expectedPolicies = JSON.parse(readFileSync(new URL('./context-policies.json', import.meta.url), 'utf8'));
 export const expectedBusinessCatalog = JSON.parse(readFileSync(new URL('./business-catalog.json', import.meta.url), 'utf8'));
 // Operator-supplied authorized read-only DEV audit captured 2026-10-01.
@@ -887,6 +887,34 @@ export async function inspectCatalog(tx, creatorContract = 'dev') {
             AND p.pronargs = 4 AND p.pronargdefaults = 0 AND NOT p.proretset
             AND p.prorettype = 'jsonb'::regtype AND p.prosecdef AND p.provolatile = 'v'
             AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog'])
+          AND NOT (${history.some(row => row.version === '20270101015000')}
+            AND p.pronargdefaults=0 AND NOT p.proretset
+            AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog']
+            AND NOT has_function_privilege('gymtrack_archive',p.oid,'EXECUTE')
+            AND (
+              (p.prosecdef AND has_function_privilege('gymtrack_runtime',p.oid,'EXECUTE') AND (
+                (p.proname='list_staff_schedule_requests' AND p.provolatile='s' AND p.prorettype='jsonb'::regtype
+                  AND pg_get_function_identity_arguments(p.oid)='p_org uuid')
+                OR (p.provolatile='v' AND p.prorettype='text'::regtype AND (p.proname,pg_get_function_identity_arguments(p.oid)) IN (
+                  ('propose_staff_schedule_request','p_org uuid, p_id uuid, p_kind text, p_site uuid, p_series uuid, p_day date, p_recipient uuid, p_start time without time zone, p_end time without time zone, p_target_site uuid, p_target_series uuid, p_target_day date, p_reason text'),
+                  ('respond_staff_schedule_request','p_org uuid, p_id uuid, p_action text'),
+                  ('change_own_staff_schedule_shift','p_org uuid, p_site uuid, p_series uuid, p_day date, p_start time without time zone, p_end time without time zone, p_future boolean, p_remove boolean')))
+              ))
+              OR (NOT has_function_privilege('gymtrack_runtime',p.oid,'EXECUTE') AND (
+                (p.proname='bump_schedule_revision' AND NOT p.prosecdef AND p.provolatile='v' AND p.pronargs=0 AND p.prorettype='trigger'::regtype)
+                OR (p.proname='may_change_own_schedule' AND p.prosecdef AND p.provolatile='s' AND p.prorettype='boolean'::regtype
+                  AND pg_get_function_identity_arguments(p.oid)='p_org uuid, p_site uuid, p_staff uuid')
+                OR (NOT p.prosecdef AND p.provolatile='s' AND p.prorettype='boolean'::regtype AND (p.proname,pg_get_function_identity_arguments(p.oid)) IN (
+                  ('schedule_staff_at_site','p_org uuid, p_staff uuid, p_site uuid'),
+                  ('schedule_slice_valid','p_from timestamp with time zone, p_until timestamp with time zone, p_zone text')))
+                OR (p.proname='schedule_occurrence' AND NOT p.prosecdef AND p.provolatile='s' AND p.prorettype='jsonb'::regtype
+                  AND pg_get_function_identity_arguments(p.oid)='p_org uuid, p_site uuid, p_series uuid, p_day date')
+                OR (p.proname='schedule_add_slice' AND NOT p.prosecdef AND p.provolatile='v' AND p.prorettype='void'::regtype
+                  AND pg_get_function_identity_arguments(p.oid)='p_org uuid, p_site uuid, p_staff uuid, p_from timestamp with time zone, p_until timestamp with time zone, p_zone text')
+                OR (p.proname='schedule_notify_direct_change' AND NOT p.prosecdef AND p.provolatile='v' AND p.prorettype='integer'::regtype
+                  AND pg_get_function_identity_arguments(p.oid)='p_org uuid, p_site uuid, p_staff uuid, p_day date, p_message text, p_key uuid')
+              ))
+            ))
           AND NOT (${history.some(row => row.version === '20261231231500')}
             AND p.proname = 'may_edit_staff_schedule'
             AND pg_get_function_identity_arguments(p.oid) = 'p_org uuid, p_site uuid'

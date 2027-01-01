@@ -6,7 +6,8 @@ interface PermissionWords {
 
 const PERMISSIONS: Readonly<Record<string, PermissionWords>> = {
   "schedule.read": { label: "Voir le planning", explanation: "Voir les horaires des sites attribués." },
-  "schedule.edit": { label: "Modifier le planning", explanation: "Créer et modifier les horaires des sites attribués." },
+  "schedule.edit": { label: "Modifier les horaires des collègues", explanation: "Créer et modifier les horaires des personnes des sites attribués." },
+  "schedule.own.edit": { label: "Modifier mes horaires", explanation: "Modifier ses propres horaires et proposer un remplacement ou un échange." },
   "members.read": {
     label: "Voir les membres",
     explanation: "Voir la liste et la fiche des membres des sites attribués.",
