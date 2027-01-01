@@ -116,7 +116,8 @@ describe('the prepared months', () => {
     for (const [month, from, until] of [['2026-08', '2026-08-01', '2026-09-01'], ['2026-09', '2026-09-01', '2026-10-01']] as const) {
       const report = await read(month);
       for (const siteId of [casa, rabat]) {
-        const [cash] = await harness.admin<{ net: string }[]>`SELECT COALESCE(sum(net_amount_minor),0)::text AS net
+        const [cash] = await harness.admin<{ net: string }[]>`SELECT COALESCE(sum(
+            net_amount_minor+cancelled_later_amount_minor-prior_reversed_amount_minor),0)::text AS net
           FROM app.dashboard_cash_daily WHERE organization_id=${f.atlas} AND site_id=${siteId}
             AND event_day>=${from}::date AND event_day<${until}::date`;
         expect(site(report, siteId).collected.amountMinor).toBe(cash?.net);
