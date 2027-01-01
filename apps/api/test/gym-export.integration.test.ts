@@ -8,6 +8,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import { SupabaseJwtService } from '../src/auth/supabase-jwt.service.js';
 import { DatabaseModule } from '../src/database/database.module.js';
 import { DatabaseService } from '../src/database/database.service.js';
+import { CashSessionService } from '../src/payments/cash-session.service.js';
 import { exportFiles } from '../src/gym-export/export-files.js';
 import { GymExportModule } from '../src/gym-export/gym-export.module.js';
 import { CashCommandService } from '../src/payments/cash-command.service.js';
@@ -153,6 +154,28 @@ describe('gym export on real PostgreSQL', () => {
     await cash.giveBack(user, gym.org, 'export-return-key-1', cancelled.id, { amountMinor: '25000', staffMembershipId: owner?.id, source: 'drawer' });
     await admin`UPDATE app.customers SET archived_at = now() WHERE id = ${gym.archived}`;
   }
+
+  it('exports the closed session, its additions and the recorded return with no data from another gym', async () => {
+    const gym=await createGym(admin,'Session Export');
+    const other=await createGym(admin,'Another Session');
+    const service=new CashSessionService(harness.database);
+    const user={id:gym.owner};
+    await service.opening(user,gym.org,gym.site,{amountMinor:'10000'});
+    await collectAndCancel(gym);
+    const session=await service.current(user,gym.org,gym.site);
+    if(session.state!=='open')throw new Error('Expected open cash session');
+    const [owner]=await admin`SELECT id FROM app.staff_memberships WHERE organization_id=${gym.org} AND auth_user_id=${gym.owner}`;
+    await service.adjust(user,gym.org,session.id,{requestId:randomUUID(),action:'added',giverId:owner.id,amountMinor:'10000',reason:'Réserve'});
+    await service.count(user,gym.org,session.id,{amountMinor:'44000'});
+    await service.note(user,gym.org,session.id,{note:'Écart constaté'});
+    const {files}=await download(gym.owner,gym.org);
+    expect(records(files,'sessions-de-caisse.csv')).toMatchObject([{Session:session.id,'Fond initial (MAD)':'100,00','Ajouts nets (MAD)':'100,00','Compté (MAD)':'440,00','Attendu (MAD)':'450,00',Note:'Écart constaté'}]);
+    expect(records(files,'ajustements-de-caisse.csv')).toMatchObject([{Session:session.id,'Montant (MAD)':'100,00',Motif:'Réserve'}]);
+    expect(records(files,'autorisations-de-remboursement.csv')).toMatchObject([{'Montant (MAD)':'250,00','État':'Confirmé'}]);
+    const foreign=await download(other.owner,other.org);
+    expect(records(foreign.files,'sessions-de-caisse.csv')).toEqual([]);
+    expect(records(foreign.files,'ajustements-de-caisse.csv')).toEqual([]);
+  });
 
   it('exports active and stopped fee settings with exact prices, isolated by gym', async () => {
     const gym = await createGym(admin, 'Frais Export');

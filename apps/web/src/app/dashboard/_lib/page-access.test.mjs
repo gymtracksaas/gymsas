@@ -40,7 +40,7 @@ function custom(permissions, status = "active") {
 
 test("Owner, legacy manager, and Caissier-equivalent custom role keep today's permitted pages", () => {
   assert.deepEqual(allowedWorkspacePages(org({ role: "owner" })), WORKSPACE_PAGE_KEYS);
-  assert.deepEqual(allowedWorkspacePages(org({ role: "owner", status: "suspended" })), WORKSPACE_PAGE_KEYS);
+  assert.deepEqual(allowedWorkspacePages(org({ role: "owner", status: "suspended" })), WORKSPACE_PAGE_KEYS.filter(page => page !== "cash-sessions"));
   assert.deepEqual(allowedWorkspacePages(org({ role: "manager" })), [
     "dashboard",
     "members",
@@ -48,6 +48,7 @@ test("Owner, legacy manager, and Caissier-equivalent custom role keep today's pe
     "plans",
     "deadlines",
     "receipts",
+    "cash-sessions",
   ]);
   assert.deepEqual(allowedWorkspacePages(org({ role: "manager", status: "suspended" })), [
     "dashboard",
@@ -64,6 +65,7 @@ test("Owner, legacy manager, and Caissier-equivalent custom role keep today's pe
     "plans",
     "deadlines",
     "receipts",
+    "cash-sessions",
   ]);
 });
 

@@ -144,7 +144,7 @@ function isCustomerPath(path: string): boolean {
   }
   const queryStart = path.indexOf("?");
   const rawPath = queryStart < 0 ? path : path.slice(0, queryStart);
-  if (!/^\/(?:access-check|announcements|notifications|members|membership-plans|memberships|staff-roles|staff|sites|membership-deadlines|payments|membership-periods|history|message-texts|gym-details|setup-checklist|closures|offers|fees|receipts)(?:\/[A-Za-z0-9_-]+)*$|^\/subscription$/.test(rawPath)) {
+  if (!/^\/(?:access-check|announcements|notifications|members|membership-plans|memberships|staff-roles|staff|sites|membership-deadlines|payments|cash-sessions|membership-periods|history|message-texts|gym-details|setup-checklist|closures|offers|fees|receipts)(?:\/[A-Za-z0-9_-]+)*$|^\/subscription$/.test(rawPath)) {
     return false;
   }
   try {
