@@ -943,7 +943,6 @@ describe('Owner role management through real restricted-role PostgreSQL (GYM-82/
       implemented: false,
       activated: false,
     });
-    // #843 adds only a read-only cash handover key; confirmation and reopening remain owner-only.
     expect(byKey.get('cash.handover.read')).toMatchObject({grantable:true,implemented:true});
     for (const key of byKey.keys()) {
       if (key === 'cash.handover.read') continue;
