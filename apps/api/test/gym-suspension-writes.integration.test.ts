@@ -65,6 +65,7 @@ const BUSINESS_TABLES = [
   'dashboard_cash_site_state',
   'gym_subscriptions',
   'member_archive_events',
+  'member_answers',
   'member_import_drafts',
   'member_import_rows',
   'member_insurance_periods',
@@ -203,6 +204,18 @@ const routes: Record<string, RouteCase> = ((): Record<string, RouteCase> => {
       method: 'post',
       path: '/staff-schedule/copy',
       body: { siteId: gym.site, week: '2027-01-04' },
+      expected: 'refused',
+    },
+    'MemberAnswersController.save': {
+      method: 'post',
+      path: `/member-answers/${memberId}`,
+      body: { id: randomUUID(), answer: 'will_pay' },
+      expected: 'refused',
+    },
+    'MemberAnswersController.resolve': {
+      method: 'post',
+      path: `/member-answers/${memberId}/${randomUUID()}/resolve`,
+      body: { archive: true },
       expected: 'refused',
     },
     'AnnouncementManagementController.publish': {

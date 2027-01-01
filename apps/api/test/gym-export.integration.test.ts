@@ -136,6 +136,16 @@ describe('gym export on real PostgreSQL', () => {
   const exportLines = (gym: Gym) => admin`SELECT actor_auth_user_id, history_category, metadata FROM private.audit_events
     WHERE organization_id = ${gym.org} AND event_type = 'settings.data_exported'`;
 
+  it('exports answer history and reason only for the authorized gym',async()=>{
+    const gym=await createGym(admin,'Answers export');
+    const foreign=await createGym(admin,'Foreign answers');
+    const key=randomUUID();
+    await harness.database.withIdentityWrite(gym.owner,tx=>tx.execute(sql`SELECT private.record_member_answer(${gym.org}::uuid,${gym.member}::uuid,${key}::uuid,'not_returning','moved','Fait vérifié',true,true)`));
+    const {files}=await download(gym.owner,gym.org);
+    expect(records(files,'reponses-membres.csv')).toMatchObject([{'Réponse':'Ne revient pas','Motif':'Déménagement','Note':'Fait vérifié','Par':'Karim Alaoui','État':'Départ confirmé','Archivé le':expect.stringMatching(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)}]);
+    expect(records((await download(foreign.owner,foreign.org)).files,'reponses-membres.csv')).toEqual([]);
+  });
+
   it('exports schedule settings, wall hours and exceptions only to the owner of the gym',async()=>{
     const gym=await createGym(admin,'Planning export');
     const foreign=await createGym(admin,'Foreign planning');

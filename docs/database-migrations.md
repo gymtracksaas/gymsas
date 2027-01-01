@@ -199,3 +199,9 @@ migration history.
 `20261231205100_staff_schedule.sql` adds `app.organization_schedule_settings`, `app.staff_schedule_shifts` and `app.staff_schedule_exceptions`, the `skipped_schedule` setup column, the `schedule.read` and `schedule.edit` permission keys, and the scoped schedule functions. It changes no existing row and the previous API keeps working. Apply it before the API: the dashboard workspace statement reads the new settings table and setup column. Runtime can read the tables under RLS and writes only through the functions.
 
 A weekly series is a list of segments. A change of "this day and the next ones" keeps the end of a series that was already stopped, and a removed day refuses a later change. Reads use only the segments that touch the requested days, through `staff_schedule_current_idx`, so old shifts do not slow the week or the Dashboard.
+
+### Member answers (#845)
+
+`20261231232600_member_answers.sql` adds `app.member_answers`, its scoped functions, a partial index on unpaid `app.membership_periods` and a trigger on `app.member_archive_events`. It changes no existing row and the previous API keeps working. Apply it before the API: the members page, the unpaid list and the gym export read the new table.
+
+A member has at most one pending departure. The archive trigger closes it in the same transaction as the archive, whichever screen or job archived the member. Access follows the member's current site, so an answer stays readable after a site move.

@@ -12,6 +12,7 @@ export function readMe(gymName: string, createdAt: Date): string {
     '- frais-payes : les montants payés, les quantités, les annulations et le net par membre.',
     '- frais : les tarifs et les conditions des frais, actifs ou arrêtés.',
     '- planning, planning-exceptions : les horaires, séries et modifications ponctuelles.',
+    '- reponses-membres : les réponses, motifs et confirmations de départ.',
     '- assurances : les périodes payées et annulées, avec les lignes de paiement correspondantes.',
     '- abonnements, periodes : les abonnements et ce qui est dû pour chaque période.',
     '- paiements : le numéro court, les noms et dates du reçu sont également conservés. Les noms recopiés sont datés.',

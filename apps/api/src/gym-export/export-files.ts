@@ -155,6 +155,41 @@ export const exportFiles: readonly ExportFile[] = [
       FROM app.staff_schedule_exceptions exc WHERE exc.organization_id=${organizationId}::uuid ORDER BY exc.series_id,exc.day`,
   },
   {
+    name: 'reponses-membres.csv',
+    columns: [
+      'Matricule',
+      'Nom complet',
+      'Site',
+      'Réponse',
+      'Motif',
+      'Note',
+      'Par',
+      'Date',
+      'État',
+      'Archivé le',
+    ],
+    rows: (organizationId) => sql`
+      SELECT ${cells(
+        ...member,
+        sql`site.name`,
+        choice(sql`answer.answer`, {
+          will_pay: 'Va payer',
+          returns_soon: 'Revient bientôt',
+          not_returning: 'Ne revient pas',
+        }),
+        sql`CASE WHEN answer.answer='not_returning' THEN ${choice(sql`COALESCE(answer.reason,'unspecified')`, { price: 'Prix', moved: 'Déménagement', no_time: 'Manque de temps', other_gym: 'Autre salle', personal: 'Personnel', other: 'Autre', unspecified: 'Non précisé' })} END`,
+        sql`answer.note`,
+        sql`CASE WHEN answer.actor_name='Personnel' THEN answer.actor_name||' · '||right(answer.actor_auth_user_id::text,6) ELSE answer.actor_name END`,
+        moment(sql`answer.created_at`, sql`site.timezone`),
+        choice(sql`answer.state`, { recorded: 'Enregistrée', pending: 'En attente', dismissed: 'Sans suite', departed: 'Départ confirmé' }),
+        moment(sql`event.occurred_at`, sql`site.timezone`),
+      )}
+      FROM app.member_answers answer ${joinMember(sql`answer`)}
+      JOIN app.sites site ON site.organization_id=answer.organization_id AND site.id=answer.site_id
+      LEFT JOIN app.member_archive_events event ON event.id=answer.archive_event_id
+      WHERE answer.organization_id=${organizationId}::uuid ORDER BY answer.created_at,answer.id`,
+  },
+  {
     name: 'frais.csv',
     columns: ['Identifiant', 'Nom', 'Prix (MAD)', 'Obligatoire', 'Fréquence', 'État'],
     rows: (organizationId) => sql`

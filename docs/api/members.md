@@ -352,3 +352,28 @@ Migration `20261231053000_member_insurance_periods.sql` is additive. A period be
 `GET /members?include=search` returns insurance status in the existing bounded result. While insurance is off, a member without any insurance record has no `insuranceSummary` and no `insuranceHistory`, so a gym that does not sell insurance sees nothing. While it is on, that member reads `unpaid` for every role that can read members. `status` describes today only; `nextStartsOn` is the first day of a paid insurance that starts later. `GET /members/{memberId}?include=profile` adds insurance status plus up to 20 history records, ordered by start and ID, with `insuranceAfterId` for the next page. The current member site controls access even when the member moves; a role with member read access sees dates and status, while only the owner sees monetary values and payment identifiers. Past payment terms are immutable. `assurances.csv` in the owner export contains amount, net, dates and linked line including cancelled periods. No polling or recurring job.
 
 `GET /members?insurance=due&include=membership-summary` filters scoped active, non-archived members in enabled gyms to members who are not insured on the 30th day from today (site-local), so a member who already paid the next period is not listed. Results retain existing pagination and add `insuranceSummary` without an extra HTTP call. `GET /members?include=membership-summary` adds `insuranceEnabled: true` while insurance is on, and the profile adds `insuranceDue: true` under the same 30-day rule; the web shows the filter and the standalone collection only then. The filter has a French, Darija and English manual WhatsApp preview; opening it never sends an automatic message.
+
+### Member answers and departures (#845)
+
+`GET /member-answers/{memberId}` returns the site's answer history, newest
+first, with bounded pagination. `POST /member-answers/{memberId}` saves one of
+`will_pay`, `returns_soon`, or `not_returning` with an optional reason and
+a short factual note. The client generates a stable answer ID for retries.
+No payment, date or balance is changed. A non-archiver's departure remains
+pending and notifies the owner; the owner resolves it via
+`POST /member-answers/{memberId}/{answerId}/resolve`, or simply archives the
+member: a manual archive closes the pending answer as a departure, an automatic
+one dismisses it. After the owner keeps a member, a new departure answer
+notifies again. History follows the member's current site. Only confirmed manual
+archive events tied to an answer count as departures. Automatic archives are
+reported separately. Notes are included only in the restricted history and
+owner export, never in the list's last-answer projection or audit metadata.
+
+The unpaid view sorts members whose last answer was `returns_soon` after other
+rows, before pagination, without changing the amount or totals. A newer answer
+or a newly recorded unpaid period cancels that override. The list and profile
+last-answer summary is part of the existing SQL projection, not an additional
+per-row HTTP request. The explicit history dialog uses one bounded read on
+opening; owner monthly totals are a separate on-demand report. The owner's
+export includes `reponses-membres.csv`. Verify actual request/statement budget
+and pagination performance on isolated data before readiness.

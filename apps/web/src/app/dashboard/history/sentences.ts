@@ -164,6 +164,10 @@ function actionWords(entry: HistoryEntry, sites: readonly { id: string; name: st
   switch (entry.action) {
     case "member.updated":
       return `a modifié la fiche ${ofMember(entry)}`;
+    case "member.answer_recorded":
+      return `a noté la réponse ${ofMember(entry)}`;
+    case "member.answer_resolved":
+      return `a traité la réponse ${ofMember(entry)}`;
     case "member.duplicate_confirmed": {
       const reference = memberName(entry);
       return `a créé ${reference ? `le membre ${reference}` : "un membre"} ${despiteDuplicates(entry)}`;

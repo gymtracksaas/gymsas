@@ -1,5 +1,7 @@
 import { StaffScheduleController } from '../../src/staff-schedule/staff-schedule.controller.js';
 import { StaffScheduleService } from '../../src/staff-schedule/staff-schedule.service.js';
+import { MemberAnswersController } from '../../src/members/member-answers.controller.js';
+import { MemberAnswersService } from '../../src/members/member-answers.service.js';
 import { ReceiptSearchController } from '../../src/payments/receipt-search.controller.js';
 import { ReceiptSearchService } from '../../src/payments/receipt-search.js';
 import { FeesController } from '../../src/fees/fees.controller.js';
@@ -148,6 +150,7 @@ export async function buildRbacTestApp(options: {
       DashboardOverviewController,
       MembersController,
       StaffScheduleController,
+      MemberAnswersController,
       MembershipDeadlinesController,
       MembershipPlansController,
       MembershipsController,
@@ -171,6 +174,7 @@ export async function buildRbacTestApp(options: {
       { provide: RbacRolloutState, useValue: rollout },
       { provide: ClosuresService, useValue: new ClosuresService(database, new CredentialGateService(database), rollout, config) },
       { provide: StaffScheduleService, useValue: new StaffScheduleService(new CredentialGateService(database),rollout) },
+      { provide: MemberAnswersService, useValue: new MemberAnswersService(new CredentialGateService(database),rollout) },
       { provide: MembersReadService, useValue: new MembersReadService(database, rollout, new CredentialGateService(database), config) },
       { provide: MembersWriteService, useValue: new MembersWriteService(database, rollout, config) },
       { provide: RegisterAndCollectService, useValue: new RegisterAndCollectService(database, rollout) },

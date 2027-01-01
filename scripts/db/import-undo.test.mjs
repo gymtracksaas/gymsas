@@ -83,6 +83,7 @@ test('import undo keep rules match function 4', () => {
   assert.match(branches.edit, /m\.created_at\s*=\s*c\.created_at/);
   assert.match(branches.edit, /OFFSET 1/);
   const expectedKeeps = {
+    'app.member_answers': 'edit',
     'app.member_archive_events': 'archive',
     'app.member_insurance_periods': 'payment',
     'app.member_reminders': 'message',
@@ -99,9 +100,12 @@ test('import undo keep rules match function 4', () => {
     assert.equal(ruleset[table]?.reason, reason, table);
     const branchTable = table === 'app.site_closure_extension_days' || table === 'app.site_closure_extension_periods'
       ? 'app.site_closure_extensions'
-      : table === 'app.member_insurance_periods' ? 'app.payments' : table;
+      : table === 'app.member_insurance_periods' ? 'app.payments' : table === 'app.member_answers' ? 'private.audit_events' : table;
     assert.match(branches[reason], new RegExp(branchTable.replace('.', '\\.')), table);
   }
+  const answerSource = readFileSync(new URL('../../supabase/migrations/20261231232600_member_answers.sql', import.meta.url), 'utf8');
+  assert.match(answerSource, /INSERT INTO private\.audit_events\([^)]*history_category[^)]*member_id\)/);
+  assert.match(answerSource, /'member.answer_recorded'[^;]*'member',member.site_id,p_member/);
   const insuranceSource = readFileSync(new URL('../../supabase/migrations/20261231053000_member_insurance_periods.sql', import.meta.url), 'utf8');
   assert.match(insuranceSource, /REFERENCES app\.payment_lines \(organization_id, payment_id, position\)/);
   assert.match(insuranceSource, /COALESCE\(payment\.customer_id, period\.customer_id\) = NEW\.customer_id/);

@@ -1,3 +1,5 @@
+import { AnswerSummary, MemberAnswerDialog } from "../_components/member-answer/answer-dialog";
+import { canEditMemberSite } from "../members/contracts";
 import { Pagination } from "@/components/pagination";
 import { Table } from "@/components/ui/table";
 import { NativeSelect } from "@/components/ui/select";
@@ -196,6 +198,7 @@ function DeadlineRows({ result, organizationId, filters, offset, canOperate }: {
                       href={`/dashboard/memberships/${item.membershipId}?organization=${organizationId}`}
                     >{item.name}</Link>
                     <span className="block whitespace-nowrap text-muted-foreground tabular-nums">{memberReference(item)}</span>
+                    {(filters.view === "unpaid" || filters.view === "renewal") ? <><AnswerSummary answer={item.lastAnswer}/><MemberAnswerDialog organizationId={organizationId} memberId={item.memberId} canRecord={canEditMemberSite(result.organization,item.siteId)} /></> : null}
                     {filters.view === "unpaid" && item.phone ? <span className="block whitespace-nowrap text-muted-foreground tabular-nums">{item.phone}</span> : null}
                   </td>
                   <td className={`${phoneRows.cell} ${phoneRows.wide}`}>

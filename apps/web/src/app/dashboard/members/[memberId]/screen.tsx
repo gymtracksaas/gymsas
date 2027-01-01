@@ -1,3 +1,4 @@
+import { AnswerSummary, MemberAnswerDialog } from "../../_components/member-answer/answer-dialog";
 import { formatMad } from "@/lib/format";
 import { Suspense } from "react";
 
@@ -108,6 +109,8 @@ export async function MemberProfileScreen({ params, searchParams, inDialog = fal
       <PageHeader
         actions={<>
           <CodeButton />
+          <MemberAnswerDialog organizationId={organizationId} memberId={member.id} canRecord={canEdit} archived={isArchived} />
+          <AnswerSummary answer={member.lastAnswer} />
           {canEdit ? <ActionLink emphasis="primary" href={memberEditHref(member.id, organizationId)} scroll={false}>Modifier le membre</ActionLink> : null}
           {canMoveMember(organization, member.siteId) ? <MoveMemberButton target={{
             organizationId, memberId: member.id, name: memberName, fromSiteId: member.siteId, fromSiteName: memberSiteName(organization, member.siteId),

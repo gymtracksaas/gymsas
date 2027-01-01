@@ -1,3 +1,4 @@
+import { lastMemberAnswer, type LastMemberAnswer } from './member-answer-projection.js';
 import { Injectable, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { CredentialGateReadException, CredentialGateService } from '../auth/credential-gate.service.js';
@@ -152,7 +153,7 @@ export class MembersReadService {
   }
 
   private async findMember(tx: DatabaseTransaction, scope: CustomerScope, memberId: string, readsSummary: boolean, readsInsurance: boolean, insuranceAfterId: string | undefined, feeAfterId: string | undefined):
-    Promise<Member & WithMembershipSummary & WithInsuranceSummary & { insuranceHistory?: InsuranceHistory; insuranceDue?: true; feeHistory?: FeeHistory; feesAvailable?: boolean }> {
+    Promise<Member & WithMembershipSummary & WithInsuranceSummary & { insuranceHistory?: InsuranceHistory; insuranceDue?: true; feeHistory?: FeeHistory; feesAvailable?: boolean; lastAnswer?: LastMemberAnswer | null }> {
     const chosen = and(customerPredicate(scope, customers), eq(customers.id, memberId));
     if (!readsSummary && !readsInsurance) {
       const [row] = await tx.select().from(customers).where(chosen);
@@ -160,6 +161,7 @@ export class MembersReadService {
       return toMember(row);
     }
     const [row] = await tx.select({ customer: customers,
+      lastAnswer: readsInsurance ? lastMemberAnswer() : sql<null>`NULL::jsonb`,
       membershipSummary: readsSummary ? membershipSummaryColumn() : sql<null>`NULL::jsonb`,
       insuranceSummary: readsInsurance ? insuranceSummaryColumn() : sql<null>`NULL::jsonb`,
       feeHistory: readsInsurance ? feeHistoryColumn(feeAfterId) : sql<null>`NULL::jsonb`,
@@ -168,7 +170,7 @@ export class MembersReadService {
       insuranceDue: readsInsurance ? insuranceDuePredicate() : sql<null>`NULL::boolean` })
       .from(customers).where(chosen);
     if (!row) throw new CustomerDomainError('NOT_FOUND');
-    return { ...toMember(row.customer), ...(readsSummary ? { membershipSummary: row.membershipSummary } : {}),
+    return { ...toMember(row.customer), ...(readsInsurance ? { lastAnswer: row.lastAnswer } : {}), ...(readsSummary ? { membershipSummary: row.membershipSummary } : {}),
       ...(readsInsurance && row.feeHistory ? { feeHistory: row.feeHistory, feesAvailable: row.feeDecision?.candidates.some(fee => fee.repeatable || !fee.paid) === true } : {}),
       ...(readsInsurance && row.insuranceSummary !== null && row.insuranceHistory !== null ? { insuranceSummary: row.insuranceSummary, insuranceHistory: row.insuranceHistory, ...(row.insuranceDue === true ? { insuranceDue: true } : {}) } : {}) };
   }
