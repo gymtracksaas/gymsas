@@ -16,9 +16,9 @@ function writeMigration(dir, name, content) {
   writeFileSync(join(dir, 'supabase/migrations', name), content);
 }
 
-function writeCatalog(dir, version) {
+function writeCatalog(dir, version, content = '{}\n') {
   mkdirSync(join(dir, 'scripts/db/catalogs'), { recursive: true });
-  writeFileSync(join(dir, 'scripts/db/catalogs', `${version}.json`), '{}\n');
+  writeFileSync(join(dir, 'scripts/db/catalogs', `${version}.json`), content);
 }
 
 function commitAll(cwd, message) {
@@ -26,7 +26,7 @@ function commitAll(cwd, message) {
   git(cwd, 'commit', '-m', message);
 }
 
-function setup(dir, { base = ['20261120120000_base.sql'], develop = [], feature = [], modifyBase = false } = {}) {
+function setup(dir, { base = ['20261120120000_base.sql'], develop = [], feature = [], modifyBase = false, catalog } = {}) {
   const remote = join(dir, 'remote');
   const checkout = join(dir, 'checkout');
   mkdirSync(remote, { recursive: true });
@@ -34,7 +34,7 @@ function setup(dir, { base = ['20261120120000_base.sql'], develop = [], feature 
   git(remote, 'config', 'user.name', 'Migration test');
   git(remote, 'config', 'user.email', 'migration-test@example.invalid');
   for (const name of base) writeMigration(remote, name, `base ${name}\n`);
-  writeCatalog(remote, '20261120120000');
+  writeCatalog(remote, '20261120120000', catalog);
   commitAll(remote, 'base');
   git(dir, 'clone', remote, checkout);
   for (const cwd of [checkout]) {
@@ -98,6 +98,19 @@ test('a migration strictly newer than the target head passes in both modes', () 
       assert.equal(result.status, 0, result.stderr);
     } finally { rmSync(dir, { recursive: true, force: true }); }
   }
+});
+
+test('a historical catalog larger than one megabyte is compared in full', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'migration-history-large-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const catalog = `${JSON.stringify({ padding: 'x'.repeat(2 * 1024 * 1024) })}\n`;
+  const checkout = setup(dir, { catalog, feature: ['20261122000000_feature.sql'] });
+  const unchanged = run(checkout, true);
+  assert.equal(unchanged.status, 0, unchanged.stderr);
+  writeCatalog(checkout, '20261120120000', `${catalog.slice(0, -2)} }\n`);
+  const changed = run(checkout, true);
+  assert.notEqual(changed.status, 0);
+  assert.match(changed.stderr, /Historical catalog changed/);
 });
 
 test('two-branch out-of-order timestamps fail with an actionable error in both modes', () => {

@@ -18,6 +18,8 @@ export type Week = {
     shifts: Shift[];
   };
   canEdit: boolean;
+  canEditOwn?:boolean;
+  actorStaffId?:string|null;
   canConfigure: boolean;
   exceptions?: { seriesId: string; day: string }[];
 };
@@ -50,6 +52,8 @@ export function weekResponse(value: unknown): Week {
             return { seriesId: str(x.seriesId), day: str(x.day) };
           }),
         }),
+    ...(root.canEditOwn===undefined?{}:{canEditOwn:bool(root.canEditOwn)}),
+    ...(root.actorStaffId===undefined?{}:{actorStaffId:root.actorStaffId===null?null:str(root.actorStaffId)}),
     canEdit: bool(root.canEdit),
     canConfigure: bool(root.canConfigure),
     schedule: {
@@ -105,3 +109,24 @@ export function validMonday(value: unknown): value is string {
 export function mutationResponse(value: unknown) {
   return object(value);
 }
+
+export function scheduleRequestsResponse(value:unknown){
+  const root=object(value);
+  const nullable=(v:unknown)=>v===null?null:str(v);
+  const source=(value:unknown)=>{
+    const s=object(value);
+    return {siteId:str(s.siteId),siteName:str(s.siteName),zone:str(s.zone),staffName:str(s.staffName),day:str(s.day),start:str(s.start),end:str(s.end)};
+  };
+  return {items:list(root.items,value=>{
+    const r=object(value);
+    const kind=r.kind;
+    if(kind!=="replacement"&&kind!=="swap")throw Error("Invalid request");
+    const state=["pending","accepted","refused","cancelled","stale"] as const;
+    const status=state.find(x=>x===r.state);
+    if(!status)throw Error("Invalid request");
+    return {id:str(r.id),kind,state:status,sent:bool(r.sent),requesterName:str(r.requesterName),recipientName:str(r.recipientName),
+      reason:nullable(r.reason),createdAt:str(r.createdAt),requestedFrom:nullable(r.requestedFrom),requestedUntil:nullable(r.requestedUntil),
+      appliedFrom:nullable(r.appliedFrom),appliedUntil:nullable(r.appliedUntil),source:source(r.source),target:r.target===null?null:source(r.target)};
+  })};
+}
+export type ScheduleRequests=ReturnType<typeof scheduleRequestsResponse>;

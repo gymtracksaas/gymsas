@@ -36,6 +36,7 @@ export const permissionKeys = [
   'closures.manage',
   'schedule.read',
   'schedule.edit',
+  'schedule.own.edit',
 ] as const;
 
 export type PermissionKey = (typeof permissionKeys)[number];
@@ -80,6 +81,7 @@ export const permissionCatalog: Readonly<
   'closures.manage': { grantable: true, boundary: 'site' },
   'schedule.read': { grantable: true, boundary: 'site' },
   'schedule.edit': { grantable: true, boundary: 'site' },
+  'schedule.own.edit': { grantable: true, boundary: 'site' },
 });
 
 export const grantablePermissionKeys: readonly PermissionKey[] = Object.freeze(
@@ -114,7 +116,7 @@ export function isGrantablePermissionKey(value: unknown): value is PermissionKey
 export const resourcePermissions: Readonly<
   Record<string, readonly PermissionKey[]>
 > = Object.freeze({
-  schedule: unmodifiable(['schedule.read', 'schedule.edit']),
+  schedule: unmodifiable(['schedule.read', 'schedule.edit', 'schedule.own.edit']),
   members: unmodifiable([
     'members.read',
     'members.create',

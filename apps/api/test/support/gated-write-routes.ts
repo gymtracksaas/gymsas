@@ -3,6 +3,8 @@ export const writesGatedInTransaction = [
   'StaffScheduleController.create',
   'StaffScheduleController.change',
   'StaffScheduleController.copy',
+  'StaffScheduleController.propose',
+  'StaffScheduleController.respond',
 
   'MemberAnswersController.save',
   'MemberAnswersController.resolve',

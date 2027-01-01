@@ -377,6 +377,7 @@ reviewedSelectColumns['20270101013700'] = reviewedSelectColumns['20270101012000'
  * version: a version that no reviewed migration pinned has NO pin, so a future
  * candidate cannot silently inherit an expectation it never earned.
  */
+reviewedSelectColumns['20270101015000'] = reviewedSelectColumns['20270101013700'];
 
 export function reviewedSelectColumnsFor(catalogVersion) {
   return reviewedSelectColumns[catalogVersion];
