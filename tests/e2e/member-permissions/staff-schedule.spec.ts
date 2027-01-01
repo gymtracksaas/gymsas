@@ -13,6 +13,7 @@ const test = base.extend<
     traffic: {
       failNext: boolean;
       failCopy: boolean;
+      copyStatuses: number[];
       release?: () => void;
       holdNext: boolean;
       paths: string[];
@@ -20,9 +21,14 @@ const test = base.extend<
   }
 >({
   traffic: [
-    { failNext: false, failCopy: false, holdNext: false, paths: [] },
+    { failNext: false, failCopy: false, copyStatuses: [], holdNext: false, paths: [] },
     { scope: "worker" },
   ],
+  webApiResponseCompletion: async ({ traffic }, use) => {
+    await use(({ method, path, status }) => {
+      if (method === "POST" && path === "/staff-schedule/copy") traffic.copyStatuses.push(status);
+    });
+  },
   webApiResponseStatus: async ({ traffic }, use) => {
     await use(async ({ method, path }) => {
       if (!path.startsWith("/staff-schedule")) return;
@@ -113,9 +119,10 @@ test("owner creates and copies a weekly schedule; manager reads on phone", async
       .filter({ visible: true }),
   ).toBeVisible();
   await page.goto(path("2027-01-11"));
-  await page
-    .getByRole("button", { name: "Copier la semaine précédente" })
-    .click();
+  const copyButton = page.getByRole("button", { name: "Copier la semaine précédente" });
+  await copyButton.click();
+  await expect.poll(() => traffic.copyStatuses).toEqual([201]);
+  await expect(copyButton).toBeEnabled();
   await expect(
     page
       .getByText("18:00 – 01:00 (+1 j)", { exact: true })
@@ -131,11 +138,12 @@ test("owner creates and copies a weekly schedule; manager reads on phone", async
     )
     .toBe(1);
   traffic.failCopy = true;
-  await page.getByRole("button", { name: "Copier la semaine précédente" }).click();
+  await copyButton.click();
   await expect(page.getByRole("alert").filter({ hasText: "Résultat incertain" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Copier la semaine précédente" })).toHaveCount(0);
+  expect(traffic.copyStatuses).toEqual([201, 503]);
+  await expect(copyButton).toHaveCount(0);
   await page.getByRole("button", { name: "Recharger le planning" }).click();
-  await expect(page.getByRole("button", { name: "Copier la semaine précédente" })).toBeVisible();
+  await expect(copyButton).toBeVisible();
   await signOut(page);
   await signIn(page, manager);
   await page.goto(path("2027-01-11"));
