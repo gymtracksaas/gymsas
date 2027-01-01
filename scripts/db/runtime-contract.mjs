@@ -379,6 +379,7 @@ reviewedSelectColumns['20270101013700'] = reviewedSelectColumns['20270101012000'
  */
 reviewedSelectColumns['20270101015000'] = reviewedSelectColumns['20270101013700'];
 reviewedSelectColumns['20270101020500'] = reviewedSelectColumns['20270101015000'];
+reviewedSelectColumns['20270101033000'] = reviewedSelectColumns['20270101020500'];
 
 export function reviewedSelectColumnsFor(catalogVersion) {
   return reviewedSelectColumns[catalogVersion];

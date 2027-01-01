@@ -12,6 +12,7 @@ import { StaffScheduleController } from '../staff-schedule/staff-schedule.contro
 import { MemberAnswersController } from '../members/member-answers.controller.js';
 import { FeesController } from '../fees/fees.controller.js';
 import { GymDetailsController } from '../gym-details/gym-details.controller.js';
+import { MonthlyReportController } from '../monthly-report/monthly-report.controller.js';
 import { SetupChecklistController } from '../setup-checklist/setup-checklist.controller.js';
 import { GymExportController } from '../gym-export/gym-export.controller.js';
 import { GymHistoryController } from '../gym-history/gym-history.controller.js';
@@ -50,6 +51,7 @@ import { writesGatedInTransaction } from '../../test/support/gated-write-routes.
 
 const controllers = [
   StaffScheduleController,
+  MonthlyReportController,
   MemberAnswersController,
   AccessCheckController, AnnouncementManagementController, AnnouncementsController, ClosuresController, DashboardOverviewController, FeesController, MemberImportsController, MembersController, MembershipDeadlinesController, MembershipPlansController,
   MembershipsController, CashCommandController, MembershipPeriodsController, PaymentsController, ReceiptSearchController, CashSessionController,

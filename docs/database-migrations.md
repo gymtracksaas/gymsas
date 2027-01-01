@@ -217,3 +217,9 @@ A member has at most one pending departure. The archive trigger closes it in the
 `20270101020500_schedule_history_cash_reminders.sql` adds the nullable `history_series_id`, an index on schedule audit events, and two read-only functions. It changes no existing row, and the previous API keeps working. Apply it before the API: the workspace and notification statements call `private.cash_shift_reminders`.
 
 A reminder is computed, not stored. It follows the latest shift end that is due for an uncounted drawer, so a split day or a partial replacement reminds again at its last end.
+
+### Monthly report (#847)
+
+`20270101033000_monthly_report.sql` adds `private.report_sources`, a partial index on returned cash movements and three read-only functions. It changes no existing row, and the previous API keeps working. Apply it before the API. Runtime can only call `private.monthly_report`, which checks the live Owner again and returns totals.
+
+`private.report_sources` is filled once, from the first saved event of each value. Before that moment the report shows no number. The definitions are in [Monthly report](api/monthly-report.md).

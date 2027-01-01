@@ -195,6 +195,16 @@ describe('cash code reauthentication', () => {
   });
 });
 
+describe('payment day', () => {
+  it.each(['receivedAt', 'recordedAt', 'paidOn', 'date', 'backdateReason'])('refuses a payment request with %s and saves nothing', async (field) => {
+    const { collect, writes } = setup(collectFixture());
+
+    await expect(collect({ periodId, amountMinor: '30000', [field]: '2026-01-01' }))
+      .rejects.toMatchObject({ response: { code: 'VALIDATION_ERROR' } });
+    expect(writes).toEqual([]);
+  });
+});
+
 describe('cash PIN policy toggle', () => {
   it('stores the toggle for an Owner and reports the stored state', async () => {
     const { setPolicy, writes } = setup();

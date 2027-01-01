@@ -128,5 +128,6 @@
   "20270101012000_cash_handovers.sql": "ea7c43353d9cf72bd5dcca06dabb639c50ceaa4e70bd59c4bec0eb30452ba13c",
   "20270101013700_late_cash_closing.sql": "5a3b4384b22b4fe9ac78780cab068452bf12434b9f4047d2c2aa0f6a96bc64d1",
   "20270101015000_staff_schedule_requests.sql": "c9b7a7283fe04266664462b7a9d42da58dc173f0f8bcd534852a299aafeba1b9",
-  "20270101020500_schedule_history_cash_reminders.sql": "cf9734d557320cc1a5d7c26f151e6c09bee513c7aee2ea1caa7d27d67ea36c17"
+  "20270101020500_schedule_history_cash_reminders.sql": "cf9734d557320cc1a5d7c26f151e6c09bee513c7aee2ea1caa7d27d67ea36c17",
+  "20270101033000_monthly_report.sql": "372da0e159dec6e41a96d8608d7591a50c247169d47e469ddc8067a5be2cc598"
 }

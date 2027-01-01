@@ -82,6 +82,7 @@
     "private.platform_notifications": "Internal platform inbox.",
     "private.prepared_member_imports": "Internal follow-up of files prepared by the platform team.",
     "private.provisioning_operations": "Account creation workflow state.",
+    "private.report_sources": "Shared start dates of the monthly report values, without gym data.",
     "private.staff_assignment_edit_intents": "Uncommitted staff assignment changes.",
     "private.staff_cash_pin_verifiers": "Cash credential verification material.",
     "private.staff_cash_pins": "Cash credentials.",
