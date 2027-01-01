@@ -293,6 +293,13 @@ test('SQL migration guard accepts scalar InitPlan subqueries, constant InitPlan 
   assert.deepEqual(sqlMigrationGuardViolations(goodSql, 'supabase/migrations/20261220000001_good.sql'), []);
 });
 
+test('constant array InitPlans are accepted while row-dependent arrays remain forbidden', () => {
+  const constant = "CREATE POLICY p ON app.customers FOR SELECT USING (site_id = ANY ((SELECT private.actor_permission_site_ids(ARRAY['members.read']::text[]))::uuid[]));";
+  assert.deepEqual(sqlMigrationGuardViolations(constant), []);
+  assert.match(sqlMigrationGuardViolations(constant.replace("'members.read'", "site_id::text"))[0], /row-parameterized/);
+  assert.match(sqlMigrationGuardViolations(constant.replace("(SELECT private.actor_permission_site_ids(ARRAY['members.read']::text[]))", "private.actor_permission_site_ids(ARRAY['members.read']::text[])"))[0], /InitPlan/);
+});
+
 test('standards CLI runs API, web, and SQL migration guards on changed files', t => {
   const f = gitFixture(t);
   f.put('apps/api/src/members/s.ts', 'export const x = 1;\n');

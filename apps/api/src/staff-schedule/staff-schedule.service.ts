@@ -1,0 +1,264 @@
+import { Injectable } from '@nestjs/common';
+import { sql } from 'drizzle-orm';
+import type { AuthenticatedUser } from '../auth/auth-user.js';
+import { CredentialGateService } from '../auth/credential-gate.service.js';
+import { RbacRolloutState } from '../authorization/rbac-rollout.js';
+import {
+  CustomerDomainError,
+  invalidRequest,
+} from '../customer-domain/errors/customer-domain.error.js';
+import { translateCustomerDatabaseError } from '../customer-domain/errors/database-errors.js';
+import {
+  assertActiveOrganization,
+  assertCustomerPermission,
+  resolveScope,
+} from '../customer-domain/scope/customer-scope.js';
+import { bodyRecord } from '../customer-domain/validation/body.js';
+import {
+  boolean,
+  organizationHeader,
+  uuid,
+} from '../customer-domain/validation/scalars.js';
+import type { IdentityReadBudget } from '../database/database.service.js';
+
+export function scheduleDay(value: unknown): string {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value))
+    invalidRequest();
+  const day = new Date(value + 'T00:00:00Z');
+  if (
+    !Number.isFinite(day.getTime()) ||
+    day.toISOString().slice(0, 10) !== value
+  )
+    invalidRequest();
+  return value;
+}
+function scheduleTime(value: unknown): string {
+  if (typeof value !== 'string' || !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value))
+    invalidRequest();
+  return value;
+}
+function checkResult(state: string | undefined): void {
+  if (state === 'saved') return;
+  if (state === 'denied') throw new CustomerDomainError('FORBIDDEN');
+  if (state === 'conflict') throw new CustomerDomainError('BUSINESS_CONFLICT');
+  if (state === 'disabled' || state === 'invalid') invalidRequest();
+  throw new CustomerDomainError('INTERNAL_ERROR');
+}
+
+@Injectable()
+export class StaffScheduleService {
+  constructor(
+    private readonly gate: CredentialGateService,
+    private readonly rollout: RbacRolloutState,
+  ) {}
+
+  read(
+    user: AuthenticatedUser,
+    header: unknown,
+    rawSite: unknown,
+    rawWeek: unknown,
+    budget: IdentityReadBudget,
+  ) {
+    return this.gate
+      .withAllowedIdentityRead(
+        user,
+        async (tx) => {
+          const org = organizationHeader(header);
+          const scope = await resolveScope(tx, user.id, org);
+          assertCustomerPermission(
+            scope,
+            { resource: 'schedule', permission: 'schedule.read' },
+            false,
+            this.rollout,
+          );
+          const site = uuid(rawSite);
+          assertCustomerPermission(
+            scope,
+            { resource: 'schedule', permission: 'schedule.read', siteId: site },
+            false,
+            this.rollout,
+          );
+          const week = scheduleDay(rawWeek);
+          if (new Date(week + 'T00:00:00Z').getUTCDay() !== 1) invalidRequest();
+          const canEdit =
+            scope.organizationStatus === 'active' &&
+            (scope.role === 'owner' ||
+              (scope.role === 'custom' &&
+                scope.permissions.has('schedule.edit') &&
+                this.rollout.isActionEnabled('schedule.edit')));
+          const [row] = await tx.execute<{
+            result: unknown;
+            exceptions: { seriesId: string; day: string }[];
+          }>(
+            sql`SELECT private.read_staff_schedule_week(${org}::uuid,${site}::uuid,${week}::date) AS result,
+              CASE WHEN ${canEdit} AND EXISTS(SELECT 1 FROM app.organization_schedule_settings WHERE organization_id=${org}::uuid AND enabled)
+              THEN (SELECT COALESCE(jsonb_agg(jsonb_build_object('seriesId',e.series_id,'day',e.day::text) ORDER BY e.day),'[]'::jsonb)
+                FROM app.staff_schedule_exceptions e WHERE e.organization_id=${org}::uuid AND e.day>=${week}::date AND NOT e.cancelled
+                AND EXISTS(SELECT 1 FROM app.staff_schedule_shifts s WHERE s.organization_id=e.organization_id AND s.series_id=e.series_id AND s.site_id=${site}::uuid))
+              ELSE '[]'::jsonb END AS exceptions`,
+          );
+          if (!row?.result) throw new CustomerDomainError('FORBIDDEN');
+          return {
+            schedule: row.result,
+            exceptions: row.exceptions,
+            canEdit,
+            canConfigure:
+              scope.role === 'owner' && scope.organizationStatus === 'active',
+          };
+        },
+        budget,
+      )
+      .catch((error: unknown) => {
+        throw translateCustomerDatabaseError(error);
+      });
+  }
+
+  configure(user: AuthenticatedUser, header: unknown, body: unknown) {
+    return this.gate
+      .withAllowedIdentityWrite(user, async (tx) => {
+        const org = organizationHeader(header);
+        const scope = await resolveScope(tx, user.id, org);
+        if (scope.role !== 'owner') throw new CustomerDomainError('FORBIDDEN');
+        assertActiveOrganization(scope);
+        const input = bodyRecord(body, ['enabled']);
+        const enabled = boolean(input.enabled);
+        const [row] = await tx.execute<{ saved: boolean }>(
+          sql`SELECT private.set_schedule_enabled(${org}::uuid,${enabled}) AS saved`,
+        );
+        if (!row?.saved) throw new CustomerDomainError('FORBIDDEN');
+        return { enabled };
+      })
+      .catch((error: unknown) => {
+        throw translateCustomerDatabaseError(error);
+      });
+  }
+
+  create(user: AuthenticatedUser, header: unknown, body: unknown) {
+    return this.gate
+      .withAllowedIdentityWrite(user, async (tx) => {
+        const org = organizationHeader(header);
+        const scope = await resolveScope(tx, user.id, org);
+        if (scope.role === 'manager')
+          throw new CustomerDomainError('FORBIDDEN');
+        assertCustomerPermission(
+          scope,
+          { resource: 'schedule', permission: 'schedule.edit' },
+          true,
+          this.rollout,
+        );
+        const input = bodyRecord(body, [
+          'siteId',
+          'staffId',
+          'id',
+          'day',
+          'start',
+          'end',
+          'weekly',
+        ]);
+        const site = uuid(input.siteId);
+        assertCustomerPermission(
+          scope,
+          { resource: 'schedule', permission: 'schedule.read', siteId: site },
+          false,
+          this.rollout,
+        );
+        assertCustomerPermission(
+          scope,
+          { resource: 'schedule', permission: 'schedule.edit', siteId: site },
+          true,
+          this.rollout,
+        );
+        const staff = uuid(input.staffId),
+          id = uuid(input.id),
+          day = scheduleDay(input.day),
+          start = scheduleTime(input.start),
+          end = scheduleTime(input.end),
+          weekly = boolean(input.weekly);
+        if (start === end) invalidRequest();
+        const [row] = await tx.execute<{ state: string }>(
+          sql`SELECT private.create_staff_schedule_shift(${org}::uuid,${site}::uuid,${staff}::uuid,${id}::uuid,${day}::date,${start}::time,${end}::time,${weekly}) AS state`,
+        );
+        checkResult(row?.state);
+        return { id };
+      })
+      .catch((error: unknown) => {
+        throw translateCustomerDatabaseError(error);
+      });
+  }
+  change(user: AuthenticatedUser, header: unknown, body: unknown) {
+    return this.gate
+      .withAllowedIdentityWrite(user, async (tx) => {
+        const org = organizationHeader(header);
+        const scope = await resolveScope(tx, user.id, org);
+        const input = bodyRecord(body, [
+          'siteId',
+          'seriesId',
+          'day',
+          'start',
+          'end',
+          'future',
+          'remove',
+        ]);
+        const site = uuid(input.siteId),
+          series = uuid(input.seriesId),
+          day = scheduleDay(input.day);
+        const future = boolean(input.future),
+          remove = boolean(input.remove);
+        const start = remove ? null : scheduleTime(input.start),
+          end = remove ? null : scheduleTime(input.end);
+        if (!remove && start === end) invalidRequest();
+        assertCustomerPermission(
+          scope,
+          { resource: 'schedule', permission: 'schedule.read', siteId: site },
+          false,
+          this.rollout,
+        );
+        assertCustomerPermission(
+          scope,
+          { resource: 'schedule', permission: 'schedule.edit', siteId: site },
+          true,
+          this.rollout,
+        );
+        const [row] = await tx.execute<{ state: string }>(
+          sql`SELECT private.change_staff_schedule_shift(${org}::uuid,${site}::uuid,${series}::uuid,${day}::date,${start}::time,${end}::time,${future},${remove}) AS state`,
+        );
+        checkResult(row?.state);
+        return { saved: true };
+      })
+      .catch((error: unknown) => {
+        throw translateCustomerDatabaseError(error);
+      });
+  }
+
+  copy(user: AuthenticatedUser, header: unknown, body: unknown) {
+    return this.gate
+      .withAllowedIdentityWrite(user, async (tx) => {
+        const org = organizationHeader(header);
+        const scope = await resolveScope(tx, user.id, org);
+        const input = bodyRecord(body, ['siteId', 'week']);
+        const site = uuid(input.siteId),
+          week = scheduleDay(input.week);
+        if (new Date(week + 'T00:00:00Z').getUTCDay() !== 1) invalidRequest();
+        assertCustomerPermission(
+          scope,
+          { resource: 'schedule', permission: 'schedule.read', siteId: site },
+          false,
+          this.rollout,
+        );
+        assertCustomerPermission(
+          scope,
+          { resource: 'schedule', permission: 'schedule.edit', siteId: site },
+          true,
+          this.rollout,
+        );
+        const [row] = await tx.execute<{ copied: number }>(
+          sql`SELECT private.copy_staff_schedule_week(${org}::uuid,${site}::uuid,${week}::date) AS copied`,
+        );
+        if (!row || row.copied < 0) throw new CustomerDomainError('FORBIDDEN');
+        return { copied: row.copied };
+      })
+      .catch((error: unknown) => {
+        throw translateCustomerDatabaseError(error);
+      });
+  }
+}

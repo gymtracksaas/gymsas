@@ -111,5 +111,13 @@
       "ALTER TABLE DROP"
     ],
     "reason": "Replaces the staff permission CHECK with the same existing values plus receipts.find. Adds the permission only to precisely matching Caissier presets, leaving edited and other roles unchanged. Adds a bounded, credential-checked, tenant and site scoped read-only receipt search function, with no data removal, payment rewrite, or broad payment permission."
+  },
+  "20261231205100_staff_schedule.sql": {
+    "checksum": "16990f7d255ae6b8cd16f1ad11ec67f02114be2a55de1ab7cca90586e9467e86",
+    "risks": [
+      "DROP",
+      "ALTER TABLE DROP"
+    ],
+    "reason": "Replaces only staff role permission CHECK under original name, preserving all existing permission keys and adding schedule.read and schedule.edit. Adds opt-in scheduling data and scoped functions; no existing data removed."
   }
 }

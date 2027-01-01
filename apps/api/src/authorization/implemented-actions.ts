@@ -51,6 +51,8 @@ export const implementedActions: readonly PermissionKey[] = Object.freeze([
   'periods.read',
   'plans.read',
   'receipts.find',
+  'schedule.edit',
+  'schedule.read',
 ] as const);
 
 /** Whether a catalogue key is bound to an implemented route. */

@@ -53,7 +53,8 @@ export type CustomerResource =
   | 'sites'
   | 'membership-deadlines'
   | 'payments-summary'
-  | 'closures';
+  | 'closures'
+  | 'schedule';
 
 /**
  * Effective access for one verified identity in one organization.
@@ -132,6 +133,8 @@ type SelectedScopeWorkspaceRow = {
   setupChecklistSkippedOffers?: boolean;
   setupChecklistSkippedInsurance?: boolean;
   setupChecklistSkippedFees?: boolean;
+  setupChecklistSkippedSchedule?: boolean;
+  scheduleToday?: unknown;
 };
 
 export async function resolveScopeWithWorkspace(
@@ -145,6 +148,7 @@ export async function resolveScopeWithWorkspace(
   workspace: SelectedWorkspace | null;
   sectionTimeoutSet?: boolean;
   setupChecklist?: { visible: boolean; skippedSteps: OptionalSetupStep[] };
+  scheduleToday?: unknown;
 }> {
   const [row] = await runObservedDatabaseTransaction('customer_workspace', async () => tx.execute<SelectedScopeWorkspaceRow>(sql`
     SELECT
@@ -193,7 +197,20 @@ export async function resolveScopeWithWorkspace(
       (CASE WHEN m.role = 'owner' THEN COALESCE(c.skipped_staff, false) ELSE false END) AS "setupChecklistSkippedStaff",
       (CASE WHEN m.role = 'owner' THEN COALESCE(c.skipped_offers, false) ELSE false END) AS "setupChecklistSkippedOffers",
       (CASE WHEN m.role = 'owner' THEN COALESCE(c.skipped_insurance, false) ELSE false END) AS "setupChecklistSkippedInsurance",
-      (CASE WHEN m.role = 'owner' THEN COALESCE(c.skipped_fees, false) ELSE false END) AS "setupChecklistSkippedFees"`
+      (CASE WHEN m.role = 'owner' THEN COALESCE(c.skipped_fees, false) ELSE false END) AS "setupChecklistSkippedFees",
+      (CASE WHEN m.role = 'owner' THEN COALESCE(c.skipped_schedule,false) ELSE false END) AS "setupChecklistSkippedSchedule",
+      CASE WHEN o.status='active' AND EXISTS(SELECT 1 FROM app.organization_schedule_settings setting WHERE setting.organization_id=o.id AND setting.enabled)
+      THEN (SELECT COALESCE(jsonb_agg(jsonb_build_object('id',shift.id,'siteName',site.name,'staffName',CASE WHEN shift.staff_name='Personnel' THEN shift.staff_name||' · '||right(shift.staff_membership_id::text,6) ELSE shift.staff_name END,'needsReplacement',NOT EXISTS(SELECT 1 FROM app.staff_memberships planned WHERE planned.organization_id=shift.organization_id AND planned.id=shift.staff_membership_id AND planned.revoked_at IS NULL AND (planned.role='owner' OR EXISTS(SELECT 1 FROM app.site_assignments assignment WHERE assignment.organization_id=planned.organization_id AND assignment.staff_membership_id=planned.id AND assignment.site_id=shift.site_id AND assignment.revoked_at IS NULL))),'day',day.d::date::text,'start',to_char(COALESCE(exc.start_time,shift.start_time)::interval,'HH24:MI'),'end',to_char(COALESCE(exc.end_time,shift.end_time)::interval,'HH24:MI')) ORDER BY day.d,COALESCE(exc.start_time,shift.start_time),site.name,shift.id),'[]'::jsonb)
+        FROM app.staff_schedule_shifts shift JOIN app.sites site ON site.organization_id=shift.organization_id AND site.id=shift.site_id
+        CROSS JOIN LATERAL generate_series((statement_timestamp() AT TIME ZONE site.timezone)::date::timestamp,
+          ((statement_timestamp() AT TIME ZONE site.timezone)::date+CASE WHEN m.role='owner' THEN 0 ELSE 6 END)::timestamp,'1 day') day(d)
+        LEFT JOIN app.staff_schedule_exceptions exc ON exc.organization_id=shift.organization_id AND exc.series_id=shift.series_id AND exc.day=day.d::date
+        WHERE shift.organization_id=o.id AND (m.role='owner' OR shift.staff_membership_id=m.id)
+          AND shift.first_day<=(statement_timestamp() AT TIME ZONE 'UTC')::date+8
+          AND (shift.last_day IS NULL OR shift.last_day>=(statement_timestamp() AT TIME ZONE 'UTC')::date-1)
+          AND day.d::date>=shift.first_day
+          AND (shift.last_day IS NULL OR day.d::date<=shift.last_day) AND (day.d::date-shift.first_day)%7=0 AND NOT COALESCE(exc.cancelled,false))
+      ELSE NULL END AS "scheduleToday"`
       }
     FROM app.staff_memberships AS m
     JOIN app.organizations AS o ON o.id = m.organization_id
@@ -250,10 +267,11 @@ export async function resolveScopeWithWorkspace(
     scope,
     workspace,
     sectionTimeoutSet: row.sectionTimeoutSet === true,
+    scheduleToday: row.scheduleToday,
     setupChecklist: {
       visible: row.setupChecklistVisible === true,
       skippedSteps: skippedSetupSteps({
-        skippedStaff: row.setupChecklistSkippedStaff, skippedOffers: row.setupChecklistSkippedOffers, skippedInsurance: row.setupChecklistSkippedInsurance, skippedFees: row.setupChecklistSkippedFees,
+        skippedStaff: row.setupChecklistSkippedStaff, skippedOffers: row.setupChecklistSkippedOffers, skippedInsurance: row.setupChecklistSkippedInsurance, skippedFees: row.setupChecklistSkippedFees, skippedSchedule: row.setupChecklistSkippedSchedule,
       }),
     },
   };

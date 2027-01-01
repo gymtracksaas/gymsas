@@ -276,6 +276,10 @@ function actionWords(entry: HistoryEntry, sites: readonly { id: string; name: st
       return `a modifié l’accès ${ofPerson(entry)}`;
     case "staff.cash_pin_reset":
       return `a réinitialisé le code de caisse ${ofPerson(entry)}`;
+    case "staff.schedule_created":
+      return `a ajouté un horaire au planning ${ofPerson(entry)}`;
+    case "staff.schedule_changed":
+      return `a modifié un horaire du planning ${ofPerson(entry)}`;
     case "staff_role.created":
       return `a créé ${quoted(entry, "le rôle", "un rôle")}`;
     case "staff_role.permissions_updated":
@@ -286,6 +290,8 @@ function actionWords(entry: HistoryEntry, sites: readonly { id: string; name: st
       return `a modifié ${quoted(entry, "le site", "un site")}`;
     case "settings.insurance_updated":
       return "a modifié les réglages de l’assurance";
+    case "settings.schedule_updated":
+      return "a activé ou désactivé le planning";
     case "settings.organization_updated":
       return "a modifié le nom de la salle";
     case "settings.data_exported":
