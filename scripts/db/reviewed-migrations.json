@@ -127,5 +127,13 @@
       "ALTER TABLE DROP"
     ],
     "reason": "Replaces only the staff-role permission CHECK within the same transaction, retaining all 19 prior grantable values and adding one exact read-only cash.handover.read key. Existing grants and role rows are unchanged. No table, column, data or financial constraint is removed; handover records are additive and closed-session history is immutable. Both the old API payload and existing authorization behavior remain unchanged. Isolated CI remains required and this record authorizes no deployment."
+  },
+  "20270101015000_staff_schedule_requests.sql": {
+    "checksum": "c9b7a7283fe04266664462b7a9d42da58dc173f0f8bcd534852a299aafeba1b9",
+    "risks": [
+      "DROP",
+      "ALTER TABLE DROP"
+    ],
+    "reason": "Widens the existing permission-key CHECK by schedule.own.edit, preserving all prior keys. Adds opt-in scoped request receipts and nullable revision columns; no existing grant, row, or column is removed. Runtime and previous-client checks remain pending."
   }
 }

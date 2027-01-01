@@ -9,7 +9,8 @@ import { canOpenWorkspacePage } from "../_lib/page-access";
 import { WorkspaceShell } from "../_components/workspace-shell";
 import { PageHeader } from "@/components/page-header";
 import { AppScreen } from "@/components/app-screen";
-import { monday, validMonday, weekResponse } from "./contracts";
+import { monday, validMonday, weekResponse, scheduleRequestsResponse } from "./contracts";
+import { ScheduleRequestsPanel } from "./schedule-requests";
 import { ScheduleWorkspace } from "./schedule-workspace";
 export const dynamic = "force-dynamic";
 export default async function SchedulePage({
@@ -19,6 +20,7 @@ export default async function SchedulePage({
     organization?: string | string[];
     site?: string;
     week?: string;
+    view?: string;
   }>;
 }) {
   const params = await searchParams,
@@ -34,11 +36,20 @@ export default async function SchedulePage({
     selection.organizationId,
     request,
   );
-  if (
-    "failure" in context ||
-    !canOpenWorkspacePage(context.organization, "schedule")
-  )
-    return <Unavailable />;
+  if ("failure" in context) return <Unavailable/>;
+  if(params.view==="requests"){
+    if(context.organization.status!=="active")return <Unavailable/>;
+    const result=await request({organizationId:selection.organizationId,path:"/staff-schedule/requests",validateResponse:scheduleRequestsResponse,authorizeOrganization:o=>o.status==="active"});
+    if(!result.ok){if(result.failure==="unauthenticated")redirect("/login");return <Unavailable/>;}
+    return <WorkspaceShell organization={result.organization} workspace={result.workspace}>
+      <section lang="fr-MA" className="grid gap-4">
+        <PageHeader title="Demandes de planning" description="Remplacements et échanges proposés, acceptés ou refusés."/>
+        {canOpenWorkspacePage(result.organization,"schedule")?<Link className="underline" href={`/dashboard/schedule?organization=${result.organizationId}`}>Retour au planning</Link>:null}
+        <ScheduleRequestsPanel organizationId={result.organizationId} items={result.data.items}/>
+      </section>
+    </WorkspaceShell>;
+  }
+  if(!canOpenWorkspacePage(context.organization,"schedule"))return <Unavailable/>;
   const site =
     context.organization.sites.find((s) => s.id === params.site) ??
     (params.site ? undefined : context.organization.sites[0]);
@@ -72,6 +83,7 @@ export default async function SchedulePage({
           title="Planning"
           description="Organisez les horaires de votre équipe, semaine par semaine."
         />
+        <Link className="underline" prefetch={false} href={`/dashboard/schedule?organization=${result.organizationId}&view=requests`}>Demandes de planning</Link>
         <ScheduleWorkspace
           key={`${site.id}:${week}`}
           organizationId={result.organizationId}

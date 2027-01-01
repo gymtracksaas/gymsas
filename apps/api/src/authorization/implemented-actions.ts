@@ -53,6 +53,7 @@ export const implementedActions: readonly PermissionKey[] = Object.freeze([
   'plans.read',
   'receipts.find',
   'schedule.edit',
+  'schedule.own.edit',
   'schedule.read',
 ] as const);
 

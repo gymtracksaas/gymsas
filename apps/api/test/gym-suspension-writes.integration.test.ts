@@ -80,6 +80,7 @@ const BUSINESS_TABLES = [
   'organization_schedule_settings',
   'staff_schedule_shifts',
   'staff_schedule_exceptions',
+  'staff_schedule_requests',
   'organization_cash_settings',
   'organization_insurance_settings',
   'organization_fees',
@@ -200,6 +201,8 @@ const routes: Record<string, RouteCase> = ((): Record<string, RouteCase> => {
       },
       expected: 'refused',
     },
+    'StaffScheduleController.propose': {method:'post',path:'/staff-schedule/requests',body:{id:operationId,kind:'replacement',siteId:gym.site,seriesId:randomUUID(),day:'2090-01-02',recipientId:staffMembershipId,start:'10:00',end:'12:00'},expected:'refused'},
+    'StaffScheduleController.respond': {method:'post',path:'/staff-schedule/requests/respond',body:{id:operationId,action:'accept'},expected:'refused'},
     'StaffScheduleController.copy': {
       method: 'post',
       path: '/staff-schedule/copy',
