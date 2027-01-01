@@ -72,6 +72,11 @@ export class StaffScheduleController {
   ) {
     return this.schedule.copy(user, org, body);
   }
+  @Get('history')
+  @CredentialGateInService()
+  history(@CurrentUser() user:AuthenticatedUser,@Headers('x-organization-id') org:unknown,@Query('siteId') site:unknown,@Query('personId') person:unknown,@Query('seriesId') series:unknown,@Query('from') from:unknown,@Query('until') until:unknown,@Res({passthrough:true}) res:Response){
+    return boundedRead(res,budget=>this.schedule.history(user,org,site,person,series,from,until,budget));
+  }
   @Get('requests')
   @CredentialGateInService()
   requests(@CurrentUser() user:AuthenticatedUser,@Headers('x-organization-id') org:unknown,@Res({passthrough:true}) res:Response){

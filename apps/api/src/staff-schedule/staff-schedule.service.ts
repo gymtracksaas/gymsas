@@ -201,10 +201,12 @@ export class StaffScheduleService {
           'end',
           'future',
           'remove',
+          'reason',
         ]);
         const site = uuid(input.siteId),
           series = uuid(input.seriesId),
           day = scheduleDay(input.day);
+        const reason=input.reason==null?'':trimmedText(input.reason,500);
         const future = boolean(input.future),
           remove = boolean(input.remove);
         const start = remove ? null : scheduleTime(input.start),
@@ -220,7 +222,7 @@ export class StaffScheduleService {
         const colleague=scope.role==='owner'||(scope.permissions.has('schedule.edit')&&this.rollout.isActionEnabled('schedule.edit'));
         assertCustomerPermission(scope,{resource:'schedule',permission:colleague?'schedule.edit':'schedule.own.edit',siteId:site},true,this.rollout);
         const [row] = await tx.execute<{ state: string }>(
-          sql`SELECT ${colleague?sql`private.change_staff_schedule_shift`:sql`private.change_own_staff_schedule_shift`}(${org}::uuid,${site}::uuid,${series}::uuid,${day}::date,${start}::time,${end}::time,${future},${remove}) AS state`,
+          sql`WITH context AS MATERIALIZED (SELECT set_config('gymtrack.schedule_change_reason',${reason},true)) SELECT ${colleague?sql`private.change_staff_schedule_shift`:sql`private.change_own_staff_schedule_shift`}(${org}::uuid,${site}::uuid,${series}::uuid,${day}::date,${start}::time,${end}::time,${future},${remove}) AS state FROM context`,
         );
         checkResult(row?.state);
         return { saved: true };
@@ -228,6 +230,18 @@ export class StaffScheduleService {
       .catch((error: unknown) => {
         throw translateCustomerDatabaseError(error);
       });
+  }
+
+  history(user:AuthenticatedUser,header:unknown,site:unknown,person:unknown,series:unknown,from:unknown,until:unknown,budget:IdentityReadBudget){
+    return this.gate.withAllowedIdentityRead(user,async tx=>{
+      const org=organizationHeader(header),scope=await resolveScope(tx,user.id,org);
+      assertCustomerPermission(scope,{resource:'schedule',permission:'schedule.read'},false,this.rollout);
+      const siteId=site==null?null:uuid(site), personId=person==null?null:uuid(person),seriesId=series==null?null:uuid(series);
+      const start=from==null?null:scheduleDay(from),end=until==null?null:scheduleDay(until);
+      const [row]=await tx.execute<{items:unknown}>(sql`SELECT private.list_staff_schedule_history(${org}::uuid,${siteId}::uuid,${personId}::uuid,${seriesId}::uuid,${start}::date,${end}::date) AS items`);
+      if(!row?.items)throw new CustomerDomainError('FORBIDDEN');
+      return row.items;
+    },budget).catch((error:unknown)=>{throw translateCustomerDatabaseError(error);});
   }
 
   copy(user: AuthenticatedUser, header: unknown, body: unknown) {

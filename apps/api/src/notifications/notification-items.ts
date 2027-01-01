@@ -21,6 +21,7 @@ export type NotificationPage = {
   unread: number;
   hasMore: boolean;
   asOf: string;
+  cashShiftReminders?:unknown;
   items: { id: string; message: string; link: string; createdAt: string; read: boolean }[];
 };
 
@@ -64,11 +65,12 @@ export function unreadPlatformNotifications(authUserId: string): SQL {
 
 type PageRow = Omit<NotificationPage, 'hasMore'> & { total: number };
 
-async function notificationPage(tx: DatabaseTransaction, source: SQL): Promise<NotificationPage> {
+async function notificationPage(tx: DatabaseTransaction, source: SQL, organizationId?:string): Promise<NotificationPage> {
   const [row] = await tx.execute<PageRow>(sql`
     WITH own AS MATERIALIZED (SELECT n.id, n.message, n.link, n.created_at, n.read_at ${source})
     SELECT to_jsonb(now()) AS "asOf",
       count(*)::int AS total,
+      ${organizationId?sql`private.cash_shift_reminders(${organizationId}::uuid)`:sql`NULL::jsonb`} AS "cashShiftReminders",
       count(*) FILTER (WHERE own.read_at IS NULL)::int AS unread,
       COALESCE((
         SELECT jsonb_agg(jsonb_build_object(
@@ -82,6 +84,7 @@ async function notificationPage(tx: DatabaseTransaction, source: SQL): Promise<N
   if (!row) throw new Error('Missing notification page');
   return {
     unread: row.unread,
+    ...(organizationId&&row.cashShiftReminders&&typeof row.cashShiftReminders==='object'&&('delay' in row.cashShiftReminders&&row.cashShiftReminders.delay!=null||'items' in row.cashShiftReminders&&Array.isArray(row.cashShiftReminders.items)&&row.cashShiftReminders.items.length>0)?{cashShiftReminders:row.cashShiftReminders}:{}),
     hasMore: row.total > LISTED_NOTIFICATIONS,
     asOf: new Date(row.asOf).toISOString(),
     items: row.items.map(({ id, message, link, createdAt, read }) => ({
@@ -102,7 +105,7 @@ function receivedStaffNotifications(scope: CustomerScope): SQL {
 }
 
 export function staffNotificationPage(tx: DatabaseTransaction, scope: CustomerScope): Promise<NotificationPage> {
-  return notificationPage(tx, receivedStaffNotifications(scope));
+  return notificationPage(tx, receivedStaffNotifications(scope),scope.organizationId);
 }
 
 export function platformNotificationPage(tx: DatabaseTransaction, authUserId: string): Promise<NotificationPage> {

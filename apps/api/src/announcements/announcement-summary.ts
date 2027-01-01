@@ -17,7 +17,17 @@ export type AnnouncementSummary = {
   unreadNotifications: number;
   importantAnnouncement: ImportantAnnouncement | null;
   refreshAfterMs?: number;
+  cashShiftReminders?: CashShiftReminder[];
 };
+
+export type CashShiftReminder = {id:string;siteId:string;site:string;end:string;zone:string};
+
+export function withCashShiftReminders(summary:AnnouncementSummary,value:unknown):AnnouncementSummary {
+  if(!isRecord(value))return summary;
+  const items=Array.isArray(value.items)?value.items.filter((item):item is CashShiftReminder=>isRecord(item)&&[item.id,item.siteId,item.site,item.end,item.zone].every(v=>typeof v==='string')):[];
+  const delay=value.delay==null?null:Number(value.delay);
+  return {...summary,...(items.length?{cashShiftReminders:items.filter(i=>Number.isFinite(Date.parse(i.end))).map(i=>({...i,end:new Date(i.end).toISOString()}))}:{}),...(delay!==null&&Number.isFinite(delay)?{refreshAfterMs:Math.max(1,Math.ceil(Math.min(delay,summary.refreshAfterMs??Infinity)))}:{})};
+}
 
 type SummaryRow = { total: number; unread: number; delay: number | null; importantAnnouncement: ImportantAnnouncement | null };
 
@@ -53,7 +63,7 @@ export function membershipAnnouncementSummary() {
         AND a.published_at <= now()
         AND (a.expires_at IS NULL OR a.expires_at > now())
         AND (m.role = 'owner' OR ${receivesAnnouncement(storedAudience('a'))})
-    ) END`;
+    ) || jsonb_build_object('cashShiftReminders',private.cash_shift_reminders(m.organization_id)) END`;
 }
 
 export function announcementSummaryProjection(authUserId: string, organizationId: string) {
@@ -87,10 +97,10 @@ export function workspaceAnnouncementSummary(value: unknown): AnnouncementSummar
   if (!isRecord(value)) return null;
   const row = value;
   const delay = row['delay'] === null || row['delay'] === undefined ? null : Number(row['delay']);
-  return announcementSummary({
+  return withCashShiftReminders(announcementSummary({
     total: countOf(row['total']),
     unread: countOf(row['unread']),
     delay: delay !== null && Number.isFinite(delay) ? delay : null,
     importantAnnouncement: importantAnnouncement(row['importantAnnouncement']),
-  }, countOf(row['unreadNotifications']));
+  }, countOf(row['unreadNotifications'])),row['cashShiftReminders']);
 }

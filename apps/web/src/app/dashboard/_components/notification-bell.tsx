@@ -1,5 +1,6 @@
 "use client";
 
+import { formatSiteDateTime } from "@/lib/format";
 import { Bell, Megaphone, X } from "lucide-react";
 import Link from "next/link";
 import { Popover } from "radix-ui";
@@ -160,7 +161,7 @@ export function useNotifications(workspace: WorkspaceProjection | null) {
         if (feed !== null) {
           countRequest.current = null;
           const summary = {
-            total: feed.total, unread: feed.unread, unreadNotifications: feed.unreadNotifications, important: feed.important, refreshAfterMs: feed.refreshAfterMs,
+            total: feed.total, unread: feed.unread, unreadNotifications: feed.unreadNotifications, important: feed.important, refreshAfterMs: feed.refreshAfterMs,cashShiftReminders:feed.cashShiftReminders,
           };
           publish({ context, summary, feed });
           arm();
@@ -178,7 +179,7 @@ export function useNotifications(workspace: WorkspaceProjection | null) {
           return;
         }
         const summary = fallback && {
-          total: fallback.total, unread: fallback.unread, unreadNotifications: fallback.unreadNotifications, important: fallback.important, refreshAfterMs: fallback.refreshAfterMs,
+          total: fallback.total, unread: fallback.unread, unreadNotifications: fallback.unreadNotifications, important: fallback.important, refreshAfterMs: fallback.refreshAfterMs,cashShiftReminders:fallback.cashShiftReminders,
         };
         publish({ context, summary, feed: null });
         arm();
@@ -191,7 +192,7 @@ export function useNotifications(workspace: WorkspaceProjection | null) {
         return;
       }
       const summary = response && {
-        total: response.total, unread: response.unread, unreadNotifications: response.unreadNotifications, important: response.important, refreshAfterMs: response.refreshAfterMs,
+        total: response.total, unread: response.unread, unreadNotifications: response.unreadNotifications, important: response.important, refreshAfterMs: response.refreshAfterMs,cashShiftReminders:response.cashShiftReminders,
       };
       publish({ context, summary, feed: undefined });
       arm();
@@ -328,6 +329,7 @@ export function useNotifications(workspace: WorkspaceProjection | null) {
     organizationId,
     unread: lapsed === context || !summary ? null : summary.unread + (summary.unreadNotifications ?? 0),
     important: lapsed === context ? undefined : summary?.important,
+    cashShiftReminders:lapsed===context?[]:summary?.cashShiftReminders??[],
     ownerSeesReadings: workspace?.role !== "owner",
     markRead,
     markItemRead,
@@ -451,6 +453,7 @@ function NotificationList({ feed, unread, organizationId, ownerSeesReadings, mar
 } & Pick<BellState, "unread" | "organizationId" | "ownerSeesReadings" | "markRead" | "markItemRead" | "markAllRead">) {
   const rows = newestFirst(feed.items, feed.notifications.items);
   const truncated = truncatedLabel(feed.total > feed.items.length, feed.notifications.hasMore);
+  if (!rows.length&&feed.cashShiftReminders?.length) return null;
   if (!rows.length) return <p className="p-4 text-sm text-muted-foreground">Aucune notification.</p>;
   return (
     <>
@@ -464,19 +467,20 @@ function NotificationList({ feed, unread, organizationId, ownerSeesReadings, mar
   );
 }
 
-export function NotificationBell({ feed, unread, onOpenChange, retry, ...list }: BellState) {
+export function NotificationBell({ feed, unread, onOpenChange, retry, cashShiftReminders, ...list }: BellState) {
+  const badge=(unread??0)+cashShiftReminders.length;
   return (
     <Popover.Root onOpenChange={onOpenChange}>
       <Popover.Trigger asChild>
         <Button variant="ghost" size="icon-operational" className="relative shrink-0"
-          aria-label={unread ? `Notifications (${unread})` : "Notifications"}>
+          aria-label={badge ? `Notifications (${badge})` : "Notifications"}>
           <Bell aria-hidden="true" />
-          {unread ? (
+          {badge ? (
             <span
               aria-hidden="true"
               className="pointer-events-none absolute top-1 right-1 min-w-4 rounded-full bg-primary px-1 text-xs leading-4 font-semibold text-primary-foreground"
             >
-              {unread > 99 ? "99+" : unread}
+              {badge > 99 ? "99+" : badge}
             </span>
           ) : null}
         </Button>
@@ -495,6 +499,11 @@ export function NotificationBell({ feed, unread, onOpenChange, retry, ...list }:
               <Button variant="ghost" size="icon-operational" className="ml-auto" aria-label="Fermer"><X aria-hidden="true" /></Button>
             </Popover.Close>
           </div>
+          {cashShiftReminders.map(item=><div key={item.id} className="border-b border-border p-4 text-sm" role="status">
+            <p className="font-semibold">Comptez votre caisse avant de partir</p>
+            <p>{item.site} · Fin de service : {formatSiteDateTime(item.end,item.zone)}</p>
+            <Link className="mt-2 inline-block underline" href={`/dashboard/cash-sessions?organization=${list.organizationId}&site=${item.siteId}`}>Ouvrir Ma caisse</Link>
+          </div>)}
           {feed === undefined ? <p className="p-4 text-sm" role="status">Chargement…</p> : null}
           {feed === null ? (
             <div className="space-y-3 p-4 text-sm" role="alert">
