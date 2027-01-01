@@ -408,6 +408,7 @@ export function ScheduleWorkspace({
               ) : null}
               <div className="flex gap-2">
                 <button
+                  type="submit"
                   className={primary}
                   disabled={busy || (!remove && start === end)}
                 >
