@@ -139,7 +139,7 @@ BEGIN
   SELECT * INTO previous FROM app.cash_handover_events WHERE id=p_request_id AND organization_id=p_organization_id;
   IF FOUND THEN
     IF previous.actor_auth_user_id=actor AND previous.session_id=s.id AND previous.action=p_action
-      AND previous.round=CASE WHEN p_action='reopened' THEN p_round+1 ELSE p_round END
+      AND previous.round=(CASE WHEN p_action='reopened' THEN p_round+1 ELSE p_round END)
       AND (p_action<>'counted' OR previous.counted_minor IS NOT DISTINCT FROM p_amount)
       AND (p_action NOT IN ('reopened','noted') OR previous.note IS NOT DISTINCT FROM btrim(p_note)) THEN
       RETURN jsonb_build_object('state','saved','id',previous.id);
