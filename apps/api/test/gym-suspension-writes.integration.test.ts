@@ -267,6 +267,8 @@ const routes: Record<string, RouteCase> = ((): Record<string, RouteCase> => {
       body: { amountMinor: '25000', staffMembershipId, source: 'drawer' },
       expected: 'refused',
     },
+    'CashSessionController.closingTime': {method:'post',path:`/cash-sessions/sites/${gym.site}/closing-time`,body:{closingTime:'01:00'},expected:'refused'},
+    'CashSessionController.exceptional': {method:'post',path:`/cash-sessions/${operationId}/exceptional`,body:{action:'count',amountMinor:'0'},expected:'refused'},
     'CashSessionController.handover': {method:'post',path:`/cash-sessions/${operationId}/handover`,body:{requestId:operationId,round:1,action:'confirmed'},expected:'refused'},
     'CashSessionController.opening': {method:'post',path:`/cash-sessions/sites/${gym.site}/opening`,body:{amountMinor:'0'},expected:'refused'},
     'CashSessionController.count': {method:'post',path:`/cash-sessions/${operationId}/count`,body:{amountMinor:'0'},expected:'refused'},

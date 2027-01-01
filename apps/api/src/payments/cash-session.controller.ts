@@ -68,4 +68,18 @@ export class CashSessionController {
     return this.sessions.handover(user,org,session,body);
   }
 
+  @Post('sites/:siteId/closing-time')
+  @CredentialGateInTransaction()
+  closingTime(@CurrentUser() user: AuthenticatedUser,@Headers('x-organization-id') org: unknown,
+    @Param('siteId') site: unknown,@Body() body: unknown) {
+    return this.sessions.closingTime(user,org,site,body);
+  }
+
+  @Post(':sessionId/exceptional')
+  @CredentialGateInTransaction()
+  exceptional(@CurrentUser() user: AuthenticatedUser,@Headers('x-organization-id') org: unknown,
+    @Param('sessionId') session: unknown,@Body() body: unknown) {
+    return this.sessions.exceptional(user,org,session,body);
+  }
+
 }

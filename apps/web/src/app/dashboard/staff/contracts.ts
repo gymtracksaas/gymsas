@@ -27,6 +27,7 @@ export interface StaffMember {
   revokedAt: string | null;
   siteIds: string[];
   photoVersion?: string | null;
+  hasOpenCash?: boolean;
   createdAt: string;
 }
 
@@ -91,6 +92,7 @@ export const validateStaffMember: ResponseValidator<StaffMember> = (value) => {
       (record.role !== "owner" && record.role !== "manager" && record.role !== null) ||
       (record.status !== "active" && record.status !== "deactivated") ||
       !Array.isArray(record.siteIds) || !record.siteIds.every((site) => text(site) && UUID.test(site)) ||
+      (record.hasOpenCash!==undefined&&typeof record.hasOpenCash!=="boolean") ||
       !(record.photoVersion === undefined || record.photoVersion === null || (text(record.photoVersion) && UUID.test(record.photoVersion))) ||
       !validUtcTimestamp(record.createdAt) ||
       (record.status === "active" ? record.revokedAt !== null : !validUtcTimestamp(record.revokedAt))) {
@@ -109,6 +111,7 @@ export const validateStaffMember: ResponseValidator<StaffMember> = (value) => {
     status: record.status,
     revokedAt: record.revokedAt,
     siteIds: record.siteIds,
+    ...(typeof record.hasOpenCash==="boolean"?{hasOpenCash:record.hasOpenCash}:{}),
     ...(record.photoVersion === undefined ? {} : { photoVersion: record.photoVersion }),
     createdAt: record.createdAt,
   } as StaffMember;

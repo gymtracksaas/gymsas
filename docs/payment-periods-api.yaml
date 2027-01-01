@@ -874,6 +874,56 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/CashSessionCommand'}
         default: {$ref: '#/components/responses/Error'}
+  /cash-sessions/sites/{siteId}/closing-time:
+    parameters:
+      - {$ref: '#/components/parameters/Organization'}
+      - {in: path, name: siteId, required: true, schema: {type: string, format: uuid}}
+    post:
+      operationId: setCashClosingTime
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [closingTime]
+              properties:
+                closingTime: {type: string, pattern: '^(0[0-9]|1[0-9]|2[0-3]):[0-5][0-9]$'}
+      responses:
+        '201':
+          description: Owner saved the local site closing time.
+          headers: *cacheHeaders
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CashSessionCommand'}
+        default: {$ref: '#/components/responses/Error'}
+  /cash-sessions/{sessionId}/exceptional:
+    parameters:
+      - {$ref: '#/components/parameters/Organization'}
+      - {in: path, name: sessionId, required: true, schema: {type: string, format: uuid}}
+    post:
+      operationId: exceptionalCashClosing
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [action]
+              properties:
+                action: {type: string, enum: [count, close]}
+                amountMinor: {type: string}
+                reason: {type: string, minLength: 1, maxLength: 500}
+      responses:
+        '201':
+          description: The owner's blind recount or completed exceptional closure; handover remains separate.
+          headers: *cacheHeaders
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CashSession'}
+        default: {$ref: '#/components/responses/Error'}
   /cash-sessions/sites/{siteId}/opening:
     parameters:
       - {$ref: '#/components/parameters/Organization'}
@@ -1134,6 +1184,13 @@ components:
         movements: {type: array, items: {type: object}}
         ownerSessions: {type: array, items: {type: object}}
         returns: {type: array, items: {type: object}}
+        needsLateNotice: {type: boolean}
+        lateOverview:
+          type: [object, 'null']
+          properties:
+            closingTime: {type: string}
+            sessions: {type: array, items: {type: object}}
+            corrections: {type: array, items: {type: object}}
     CashHandovers:
       type: object
       required: [items, nextBefore]
@@ -1381,6 +1438,7 @@ components:
             reversedAt: {type: string, format: date-time}
         priceChange: {$ref: '#/components/schemas/PaidPrices'}
         offer: {$ref: '#/components/schemas/PaidOffer'}
+        lateCash: {type: boolean, description: Payment entered a drawer still open after its closing time.}
         cashReturn:
           type: [object, 'null']
           additionalProperties: false

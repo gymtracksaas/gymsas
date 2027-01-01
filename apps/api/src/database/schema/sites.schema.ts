@@ -1,6 +1,7 @@
 import {
   pgSchema,
   timestamp,
+  time,
   unique,
   uuid,
   varchar,
@@ -27,6 +28,7 @@ export const sites = app.table(
     updatedAt: timestamp('updated_at', { withTimezone: true })
       .notNull()
       .defaultNow(),
+    cashClosingTime: time('cash_closing_time').notNull().default('06:00'),
   },
   (t) => [
     unique('sites_org_id_key').on(t.organizationId, t.id),
