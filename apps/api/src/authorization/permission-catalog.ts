@@ -14,6 +14,7 @@
 export const PERMISSION_CATALOG_VERSION = 1 as const;
 
 export const permissionKeys = [
+  'cash.handover.read',
   'members.read',
   'members.create',
   'members.update',
@@ -55,6 +56,7 @@ export type PermissionDefinition = {
 export const permissionCatalog: Readonly<
   Record<PermissionKey, PermissionDefinition>
 > = Object.freeze({
+  'cash.handover.read': { grantable: true, boundary: 'site' },
   'members.read': { grantable: true, boundary: 'site' },
   'members.create': { grantable: true, boundary: 'site' },
   'members.update': { grantable: true, boundary: 'site' },
@@ -126,6 +128,7 @@ export const resourcePermissions: Readonly<
     'plans.update',
   ]),
   memberships: unmodifiable([
+    'cash.handover.read',
     'memberships.read',
     'memberships.create',
     'memberships.update',

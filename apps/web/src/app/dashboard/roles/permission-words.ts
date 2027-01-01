@@ -79,6 +79,10 @@ const PERMISSIONS: Readonly<Record<string, PermissionWords>> = {
     label: "Modifier le prix d’un abonnement",
     explanation: "Encaisser un autre prix que celui de la formule, avec un motif. Le prochain renouvellement garde le prix de la formule.",
   },
+  "cash.handover.read": {
+    label: "Voir les clôtures de caisse des collègues",
+    explanation: "Consulter les comptages et remises des sites attribués, sans les confirmer ni les rouvrir.",
+  },
   "payments.summary.read": {
     label: "Voir les totaux des encaissements",
     explanation: "Voir les totaux encaissés sur les sites attribués.",

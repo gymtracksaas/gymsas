@@ -347,6 +347,20 @@ export const exportFiles: readonly ExportFile[] = [
       ORDER BY session.opened_at, session.id`,
   },
   {
+    name: 'remises-de-caisse.csv',
+    columns: ['Session', 'Site', 'Comptage', 'Action', 'Personne', 'Date', 'Compté (MAD)', 'Attendu (MAD)', 'Écart (MAD)', 'Motif'],
+    rows: (organizationId) => sql`
+      SELECT ${cells(sql`e.session_id`, sql`site.name`, sql`e.round`,
+        choice(sql`e.action`, { confirmed: 'Argent reçu', reopened: 'Réouverture', counted: 'Comptage', noted: 'Motif' }),
+        sql`person.name`, moment(sql`e.occurred_at`,sql`site.timezone`),
+        mad(sql`e.counted_minor`),mad(sql`e.expected_minor`),mad(sql`e.counted_minor-e.expected_minor`),sql`e.note`)}
+      FROM app.cash_handover_events e
+      JOIN app.cash_sessions session ON session.organization_id=e.organization_id AND session.id=e.session_id
+      JOIN app.sites site ON site.organization_id=session.organization_id AND site.id=session.site_id
+      LEFT JOIN ${people(organizationId)} AS person ON person.auth_user_id=e.actor_auth_user_id
+      WHERE e.organization_id=${organizationId}::uuid ORDER BY session.opened_at,session.id,e.round,e.occurred_at,e.id`,
+  },
+  {
     name: 'ajustements-de-caisse.csv',
     columns: ['Session', 'Site', 'Date', 'Action', 'Montant (MAD)', 'Donneur', 'Enregistré par', 'Motif'],
     rows: (organizationId) => sql`

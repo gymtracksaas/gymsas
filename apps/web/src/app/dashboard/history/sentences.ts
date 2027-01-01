@@ -246,6 +246,14 @@ function actionWords(entry: HistoryEntry, sites: readonly { id: string; name: st
       return `a remis un abonnement en non payé${termsSuffix(entry)}`;
     case "payment.price_changed":
       return `a changé le prix d’un paiement ${ofMember(entry)}`;
+    case "cash.handover.confirmed":
+      return "a confirmé la remise de caisse";
+    case "cash.handover.reopened":
+      return "a rouvert une caisse pour un nouveau comptage";
+    case "cash.handover.counted":
+      return "a enregistré un nouveau comptage de caisse";
+    case "cash.handover.noted":
+      return "a enregistré le motif d’un écart de caisse";
     case "payment.reverse":
       return `a inversé un paiement ${entry.amountMinor === null ? "" : `de ${formatMad(entry.amountMinor)} `}${ofMember(entry)}`;
     case "payment.return":

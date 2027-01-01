@@ -12,7 +12,8 @@ type Mutation =
   | {kind:"adjust";sessionId:string;requestId:string;action:"added"|"cancelled_opening"|"cancelled_addition"|"contested";giverId?:string;amountMinor?:string;relatedId?:string;reason:string}
   | {kind:"authorize";paymentId:string;staffMembershipId:string;siteId:string;requestId:string;amountMinor:string;pin?:string}
   | {kind:"confirm";authorizationId:string;openingMinor?:string;pin?:string}
-  | {kind:"revoke";authorizationId:string};
+  | {kind:"revoke";authorizationId:string}
+  | {kind:"handover";sessionId:string;requestId:string;round:number;action:"confirmed"|"reopened"|"counted"|"noted";amountMinor?:string;note?:string};
 
 type Result={ok:true;value:CashCommandResult|CashSession}|{ok:false;message:string;uncertain?:boolean};
 
@@ -31,6 +32,7 @@ export async function mutateCashSession(organizationId:string, command:Mutation)
     case "authorize": path="/cash-sessions/returns/authorize";payload=body;break;
     case "confirm": if(!validUuid(command.authorizationId))return {ok:false,message:"Autorisation invalide."};path=`/cash-sessions/returns/${command.authorizationId}/confirm`;payload={openingMinor:command.openingMinor,pin:command.pin};break;
     case "revoke": if(!validUuid(command.authorizationId))return {ok:false,message:"Autorisation invalide."};path=`/cash-sessions/returns/${command.authorizationId}/revoke`;payload={};break;
+    case "handover": if(!validUuid(command.sessionId))return {ok:false,message:"Caisse invalide."};path=`/cash-sessions/${command.sessionId}/handover`;payload={requestId:command.requestId,round:command.round,action:command.action,amountMinor:command.amountMinor,note:command.note};break;
     default: return {ok:false,message:"Action invalide."};
   }
   const answer=await request.mutate<CashSession|CashCommandResult>({path,organizationId,method:"POST",body:payload,

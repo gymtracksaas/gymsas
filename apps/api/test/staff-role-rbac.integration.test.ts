@@ -943,10 +943,13 @@ describe('Owner role management through real restricted-role PostgreSQL (GYM-82/
       implemented: false,
       activated: false,
     });
-    // No cash collection, reversal or role/staff administration action exists.
+    expect(byKey.get('cash.handover.read')).toMatchObject({grantable:true,implemented:true});
     for (const key of byKey.keys()) {
+      if (key === 'cash.handover.read') continue;
       expect(key).not.toMatch(/cash|reversal|roles?\.|staff\./);
     }
+    expect(byKey.has('cash.handover.confirm')).toBe(false);
+    expect(byKey.has('cash.handover.reopen')).toBe(false);
   });
 
   it('reports what each operation needs and what it may not do', async () => {

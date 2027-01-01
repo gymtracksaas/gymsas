@@ -1,19 +1,24 @@
 import { Injectable } from '@nestjs/common';
 import { sql, type SQL } from 'drizzle-orm';
 import type { AuthenticatedUser } from '../auth/auth-user.js';
+import { CredentialGateReadException, CredentialGateService } from '../auth/credential-gate.service.js';
+import { CustomerDomainError, invalidRequest } from '../customer-domain/errors/customer-domain.error.js';
+import { reserveReadStatement } from '../database/read-budget.js';
+import { queryRecord } from '../customer-domain/validation/query.js';
 import { RbacRolloutState } from '../authorization/rbac-rollout.js';
 import { translateCustomerDatabaseError } from '../customer-domain/errors/database-errors.js';
-import { deferredInput, withCustomerRead, withCustomerWrite, type CustomerOperation } from '../customer-domain/scope/customer-scope.js';
+import { assertActiveOrganization, isCustomerPermissionEffective, resolveScope, deferredInput, withCustomerRead, withCustomerWrite, type CustomerOperation } from '../customer-domain/scope/customer-scope.js';
 import { bodyRecord } from '../customer-domain/validation/body.js';
-import { enumValue, trimmedText, uuid } from '../customer-domain/validation/scalars.js';
+import { enumValue, organizationHeader, trimmedText, uuid } from '../customer-domain/validation/scalars.js';
 import { DatabaseService, type DatabaseTransaction, type IdentityReadBudget } from '../database/database.service.js';
 import { cashPin, withCashGate } from './cash-code.js';
-import { cashSessionCommandResult, cashSessionDetails, cashSessionResult, nonnegativeMinor } from './cash-session-result.js';
+import { cashHandoverList, cashSessionCommandResult, cashSessionDetails, cashSessionResult, nonnegativeMinor } from './cash-session-result.js';
 
 @Injectable()
 export class CashSessionService {
   constructor(private readonly database: DatabaseService,
-    private readonly rollout: RbacRolloutState = RbacRolloutState.disabled()) {}
+    private readonly rollout: RbacRolloutState = RbacRolloutState.disabled(),
+    private readonly credentialGate: CredentialGateService = new CredentialGateService(database)) {}
 
   private operation(organizationHeader: unknown, siteId?: unknown): CustomerOperation {
     return { organizationHeader, resource: 'memberships', permission: 'payments.collect', siteId, rbacRollout: this.rollout };
@@ -105,6 +110,50 @@ export class CashSessionService {
     try {
       return await withCustomerWrite(this.database,user,{organizationHeader:org,resource:'membership-deadlines'},
         (tx,scope)=>this.command(tx,sql`SELECT private.revoke_cash_drawer_return(${scope.organizationId}::uuid,${deferred.value()}::uuid) AS result`),deferred.validate);
+    } catch(error) { throw translateCustomerDatabaseError(error); }
+  }
+
+  async handovers(user: AuthenticatedUser, org: unknown, site: unknown, input: unknown, budget?: IdentityReadBudget) {
+    try {
+      return await this.credentialGate.withAllowedIdentityRead(user, async tx => {
+        const organizationId = organizationHeader(org);
+        const scope = await resolveScope(tx, user.id, organizationId);
+        assertActiveOrganization(scope);
+        const siteId = uuid(site);
+        const permitted = (permission: 'payments.collect' | 'cash.handover.read') =>
+          isCustomerPermissionEffective(scope, {resource: 'memberships', permission, siteId}, this.rollout);
+        const own = permitted('payments.collect');
+        const other = scope.role === 'owner' || (scope.role === 'custom' && permitted('cash.handover.read'));
+        if (!own && !other) throw new CustomerDomainError('FORBIDDEN', 'permission_denied');
+        const query = queryRecord(input, ['before','status']);
+        const before = query.before === undefined ? null : uuid(query.before);
+        const status = query.status === undefined ? 'all' : enumValue(['all','awaiting','confirmed','reopened'] as const)(query.status);
+        await reserveReadStatement(tx, budget);
+        const [row] = await tx.execute<{ result: unknown }>(sql`SELECT private.cash_handover_list(${organizationId}::uuid,${siteId}::uuid,${before}::uuid,${status},${other}) AS result`);
+        return cashHandoverList(row?.result);
+      }, budget);
+    } catch (error) {
+      if (error instanceof CredentialGateReadException) throw error;
+      throw translateCustomerDatabaseError(error);
+    }
+  }
+
+  async handover(user: AuthenticatedUser, org: unknown, session: unknown, input: unknown) {
+    const deferred = deferredInput(() => {
+      const b = bodyRecord(input, ['requestId','round','action','amountMinor','note']);
+      const action = enumValue(['confirmed','reopened','counted','noted'] as const)(b.action);
+      const round = b.round;
+      if (typeof round !== 'number' || !Number.isInteger(round) || round < 1 || round >= 2147483647) invalidRequest();
+      const amount = b.amountMinor === undefined ? null : nonnegativeMinor(b.amountMinor);
+      const note = b.note === undefined ? null : trimmedText(b.note,500);
+      if ((action === 'counted') !== (amount !== null) || (action === 'noted' || action === 'reopened') !== (note !== null)) invalidRequest();
+      return { session: uuid(session), request: uuid(b.requestId), round, action, amount, note };
+    });
+    try {
+      return await withCustomerWrite(this.database, user, this.operation(org), (tx, scope) => {
+        const b=deferred.value();
+        return this.command(tx,sql`SELECT private.cash_handover_command(${scope.organizationId}::uuid,${b.session}::uuid,${b.request}::uuid,${b.round}::integer,${b.action},${b.amount}::bigint,${b.note}) AS result`);
+      },deferred.validate);
     } catch(error) { throw translateCustomerDatabaseError(error); }
   }
 

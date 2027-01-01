@@ -64,3 +64,25 @@ export function minorFromMad(value:string):string|null {
   const amount=BigInt(whole)*BigInt(100)+BigInt(fraction.padEnd(2,"0"));
   return amount<=BigInt("9223372036854775807")?amount.toString():null;
 }
+
+export function parseCashHandovers(value: unknown) {
+  const r=record(value);
+  const round=(value:unknown)=>{if(typeof value!=="number"||!Number.isSafeInteger(value)||value<1)throw invalid();return value;};
+  const states=["awaiting","confirmed","reopened","note"] as const;
+  const actions=["counted","noted","confirmed","reopened"] as const;
+  const state=(value:unknown)=>{const found=states.find(s=>s===value);if(!found)throw invalid();return found;};
+  const action=(value:unknown)=>{const found=actions.find(s=>s===value);if(!found)throw invalid();return found;};
+  const items=list(r.items).map(value=>{
+    const s=record(value);
+    return {id:uuid(s.id),openedAt:string(s.openedAt),person:string(s.person),own:boolean(s.own),canCount:boolean(s.canCount),round:round(s.round),handoverState:state(s.handoverState),
+      openingMinor:minor(s.openingMinor),addedMinor:minor(s.addedMinor,true),contested:boolean(s.contested),
+      contests:list(s.contests).map(value=>{const c=record(value);return {amountMinor:minor(c.amountMinor,true),reason:string(c.reason)};}),
+      history:list(s.history).map(value=>{
+        const e=record(value);
+        return {round:round(e.round),action:action(e.action),person:string(e.person),occurredAt:string(e.occurredAt),
+          countedMinor:e.countedMinor===null?null:minor(e.countedMinor),expectedMinor:e.expectedMinor===null?null:minor(e.expectedMinor,true),note:optional(e.note)};
+      })};
+  });
+  return {items,nextBefore:r.nextBefore===null?null:uuid(r.nextBefore)};
+}
+export type CashHandovers=ReturnType<typeof parseCashHandovers>;

@@ -194,6 +194,8 @@ migration history.
 
 `20261231190617_cash_session_lock_order_and_legacy_uuid.sql` acquires the shared organization lock before existing dashboard site locks on payment/reversal inserts, preserving the earlier lock order on commands and preventing the reproduced projection deadlock. It also generates valid RFC-style UUIDs for legacy authorizations, so a selected recipient can confirm them through the new API. No deployed migration was changed.
 
+`20270101012000_cash_handovers.sql` adds owner-scoped, append-only handover history and a grantable, default-off custom-role permission. A separate round does not make the immutable closed session eligible for payment assignment. It uses the existing organization lock, persisted initial expected amount, explicit count/note/confirmation events, a request identity and expected round. No payment or session amounts are rewritten. A trigger delivers at most one owner discrepancy notification for new counts. It is additive and does not alter the old API payload. No shared migration apply is authorized for this assignment; use isolated CI and regenerate the cumulative catalog.
+
 ### Staff schedule (#838)
 
 `20261231205100_staff_schedule.sql` adds `app.organization_schedule_settings`, `app.staff_schedule_shifts` and `app.staff_schedule_exceptions`, the `skipped_schedule` setup column, the `schedule.read` and `schedule.edit` permission keys, and the scoped schedule functions. It changes no existing row and the previous API keeps working. Apply it before the API: the dashboard workspace statement reads the new settings table and setup column. Runtime can read the tables under RLS and writes only through the functions.

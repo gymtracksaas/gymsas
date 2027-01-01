@@ -52,6 +52,7 @@ const targetTypes = [
   'staff_role',
   'site',
   'cash_settings',
+  'cash_session',
   'message_texts',
   'organization',
   'member_import',
