@@ -274,6 +274,86 @@
         "default": "true"
       },
       {
+        "name": "cash_handover_events",
+        "position": 1,
+        "column": "id",
+        "type": "uuid",
+        "required": true,
+        "default": null
+      },
+      {
+        "name": "cash_handover_events",
+        "position": 2,
+        "column": "organization_id",
+        "type": "uuid",
+        "required": true,
+        "default": null
+      },
+      {
+        "name": "cash_handover_events",
+        "position": 3,
+        "column": "session_id",
+        "type": "uuid",
+        "required": true,
+        "default": null
+      },
+      {
+        "name": "cash_handover_events",
+        "position": 4,
+        "column": "round",
+        "type": "integer",
+        "required": true,
+        "default": null
+      },
+      {
+        "name": "cash_handover_events",
+        "position": 5,
+        "column": "action",
+        "type": "text",
+        "required": true,
+        "default": null
+      },
+      {
+        "name": "cash_handover_events",
+        "position": 6,
+        "column": "actor_auth_user_id",
+        "type": "uuid",
+        "required": true,
+        "default": null
+      },
+      {
+        "name": "cash_handover_events",
+        "position": 7,
+        "column": "occurred_at",
+        "type": "timestamp with time zone",
+        "required": true,
+        "default": "clock_timestamp()"
+      },
+      {
+        "name": "cash_handover_events",
+        "position": 8,
+        "column": "counted_minor",
+        "type": "bigint",
+        "required": false,
+        "default": null
+      },
+      {
+        "name": "cash_handover_events",
+        "position": 9,
+        "column": "expected_minor",
+        "type": "bigint",
+        "required": false,
+        "default": null
+      },
+      {
+        "name": "cash_handover_events",
+        "position": 10,
+        "column": "note",
+        "type": "text",
+        "required": false,
+        "default": null
+      },
+      {
         "name": "cash_movements",
         "position": 1,
         "column": "id",
@@ -3976,6 +4056,51 @@
         "definition": "CHECK (((length(btrim(title)) > 0) AND (length(title) <= 150)))"
       },
       {
+        "name": "cash_handover_events",
+        "constraint_name": "cash_handover_events_action_check",
+        "definition": "CHECK ((action = ANY (ARRAY['confirmed'::text, 'reopened'::text, 'counted'::text, 'noted'::text])))"
+      },
+      {
+        "name": "cash_handover_events",
+        "constraint_name": "cash_handover_events_actor_auth_user_id_fkey",
+        "definition": "FOREIGN KEY (actor_auth_user_id) REFERENCES auth.users(id) ON DELETE RESTRICT"
+      },
+      {
+        "name": "cash_handover_events",
+        "constraint_name": "cash_handover_events_check",
+        "definition": "CHECK ((((action = ANY (ARRAY['counted'::text, 'confirmed'::text])) AND (counted_minor IS NOT NULL) AND (expected_minor IS NOT NULL)) OR ((action = ANY (ARRAY['reopened'::text, 'noted'::text])) AND (counted_minor IS NULL) AND (expected_minor IS NULL) AND (note IS NOT NULL))))"
+      },
+      {
+        "name": "cash_handover_events",
+        "constraint_name": "cash_handover_events_counted_minor_check",
+        "definition": "CHECK ((counted_minor >= 0))"
+      },
+      {
+        "name": "cash_handover_events",
+        "constraint_name": "cash_handover_events_note_check",
+        "definition": "CHECK (((note IS NULL) OR ((length(btrim(note)) >= 1) AND (length(btrim(note)) <= 500))))"
+      },
+      {
+        "name": "cash_handover_events",
+        "constraint_name": "cash_handover_events_organization_id_session_id_fkey",
+        "definition": "FOREIGN KEY (organization_id, session_id) REFERENCES app.cash_sessions(organization_id, id) ON DELETE RESTRICT"
+      },
+      {
+        "name": "cash_handover_events",
+        "constraint_name": "cash_handover_events_organization_id_session_id_round_actio_key",
+        "definition": "UNIQUE (organization_id, session_id, round, action)"
+      },
+      {
+        "name": "cash_handover_events",
+        "constraint_name": "cash_handover_events_pkey",
+        "definition": "PRIMARY KEY (id)"
+      },
+      {
+        "name": "cash_handover_events",
+        "constraint_name": "cash_handover_events_round_check",
+        "definition": "CHECK ((round > 0))"
+      },
+      {
         "name": "cash_movements",
         "constraint_name": "cash_movements_amount_check",
         "definition": "CHECK (((amount_minor <> 0) AND ((kind = 'received'::text) = (amount_minor > 0))))"
@@ -5558,7 +5683,7 @@
       {
         "name": "staff_role_permissions",
         "constraint_name": "staff_role_permissions_key_check",
-        "definition": "CHECK ((permission_key = ANY (ARRAY['members.read'::text, 'members.create'::text, 'members.update'::text, 'members.move'::text, 'members.archive'::text, 'plans.read'::text, 'memberships.read'::text, 'memberships.create'::text, 'memberships.update'::text, 'periods.read'::text, 'periods.generate'::text, 'payments.read'::text, 'payments.collect'::text, 'payments.price.change'::text, 'payments.summary.read'::text, 'closures.manage'::text, 'receipts.find'::text])))"
+        "definition": "CHECK ((permission_key = ANY (ARRAY['members.read'::text, 'members.create'::text, 'members.update'::text, 'members.move'::text, 'members.archive'::text, 'plans.read'::text, 'memberships.read'::text, 'memberships.create'::text, 'memberships.update'::text, 'periods.read'::text, 'periods.generate'::text, 'payments.read'::text, 'payments.collect'::text, 'payments.price.change'::text, 'payments.summary.read'::text, 'closures.manage'::text, 'receipts.find'::text, 'cash.handover.read'::text])))"
       },
       {
         "name": "staff_role_permissions",
@@ -5683,6 +5808,21 @@
         "definition": "CREATE UNIQUE INDEX announcements_publication_key ON app.announcements USING btree (organization_id, publication_key)"
       },
       {
+        "name": "cash_handover_events",
+        "index_name": "cash_handover_actor_idx",
+        "definition": "CREATE INDEX cash_handover_actor_idx ON app.cash_handover_events USING btree (actor_auth_user_id)"
+      },
+      {
+        "name": "cash_handover_events",
+        "index_name": "cash_handover_events_organization_id_session_id_round_actio_key",
+        "definition": "CREATE UNIQUE INDEX cash_handover_events_organization_id_session_id_round_actio_key ON app.cash_handover_events USING btree (organization_id, session_id, round, action)"
+      },
+      {
+        "name": "cash_handover_events",
+        "index_name": "cash_handover_events_pkey",
+        "definition": "CREATE UNIQUE INDEX cash_handover_events_pkey ON app.cash_handover_events USING btree (id)"
+      },
+      {
         "name": "cash_movements",
         "index_name": "cash_movements_payment_kind_key",
         "definition": "CREATE UNIQUE INDEX cash_movements_payment_kind_key ON app.cash_movements USING btree (organization_id, payment_id, kind)"
@@ -5796,6 +5936,11 @@
         "name": "cash_session_openings",
         "index_name": "cash_session_openings_pkey",
         "definition": "CREATE UNIQUE INDEX cash_session_openings_pkey ON app.cash_session_openings USING btree (organization_id, site_id, person_auth_user_id)"
+      },
+      {
+        "name": "cash_sessions",
+        "index_name": "cash_sessions_closed_site_idx",
+        "definition": "CREATE INDEX cash_sessions_closed_site_idx ON app.cash_sessions USING btree (organization_id, site_id, opened_at DESC, id DESC) WHERE (closed_at IS NOT NULL)"
       },
       {
         "name": "cash_sessions",
@@ -10772,6 +10917,45 @@
         "runtime_execute": true
       },
       {
+        "name": "cash_handover_command",
+        "arguments": "p_organization_id uuid, p_session_id uuid, p_request_id uuid, p_round integer, p_action text, p_amount bigint, p_note text",
+        "returns": "jsonb",
+        "source": "\nDECLARE actor uuid:=NULLIF(current_setting('gymtrack.auth_user_id',true),'')::uuid;\n  s app.cash_sessions%ROWTYPE; last app.cash_handover_events%ROWTYPE; previous app.cash_handover_events%ROWTYPE;\n  count_event app.cash_handover_events%ROWTYPE; current_round integer; saved_round integer;\n  counted bigint; expected bigint; written_note text;\nBEGIN\n  IF actor IS NULL OR NOT private.credential_gate_allows_business_access() THEN RETURN jsonb_build_object('state','denied'); END IF;\n  PERFORM pg_advisory_xact_lock(hashtextextended(p_organization_id::text,230026));\n  SELECT * INTO s FROM app.cash_sessions WHERE organization_id=p_organization_id AND id=p_session_id AND closed_at IS NOT NULL FOR UPDATE;\n  IF NOT FOUND OR (p_action IN ('confirmed','reopened') AND NOT private.cash_session_is_owner(p_organization_id,actor))\n    OR (p_action IN ('counted','noted') AND (s.person_auth_user_id<>actor OR NOT private.cash_session_can_collect(p_organization_id,s.site_id,actor)))\n    OR p_action IS NULL OR p_action NOT IN ('confirmed','reopened','counted','noted') THEN RETURN jsonb_build_object('state','denied'); END IF;\n  IF p_request_id IS NULL OR p_round IS NULL OR p_round<1 OR p_round>=2147483647\n    OR ((p_action='counted') IS DISTINCT FROM (p_amount IS NOT NULL))\n    OR ((p_action IN ('reopened','noted')) IS DISTINCT FROM (p_note IS NOT NULL)) THEN RETURN jsonb_build_object('state','conflict'); END IF;\n  SELECT * INTO previous FROM app.cash_handover_events WHERE id=p_request_id AND organization_id=p_organization_id;\n  IF FOUND THEN\n    IF previous.actor_auth_user_id=actor AND previous.session_id=s.id AND previous.action=p_action\n      AND previous.round=(CASE WHEN p_action='reopened' THEN p_round+1 ELSE p_round END)\n      AND (p_action<>'counted' OR previous.counted_minor IS NOT DISTINCT FROM p_amount)\n      AND (p_action NOT IN ('reopened','noted') OR previous.note IS NOT DISTINCT FROM btrim(p_note)) THEN\n      RETURN jsonb_build_object('state','saved','id',previous.id);\n    END IF;\n    RETURN jsonb_build_object('state','conflict');\n  END IF;\n  SELECT * INTO last FROM app.cash_handover_events WHERE organization_id=p_organization_id AND session_id=s.id ORDER BY round DESC,CASE action WHEN 'confirmed' THEN 4 WHEN 'noted' THEN 3 WHEN 'counted' THEN 2 ELSE 1 END DESC LIMIT 1;\n  current_round:=COALESCE(last.round,1);\n  IF current_round<>p_round THEN RETURN jsonb_build_object('state','conflict'); END IF;\n  saved_round:=current_round;\n  IF p_action='reopened' THEN\n    IF last.action IS DISTINCT FROM 'confirmed' OR p_note IS NULL OR length(btrim(p_note)) NOT BETWEEN 1 AND 500 OR p_amount IS NOT NULL THEN RETURN jsonb_build_object('state','conflict'); END IF;\n    saved_round:=current_round+1; written_note:=btrim(p_note);\n  ELSIF p_action='counted' THEN\n    IF last.action IS DISTINCT FROM 'reopened' OR p_amount IS NULL OR p_amount<0 OR p_note IS NOT NULL THEN RETURN jsonb_build_object('state','conflict'); END IF;\n    counted:=p_amount; expected:=s.expected_minor;\n  ELSIF p_action='noted' THEN\n    IF last.action IS DISTINCT FROM 'counted' OR last.counted_minor=last.expected_minor OR p_amount IS NOT NULL OR p_note IS NULL OR length(btrim(p_note)) NOT BETWEEN 1 AND 500 THEN RETURN jsonb_build_object('state','conflict'); END IF;\n    written_note:=btrim(p_note);\n  ELSE\n    IF p_amount IS NOT NULL OR p_note IS NOT NULL THEN RETURN jsonb_build_object('state','conflict'); END IF;\n    IF last.id IS NULL THEN counted:=s.counted_minor; expected:=s.expected_minor; written_note:=s.note;\n    ELSIF last.action IN ('counted','noted') THEN\n      SELECT * INTO count_event FROM app.cash_handover_events WHERE organization_id=p_organization_id AND session_id=s.id AND round=current_round AND action='counted';\n      IF NOT FOUND OR (count_event.counted_minor<>count_event.expected_minor AND last.action<>'noted') THEN RETURN jsonb_build_object('state','conflict'); END IF;\n      counted:=count_event.counted_minor; expected:=count_event.expected_minor; written_note:=last.note;\n    ELSE RETURN jsonb_build_object('state','conflict'); END IF;\n  END IF;\n  INSERT INTO app.cash_handover_events(id,organization_id,session_id,round,action,actor_auth_user_id,counted_minor,expected_minor,note)\n    VALUES(p_request_id,p_organization_id,s.id,saved_round,p_action,actor,counted,expected,written_note);\n  INSERT INTO private.audit_events(id,actor_auth_user_id,event_type,organization_id,resource_type,resource_id,metadata,history_category,site_id)\n    VALUES(gen_random_uuid(),actor,'cash.handover.'||p_action,p_organization_id,'cash_session',s.id,jsonb_build_object('round',saved_round),'payment',s.site_id);\n  IF p_action='counted' AND counted<>expected THEN\n    PERFORM private.add_staff_notification(p_organization_id,\n      ARRAY(SELECT id FROM app.staff_memberships WHERE organization_id=p_organization_id AND role='owner' AND revoked_at IS NULL),\n      NULL,'cash.handover.difference:'||s.id::text,'Un écart a été constaté lors du comptage d’une caisse.',\n      '/dashboard/cash-sessions?organization='||p_organization_id::text||'&site='||s.site_id::text||'&view=handover');\n  END IF;\n  RETURN jsonb_build_object('state','saved','id',p_request_id);\nEND\n",
+        "language": "plpgsql",
+        "security_definer": true,
+        "configuration": [
+          "search_path=pg_catalog"
+        ],
+        "runtime_owned": false,
+        "runtime_execute": true
+      },
+      {
+        "name": "cash_handover_difference_notice",
+        "arguments": "",
+        "returns": "trigger",
+        "source": "\nBEGIN\n  IF NULLIF(current_setting('gymtrack.auth_user_id',true),'')::uuid=NEW.person_auth_user_id\n    AND OLD.counted_at IS NULL AND NEW.counted_at IS NOT NULL AND NEW.counted_minor<>NEW.expected_minor THEN\n    PERFORM private.add_staff_notification(NEW.organization_id,\n      ARRAY(SELECT id FROM app.staff_memberships WHERE organization_id=NEW.organization_id AND role='owner' AND revoked_at IS NULL),\n      NULL,'cash.handover.difference:'||NEW.id::text,'Un écart a été constaté lors du comptage d’une caisse.',\n      '/dashboard/cash-sessions?organization='||NEW.organization_id::text||'&site='||NEW.site_id::text||'&view=handover');\n  END IF;\n  RETURN NEW;\nEND\n",
+        "language": "plpgsql",
+        "security_definer": true,
+        "configuration": [
+          "search_path=pg_catalog"
+        ],
+        "runtime_owned": false,
+        "runtime_execute": false
+      },
+      {
+        "name": "cash_handover_list",
+        "arguments": "p_organization_id uuid, p_site_id uuid, p_before uuid, p_status text, p_allow_other boolean",
+        "returns": "jsonb",
+        "source": "\nDECLARE actor uuid:=NULLIF(current_setting('gymtrack.auth_user_id',true),'')::uuid;\n  owner boolean; other_allowed boolean; own_allowed boolean; items jsonb;\nBEGIN\n  IF actor IS NULL OR NOT private.credential_gate_allows_business_access()\n    OR p_status IS NULL OR p_status NOT IN ('all','awaiting','confirmed','reopened') THEN RETURN jsonb_build_object('state','denied'); END IF;\n  owner:=private.cash_session_is_owner(p_organization_id,actor);\n  own_allowed:=private.cash_session_can_collect(p_organization_id,p_site_id,actor);\n  other_allowed:=owner OR (COALESCE(p_allow_other,false) AND EXISTS (\n    SELECT 1 FROM app.staff_memberships m JOIN app.organizations o ON o.id=m.organization_id\n    JOIN app.site_assignments a ON a.organization_id=m.organization_id AND a.staff_membership_id=m.id\n    JOIN app.staff_role_permissions p ON p.staff_role_id=m.custom_role_id\n    WHERE m.organization_id=p_organization_id AND m.auth_user_id=actor AND m.revoked_at IS NULL AND o.status='active'\n      AND a.site_id=p_site_id AND a.revoked_at IS NULL AND p.permission_key='cash.handover.read'));\n  IF NOT owner AND NOT own_allowed AND NOT other_allowed THEN RETURN jsonb_build_object('state','denied'); END IF;\n  IF NOT EXISTS (SELECT 1 FROM app.sites WHERE organization_id=p_organization_id AND id=p_site_id) THEN RETURN jsonb_build_object('state','denied'); END IF;\n  IF p_before IS NOT NULL AND NOT EXISTS (SELECT 1 FROM app.cash_sessions WHERE organization_id=p_organization_id AND site_id=p_site_id AND id=p_before\n      AND (other_allowed OR person_auth_user_id=actor) AND closed_at IS NOT NULL) THEN RETURN jsonb_build_object('state','denied'); END IF;\n  WITH selected AS NOT MATERIALIZED (\n    SELECT s.*, COALESCE(last.round,1) AS round,\n      CASE last.action WHEN 'confirmed' THEN 'confirmed' WHEN 'reopened' THEN 'reopened'\n        WHEN 'counted' THEN CASE WHEN last.counted_minor=last.expected_minor THEN 'awaiting' ELSE 'note' END\n        WHEN 'noted' THEN 'awaiting' ELSE 'awaiting' END AS handover_state\n    FROM app.cash_sessions s\n    LEFT JOIN LATERAL (SELECT e.round,e.action,e.counted_minor,e.expected_minor FROM app.cash_handover_events e\n      WHERE e.organization_id=s.organization_id AND e.session_id=s.id ORDER BY e.round DESC,CASE e.action WHEN 'confirmed' THEN 4 WHEN 'noted' THEN 3 WHEN 'counted' THEN 2 ELSE 1 END DESC LIMIT 1) last ON true\n    WHERE s.organization_id=p_organization_id AND s.site_id=p_site_id AND s.closed_at IS NOT NULL\n      AND (other_allowed OR s.person_auth_user_id=actor)\n      AND (p_before IS NULL OR (s.opened_at,s.id)<(SELECT opened_at,id FROM app.cash_sessions WHERE organization_id=p_organization_id AND site_id=p_site_id AND id=p_before))\n  ), page AS (\n    SELECT * FROM selected WHERE p_status='all' OR handover_state=p_status OR (p_status='reopened' AND handover_state='note')\n    ORDER BY opened_at DESC,id DESC LIMIT 26\n  )\n  SELECT COALESCE(jsonb_agg(jsonb_build_object(\n    'id',s.id,'openedAt',s.opened_at,'person',COALESCE(person.display_name,'Personne'),\n    'own',s.person_auth_user_id=actor,'round',s.round,'handoverState',s.handover_state,\n    'openingMinor',s.opening_minor::text,'addedMinor',COALESCE(adjustments.amount,0)::text,'contested',COALESCE(adjustments.contested,false),'contests',COALESCE(contests.items,'[]'::jsonb),\n    'history',jsonb_build_array(jsonb_build_object('round',1,'action','counted','person',COALESCE(person.display_name,'Personne'),\n      'occurredAt',s.counted_at,'countedMinor',s.counted_minor::text,'expectedMinor',s.expected_minor::text,'note',s.note))||COALESCE(events.items,'[]'::jsonb)\n    ) ORDER BY s.opened_at DESC,s.id DESC),'[]'::jsonb) INTO items\n  FROM page s\n  LEFT JOIN LATERAL (SELECT display_name FROM app.staff_memberships WHERE organization_id=s.organization_id AND auth_user_id=s.person_auth_user_id ORDER BY created_at DESC,id DESC LIMIT 1) person ON true\n  LEFT JOIN LATERAL (SELECT sum(a.amount_minor) AS amount,bool_or(a.kind='contested') AS contested FROM app.cash_session_adjustments a WHERE a.organization_id=s.organization_id AND a.session_id=s.id) adjustments ON true\n  LEFT JOIN LATERAL (\n    SELECT jsonb_agg(jsonb_build_object('amountMinor',original.amount_minor::text,'reason',contest.reason)\n      ORDER BY contest.occurred_at,contest.id) AS items\n    FROM app.cash_session_adjustments contest\n    JOIN app.cash_session_adjustments original ON original.organization_id=contest.organization_id AND original.id=contest.related_id\n    WHERE contest.organization_id=s.organization_id AND contest.session_id=s.id AND contest.kind='contested'\n  ) contests ON true\n  LEFT JOIN LATERAL (\n    SELECT jsonb_agg(jsonb_build_object('round',e.round,'action',e.action,'person',COALESCE(author.display_name,'Personne'),\n      'occurredAt',e.occurred_at,'countedMinor',e.counted_minor::text,'expectedMinor',e.expected_minor::text,'note',e.note)\n      ORDER BY e.round,CASE e.action WHEN 'reopened' THEN 1 WHEN 'counted' THEN 2 WHEN 'noted' THEN 3 ELSE 4 END) AS items\n    FROM app.cash_handover_events e\n    LEFT JOIN LATERAL (SELECT display_name FROM app.staff_memberships WHERE organization_id=e.organization_id AND auth_user_id=e.actor_auth_user_id ORDER BY created_at DESC,id DESC LIMIT 1) author ON true\n    WHERE e.organization_id=s.organization_id AND e.session_id=s.id\n  ) events ON true;\n  RETURN jsonb_build_object('state','listed','items',items);\nEND\n",
+        "language": "plpgsql",
+        "security_definer": true,
+        "configuration": [
+          "search_path=pg_catalog"
+        ],
+        "runtime_owned": false,
+        "runtime_execute": true
+      },
+      {
         "name": "cash_session_adjustment",
         "arguments": "p_organization_id uuid, p_session_id uuid, p_request_id uuid, p_action text, p_giver_id uuid, p_amount_minor bigint, p_related_id uuid, p_reason text",
         "returns": "jsonb",
@@ -12539,6 +12723,28 @@
       },
       {
         "schema": "app",
+        "table": "cash_handover_events",
+        "name": "cash_handover_append_only_trigger",
+        "function": "reject_financial_history_mutation",
+        "before": true,
+        "row_level": true,
+        "on_insert": false,
+        "enabled": "O",
+        "definition": "CREATE TRIGGER cash_handover_append_only_trigger BEFORE DELETE OR UPDATE ON app.cash_handover_events FOR EACH ROW EXECUTE FUNCTION private.reject_financial_history_mutation()"
+      },
+      {
+        "schema": "app",
+        "table": "cash_sessions",
+        "name": "cash_handover_difference_trigger",
+        "function": "cash_handover_difference_notice",
+        "before": false,
+        "row_level": true,
+        "on_insert": false,
+        "enabled": "O",
+        "definition": "CREATE TRIGGER cash_handover_difference_trigger AFTER UPDATE OF counted_at ON app.cash_sessions FOR EACH ROW EXECUTE FUNCTION private.cash_handover_difference_notice()"
+      },
+      {
+        "schema": "app",
         "table": "cash_movements",
         "name": "cash_movements_append_only_trigger",
         "function": "reject_financial_history_mutation",
@@ -14114,6 +14320,28 @@
       "cmd": "SELECT",
       "qual": "((withdrawn_at IS NULL) AND (published_at <= now()) AND ((expires_at IS NULL) OR (expires_at > now())) AND ( SELECT private.credential_gate_allows_business_access() AS credential_gate_allows_business_access) AND (organization_id = ANY (( SELECT private.actor_member_organization_ids() AS actor_member_organization_ids)::uuid[])) AND (EXISTS ( SELECT 1\n   FROM app.organizations o\n  WHERE ((o.id = announcements.organization_id) AND ((o.status)::text = 'active'::text)))) AND ((NOT targeted) OR ((audience_kind IS NULL) AND (EXISTS ( SELECT 1\n   FROM app.announcement_sites s\n  WHERE ((s.organization_id = announcements.organization_id) AND (s.announcement_id = announcements.id))))) OR ((audience_kind = 'roles'::text) AND (EXISTS ( SELECT 1\n   FROM app.announcement_roles r\n  WHERE ((r.organization_id = announcements.organization_id) AND (r.announcement_id = announcements.id))))) OR ((audience_kind = 'people'::text) AND (EXISTS ( SELECT 1\n   FROM app.announcement_people p\n  WHERE ((p.organization_id = announcements.organization_id) AND (p.announcement_id = announcements.id)))))))",
       "with_check": null
+    },
+    {
+      "tablename": "cash_handover_events",
+      "policyname": "cash_handover_owner_select",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "gymtrack_runtime"
+      ],
+      "cmd": "SELECT",
+      "qual": "(organization_id = ANY (( SELECT private.actor_owner_organization_ids() AS actor_owner_organization_ids)::uuid[]))",
+      "with_check": null
+    },
+    {
+      "tablename": "cash_handover_events",
+      "policyname": "credential_gate_business_access",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "gymtrack_runtime"
+      ],
+      "cmd": "ALL",
+      "qual": "( SELECT private.credential_gate_allows_business_access() AS credential_gate_allows_business_access)",
+      "with_check": "( SELECT private.credential_gate_allows_business_access() AS credential_gate_allows_business_access)"
     },
     {
       "tablename": "cash_movements",
@@ -15895,6 +16123,15 @@
         "updateColumns": [
           "withdrawn_at"
         ]
+      },
+      {
+        "name": "cash_handover_events",
+        "select": true,
+        "insert": false,
+        "update": false,
+        "delete": false,
+        "insertColumns": [],
+        "updateColumns": []
       },
       {
         "name": "cash_movements",
