@@ -73,6 +73,7 @@ const stubs = new Map([
      const Icon = (name) => (props) => createElement("svg", { "data-icon": name, ...props });
      export const Bell = Icon("Bell");
      export const Building2 = Icon("Building2");
+     export const ChartColumn = Icon("ChartColumn");
      export const Banknote = Icon("Banknote");
      export const CalendarClock = Icon("CalendarClock");
      export const CalendarX = Icon("CalendarX");

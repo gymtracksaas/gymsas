@@ -244,6 +244,11 @@ test("every staff page renders for an Owner with its own heading and control", a
         probe: (p) => p.getByRole("combobox", { name: "Type d’action", exact: true }),
       },
       {
+        path: "/dashboard/report",
+        heading: "Rapport mensuel",
+        probe: (p) => p.getByRole("combobox", { name: "Mois", exact: true }),
+      },
+      {
         path: "/dashboard/deadlines",
         heading: "Échéances",
         probe: (p) => p.getByRole("button", { name: "Exporter en CSV", exact: true }),
@@ -559,6 +564,7 @@ test("staff routes do not overflow the document at mobile and desktop widths", a
     "/dashboard/promotions",
     "/dashboard/messages",
     "/dashboard/history",
+    "/dashboard/report",
   ];
   for (const width of [360, 375, 390, 1280]) {
     await page.setViewportSize({ width, height: width <= 390 ? 844 : 800 });
@@ -662,6 +668,7 @@ test("daily gym screens show no English text and stay inside narrow screens", as
     "/dashboard/promotions",
     "/dashboard/messages",
     "/dashboard/history",
+    "/dashboard/report",
   ];
 
   try {

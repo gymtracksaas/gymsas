@@ -27,6 +27,8 @@ const budget = () => ({
 });
 const read = (month: unknown, actor: string = f.atlasOwner, organization: string = f.atlas) =>
   new MonthlyReportService(new CredentialGateService(harness.database)).read({ id: actor }, organization, month, budget());
+const list = (query: Record<string, unknown>, actor: string = f.atlasOwner, organization: string = f.atlas) =>
+  new MonthlyReportService(new CredentialGateService(harness.database)).list({ id: actor }, organization, query, budget());
 type Report = Awaited<ReturnType<typeof read>>;
 type Numbers = Report['total'];
 
@@ -111,6 +113,40 @@ describe('the prepared months', () => {
     expect(augustFirst.finished).toBe(true);
   });
 
+  it('gives a list with the same lines or amount behind every number', async () => {
+    for (const month of ['2026-08', '2026-09']) {
+      const report = await read(month);
+      for (const siteId of [casa, rabat, undefined]) {
+        const numbers = siteId ? site(report, siteId) : report.total;
+        const lines = async (number: string, item?: string) => list({ month, number, siteId, item });
+        for (const [number, value] of [
+          ['insurance', numbers.insurance], ['cash-returned', numbers.cashReturned], ['cash-to-return', numbers.cashToReturn],
+          ['unpaid', numbers.unpaid], ['unpaid-archived', numbers.unpaidArchived], ['cash-differences', numbers.cashDifferences],
+        ] as const) expect(await lines(number), number).toMatchObject({ available: true, ...value });
+        for (const [number, value] of [
+          ['registrations', numbers.registrations], ['imported-members', numbers.importedMembers], ['renewals', numbers.renewals],
+          ['returns', numbers.returns], ['departures', numbers.departures?.count], ['automatic-archives', numbers.automaticArchives],
+        ] as const) {
+          const found = await lines(number);
+          expect([found.count, found.lines, found.items.length], number).toEqual([value, value, value]);
+        }
+        expect((await lines('collected')).amountMinor).toBe(numbers.collected.amountMinor);
+        expect((await lines('memberships')).amountMinor).toBe(numbers.membershipsMinor);
+        expect((await lines('fees')).amountMinor).toBe(numbers.fees?.amountMinor);
+        for (const plan of numbers.plans) {
+          expect((await lines('plans', plan.id)).lines).toBe(plan.count);
+          expect((await lines('memberships', plan.id)).amountMinor).toBe(plan.amountMinor);
+        }
+        for (const offer of numbers.offers ?? []) {
+          expect(await lines('offers', offer.id)).toMatchObject({ count: offer.count, amountMinor: offer.amountMinor });
+        }
+      }
+    }
+    const departures = await list({ month: '2026-08', number: 'departures', item: 'price' });
+    expect(departures.items).toMatchObject([{ siteId: casa, occurredAt: '2026-08-20T09:00:00.000Z', member: { name: 'Salma' } }]);
+    expect((await list({ month: '2026-08', number: 'departures', item: 'moved' })).lines).toBe(0);
+  });
+
   it('agrees with the daily cash totals of Caisse and the Dashboard', async () => {
     await harness.admin`SELECT private.rebuild_dashboard_cash_site(organization_id,id) FROM app.sites WHERE organization_id=${f.atlas}`;
     for (const [month, from, until] of [['2026-08', '2026-08-01', '2026-09-01'], ['2026-09', '2026-09-01', '2026-10-01']] as const) {
@@ -172,6 +208,44 @@ describe('the rules of a month', () => {
     expect(report.cashToReturn).toEqual({ count: 1, amountMinor: '5000' });
   });
 
+  it('compares a finished month with the whole month before and a running month with the same days', async () => {
+    const finished = await read('2026-09');
+    const { month, sites, total, previous } = await read('2026-08');
+    expect(finished.previous).toEqual({ month, days: null, sites, total });
+    expect(previous).toMatchObject({ month: '2026-07', days: null });
+    const [clock] = await harness.admin<{ month: string; days: number; until: string; from: string }[]>`
+      WITH today AS (SELECT (now() AT TIME ZONE 'Africa/Casablanca')::date AS day)
+      SELECT to_char(day,'YYYY-MM') AS month, (date_trunc('month',day)-interval '1 month')::date::text AS "from",
+        LEAST(extract(day FROM day)::int,date_trunc('month',day)::date-(date_trunc('month',day)-interval '1 month')::date) AS days,
+        ((date_trunc('month',day)-interval '1 month')::date
+          +LEAST(extract(day FROM day)::int,date_trunc('month',day)::date-(date_trunc('month',day)-interval '1 month')::date))::text AS until
+      FROM today`;
+    if (!clock) throw new Error('Expected a clock');
+    const plan = await events.plan('Mensuel en cours', 20_000);
+    const member = await events.register('Comparé', casa, `${clock.from} 10:00`);
+    await events.pay(await events.sell(member, plan, `${clock.from} 10:00`), casa, `${clock.from} 10:00`);
+    if (clock.until < `${clock.month}-01`) {
+      const later = await events.register('Hors comparaison', casa, `${clock.until} 00:30`);
+      await events.pay(await events.sell(later, plan, `${clock.until} 00:30`), casa, `${clock.until} 00:30`);
+    }
+    const running = await read(clock.month);
+    expect(running.finished).toBe(false);
+    expect(running.previous.days).toBe(clock.days);
+    expect(running.previous.total.plans.find(({ id: planId }) => planId === plan.id)?.count).toBe(1);
+  });
+
+  it('pages a list without losing or repeating a line', async () => {
+    const plan = await events.plan('Mensuel pages', 10_000);
+    for (let index = 0; index < 60; index += 1) {
+      const member = await events.register(`Page ${index}`, casa, '2026-11-05 10:00');
+      await events.sell(member, plan, '2026-11-05 10:00');
+    }
+    const query = { month: '2026-11', number: 'plans', item: plan.id };
+    const [first, second] = [await list(query), await list({ ...query, offset: '50' })];
+    expect([first.lines, first.items.length, second.items.length]).toEqual([60, 50, 10]);
+    expect(new Set([...first.items, ...second.items].map(({ sourceId }) => sourceId)).size).toBe(60);
+  });
+
   it('puts the most popular plan first and ignores imports and plain archives', async () => {
     const popular = await events.plan('Plan A', 10_000);
     const expensive = await events.plan('Plan B', 90_000);
@@ -217,6 +291,16 @@ describe('access', () => {
     for (const month of [undefined, '2026-8', '2026-13', '1999-01', '2099-01']) {
       await expect(read(month)).rejects.toMatchObject({ response: { code: 'VALIDATION_ERROR' } });
     }
+  });
+
+  it('refuses the lists in the same way and never opens the site of another gym', async () => {
+    const query = { month: '2026-08', number: 'collected' };
+    const forbidden = { response: { code: 'FORBIDDEN' } };
+    await expect(list(query, f.atlasManager)).rejects.toMatchObject(forbidden);
+    await expect(list(query, f.zeroSiteManager)).rejects.toMatchObject(forbidden);
+    await expect(list(query, f.atlasOwner, f.rif)).rejects.toMatchObject({ response: { code: expect.any(String) } });
+    await expect(list({ ...query, siteId: f.rifOnly })).rejects.toMatchObject(forbidden);
+    expect(await list({ month: '2025-12', number: 'returns' })).toMatchObject({ available: false, lines: 0 });
   });
 
   it('checks the owner again inside the database and hides the inner functions', async () => {

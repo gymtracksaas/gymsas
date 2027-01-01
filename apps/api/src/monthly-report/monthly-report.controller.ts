@@ -23,4 +23,15 @@ export class MonthlyReportController {
   ) {
     return boundedRead(response, (budget) => this.reports.read(user, organization, month, budget));
   }
+
+  @Get('list')
+  @CredentialGateInService()
+  list(
+    @CurrentUser() user: AuthenticatedUser,
+    @Headers('x-organization-id') organization: unknown,
+    @Query() query: Record<string, unknown>,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    return boundedRead(response, (budget) => this.reports.list(user, organization, query, budget));
+  }
 }

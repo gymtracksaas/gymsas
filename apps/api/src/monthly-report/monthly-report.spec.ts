@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { reportListInput } from './monthly-report-list.js';
 import { monthlyReport, type ReportRow } from './monthly-report.js';
 import { reportMonth } from './monthly-report.service.js';
 
@@ -44,9 +45,27 @@ describe('monthlyReport', () => {
 
 describe('reportMonth', () => {
   it('ends on the first day of the next month', () => {
-    expect(reportMonth('2026-12')).toEqual({ month: '2026-12', from: '2026-12-01', until: '2027-01-01' });
+    expect(reportMonth('2026-12')).toEqual({ month: '2026-12', from: '2026-12-01', until: '2027-01-01', previous: '2026-11-01' });
+    expect(reportMonth('2027-01').previous).toBe('2026-12-01');
   });
   it.each([undefined, '', '2026-00', '2026-13', '26-01', ['2026-01']])('refuses %j', (raw) => {
     expect(() => reportMonth(raw)).toThrow();
+  });
+});
+
+describe('reportListInput', () => {
+  const id = '00000000-0000-4000-8000-000000000001';
+  it('reads the number, the site, the item and the page', () => {
+    expect(reportListInput({ number: 'plans', siteId: id, item: id, offset: '50' })).toEqual({
+      metrics: ['plan'], sources: [], siteId: id, item: id, offset: 50,
+    });
+    expect(reportListInput({ number: 'departures', item: 'price' })).toMatchObject({ item: 'price', sources: ['departures'] });
+  });
+  it.each([
+    {}, { number: 'toString' }, { number: 'paid' }, { number: 'plans', item: 'price' }, { number: 'departures', item: id },
+    { number: 'collected', item: id }, { number: 'plans', siteId: 'casa' }, { number: 'plans', offset: '-1' },
+    { number: 'plans', offset: 'x' }, { number: 'plans', offset: ['1'] },
+  ])('refuses %j', (query) => {
+    expect(() => reportListInput(query)).toThrow();
   });
 });

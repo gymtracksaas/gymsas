@@ -22,7 +22,8 @@ export type DashboardNavKey =
   | "messages"
   | "gym"
   | "subscription"
-  | "history";
+  | "history"
+  | "report";
 
 export interface DashboardNavItem {
   readonly key: DashboardNavKey;
@@ -201,6 +202,7 @@ export function dashboardNavigation({
         { key: "sites" as const, label: "Sites", href: href("/dashboard/sites") },
         { key: "announcements" as const, label: "Annonces", href: href("/dashboard/announcements") },
         { key: "messages" as const, label: "Messages WhatsApp", href: href("/dashboard/messages") },
+        { key: "report" as const, label: "Rapport mensuel", href: href("/dashboard/report") },
         { key: "gym" as const, label: "Ma salle", href: href("/dashboard/gym") },
         { key: "subscription" as const, label: "Mon abonnement", href: href("/dashboard/subscription") },
         { key: "history" as const, label: "Historique", href: href("/dashboard/history") },
@@ -236,6 +238,7 @@ export function activeKeyFor(pathname: string): DashboardNavKey {
   if (pathname.startsWith("/dashboard/gym") || pathname.startsWith("/dashboard/fees")) return "gym";
   if (pathname.startsWith("/dashboard/subscription")) return "subscription";
   if (pathname.startsWith("/dashboard/history")) return "history";
+  if (pathname.startsWith("/dashboard/report")) return "report";
   return "dashboard";
 }
 

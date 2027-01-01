@@ -531,6 +531,13 @@ Forms ask before discarding typed values, through
 - A reversal shows its amount and reason. A person without a name is **Auteur inconnu**, an action without a site is **Toute la salle**, and values removed with a member read **Valeurs effacées avec le membre**. An action or field that the web does not know yet gets a neutral text, never its stored name.
 - The page makes one request. The **Personne** list is read only when the Owner opens it. **Membre** accepts the short code or the old `GT-000123` number; any other text, like a wrong date, shows a message and reads no history. Filters wait for **Appliquer les filtres** and stay in the page links.
 
+## Monthly report
+
+- **Rapport mensuel**, in **Administration**, is for the Owner only. It opens on the last complete month of Morocco time. **Mois** and **Site** wait for **Afficher**; the 24 latest months are offered. The screen and each list make one request.
+- The main numbers come first, then plans and offers from most to least used, then the details. Under each number, **avant** is the month before, with the change in words and sign, never in color alone. There is no percentage when the month before is zero, negative or not available.
+- A running month shows **Mois en cours** and says how many first days of the month before it is compared with. A number that the app did not record yet reads **Non disponible**. The insurance line is hidden for a gym without insurance and without an insurance amount in the two months.
+- Each number opens its lines, 50 per page, with the same total. The list returns to the same month and site. A cancelled payment is a negative line named **annulation**.
+
 ## Announcements
 
 - **Destinataires** offers **Toute l’équipe**, **Sites**, **Rôles** and **Personnes** as stacked choices. Changing the choice keeps the title, the message and each selection. **Personnes** searches active staff by name, shows the email beside the name and keeps the chosen people in a removable list. The form and the review say how many people receive the announcement besides the Owner; the first change in the form starts this count, never the opening of the page. Zero is a warning, except for **Personnes**, which needs one active person, and **Publier** waits until the number is known. The history names the audience and folds a list longer than 10.

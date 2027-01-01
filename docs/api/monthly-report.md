@@ -7,11 +7,19 @@ number. The code follows it, not the other way round.
 
 `GET /monthly-report?month=YYYY-MM` with `X-Organization-Id`. Only the Owner can read it; anyone else
 gets `403`. A bad month or a month that has not started gets `400`. The answer is
-`{ month, finished, sites: [{ id, name, report }], total }`. `finished` is false while the month is
-running. One request is one short read in the `heavy` lane: the access statements and one call of
+`{ month, finished, sites: [{ id, name, report }], total, hasInsurance, previous }`. `finished` is
+false while the month is running. One request is one short read in the `heavy` lane: the access statements and one call of
 `private.monthly_report`, which checks the Owner again. Every number comes from
 `private.monthly_report_events`, with one row for each event, so a list behind a number can use the
 same rows.
+
+- **Comparison:** `previous` is the month before, with the same numbers. While the month is running,
+  it holds only the same number of first days, in `previous.days`: on the 10th, the first 10 days.
+  A shorter month before is compared whole. Both months come from one statement.
+- **Lists:** `GET /monthly-report/list?month=&number=&siteId=&item=&offset=` gives the lines behind a
+  number, newest first, 50 per page. `count` and `amountMinor` are the number of the report and
+  `lines` the number of lines. A payment and its cancellation in the same month are two lines. `item`
+  keeps one plan, fee, offer or departure reason. Another gym's site gets `403`.
 
 ## Rules for every number
 
