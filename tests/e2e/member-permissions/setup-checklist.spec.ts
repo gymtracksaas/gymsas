@@ -180,7 +180,9 @@ test("Owner setup checklist starts empty, follows real data, hides, reopens and 
       await expect(section).toBeVisible();
       await expect(section.getByText("Assurée à vie", { exact: true })).toBeVisible();
       await expect(section.getByText("Une seule fois", { exact: true })).toBeVisible();
-      await expect(section.getByText(new RegExp(payment))).toBeVisible();
+      const [receipt] = acceptance.harness.queryRows(`SELECT receipt_number::text AS number FROM app.payment_receipts WHERE payment_id='${payment}' AND organization_id='${returningOrganizationId}'`);
+      await expect(section).toContainText(`100,00 MAD · Reçu ${receipt!.number}`);
+      await expect(section).not.toContainText(payment);
     });
 
     await test.step("skipping the optional staff step survives reload and hiding the list keeps it hidden", async () => {

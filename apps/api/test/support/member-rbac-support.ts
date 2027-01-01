@@ -53,6 +53,8 @@ import { StaffWriteService } from '../../src/staff/staff-write.service.js';
 import { FinancialReadService } from '../../src/payments/financial-read.service.js';
 import { FinancialWriteService } from '../../src/payments/financial-write.service.js';
 import { MembershipPeriodsController, PaymentsController } from '../../src/payments/financial.controller.js';
+import { CashSessionController } from '../../src/payments/cash-session.controller.js';
+import { CashSessionService } from '../../src/payments/cash-session.service.js';
 import { CashCommandController } from '../../src/payments/cash-command.controller.js';
 import { CashCommandService } from '../../src/payments/cash-command.service.js';
 import { ClosuresController } from '../../src/closures/closures.controller.js';
@@ -152,6 +154,7 @@ export async function buildRbacTestApp(options: {
       MembershipPeriodsController,
       PaymentsController,
       CashCommandController,
+      CashSessionController,
       MessageTextsController,
       OffersController,
       FeesController, ReceiptSearchController,
@@ -186,6 +189,7 @@ export async function buildRbacTestApp(options: {
       { provide: CoverageBatchService, useValue: new CoverageBatchService(database, rollout, config) },
       { provide: FinancialReadService, useValue: new FinancialReadService(database, rollout) },
       { provide: FinancialWriteService, useValue: new FinancialWriteService(database, rollout) },
+      { provide: CashSessionService, useValue: new CashSessionService(database, rollout) },
       { provide: CashCommandService, useValue: new CashCommandService(database, new ConfigService({}), rollout) },
       { provide: StaffReadService, useValue: new StaffReadService(database) },
       { provide: StaffWriteService, useValue: new StaffWriteService(database) },

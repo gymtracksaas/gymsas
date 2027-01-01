@@ -66,7 +66,7 @@ const returnErrors = {
 } as const satisfies Record<string, CustomerErrorCode>;
 
 type ReturnResult =
-  | { state: 'returned'; siteId: string; memberId: string; memberCode: string; membershipId: string | null }
+  | { state: 'returned' | 'authorized'; siteId: string; memberId: string; memberCode: string; membershipId: string | null }
   | { state: keyof typeof returnErrors };
 
 function returnMessage(amountMinor: string, memberCode: string): string {
@@ -397,17 +397,17 @@ export class CashCommandService {
         ) AS result
       `);
       if (!row?.result) throw new CustomerDomainError('INTERNAL_ERROR');
-      if (row.result.state !== 'returned') throw new CustomerDomainError(returnErrors[row.result.state]);
+      if (row.result.state !== 'returned' && row.result.state !== 'authorized') throw new CustomerDomainError(returnErrors[row.result.state]);
       const { siteId, memberId, memberCode, membershipId } = row.result;
       await recordCommands(tx, [{
         command,
         hash: previous.hash,
         resourceType: 'payment',
         resourceId: id,
-        metadata: { amountMinor, membershipId, staffMembershipId, source },
-        history: { category: 'payment', siteId, memberId },
+        metadata: { amountMinor, membershipId, staffMembershipId, source, ...(row.result.state === 'authorized' ? { authorizationOnly: true } : {}) },
+        ...(row.result.state === 'returned' && source === 'other' ? { history: { category: 'payment' as const, siteId, memberId } } : {}),
       }]);
-      if (staffMembershipId !== scope.membershipId) {
+      if (row.result.state === 'returned' && staffMembershipId !== scope.membershipId) {
         await addStaffNotification(tx, {
           organizationId,
           recipients: [staffMembershipId],

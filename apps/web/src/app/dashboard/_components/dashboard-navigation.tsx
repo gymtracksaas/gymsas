@@ -41,6 +41,7 @@ const NAV_ICONS: Record<DashboardNavKey, LucideIcon> = {
   deadlines: CalendarClock,
   payments: Banknote,
   receipts: ReceiptText,
+  "cash-sessions": Banknote,
   sites: Building2,
   staff: UserRound,
   announcements: Megaphone,

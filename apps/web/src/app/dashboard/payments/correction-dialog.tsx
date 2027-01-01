@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useRef, useState, useTransition, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogActions, DialogContent, DialogHeader, focusWhenEnabled } from "@/components/ui/dialog";
@@ -247,8 +248,8 @@ export default function CorrectionDialog({ capabilities, codeSavedVersion, targe
               {step === "return" ? <>
                 <p className={panelClass}>À rendre : <strong className="text-lg font-semibold text-foreground">{formatMad(due)}</strong></p>
                 <label className={labelClass}><span className="block">Rendu par</span>
-                  <NativeSelect name="person" required disabled={pending} defaultValue={correction.people[0]?.staffMembershipId ?? ""}>
-                    {correction.people.map(person => <option key={person.staffMembershipId} value={person.staffMembershipId}>{personLabel(person)}</option>)}
+                  <NativeSelect name="person" required disabled={pending} defaultValue={correction.people.find(person => person.self)?.staffMembershipId ?? ""}>
+                    {correction.people.filter(person => person.self).map(person => <option key={person.staffMembershipId} value={person.staffMembershipId}>{personLabel(person)}</option>)}
                   </NativeSelect>
                 </label>
                 <label className={labelClass}><span className="block">Argent pris dans</span>
@@ -307,7 +308,7 @@ export default function CorrectionDialog({ capabilities, codeSavedVersion, targe
                   {correction && cancelled && due !== "0" ? "Pas encore rendu" : "Fermer"}
                 </Button>}
               {correction && cancelled && step === "overview" && !attempt ? <>
-                {due === "0" ? null : <Button type="button" variant="outline" onClick={() => goTo("return")}>Argent rendu</Button>}
+                {due === "0" ? null : <><Link prefetch={false} className="inline-flex min-h-11 items-center rounded-full border px-4 text-sm font-medium" href={`/dashboard/cash-sessions?organization=${capabilities.organizationId}&payment=${correction.payment.id}`}>Autoriser un remboursement</Link><Button type="button" variant="outline" onClick={() => goTo("return")}>Argent rendu par moi</Button></>}
                 {canReplace ? <Button type="button" onClick={() => goTo("replace")}>Corriger et encaisser</Button> : null}
               </> : null}
               {commandStep || attempt ? <Button type="submit" disabled={pending || (step === "replace" && !attempt && !terms)}>{submitLabel}</Button> : null}

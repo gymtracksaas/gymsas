@@ -1283,3 +1283,21 @@ test("an access check lookup sends one scoped GET without context or a workspace
     assert.equal("x-gymtrack-workspace" in calls[0].headers, false);
   });
 });
+
+test("cash-session reads and mutations use the verified customer API scope", async () => {
+  await withApiEnv(async () => {
+    const requests=[];
+    const requester=createCustomerApiRequester({resolveAuth:async()=>auth,fetcher:async(url,init)=>{
+      requests.push({url,init});
+      return url.endsWith("/v1/me/context")?context():customerResponse({state:"empty",openingMinor:"0"});
+    }});
+    const path=`/cash-sessions/sites/${ORG_A}`;
+    const read=await requester({path,organizationId:ORG_A,workspace:false,validateResponse:value=>value});
+    assert.equal(read.ok,true);
+    const mutation=await requester.mutate({path:path+"/opening",organizationId:ORG_A,method:"POST",body:{amountMinor:"10000"},validateResponse:value=>value});
+    assert.equal(mutation.ok,true);
+    assert.equal(requests.filter(row=>row.url===API_URL+path).length,1);
+    assert.equal(requests.filter(row=>row.url===API_URL+path+"/opening").length,1);
+    assert.ok(requests.filter(row=>row.url.includes("/cash-sessions/")).every(row=>row.init.headers["x-organization-id"]===ORG_A));
+  });
+});
