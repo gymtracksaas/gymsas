@@ -2142,6 +2142,32 @@ paths:
         "409": *conflict
         "500": *internal
         "503": *unavailable
+  /monthly-report/list:
+    parameters:
+      - $ref: "#/components/parameters/Organization"
+    get:
+      operationId: readMonthlyReportList
+      description: Owner-only lines behind one number of the monthly report, newest first, 50 per page.
+      parameters:
+        - { in: query, name: month, required: true, schema: { type: string, pattern: "^20[0-9]{2}-(0[1-9]|1[0-2])$" } }
+        - { in: query, name: number, required: true, schema: { type: string, enum: [collected, memberships, insurance, fees, offers, cash-returned, cash-to-return, unpaid, unpaid-archived, registrations, imported-members, renewals, plans, returns, departures, automatic-archives, cash-differences] } }
+        - { in: query, name: siteId, schema: { type: string, format: uuid } }
+        - { in: query, name: item, description: "A plan, fee or offer ID, or a departure reason.", schema: { type: string } }
+        - { in: query, name: offset, schema: { type: integer, minimum: 0, maximum: 1000000 } }
+      responses:
+        "200":
+          description: Successful result
+          headers: *cache
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MonthlyReportList" }
+        "400": *bad
+        "401": *unauth
+        "403": *forbidden
+        "404": *missing
+        "409": *conflict
+        "500": *internal
+        "503": *unavailable
   /member-answers/totals:
     parameters:
       - $ref: "#/components/parameters/Organization"
@@ -4547,20 +4573,60 @@ components:
         state: { type: string, enum: [recorded, pending, dismissed, departed] }
     MonthlyReport:
       type: object
-      required: [month, finished, sites, total]
+      required: [month, finished, sites, total, hasInsurance, previous]
       properties:
         month: { type: string }
+        hasInsurance: { type: boolean, description: The gym sells insurance today. }
+        previous:
+          type: object
+          required: [month, days, sites, total]
+          properties:
+            month: { type: string }
+            days: { type: [integer, "null"], minimum: 1, maximum: 31, description: Number of first days compared while the month is running. Null when the whole month is compared. }
+            sites: { type: array, items: { $ref: "#/components/schemas/MonthlyReportSite" } }
+            total: { $ref: "#/components/schemas/MonthlyReportNumbers" }
         finished: { type: boolean, description: False while the month is still running at one site. }
-        sites:
+        sites: { type: array, items: { $ref: "#/components/schemas/MonthlyReportSite" } }
+        total: { $ref: "#/components/schemas/MonthlyReportNumbers" }
+    MonthlyReportSite:
+      type: object
+      required: [id, name, report]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        report: { $ref: "#/components/schemas/MonthlyReportNumbers" }
+    MonthlyReportList:
+      type: object
+      required: [month, available, lines, count, amountMinor, offset, limit, items]
+      properties:
+        month: { type: string }
+        available: { type: boolean, description: False when the number was not saved yet in this month. }
+        lines: { type: integer, minimum: 0 }
+        count: { type: integer, description: The number shown in the report. }
+        amountMinor: { type: string, pattern: "^-?[0-9]+$" }
+        offset: { type: integer, minimum: 0 }
+        limit: { type: integer, minimum: 1 }
+        items:
           type: array
           items:
             type: object
-            required: [id, name, report]
+            required: [sourceId, metric, siteId, occurredAt, itemId, label, amountMinor, member, person]
             properties:
-              id: { type: string, format: uuid }
-              name: { type: string }
-              report: { $ref: "#/components/schemas/MonthlyReportNumbers" }
-        total: { $ref: "#/components/schemas/MonthlyReportNumbers" }
+              sourceId: { type: string }
+              metric: { type: string }
+              siteId: { type: string, format: uuid }
+              occurredAt: { type: string, format: date-time }
+              itemId: { type: [string, "null"] }
+              label: { type: [string, "null"] }
+              amountMinor: { type: string, pattern: "^-?[0-9]+$" }
+              member:
+                type: [object, "null"]
+                required: [id, name, code]
+                properties:
+                  id: { type: string, format: uuid }
+                  name: { type: string }
+                  code: { type: string }
+              person: { type: [string, "null"] }
     MonthlyReportMoney:
       type: object
       required: [count, amountMinor]

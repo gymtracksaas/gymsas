@@ -57,6 +57,8 @@ const screens = [
   ["announcements/page.tsx", "default", "Annonces", roleDenied],
   ["messages/page.tsx", "default", "Messages WhatsApp", roleDenied],
   ["history/page.tsx", "default", "Historique", roleDenied],
+  ["report/page.tsx", "default", "Rapport mensuel", roleDenied],
+  ["report/list/page.tsx", "default", "Rapport mensuel", roleDenied, { month: "2026-08", number: "collected" }],
   ["roles/page.tsx", "default", "Rôles", roleDenied],
   ["roles/[roleId]/page.tsx", "default", "Rôles", roleDenied],
   ["roles/new/screen.tsx", "NewRoleScreen", "Rôles", roleDenied],

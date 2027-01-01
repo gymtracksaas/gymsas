@@ -167,6 +167,8 @@ test("each staff screen stays inside its request budget", async ({ page, accepta
     { path: "/dashboard/messages", heading: "Messages WhatsApp", budget: ["GET /message-texts"], bell: 0 },
     { path: "/dashboard/history", heading: "Historique", budget: ["GET /history"], bell: 0 },
     { path: `/dashboard/history?actorAuthUserId=${owner.userId}`, heading: "Historique", budget: ["GET /history"], bell: 0 },
+    { path: "/dashboard/report", heading: "Rapport mensuel", budget: ["GET /monthly-report"], bell: 0 },
+    { path: `/dashboard/report/list?month=${new Date().toISOString().slice(0, 7)}&number=registrations`, heading: "Inscriptions", budget: ["GET /monthly-report/list"], bell: 0 },
   ];
 
   const measurements: Measurement[] = [];

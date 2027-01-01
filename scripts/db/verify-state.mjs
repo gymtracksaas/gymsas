@@ -1502,6 +1502,14 @@ export async function inspectCatalog(tx, creatorContract = 'dev') {
                 OR (p.proname = 'cash_handover_command' AND p.provolatile = 'v'
                   AND pg_get_function_identity_arguments(p.oid) = 'p_organization_id uuid, p_session_id uuid, p_request_id uuid, p_round integer, p_action text, p_amount bigint, p_note text')))
             ))
+          AND NOT (${history.some(row => row.version === '20270101050000')}
+            AND p.proname = 'monthly_report_list'
+            AND pg_get_function_identity_arguments(p.oid) = 'p_organization_id uuid, p_from date, p_until date, p_metrics text[], p_site_id uuid, p_item_id text, p_sources text[], p_offset integer, p_limit integer'
+            AND p.pronargdefaults = 0 AND NOT p.proretset AND p.prosecdef AND p.provolatile = 's'
+            AND p.prorettype = 'jsonb'::regtype
+            AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog']
+            AND has_function_privilege('gymtrack_runtime', p.oid, 'EXECUTE')
+            AND NOT has_function_privilege('gymtrack_archive', p.oid, 'EXECUTE'))
           AND NOT (${history.some(row => row.version === '20270101033000')}
             AND p.pronargdefaults = 0 AND p.provolatile = 's'
             AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog']

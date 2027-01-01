@@ -212,6 +212,7 @@ const readCallers = new Map([
   ["gym-details", "web.gymdetails"],
   ["history", "web.history"],
   ["message-texts", "web.messagetexts"],
+  ["monthly-report", "web.monthlyreport"],
   ["notifications", "web.notifications"],
   ["offers", "web.offers"],
   ["owner", "web.owneronboarding"],

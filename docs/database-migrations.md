@@ -223,3 +223,5 @@ A reminder is computed, not stored. It follows the latest shift end that is due 
 `20270101033000_monthly_report.sql` adds `private.report_sources`, a partial index on returned cash movements and three read-only functions. It changes no existing row, and the previous API keeps working. Apply it before the API. Runtime can only call `private.monthly_report`, which checks the live Owner again and returns totals.
 
 `private.report_sources` is filled once, from the first saved event of each value. Before that moment the report shows no number. The definitions are in [Monthly report](api/monthly-report.md).
+
+`20270101050000_monthly_report_list.sql` (#848) adds one read-only function, `private.monthly_report_list`. It pages the same event rows with the member of each line, for the Owner only. It changes no existing row. Apply it before the API.

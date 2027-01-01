@@ -20,6 +20,7 @@ export const WORKSPACE_PAGE_KEYS = [
   "gym",
   "subscription",
   "history",
+  "report",
 ] as const;
 
 export type WorkspacePageKey = (typeof WORKSPACE_PAGE_KEYS)[number];
@@ -44,6 +45,7 @@ const WORKSPACE_PAGE_LABELS: Record<WorkspacePageKey, string> = {
   gym: "Ma salle",
   subscription: "Mon abonnement",
   history: "Historique",
+  report: "Rapport mensuel",
 };
 
 const UUID_PATTERN =
@@ -132,6 +134,7 @@ export function canOpenWorkspacePage(
     case "gym":
     case "subscription":
     case "history":
+    case "report":
       return organization.role === "owner";
   }
 }

@@ -145,6 +145,13 @@ test("only the owner opens Historique, also while the gym is suspended", () => {
   assert.equal(canOpenWorkspacePage(custom(["members.read", "payments.read"]), "history"), false);
 });
 
+test("only the owner opens Rapport mensuel, also while the gym is suspended", () => {
+  assert.equal(canOpenWorkspacePage(org(), "report"), true);
+  assert.equal(canOpenWorkspacePage(org({ status: "suspended" }), "report"), true);
+  assert.equal(canOpenWorkspacePage(org({ role: "manager" }), "report"), false);
+  assert.equal(canOpenWorkspacePage(custom(["payments.read", "payments.summary.read"]), "report"), false);
+});
+
 test("pageAccessDeniedMessage names the missing access and never blames org membership or ownership falsely", () => {
   assert.equal(pageAccessDeniedMessage("members", custom([])), "Votre rôle ne donne pas accès à la page Membres.");
   assert.equal(pageAccessDeniedMessage("memberships", custom([])), "Votre rôle ne donne pas accès à la page Abonnements.");

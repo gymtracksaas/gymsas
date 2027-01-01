@@ -67,6 +67,7 @@ These reads use `boundedRead` in `apps/api/src/database/read-budget.ts`:
   `/memberships/{id}`, `/membership-plans`, `/membership-plans/{id}`
 - `/membership-deadlines`, its `/export`, `/reminder-queue`, `/{id}/reminder-state`,
   `/{id}/renewal` and `/{id}/message-check`
+- `/monthly-report`, `/monthly-report/list`
 - `/history`, `/offers`, `/message-texts`, `/closures`, `/closures/preview`, `/closures/{id}`
 - `/announcements/history`, `/announcements/recipients`, `/announcements/{id}/readers`
 - `/sites`, `/staff`, `/staff/{id}`, the `/staff-roles` routes, `/access-check`,
@@ -81,8 +82,8 @@ These reads use `boundedRead` in `apps/api/src/database/read-budget.ts`:
 | Writes | 10 seconds per statement, 3 per lock |
 | Admission per API instance | Four reads, at most two of them heavy; 32 more can wait |
 
-- The heavy lane holds the Dashboard overview, the Owner ledger, the gym history, the cash
-  summary and the deadlines export. Other identity reads wait at most 5 seconds to acquire.
+- The heavy lane holds the Dashboard overview, the Owner ledger, the gym history, the monthly
+  report and its lists, the cash summary and the deadlines export. Other identity reads wait at most 5 seconds to acquire.
 - The remaining time is recomputed before the business query. `SET LOCAL
   statement_timeout` is sent only when it is lower than the value in force, so a healthy
   request adds no statement. No business SQL starts once the budget is gone or the client

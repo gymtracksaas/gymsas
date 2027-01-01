@@ -2,6 +2,7 @@ import {
   BadgeCheck,
   Banknote,
   Building2,
+  ChartColumn,
   CalendarClock,
   CalendarX,
   CalendarDays,
@@ -52,6 +53,7 @@ const NAV_ICONS: Record<DashboardNavKey, LucideIcon> = {
   gym: Store,
   subscription: BadgeCheck,
   history: History,
+  report: ChartColumn,
 };
 
 export function DashboardNavIcon({
