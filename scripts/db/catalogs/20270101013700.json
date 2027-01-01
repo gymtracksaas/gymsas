@@ -778,6 +778,22 @@
         "default": null
       },
       {
+        "name": "cash_sessions",
+        "position": 12,
+        "column": "counted_by_auth_user_id",
+        "type": "uuid",
+        "required": false,
+        "default": null
+      },
+      {
+        "name": "cash_sessions",
+        "position": 13,
+        "column": "exceptional_reason",
+        "type": "text",
+        "required": false,
+        "default": null
+      },
+      {
         "name": "customers",
         "position": 1,
         "column": "id",
@@ -1174,6 +1190,118 @@
         "position": 14,
         "column": "base_ends_at",
         "type": "timestamp with time zone",
+        "required": false,
+        "default": null
+      },
+      {
+        "name": "member_answers",
+        "position": 1,
+        "column": "id",
+        "type": "uuid",
+        "required": true,
+        "default": null
+      },
+      {
+        "name": "member_answers",
+        "position": 2,
+        "column": "organization_id",
+        "type": "uuid",
+        "required": true,
+        "default": null
+      },
+      {
+        "name": "member_answers",
+        "position": 3,
+        "column": "customer_id",
+        "type": "uuid",
+        "required": true,
+        "default": null
+      },
+      {
+        "name": "member_answers",
+        "position": 4,
+        "column": "site_id",
+        "type": "uuid",
+        "required": true,
+        "default": null
+      },
+      {
+        "name": "member_answers",
+        "position": 5,
+        "column": "actor_auth_user_id",
+        "type": "uuid",
+        "required": true,
+        "default": null
+      },
+      {
+        "name": "member_answers",
+        "position": 6,
+        "column": "actor_name",
+        "type": "text",
+        "required": true,
+        "default": null
+      },
+      {
+        "name": "member_answers",
+        "position": 7,
+        "column": "answer",
+        "type": "text",
+        "required": true,
+        "default": null
+      },
+      {
+        "name": "member_answers",
+        "position": 8,
+        "column": "reason",
+        "type": "text",
+        "required": false,
+        "default": null
+      },
+      {
+        "name": "member_answers",
+        "position": 9,
+        "column": "note",
+        "type": "text",
+        "required": false,
+        "default": null
+      },
+      {
+        "name": "member_answers",
+        "position": 10,
+        "column": "created_at",
+        "type": "timestamp with time zone",
+        "required": true,
+        "default": "clock_timestamp()"
+      },
+      {
+        "name": "member_answers",
+        "position": 11,
+        "column": "archive_requested",
+        "type": "boolean",
+        "required": true,
+        "default": null
+      },
+      {
+        "name": "member_answers",
+        "position": 12,
+        "column": "running_confirmed",
+        "type": "boolean",
+        "required": true,
+        "default": null
+      },
+      {
+        "name": "member_answers",
+        "position": 13,
+        "column": "state",
+        "type": "text",
+        "required": true,
+        "default": null
+      },
+      {
+        "name": "member_answers",
+        "position": 14,
+        "column": "archive_event_id",
+        "type": "bigint",
         "required": false,
         "default": null
       },
@@ -2626,6 +2754,22 @@
         "default": "now()"
       },
       {
+        "name": "organization_schedule_settings",
+        "position": 1,
+        "column": "organization_id",
+        "type": "uuid",
+        "required": true,
+        "default": null
+      },
+      {
+        "name": "organization_schedule_settings",
+        "position": 2,
+        "column": "enabled",
+        "type": "boolean",
+        "required": true,
+        "default": "false"
+      },
+      {
         "name": "organization_setup_checklists",
         "position": 1,
         "column": "organization_id",
@@ -2677,6 +2821,14 @@
         "name": "organization_setup_checklists",
         "position": 7,
         "column": "skipped_fees",
+        "type": "boolean",
+        "required": true,
+        "default": "false"
+      },
+      {
+        "name": "organization_setup_checklists",
+        "position": 8,
+        "column": "skipped_schedule",
         "type": "boolean",
         "required": true,
         "default": "false"
@@ -3690,6 +3842,14 @@
         "default": "now()"
       },
       {
+        "name": "sites",
+        "position": 7,
+        "column": "cash_closing_time",
+        "type": "time without time zone",
+        "required": true,
+        "default": "'06:00:00'::time without time zone"
+      },
+      {
         "name": "staff_memberships",
         "position": 1,
         "column": "id",
@@ -3912,6 +4072,134 @@
         "type": "integer",
         "required": true,
         "default": "1"
+      },
+      {
+        "name": "staff_schedule_exceptions",
+        "position": 1,
+        "column": "organization_id",
+        "type": "uuid",
+        "required": true,
+        "default": null
+      },
+      {
+        "name": "staff_schedule_exceptions",
+        "position": 2,
+        "column": "series_id",
+        "type": "uuid",
+        "required": true,
+        "default": null
+      },
+      {
+        "name": "staff_schedule_exceptions",
+        "position": 3,
+        "column": "day",
+        "type": "date",
+        "required": true,
+        "default": null
+      },
+      {
+        "name": "staff_schedule_exceptions",
+        "position": 4,
+        "column": "start_time",
+        "type": "time without time zone",
+        "required": false,
+        "default": null
+      },
+      {
+        "name": "staff_schedule_exceptions",
+        "position": 5,
+        "column": "end_time",
+        "type": "time without time zone",
+        "required": false,
+        "default": null
+      },
+      {
+        "name": "staff_schedule_exceptions",
+        "position": 6,
+        "column": "cancelled",
+        "type": "boolean",
+        "required": true,
+        "default": "false"
+      },
+      {
+        "name": "staff_schedule_shifts",
+        "position": 1,
+        "column": "id",
+        "type": "uuid",
+        "required": true,
+        "default": null
+      },
+      {
+        "name": "staff_schedule_shifts",
+        "position": 2,
+        "column": "organization_id",
+        "type": "uuid",
+        "required": true,
+        "default": null
+      },
+      {
+        "name": "staff_schedule_shifts",
+        "position": 3,
+        "column": "site_id",
+        "type": "uuid",
+        "required": true,
+        "default": null
+      },
+      {
+        "name": "staff_schedule_shifts",
+        "position": 4,
+        "column": "staff_membership_id",
+        "type": "uuid",
+        "required": true,
+        "default": null
+      },
+      {
+        "name": "staff_schedule_shifts",
+        "position": 5,
+        "column": "series_id",
+        "type": "uuid",
+        "required": true,
+        "default": null
+      },
+      {
+        "name": "staff_schedule_shifts",
+        "position": 6,
+        "column": "first_day",
+        "type": "date",
+        "required": true,
+        "default": null
+      },
+      {
+        "name": "staff_schedule_shifts",
+        "position": 7,
+        "column": "last_day",
+        "type": "date",
+        "required": false,
+        "default": null
+      },
+      {
+        "name": "staff_schedule_shifts",
+        "position": 8,
+        "column": "start_time",
+        "type": "time without time zone",
+        "required": true,
+        "default": null
+      },
+      {
+        "name": "staff_schedule_shifts",
+        "position": 9,
+        "column": "end_time",
+        "type": "time without time zone",
+        "required": true,
+        "default": null
+      },
+      {
+        "name": "staff_schedule_shifts",
+        "position": 10,
+        "column": "staff_name",
+        "type": "text",
+        "required": true,
+        "default": null
       }
     ],
     "constraints": [
@@ -4292,6 +4580,11 @@
       },
       {
         "name": "cash_sessions",
+        "constraint_name": "cash_exceptional_count_check",
+        "definition": "CHECK ((((counted_by_auth_user_id IS NULL) OR (counted_at IS NOT NULL)) AND ((exceptional_reason IS NULL) OR (closed_at IS NOT NULL))))"
+      },
+      {
+        "name": "cash_sessions",
         "constraint_name": "cash_sessions_check",
         "definition": "CHECK ((((counted_at IS NULL) AND (counted_minor IS NULL) AND (expected_minor IS NULL) AND (closed_at IS NULL) AND (note IS NULL)) OR ((counted_at IS NOT NULL) AND (counted_minor IS NOT NULL) AND (expected_minor IS NOT NULL))))"
       },
@@ -4302,8 +4595,18 @@
       },
       {
         "name": "cash_sessions",
+        "constraint_name": "cash_sessions_counted_by_auth_user_id_fkey",
+        "definition": "FOREIGN KEY (counted_by_auth_user_id) REFERENCES auth.users(id) ON DELETE RESTRICT"
+      },
+      {
+        "name": "cash_sessions",
         "constraint_name": "cash_sessions_counted_minor_check",
         "definition": "CHECK ((counted_minor >= 0))"
+      },
+      {
+        "name": "cash_sessions",
+        "constraint_name": "cash_sessions_exceptional_reason_check",
+        "definition": "CHECK (((exceptional_reason IS NULL) OR ((length(btrim(exceptional_reason)) >= 1) AND (length(btrim(exceptional_reason)) <= 500))))"
       },
       {
         "name": "cash_sessions",
@@ -4504,6 +4807,66 @@
         "name": "gym_subscriptions",
         "constraint_name": "gym_subscriptions_trial_end_check",
         "definition": "CHECK (((NOT is_trial) OR (ends_at IS NOT NULL)))"
+      },
+      {
+        "name": "member_answers",
+        "constraint_name": "member_answers_actor_auth_user_id_fkey",
+        "definition": "FOREIGN KEY (actor_auth_user_id) REFERENCES auth.users(id) ON DELETE RESTRICT"
+      },
+      {
+        "name": "member_answers",
+        "constraint_name": "member_answers_answer_check",
+        "definition": "CHECK ((answer = ANY (ARRAY['will_pay'::text, 'returns_soon'::text, 'not_returning'::text])))"
+      },
+      {
+        "name": "member_answers",
+        "constraint_name": "member_answers_archive_event_id_fkey",
+        "definition": "FOREIGN KEY (archive_event_id) REFERENCES app.member_archive_events(id) ON DELETE RESTRICT"
+      },
+      {
+        "name": "member_answers",
+        "constraint_name": "member_answers_archive_event_id_key",
+        "definition": "UNIQUE (archive_event_id)"
+      },
+      {
+        "name": "member_answers",
+        "constraint_name": "member_answers_check",
+        "definition": "CHECK (((answer = 'not_returning'::text) OR ((reason IS NULL) AND (state = 'recorded'::text))))"
+      },
+      {
+        "name": "member_answers",
+        "constraint_name": "member_answers_check1",
+        "definition": "CHECK (((state = 'departed'::text) = (archive_event_id IS NOT NULL)))"
+      },
+      {
+        "name": "member_answers",
+        "constraint_name": "member_answers_note_check",
+        "definition": "CHECK ((char_length(note) <= 500))"
+      },
+      {
+        "name": "member_answers",
+        "constraint_name": "member_answers_organization_id_customer_id_fkey",
+        "definition": "FOREIGN KEY (organization_id, customer_id) REFERENCES app.customers(organization_id, id) ON DELETE RESTRICT"
+      },
+      {
+        "name": "member_answers",
+        "constraint_name": "member_answers_organization_id_site_id_fkey",
+        "definition": "FOREIGN KEY (organization_id, site_id) REFERENCES app.sites(organization_id, id) ON DELETE RESTRICT"
+      },
+      {
+        "name": "member_answers",
+        "constraint_name": "member_answers_pkey",
+        "definition": "PRIMARY KEY (id)"
+      },
+      {
+        "name": "member_answers",
+        "constraint_name": "member_answers_reason_check",
+        "definition": "CHECK ((reason = ANY (ARRAY['price'::text, 'moved'::text, 'no_time'::text, 'other_gym'::text, 'personal'::text, 'other'::text])))"
+      },
+      {
+        "name": "member_answers",
+        "constraint_name": "member_answers_state_check",
+        "definition": "CHECK ((state = ANY (ARRAY['recorded'::text, 'pending'::text, 'dismissed'::text, 'departed'::text])))"
       },
       {
         "name": "member_archive_events",
@@ -5146,6 +5509,16 @@
         "definition": "PRIMARY KEY (organization_id, message, language)"
       },
       {
+        "name": "organization_schedule_settings",
+        "constraint_name": "organization_schedule_settings_organization_id_fkey",
+        "definition": "FOREIGN KEY (organization_id) REFERENCES app.organizations(id) ON DELETE CASCADE"
+      },
+      {
+        "name": "organization_schedule_settings",
+        "constraint_name": "organization_schedule_settings_pkey",
+        "definition": "PRIMARY KEY (organization_id)"
+      },
+      {
         "name": "organization_setup_checklists",
         "constraint_name": "organization_setup_checklists_organization_fkey",
         "definition": "FOREIGN KEY (organization_id) REFERENCES app.organizations(id) ON DELETE CASCADE"
@@ -5422,6 +5795,11 @@
       },
       {
         "name": "site_assignments",
+        "constraint_name": "cash_return_site_access_trigger",
+        "definition": "TRIGGER DEFERRABLE INITIALLY DEFERRED"
+      },
+      {
+        "name": "site_assignments",
         "constraint_name": "site_assignments_membership_fk",
         "definition": "FOREIGN KEY (organization_id, staff_membership_id) REFERENCES app.staff_memberships(organization_id, id) ON DELETE CASCADE"
       },
@@ -5602,6 +5980,11 @@
       },
       {
         "name": "staff_memberships",
+        "constraint_name": "cash_return_staff_access_trigger",
+        "definition": "TRIGGER DEFERRABLE INITIALLY DEFERRED"
+      },
+      {
+        "name": "staff_memberships",
         "constraint_name": "staff_memberships_assignment_revision_check",
         "definition": "CHECK ((assignment_revision > 0))"
       },
@@ -5682,8 +6065,13 @@
       },
       {
         "name": "staff_role_permissions",
+        "constraint_name": "cash_return_permission_access_trigger",
+        "definition": "TRIGGER DEFERRABLE INITIALLY DEFERRED"
+      },
+      {
+        "name": "staff_role_permissions",
         "constraint_name": "staff_role_permissions_key_check",
-        "definition": "CHECK ((permission_key = ANY (ARRAY['members.read'::text, 'members.create'::text, 'members.update'::text, 'members.move'::text, 'members.archive'::text, 'plans.read'::text, 'memberships.read'::text, 'memberships.create'::text, 'memberships.update'::text, 'periods.read'::text, 'periods.generate'::text, 'payments.read'::text, 'payments.collect'::text, 'payments.price.change'::text, 'payments.summary.read'::text, 'closures.manage'::text, 'receipts.find'::text, 'cash.handover.read'::text])))"
+        "definition": "CHECK ((permission_key = ANY (ARRAY['members.read'::text, 'members.create'::text, 'members.update'::text, 'members.move'::text, 'members.archive'::text, 'plans.read'::text, 'memberships.read'::text, 'memberships.create'::text, 'memberships.update'::text, 'periods.read'::text, 'periods.generate'::text, 'payments.read'::text, 'payments.collect'::text, 'payments.price.change'::text, 'payments.summary.read'::text, 'closures.manage'::text, 'receipts.find'::text, 'schedule.read'::text, 'schedule.edit'::text, 'cash.handover.read'::text])))"
       },
       {
         "name": "staff_role_permissions",
@@ -5729,6 +6117,51 @@
         "name": "staff_roles",
         "constraint_name": "staff_roles_reserved_name_check",
         "definition": "CHECK ((lower(btrim((name)::text)) <> ALL (ARRAY['owner'::text, 'platform_admin'::text])))"
+      },
+      {
+        "name": "staff_schedule_exceptions",
+        "constraint_name": "staff_schedule_exceptions_check",
+        "definition": "CHECK (((cancelled AND (start_time IS NULL) AND (end_time IS NULL)) OR ((NOT cancelled) AND (start_time IS NOT NULL) AND (end_time IS NOT NULL) AND (start_time <> end_time) AND (start_time < '24:00:00'::time without time zone) AND (end_time < '24:00:00'::time without time zone))))"
+      },
+      {
+        "name": "staff_schedule_exceptions",
+        "constraint_name": "staff_schedule_exceptions_pkey",
+        "definition": "PRIMARY KEY (organization_id, series_id, day)"
+      },
+      {
+        "name": "staff_schedule_shifts",
+        "constraint_name": "staff_schedule_shifts_check",
+        "definition": "CHECK (((last_day IS NULL) OR (last_day >= first_day)))"
+      },
+      {
+        "name": "staff_schedule_shifts",
+        "constraint_name": "staff_schedule_shifts_check1",
+        "definition": "CHECK (((start_time <> end_time) AND (start_time < '24:00:00'::time without time zone) AND (end_time < '24:00:00'::time without time zone)))"
+      },
+      {
+        "name": "staff_schedule_shifts",
+        "constraint_name": "staff_schedule_shifts_organization_id_id_key",
+        "definition": "UNIQUE (organization_id, id)"
+      },
+      {
+        "name": "staff_schedule_shifts",
+        "constraint_name": "staff_schedule_shifts_organization_id_site_id_fkey",
+        "definition": "FOREIGN KEY (organization_id, site_id) REFERENCES app.sites(organization_id, id) ON DELETE RESTRICT"
+      },
+      {
+        "name": "staff_schedule_shifts",
+        "constraint_name": "staff_schedule_shifts_organization_id_staff_membership_id_fkey",
+        "definition": "FOREIGN KEY (organization_id, staff_membership_id) REFERENCES app.staff_memberships(organization_id, id) ON DELETE RESTRICT"
+      },
+      {
+        "name": "staff_schedule_shifts",
+        "constraint_name": "staff_schedule_shifts_pkey",
+        "definition": "PRIMARY KEY (id)"
+      },
+      {
+        "name": "staff_schedule_shifts",
+        "constraint_name": "staff_schedule_shifts_staff_name_check",
+        "definition": "CHECK (((char_length(staff_name) >= 1) AND (char_length(staff_name) <= 201)))"
       }
     ],
     "indexes": [
@@ -5939,6 +6372,16 @@
       },
       {
         "name": "cash_sessions",
+        "index_name": "cash_session_counter_idx",
+        "definition": "CREATE INDEX cash_session_counter_idx ON app.cash_sessions USING btree (counted_by_auth_user_id)"
+      },
+      {
+        "name": "cash_sessions",
+        "index_name": "cash_session_unclosed_site_idx",
+        "definition": "CREATE INDEX cash_session_unclosed_site_idx ON app.cash_sessions USING btree (organization_id, site_id, opened_at, id) WHERE (closed_at IS NULL)"
+      },
+      {
+        "name": "cash_sessions",
         "index_name": "cash_sessions_closed_site_idx",
         "definition": "CREATE INDEX cash_sessions_closed_site_idx ON app.cash_sessions USING btree (organization_id, site_id, opened_at DESC, id DESC) WHERE (closed_at IS NOT NULL)"
       },
@@ -6071,6 +6514,36 @@
         "name": "gym_subscriptions",
         "index_name": "gym_subscriptions_plan_idx",
         "definition": "CREATE INDEX gym_subscriptions_plan_idx ON app.gym_subscriptions USING btree (plan_id)"
+      },
+      {
+        "name": "member_answers",
+        "index_name": "member_answers_archive_event_id_key",
+        "definition": "CREATE UNIQUE INDEX member_answers_archive_event_id_key ON app.member_answers USING btree (archive_event_id)"
+      },
+      {
+        "name": "member_answers",
+        "index_name": "member_answers_departures_idx",
+        "definition": "CREATE INDEX member_answers_departures_idx ON app.member_answers USING btree (organization_id, archive_event_id) WHERE (state = 'departed'::text)"
+      },
+      {
+        "name": "member_answers",
+        "index_name": "member_answers_latest_idx",
+        "definition": "CREATE INDEX member_answers_latest_idx ON app.member_answers USING btree (organization_id, customer_id, created_at DESC, id DESC)"
+      },
+      {
+        "name": "member_answers",
+        "index_name": "member_answers_pending_idx",
+        "definition": "CREATE UNIQUE INDEX member_answers_pending_idx ON app.member_answers USING btree (organization_id, customer_id) WHERE (state = 'pending'::text)"
+      },
+      {
+        "name": "member_answers",
+        "index_name": "member_answers_pkey",
+        "definition": "CREATE UNIQUE INDEX member_answers_pkey ON app.member_answers USING btree (id)"
+      },
+      {
+        "name": "member_answers",
+        "index_name": "member_answers_site_idx",
+        "definition": "CREATE INDEX member_answers_site_idx ON app.member_answers USING btree (organization_id, site_id, customer_id)"
       },
       {
         "name": "member_archive_events",
@@ -6226,6 +6699,11 @@
         "name": "member_site_moves",
         "index_name": "member_site_moves_pkey",
         "definition": "CREATE UNIQUE INDEX member_site_moves_pkey ON app.member_site_moves USING btree (id)"
+      },
+      {
+        "name": "membership_periods",
+        "index_name": "membership_periods_answer_priority_idx",
+        "definition": "CREATE INDEX membership_periods_answer_priority_idx ON app.membership_periods USING btree (organization_id, customer_id, created_at) WHERE (origin = 'unpaid'::text)"
       },
       {
         "name": "membership_periods",
@@ -6386,6 +6864,11 @@
         "name": "organization_message_texts",
         "index_name": "organization_message_texts_pkey",
         "definition": "CREATE UNIQUE INDEX organization_message_texts_pkey ON app.organization_message_texts USING btree (organization_id, message, language)"
+      },
+      {
+        "name": "organization_schedule_settings",
+        "index_name": "organization_schedule_settings_pkey",
+        "definition": "CREATE UNIQUE INDEX organization_schedule_settings_pkey ON app.organization_schedule_settings USING btree (organization_id)"
       },
       {
         "name": "organization_setup_checklists",
@@ -6761,6 +7244,41 @@
         "name": "staff_roles",
         "index_name": "staff_roles_pkey",
         "definition": "CREATE UNIQUE INDEX staff_roles_pkey ON app.staff_roles USING btree (id)"
+      },
+      {
+        "name": "staff_schedule_exceptions",
+        "index_name": "staff_schedule_exception_day_idx",
+        "definition": "CREATE INDEX staff_schedule_exception_day_idx ON app.staff_schedule_exceptions USING btree (organization_id, day)"
+      },
+      {
+        "name": "staff_schedule_exceptions",
+        "index_name": "staff_schedule_exceptions_pkey",
+        "definition": "CREATE UNIQUE INDEX staff_schedule_exceptions_pkey ON app.staff_schedule_exceptions USING btree (organization_id, series_id, day)"
+      },
+      {
+        "name": "staff_schedule_shifts",
+        "index_name": "staff_schedule_current_idx",
+        "definition": "CREATE INDEX staff_schedule_current_idx ON app.staff_schedule_shifts USING btree (organization_id, last_day, first_day)"
+      },
+      {
+        "name": "staff_schedule_shifts",
+        "index_name": "staff_schedule_shifts_organization_id_id_key",
+        "definition": "CREATE UNIQUE INDEX staff_schedule_shifts_organization_id_id_key ON app.staff_schedule_shifts USING btree (organization_id, id)"
+      },
+      {
+        "name": "staff_schedule_shifts",
+        "index_name": "staff_schedule_shifts_pkey",
+        "definition": "CREATE UNIQUE INDEX staff_schedule_shifts_pkey ON app.staff_schedule_shifts USING btree (id)"
+      },
+      {
+        "name": "staff_schedule_shifts",
+        "index_name": "staff_schedule_staff_week_idx",
+        "definition": "CREATE INDEX staff_schedule_staff_week_idx ON app.staff_schedule_shifts USING btree (organization_id, staff_membership_id, first_day, last_day)"
+      },
+      {
+        "name": "staff_schedule_shifts",
+        "index_name": "staff_schedule_unique_segment_idx",
+        "definition": "CREATE UNIQUE INDEX staff_schedule_unique_segment_idx ON app.staff_schedule_shifts USING btree (organization_id, series_id, first_day)"
       }
     ]
   },
@@ -10904,6 +11422,19 @@
         "runtime_execute": true
       },
       {
+        "name": "cash_closing_deadline",
+        "arguments": "p_opened_at timestamp with time zone, p_zone text, p_time time without time zone",
+        "returns": "timestamp with time zone",
+        "source": "\n  SELECT (CASE WHEN (p_opened_at AT TIME ZONE p_zone)::time < p_time\n    THEN (p_opened_at AT TIME ZONE p_zone)::date+p_time\n    ELSE (p_opened_at AT TIME ZONE p_zone)::date+1+p_time END) AT TIME ZONE p_zone\n",
+        "language": "sql",
+        "security_definer": false,
+        "configuration": [
+          "search_path=pg_catalog"
+        ],
+        "runtime_owned": false,
+        "runtime_execute": false
+      },
+      {
         "name": "cash_drawer_return_list",
         "arguments": "p_organization_id uuid, p_site_id uuid",
         "returns": "jsonb",
@@ -10917,10 +11448,23 @@
         "runtime_execute": true
       },
       {
+        "name": "cash_exceptional_closing",
+        "arguments": "p_organization_id uuid, p_session_id uuid, p_action text, p_amount bigint, p_reason text",
+        "returns": "jsonb",
+        "source": "\nDECLARE actor uuid:=NULLIF(current_setting('gymtrack.auth_user_id',true),'')::uuid; s app.cash_sessions%ROWTYPE; expected bigint;\nBEGIN\n  IF actor IS NULL OR NOT private.credential_gate_allows_business_access() THEN RETURN jsonb_build_object('state','denied'); END IF;\n  PERFORM pg_advisory_xact_lock(hashtextextended(p_organization_id::text,230026));\n  IF NOT private.cash_session_is_owner(p_organization_id,actor) THEN RETURN jsonb_build_object('state','denied'); END IF;\n  SELECT * INTO s FROM app.cash_sessions WHERE organization_id=p_organization_id AND id=p_session_id FOR UPDATE;\n  IF NOT FOUND OR s.person_auth_user_id=actor THEN RETURN jsonb_build_object('state','denied'); END IF;\n  IF p_action='count' THEN\n    IF p_amount IS NULL OR p_amount<0 OR p_reason IS NOT NULL THEN RETURN jsonb_build_object('state','conflict'); END IF;\n    IF s.counted_by_auth_user_id=actor AND s.counted_minor=p_amount THEN RETURN private.cash_session_result(s); END IF;\n    IF s.closed_at IS NOT NULL OR s.counted_at IS NOT NULL OR private.cash_session_can_collect(p_organization_id,s.site_id,s.person_auth_user_id)\n      THEN RETURN jsonb_build_object('state','conflict'); END IF;\n    expected:=private.cash_session_balance(p_organization_id,s.id);\n    UPDATE app.cash_sessions SET counted_by_auth_user_id=actor,counted_minor=p_amount,expected_minor=expected,counted_at=clock_timestamp()\n      WHERE organization_id=p_organization_id AND id=s.id RETURNING * INTO s;\n    INSERT INTO private.audit_events(id,actor_auth_user_id,event_type,organization_id,resource_type,resource_id,metadata,history_category,site_id)\n      VALUES(gen_random_uuid(),actor,'cash.exceptional.counted',p_organization_id,'cash_session',s.id,jsonb_build_object('amountMinor',p_amount::text),'payment',s.site_id);\n    IF p_amount<>expected THEN\n      PERFORM private.add_staff_notification(p_organization_id,NULL,NULL,'cash.handover.difference:'||s.id::text,\n        'Un écart a été constaté lors du comptage exceptionnel d’une caisse.',\n        '/dashboard/cash-sessions?organization='||p_organization_id::text||'&site='||s.site_id::text||'&view=handover');\n    END IF;\n  ELSIF p_action='close' THEN\n    IF p_reason IS NULL OR length(btrim(p_reason)) NOT BETWEEN 1 AND 500 OR p_amount IS NOT NULL OR s.counted_at IS NULL\n      THEN RETURN jsonb_build_object('state','conflict'); END IF;\n    IF s.closed_at IS NOT NULL THEN\n      IF s.exceptional_reason=btrim(p_reason) THEN RETURN private.cash_session_result(s); END IF;\n      RETURN jsonb_build_object('state','conflict');\n    END IF;\n    IF s.counted_by_auth_user_id IS NULL AND private.cash_session_can_collect(p_organization_id,s.site_id,s.person_auth_user_id)\n      THEN RETURN jsonb_build_object('state','conflict'); END IF;\n    UPDATE app.cash_sessions SET exceptional_reason=btrim(p_reason),note=btrim(p_reason),closed_at=clock_timestamp()\n      WHERE organization_id=p_organization_id AND id=s.id RETURNING * INTO s;\n    INSERT INTO private.audit_events(id,actor_auth_user_id,event_type,organization_id,resource_type,resource_id,metadata,history_category,site_id)\n      VALUES(gen_random_uuid(),actor,'cash.exceptional.closed',p_organization_id,'cash_session',s.id,'{}','payment',s.site_id);\n  ELSE RETURN jsonb_build_object('state','conflict');\n  END IF;\n  RETURN private.cash_session_result(s);\nEND\n",
+        "language": "plpgsql",
+        "security_definer": true,
+        "configuration": [
+          "search_path=pg_catalog"
+        ],
+        "runtime_owned": false,
+        "runtime_execute": true
+      },
+      {
         "name": "cash_handover_command",
         "arguments": "p_organization_id uuid, p_session_id uuid, p_request_id uuid, p_round integer, p_action text, p_amount bigint, p_note text",
         "returns": "jsonb",
-        "source": "\nDECLARE actor uuid:=NULLIF(current_setting('gymtrack.auth_user_id',true),'')::uuid;\n  s app.cash_sessions%ROWTYPE; last app.cash_handover_events%ROWTYPE; previous app.cash_handover_events%ROWTYPE;\n  count_event app.cash_handover_events%ROWTYPE; current_round integer; saved_round integer;\n  counted bigint; expected bigint; written_note text;\nBEGIN\n  IF actor IS NULL OR NOT private.credential_gate_allows_business_access() THEN RETURN jsonb_build_object('state','denied'); END IF;\n  PERFORM pg_advisory_xact_lock(hashtextextended(p_organization_id::text,230026));\n  SELECT * INTO s FROM app.cash_sessions WHERE organization_id=p_organization_id AND id=p_session_id AND closed_at IS NOT NULL FOR UPDATE;\n  IF NOT FOUND OR (p_action IN ('confirmed','reopened') AND NOT private.cash_session_is_owner(p_organization_id,actor))\n    OR (p_action IN ('counted','noted') AND (s.person_auth_user_id<>actor OR NOT private.cash_session_can_collect(p_organization_id,s.site_id,actor)))\n    OR p_action IS NULL OR p_action NOT IN ('confirmed','reopened','counted','noted') THEN RETURN jsonb_build_object('state','denied'); END IF;\n  IF p_request_id IS NULL OR p_round IS NULL OR p_round<1 OR p_round>=2147483647\n    OR ((p_action='counted') IS DISTINCT FROM (p_amount IS NOT NULL))\n    OR ((p_action IN ('reopened','noted')) IS DISTINCT FROM (p_note IS NOT NULL)) THEN RETURN jsonb_build_object('state','conflict'); END IF;\n  SELECT * INTO previous FROM app.cash_handover_events WHERE id=p_request_id AND organization_id=p_organization_id;\n  IF FOUND THEN\n    IF previous.actor_auth_user_id=actor AND previous.session_id=s.id AND previous.action=p_action\n      AND previous.round=(CASE WHEN p_action='reopened' THEN p_round+1 ELSE p_round END)\n      AND (p_action<>'counted' OR previous.counted_minor IS NOT DISTINCT FROM p_amount)\n      AND (p_action NOT IN ('reopened','noted') OR previous.note IS NOT DISTINCT FROM btrim(p_note)) THEN\n      RETURN jsonb_build_object('state','saved','id',previous.id);\n    END IF;\n    RETURN jsonb_build_object('state','conflict');\n  END IF;\n  SELECT * INTO last FROM app.cash_handover_events WHERE organization_id=p_organization_id AND session_id=s.id ORDER BY round DESC,CASE action WHEN 'confirmed' THEN 4 WHEN 'noted' THEN 3 WHEN 'counted' THEN 2 ELSE 1 END DESC LIMIT 1;\n  current_round:=COALESCE(last.round,1);\n  IF current_round<>p_round THEN RETURN jsonb_build_object('state','conflict'); END IF;\n  saved_round:=current_round;\n  IF p_action='reopened' THEN\n    IF last.action IS DISTINCT FROM 'confirmed' OR p_note IS NULL OR length(btrim(p_note)) NOT BETWEEN 1 AND 500 OR p_amount IS NOT NULL THEN RETURN jsonb_build_object('state','conflict'); END IF;\n    saved_round:=current_round+1; written_note:=btrim(p_note);\n  ELSIF p_action='counted' THEN\n    IF last.action IS DISTINCT FROM 'reopened' OR p_amount IS NULL OR p_amount<0 OR p_note IS NOT NULL THEN RETURN jsonb_build_object('state','conflict'); END IF;\n    counted:=p_amount; expected:=s.expected_minor;\n  ELSIF p_action='noted' THEN\n    IF last.action IS DISTINCT FROM 'counted' OR last.counted_minor=last.expected_minor OR p_amount IS NOT NULL OR p_note IS NULL OR length(btrim(p_note)) NOT BETWEEN 1 AND 500 THEN RETURN jsonb_build_object('state','conflict'); END IF;\n    written_note:=btrim(p_note);\n  ELSE\n    IF p_amount IS NOT NULL OR p_note IS NOT NULL THEN RETURN jsonb_build_object('state','conflict'); END IF;\n    IF last.id IS NULL THEN counted:=s.counted_minor; expected:=s.expected_minor; written_note:=s.note;\n    ELSIF last.action IN ('counted','noted') THEN\n      SELECT * INTO count_event FROM app.cash_handover_events WHERE organization_id=p_organization_id AND session_id=s.id AND round=current_round AND action='counted';\n      IF NOT FOUND OR (count_event.counted_minor<>count_event.expected_minor AND last.action<>'noted') THEN RETURN jsonb_build_object('state','conflict'); END IF;\n      counted:=count_event.counted_minor; expected:=count_event.expected_minor; written_note:=last.note;\n    ELSE RETURN jsonb_build_object('state','conflict'); END IF;\n  END IF;\n  INSERT INTO app.cash_handover_events(id,organization_id,session_id,round,action,actor_auth_user_id,counted_minor,expected_minor,note)\n    VALUES(p_request_id,p_organization_id,s.id,saved_round,p_action,actor,counted,expected,written_note);\n  INSERT INTO private.audit_events(id,actor_auth_user_id,event_type,organization_id,resource_type,resource_id,metadata,history_category,site_id)\n    VALUES(gen_random_uuid(),actor,'cash.handover.'||p_action,p_organization_id,'cash_session',s.id,jsonb_build_object('round',saved_round),'payment',s.site_id);\n  IF p_action='counted' AND counted<>expected THEN\n    PERFORM private.add_staff_notification(p_organization_id,\n      ARRAY(SELECT id FROM app.staff_memberships WHERE organization_id=p_organization_id AND role='owner' AND revoked_at IS NULL),\n      NULL,'cash.handover.difference:'||s.id::text,'Un écart a été constaté lors du comptage d’une caisse.',\n      '/dashboard/cash-sessions?organization='||p_organization_id::text||'&site='||s.site_id::text||'&view=handover');\n  END IF;\n  RETURN jsonb_build_object('state','saved','id',p_request_id);\nEND\n",
+        "source": "\nDECLARE actor uuid:=NULLIF(current_setting('gymtrack.auth_user_id',true),'')::uuid;\n  s app.cash_sessions%ROWTYPE; last app.cash_handover_events%ROWTYPE; previous app.cash_handover_events%ROWTYPE;\n  count_event app.cash_handover_events%ROWTYPE; current_round integer; saved_round integer;\n  counted bigint; expected bigint; written_note text;\nBEGIN\n  IF actor IS NULL OR NOT private.credential_gate_allows_business_access() THEN RETURN jsonb_build_object('state','denied'); END IF;\n  PERFORM pg_advisory_xact_lock(hashtextextended(p_organization_id::text,230026));\n  SELECT * INTO s FROM app.cash_sessions WHERE organization_id=p_organization_id AND id=p_session_id AND closed_at IS NOT NULL FOR UPDATE;\n  IF NOT FOUND OR (p_action IN ('confirmed','reopened') AND NOT private.cash_session_is_owner(p_organization_id,actor))\n    OR (p_action IN ('counted','noted') AND NOT CASE WHEN private.cash_session_can_collect(p_organization_id,s.site_id,s.person_auth_user_id)\n      THEN s.person_auth_user_id=actor ELSE private.cash_session_is_owner(p_organization_id,actor) END)\n    OR p_action IS NULL OR p_action NOT IN ('confirmed','reopened','counted','noted') THEN RETURN jsonb_build_object('state','denied'); END IF;\n  IF p_request_id IS NULL OR p_round IS NULL OR p_round<1 OR p_round>=2147483647\n    OR ((p_action='counted') IS DISTINCT FROM (p_amount IS NOT NULL))\n    OR ((p_action IN ('reopened','noted')) IS DISTINCT FROM (p_note IS NOT NULL)) THEN RETURN jsonb_build_object('state','conflict'); END IF;\n  SELECT * INTO previous FROM app.cash_handover_events WHERE id=p_request_id AND organization_id=p_organization_id;\n  IF FOUND THEN\n    IF previous.actor_auth_user_id=actor AND previous.session_id=s.id AND previous.action=p_action\n      AND previous.round=(CASE WHEN p_action='reopened' THEN p_round+1 ELSE p_round END)\n      AND (p_action<>'counted' OR previous.counted_minor IS NOT DISTINCT FROM p_amount)\n      AND (p_action NOT IN ('reopened','noted') OR previous.note IS NOT DISTINCT FROM btrim(p_note)) THEN\n      RETURN jsonb_build_object('state','saved','id',previous.id);\n    END IF;\n    RETURN jsonb_build_object('state','conflict');\n  END IF;\n  SELECT * INTO last FROM app.cash_handover_events WHERE organization_id=p_organization_id AND session_id=s.id ORDER BY round DESC,CASE action WHEN 'confirmed' THEN 4 WHEN 'noted' THEN 3 WHEN 'counted' THEN 2 ELSE 1 END DESC LIMIT 1;\n  current_round:=COALESCE(last.round,1);\n  IF current_round<>p_round THEN RETURN jsonb_build_object('state','conflict'); END IF;\n  saved_round:=current_round;\n  IF p_action='reopened' THEN\n    IF last.action IS DISTINCT FROM 'confirmed' OR p_note IS NULL OR length(btrim(p_note)) NOT BETWEEN 1 AND 500 OR p_amount IS NOT NULL THEN RETURN jsonb_build_object('state','conflict'); END IF;\n    saved_round:=current_round+1; written_note:=btrim(p_note);\n  ELSIF p_action='counted' THEN\n    IF last.action IS DISTINCT FROM 'reopened' OR p_amount IS NULL OR p_amount<0 OR p_note IS NOT NULL THEN RETURN jsonb_build_object('state','conflict'); END IF;\n    counted:=p_amount; expected:=s.expected_minor;\n  ELSIF p_action='noted' THEN\n    IF last.action IS DISTINCT FROM 'counted' OR last.counted_minor=last.expected_minor OR p_amount IS NOT NULL OR p_note IS NULL OR length(btrim(p_note)) NOT BETWEEN 1 AND 500 THEN RETURN jsonb_build_object('state','conflict'); END IF;\n    written_note:=btrim(p_note);\n  ELSE\n    IF p_amount IS NOT NULL OR p_note IS NOT NULL THEN RETURN jsonb_build_object('state','conflict'); END IF;\n    IF last.id IS NULL THEN counted:=s.counted_minor; expected:=s.expected_minor; written_note:=s.note;\n    ELSIF last.action IN ('counted','noted') THEN\n      SELECT * INTO count_event FROM app.cash_handover_events WHERE organization_id=p_organization_id AND session_id=s.id AND round=current_round AND action='counted';\n      IF NOT FOUND OR (count_event.counted_minor<>count_event.expected_minor AND last.action<>'noted') THEN RETURN jsonb_build_object('state','conflict'); END IF;\n      counted:=count_event.counted_minor; expected:=count_event.expected_minor; written_note:=last.note;\n    ELSE RETURN jsonb_build_object('state','conflict'); END IF;\n  END IF;\n  INSERT INTO app.cash_handover_events(id,organization_id,session_id,round,action,actor_auth_user_id,counted_minor,expected_minor,note)\n    VALUES(p_request_id,p_organization_id,s.id,saved_round,p_action,actor,counted,expected,written_note);\n  INSERT INTO private.audit_events(id,actor_auth_user_id,event_type,organization_id,resource_type,resource_id,metadata,history_category,site_id)\n    VALUES(gen_random_uuid(),actor,'cash.handover.'||p_action,p_organization_id,'cash_session',s.id,jsonb_build_object('round',saved_round),'payment',s.site_id);\n  IF p_action='counted' AND counted<>expected THEN\n    PERFORM private.add_staff_notification(p_organization_id,\n      ARRAY(SELECT id FROM app.staff_memberships WHERE organization_id=p_organization_id AND role='owner' AND revoked_at IS NULL),\n      NULL,'cash.handover.difference:'||s.id::text,'Un écart a été constaté lors du comptage d’une caisse.',\n      '/dashboard/cash-sessions?organization='||p_organization_id::text||'&site='||s.site_id::text||'&view=handover');\n  END IF;\n  RETURN jsonb_build_object('state','saved','id',p_request_id);\nEND\n",
         "language": "plpgsql",
         "security_definer": true,
         "configuration": [
@@ -10946,7 +11490,46 @@
         "name": "cash_handover_list",
         "arguments": "p_organization_id uuid, p_site_id uuid, p_before uuid, p_status text, p_allow_other boolean",
         "returns": "jsonb",
-        "source": "\nDECLARE actor uuid:=NULLIF(current_setting('gymtrack.auth_user_id',true),'')::uuid;\n  owner boolean; other_allowed boolean; own_allowed boolean; items jsonb;\nBEGIN\n  IF actor IS NULL OR NOT private.credential_gate_allows_business_access()\n    OR p_status IS NULL OR p_status NOT IN ('all','awaiting','confirmed','reopened') THEN RETURN jsonb_build_object('state','denied'); END IF;\n  owner:=private.cash_session_is_owner(p_organization_id,actor);\n  own_allowed:=private.cash_session_can_collect(p_organization_id,p_site_id,actor);\n  other_allowed:=owner OR (COALESCE(p_allow_other,false) AND EXISTS (\n    SELECT 1 FROM app.staff_memberships m JOIN app.organizations o ON o.id=m.organization_id\n    JOIN app.site_assignments a ON a.organization_id=m.organization_id AND a.staff_membership_id=m.id\n    JOIN app.staff_role_permissions p ON p.staff_role_id=m.custom_role_id\n    WHERE m.organization_id=p_organization_id AND m.auth_user_id=actor AND m.revoked_at IS NULL AND o.status='active'\n      AND a.site_id=p_site_id AND a.revoked_at IS NULL AND p.permission_key='cash.handover.read'));\n  IF NOT owner AND NOT own_allowed AND NOT other_allowed THEN RETURN jsonb_build_object('state','denied'); END IF;\n  IF NOT EXISTS (SELECT 1 FROM app.sites WHERE organization_id=p_organization_id AND id=p_site_id) THEN RETURN jsonb_build_object('state','denied'); END IF;\n  IF p_before IS NOT NULL AND NOT EXISTS (SELECT 1 FROM app.cash_sessions WHERE organization_id=p_organization_id AND site_id=p_site_id AND id=p_before\n      AND (other_allowed OR person_auth_user_id=actor) AND closed_at IS NOT NULL) THEN RETURN jsonb_build_object('state','denied'); END IF;\n  WITH selected AS NOT MATERIALIZED (\n    SELECT s.*, COALESCE(last.round,1) AS round,\n      CASE last.action WHEN 'confirmed' THEN 'confirmed' WHEN 'reopened' THEN 'reopened'\n        WHEN 'counted' THEN CASE WHEN last.counted_minor=last.expected_minor THEN 'awaiting' ELSE 'note' END\n        WHEN 'noted' THEN 'awaiting' ELSE 'awaiting' END AS handover_state\n    FROM app.cash_sessions s\n    LEFT JOIN LATERAL (SELECT e.round,e.action,e.counted_minor,e.expected_minor FROM app.cash_handover_events e\n      WHERE e.organization_id=s.organization_id AND e.session_id=s.id ORDER BY e.round DESC,CASE e.action WHEN 'confirmed' THEN 4 WHEN 'noted' THEN 3 WHEN 'counted' THEN 2 ELSE 1 END DESC LIMIT 1) last ON true\n    WHERE s.organization_id=p_organization_id AND s.site_id=p_site_id AND s.closed_at IS NOT NULL\n      AND (other_allowed OR s.person_auth_user_id=actor)\n      AND (p_before IS NULL OR (s.opened_at,s.id)<(SELECT opened_at,id FROM app.cash_sessions WHERE organization_id=p_organization_id AND site_id=p_site_id AND id=p_before))\n  ), page AS (\n    SELECT * FROM selected WHERE p_status='all' OR handover_state=p_status OR (p_status='reopened' AND handover_state='note')\n    ORDER BY opened_at DESC,id DESC LIMIT 26\n  )\n  SELECT COALESCE(jsonb_agg(jsonb_build_object(\n    'id',s.id,'openedAt',s.opened_at,'person',COALESCE(person.display_name,'Personne'),\n    'own',s.person_auth_user_id=actor,'round',s.round,'handoverState',s.handover_state,\n    'openingMinor',s.opening_minor::text,'addedMinor',COALESCE(adjustments.amount,0)::text,'contested',COALESCE(adjustments.contested,false),'contests',COALESCE(contests.items,'[]'::jsonb),\n    'history',jsonb_build_array(jsonb_build_object('round',1,'action','counted','person',COALESCE(person.display_name,'Personne'),\n      'occurredAt',s.counted_at,'countedMinor',s.counted_minor::text,'expectedMinor',s.expected_minor::text,'note',s.note))||COALESCE(events.items,'[]'::jsonb)\n    ) ORDER BY s.opened_at DESC,s.id DESC),'[]'::jsonb) INTO items\n  FROM page s\n  LEFT JOIN LATERAL (SELECT display_name FROM app.staff_memberships WHERE organization_id=s.organization_id AND auth_user_id=s.person_auth_user_id ORDER BY created_at DESC,id DESC LIMIT 1) person ON true\n  LEFT JOIN LATERAL (SELECT sum(a.amount_minor) AS amount,bool_or(a.kind='contested') AS contested FROM app.cash_session_adjustments a WHERE a.organization_id=s.organization_id AND a.session_id=s.id) adjustments ON true\n  LEFT JOIN LATERAL (\n    SELECT jsonb_agg(jsonb_build_object('amountMinor',original.amount_minor::text,'reason',contest.reason)\n      ORDER BY contest.occurred_at,contest.id) AS items\n    FROM app.cash_session_adjustments contest\n    JOIN app.cash_session_adjustments original ON original.organization_id=contest.organization_id AND original.id=contest.related_id\n    WHERE contest.organization_id=s.organization_id AND contest.session_id=s.id AND contest.kind='contested'\n  ) contests ON true\n  LEFT JOIN LATERAL (\n    SELECT jsonb_agg(jsonb_build_object('round',e.round,'action',e.action,'person',COALESCE(author.display_name,'Personne'),\n      'occurredAt',e.occurred_at,'countedMinor',e.counted_minor::text,'expectedMinor',e.expected_minor::text,'note',e.note)\n      ORDER BY e.round,CASE e.action WHEN 'reopened' THEN 1 WHEN 'counted' THEN 2 WHEN 'noted' THEN 3 ELSE 4 END) AS items\n    FROM app.cash_handover_events e\n    LEFT JOIN LATERAL (SELECT display_name FROM app.staff_memberships WHERE organization_id=e.organization_id AND auth_user_id=e.actor_auth_user_id ORDER BY created_at DESC,id DESC LIMIT 1) author ON true\n    WHERE e.organization_id=s.organization_id AND e.session_id=s.id\n  ) events ON true;\n  RETURN jsonb_build_object('state','listed','items',items);\nEND\n",
+        "source": "\nDECLARE actor uuid:=NULLIF(current_setting('gymtrack.auth_user_id',true),'')::uuid;\n  owner boolean; other_allowed boolean; own_allowed boolean; items jsonb;\nBEGIN\n  IF actor IS NULL OR NOT private.credential_gate_allows_business_access()\n    OR p_status IS NULL OR p_status NOT IN ('all','awaiting','confirmed','reopened') THEN RETURN jsonb_build_object('state','denied'); END IF;\n  owner:=private.cash_session_is_owner(p_organization_id,actor);\n  own_allowed:=private.cash_session_can_collect(p_organization_id,p_site_id,actor);\n  other_allowed:=owner OR (COALESCE(p_allow_other,false) AND EXISTS (\n    SELECT 1 FROM app.staff_memberships m JOIN app.organizations o ON o.id=m.organization_id\n    JOIN app.site_assignments a ON a.organization_id=m.organization_id AND a.staff_membership_id=m.id\n    JOIN app.staff_role_permissions p ON p.staff_role_id=m.custom_role_id\n    WHERE m.organization_id=p_organization_id AND m.auth_user_id=actor AND m.revoked_at IS NULL AND o.status='active'\n      AND a.site_id=p_site_id AND a.revoked_at IS NULL AND p.permission_key='cash.handover.read'));\n  IF NOT owner AND NOT own_allowed AND NOT other_allowed THEN RETURN jsonb_build_object('state','denied'); END IF;\n  IF NOT EXISTS (SELECT 1 FROM app.sites WHERE organization_id=p_organization_id AND id=p_site_id) THEN RETURN jsonb_build_object('state','denied'); END IF;\n  IF p_before IS NOT NULL AND NOT EXISTS (SELECT 1 FROM app.cash_sessions WHERE organization_id=p_organization_id AND site_id=p_site_id AND id=p_before\n      AND (other_allowed OR person_auth_user_id=actor) AND closed_at IS NOT NULL) THEN RETURN jsonb_build_object('state','denied'); END IF;\n  WITH selected AS NOT MATERIALIZED (\n    SELECT s.*, COALESCE(last.round,1) AS round,\n      CASE last.action WHEN 'confirmed' THEN 'confirmed' WHEN 'reopened' THEN 'reopened'\n        WHEN 'counted' THEN CASE WHEN last.counted_minor=last.expected_minor THEN 'awaiting' ELSE 'note' END\n        WHEN 'noted' THEN 'awaiting' ELSE 'awaiting' END AS handover_state\n    FROM app.cash_sessions s\n    LEFT JOIN LATERAL (SELECT e.round,e.action,e.counted_minor,e.expected_minor FROM app.cash_handover_events e\n      WHERE e.organization_id=s.organization_id AND e.session_id=s.id ORDER BY e.round DESC,CASE e.action WHEN 'confirmed' THEN 4 WHEN 'noted' THEN 3 WHEN 'counted' THEN 2 ELSE 1 END DESC LIMIT 1) last ON true\n    WHERE s.organization_id=p_organization_id AND s.site_id=p_site_id AND s.closed_at IS NOT NULL\n      AND (other_allowed OR s.person_auth_user_id=actor)\n      AND (p_before IS NULL OR (s.opened_at,s.id)<(SELECT opened_at,id FROM app.cash_sessions WHERE organization_id=p_organization_id AND site_id=p_site_id AND id=p_before))\n  ), page AS (\n    SELECT * FROM selected WHERE p_status='all' OR handover_state=p_status OR (p_status='reopened' AND handover_state='note')\n    ORDER BY opened_at DESC,id DESC LIMIT 26\n  )\n  SELECT COALESCE(jsonb_agg(jsonb_build_object(\n    'id',s.id,'openedAt',s.opened_at,'person',COALESCE(person.display_name,'Personne'),\n    'own',s.person_auth_user_id=actor,'canCount',CASE WHEN private.cash_session_can_collect(p_organization_id,p_site_id,s.person_auth_user_id) THEN s.person_auth_user_id=actor ELSE owner END,'round',s.round,'handoverState',s.handover_state,\n    'openingMinor',s.opening_minor::text,'addedMinor',COALESCE(adjustments.amount,0)::text,'contested',COALESCE(adjustments.contested,false),'contests',COALESCE(contests.items,'[]'::jsonb),'corrections',COALESCE(correction.items,'[]'::jsonb),\n    'history',jsonb_build_array(jsonb_build_object('round',1,'action','counted','person',CASE WHEN s.counted_by_auth_user_id IS NOT NULL THEN COALESCE(counter.display_name,'Propriétaire') ELSE COALESCE(person.display_name,'Personne') END,\n      'occurredAt',s.counted_at,'countedMinor',s.counted_minor::text,'expectedMinor',s.expected_minor::text,'note',COALESCE(s.exceptional_reason,s.note)))||COALESCE(events.items,'[]'::jsonb)\n    ) ORDER BY s.opened_at DESC,s.id DESC),'[]'::jsonb) INTO items\n  FROM page s\n  LEFT JOIN LATERAL (SELECT display_name FROM app.staff_memberships WHERE organization_id=s.organization_id AND auth_user_id=s.person_auth_user_id ORDER BY created_at DESC,id DESC LIMIT 1) person ON true\n  LEFT JOIN LATERAL (SELECT display_name FROM app.staff_memberships WHERE organization_id=s.organization_id AND auth_user_id=s.counted_by_auth_user_id ORDER BY created_at DESC,id DESC LIMIT 1) counter ON true\n  LEFT JOIN LATERAL (SELECT sum(a.amount_minor) AS amount,bool_or(a.kind='contested') AS contested FROM app.cash_session_adjustments a WHERE a.organization_id=s.organization_id AND a.session_id=s.id) adjustments ON true\n  LEFT JOIN LATERAL (\n    SELECT jsonb_agg(jsonb_build_object('amountMinor',original.amount_minor::text,'reason',contest.reason)\n      ORDER BY contest.occurred_at,contest.id) AS items\n    FROM app.cash_session_adjustments contest\n    JOIN app.cash_session_adjustments original ON original.organization_id=contest.organization_id AND original.id=contest.related_id\n    WHERE contest.organization_id=s.organization_id AND contest.session_id=s.id AND contest.kind='contested'\n  ) contests ON true\n  LEFT JOIN LATERAL (\n    SELECT jsonb_agg(jsonb_build_object('paymentId',r.payment_id,'occurredAt',r.reversed_at,'amountMinor',received.amount_minor::text,\n      'returnedMinor',COALESCE(-returned.amount_minor,0)::text,'returnedAt',returned.occurred_at,'source',returned.source)\n      ORDER BY r.reversed_at,r.id) AS items\n    FROM app.cash_session_movements link\n    JOIN app.cash_movements received ON received.organization_id=link.organization_id AND received.id=link.movement_id AND received.kind='received'\n    JOIN app.payment_reversals r ON r.organization_id=received.organization_id AND r.payment_id=received.payment_id\n    LEFT JOIN app.cash_movements returned ON returned.organization_id=r.organization_id AND returned.payment_id=r.payment_id AND returned.kind='returned'\n    WHERE owner AND link.organization_id=s.organization_id AND link.session_id=s.id AND r.reversed_at>=s.counted_at\n  ) correction ON true\n  LEFT JOIN LATERAL (\n    SELECT jsonb_agg(jsonb_build_object('round',e.round,'action',e.action,'person',COALESCE(author.display_name,'Personne'),\n      'occurredAt',e.occurred_at,'countedMinor',e.counted_minor::text,'expectedMinor',e.expected_minor::text,'note',e.note)\n      ORDER BY e.round,CASE e.action WHEN 'reopened' THEN 1 WHEN 'counted' THEN 2 WHEN 'noted' THEN 3 ELSE 4 END) AS items\n    FROM app.cash_handover_events e\n    LEFT JOIN LATERAL (SELECT display_name FROM app.staff_memberships WHERE organization_id=e.organization_id AND auth_user_id=e.actor_auth_user_id ORDER BY created_at DESC,id DESC LIMIT 1) author ON true\n    WHERE e.organization_id=s.organization_id AND e.session_id=s.id\n  ) events ON true;\n  RETURN jsonb_build_object('state','listed','items',items);\nEND\n",
+        "language": "plpgsql",
+        "security_definer": true,
+        "configuration": [
+          "search_path=pg_catalog"
+        ],
+        "runtime_owned": false,
+        "runtime_execute": true
+      },
+      {
+        "name": "cash_late_notice_needed",
+        "arguments": "p_organization_id uuid",
+        "returns": "boolean",
+        "source": "\n  SELECT EXISTS(\n    SELECT 1 FROM app.cash_sessions s JOIN app.sites site ON site.organization_id=s.organization_id AND site.id=s.site_id\n    JOIN app.staff_memberships m ON m.organization_id=s.organization_id AND m.auth_user_id=NULLIF(current_setting('gymtrack.auth_user_id',true),'')::uuid AND m.revoked_at IS NULL\n    JOIN app.organizations org ON org.id=s.organization_id AND org.status='active'\n    WHERE s.organization_id=p_organization_id AND s.counted_at IS NULL AND now()>=private.cash_closing_deadline(s.opened_at,site.timezone,site.cash_closing_time)\n      AND private.credential_gate_allows_business_access() AND (m.role='owner' OR (m.auth_user_id=s.person_auth_user_id AND private.cash_session_can_collect(p_organization_id,s.site_id,m.auth_user_id)))\n      AND NOT EXISTS(SELECT 1 FROM app.staff_notifications n WHERE n.staff_membership_id=m.id AND n.event_key='cash.session.late:'||s.id::text)\n  )\n",
+        "language": "sql",
+        "security_definer": true,
+        "configuration": [
+          "search_path=pg_catalog"
+        ],
+        "runtime_owned": false,
+        "runtime_execute": true
+      },
+      {
+        "name": "cash_late_notice_on_payment",
+        "arguments": "",
+        "returns": "trigger",
+        "source": "\nBEGIN\n  IF NEW.kind='received' AND NULLIF(current_setting('gymtrack.auth_user_id',true),'')::uuid=NEW.person_auth_user_id\n    AND EXISTS(\n      SELECT 1 FROM app.cash_session_movements link\n      JOIN app.cash_sessions session ON session.organization_id=link.organization_id AND session.id=link.session_id\n      JOIN app.sites site ON site.organization_id=session.organization_id AND site.id=session.site_id\n      WHERE link.organization_id=NEW.organization_id AND link.movement_id=NEW.id AND session.counted_at IS NULL\n        AND NEW.occurred_at>=private.cash_closing_deadline(session.opened_at,site.timezone,site.cash_closing_time)\n    ) THEN\n    PERFORM private.sync_cash_late_notices(NEW.organization_id);\n  END IF;\n  RETURN NULL;\nEND\n",
+        "language": "plpgsql",
+        "security_definer": true,
+        "configuration": [
+          "search_path=pg_catalog"
+        ],
+        "runtime_owned": false,
+        "runtime_execute": false
+      },
+      {
+        "name": "cash_late_overview",
+        "arguments": "p_organization_id uuid, p_site_id uuid",
+        "returns": "jsonb",
+        "source": "\nDECLARE actor uuid:=NULLIF(current_setting('gymtrack.auth_user_id',true),'')::uuid; owner boolean; own boolean; zone text; closing time;\nBEGIN\n  IF actor IS NULL OR NOT private.credential_gate_allows_business_access() THEN RETURN jsonb_build_object('state','denied'); END IF;\n  owner:=private.cash_session_is_owner(p_organization_id,actor);\n  own:=private.cash_session_can_collect(p_organization_id,p_site_id,actor);\n  IF NOT (owner OR own) THEN RETURN jsonb_build_object('state','denied'); END IF;\n  SELECT timezone,cash_closing_time INTO zone,closing FROM app.sites WHERE organization_id=p_organization_id AND id=p_site_id;\n  IF NOT FOUND THEN RETURN jsonb_build_object('state','denied'); END IF;\n  RETURN jsonb_build_object('state','listed','closingTime',left(closing::text,5),\n    'sessions',COALESCE((\n      SELECT jsonb_agg(jsonb_build_object('id',s.id,'person',COALESCE(person.display_name,'Personne'),\n        'own',s.person_auth_user_id=actor,'openedAt',s.opened_at,'deadline',private.cash_closing_deadline(s.opened_at,zone,closing),\n        'late',s.counted_at IS NULL AND now()>=private.cash_closing_deadline(s.opened_at,zone,closing),\n        'exceptional',s.exceptional,\n        'countedMinor',CASE WHEN s.exceptional THEN s.counted_minor::text END,\n        'expectedMinor',CASE WHEN s.exceptional THEN s.expected_minor::text END) ORDER BY s.opened_at,s.id)\n      FROM (SELECT session.*,owner AND session.person_auth_user_id<>actor AND (session.counted_by_auth_user_id IS NOT NULL\n          OR NOT private.cash_session_can_collect(p_organization_id,p_site_id,session.person_auth_user_id)) AS exceptional\n        FROM app.cash_sessions session WHERE session.organization_id=p_organization_id AND session.site_id=p_site_id AND session.closed_at IS NULL\n        AND (owner OR session.person_auth_user_id=actor) ORDER BY session.opened_at,session.id LIMIT 100) s\n      LEFT JOIN LATERAL (SELECT display_name FROM app.staff_memberships WHERE organization_id=s.organization_id AND auth_user_id=s.person_auth_user_id ORDER BY created_at DESC,id DESC LIMIT 1) person ON true\n    ),'[]'::jsonb),\n    'corrections',CASE WHEN owner THEN COALESCE((\n      SELECT jsonb_agg(jsonb_build_object('sessionId',s.id,'paymentId',payment.id,'occurredAt',r.reversed_at,'amountMinor',payment.amount_minor::text,\n        'returnedMinor',COALESCE(-returned.amount_minor,0)::text,'returnedAt',returned.occurred_at,'source',returned.source)\n        ORDER BY r.reversed_at DESC,r.id DESC)\n      FROM (\n        SELECT reversed.* FROM app.payment_reversals reversed\n        JOIN app.cash_movements received ON received.organization_id=reversed.organization_id AND received.payment_id=reversed.payment_id AND received.kind='received'\n        JOIN app.cash_session_movements link ON link.organization_id=received.organization_id AND link.movement_id=received.id\n        JOIN app.cash_sessions session ON session.organization_id=link.organization_id AND session.id=link.session_id\n        WHERE reversed.organization_id=p_organization_id AND session.site_id=p_site_id\n          AND session.closed_at IS NOT NULL AND reversed.reversed_at>=session.counted_at\n        ORDER BY reversed.reversed_at DESC,reversed.id DESC LIMIT 25\n      ) r\n      JOIN app.cash_movements received ON received.organization_id=r.organization_id AND received.payment_id=r.payment_id AND received.kind='received'\n      JOIN app.cash_session_movements link ON link.organization_id=received.organization_id AND link.movement_id=received.id\n      JOIN app.cash_sessions s ON s.organization_id=link.organization_id AND s.id=link.session_id\n      JOIN app.payments payment ON payment.organization_id=r.organization_id AND payment.id=r.payment_id\n      LEFT JOIN app.cash_movements returned ON returned.organization_id=r.organization_id AND returned.payment_id=r.payment_id AND returned.kind='returned'\n    ),'[]'::jsonb) ELSE '[]'::jsonb END);\nEND\n",
         "language": "plpgsql",
         "security_definer": true,
         "configuration": [
@@ -11047,6 +11630,19 @@
         "runtime_execute": false
       },
       {
+        "name": "change_staff_schedule_shift",
+        "arguments": "p_org uuid, p_site uuid, p_series uuid, p_day date, p_start time without time zone, p_end time without time zone, p_future boolean, p_remove boolean",
+        "returns": "text",
+        "source": "\nDECLARE segment app.staff_schedule_shifts%ROWTYPE;\n  series_end date;\nBEGIN\n  PERFORM pg_advisory_xact_lock(hashtextextended(p_org::text,230026));\n  IF NOT private.may_edit_staff_schedule(p_org,p_site) THEN RETURN 'denied'; END IF;\n  IF p_day IS NULL OR p_future IS NULL OR p_remove IS NULL OR\n     (NOT p_remove AND (p_start IS NULL OR p_end IS NULL OR p_start=p_end OR p_start>='24:00'::time OR p_end>='24:00'::time)) THEN RETURN 'invalid'; END IF;\n  SELECT * INTO segment FROM app.staff_schedule_shifts WHERE organization_id=p_org AND site_id=p_site AND series_id=p_series\n    AND p_day>=first_day AND (last_day IS NULL OR p_day<=last_day) AND (p_day-first_day)%7=0;\n  IF NOT FOUND OR EXISTS (SELECT 1 FROM app.staff_schedule_exceptions WHERE organization_id=p_org AND series_id=p_series AND day=p_day AND cancelled) THEN RETURN 'conflict'; END IF;\n  IF NOT p_remove AND NOT EXISTS (\n    SELECT 1 FROM app.staff_memberships m WHERE m.organization_id=p_org AND m.id=segment.staff_membership_id AND m.revoked_at IS NULL\n      AND (m.role='owner' OR EXISTS (SELECT 1 FROM app.site_assignments a WHERE a.organization_id=p_org AND a.staff_membership_id=m.id AND a.site_id=p_site AND a.revoked_at IS NULL))\n  ) THEN RETURN 'invalid'; END IF;\n  SELECT CASE WHEN bool_or(last_day IS NULL) THEN NULL ELSE max(last_day) END INTO series_end\n  FROM app.staff_schedule_shifts WHERE organization_id=p_org AND series_id=p_series;\n  IF NOT p_future THEN\n    INSERT INTO app.staff_schedule_exceptions(organization_id,series_id,day,start_time,end_time,cancelled)\n    VALUES(p_org,p_series,p_day,CASE WHEN p_remove THEN NULL ELSE p_start END,CASE WHEN p_remove THEN NULL ELSE p_end END,p_remove)\n    ON CONFLICT(organization_id,series_id,day) DO UPDATE SET start_time=excluded.start_time,end_time=excluded.end_time,cancelled=excluded.cancelled;\n  ELSE\n    DELETE FROM app.staff_schedule_shifts WHERE organization_id=p_org AND site_id=p_site AND series_id=p_series AND first_day>=p_day;\n    UPDATE app.staff_schedule_shifts SET last_day=p_day-1 WHERE organization_id=p_org AND site_id=p_site AND series_id=p_series AND first_day<p_day AND (last_day IS NULL OR last_day>=p_day);\n    IF NOT p_remove THEN\n      INSERT INTO app.staff_schedule_shifts(id,organization_id,site_id,staff_membership_id,series_id,first_day,last_day,start_time,end_time,staff_name)\n      VALUES(gen_random_uuid(),p_org,p_site,segment.staff_membership_id,p_series,p_day,\n        series_end,p_start,p_end,segment.staff_name);\n      DELETE FROM app.staff_schedule_exceptions WHERE organization_id=p_org AND series_id=p_series AND day=p_day;\n    ELSE\n      DELETE FROM app.staff_schedule_exceptions WHERE organization_id=p_org AND series_id=p_series AND day>=p_day;\n    END IF;\n  END IF;\n  INSERT INTO private.audit_events(actor_auth_user_id,event_type,organization_id,resource_type,resource_id,metadata,history_category,site_id)\n  VALUES(NULLIF(current_setting('gymtrack.auth_user_id',true),'')::uuid,'staff.schedule_changed',p_org,'staff_membership',segment.staff_membership_id,jsonb_build_object('day',p_day,'future',p_future,'removed',p_remove),'staff',p_site);\n  RETURN 'saved';\nEND\n",
+        "language": "plpgsql",
+        "security_definer": true,
+        "configuration": [
+          "search_path=pg_catalog"
+        ],
+        "runtime_owned": false,
+        "runtime_execute": true
+      },
+      {
         "name": "check_member_fee_payment",
         "arguments": "",
         "returns": "trigger",
@@ -11090,6 +11686,19 @@
         "arguments": "p_limit integer",
         "returns": "jsonb",
         "source": "\nDECLARE\n  v_now timestamptz := now();\n  v_previous_batch_at timestamptz;\n  v_epoch_started_at timestamptz;\n  v_scan_after bigint;\n  v_due_orgs uuid[] := ARRAY[]::uuid[];\n  v_due_customers uuid[] := ARRAY[]::uuid[];\n  v_due_count integer := 0;\n  v_scan_orgs uuid[] := ARRAY[]::uuid[];\n  v_scan_customers uuid[] := ARRAY[]::uuid[];\n  v_scan_count integer := 0;\n  v_rest integer;\n  v_last_member_number bigint;\n  v_org_ids uuid[] := ARRAY[]::uuid[];\n  v_customer_ids uuid[] := ARRAY[]::uuid[];\n  v_org uuid;\n  v_locked_orgs uuid[] := ARRAY[]::uuid[];\n  v_locked_customer_orgs uuid[] := ARRAY[]::uuid[];\n  v_locked_customers uuid[] := ARRAY[]::uuid[];\n  v_deferred_orgs uuid[] := ARRAY[]::uuid[];\n  v_deferred_customers uuid[] := ARRAY[]::uuid[];\n  v_deferred_count integer := 0;\n  v_claimed integer := 0;\n  v_result jsonb;\nBEGIN\n  IF p_limit IS NULL OR p_limit < 1 OR p_limit > 25 THEN\n    RAISE EXCEPTION 'Invalid archive batch limit' USING ERRCODE = '22023';\n  END IF;\n\n  SELECT last_batch_at INTO v_previous_batch_at\n  FROM private.member_auto_archive_lease\n  WHERE singleton\n  FOR UPDATE;\n\n  IF NOT FOUND THEN\n    INSERT INTO private.member_auto_archive_lease (\n      singleton, owner_id, expires_at, epoch_started_at, scan_after, last_batch_at\n    ) VALUES (\n      true, gen_random_uuid(), v_now + interval '90 seconds', v_now, 0, NULL\n    )\n    ON CONFLICT (singleton) DO NOTHING;\n    v_previous_batch_at := NULL;\n  END IF;\n\n  UPDATE private.member_auto_archive_lease\n  SET epoch_started_at = CASE\n        WHEN last_batch_at IS NULL OR last_batch_at < v_now - interval '5 days' THEN v_now\n        ELSE epoch_started_at\n      END,\n      scan_after = CASE\n        WHEN last_batch_at IS NULL OR last_batch_at < v_now - interval '5 days' THEN 0\n        ELSE scan_after\n      END,\n      last_batch_at = v_now\n  WHERE singleton\n  RETURNING epoch_started_at, scan_after INTO v_epoch_started_at, v_scan_after;\n\n  SELECT COALESCE(array_agg(organization_id ORDER BY next_action_at, organization_id, customer_id), ARRAY[]::uuid[]),\n         COALESCE(array_agg(customer_id ORDER BY next_action_at, organization_id, customer_id), ARRAY[]::uuid[])\n  INTO v_due_orgs, v_due_customers\n  FROM (\n    SELECT w.organization_id, w.customer_id, w.next_action_at\n    FROM private.member_auto_archive_work w\n    WHERE w.next_action_at <= v_now\n    ORDER BY w.next_action_at, w.organization_id, w.customer_id\n    LIMIT p_limit\n    FOR UPDATE SKIP LOCKED\n  ) due;\n  v_due_count := cardinality(v_due_orgs);\n\n  v_rest := p_limit - v_due_count;\n  IF v_rest > 0 THEN\n    WITH bounded AS (\n      SELECT c.id, c.organization_id, c.member_number, c.created_at\n      FROM app.customers c\n      WHERE c.member_number > v_scan_after\n      ORDER BY c.member_number\n      LIMIT v_rest\n    ), windowed AS (\n      SELECT b.id, b.organization_id, b.member_number,\n        bool_and(b.created_at <= v_now - interval '1 hour') OVER (\n          ORDER BY b.member_number ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW\n        ) AS old_ok\n      FROM bounded b\n    )\n    SELECT COALESCE(array_agg(id ORDER BY member_number), ARRAY[]::uuid[]),\n           COALESCE(array_agg(organization_id ORDER BY member_number), ARRAY[]::uuid[]),\n           max(member_number)\n    INTO v_scan_customers, v_scan_orgs, v_last_member_number\n    FROM windowed\n    WHERE old_ok;\n    v_scan_count := cardinality(v_scan_customers);\n    IF v_scan_count > 0 THEN\n      UPDATE private.member_auto_archive_lease\n      SET scan_after = v_last_member_number\n      WHERE singleton;\n    END IF;\n  END IF;\n\n  SELECT COALESCE(array_agg(organization_id ORDER BY ord), ARRAY[]::uuid[]),\n         COALESCE(array_agg(customer_id ORDER BY ord), ARRAY[]::uuid[])\n  INTO v_org_ids, v_customer_ids\n  FROM (\n    SELECT t.organization_id, t.customer_id, min(t.ord) AS ord\n    FROM unnest(v_due_orgs || v_scan_orgs, v_due_customers || v_scan_customers)\n      WITH ORDINALITY AS t(organization_id, customer_id, ord)\n    GROUP BY t.organization_id, t.customer_id\n  ) combined;\n  v_claimed := cardinality(v_org_ids);\n\n  FOR v_org IN\n    SELECT DISTINCT t.organization_id\n    FROM unnest(v_org_ids) AS t(organization_id)\n  LOOP\n    IF pg_try_advisory_xact_lock(hashtextextended(v_org::text, 230026)) THEN\n      PERFORM 1 FROM app.organizations o\n      WHERE o.id = v_org\n      FOR SHARE SKIP LOCKED;\n      IF FOUND THEN\n        v_locked_orgs := array_append(v_locked_orgs, v_org);\n      END IF;\n    END IF;\n  END LOOP;\n\n  WITH wanted AS (\n    SELECT t.organization_id, t.customer_id, t.ord\n    FROM unnest(v_org_ids, v_customer_ids) WITH ORDINALITY AS t(organization_id, customer_id, ord)\n    WHERE t.organization_id = ANY (v_locked_orgs)\n  ), locked AS (\n    SELECT w.organization_id, w.customer_id, w.ord\n    FROM wanted w\n    JOIN app.customers c\n      ON c.organization_id = w.organization_id\n     AND c.id = w.customer_id\n    FOR UPDATE OF c SKIP LOCKED\n  )\n  SELECT COALESCE(array_agg(organization_id ORDER BY ord), ARRAY[]::uuid[]),\n         COALESCE(array_agg(customer_id ORDER BY ord), ARRAY[]::uuid[])\n  INTO v_locked_customer_orgs, v_locked_customers\n  FROM locked;\n\n  WITH locked AS (\n    SELECT t.organization_id, t.customer_id\n    FROM unnest(v_locked_customer_orgs, v_locked_customers) AS t(organization_id, customer_id)\n  )\n  SELECT COALESCE(array_agg(w.organization_id ORDER BY w.ord), ARRAY[]::uuid[]),\n         COALESCE(array_agg(w.customer_id ORDER BY w.ord), ARRAY[]::uuid[])\n  INTO v_deferred_orgs, v_deferred_customers\n  FROM unnest(v_org_ids, v_customer_ids) WITH ORDINALITY AS w(organization_id, customer_id, ord)\n  WHERE NOT EXISTS (\n    SELECT 1 FROM locked l\n    WHERE l.organization_id = w.organization_id\n      AND l.customer_id = w.customer_id\n  );\n  v_deferred_count := cardinality(v_deferred_orgs);\n\n  IF v_deferred_count > 0 THEN\n    INSERT INTO private.member_auto_archive_work AS w (organization_id, customer_id, next_action_at)\n    SELECT d.organization_id, d.customer_id, v_now + interval '10 minutes'\n    FROM unnest(v_deferred_orgs, v_deferred_customers) AS d(organization_id, customer_id)\n    ON CONFLICT (organization_id, customer_id) DO UPDATE\n      SET next_action_at = GREATEST(\n        EXCLUDED.next_action_at,\n        CASE WHEN w.notice_delivered_at IS NULL THEN EXCLUDED.next_action_at\n          ELSE w.notice_delivered_at + interval '168 hours' END\n      );\n  END IF;\n\n  WITH candidate AS (\n    SELECT t.organization_id, t.customer_id, t.ord\n    FROM unnest(v_locked_customer_orgs, v_locked_customers)\n      WITH ORDINALITY AS t(organization_id, customer_id, ord)\n  ), work AS (\n    SELECT w.organization_id, w.customer_id, w.revision, w.kept_on,\n      w.notice_revision, w.notice_delivered_at, w.notice_anchor_on,\n      (w.organization_id IS NOT NULL\n        AND w.notice_revision IS NOT NULL\n        AND w.notice_revision = w.revision\n        AND w.notice_delivered_at >= v_epoch_started_at) AS notice_valid\n    FROM private.member_auto_archive_work w\n    JOIN candidate c\n      ON c.organization_id = w.organization_id\n     AND c.customer_id = w.customer_id\n  ), coverage AS (\n    SELECT m.organization_id, m.customer_id, max(m.end_date) AS coverage_ends_on\n    FROM app.memberships m\n    JOIN candidate c\n      ON c.organization_id = m.organization_id\n     AND c.customer_id = m.customer_id\n    WHERE m.status <> 'cancelled'\n    GROUP BY m.organization_id, m.customer_id\n  ), returned AS (\n    SELECT e.organization_id, e.customer_id,\n      max((e.occurred_at AT TIME ZONE 'Africa/Casablanca')::date) AS returned_on\n    FROM app.member_archive_events e\n    JOIN candidate c\n      ON c.organization_id = e.organization_id\n     AND c.customer_id = e.customer_id\n    WHERE e.action = 'returned'\n    GROUP BY e.organization_id, e.customer_id\n  ), paid AS (\n    SELECT mp.organization_id, mp.customer_id,\n      max((p.recorded_at AT TIME ZONE 'Africa/Casablanca')::date) AS paid_on\n    FROM candidate c\n    JOIN work w\n      ON w.organization_id = c.organization_id\n     AND w.customer_id = c.customer_id\n     AND w.notice_valid\n    JOIN app.membership_periods mp\n      ON mp.organization_id = c.organization_id\n     AND mp.customer_id = c.customer_id\n     AND mp.status <> 'cancelled'\n    JOIN app.payments p\n      ON p.organization_id = mp.organization_id\n     AND p.membership_period_id = mp.id\n     AND p.recorded_at > w.notice_delivered_at\n    GROUP BY mp.organization_id, mp.customer_id\n  )\n  SELECT jsonb_build_object(\n    'now', to_char(v_now AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"'),\n    'previousBatchAt', CASE WHEN v_previous_batch_at IS NULL THEN NULL\n      ELSE to_char(v_previous_batch_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"') END,\n    'claimed', v_claimed,\n    'deferred', v_deferred_count,\n    'members', COALESCE(jsonb_agg(jsonb_build_object(\n      'organizationId', ca.organization_id,\n      'memberId', ca.customer_id,\n      'revision', COALESCE(w.revision, gen_random_uuid()),\n      'registeredOn', to_char((cust.created_at AT TIME ZONE 'Africa/Casablanca')::date, 'YYYY-MM-DD'),\n      'coverageEndsOn', CASE WHEN cov.coverage_ends_on IS NULL THEN NULL\n        ELSE to_char(cov.coverage_ends_on, 'YYYY-MM-DD') END,\n      'returnedOn', CASE WHEN ret.returned_on IS NULL THEN NULL\n        ELSE to_char(ret.returned_on, 'YYYY-MM-DD') END,\n      'keptOn', CASE WHEN w.kept_on IS NULL THEN NULL\n        ELSE to_char(w.kept_on, 'YYYY-MM-DD') END,\n      'paidOn', CASE WHEN pd.paid_on IS NULL THEN NULL\n        ELSE to_char(pd.paid_on, 'YYYY-MM-DD') END,\n      'archived', cust.archived_at IS NOT NULL,\n      'organizationStatus', org.status,\n      'notice', CASE WHEN w.notice_valid THEN jsonb_build_object(\n        'revision', w.notice_revision,\n        'deliveredAt', to_char(w.notice_delivered_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"')\n      ) ELSE NULL END\n    ) ORDER BY ca.ord), '[]'::jsonb)\n  )\n  INTO v_result\n  FROM candidate ca\n  JOIN app.customers cust\n    ON cust.organization_id = ca.organization_id\n   AND cust.id = ca.customer_id\n  JOIN app.organizations org\n    ON org.id = ca.organization_id\n  LEFT JOIN work w\n    ON w.organization_id = ca.organization_id\n   AND w.customer_id = ca.customer_id\n  LEFT JOIN coverage cov\n    ON cov.organization_id = ca.organization_id\n   AND cov.customer_id = ca.customer_id\n  LEFT JOIN returned ret\n    ON ret.organization_id = ca.organization_id\n   AND ret.customer_id = ca.customer_id\n  LEFT JOIN paid pd\n    ON pd.organization_id = ca.organization_id\n   AND pd.customer_id = ca.customer_id;\n\n  RETURN v_result;\nEND;\n",
+        "language": "plpgsql",
+        "security_definer": true,
+        "configuration": [
+          "search_path=pg_catalog"
+        ],
+        "runtime_owned": false,
+        "runtime_execute": false
+      },
+      {
+        "name": "close_pending_member_answer",
+        "arguments": "",
+        "returns": "trigger",
+        "source": "\nBEGIN\n  UPDATE app.member_answers\n  SET state=CASE WHEN NEW.origin='manual' THEN 'departed' ELSE 'dismissed' END,\n      archive_event_id=CASE WHEN NEW.origin='manual' THEN NEW.id END\n  WHERE organization_id=NEW.organization_id AND customer_id=NEW.customer_id AND state='pending';\n  RETURN NULL;\nEND\n",
         "language": "plpgsql",
         "security_definer": true,
         "configuration": [
@@ -11164,6 +11773,19 @@
         "runtime_execute": false
       },
       {
+        "name": "copy_staff_schedule_week",
+        "arguments": "p_org uuid, p_site uuid, p_monday date",
+        "returns": "integer",
+        "source": "\nDECLARE source jsonb; target jsonb; item jsonb; id uuid; copied integer:=0; status text;\nBEGIN\n  PERFORM pg_advisory_xact_lock(hashtextextended(p_org::text,230026));\n  IF NOT private.may_edit_staff_schedule(p_org,p_site) OR p_monday IS NULL OR extract(isodow FROM p_monday)<>1 THEN RETURN -1; END IF;\n  source:=private.read_staff_schedule_week(p_org,p_site,p_monday-7);\n  target:=private.read_staff_schedule_week(p_org,p_site,p_monday);\n  FOR item IN SELECT value FROM jsonb_array_elements(source->'shifts') LOOP\n    IF EXISTS (SELECT 1 FROM jsonb_array_elements(target->'shifts') t\n      WHERE t->>'staffId'=item->>'staffId' AND (t->>'day')::date=(item->>'day')::date+7\n      AND (t->>'seriesId'=item->>'seriesId' OR (t->>'start'=item->>'start' AND t->>'end'=item->>'end'))) THEN CONTINUE; END IF;\n    IF EXISTS (SELECT 1 FROM app.staff_schedule_shifts s WHERE s.organization_id=p_org AND s.site_id=p_site AND s.series_id=(item->>'seriesId')::uuid AND (item->>'day')::date+7>=s.first_day AND (s.last_day IS NULL OR (item->>'day')::date+7<=s.last_day)) THEN CONTINUE; END IF;\n    id:=gen_random_uuid();\n    status:=private.create_staff_schedule_shift(p_org,p_site,(item->>'staffId')::uuid,id,(item->>'day')::date+7,(item->>'start')::time,(item->>'end')::time,false);\n    IF status='saved' THEN\n      copied:=copied+1;\n      target:=jsonb_set(target,'{shifts}',(target->'shifts')||jsonb_build_array(jsonb_build_object('staffId',item->>'staffId','day',((item->>'day')::date+7)::text,'start',item->>'start','end',item->>'end','seriesId',id)));\n    END IF;\n  END LOOP;\n  RETURN copied;\nEND\n",
+        "language": "plpgsql",
+        "security_definer": true,
+        "configuration": [
+          "search_path=pg_catalog"
+        ],
+        "runtime_owned": false,
+        "runtime_execute": true
+      },
+      {
         "name": "correct_imported_coverage",
         "arguments": "p_organization_id uuid, p_membership_id uuid, p_expected_end_date date, p_end_date date",
         "returns": "jsonb",
@@ -11207,6 +11829,19 @@
         "arguments": "p_organization_id uuid, p_site_id uuid, p_starts date, p_ends date, p_reason text",
         "returns": "jsonb",
         "source": "\nDECLARE\n  actor uuid := NULLIF(current_setting('gymtrack.auth_user_id', true), '')::uuid;\n  org_status text;\n  reason text := btrim(COALESCE(p_reason, ''));\n  closure_id uuid;\nBEGIN\n  IF NOT private.closure_actor_allowed(p_organization_id, p_site_id) THEN\n    RETURN jsonb_build_object('state', 'denied');\n  END IF;\n  PERFORM pg_advisory_xact_lock(hashtextextended(p_organization_id::text, 230026));\n  SELECT o.status INTO org_status FROM app.organizations o WHERE o.id = p_organization_id FOR SHARE;\n  IF org_status IS DISTINCT FROM 'active' THEN RETURN jsonb_build_object('state', 'inactive'); END IF;\n  IF NOT EXISTS (SELECT 1 FROM app.sites s WHERE s.organization_id = p_organization_id AND s.id = p_site_id) THEN\n    RETURN jsonb_build_object('state', 'not_found');\n  END IF;\n  IF p_starts IS NULL OR p_ends IS NULL OR p_ends < p_starts OR p_ends - p_starts > 366\n    OR length(reason) = 0 OR char_length(reason) > 500 THEN\n    RETURN jsonb_build_object('state', 'invalid');\n  END IF;\n  INSERT INTO app.site_closures(\n    organization_id, site_id, starts_on, ends_on, reason, created_by_auth_user_id\n  ) VALUES (\n    p_organization_id, p_site_id, p_starts, p_ends, reason, actor\n  ) RETURNING id INTO closure_id;\n  RETURN jsonb_build_object('state', 'created', 'closureId', closure_id);\nEND;\n",
+        "language": "plpgsql",
+        "security_definer": true,
+        "configuration": [
+          "search_path=pg_catalog"
+        ],
+        "runtime_owned": false,
+        "runtime_execute": true
+      },
+      {
+        "name": "create_staff_schedule_shift",
+        "arguments": "p_org uuid, p_site uuid, p_staff uuid, p_id uuid, p_day date, p_start time without time zone, p_end time without time zone, p_weekly boolean",
+        "returns": "text",
+        "source": "\nDECLARE actor uuid:=NULLIF((SELECT current_setting('gymtrack.auth_user_id',true)),'')::uuid;\n  target_name text;\nBEGIN\n  IF actor IS NULL OR NOT private.credential_gate_allows_business_access() THEN RETURN 'denied'; END IF;\n  PERFORM pg_advisory_xact_lock(hashtextextended(p_org::text,230026));\n  IF NOT EXISTS (\n    SELECT 1 FROM app.staff_memberships m JOIN app.organizations o ON o.id=m.organization_id\n    WHERE m.organization_id=p_org AND m.auth_user_id=actor AND m.revoked_at IS NULL AND o.status='active'\n      AND (m.role='owner' OR (m.custom_role_id IS NOT NULL\n        AND (SELECT count(*) FROM app.staff_role_permissions p WHERE p.staff_role_id=m.custom_role_id AND p.permission_key IN ('schedule.read','schedule.edit'))=2\n        AND EXISTS (SELECT 1 FROM app.site_assignments a WHERE a.organization_id=p_org AND a.staff_membership_id=m.id AND a.site_id=p_site AND a.revoked_at IS NULL)))\n  ) THEN RETURN 'denied'; END IF;\n  IF NOT EXISTS (SELECT 1 FROM app.organization_schedule_settings WHERE organization_id=p_org AND enabled) THEN RETURN 'disabled'; END IF;\n  IF p_id IS NULL OR p_day IS NULL OR p_start IS NULL OR p_end IS NULL OR p_start=p_end OR p_start>='24:00'::time OR p_end>='24:00'::time OR p_weekly IS NULL THEN RETURN 'invalid'; END IF;\n  SELECT COALESCE(NULLIF(btrim(m.display_name),''),'Personnel') INTO target_name\n  FROM app.staff_memberships m WHERE m.organization_id=p_org AND m.id=p_staff AND m.revoked_at IS NULL\n  AND EXISTS (SELECT 1 FROM app.sites s WHERE s.organization_id=p_org AND s.id=p_site)\n  AND (m.role='owner' OR EXISTS (SELECT 1 FROM app.site_assignments a WHERE a.organization_id=p_org AND a.staff_membership_id=m.id AND a.site_id=p_site AND a.revoked_at IS NULL));\n  IF target_name IS NULL THEN RETURN 'invalid'; END IF;\n  IF EXISTS (SELECT 1 FROM app.staff_schedule_shifts WHERE id=p_id) THEN\n    IF EXISTS (SELECT 1 FROM app.staff_schedule_shifts WHERE id=p_id AND organization_id=p_org AND site_id=p_site AND staff_membership_id=p_staff AND first_day=p_day AND start_time=p_start AND end_time=p_end AND last_day IS NOT DISTINCT FROM CASE WHEN p_weekly THEN NULL ELSE p_day END) THEN RETURN 'saved'; END IF;\n    RETURN 'conflict';\n  END IF;\n  INSERT INTO app.staff_schedule_shifts(id,organization_id,site_id,staff_membership_id,series_id,first_day,last_day,start_time,end_time,staff_name)\n  VALUES(p_id,p_org,p_site,p_staff,p_id,p_day,CASE WHEN p_weekly THEN NULL ELSE p_day END,p_start,p_end,left(target_name,201));\n  INSERT INTO private.audit_events(actor_auth_user_id,event_type,organization_id,resource_type,resource_id,metadata,history_category,site_id)\n  VALUES(actor,'staff.schedule_created',p_org,'staff_membership',p_staff,'{}'::jsonb,'staff',p_site);\n  RETURN 'saved';\nEND\n",
         "language": "plpgsql",
         "security_definer": true,
         "configuration": [
@@ -11580,6 +12215,19 @@
         "runtime_execute": false
       },
       {
+        "name": "may_edit_staff_schedule",
+        "arguments": "p_org uuid, p_site uuid",
+        "returns": "boolean",
+        "source": "\nSELECT private.credential_gate_allows_business_access() AND EXISTS (\n  SELECT 1 FROM app.staff_memberships m JOIN app.organizations o ON o.id=m.organization_id\n  JOIN app.organization_schedule_settings setting ON setting.organization_id=o.id AND setting.enabled\n  JOIN app.sites site ON site.organization_id=o.id AND site.id=p_site\n  WHERE m.organization_id=p_org AND m.auth_user_id=NULLIF(current_setting('gymtrack.auth_user_id',true),'')::uuid\n    AND m.revoked_at IS NULL AND o.status='active'\n    AND (m.role='owner' OR (m.custom_role_id IS NOT NULL\n      AND (SELECT count(*) FROM app.staff_role_permissions p WHERE p.staff_role_id=m.custom_role_id AND p.permission_key IN ('schedule.read','schedule.edit'))=2\n      AND EXISTS (SELECT 1 FROM app.site_assignments a WHERE a.organization_id=p_org AND a.staff_membership_id=m.id AND a.site_id=p_site AND a.revoked_at IS NULL)))\n);\n",
+        "language": "sql",
+        "security_definer": true,
+        "configuration": [
+          "search_path=pg_catalog"
+        ],
+        "runtime_owned": false,
+        "runtime_execute": false
+      },
+      {
         "name": "member_auto_archive_upcoming",
         "arguments": "p_organization_id uuid, p_limit integer, p_after_at timestamp with time zone, p_after_id uuid",
         "returns": "jsonb",
@@ -11700,7 +12348,7 @@
         "name": "note_cash_session_difference",
         "arguments": "p_organization_id uuid, p_session_id uuid, p_note text",
         "returns": "jsonb",
-        "source": "\nDECLARE\n  actor uuid:=NULLIF(current_setting('gymtrack.auth_user_id',true),'')::uuid;\n  session app.cash_sessions%ROWTYPE;\nBEGIN\n  IF actor IS NULL OR NOT private.credential_gate_allows_business_access() THEN RETURN jsonb_build_object('state','denied'); END IF;\n  PERFORM pg_advisory_xact_lock(hashtextextended(p_organization_id::text,230026));\n  SELECT * INTO session FROM app.cash_sessions s WHERE s.organization_id=p_organization_id AND s.id=p_session_id AND s.person_auth_user_id=actor FOR UPDATE;\n  IF NOT FOUND OR NOT private.cash_session_can_collect(p_organization_id,session.site_id,actor) THEN RETURN jsonb_build_object('state','denied'); END IF;\n  IF p_note IS NULL OR length(btrim(p_note)) NOT BETWEEN 1 AND 500 OR session.counted_at IS NULL OR session.counted_minor=session.expected_minor THEN RETURN jsonb_build_object('state','conflict'); END IF;\n  IF session.closed_at IS NOT NULL THEN\n    IF session.note=btrim(p_note) THEN RETURN private.cash_session_result(session); END IF;\n    RETURN jsonb_build_object('state','conflict');\n  END IF;\n  UPDATE app.cash_sessions SET note=btrim(p_note),closed_at=clock_timestamp() WHERE organization_id=p_organization_id AND id=p_session_id RETURNING * INTO session;\n  RETURN private.cash_session_result(session);\nEND\n",
+        "source": "\nDECLARE\n  actor uuid:=NULLIF(current_setting('gymtrack.auth_user_id',true),'')::uuid;\n  session app.cash_sessions%ROWTYPE;\nBEGIN\n  IF actor IS NULL OR NOT private.credential_gate_allows_business_access() THEN RETURN jsonb_build_object('state','denied'); END IF;\n  PERFORM pg_advisory_xact_lock(hashtextextended(p_organization_id::text,230026));\n  SELECT * INTO session FROM app.cash_sessions s WHERE s.organization_id=p_organization_id AND s.id=p_session_id AND s.person_auth_user_id=actor FOR UPDATE;\n  IF NOT FOUND OR NOT private.cash_session_can_collect(p_organization_id,session.site_id,actor) THEN RETURN jsonb_build_object('state','denied'); END IF;\n  IF session.counted_by_auth_user_id IS NOT NULL OR p_note IS NULL OR length(btrim(p_note)) NOT BETWEEN 1 AND 500 OR session.counted_at IS NULL OR session.counted_minor=session.expected_minor THEN RETURN jsonb_build_object('state','conflict'); END IF;\n  IF session.closed_at IS NOT NULL THEN\n    IF session.note=btrim(p_note) THEN RETURN private.cash_session_result(session); END IF;\n    RETURN jsonb_build_object('state','conflict');\n  END IF;\n  UPDATE app.cash_sessions SET note=btrim(p_note),closed_at=clock_timestamp() WHERE organization_id=p_organization_id AND id=p_session_id RETURNING * INTO session;\n  RETURN private.cash_session_result(session);\nEND\n",
         "language": "plpgsql",
         "security_definer": true,
         "configuration": [
@@ -11854,6 +12502,19 @@
         "runtime_execute": true
       },
       {
+        "name": "payment_entered_late_cash",
+        "arguments": "p_organization_id uuid, p_payment_id uuid",
+        "returns": "boolean",
+        "source": "\n  SELECT EXISTS(\n    SELECT 1 FROM app.cash_movements movement\n    JOIN app.cash_session_movements link ON link.organization_id=movement.organization_id AND link.movement_id=movement.id\n    JOIN app.cash_sessions session ON session.organization_id=link.organization_id AND session.id=link.session_id\n    JOIN app.sites site ON site.organization_id=session.organization_id AND site.id=session.site_id\n    WHERE movement.organization_id=p_organization_id AND movement.payment_id=p_payment_id AND movement.kind='received'\n      AND session.counted_at IS NULL AND movement.occurred_at>=private.cash_closing_deadline(session.opened_at,site.timezone,site.cash_closing_time)\n      AND private.credential_gate_allows_business_access()\n      AND (private.cash_session_is_owner(p_organization_id,NULLIF(current_setting('gymtrack.auth_user_id',true),'')::uuid)\n        OR (movement.person_auth_user_id=NULLIF(current_setting('gymtrack.auth_user_id',true),'')::uuid\n          AND private.cash_session_can_collect(p_organization_id,session.site_id,movement.person_auth_user_id)))\n  )\n",
+        "language": "sql",
+        "security_definer": true,
+        "configuration": [
+          "search_path=pg_catalog"
+        ],
+        "runtime_owned": false,
+        "runtime_execute": true
+      },
+      {
         "name": "payment_ledger_first_page",
         "arguments": "p_organization_id uuid, p_limit integer",
         "returns": "TABLE(id uuid, organization_id uuid, membership_period_id uuid, amount_minor bigint, currency text, method text, received_at timestamp with time zone, recorded_at timestamp with time zone, recorded_by_auth_user_id uuid, collected_site_id uuid, backdate_reason text, site_id uuid, member_id uuid, membership_id uuid, period_state text, reversal_id uuid, reversed_by_auth_user_id uuid, reason text, reversed_at timestamp with time zone, contact_email text, display_name text, collector_role text, collector_id uuid)",
@@ -11959,6 +12620,19 @@
         "runtime_execute": false
       },
       {
+        "name": "read_staff_schedule_week",
+        "arguments": "p_org uuid, p_site uuid, p_monday date",
+        "returns": "jsonb",
+        "source": "\nDECLARE actor uuid:=NULLIF((SELECT current_setting('gymtrack.auth_user_id',true)),'')::uuid;\n  staff app.staff_memberships%ROWTYPE;\n  site_name text;\n  enabled boolean;\n  result jsonb;\nBEGIN\n  IF actor IS NULL OR NOT private.credential_gate_allows_business_access() THEN RETURN NULL; END IF;\n  SELECT * INTO staff FROM app.staff_memberships WHERE organization_id=p_org AND auth_user_id=actor AND revoked_at IS NULL;\n  IF NOT FOUND OR (staff.role IS NULL AND NOT EXISTS (SELECT 1 FROM app.staff_role_permissions WHERE staff_role_id=staff.custom_role_id AND permission_key='schedule.read'))\n    OR (staff.role IS DISTINCT FROM 'owner' AND NOT EXISTS (SELECT 1 FROM app.site_assignments WHERE organization_id=p_org AND staff_membership_id=staff.id AND site_id=p_site AND revoked_at IS NULL)) THEN RETURN NULL; END IF;\n  SELECT name INTO site_name FROM app.sites WHERE organization_id=p_org AND id=p_site;\n  IF site_name IS NULL OR p_monday IS NULL OR extract(isodow FROM p_monday)<>1 THEN RETURN NULL; END IF;\n  SELECT COALESCE((SELECT s.enabled FROM app.organization_schedule_settings s WHERE organization_id=p_org),false) INTO enabled;\n  IF NOT enabled THEN RETURN jsonb_build_object('enabled',false,'siteName',site_name,'staff','[]'::jsonb,'shifts','[]'::jsonb); END IF;\n  WITH occurrences AS MATERIALIZED (\n    SELECT s.id,s.series_id,s.site_id,s.staff_membership_id,s.staff_name,s.first_day,s.last_day,\n      day.d::date AS day,COALESCE(e.start_time,s.start_time) AS starts,COALESCE(e.end_time,s.end_time) AS ends,\n      COALESCE(e.cancelled,false) AS cancelled,\n      site.name AS site_name,site.timezone,sm.revoked_at IS NOT NULL OR (sm.role IS DISTINCT FROM 'owner' AND NOT EXISTS (\n        SELECT 1 FROM app.site_assignments a WHERE a.organization_id=p_org AND a.site_id=s.site_id AND a.staff_membership_id=s.staff_membership_id AND a.revoked_at IS NULL\n      )) AS needs_replacement\n    FROM app.staff_schedule_shifts s JOIN app.sites site ON site.organization_id=s.organization_id AND site.id=s.site_id\n    JOIN app.staff_memberships sm ON sm.organization_id=s.organization_id AND sm.id=s.staff_membership_id\n    CROSS JOIN generate_series((p_monday-1)::timestamp,(p_monday+7)::timestamp,'1 day') day(d)\n    LEFT JOIN app.staff_schedule_exceptions e ON e.organization_id=s.organization_id AND e.series_id=s.series_id AND e.day=day.d::date\n    WHERE s.organization_id=p_org AND s.first_day<=p_monday+7 AND (s.last_day IS NULL OR s.last_day>=p_monday-1) AND day.d::date>=s.first_day AND (s.last_day IS NULL OR day.d::date<=s.last_day)\n      AND (day.d::date-s.first_day)%7=0\n      AND (staff.role='owner' OR EXISTS (SELECT 1 FROM app.site_assignments readable WHERE readable.organization_id=p_org AND readable.staff_membership_id=staff.id AND readable.site_id=s.site_id AND readable.revoked_at IS NULL))\n  ), timed AS MATERIALIZED (\n    SELECT o.*, (o.day+o.starts) AT TIME ZONE o.timezone AS starts_at,\n      (o.day+o.ends+CASE WHEN o.ends<o.starts THEN interval '1 day' ELSE interval '0 day' END) AT TIME ZONE o.timezone AS ends_at\n    FROM occurrences o WHERE NOT cancelled\n  )\n  SELECT jsonb_build_object('enabled',true,'siteName',site_name,\n    'staff',COALESCE((SELECT jsonb_agg(jsonb_build_object('id',m.id,'name',COALESCE(NULLIF(btrim(m.display_name),''),'Personnel')) ORDER BY m.display_name,m.id)\n      FROM app.staff_memberships m WHERE m.organization_id=p_org AND m.revoked_at IS NULL\n      AND (m.role='owner' OR EXISTS (SELECT 1 FROM app.site_assignments a WHERE a.organization_id=p_org AND a.staff_membership_id=m.id AND a.site_id=p_site AND a.revoked_at IS NULL))), '[]'::jsonb),\n    'shifts',COALESCE((SELECT jsonb_agg(jsonb_build_object('id',o.id,'seriesId',o.series_id,'staffId',o.staff_membership_id,'staffName',o.staff_name,'day',o.day::text,\n      'start',to_char(o.starts::interval,'HH24:MI'),'end',to_char(o.ends::interval,'HH24:MI'),'weekly',o.last_day IS NULL OR o.last_day>o.first_day,\n      'needsReplacement',o.needs_replacement AND o.day>=(statement_timestamp() AT TIME ZONE o.timezone)::date,\n      'overlaps',COALESCE((SELECT jsonb_agg(jsonb_build_object('day',other.day::text,'siteName',other.site_name,'start',to_char(other.starts::interval,'HH24:MI'),'end',to_char(other.ends::interval,'HH24:MI')))\n        FROM timed other WHERE other.staff_membership_id=o.staff_membership_id AND (other.id,other.day)<>(o.id,o.day) AND other.starts_at<o.ends_at AND other.ends_at>o.starts_at),'[]'::jsonb))\n      ORDER BY o.day,o.starts,o.staff_name,o.id) FROM timed o WHERE o.site_id=p_site AND o.day BETWEEN p_monday AND p_monday+6),'[]'::jsonb)) INTO result;\n  RETURN result;\nEND\n",
+        "language": "plpgsql",
+        "security_definer": true,
+        "configuration": [
+          "search_path=pg_catalog"
+        ],
+        "runtime_owned": false,
+        "runtime_execute": true
+      },
+      {
         "name": "rebuild_dashboard_cash_site",
         "arguments": "p_organization_id uuid, p_site_id uuid",
         "returns": "void",
@@ -12015,6 +12689,19 @@
         "arguments": "p_organization_id uuid, p_member_id uuid, p_site_id uuid, p_payment_id uuid, p_period_id uuid, p_pay_membership boolean, p_kind text, p_price_minor bigint, p_starts_on date, p_ends_on date, p_changed_minor bigint, p_reason text",
         "returns": "text",
         "source": "\nDECLARE\n  actor uuid := NULLIF(current_setting('gymtrack.auth_user_id', true), '')::uuid;\n  policy app.organization_insurance_settings%ROWTYPE;\n  period app.membership_periods%ROWTYPE;\n  paid_on date;\n  target_day date;\n  previous_end date;\n  expected_start date;\n  expected_end date;\n  membership_minor bigint := 0;\n  change_minor bigint := 0;\n  plan_name text;\n  line_position smallint := 1;\n  reason text := btrim(COALESCE(p_reason, ''));\nBEGIN\n  IF actor IS NULL OR NOT private.credential_gate_allows_business_access() THEN RETURN 'denied'; END IF;\n  PERFORM pg_advisory_xact_lock(hashtextextended(p_organization_id::text, 230026));\n  SELECT (now() AT TIME ZONE site.timezone)::date INTO paid_on\n  FROM app.customers member\n  JOIN app.sites site ON site.organization_id = member.organization_id AND site.id = member.site_id\n  JOIN app.organizations organization ON organization.id = member.organization_id AND organization.status = 'active'\n  WHERE member.organization_id = p_organization_id AND member.id = p_member_id AND member.site_id = p_site_id\n    AND member.status = 'active' AND member.archived_at IS NULL\n    AND EXISTS (\n      SELECT 1 FROM app.staff_memberships staff\n      WHERE staff.organization_id = member.organization_id AND staff.auth_user_id = actor AND staff.revoked_at IS NULL\n        AND (staff.role = 'owner' OR (\n          (staff.role = 'manager' OR (\n            EXISTS (SELECT 1 FROM app.staff_role_permissions permission\n              WHERE permission.staff_role_id = staff.custom_role_id AND permission.permission_key = 'payments.collect')\n            AND EXISTS (SELECT 1 FROM app.staff_role_permissions permission\n              WHERE permission.staff_role_id = staff.custom_role_id AND permission.permission_key = 'members.read')\n          )) AND EXISTS (\n            SELECT 1 FROM app.site_assignments assignment\n            WHERE assignment.organization_id = staff.organization_id AND assignment.staff_membership_id = staff.id\n              AND assignment.site_id = p_site_id AND assignment.revoked_at IS NULL\n          )\n        ))\n    );\n  IF NOT FOUND THEN RETURN 'denied'; END IF;\n\n  target_day := paid_on;\n  IF p_period_id IS NOT NULL THEN\n    SELECT * INTO period FROM app.membership_periods\n    WHERE organization_id = p_organization_id AND id = p_period_id AND customer_id = p_member_id AND site_id = p_site_id;\n    IF NOT FOUND OR period.status NOT IN ('expected', 'exempt') OR NOT EXISTS (\n      SELECT 1 FROM app.memberships membership WHERE membership.organization_id = p_organization_id\n        AND membership.id = period.membership_id AND membership.status NOT IN ('cancelled', 'suspended')\n    ) THEN RETURN 'conflict'; END IF;\n    target_day := period.starts_on;\n  END IF;\n\n  SELECT * INTO policy FROM app.organization_insurance_settings\n    WHERE organization_id = p_organization_id AND enabled;\n  IF NOT FOUND OR policy.kind IS DISTINCT FROM p_kind OR policy.price_minor IS DISTINCT FROM p_price_minor\n    OR p_pay_membership IS NULL OR p_payment_id IS NULL OR p_starts_on IS NULL THEN RETURN 'conflict'; END IF;\n\n  SELECT ends_on INTO previous_end FROM app.member_insurance_periods\n    WHERE organization_id = p_organization_id AND customer_id = p_member_id AND cancelled_at IS NULL\n      AND starts_on <= target_day ORDER BY starts_on DESC, id DESC LIMIT 1;\n  IF FOUND AND (previous_end IS NULL OR (previous_end >= target_day\n    AND (p_period_id IS NOT NULL OR previous_end > paid_on + 30))) THEN RETURN 'conflict'; END IF;\n  expected_start := CASE WHEN previous_end >= paid_on THEN previous_end + 1 ELSE target_day END;\n  expected_end := CASE policy.kind\n    WHEN 'once' THEN NULL\n    WHEN 'calendar' THEN make_date(EXTRACT(year FROM expected_start)::integer, 12, 31)\n    ELSE CASE WHEN EXTRACT(month FROM expected_start) = 2 AND EXTRACT(day FROM expected_start) = 29\n      THEN (expected_start + interval '1 year')::date ELSE (expected_start + interval '1 year')::date - 1 END\n  END;\n  IF p_starts_on IS DISTINCT FROM expected_start OR p_ends_on IS DISTINCT FROM expected_end\n    OR (previous_end IS NOT NULL AND expected_start <= previous_end)\n    OR EXISTS (SELECT 1 FROM app.member_insurance_periods\n      WHERE organization_id = p_organization_id AND customer_id = p_member_id AND cancelled_at IS NULL\n        AND daterange(starts_on, ends_on, '[]') && daterange(expected_start, expected_end, '[]'))\n    THEN RETURN 'conflict'; END IF;\n\n  IF p_pay_membership THEN\n    IF p_period_id IS NULL OR NOT private.can_insert_payment(p_organization_id, p_period_id, p_site_id, actor, now(), NULL)\n      OR NOT private.can_insert_period_settlement(p_organization_id, p_period_id) OR period.price_minor <= 0\n      THEN RETURN 'denied'; END IF;\n    membership_minor := period.price_minor;\n    SELECT COALESCE(NULLIF(btrim(plan.name), ''), 'Abonnement') INTO plan_name\n      FROM app.memberships membership JOIN app.membership_plans plan\n        ON plan.organization_id = membership.organization_id AND plan.id = membership.membership_plan_id\n      WHERE membership.organization_id = p_organization_id AND membership.id = period.membership_id;\n    IF NOT FOUND THEN RETURN 'conflict'; END IF;\n    IF p_changed_minor IS NOT NULL THEN\n      IF period.offer_id IS NOT NULL OR p_changed_minor <= 0 OR p_changed_minor = membership_minor\n        OR reason = '' OR char_length(reason) > 500 THEN RETURN 'conflict'; END IF;\n      IF NOT EXISTS (SELECT 1 FROM app.staff_memberships staff\n        WHERE staff.organization_id = p_organization_id AND staff.auth_user_id = actor AND staff.revoked_at IS NULL\n          AND (staff.role = 'owner' OR EXISTS (SELECT 1 FROM app.staff_role_permissions permission\n            WHERE permission.staff_role_id = staff.custom_role_id AND permission.permission_key = 'payments.price.change')))\n        THEN RETURN 'denied'; END IF;\n      change_minor := p_changed_minor - membership_minor;\n    ELSIF p_reason IS NOT NULL THEN RETURN 'conflict';\n    END IF;\n    line_position := CASE WHEN change_minor <> 0 THEN 3 ELSE 2 END;\n  ELSIF p_changed_minor IS NOT NULL OR p_reason IS NOT NULL THEN RETURN 'conflict';\n  END IF;\n\n  INSERT INTO app.payments (id, organization_id, membership_period_id, customer_id, amount_minor, line_count,\n    received_at, recorded_by_auth_user_id, collected_site_id, original_price_minor, changed_price_minor, price_change_reason)\n  VALUES (p_payment_id, p_organization_id, CASE WHEN p_pay_membership THEN p_period_id ELSE NULL END,\n    CASE WHEN p_pay_membership THEN NULL ELSE p_member_id END, membership_minor + change_minor + p_price_minor, line_position,\n    now(), actor, p_site_id, CASE WHEN change_minor <> 0 THEN membership_minor ELSE NULL END, p_changed_minor,\n    CASE WHEN change_minor <> 0 THEN reason ELSE NULL END);\n\n  IF p_pay_membership THEN\n    INSERT INTO app.payment_lines (organization_id,payment_id,position,kind,label,amount_minor,membership_period_id)\n    VALUES (p_organization_id,p_payment_id,1,'membership',plan_name,membership_minor,p_period_id);\n    IF change_minor <> 0 THEN\n      INSERT INTO app.payment_lines (organization_id,payment_id,position,kind,label,amount_minor)\n      VALUES (p_organization_id,p_payment_id,2,CASE WHEN change_minor < 0 THEN 'discount' ELSE 'supplement' END,\n        CASE WHEN change_minor < 0 THEN 'Réduction' ELSE 'Supplément' END,change_minor);\n    END IF;\n    INSERT INTO app.period_settlements (organization_id,membership_period_id,payment_id)\n      VALUES (p_organization_id,p_period_id,p_payment_id);\n  END IF;\n  INSERT INTO app.payment_lines (organization_id,payment_id,position,kind,label,amount_minor)\n    VALUES (p_organization_id,p_payment_id,line_position,'insurance','Assurance',p_price_minor);\n  INSERT INTO app.member_insurance_periods (organization_id,customer_id,payment_id,payment_position,kind,price_minor,\n    starts_on,ends_on,source_period_id)\n    VALUES (p_organization_id,p_member_id,p_payment_id,line_position,p_kind,p_price_minor,p_starts_on,p_ends_on,p_period_id);\n  RETURN 'recorded';\nEND;\n",
+        "language": "plpgsql",
+        "security_definer": true,
+        "configuration": [
+          "search_path=pg_catalog"
+        ],
+        "runtime_owned": false,
+        "runtime_execute": true
+      },
+      {
+        "name": "record_member_answer",
+        "arguments": "p_org uuid, p_member uuid, p_id uuid, p_answer text, p_reason text, p_note text, p_confirm boolean, p_archive boolean",
+        "returns": "text",
+        "source": "\nDECLARE actor uuid:=NULLIF((SELECT current_setting('gymtrack.auth_user_id',true)),'')::uuid;\nDECLARE staff app.staff_memberships%ROWTYPE;\nDECLARE member app.customers%ROWTYPE;\nDECLARE archive_id bigint;\nDECLARE result text;\nDECLARE answer_state text:='recorded';\nBEGIN\n  IF actor IS NULL OR NOT private.credential_gate_allows_business_access() THEN RETURN 'denied'; END IF;\n  PERFORM pg_advisory_xact_lock(hashtextextended(p_org::text,230026));\n  SELECT m.* INTO staff FROM app.staff_memberships m JOIN app.organizations o ON o.id=m.organization_id\n  WHERE m.organization_id=p_org AND m.auth_user_id=actor AND m.revoked_at IS NULL AND o.status='active';\n  IF NOT FOUND OR (staff.role IS NULL AND (SELECT count(*) FROM app.staff_role_permissions WHERE staff_role_id=staff.custom_role_id AND permission_key IN ('members.read','members.update'))<>2) THEN RETURN 'denied'; END IF;\n  SELECT * INTO member FROM app.customers WHERE organization_id=p_org AND id=p_member FOR UPDATE;\n  IF NOT FOUND OR (staff.role IS DISTINCT FROM 'owner' AND NOT EXISTS (SELECT 1 FROM app.site_assignments a WHERE a.organization_id=p_org AND a.staff_membership_id=staff.id AND a.site_id=member.site_id AND a.revoked_at IS NULL)) THEN RETURN 'not_found'; END IF;\n  IF p_id IS NULL OR p_answer IS NULL OR p_answer NOT IN ('will_pay','returns_soon','not_returning') OR p_reason NOT IN ('price','moved','no_time','other_gym','personal','other') OR (p_answer<>'not_returning' AND p_reason IS NOT NULL) OR char_length(p_note)>500 OR p_confirm IS NULL OR p_archive IS NULL THEN RETURN 'invalid'; END IF;\n  IF EXISTS (SELECT 1 FROM app.member_answers WHERE id=p_id) THEN\n    IF EXISTS(SELECT 1 FROM app.member_answers WHERE id=p_id AND organization_id=p_org AND customer_id=p_member AND actor_auth_user_id=actor AND answer=p_answer AND reason IS NOT DISTINCT FROM p_reason AND note IS NOT DISTINCT FROM p_note AND archive_requested=p_archive AND running_confirmed=p_confirm) THEN\n      RETURN (SELECT state FROM app.member_answers WHERE id=p_id);\n    END IF;\n    RETURN 'conflict';\n  END IF;\n  IF p_answer='not_returning' AND member.archived_at IS NULL THEN\n    IF p_archive AND (staff.role='owner' OR (staff.custom_role_id IS NOT NULL AND EXISTS(SELECT 1 FROM app.staff_role_permissions WHERE staff_role_id=staff.custom_role_id AND permission_key='members.archive'))) THEN\n      result:=private.set_member_archived(p_org,p_member,true,p_confirm);\n      IF result<>'changed' THEN RETURN result; END IF;\n      SELECT id INTO archive_id FROM app.member_archive_events WHERE organization_id=p_org AND customer_id=p_member AND action='archived' AND origin='manual' ORDER BY id DESC LIMIT 1;\n      UPDATE app.member_answers SET state='dismissed',archive_event_id=NULL WHERE organization_id=p_org AND customer_id=p_member AND archive_event_id=archive_id;\n      answer_state:='departed';\n    ELSE\n      answer_state:='pending';\n      IF NOT EXISTS (SELECT 1 FROM app.member_answers WHERE organization_id=p_org AND customer_id=p_member AND state='pending') THEN\n        PERFORM private.add_staff_notification(p_org,NULL,member.site_id,'member-answer:'||p_id::text,'Un membre ne revient pas. Vérifiez sa réponse.','/dashboard/members/'||p_member::text);\n      END IF;\n    END IF;\n  END IF;\n  UPDATE app.member_answers SET state='dismissed' WHERE organization_id=p_org AND customer_id=p_member AND state='pending';\n  INSERT INTO app.member_answers(id,organization_id,customer_id,site_id,actor_auth_user_id,actor_name,answer,reason,note,state,archive_event_id,archive_requested,running_confirmed)\n  VALUES(p_id,p_org,p_member,member.site_id,actor,COALESCE(NULLIF(btrim(staff.display_name),''),'Personnel'),p_answer,p_reason,p_note,answer_state,archive_id,p_archive,p_confirm);\n  INSERT INTO private.audit_events(actor_auth_user_id,event_type,organization_id,resource_type,resource_id,metadata,history_category,site_id,member_id)\n  VALUES(actor,'member.answer_recorded',p_org,'member',p_member,'{}'::jsonb,'member',member.site_id,p_member);\n  RETURN answer_state;\nEND\n",
         "language": "plpgsql",
         "security_definer": true,
         "configuration": [
@@ -12181,6 +12868,19 @@
         "runtime_execute": false
       },
       {
+        "name": "resolve_member_answer",
+        "arguments": "p_org uuid, p_member uuid, p_answer_id uuid, p_archive boolean, p_confirm boolean",
+        "returns": "text",
+        "source": "\nDECLARE actor uuid:=NULLIF((SELECT current_setting('gymtrack.auth_user_id',true)),'')::uuid;\n  saved app.member_answers%ROWTYPE;\n  result text;\nBEGIN\n  IF actor IS NULL OR NOT private.credential_gate_allows_business_access() OR p_archive IS NULL OR p_confirm IS NULL THEN RETURN 'denied'; END IF;\n  PERFORM pg_advisory_xact_lock(hashtextextended(p_org::text,230026));\n  IF NOT EXISTS (SELECT 1 FROM app.staff_memberships m JOIN app.organizations o ON o.id=m.organization_id WHERE m.organization_id=p_org AND m.auth_user_id=actor AND m.role='owner' AND m.revoked_at IS NULL AND o.status='active') THEN RETURN 'denied'; END IF;\n  PERFORM 1 FROM app.customers WHERE organization_id=p_org AND id=p_member FOR UPDATE;\n  SELECT * INTO saved FROM app.member_answers WHERE organization_id=p_org AND customer_id=p_member AND id=p_answer_id FOR UPDATE;\n  IF NOT FOUND THEN RETURN 'not_found'; END IF;\n  IF saved.state<>'pending' THEN RETURN saved.state; END IF;\n  IF NOT p_archive THEN\n    UPDATE app.member_answers SET state='dismissed' WHERE id=p_answer_id;\n    INSERT INTO private.audit_events(actor_auth_user_id,event_type,organization_id,resource_type,resource_id,metadata,history_category,site_id,member_id) VALUES(actor,'member.answer_resolved',p_org,'member',p_member,'{}'::jsonb,'member',saved.site_id,p_member);\n    RETURN 'dismissed';\n  END IF;\n  result:=private.set_member_archived(p_org,p_member,true,p_confirm);\n  IF result<>'changed' THEN RETURN result; END IF;\n  INSERT INTO private.audit_events(actor_auth_user_id,event_type,organization_id,resource_type,resource_id,metadata,history_category,site_id,member_id) VALUES(actor,'member.answer_resolved',p_org,'member',p_member,'{}'::jsonb,'member',saved.site_id,p_member);\n  RETURN 'departed';\nEND\n",
+        "language": "plpgsql",
+        "security_definer": true,
+        "configuration": [
+          "search_path=pg_catalog"
+        ],
+        "runtime_owned": false,
+        "runtime_execute": true
+      },
+      {
         "name": "revoke_cash_drawer_return",
         "arguments": "p_organization_id uuid, p_authorization_id uuid",
         "returns": "jsonb",
@@ -12192,6 +12892,19 @@
         ],
         "runtime_owned": false,
         "runtime_execute": true
+      },
+      {
+        "name": "revoke_ineligible_drawer_returns",
+        "arguments": "",
+        "returns": "trigger",
+        "source": "\nDECLARE actor uuid:=NULLIF(current_setting('gymtrack.auth_user_id',true),'')::uuid;\n  org uuid; staff uuid; role_id uuid;\nBEGIN\n  IF actor IS NULL THEN RETURN NULL; END IF;\n  IF TG_TABLE_NAME='staff_memberships' THEN org:=NEW.organization_id; staff:=NEW.id;\n  ELSIF TG_TABLE_NAME='site_assignments' THEN\n    IF TG_OP='DELETE' THEN org:=OLD.organization_id;staff:=OLD.staff_membership_id;\n    ELSE org:=NEW.organization_id;staff:=NEW.staff_membership_id; END IF;\n  ELSE\n    IF OLD.permission_key<>'payments.collect' THEN RETURN NULL; END IF;\n    role_id:=OLD.staff_role_id;\n    SELECT organization_id INTO org FROM app.staff_roles WHERE id=role_id;\n  END IF;\n  IF org IS NULL OR NOT private.cash_session_is_owner(org,actor) THEN RETURN NULL; END IF;\n  PERFORM pg_advisory_xact_lock(hashtextextended(org::text,230026));\n  UPDATE app.cash_return_authorizations a SET state='revoked',ended_at=clock_timestamp(),ended_by_auth_user_id=actor\n    WHERE a.organization_id=org AND a.state='pending'\n      AND (a.staff_membership_id=staff OR (role_id IS NOT NULL AND EXISTS(SELECT 1 FROM app.staff_memberships m WHERE m.id=a.staff_membership_id AND m.custom_role_id=role_id)))\n      AND NOT private.cash_session_can_collect(org,a.site_id,a.person_auth_user_id);\n  RETURN NULL;\nEND\n",
+        "language": "plpgsql",
+        "security_definer": true,
+        "configuration": [
+          "search_path=pg_catalog"
+        ],
+        "runtime_owned": false,
+        "runtime_execute": false
       },
       {
         "name": "schedule_trial_alerts",
@@ -12311,10 +13024,36 @@
         "runtime_execute": true
       },
       {
+        "name": "set_cash_closing_time",
+        "arguments": "p_organization_id uuid, p_site_id uuid, p_time text",
+        "returns": "jsonb",
+        "source": "\nDECLARE actor uuid:=NULLIF(current_setting('gymtrack.auth_user_id',true),'')::uuid;\nBEGIN\n  IF actor IS NULL OR NOT private.credential_gate_allows_business_access() THEN RETURN jsonb_build_object('state','denied'); END IF;\n  PERFORM pg_advisory_xact_lock(hashtextextended(p_organization_id::text,230026));\n  IF NOT private.cash_session_is_owner(p_organization_id,actor) THEN RETURN jsonb_build_object('state','denied'); END IF;\n  IF p_time IS NULL OR p_time !~ '^(0[0-9]|1[0-9]|2[0-3]):[0-5][0-9]$' THEN RETURN jsonb_build_object('state','conflict'); END IF;\n  UPDATE app.sites SET cash_closing_time=p_time::time WHERE organization_id=p_organization_id AND id=p_site_id;\n  IF NOT FOUND THEN RETURN jsonb_build_object('state','denied'); END IF;\n  RETURN jsonb_build_object('state','saved','id',p_site_id);\nEND\n",
+        "language": "plpgsql",
+        "security_definer": true,
+        "configuration": [
+          "search_path=pg_catalog"
+        ],
+        "runtime_owned": false,
+        "runtime_execute": true
+      },
+      {
         "name": "set_member_archived",
         "arguments": "p_organization_id uuid, p_member_id uuid, p_archived boolean, p_confirms_running_membership boolean",
         "returns": "text",
         "source": "\nDECLARE\n  actor uuid := NULLIF(current_setting('gymtrack.auth_user_id', true), '')::uuid;\n  staff app.staff_memberships%ROWTYPE;\n  organization_status text;\n  member app.customers%ROWTYPE;\n  changed timestamptz;\nBEGIN\n  IF actor IS NULL OR NOT private.credential_gate_allows_business_access() THEN\n    RETURN 'denied';\n  END IF;\n\n  PERFORM pg_advisory_xact_lock(hashtextextended(p_organization_id::text, 230026));\n\n  SELECT * INTO staff FROM app.staff_memberships m\n    WHERE m.organization_id = p_organization_id AND m.auth_user_id = actor\n      AND m.revoked_at IS NULL\n    FOR SHARE;\n  IF NOT FOUND THEN RETURN 'denied'; END IF;\n\n  IF staff.role IS DISTINCT FROM 'owner' AND (\n    staff.custom_role_id IS NULL\n    OR (SELECT count(*) FROM app.staff_role_permissions p\n      WHERE p.staff_role_id = staff.custom_role_id\n        AND p.permission_key IN ('members.archive', 'members.read')) <> 2\n  ) THEN RETURN 'denied'; END IF;\n\n  SELECT o.status INTO organization_status FROM app.organizations o\n    WHERE o.id = p_organization_id FOR SHARE;\n  IF organization_status IS DISTINCT FROM 'active' THEN RETURN 'inactive'; END IF;\n\n  IF p_member_id IS NULL OR p_archived IS NULL OR p_confirms_running_membership IS NULL THEN\n    RETURN 'invalid';\n  END IF;\n\n  SELECT * INTO member FROM app.customers c\n    WHERE c.organization_id = p_organization_id AND c.id = p_member_id\n    FOR UPDATE;\n  IF NOT FOUND OR (\n    staff.role IS DISTINCT FROM 'owner' AND NOT EXISTS (\n      SELECT 1 FROM app.site_assignments a\n      WHERE a.organization_id = p_organization_id AND a.staff_membership_id = staff.id\n        AND a.revoked_at IS NULL AND a.site_id = member.site_id\n    )\n  ) THEN RETURN 'not_found'; END IF;\n\n  IF (member.archived_at IS NOT NULL) = p_archived THEN RETURN 'unchanged'; END IF;\n\n  IF p_archived AND NOT p_confirms_running_membership AND EXISTS (\n    SELECT 1 FROM app.memberships m\n    JOIN app.sites s ON s.organization_id = m.organization_id AND s.id = m.site_id\n    WHERE m.organization_id = p_organization_id AND m.customer_id = p_member_id\n      AND m.status = 'active' AND m.end_date >= (statement_timestamp() AT TIME ZONE s.timezone)::date\n  ) THEN RETURN 'running_membership'; END IF;\n\n  changed := clock_timestamp();\n\n  UPDATE app.customers\n    SET archived_at = CASE WHEN p_archived THEN changed END, updated_at = changed\n    WHERE organization_id = p_organization_id AND id = p_member_id;\n\n  INSERT INTO app.member_archive_events(\n      organization_id, customer_id, action, origin, occurred_at, actor_auth_user_id)\n    VALUES (p_organization_id, p_member_id,\n      CASE WHEN p_archived THEN 'archived' ELSE 'returned' END, 'manual', changed, actor);\n\n  RETURN 'changed';\nEND;\n",
+        "language": "plpgsql",
+        "security_definer": true,
+        "configuration": [
+          "search_path=pg_catalog"
+        ],
+        "runtime_owned": false,
+        "runtime_execute": true
+      },
+      {
+        "name": "set_schedule_enabled",
+        "arguments": "p_org uuid, p_enabled boolean",
+        "returns": "boolean",
+        "source": "\nDECLARE actor uuid:=NULLIF((SELECT current_setting('gymtrack.auth_user_id',true)),'')::uuid;\nBEGIN\n  IF actor IS NULL OR p_enabled IS NULL OR NOT private.credential_gate_allows_business_access() THEN RETURN false; END IF;\n  PERFORM pg_advisory_xact_lock(hashtextextended(p_org::text,230026));\n  IF NOT EXISTS (SELECT 1 FROM app.staff_memberships m JOIN app.organizations o ON o.id=m.organization_id WHERE m.organization_id=p_org AND m.auth_user_id=actor AND m.revoked_at IS NULL AND m.role='owner' AND o.status='active') THEN RETURN false; END IF;\n  IF COALESCE((SELECT enabled FROM app.organization_schedule_settings WHERE organization_id=p_org),false) IS DISTINCT FROM p_enabled THEN\n    INSERT INTO private.audit_events(actor_auth_user_id,event_type,organization_id,resource_type,resource_id,metadata,history_category)\n    VALUES(actor,'settings.schedule_updated',p_org,'organization',p_org,jsonb_build_object('enabled',p_enabled),'settings');\n  END IF;\n  INSERT INTO app.organization_schedule_settings(organization_id,enabled) VALUES(p_org,p_enabled)\n  ON CONFLICT(organization_id) DO UPDATE SET enabled=excluded.enabled;\n  RETURN true;\nEND\n",
         "language": "plpgsql",
         "security_definer": true,
         "configuration": [
@@ -12417,6 +13156,19 @@
         ],
         "runtime_owned": false,
         "runtime_execute": false
+      },
+      {
+        "name": "sync_cash_late_notices",
+        "arguments": "p_organization_id uuid",
+        "returns": "integer",
+        "source": "\nDECLARE actor uuid:=NULLIF(current_setting('gymtrack.auth_user_id',true),'')::uuid; s record; total integer:=0;\nBEGIN\n  IF actor IS NULL OR NOT private.credential_gate_allows_business_access() THEN RETURN 0; END IF;\n  PERFORM pg_advisory_xact_lock(hashtextextended(p_organization_id::text,230026));\n  FOR s IN SELECT session.id,session.site_id,session.person_auth_user_id\n    FROM app.cash_sessions session JOIN app.sites site ON site.organization_id=session.organization_id AND site.id=session.site_id\n    WHERE session.organization_id=p_organization_id AND session.counted_at IS NULL AND now()>=private.cash_closing_deadline(session.opened_at,site.timezone,site.cash_closing_time)\n      AND (private.cash_session_is_owner(p_organization_id,actor) OR (actor=session.person_auth_user_id AND private.cash_session_can_collect(p_organization_id,site.id,actor)))\n      AND EXISTS(SELECT 1 FROM app.staff_memberships m WHERE m.organization_id=p_organization_id AND m.revoked_at IS NULL\n        AND (m.role='owner' OR (m.auth_user_id=session.person_auth_user_id AND private.cash_session_can_collect(p_organization_id,site.id,m.auth_user_id)))\n        AND NOT EXISTS(SELECT 1 FROM app.staff_notifications n WHERE n.staff_membership_id=m.id AND n.event_key='cash.session.late:'||session.id::text))\n    ORDER BY session.opened_at,session.id LIMIT 25\n  LOOP\n    total:=total+private.add_staff_notification(p_organization_id,\n      ARRAY(SELECT id FROM app.staff_memberships WHERE organization_id=p_organization_id AND revoked_at IS NULL\n        AND (role='owner' OR (auth_user_id=s.person_auth_user_id AND private.cash_session_can_collect(p_organization_id,s.site_id,auth_user_id)))),\n      NULL,'cash.session.late:'||s.id::text,'Une caisse est restée ouverte après l’heure de fermeture.',\n      '/dashboard/cash-sessions?organization='||p_organization_id::text||'&site='||s.site_id::text);\n  END LOOP;\n  RETURN total;\nEND\n",
+        "language": "plpgsql",
+        "security_definer": true,
+        "configuration": [
+          "search_path=pg_catalog"
+        ],
+        "runtime_owned": false,
+        "runtime_execute": true
       },
       {
         "name": "sync_customer_full_name",
@@ -12767,6 +13519,39 @@
       },
       {
         "schema": "app",
+        "table": "staff_role_permissions",
+        "name": "cash_return_permission_access_trigger",
+        "function": "revoke_ineligible_drawer_returns",
+        "before": false,
+        "row_level": true,
+        "on_insert": false,
+        "enabled": "O",
+        "definition": "CREATE CONSTRAINT TRIGGER cash_return_permission_access_trigger AFTER DELETE ON app.staff_role_permissions DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION private.revoke_ineligible_drawer_returns()"
+      },
+      {
+        "schema": "app",
+        "table": "site_assignments",
+        "name": "cash_return_site_access_trigger",
+        "function": "revoke_ineligible_drawer_returns",
+        "before": false,
+        "row_level": true,
+        "on_insert": false,
+        "enabled": "O",
+        "definition": "CREATE CONSTRAINT TRIGGER cash_return_site_access_trigger AFTER DELETE OR UPDATE ON app.site_assignments DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION private.revoke_ineligible_drawer_returns()"
+      },
+      {
+        "schema": "app",
+        "table": "staff_memberships",
+        "name": "cash_return_staff_access_trigger",
+        "function": "revoke_ineligible_drawer_returns",
+        "before": false,
+        "row_level": true,
+        "on_insert": false,
+        "enabled": "O",
+        "definition": "CREATE CONSTRAINT TRIGGER cash_return_staff_access_trigger AFTER UPDATE ON app.staff_memberships DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION private.revoke_ineligible_drawer_returns()"
+      },
+      {
+        "schema": "app",
         "table": "cash_session_adjustments",
         "name": "cash_session_adjustments_append_only_trigger",
         "function": "reject_financial_history_mutation",
@@ -12940,6 +13725,17 @@
         "on_insert": false,
         "enabled": "O",
         "definition": "CREATE TRIGGER member_archive_events_append_only_trigger BEFORE DELETE OR UPDATE ON app.member_archive_events FOR EACH ROW EXECUTE FUNCTION private.reject_financial_history_mutation()"
+      },
+      {
+        "schema": "app",
+        "table": "member_archive_events",
+        "name": "member_archive_events_close_answer_trigger",
+        "function": "close_pending_member_answer",
+        "before": false,
+        "row_level": true,
+        "on_insert": true,
+        "enabled": "O",
+        "definition": "CREATE TRIGGER member_archive_events_close_answer_trigger AFTER INSERT ON app.member_archive_events FOR EACH ROW WHEN ((new.action = 'archived'::text)) EXECUTE FUNCTION private.close_pending_member_answer()"
       },
       {
         "schema": "app",
@@ -13336,6 +14132,17 @@
         "on_insert": false,
         "enabled": "O",
         "definition": "CREATE TRIGGER staff_memberships_sync_announcement_realtime_channels_update AFTER UPDATE ON app.staff_memberships FOR EACH ROW WHEN (((old.role IS DISTINCT FROM new.role) OR (old.custom_role_id IS DISTINCT FROM new.custom_role_id) OR (old.revoked_at IS DISTINCT FROM new.revoked_at) OR (old.auth_user_id IS DISTINCT FROM new.auth_user_id) OR (old.organization_id IS DISTINCT FROM new.organization_id))) EXECUTE FUNCTION private.sync_announcement_realtime_channels()"
+      },
+      {
+        "schema": "app",
+        "table": "cash_movements",
+        "name": "zz_late_cash_notice",
+        "function": "cash_late_notice_on_payment",
+        "before": false,
+        "row_level": true,
+        "on_insert": true,
+        "enabled": "O",
+        "definition": "CREATE TRIGGER zz_late_cash_notice AFTER INSERT ON app.cash_movements FOR EACH ROW EXECUTE FUNCTION private.cash_late_notice_on_payment()"
       },
       {
         "schema": "app",
@@ -14619,6 +15426,28 @@
       "with_check": "( SELECT private.actor_is_platform_admin() AS actor_is_platform_admin)"
     },
     {
+      "tablename": "member_answers",
+      "policyname": "member_answers_gate",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "gymtrack_runtime"
+      ],
+      "cmd": "ALL",
+      "qual": "( SELECT private.credential_gate_allows_business_access() AS credential_gate_allows_business_access)",
+      "with_check": "( SELECT private.credential_gate_allows_business_access() AS credential_gate_allows_business_access)"
+    },
+    {
+      "tablename": "member_answers",
+      "policyname": "member_answers_read",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "gymtrack_runtime"
+      ],
+      "cmd": "SELECT",
+      "qual": "((organization_id = ANY (( SELECT private.actor_owner_organization_ids() AS actor_owner_organization_ids)::uuid[])) OR (EXISTS ( SELECT 1\n   FROM app.customers c\n  WHERE ((c.organization_id = member_answers.organization_id) AND (c.id = member_answers.customer_id) AND ((c.site_id = ANY (( SELECT private.actor_manager_site_ids() AS actor_manager_site_ids)::uuid[])) OR (c.site_id = ANY (( SELECT private.actor_permission_site_ids(ARRAY['members.read'::text]) AS actor_permission_site_ids)::uuid[])))))))",
+      "with_check": null
+    },
+    {
       "tablename": "member_archive_events",
       "policyname": "credential_gate_business_access",
       "permissive": "RESTRICTIVE",
@@ -15259,6 +16088,28 @@
     {
       "tablename": "organization_message_texts",
       "policyname": "organization_message_texts_staff_select",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "gymtrack_runtime"
+      ],
+      "cmd": "SELECT",
+      "qual": "(organization_id = ANY (( SELECT private.actor_member_organization_ids() AS actor_member_organization_ids)::uuid[]))",
+      "with_check": null
+    },
+    {
+      "tablename": "organization_schedule_settings",
+      "policyname": "schedule_settings_gate",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "gymtrack_runtime"
+      ],
+      "cmd": "ALL",
+      "qual": "( SELECT private.credential_gate_allows_business_access() AS credential_gate_allows_business_access)",
+      "with_check": "( SELECT private.credential_gate_allows_business_access() AS credential_gate_allows_business_access)"
+    },
+    {
+      "tablename": "organization_schedule_settings",
+      "policyname": "schedule_settings_read",
       "permissive": "PERMISSIVE",
       "roles": [
         "gymtrack_runtime"
@@ -16047,6 +16898,50 @@
       "cmd": "UPDATE",
       "qual": "(EXISTS ( SELECT 1\n   FROM (app.staff_memberships m\n     JOIN app.organizations o ON ((o.id = m.organization_id)))\n  WHERE ((m.organization_id = staff_roles.organization_id) AND (m.auth_user_id = (NULLIF(( SELECT current_setting('gymtrack.auth_user_id'::text, true) AS current_setting), ''::text))::uuid) AND (m.revoked_at IS NULL) AND (m.role = 'owner'::text) AND ((o.status)::text = 'active'::text))))",
       "with_check": "(EXISTS ( SELECT 1\n   FROM (app.staff_memberships m\n     JOIN app.organizations o ON ((o.id = m.organization_id)))\n  WHERE ((m.organization_id = staff_roles.organization_id) AND (m.auth_user_id = (NULLIF(( SELECT current_setting('gymtrack.auth_user_id'::text, true) AS current_setting), ''::text))::uuid) AND (m.revoked_at IS NULL) AND (m.role = 'owner'::text) AND ((o.status)::text = 'active'::text))))"
+    },
+    {
+      "tablename": "staff_schedule_exceptions",
+      "policyname": "schedule_exceptions_gate",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "gymtrack_runtime"
+      ],
+      "cmd": "ALL",
+      "qual": "( SELECT private.credential_gate_allows_business_access() AS credential_gate_allows_business_access)",
+      "with_check": "( SELECT private.credential_gate_allows_business_access() AS credential_gate_allows_business_access)"
+    },
+    {
+      "tablename": "staff_schedule_exceptions",
+      "policyname": "schedule_exceptions_read",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "gymtrack_runtime"
+      ],
+      "cmd": "SELECT",
+      "qual": "(EXISTS ( SELECT 1\n   FROM app.staff_schedule_shifts s\n  WHERE ((s.organization_id = staff_schedule_exceptions.organization_id) AND (s.series_id = staff_schedule_exceptions.series_id))))",
+      "with_check": null
+    },
+    {
+      "tablename": "staff_schedule_shifts",
+      "policyname": "schedule_shifts_gate",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "gymtrack_runtime"
+      ],
+      "cmd": "ALL",
+      "qual": "( SELECT private.credential_gate_allows_business_access() AS credential_gate_allows_business_access)",
+      "with_check": "( SELECT private.credential_gate_allows_business_access() AS credential_gate_allows_business_access)"
+    },
+    {
+      "tablename": "staff_schedule_shifts",
+      "policyname": "schedule_shifts_read",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "gymtrack_runtime"
+      ],
+      "cmd": "SELECT",
+      "qual": "((organization_id = ANY (( SELECT private.actor_owner_organization_ids() AS actor_owner_organization_ids)::uuid[])) OR (site_id = ANY (( SELECT private.actor_manager_site_ids() AS actor_manager_site_ids)::uuid[])) OR (site_id = ANY (( SELECT private.actor_permission_site_ids(ARRAY['schedule.read'::text]) AS actor_permission_site_ids)::uuid[])))",
+      "with_check": null
     }
   ],
   "runtime": {
@@ -16267,6 +17162,15 @@
           "cancelled_at",
           "base_ends_at"
         ]
+      },
+      {
+        "name": "member_answers",
+        "select": true,
+        "insert": false,
+        "update": false,
+        "delete": false,
+        "insertColumns": [],
+        "updateColumns": []
       },
       {
         "name": "member_archive_events",
@@ -16629,6 +17533,15 @@
         ]
       },
       {
+        "name": "organization_schedule_settings",
+        "select": true,
+        "insert": false,
+        "update": false,
+        "delete": false,
+        "insertColumns": [],
+        "updateColumns": []
+      },
+      {
         "name": "organization_setup_checklists",
         "select": false,
         "insert": false,
@@ -16640,7 +17553,8 @@
           "skipped_staff",
           "skipped_offers",
           "skipped_insurance",
-          "skipped_fees"
+          "skipped_fees",
+          "skipped_schedule"
         ],
         "updateColumns": [
           "hidden",
@@ -16648,7 +17562,8 @@
           "updated_at",
           "skipped_offers",
           "skipped_insurance",
-          "skipped_fees"
+          "skipped_fees",
+          "skipped_schedule"
         ]
       },
       {
@@ -16820,7 +17735,8 @@
           "name",
           "timezone",
           "created_at",
-          "updated_at"
+          "updated_at",
+          "cash_closing_time"
         ],
         "updateColumns": [
           "name",
@@ -16885,6 +17801,24 @@
         "updateColumns": [
           "edit_revision"
         ]
+      },
+      {
+        "name": "staff_schedule_exceptions",
+        "select": true,
+        "insert": false,
+        "update": false,
+        "delete": false,
+        "insertColumns": [],
+        "updateColumns": []
+      },
+      {
+        "name": "staff_schedule_shifts",
+        "select": true,
+        "insert": false,
+        "update": false,
+        "delete": false,
+        "insertColumns": [],
+        "updateColumns": []
       }
     ],
     "privatePrivileges": [
