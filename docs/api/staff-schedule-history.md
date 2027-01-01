@@ -1,0 +1,9 @@
+# Shift history and reminders (#840)
+
+GET /staff-schedule/history returns up to 100 immutable audit records. Owner filters by person, site, date of change and series. Staff see only their own records at sites they can currently access. An old record without a saved series or prior times is not reconstructed. Direct edits optionally include reason; existing clients may omit it.
+
+Cash reminders are an optional additive projection of the existing announcement summary/feed. The current effective schedule (including exception and accepted request slices) determines one actionable reminder per uncounted cash session and effective end. A session already counted does not qualify. A changed shift removes the old projection. The existing deadline refresh timer schedules one refresh at the next due time, and authenticated announcement change events invalidate the projection when schedule or cash state changes. No new polling loop, persisted duplicate, external messaging, scheduled job or cash movement is created. A reminder remains actionable until counting, rather than being dismissed as read.
+
+Screen budget: history navigation adds one deliberate GET (same existing scope query + one bounded indexed history statement); filtering replaces the GET. Existing dashboard workspace/count/feed requests have no new API calls and no additional SQL statements (projection is inside the existing statement). Writes continue to send targeted invalidation; no new per-row client requests. Runtime query budgets and 390px/browser/keyboard proof remain unexecuted under the owner's CI-only rule.
+
+Migration and generated catalog: #989 is a stacked prerequisite. The current draft carries the last verified ancestor catalog as a provisional fallback; regenerate from the exact final migration chain by normal develop-targeted CI. No shared environments or migrations were run.

@@ -18,7 +18,7 @@ import { readOwnerSubscription, syncOwnerSubscriptionReminder } from '../gym-sub
 import { staffNotificationPage } from '../notifications/notification-items.js';
 import { ownReading, readState, receivableIn, recordReading, unreadAnnouncement } from './announcement-readings.js';
 import {
-  announcementSummary, announcementSummaryProjection, workspaceAnnouncementSummary, type ImportantAnnouncement,
+  announcementSummary, withCashShiftReminders, announcementSummaryProjection, workspaceAnnouncementSummary, type ImportantAnnouncement,
 } from './announcement-summary.js';
 
 const summaryFields = {
@@ -84,11 +84,11 @@ export class AnnouncementsController {
           if (subscription.needsReminderSync) syncOrganizationId = scope.organizationId;
         }
         if (scope.organizationStatus !== 'active') {
-          const { unread: unreadNotifications, ...notifications } = await staffNotificationPage(db, scope);
+          const { unread: unreadNotifications, cashShiftReminders, ...notifications } = await staffNotificationPage(db, scope);
           return {
             syncOrganizationId,
             payload: {
-              ...announcementSummary(undefined, unreadNotifications),
+              ...withCashShiftReminders(announcementSummary(undefined, unreadNotifications),cashShiftReminders),
               notifications,
               items: [],
             },
@@ -100,11 +100,11 @@ export class AnnouncementsController {
           .leftJoin(announcementReads, ownReading(scope))
           .where(receivableIn(scope, user.id))
           .orderBy(desc(publishedAt), desc(id)).limit(20);
-        const { unread: unreadNotifications, ...notifications } = await staffNotificationPage(db, scope);
+        const { unread: unreadNotifications, cashShiftReminders, ...notifications } = await staffNotificationPage(db, scope);
         return {
           syncOrganizationId,
           payload: {
-            ...announcementSummary(rows[0], unreadNotifications),
+            ...withCashShiftReminders(announcementSummary(rows[0], unreadNotifications),cashShiftReminders),
             notifications,
             items: rows.map((row) => ({
               id: row.id, priority: row.priority, title: row.title, body: row.body, publishedAt: row.publishedAt.toISOString(), read: row.read,

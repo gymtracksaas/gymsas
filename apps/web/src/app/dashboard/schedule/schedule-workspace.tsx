@@ -50,6 +50,7 @@ export function ScheduleWorkspace({
     [weekly, setWeekly] = useState(false),
     [future, setFuture] = useState(false),
     [remove, setRemove] = useState(false),
+    [reason,setReason]=useState(""),
     [id, setId] = useState("");
   const formRef = useRef<HTMLFormElement>(null);
   useEffect(() => {
@@ -103,6 +104,7 @@ export function ScheduleWorkspace({
     setWeekly(false);
     setFuture(false);
     setRemove(false);
+    setReason("");
     setId(crypto.randomUUID());
     setError("");
     setForm(true);
@@ -145,6 +147,7 @@ export function ScheduleWorkspace({
             Modifier / retirer
           </button>
         ) : null}
+        {canConfigure||initial.actorStaffId===shift.staffId?<Link className="min-h-11 text-left underline" href={`/dashboard/schedule?organization=${organizationId}&view=history&series=${shift.seriesId}&person=${shift.staffId}`}>Historique</Link>:null}
         {initial.canEditOwn&&initial.actorStaffId===shift.staffId?<button type="button" className="min-h-11 text-left underline" disabled={busy} onClick={()=>{setForm(false);setRequestShift(shift);}}>Se faire remplacer / Échanger</button>:null}
       </div>
     );
@@ -316,6 +319,7 @@ export function ScheduleWorkspace({
                         end,
                         future,
                         remove,
+                        ...(reason.trim()?{reason:reason.trim()}:{}),
                       }
                     : { siteId, staffId: staff, id, day, start, end, weekly },
                 );
@@ -356,6 +360,7 @@ export function ScheduleWorkspace({
                   </label>
                 </>
               ) : null}
+              {chosen?<label className="grid gap-1 text-sm">Motif facultatif<input className={control} value={reason} maxLength={500} onChange={e=>setReason(e.target.value)}/></label>:null}
               {chosen ? (
                 <label className="flex items-center gap-2">
                   <input

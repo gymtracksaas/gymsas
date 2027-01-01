@@ -1867,6 +1867,41 @@ paths:
         "409": *conflict
         "500": *internal
         "503": *unavailable
+  /staff-schedule/history:
+    parameters:
+      - $ref: "#/components/parameters/Organization"
+    get:
+      operationId: readStaffScheduleHistory
+      description: Immutable shift changes; owner may filter all, staff only their own at assigned sites.
+      parameters:
+        - {name: siteId, in: query, schema: {type: string, format: uuid}}
+        - {name: personId, in: query, schema: {type: string, format: uuid}}
+        - {name: seriesId, in: query, schema: {type: string, format: uuid}}
+        - {name: from, in: query, schema: {type: string, format: date}}
+        - {name: until, in: query, schema: {type: string, format: date}}
+      responses:
+        "200":
+          description: At most 100 newest authorized history rows and authorized person filter choices.
+          headers: *cache
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, people]
+                properties:
+                  items:
+                    type: array
+                    maxItems: 100
+                    items: {type: object}
+                  people:
+                    type: array
+                    items: {type: object, required: [id, name], properties: {id: {type: string, format: uuid}, name: {type: string}}}
+        "400": *bad
+        "401": *unauth
+        "403": *forbidden
+        "409": *conflict
+        "500": *internal
+        "503": *unavailable
   /staff-schedule/requests:
     parameters:
       - $ref: "#/components/parameters/Organization"
@@ -2040,6 +2075,7 @@ paths:
                 end: { type: string }
                 future: { type: boolean }
                 remove: { type: boolean }
+                reason: { type: string, minLength: 1, maxLength: 500 }
       responses:
         "201":
           description: Successful result
@@ -5075,6 +5111,18 @@ components:
           description: The caller's own unread items in this gym. Not included in unread.
           type: integer
           minimum: 0
+        cashShiftReminders:
+          type: array
+          description: Current actionable uncounted-cash reminders; absent if none.
+          items:
+            type: object
+            required: [id, siteId, site, end, zone]
+            properties:
+              id: {type: string}
+              siteId: {type: string, format: uuid}
+              site: {type: string}
+              end: {type: string, format: date-time}
+              zone: {type: string}
         refreshAfterMs: { type: integer, minimum: 1 }
     AnnouncementFeed:
       type: object
@@ -5082,6 +5130,18 @@ components:
       required: [total, unread, unreadNotifications, items, notifications, importantAnnouncement]
       properties:
         importantAnnouncement: { $ref: "#/components/schemas/ImportantAnnouncement" }
+        cashShiftReminders:
+          type: array
+          description: Current actionable uncounted-cash reminders; absent if none.
+          items:
+            type: object
+            required: [id, siteId, site, end, zone]
+            properties:
+              id: {type: string}
+              siteId: {type: string, format: uuid}
+              site: {type: string}
+              end: {type: string, format: date-time}
+              zone: {type: string}
         refreshAfterMs: { type: integer, minimum: 1 }
         total: { type: integer, minimum: 0 }
         unread: *announcementUnread

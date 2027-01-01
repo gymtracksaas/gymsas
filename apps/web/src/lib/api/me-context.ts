@@ -37,6 +37,7 @@
  *    layer out of bad data.
  */
 
+import { readCashShiftReminders, type CashShiftReminder } from "./cash-shift-reminders.ts";
 import { asRecord } from "../record.ts";
 import { cache } from "react";
 import { validTimestamp } from "./timestamp.ts";
@@ -351,6 +352,7 @@ export interface WorkspaceAnnouncementSummary {
   total: number;
   unread: number;
   unreadNotifications?: number;
+  cashShiftReminders?: CashShiftReminder[];
   important: WorkspaceAnnouncement | null;
   refreshAfterMs: number | null;
 }
@@ -394,10 +396,13 @@ export function normalizeWorkspaceAnnouncementSummary(value: unknown): Workspace
     refreshAfterMs = record.refreshAfterMs;
   }
   const { unreadNotifications } = record;
+  const cashShiftReminders=readCashShiftReminders(record.cashShiftReminders);
+  if(record.cashShiftReminders!==undefined&&cashShiftReminders===undefined)return undefined;
   if (unreadNotifications !== undefined && !isUnreadCount(unreadNotifications)) return undefined;
   return {
     total: record.total, unread: record.unread, important, refreshAfterMs,
     ...(unreadNotifications === undefined ? {} : { unreadNotifications }),
+    ...(cashShiftReminders===undefined?{}:{cashShiftReminders}),
   };
 }
 
