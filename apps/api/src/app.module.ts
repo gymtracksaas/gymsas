@@ -25,6 +25,7 @@ import { MembershipsModule } from './memberships/memberships.module.js';
 import { DashboardOverviewModule } from './dashboard-overview/dashboard-overview.module.js';
 import { PaymentsModule } from './payments/payments.module.js';
 import { GymDetailsModule } from './gym-details/gym-details.module.js';
+import { MonthlyReportModule } from './monthly-report/monthly-report.module.js';
 import { SetupChecklistModule } from './setup-checklist/setup-checklist.module.js';
 import { GymExportModule } from './gym-export/gym-export.module.js';
 import { GymHistoryModule } from './gym-history/gym-history.module.js';
@@ -65,6 +66,7 @@ import { DemoRequestScopedExceptionFilter } from './demo-requests/demo-requests.
     StaffModule,
     SitesModule,
     GymDetailsModule,
+    MonthlyReportModule,
     SetupChecklistModule,
     GymExportModule,
     GymHistoryModule,

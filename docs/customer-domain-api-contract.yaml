@@ -2120,6 +2120,28 @@ paths:
         "409": *conflict
         "500": *internal
         "503": *unavailable
+  /monthly-report:
+    parameters:
+      - $ref: "#/components/parameters/Organization"
+    get:
+      operationId: readMonthlyReport
+      description: Owner-only numbers of one month, for each site and for all sites. Definitions are in docs/api/monthly-report.md.
+      parameters:
+        - { in: query, name: month, required: true, schema: { type: string, pattern: "^20[0-9]{2}-(0[1-9]|1[0-2])$" } }
+      responses:
+        "200":
+          description: Successful result
+          headers: *cache
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MonthlyReport" }
+        "400": *bad
+        "401": *unauth
+        "403": *forbidden
+        "404": *missing
+        "409": *conflict
+        "500": *internal
+        "503": *unavailable
   /member-answers/totals:
     parameters:
       - $ref: "#/components/parameters/Organization"
@@ -4523,6 +4545,81 @@ components:
       required: [state]
       properties:
         state: { type: string, enum: [recorded, pending, dismissed, departed] }
+    MonthlyReport:
+      type: object
+      required: [month, finished, sites, total]
+      properties:
+        month: { type: string }
+        finished: { type: boolean, description: False while the month is still running at one site. }
+        sites:
+          type: array
+          items:
+            type: object
+            required: [id, name, report]
+            properties:
+              id: { type: string, format: uuid }
+              name: { type: string }
+              report: { $ref: "#/components/schemas/MonthlyReportNumbers" }
+        total: { $ref: "#/components/schemas/MonthlyReportNumbers" }
+    MonthlyReportMoney:
+      type: object
+      required: [count, amountMinor]
+      properties:
+        count: { type: integer }
+        amountMinor: { type: string, pattern: "^-?[0-9]+$" }
+    MonthlyReportItem:
+      type: object
+      required: [id, name, count, amountMinor]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        count: { type: integer }
+        amountMinor: { type: string, pattern: "^-?[0-9]+$" }
+    MonthlyReportNumbers:
+      type: object
+      description: A null number was not saved yet in this month. It is never zero.
+      required: [collected, membershipsMinor, insurance, fees, offers, cashReturned, cashToReturn, unpaid, unpaidArchived, registrations, importedMembers, renewals, plans, returns, departures, automaticArchives, cashDifferences]
+      properties:
+        collected:
+          type: object
+          required: [amountMinor, paid, cancelled]
+          properties:
+            amountMinor: { type: string, pattern: "^-?[0-9]+$" }
+            paid: { $ref: "#/components/schemas/MonthlyReportMoney" }
+            cancelled: { $ref: "#/components/schemas/MonthlyReportMoney" }
+        membershipsMinor: { type: string, pattern: "^-?[0-9]+$" }
+        insurance: { anyOf: [{ $ref: "#/components/schemas/MonthlyReportMoney" }, { type: "null" }] }
+        fees:
+          type: [object, "null"]
+          required: [amountMinor, items]
+          properties:
+            amountMinor: { type: string, pattern: "^-?[0-9]+$" }
+            items: { type: array, items: { $ref: "#/components/schemas/MonthlyReportItem" } }
+        offers: { type: [array, "null"], items: { $ref: "#/components/schemas/MonthlyReportItem" } }
+        cashReturned: { anyOf: [{ $ref: "#/components/schemas/MonthlyReportMoney" }, { type: "null" }] }
+        cashToReturn: { anyOf: [{ $ref: "#/components/schemas/MonthlyReportMoney" }, { type: "null" }] }
+        unpaid: { anyOf: [{ $ref: "#/components/schemas/MonthlyReportMoney" }, { type: "null" }] }
+        unpaidArchived: { anyOf: [{ $ref: "#/components/schemas/MonthlyReportMoney" }, { type: "null" }] }
+        registrations: { type: integer, minimum: 0 }
+        importedMembers: { type: integer, minimum: 0 }
+        renewals: { type: integer, minimum: 0 }
+        plans: { type: array, items: { $ref: "#/components/schemas/MonthlyReportItem" } }
+        returns: { type: [integer, "null"], minimum: 0 }
+        departures:
+          type: [object, "null"]
+          required: [count, reasons]
+          properties:
+            count: { type: integer, minimum: 0 }
+            reasons:
+              type: array
+              items:
+                type: object
+                required: [reason, count]
+                properties:
+                  reason: { type: string, enum: [price, moved, no_time, other_gym, personal, other, unspecified] }
+                  count: { type: integer, minimum: 1 }
+        automaticArchives: { type: [integer, "null"], minimum: 0 }
+        cashDifferences: { anyOf: [{ $ref: "#/components/schemas/MonthlyReportMoney" }, { type: "null" }] }
     MemberDepartureTotals:
       type: object
       required: [items, automatic]

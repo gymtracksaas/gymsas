@@ -1502,6 +1502,20 @@ export async function inspectCatalog(tx, creatorContract = 'dev') {
                 OR (p.proname = 'cash_handover_command' AND p.provolatile = 'v'
                   AND pg_get_function_identity_arguments(p.oid) = 'p_organization_id uuid, p_session_id uuid, p_request_id uuid, p_round integer, p_action text, p_amount bigint, p_note text')))
             ))
+          AND NOT (${history.some(row => row.version === '20270101033000')}
+            AND p.pronargdefaults = 0 AND p.provolatile = 's'
+            AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog']
+            AND NOT has_function_privilege('gymtrack_archive', p.oid, 'EXECUTE')
+            AND (
+              (p.proname = 'monthly_report' AND p.prosecdef AND NOT p.proretset AND p.prorettype = 'jsonb'::regtype
+                AND pg_get_function_identity_arguments(p.oid) = 'p_organization_id uuid, p_from date, p_until date'
+                AND has_function_privilege('gymtrack_runtime', p.oid, 'EXECUTE'))
+              OR (NOT p.prosecdef AND NOT has_function_privilege('gymtrack_runtime', p.oid, 'EXECUTE') AND (
+                (p.proname = 'monthly_report_events' AND p.proretset AND p.prorettype = 'record'::regtype
+                  AND pg_get_function_identity_arguments(p.oid) = 'p_organization_id uuid, p_from date, p_until date, p_now timestamp with time zone')
+                OR (p.proname = 'member_site_at' AND NOT p.proretset AND p.prorettype = 'uuid'::regtype
+                  AND pg_get_function_identity_arguments(p.oid) = 'p_organization_id uuid, p_customer_id uuid, p_current_site_id uuid, p_at timestamp with time zone')))
+            ))
           AND NOT (${history.some(row => row.version === '20261231190617')}
             AND p.proname = 'lock_cash_session_organization' AND p.pronargs = 0
             AND p.prorettype = 'trigger'::regtype AND p.prosecdef AND p.provolatile = 'v'

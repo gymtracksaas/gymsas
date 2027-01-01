@@ -3,6 +3,16 @@
 The numbers of one month for a gym, for each site and for all sites. This page defines every
 number. The code follows it, not the other way round.
 
+## Request
+
+`GET /monthly-report?month=YYYY-MM` with `X-Organization-Id`. Only the Owner can read it; anyone else
+gets `403`. A bad month or a month that has not started gets `400`. The answer is
+`{ month, finished, sites: [{ id, name, report }], total }`. `finished` is false while the month is
+running. One request is one short read in the `heavy` lane: the access statements and one call of
+`private.monthly_report`, which checks the Owner again. Every number comes from
+`private.monthly_report_events`, with one row for each event, so a list behind a number can use the
+same rows.
+
 ## Rules for every number
 
 - **Month:** from 00:00 on the first day to 00:00 on the first day of the next month, on the clock

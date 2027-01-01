@@ -180,6 +180,12 @@ The automatic member archive harness defaults to 5,000 members over 40 gyms (`GY
 GYMTRACK_PERF_MEMBERS=5000 pnpm perf:database member-auto-archive.perf.ts
 ```
 
+`monthly-report.perf.ts` measures `GET /monthly-report` for the last complete month, in the service and the database:
+
+```sh
+GYMTRACK_PERF_ANCHOR=<UTC time> GYMTRACK_PERF_MEMBERS=10000 GYMTRACK_PERF_PAYMENTS=100000 GYMTRACK_PERF_WARMUP_RUNS=3 GYMTRACK_PERF_WARM_RUNS=30 GYMTRACK_PERF_REVISION=<commit> GYMTRACK_PERF_OUTPUT=<file>.json pnpm perf:database monthly-report.perf.ts
+```
+
 ### Compare two captures
 
 ```sh
