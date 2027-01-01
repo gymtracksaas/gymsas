@@ -1,4 +1,4 @@
-import { Controller, Get, Headers, Query, Res } from '@nestjs/common';
+import { Body, Controller, Get, Headers, HttpCode, Post, Query, Res, StreamableFile } from '@nestjs/common';
 import type { Response } from 'express';
 
 import type { AuthenticatedUser } from '../auth/auth-user.js';
@@ -33,5 +33,22 @@ export class MonthlyReportController {
     @Res({ passthrough: true }) response: Response,
   ) {
     return boundedRead(response, (budget) => this.reports.list(user, organization, query, budget));
+  }
+
+  @Post('file')
+  @HttpCode(200)
+  @CredentialGateInService()
+  async file(
+    @CurrentUser() user: AuthenticatedUser,
+    @Headers('x-organization-id') organization: unknown,
+    @Body() body: unknown,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    const { bytes, format, month } = await boundedRead(response, (budget) => this.reports.file(user, organization, body, budget));
+    return new StreamableFile(bytes, {
+      type: format === 'pdf' ? 'application/pdf' : 'text/csv; charset=utf-8',
+      disposition: `attachment; filename="gymtrack-rapport-${month}.${format}"`,
+      length: bytes.length,
+    });
   }
 }

@@ -54,3 +54,11 @@ export async function encodeProfilePhoto(photo: ProfilePhoto): Promise<Buffer> {
     throw new CustomerDomainError('INVALID_PHOTO');
   }
 }
+
+export async function logoAsPng(stored: Buffer): Promise<Buffer> {
+  const sharp = await loadSharp();
+  return sharp(stored, { limitInputPixels: MAX_INPUT_PIXELS, failOn: 'warning', animated: false })
+    .timeout({ seconds: 2 })
+    .png()
+    .toBuffer();
+}

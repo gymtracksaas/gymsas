@@ -290,6 +290,7 @@ const actionCallers: readonly ActionCallerRule[] = [
   ["POST", /^\/closures\/[^/]+\/undo$/, "web.closures.undo"],
   ["POST", /^\/fees$/, "web.fees.create"],
   ["PATCH", /^\/fees\/[^/]+$/, "web.fees.update"],
+  ["POST", /^\/monthly-report\/file$/, "web.monthlyreport.download"],
   ["PATCH", /^\/gym-details$/, "web.gymdetails.update"],
   ["PATCH", /^\/gym-details\/insurance$/, "web.gymdetails.insurance"],
   ["PUT", /^\/message-texts\/[^/]+\/[^/]+$/, "web.messagetexts.update"],
@@ -371,7 +372,7 @@ function requiresOrganization(path: string): boolean {
   if (path === DASHBOARD_LOGIN_ENTRY_PATH) return false;
   const pathname = path.split(/[?#]/, 1)[0] ?? path;
   const normalized = pathname.startsWith("/") ? pathname : `/${pathname}`;
-  return normalized === "/profile-photos/organization" || ["/announcements", "/dashboard-overview", "/gym-export", "/members", "/member-imports", "/membership-plans", "/memberships", "/membership-deadlines", "/notifications", "/payments", "/membership-periods"].some(
+  return normalized === "/profile-photos/organization" || ["/announcements", "/dashboard-overview", "/gym-export", "/members", "/member-imports", "/membership-plans", "/memberships", "/membership-deadlines", "/monthly-report", "/notifications", "/payments", "/membership-periods"].some(
     (prefix) => normalized === prefix || normalized.startsWith(`${prefix}/`),
   );
 }
@@ -1127,7 +1128,7 @@ export async function tryRequestGymtrackImportUndoDraft<T = unknown>(
 async function requestGymtrackDownload(
   path: string,
   init: GymtrackApiRequestInit,
-  expectedType: "text/csv" | "application/zip",
+  expectedType: "text/csv" | "application/zip" | "application/pdf",
   clientSignal: AbortSignal,
 ): Promise<GymtrackApiResult<ReadableStream<Uint8Array>>> {
   try {
@@ -1167,6 +1168,15 @@ export function tryRequestGymtrackGymExport(
   clientSignal: AbortSignal,
 ): Promise<GymtrackApiResult<ReadableStream<Uint8Array>>> {
   return requestGymtrackDownload("/gym-export", { ...init, method: "POST", body: { password } }, "application/zip", clientSignal);
+}
+
+export function tryRequestGymtrackReportFile(
+  body: { month: string; siteId: string | null; format: "pdf" | "csv" },
+  init: GymtrackDownloadInit,
+  clientSignal: AbortSignal,
+): Promise<GymtrackApiResult<ReadableStream<Uint8Array>>> {
+  return requestGymtrackDownload("/monthly-report/file", { ...init, method: "POST", body },
+    body.format === "pdf" ? "application/pdf" : "text/csv", clientSignal);
 }
 
 export async function tryRequestGymtrackPhoto(

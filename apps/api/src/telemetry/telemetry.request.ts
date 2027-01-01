@@ -125,6 +125,7 @@ const allowedCallers = new Set([
   'web.gymdetails.insurance',
   'web.history',
   'web.monthlyreport',
+  'web.monthlyreport.download',
   'web.messagetexts',
   'web.messagetexts.update',
   'web.messagetexts.delete',

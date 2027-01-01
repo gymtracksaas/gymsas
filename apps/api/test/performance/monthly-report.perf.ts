@@ -31,18 +31,27 @@ it('measures the monthly report', async () => {
     });
     await harness.admin`VACUUM ANALYZE`;
 
-    const service = new MonthlyReportService(new CredentialGateService(database));
+    const service = new MonthlyReportService(new CredentialGateService(database), { read: async () => null });
     const month = new Date(Date.UTC(anchor.getUTCFullYear(), anchor.getUTCMonth() - 1, 1)).toISOString().slice(0, 7);
-    const read = () => service.read({ id: atlasOwner }, atlas, month, {
+    const budget = () => ({
       acquisitionTimeoutMs: 2_000, statementTimeoutMs: 5_000, lockTimeoutMs: 2_000,
       signal: new AbortController().signal, deadline: performance.now() + 7_000,
     });
-    const timings: number[] = [];
-    for (let run = -warmupRuns; run < warmRuns; run += 1) {
-      const started = performance.now();
-      await read();
-      if (run >= 0) timings.push(performance.now() - started);
-    }
+    const read = () => service.read({ id: atlasOwner }, atlas, month, budget());
+    const measure = async (work: () => Promise<unknown>) => {
+      const timings: number[] = [];
+      for (let run = -warmupRuns; run < warmRuns; run += 1) {
+        const started = performance.now();
+        await work();
+        if (run >= 0) timings.push(performance.now() - started);
+      }
+      return timings;
+    };
+    const download = (format: 'pdf' | 'csv') => service.file({ id: atlasOwner }, atlas, { month, format }, budget());
+    const timings = await measure(read);
+    const pdfTimings = await measure(() => download('pdf'));
+    const csvTimings = await measure(() => download('csv'));
+    const sizes = { pdf: (await download('pdf')).bytes.length, csv: (await download('csv')).bytes.length };
 
     const statements: string[] = [];
     Object.assign(database.db.$client.options, { debug: (_connection: number, text: string) => statements.push(text) });
@@ -59,6 +68,8 @@ it('measures the monthly report', async () => {
         statements: statements.filter((text) => !/^\s*(?:begin|commit)/i.test(text)).length,
         paymentsInMonth: total.collected.paid.count,
       },
+      monthly_report_pdf: { ...summary(pdfTimings), bytes: sizes.pdf },
+      monthly_report_csv: { ...summary(csvTimings), bytes: sizes.csv },
     };
     const output = process.env.GYMTRACK_PERF_OUTPUT;
     if (output) writeFileSync(`${output}.monthly-report.json`, `${JSON.stringify(report, null, 2)}\n`);

@@ -537,6 +537,7 @@ Forms ask before discarding typed values, through
 - The main numbers come first, then plans and offers from most to least used, then the details. Under each number, **avant** is the month before, with the change in words and sign, never in color alone. There is no percentage when the month before is zero, negative or not available.
 - A running month shows **Mois en cours** and says how many first days of the month before it is compared with. A number that the app did not record yet reads **Non disponible**. The insurance line is hidden for a gym without insurance and without an insurance amount in the two months.
 - Each number opens its lines, 50 per page, with the same total. The list returns to the same month and site. A cancelled payment is a negative line named **annulation**.
+- **Télécharger** gives the month and site on the screen as **PDF** or **CSV**. The page shows the progress, stays usable, and keeps the choice after an error.
 
 ## Announcements
 

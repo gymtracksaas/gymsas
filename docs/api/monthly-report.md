@@ -21,6 +21,27 @@ same rows.
   `lines` the number of lines. A payment and its cancellation in the same month are two lines. `item`
   keeps one plan, fee, offer or departure reason. Another gym's site gets `403`.
 
+## Files
+
+`POST /monthly-report/file` with `{ month, siteId?, format: "pdf" | "csv" }` answers the file. Only the
+Owner can ask for it. Another gym's site gets `403`.
+
+- **Same numbers:** both files use the answer of `GET /monthly-report` through
+  `reportFileSections`, with the month before. Nothing is calculated again.
+- **Content:** the PDF has the gym's name and logo, the month, the site, the definitions and, for a
+  running month, **Mois en cours**. No file has a member's name. A logo that cannot be read within
+  2 seconds is left out.
+- **CSV:** UTF-8 with a byte order mark, `;` and decimal commas for French Excel. Each line repeats the
+  month and the site.
+- **History:** `settings.report_downloaded` is saved before the file is sent. If that fails, no file is
+  sent. Nothing is stored.
+- **Work:** one short read in the `heavy` lane, the file outside any transaction, then one short write.
+
+`pdfkit` draws the PDF, because it shapes Arabic letters and needs no browser. `bidi-js` orders text
+that mixes Arabic and Latin letters. The font is IBM Plex Sans Arabic, which has both. They add about
+0.7 MB of code and 0.5 MB of fonts to the API, loaded at the first PDF and not at the start.
+`apps/api/bundle.mjs` copies the fonts to the deployed function.
+
 ## Rules for every number
 
 - **Month:** from 00:00 on the first day to 00:00 on the first day of the next month, on the clock

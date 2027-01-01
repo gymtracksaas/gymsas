@@ -225,7 +225,7 @@ def validate_customer():
         "/memberships/coverage-batch", "/memberships/coverage-batch/preview",
         "/memberships/{membershipId}/settlement", "/memberships/{membershipId}/cancel-unpaid",
         "/memberships/{membershipId}/correct-import",
-        "/staff-schedule", "/staff-schedule/settings", "/staff-schedule/shifts", "/staff-schedule/shifts/change", "/staff-schedule/copy", "/staff-schedule/history", "/staff-schedule/requests", "/staff-schedule/requests/respond", "/monthly-report", "/monthly-report/list", "/member-answers/totals", "/member-answers/{memberId}", "/member-answers/{memberId}/{answerId}/resolve", "/dashboard-overview", "/gym-details", "/gym-details/insurance", "/fees", "/fees/{id}", "/fees/totals", "/setup-checklist", "/membership-deadlines", "/membership-deadlines/export", "/membership-deadlines/reminder-queue",
+        "/staff-schedule", "/staff-schedule/settings", "/staff-schedule/shifts", "/staff-schedule/shifts/change", "/staff-schedule/copy", "/staff-schedule/history", "/staff-schedule/requests", "/staff-schedule/requests/respond", "/monthly-report", "/monthly-report/list", "/monthly-report/file", "/member-answers/totals", "/member-answers/{memberId}", "/member-answers/{memberId}/{answerId}/resolve", "/dashboard-overview", "/gym-details", "/gym-details/insurance", "/fees", "/fees/{id}", "/fees/totals", "/setup-checklist", "/membership-deadlines", "/membership-deadlines/export", "/membership-deadlines/reminder-queue",
         "/membership-deadlines/{membershipId}/reminder-state", "/history", "/gym-export",
         "/message-texts", "/message-texts/{message}/{language}",
         "/closures", "/closures/preview", "/closures/{id}", "/closures/{id}/extend", "/closures/{id}/undo",
@@ -262,7 +262,7 @@ def validate_customer():
             for required in ("400", "401", "403", "500", "503"):
                 check(required in responses, f"{label}: missing {required}")
             if method == "post":
-                success_code = "200" if path in ("/staff", "/members/{memberId}/site", "/members/{memberId}/archive", "/members/{memberId}/return", "/members/{memberId}/auto-archive/keep", "/members/archive-batch", "/members/limit-alert", "/memberships/coverage-batch", "/memberships/coverage-batch/preview", "/memberships/{membershipId}/cancel-unpaid", "/memberships/{membershipId}/correct-import", "/announcements/{id}/withdraw", "/announcements/{id}/read", "/notifications/{id}/read", "/notifications/read-all", "/closures/preview", "/closures/{id}/extend", "/closures/{id}/undo", "/gym-export") else "201"
+                success_code = "200" if path in ("/staff", "/members/{memberId}/site", "/members/{memberId}/archive", "/members/{memberId}/return", "/members/{memberId}/auto-archive/keep", "/members/archive-batch", "/members/limit-alert", "/memberships/coverage-batch", "/memberships/coverage-batch/preview", "/memberships/{membershipId}/cancel-unpaid", "/memberships/{membershipId}/correct-import", "/announcements/{id}/withdraw", "/announcements/{id}/read", "/notifications/{id}/read", "/notifications/read-all", "/closures/preview", "/closures/{id}/extend", "/closures/{id}/undo", "/gym-export", "/monthly-report/file") else "201"
                 check(success_code in responses, f"{label}: missing {success_code}")
             if method == "patch" or (method == "get" and "{" in path):
                 check("404" in responses, f"{label}: missing 404")
@@ -271,7 +271,7 @@ def validate_customer():
             if method in ("post", "patch", "put"):
                 check(op["requestBody"]["required"] is True,
                       f"{label}: requestBody not required")
-    check(ops == 84, f"expected 84 operations, found {ops}")
+    check(ops == 85, f"expected 85 operations, found {ops}")
 
     # --- query allowlists --------------------------------------------------------
     def params(path, method, location="query"):

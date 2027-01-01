@@ -3,6 +3,7 @@ import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { CredentialGateService } from '../src/auth/credential-gate.service.js';
+import { exportFiles } from '../src/gym-export/export-files.js';
 import { MonthlyReportService } from '../src/monthly-report/monthly-report.service.js';
 import {
   customerFixture as f, id, startCustomerPostgres, type CustomerPostgresHarness,
@@ -25,10 +26,16 @@ const budget = () => ({
   acquisitionTimeoutMs: 2_000, statementTimeoutMs: 5_000, lockTimeoutMs: 2_000,
   signal: new AbortController().signal, deadline: performance.now() + 8_000,
 });
+const service = () => new MonthlyReportService(new CredentialGateService(harness.database), { read: async () => null });
 const read = (month: unknown, actor: string = f.atlasOwner, organization: string = f.atlas) =>
-  new MonthlyReportService(new CredentialGateService(harness.database)).read({ id: actor }, organization, month, budget());
+  service().read({ id: actor }, organization, month, budget());
 const list = (query: Record<string, unknown>, actor: string = f.atlasOwner, organization: string = f.atlas) =>
-  new MonthlyReportService(new CredentialGateService(harness.database)).list({ id: actor }, organization, query, budget());
+  service().list({ id: actor }, organization, query, budget());
+const file = (body: Record<string, unknown>, actor: string = f.atlasOwner, organization: string = f.atlas) =>
+  service().file({ id: actor }, organization, body, budget());
+const csvRows = (csv: Buffer) => csv.toString('utf8').slice(1).trimEnd().split('\r\n').map((line) => line.slice(1, -1).split('";"'));
+const downloads = async () => (await harness.admin<{ actor: string }[]>`SELECT actor_auth_user_id AS actor FROM private.audit_events
+  WHERE organization_id=${f.atlas} AND event_type='settings.report_downloaded'`).map(({ actor }) => actor);
 type Report = Awaited<ReturnType<typeof read>>;
 type Numbers = Report['total'];
 
@@ -145,6 +152,39 @@ describe('the prepared months', () => {
     const departures = await list({ month: '2026-08', number: 'departures', item: 'price' });
     expect(departures.items).toMatchObject([{ siteId: casa, occurredAt: '2026-08-20T09:00:00.000Z', member: { name: 'Salma' } }]);
     expect((await list({ month: '2026-08', number: 'departures', item: 'moved' })).lines).toBe(0);
+  });
+
+  it('gives the same numbers in the files and in the payments of the gym export', async () => {
+    const payments = exportFiles.find(({ name }) => name === 'paiements.csv');
+    if (!payments) throw new Error('Expected the payments of the export');
+    const column = (name: string) => payments.columns.indexOf(name);
+    const exported = (await harness.database.withIdentity(f.atlasOwner, (tx) =>
+      tx.execute<{ cells: string[] }>(payments.rows(f.atlas)))).map(({ cells }) => cells);
+    const minor = (text: string | undefined) => Number(text?.replace(',', ''));
+    for (const month of ['2026-08', '2026-09']) {
+      const report = await read(month);
+      for (const siteId of [casa, rabat, null]) {
+        const numbers = siteId ? site(report, siteId) : report.total;
+        const { bytes } = await file({ month, siteId, format: 'csv' });
+        const rows = csvRows(bytes);
+        const line = (name: string) => rows.find((cells) => cells[4] === name);
+        expect(minor(line('Encaissé')?.[6])).toBe(Number(numbers.collected.amountMinor));
+        expect(minor(line('Frais')?.[6])).toBe(Number(numbers.fees?.amountMinor));
+        expect(minor(line('Impayés')?.[6])).toBe(Number(numbers.unpaid?.amountMinor));
+        expect(minor(line('Argent rendu')?.[6])).toBe(Number(numbers.cashReturned?.amountMinor));
+        expect(Number(line('Inscriptions')?.[5])).toBe(numbers.registrations);
+        expect(Number(line('Renouvellements')?.[5])).toBe(numbers.renewals);
+        for (const plan of numbers.plans) {
+          expect([Number(line(plan.name)?.[5]), minor(line(plan.name)?.[6])]).toEqual([plan.count, Number(plan.amountMinor)]);
+        }
+        const siteName = report.sites.find((candidate) => candidate.id === siteId)?.name;
+        const inMonth = (date: string | undefined) => date?.startsWith(month) ?? false;
+        const collected = exported.filter((cells) => !siteName || cells[column('Site')] === siteName).reduce((sum, cells) =>
+          sum + (inMonth(cells[column('Reçu le')]) ? minor(cells[column('Montant')]) : 0)
+            - (inMonth(cells[column('Annulé le')]) ? minor(cells[column('Montant')]) : 0), 0);
+        expect(collected).toBe(Number(numbers.collected.amountMinor));
+      }
+    }
   });
 
   it('agrees with the daily cash totals of Caisse and the Dashboard', async () => {
@@ -301,6 +341,22 @@ describe('access', () => {
     await expect(list(query, f.atlasOwner, f.rif)).rejects.toMatchObject({ response: { code: expect.any(String) } });
     await expect(list({ ...query, siteId: f.rifOnly })).rejects.toMatchObject(forbidden);
     expect(await list({ month: '2025-12', number: 'returns' })).toMatchObject({ available: false, lines: 0 });
+  });
+
+  it('saves one history line for each file and none for a refused one', async () => {
+    const known = await downloads();
+    const body = { month: '2026-08', format: 'pdf' };
+    const { bytes, format } = await file(body);
+    expect([format, bytes.subarray(0, 5).toString()]).toEqual(['pdf', '%PDF-']);
+    expect(bytes.includes('Salma')).toBe(false);
+    expect(await downloads()).toEqual([...known, f.atlasOwner]);
+    const forbidden = { response: { code: 'FORBIDDEN' } };
+    await expect(file(body, f.atlasManager)).rejects.toMatchObject(forbidden);
+    await expect(file(body, f.zeroSiteManager)).rejects.toMatchObject(forbidden);
+    await expect(file(body, f.atlasOwner, f.rif)).rejects.toMatchObject({ response: { code: expect.any(String) } });
+    await expect(file({ ...body, siteId: f.rifOnly })).rejects.toMatchObject(forbidden);
+    await expect(file({ ...body, month: '2099-01' })).rejects.toMatchObject({ response: { code: 'VALIDATION_ERROR' } });
+    expect(await downloads()).toEqual([...known, f.atlasOwner]);
   });
 
   it('checks the owner again inside the database and hides the inner functions', async () => {

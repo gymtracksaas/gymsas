@@ -12,6 +12,13 @@ const outfile = vercel ? join(functionDirectory, 'main.mjs') : join(root, 'dist/
 
 if (vercel) rmSync(output, { recursive: true, force: true });
 
+const inlineUnicodeData = {
+  name: 'inline-unicode-data',
+  setup({ onResolve }) {
+    onResolve({ filter: /^#binary-trie$/ }, ({ resolveDir }) => ({ path: join(resolveDir, 'binaryTrie.browser.js') }));
+  },
+};
+
 await build({
   entryPoints: [join(root, 'dist/main.js')],
   outfile,
@@ -27,6 +34,7 @@ await build({
   sourcesContent: false,
   legalComments: 'none',
   logLevel: 'warning',
+  plugins: [inlineUnicodeData],
   external: [
     'sharp',
     'class-validator',
@@ -59,9 +67,18 @@ function copySharp() {
   createRequire(outfile)('sharp');
 }
 
+function copyReportFonts() {
+  const name = '@expo-google-fonts/ibm-plex-sans-arabic';
+  const source = realpathSync(join(root, 'node_modules', name));
+  for (const file of ['LICENSE_FONT', '400Regular/IBMPlexSansArabic_400Regular.ttf', '600SemiBold/IBMPlexSansArabic_600SemiBold.ttf']) {
+    cpSync(join(source, file), join(functionDirectory, 'node_modules', name, file));
+  }
+}
+
 if (vercel) {
   mkdirSync(functionDirectory, { recursive: true });
   copySharp();
+  copyReportFonts();
   writeFileSync(join(output, 'config.json'), JSON.stringify({
     version: 3,
     routes: [{ handle: 'filesystem' }, { src: '/(.*)', dest: '/index' }],
