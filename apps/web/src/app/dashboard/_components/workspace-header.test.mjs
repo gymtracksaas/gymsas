@@ -456,7 +456,7 @@ test("AC-05: sidebar contains navigation only — no bell, theme, account card, 
 });
 
 const NO_ITEMS = { items: [], hasMore: false, asOf: null };
-const BELL_ACTIONS = { organizationId: ORG_ID, markRead: () => {}, markItemRead: () => {}, markAllRead: async () => true };
+const BELL_ACTIONS = { organizationId: ORG_ID, cashShiftReminders: [], markRead: () => {}, markItemRead: () => {}, markAllRead: async () => true };
 
 test("AC-08 & AC-10: NotificationBell hides badge text from screen readers and preserves 44px operational target", () => {
   const html = renderToStaticMarkup(
@@ -520,6 +520,21 @@ test("the bell mixes announcements and items by date and links each item to its 
   assert.doesNotMatch(bell({ unread: 0, feed: { total: 1, unread: 0, items: [announcement], notifications } }), /Tout marquer comme lu/);
   assert.doesNotMatch(bell({ unread: 1, feed: { total: 1, unread: 1, items: [announcement], notifications: NO_ITEMS } }), /Tout marquer comme lu/);
   assert.match(bell({ unread: 0, feed: { total: 0, unread: 0, items: [], notifications: NO_ITEMS } }), /Aucune notification\./);
+});
+
+test("a cash reminder counts in the badge, opens the drawer of its site and replaces the empty message", () => {
+  const reminder = { id: "session:end", siteId: "site-1", site: "Atlas Centre", end: "2027-01-01T21:30:00.000Z", zone: "Africa/Casablanca" };
+  const html = renderToStaticMarkup(createElement(NotificationBell, {
+    active: true, context: "ctx", important: null, unread: 1, ownerSeesReadings: false, ...BELL_ACTIONS,
+    cashShiftReminders: [reminder],
+    feed: { total: 0, unread: 0, items: [], notifications: NO_ITEMS, cashShiftReminders: [reminder] },
+    onOpenChange: () => {}, retry: () => {},
+  }));
+  assert.match(html, /aria-label="Notifications \(2\)"/);
+  assert.match(html, /Comptez votre caisse avant de partir/);
+  assert.match(html, /Atlas Centre/);
+  assert.match(html, new RegExp(`href="/dashboard/cash-sessions\\?organization=${ORG_ID}&amp;site=site-1"`));
+  assert.doesNotMatch(html, /Aucune notification/);
 });
 
 test("the account menu requests a photo only when the workspace reports a version", () => {
