@@ -2,7 +2,7 @@ import { Body, Controller, Get, Headers, HttpCode, Post, Query, Res, StreamableF
 import type { Response } from 'express';
 
 import type { AuthenticatedUser } from '../auth/auth-user.js';
-import { CredentialGateInService } from '../auth/auth.module.js';
+import { CredentialGateInService, CredentialGateInTransaction } from '../auth/auth.module.js';
 import { CurrentUser } from '../auth/current-user.decorator.js';
 import { CustomerDomainHttp } from '../customer-domain/contracts/customer-http.decorator.js';
 import { boundedRead } from '../database/read-budget.js';
@@ -37,7 +37,7 @@ export class MonthlyReportController {
 
   @Post('file')
   @HttpCode(200)
-  @CredentialGateInService()
+  @CredentialGateInTransaction()
   async file(
     @CurrentUser() user: AuthenticatedUser,
     @Headers('x-organization-id') organization: unknown,
