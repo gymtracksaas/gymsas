@@ -668,7 +668,7 @@ test("ledger credits the original collector after the owner corrects the assista
     const code = String(paidCodes.find(paid => paid.amount === amount)?.code);
     await expect(row.getByRole("cell", { name: code, exact: true }), "the payment shows the code of its member").toBeVisible();
   }
-  await expectPhoneCard(page, ownerRow, ["Corriger", "Voir l’abonnement"]);
+  await expectPhoneCard(page, ownerRow, ["Reçu 101", "Corriger", "Voir l’abonnement"]);
 
   await assistantRow.getByRole("button", { name: "Corriger", exact: true }).click();
   const correctionDialog = page.getByRole("dialog");
@@ -684,7 +684,7 @@ test("ledger credits the original collector after the owner corrects the assista
   await expect(page.getByRole("row").filter({ hasText: "100,00 MAD" })).toContainText("Inversé");
   await expect(page.getByRole("row").filter({ hasText: "100,00 MAD" })).toContainText("Erreur signalée en test");
   await expect(assistantRow, "the payment stays marked until the return is recorded").toContainText("À rendre : 100,00 MAD");
-  await expectPhoneCard(page, assistantRow, ["Voir la correction"]);
+  await expectPhoneCard(page, assistantRow, ["Reçu 100", "Voir la correction"]);
   await expect(page.getByRole("row").filter({ hasText: "300,00 MAD" })).toContainText("Propriétaire");
 
   expect(harness.queryRows(`SELECT p.recorded_by_auth_user_id AS recorder, r.reversed_by_auth_user_id AS corrector, p.amount_minor::text AS amount
@@ -876,10 +876,11 @@ defaultActionsTest("a cashier collects from the member popup and prepares only t
     const checkout = page.getByRole("dialog").filter({ hasText: "Espèces ·" });
     await checkout.getByRole("button", { name: "Confirmer les 300,00 MAD" }).click();
     await expect(checkout.getByText("Paiement enregistré.")).toBeVisible();
-    const [payment] = harness.queryRows(`SELECT id::text FROM app.payments WHERE membership_period_id='${unpaid}'`);
+    const [payment] = harness.queryRows(`SELECT p.id::text, r.receipt_number::text AS number FROM app.payments p JOIN app.payment_receipts r ON r.payment_id=p.id AND r.organization_id=p.organization_id WHERE p.membership_period_id='${unpaid}'`);
     await checkout.getByRole("button", { name: "Préparer le reçu WhatsApp", exact: true }).click();
     const receipt = checkout.getByRole("region", { name: "Reçu d’encaissement", exact: true });
-    await expect(receipt.getByText(String(payment!.id), { exact: true })).toBeVisible();
+    await expect(receipt.getByText(String(payment!.number), { exact: true })).toBeVisible();
+    await expect(receipt).not.toContainText(String(payment!.id));
     await expect(receipt.getByText("01/02/2020 – 29/02/2020", { exact: true }), "the receipt names the paid period").toBeVisible();
     await expect(receipt.getByRole("button", { name: "Envoyer le reçu WhatsApp", exact: true })).toBeVisible();
     await checkout.getByRole("button", { name: "Fermer", exact: true }).click();
@@ -1976,7 +1977,8 @@ test("required insurance is quoted before payment, supports a separate receipt a
   await page.getByRole("button", { name: "Encaisser · 300,00 MAD", exact: true }).click();
   const insurance = page.getByRole("group", { name: "Assurance" });
   await expect(insurance).toContainText("Assurance obligatoire");
-  await expect(insurance).toContainText("400,00 MAD");
+  await expect(insurance).toContainText("Assurance · 100,00 MAD");
+  await expect(page.getByText("À encaisser maintenant : 400,00 MAD", { exact: true })).toBeVisible();
   expect(harness.queryRows(`SELECT id FROM app.payments WHERE organization_id='${organization}'`)).toHaveLength(0);
   await captureProofScreenshot(page, testInfo, "required-insurance-quote");
   const confirm = page.getByRole("button", { name: "Encaisser · 400,00 MAD", exact: true });
