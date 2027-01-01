@@ -208,12 +208,15 @@ beforeAll(async () => {
   // there, and every other row value must survive unchanged.
   const withoutAdditiveColumns = (rows: {
     organizations: Record<string, unknown>[];
+    sites: Record<string, unknown>[];
     memberships: Record<string, unknown>[];
   }) => {
     const clone = JSON.parse(JSON.stringify(rows)) as {
       organizations: Record<string, unknown>[];
+      sites: Record<string, unknown>[];
       memberships: Record<string, unknown>[];
     };
+    for (const site of clone.sites) delete site['cash_closing_time'];
     for (const organization of clone.organizations) {
       delete organization['status'];
       delete organization['address'];
@@ -230,6 +233,8 @@ beforeAll(async () => {
   expect(withoutAdditiveColumns(afterRows[0]?.rows)).toEqual(
     withoutAdditiveColumns(beforeRows[0]?.rows),
   );
+  const closingTimes = await admin`SELECT DISTINCT cash_closing_time::text AS value FROM app.sites`;
+  expect(closingTimes.map((row) => row['value'])).toEqual(['06:00:00']);
   const statuses = await admin`SELECT status FROM app.organizations ORDER BY id`;
   expect(statuses.map((row) => row['status'])).toEqual(['active', 'active']);
   // Keep the credential mutation fixture outside the two-row migration
