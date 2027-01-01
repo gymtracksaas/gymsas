@@ -21,6 +21,7 @@ import {
   reportHref,
   type MonthlyReport,
 } from "./contracts";
+import { ReportDownload } from "./report-download";
 import { ReportSections } from "./report-sections";
 import { ReportUnavailable } from "./unavailable";
 
@@ -82,6 +83,7 @@ export default async function ReportPage({ searchParams }: { searchParams: Promi
           <Button type="submit">Afficher</Button>
         </LiveFilterForm>
         <p className="text-sm text-muted-foreground">{comparisonSentence(report)}</p>
+        <ReportDownload key={`file:${organizationId}:${month}:${siteId}`} organizationId={organizationId} month={month} siteId={siteId} />
         {isEmptyMonth(numbers) && isEmptyMonth(before) ? (
           <EmptyState title="Aucune activité" description={`Aucun paiement, membre ou impayé à montrer pour ${monthLabel(month)}.`} />
         ) : (

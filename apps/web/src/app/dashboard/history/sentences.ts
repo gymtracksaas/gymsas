@@ -316,6 +316,8 @@ function actionWords(entry: HistoryEntry, sites: readonly { id: string; name: st
       return "a modifié le nom de la salle";
     case "settings.data_exported":
       return "a téléchargé les données de la salle";
+    case "settings.report_downloaded":
+      return "a téléchargé le rapport mensuel";
     case "settings.message_text_updated": {
       const changed = changedMessage(entry);
       return changed ? `a modifié le message ${changed}` : "a modifié un message WhatsApp";

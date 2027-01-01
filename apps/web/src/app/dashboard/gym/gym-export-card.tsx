@@ -6,21 +6,8 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { FieldLabel, operationalFieldClass } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { saveFile } from "@/lib/save-file";
 import { EXPORT_FAILED, exportFailureMessage } from "./gym-export-failure";
-
-const OBJECT_URL_LIFETIME_MS = 60_000;
-
-function saveFile(blob: Blob) {
-  const objectUrl = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = objectUrl;
-  link.download = "gymtrack-donnees.zip";
-  link.hidden = true;
-  document.body.append(link);
-  link.click();
-  link.remove();
-  window.setTimeout(() => URL.revokeObjectURL(objectUrl), OBJECT_URL_LIFETIME_MS);
-}
 
 export function GymExportCard({ organizationId }: { organizationId: string }) {
   const id = useId();
@@ -61,7 +48,7 @@ export function GymExportCard({ organizationId }: { organizationId: string }) {
       }
       const file = await response.blob();
       signal.throwIfAborted();
-      saveFile(file);
+      saveFile(file, "gymtrack-donnees.zip");
       setDownloaded(true);
     } catch {
       if (!signal.aborted) setError(EXPORT_FAILED);

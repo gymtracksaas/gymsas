@@ -73,6 +73,7 @@ const historyActions: Record<string, string> = {
   'settings.message_text_restored': 'Message WhatsApp rétabli',
   'settings.cash_pin_policy_updated': 'Réglage du code de caisse modifié',
   'settings.data_exported': 'Données exportées',
+  'settings.report_downloaded': 'Rapport mensuel téléchargé',
 };
 
 const fields: Record<string, string> = {

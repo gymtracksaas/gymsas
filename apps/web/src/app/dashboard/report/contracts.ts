@@ -257,3 +257,12 @@ export function lineDetail(line: ReportLine, reasons: Record<string, string>): s
   const words = lineWords[line.metric] ?? line.label ?? "Opération";
   return paymentMetrics.has(line.metric) && line.amountMinor.startsWith("-") ? `${words} · annulation` : words;
 }
+
+export type ReportFormat = "pdf" | "csv";
+export const reportFileName = (month: string, format: ReportFormat) => `gymtrack-rapport-${month}.${format}`;
+
+export function reportFileFailure(status: number): string {
+  if (status === 401) return "Votre session est terminée. Reconnectez-vous.";
+  if (status === 403) return "Seul le propriétaire de la salle peut télécharger le rapport.";
+  return "Le fichier n’a pas pu être préparé. Réessayez dans un instant.";
+}

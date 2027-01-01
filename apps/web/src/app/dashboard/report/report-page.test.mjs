@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { renderDashboardFile, signInForPageRender } from "../../../../test-support/page-render.mjs";
-import { changePercent, currentMonth, monthBefore, monthChoices, parseMonthlyReport, parseReportList } from "./contracts.ts";
+import { answerReportFile } from "./file/file-request.ts";
+import { changePercent, currentMonth, monthBefore, monthChoices, parseMonthlyReport, parseReportList, reportFileFailure } from "./contracts.ts";
 
 const id = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const user = { id: id(10), email: "owner@example.test" };
@@ -186,4 +187,44 @@ test("months follow Morocco time and keep an older selected month", () => {
 test("an unexpected answer is refused", () => {
   assert.throws(() => parseMonthlyReport(report({ total: numbers({ registrations: -1 }) })));
   assert.throws(() => parseReportList(list([line({ amountMinor: 200 })])));
+});
+
+test("the screen offers both files", async () => {
+  const { html } = await render("report/page.tsx", { month: "2026-11", siteId: id(2) }, report());
+  assert.match(html, /aria-label="Télécharger en PDF"/);
+  assert.match(html, /aria-label="Télécharger en CSV"/);
+});
+
+const post = (body) => new Request("https://app.example.test/dashboard/report/file", { method: "POST", body: JSON.stringify(body) });
+const choice = { organizationId: organization.id, month: "2026-11", siteId: null, format: "pdf" };
+
+test("the file route asks for the chosen month and site and keeps no copy", async () => {
+  const calls = [];
+  const answer = async (body, init) => {
+    calls.push([body, init]);
+    return { ok: true, status: 200, data: new Response("file").body };
+  };
+  const pdf = await answerReportFile(post(choice), answer);
+  assert.equal(pdf.headers.get("content-type"), "application/pdf");
+  assert.equal(pdf.headers.get("cache-control"), "private, no-store");
+  assert.equal(pdf.headers.get("content-disposition"), 'attachment; filename="gymtrack-rapport-2026-11.pdf"');
+  assert.equal(await pdf.text(), "file");
+  const csv = await answerReportFile(post({ ...choice, siteId: id(2), format: "csv" }), answer);
+  assert.match(csv.headers.get("content-type"), /^text\/csv/);
+  assert.deepEqual(calls, [
+    [{ month: "2026-11", siteId: null, format: "pdf" }, { organizationId: organization.id }],
+    [{ month: "2026-11", siteId: id(2), format: "csv" }, { organizationId: organization.id }],
+  ]);
+});
+
+test("the file route refuses a bad choice before the API and hides the detail of a failure", async () => {
+  const never = async () => assert.fail("the API must not be called");
+  for (const body of [null, {}, { ...choice, month: "2026-13" }, { ...choice, format: "xls" }, { ...choice, siteId: "x" }, { ...choice, organizationId: "x" }]) {
+    assert.equal((await answerReportFile(post(body), never)).status, 400);
+  }
+  const failed = await answerReportFile(post(choice), async () => ({ ok: false, error: { status: 0, message: "internal detail" } }));
+  assert.equal(failed.status, 503);
+  assert.deepEqual(await failed.json(), { code: "SERVICE_UNAVAILABLE" });
+  assert.match(reportFileFailure(403), /Seul le propriétaire/);
+  assert.match(reportFileFailure(503), /Réessayez/);
 });

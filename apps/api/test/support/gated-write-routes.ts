@@ -26,7 +26,7 @@ export const writesGatedInTransaction = [
   'StaffController.previewAssignment', 'StaffController.reissueCredential', 'StaffController.resetCashPin', 'StaffRolesController.confirmEdit',
   'StaffRolesController.create', 'StaffRolesController.previewEdit',
   'ProfilePhotosController.writeMember', 'ProfilePhotosController.removeMember',
-  'FeesController.create', 'FeesController.update', 'GymDetailsController.update', 'GymDetailsController.updateInsurance', 'GymExportController.create', 'SetupChecklistController.update',
+  'FeesController.create', 'FeesController.update', 'GymDetailsController.update', 'GymDetailsController.updateInsurance', 'GymExportController.create', 'MonthlyReportController.file', 'SetupChecklistController.update',
   'ProfilePhotosController.writeOwn', 'ProfilePhotosController.removeOwn',
   'ProfilePhotosController.writeOrganization', 'ProfilePhotosController.removeOrganization',
   'SessionActivityController.renew',
