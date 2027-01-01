@@ -24,6 +24,7 @@ export function readMe(gymName: string, createdAt: Date): string {
     '- lignes-de-paiement : ce que contient chaque encaissement. Les lignes d’un paiement font son montant.',
     '- mouvements-de-caisse : l’argent reçu et l’argent rendu, avec la personne et la session. L’argent rendu est négatif.',
     '- sessions-de-caisse : les fonds initiaux, les ajouts nets, les comptages et les écarts. Le montant attendu apparaît après le comptage.',
+    '- remises-de-caisse : les confirmations, réouvertures, nouveaux comptages et motifs avec leurs dates et personnes.',
     '- ajustements-de-caisse et autorisations-de-remboursement : les ajouts, contestations, annulations et confirmations avec leurs dates et personnes.',
     '  Après une correction, l’argent déjà gardé du premier paiement compte pour le nouveau. Seule la différence est un mouvement.',
     '- equipe, roles : votre équipe et ses autorisations.',

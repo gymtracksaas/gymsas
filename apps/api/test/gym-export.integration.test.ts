@@ -168,12 +168,16 @@ describe('gym export on real PostgreSQL', () => {
     await service.adjust(user,gym.org,session.id,{requestId:randomUUID(),action:'added',giverId:owner.id,amountMinor:'10000',reason:'Réserve'});
     await service.count(user,gym.org,session.id,{amountMinor:'44000'});
     await service.note(user,gym.org,session.id,{note:'Écart constaté'});
+    await service.handover(user,gym.org,session.id,{requestId:randomUUID(),round:1,action:'confirmed'});
+    await service.handover(user,gym.org,session.id,{requestId:randomUUID(),round:1,action:'reopened',note:'Recompter'});
     const {files}=await download(gym.owner,gym.org);
     expect(records(files,'sessions-de-caisse.csv')).toMatchObject([{Session:session.id,'Fond initial (MAD)':'100,00','Ajouts nets (MAD)':'100,00','Compté (MAD)':'440,00','Attendu (MAD)':'450,00',Note:'Écart constaté'}]);
+    expect(records(files,'remises-de-caisse.csv')).toMatchObject([{Session:session.id,Action:'Argent reçu','Compté (MAD)':'440,00','Attendu (MAD)':'450,00',Motif:'Écart constaté'},{Session:session.id,Action:'Réouverture',Motif:'Recompter'}]);
     expect(records(files,'ajustements-de-caisse.csv')).toMatchObject([{Session:session.id,'Montant (MAD)':'100,00',Motif:'Réserve'}]);
     expect(records(files,'autorisations-de-remboursement.csv')).toMatchObject([{'Montant (MAD)':'250,00','État':'Confirmé'}]);
     const foreign=await download(other.owner,other.org);
     expect(records(foreign.files,'sessions-de-caisse.csv')).toEqual([]);
+    expect(records(foreign.files,'remises-de-caisse.csv')).toEqual([]);
     expect(records(foreign.files,'ajustements-de-caisse.csv')).toEqual([]);
   });
 

@@ -17,17 +17,17 @@ import { rbacRolloutFromList, RbacRolloutState } from './rbac-rollout.js';
 
 const migrationSql = readFileSync(
   new URL(
-    '../../../../supabase/migrations/20261231153000_receipt_search.sql',
+    '../../../../supabase/migrations/20270101012000_cash_handovers.sql',
     import.meta.url,
   ),
   'utf8',
 );
 
 describe('versioned permission catalogue', () => {
-  it('declares the 19 reviewed keys, 17 of them grantable', () => {
+  it('declares the 20 reviewed keys, 18 of them grantable', () => {
     expect(PERMISSION_CATALOG_VERSION).toBe(1);
-    expect(permissionKeys).toHaveLength(19);
-    expect(grantablePermissionKeys).toHaveLength(17);
+    expect(permissionKeys).toHaveLength(20);
+    expect(grantablePermissionKeys).toHaveLength(18);
     expect(permissionCatalog['plans.create'].grantable).toBe(false);
     expect(permissionCatalog['plans.update'].grantable).toBe(false);
   });

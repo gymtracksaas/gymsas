@@ -9,7 +9,7 @@ import { describeError } from './redact.mjs';
 
 const migrations = new URL('../../supabase/migrations/', import.meta.url);
 export const businessTables = ['organizations', 'site_assignments', 'sites', 'staff_memberships'];
-export const inspectedBusinessTables = ['announcement_people', 'announcement_reads', 'announcement_roles', 'announcement_sites', 'announcements', 'cash_movements', 'cash_return_authorizations', 'cash_session_adjustments', 'cash_session_movements', 'cash_session_openings', 'cash_sessions', 'customers', 'dashboard_cash_collectors', 'dashboard_cash_daily', 'dashboard_cash_site_state', 'gym_subscriptions', 'member_archive_events', 'member_import_drafts', 'member_import_rows', 'member_fee_payments', 'member_insurance_periods', 'member_reminders', 'member_site_moves', 'membership_periods', 'membership_plans', 'memberships', 'offer_plans', 'offers', 'organization_cash_settings', 'organization_fees', 'organization_insurance_settings', 'organization_message_texts', 'organization_setup_checklists', 'payment_lines', 'payment_receipts', 'payment_replacements', 'payment_reversals', 'payments', 'period_settlements', 'site_closure_extension_days', 'site_closure_extension_periods', 'site_closure_extensions', 'site_closures', 'staff_notifications', 'staff_roles', 'staff_role_permissions', ...businessTables].sort((a, b) => a.localeCompare(b));
+export const inspectedBusinessTables = ['announcement_people', 'announcement_reads', 'announcement_roles', 'announcement_sites', 'announcements', 'cash_handover_events', 'cash_movements', 'cash_return_authorizations', 'cash_session_adjustments', 'cash_session_movements', 'cash_session_openings', 'cash_sessions', 'customers', 'dashboard_cash_collectors', 'dashboard_cash_daily', 'dashboard_cash_site_state', 'gym_subscriptions', 'member_archive_events', 'member_import_drafts', 'member_import_rows', 'member_fee_payments', 'member_insurance_periods', 'member_reminders', 'member_site_moves', 'membership_periods', 'membership_plans', 'memberships', 'offer_plans', 'offers', 'organization_cash_settings', 'organization_fees', 'organization_insurance_settings', 'organization_message_texts', 'organization_setup_checklists', 'payment_lines', 'payment_receipts', 'payment_replacements', 'payment_reversals', 'payments', 'period_settlements', 'site_closure_extension_days', 'site_closure_extension_periods', 'site_closure_extensions', 'site_closures', 'staff_notifications', 'staff_roles', 'staff_role_permissions', ...businessTables].sort((a, b) => a.localeCompare(b));
 export const expectedPolicies = JSON.parse(readFileSync(new URL('./context-policies.json', import.meta.url), 'utf8'));
 export const expectedBusinessCatalog = JSON.parse(readFileSync(new URL('./business-catalog.json', import.meta.url), 'utf8'));
 // Operator-supplied authorized read-only DEV audit captured 2026-10-01.
@@ -1360,6 +1360,20 @@ export async function inspectCatalog(tx, creatorContract = 'dev') {
                   ('confirm_cash_drawer_return', 'p_organization_id uuid, p_authorization_id uuid, p_opening_minor bigint'),
                   ('revoke_cash_drawer_return', 'p_organization_id uuid, p_authorization_id uuid'),
                   ('cash_drawer_return_list', 'p_organization_id uuid, p_site_id uuid')))
+            ))
+          AND NOT (${history.some(row => row.version === '20270101012000')}
+            AND p.pronargdefaults = 0 AND NOT p.proretset AND p.prosecdef
+            AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog']
+            AND NOT has_function_privilege('gymtrack_archive', p.oid, 'EXECUTE')
+            AND (
+              (p.proname = 'cash_handover_difference_notice' AND p.pronargs = 0
+                AND p.proretset = false AND p.prorettype = 'trigger'::regtype AND p.provolatile = 'v'
+                AND NOT has_function_privilege('gymtrack_runtime', p.oid, 'EXECUTE'))
+              OR (p.prorettype = 'jsonb'::regtype AND has_function_privilege('gymtrack_runtime', p.oid, 'EXECUTE')
+                AND ((p.proname = 'cash_handover_list' AND p.provolatile = 's'
+                  AND pg_get_function_identity_arguments(p.oid) = 'p_organization_id uuid, p_site_id uuid, p_before uuid, p_status text, p_allow_other boolean')
+                OR (p.proname = 'cash_handover_command' AND p.provolatile = 'v'
+                  AND pg_get_function_identity_arguments(p.oid) = 'p_organization_id uuid, p_session_id uuid, p_request_id uuid, p_round integer, p_action text, p_amount bigint, p_note text')))
             ))
           AND NOT (${history.some(row => row.version === '20261231190617')}
             AND p.proname = 'lock_cash_session_organization' AND p.pronargs = 0

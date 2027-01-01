@@ -87,12 +87,13 @@ describe('implemented actions registry', () => {
         'payments.collect',
         'payments.price.change',
         'payments.read',
+        'cash.handover.read',
         'payments.summary.read',
         'periods.generate',
         'periods.read',
         'receipts.find',
       ]),
     );
-    expect(implementedActions.length).toBe(gym82Copy.length + 13);
+    expect(implementedActions.length).toBe(gym82Copy.length + 14);
   });
 });

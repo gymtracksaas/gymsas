@@ -38,6 +38,7 @@ export const permissionGroups: readonly {
 
 const metadata: Readonly<Record<PermissionKey, PermissionMetadata>> =
   Object.freeze({
+    'cash.handover.read': { label: 'View colleagues’ cash handovers', group: 'billing' },
     'members.read': { label: 'View members', group: 'members' },
     'members.create': { label: 'Add members', group: 'members' },
     'members.update': { label: 'Edit members', group: 'members' },
@@ -109,6 +110,7 @@ export type PermissionRequirement = {
 
 const requirements: Readonly<Record<PermissionKey, PermissionRequirement>> =
   Object.freeze({
+    'cash.handover.read': { requires: [], limitation: null },
     'members.read': { requires: [], limitation: null },
     'members.create': { requires: ['members.read'], limitation: null },
     'members.update': { requires: ['members.read'], limitation: null },

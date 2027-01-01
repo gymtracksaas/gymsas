@@ -89,8 +89,12 @@ export function canFindReceipts(organization: MeContextOrganization): boolean {
     customRoleHoldsAll(organization, ["payments.read", "periods.read"]);
 }
 
-export function canUseCashSessions(organization: MeContextOrganization): boolean {
+export function canCollectCashSessions(organization: MeContextOrganization): boolean {
   return organization.status === "active" && (organization.role === "owner" || organization.role === "manager" || customRoleHoldsAll(organization, ["payments.collect"]));
+}
+
+export function canUseCashSessions(organization: MeContextOrganization): boolean {
+  return canCollectCashSessions(organization) || (organization.status === "active" && customRoleHoldsAll(organization, ["cash.handover.read"]));
 }
 
 export function canOpenWorkspacePage(
