@@ -12,7 +12,7 @@ export async function mutateSchedule(
     "shifts/change": "/staff-schedule/shifts/change",
     copy: "/staff-schedule/copy",
   }[operation];
-  if (!path) return { ok: false as const, message: "Opération inconnue." };
+  if (!path) return { ok: false as const, uncertain: false, message: "Opération inconnue." };
   const result = await createCustomerApiRequester().mutate({
     organizationId,
     path,
@@ -24,6 +24,7 @@ export async function mutateSchedule(
     ? { ok: true as const }
     : {
         ok: false as const,
+        uncertain: result.failure === "uncertain-mutation",
         message:
           result.failure === "uncertain-mutation"
             ? "Résultat incertain. Rechargez le planning avant de réessayer."

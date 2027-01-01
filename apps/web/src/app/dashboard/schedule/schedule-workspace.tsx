@@ -37,6 +37,7 @@ export function ScheduleWorkspace({
   const days = Array.from({ length: 7 }, (_, i) => addDay(week, i));
   const [active, setActive] = useState(week),
     [busy, setBusy] = useState(false),
+    [uncertain, setUncertain] = useState(false),
     [error, setError] = useState(""),
     [form, setForm] = useState(false),
     [chosen, setChosen] = useState<Shift | null>(null),
@@ -61,7 +62,7 @@ export function ScheduleWorkspace({
     operation: Parameters<typeof mutateSchedule>[1],
     body: Record<string, unknown>,
   ) {
-    if (busy) return;
+    if (busy || uncertain) return;
     setBusy(true);
     setError("");
     try {
@@ -69,12 +70,26 @@ export function ScheduleWorkspace({
       if (result.ok) {
         setForm(false);
         router.refresh();
-      } else setError(result.message);
+      } else {
+        setUncertain(result.uncertain);
+        setError(result.message);
+      }
     } catch {
+      setUncertain(true);
       setError("Résultat inconnu. Rechargez avant de réessayer.");
     } finally {
       setBusy(false);
     }
+  }
+  if (uncertain) {
+    return (
+      <div className="grid gap-3">
+        <p role="alert">{error}</p>
+        <button type="button" className={control} onClick={() => window.location.reload()}>
+          Recharger le planning
+        </button>
+      </div>
+    );
   }
   function open(shift: Shift | null) {
     setChosen(shift);
@@ -121,6 +136,7 @@ export function ScheduleWorkspace({
           <button
             type="button"
             className="min-h-11 text-left underline"
+            disabled={busy}
             onClick={() => open(shift)}
           >
             Modifier / retirer

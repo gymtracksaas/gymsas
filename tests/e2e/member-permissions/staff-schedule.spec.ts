@@ -12,6 +12,7 @@ const test = base.extend<
   {
     traffic: {
       failNext: boolean;
+      failCopy: boolean;
       release?: () => void;
       holdNext: boolean;
       paths: string[];
@@ -19,13 +20,17 @@ const test = base.extend<
   }
 >({
   traffic: [
-    { failNext: false, holdNext: false, paths: [] },
+    { failNext: false, failCopy: false, holdNext: false, paths: [] },
     { scope: "worker" },
   ],
   webApiResponseStatus: async ({ traffic }, use) => {
     await use(async ({ method, path }) => {
       if (!path.startsWith("/staff-schedule")) return;
       traffic.paths.push(method + " " + path);
+      if (traffic.failCopy && method === "POST" && path === "/staff-schedule/copy") {
+        traffic.failCopy = false;
+        return 503;
+      }
       if (traffic.holdNext) {
         traffic.holdNext = false;
         await new Promise<void>((resolve) => {
@@ -125,6 +130,12 @@ test("owner creates and copies a weekly schedule; manager reads on phone", async
       ),
     )
     .toBe(1);
+  traffic.failCopy = true;
+  await page.getByRole("button", { name: "Copier la semaine précédente" }).click();
+  await expect(page.getByRole("alert").filter({ hasText: "Résultat incertain" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Copier la semaine précédente" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Recharger le planning" }).click();
+  await expect(page.getByRole("button", { name: "Copier la semaine précédente" })).toBeVisible();
   await signOut(page);
   await signIn(page, manager);
   await page.goto(path("2027-01-11"));
