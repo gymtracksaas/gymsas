@@ -375,9 +375,6 @@ selectedColumns['20261231184902'] = selectedColumns['20261231183903'];
 selectedColumns['20261231190403'] = selectedColumns['20261231184902'];
 selectedColumns['20261231190617'] = selectedColumns['20261231190403'];
 selectedColumns['20261231205100'] = { ...selectedColumns['20261231190617'], 'app.organization_setup_checklists': [...selectedColumns['20261231190617']['app.organization_setup_checklists'],'skipped_schedule'] };
-selectedColumns['20261231231500'] = selectedColumns['20261231205100'];
-selectedColumns['20261231232400'] = selectedColumns['20261231231500'];
-selectedColumns['20261231232430'] = selectedColumns['20261231232400'];
 
 test('financial indexes and policy changes retain all reviewed column grants', () => {
   const before = reviewedSelectColumnsFor('20261212095226');

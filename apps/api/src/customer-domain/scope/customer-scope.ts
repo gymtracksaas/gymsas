@@ -205,7 +205,10 @@ export async function resolveScopeWithWorkspace(
         CROSS JOIN LATERAL generate_series((statement_timestamp() AT TIME ZONE site.timezone)::date::timestamp,
           ((statement_timestamp() AT TIME ZONE site.timezone)::date+CASE WHEN m.role='owner' THEN 0 ELSE 6 END)::timestamp,'1 day') day(d)
         LEFT JOIN app.staff_schedule_exceptions exc ON exc.organization_id=shift.organization_id AND exc.series_id=shift.series_id AND exc.day=day.d::date
-        WHERE shift.organization_id=o.id AND (m.role='owner' OR shift.staff_membership_id=m.id) AND day.d::date>=shift.first_day
+        WHERE shift.organization_id=o.id AND (m.role='owner' OR shift.staff_membership_id=m.id)
+          AND shift.first_day<=(statement_timestamp() AT TIME ZONE 'UTC')::date+8
+          AND (shift.last_day IS NULL OR shift.last_day>=(statement_timestamp() AT TIME ZONE 'UTC')::date-1)
+          AND day.d::date>=shift.first_day
           AND (shift.last_day IS NULL OR day.d::date<=shift.last_day) AND (day.d::date-shift.first_day)%7=0 AND NOT COALESCE(exc.cancelled,false))
       ELSE NULL END AS "scheduleToday"`
       }

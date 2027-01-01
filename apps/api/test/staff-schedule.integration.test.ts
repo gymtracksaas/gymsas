@@ -132,6 +132,22 @@ it('copies only missing occurrences and edits a single day independently of futu
   expect(await at('2027-02-15')).toBe('16:00');
   expect(await at('2027-02-22')).toBe('10:00');
   expect(await at('2027-03-01')).toBe('16:00');
+
+  const remove = (day: string, future: boolean) =>
+    owner(
+      sql`SELECT private.change_staff_schedule_shift(${f.atlas}::uuid,${f.atlasOne}::uuid,${series}::uuid,${day}::date,NULL,NULL,${future},true) AS state`,
+    );
+  expect((await remove('2027-03-15', true))[0]?.state).toBe('saved');
+  expect((await change('2027-03-01', '07:00', '13:00', true))[0]?.state).toBe(
+    'saved',
+  );
+  expect(await at('2027-03-08')).toBe('07:00');
+  expect(await at('2027-03-15')).toBeUndefined();
+  expect((await remove('2027-03-08', false))[0]?.state).toBe('saved');
+  expect((await change('2027-03-08', '09:00', '12:00', false))[0]?.state).toBe(
+    'conflict',
+  );
+  expect(await at('2027-03-08')).toBeUndefined();
 });
 
 it('warns of overlapping shifts across sites, retains past shifts after staff leave, and denies cross-tenant reads',async()=>{

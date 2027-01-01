@@ -123,8 +123,5 @@
   "20261231184902_cash_session_adjustments_and_returns.sql": "4285236184449fb4bed15c519f09edb2e01b488a54cda7bab96a2f02b5f17aef",
   "20261231190403_cash_session_receipts_and_return_audit.sql": "49d83213ad4a91cfbd787b86b66a64e351460c5595193f5b5971db1c7205a40d",
   "20261231190617_cash_session_lock_order_and_legacy_uuid.sql": "21d9b4f30bacefa350a7e6b19124936f554e93efa4868a5c92c12e967d1cfe5b",
-  "20261231205100_staff_schedule.sql": "16627958a26ade747850018272eb4208b680c761f29ed8eb41dac237e54ea929",
-  "20261231231500_staff_schedule_mutations.sql": "55ce1735b44c0eeeec2b76dd86aaa5239e1901b220ceaf2322e57a0a5a01fed3",
-  "20261231232400_staff_schedule_audit.sql": "0d21ae4f98e077909027f5fbce2d5c5c1f626f0f1b9144ceae8864508b2ba956",
-  "20261231232430_staff_schedule_assigned_overlaps.sql": "58c6e7c8dd630a4b673e060b848fbfc7103cf3c86583825c3c2e1d316d839389"
+  "20261231205100_staff_schedule.sql": "16990f7d255ae6b8cd16f1ad11ec67f02114be2a55de1ab7cca90586e9467e86"
 }
