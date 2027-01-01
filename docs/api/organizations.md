@@ -415,6 +415,8 @@ identity directly at the provider grants no organization access.
 
 Owner-only `GET /fees?limit=25&offset=0` lists active and stopped fees, with the existing bounded page contract. `POST /fees` creates and `PATCH /fees/{id}` edits the exact fee from the selected gym. The body contains `name`, positive exact MAD minor units `priceMinor`, `required`, `repeatable`, and `active`. The owner can stop or reactivate a fee; no delete route or runtime delete privilege exists. Active names are unique within the gym, and a unique slot between 1 and 20 enforces the active limit across concurrent transactions. A fee's price/name changes never rewrite past payment lines. Collection is separate (#834), so no fee is automatically added to an existing payment in this change. The optional checklist step `fees` can be skipped without activating anything. `frais.csv` exports settings and states. The migration `20261231093000_organization_fees.sql` is additive and must precede the API.
 
+The owner site list includes optional `cashClosingTime` in HH:mm (default 06:00), compatible with older clients. Update using the owner-only cash closing setting described in the payments API.
+
 ### Optional staff planning (#838)
 
 The owner enables planning explicitly. Site-local wall dates and start/end times

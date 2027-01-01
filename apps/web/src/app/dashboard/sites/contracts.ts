@@ -3,6 +3,7 @@ export type Site = {
   organizationId: string;
   name: string;
   timezone: string;
+  cashClosingTime?:string;
 };
 
 export type SiteFormState =
@@ -18,13 +19,13 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-
 export function siteResponse(organizationId: string, siteId?: string) {
   return (value: unknown): Site => {
     if (!value || typeof value !== "object") throw new Error("Invalid site response");
-    const { id, organizationId: org, name, timezone } = value as Record<string, unknown>;
+    const { id, organizationId: org, name, timezone, cashClosingTime } = value as Record<string, unknown>;
     if (typeof id !== "string" || !UUID.test(id) || (siteId && id !== siteId.toLowerCase()) ||
       org !== organizationId.toLowerCase() || typeof name !== "string" || !name ||
-      typeof timezone !== "string" || !timezone) {
+      typeof timezone !== "string" || !timezone || (cashClosingTime!==undefined&&(typeof cashClosingTime!=="string"||!/^(?:[01][0-9]|2[0-3]):[0-5][0-9]$/.test(cashClosingTime)))) {
       throw new Error("Invalid site response");
     }
-    return { id, organizationId: organizationId.toLowerCase(), name, timezone };
+    return { id, organizationId: organizationId.toLowerCase(), name, timezone, ...(typeof cashClosingTime==="string"?{cashClosingTime}:{}) };
   };
 }
 

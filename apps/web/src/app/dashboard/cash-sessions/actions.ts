@@ -13,6 +13,8 @@ type Mutation =
   | {kind:"authorize";paymentId:string;staffMembershipId:string;siteId:string;requestId:string;amountMinor:string;pin?:string}
   | {kind:"confirm";authorizationId:string;openingMinor?:string;pin?:string}
   | {kind:"revoke";authorizationId:string}
+  | {kind:"exceptional";sessionId:string;action:"count"|"close";amountMinor?:string;reason?:string}
+  | {kind:"closing-time";siteId:string;closingTime:string}
   | {kind:"handover";sessionId:string;requestId:string;round:number;action:"confirmed"|"reopened"|"counted"|"noted";amountMinor?:string;note?:string};
 
 type Result={ok:true;value:CashCommandResult|CashSession}|{ok:false;message:string;uncertain?:boolean};
@@ -32,6 +34,8 @@ export async function mutateCashSession(organizationId:string, command:Mutation)
     case "authorize": path="/cash-sessions/returns/authorize";payload=body;break;
     case "confirm": if(!validUuid(command.authorizationId))return {ok:false,message:"Autorisation invalide."};path=`/cash-sessions/returns/${command.authorizationId}/confirm`;payload={openingMinor:command.openingMinor,pin:command.pin};break;
     case "revoke": if(!validUuid(command.authorizationId))return {ok:false,message:"Autorisation invalide."};path=`/cash-sessions/returns/${command.authorizationId}/revoke`;payload={};break;
+    case "exceptional": if(!validUuid(command.sessionId))return {ok:false,message:"Caisse invalide."};path=`/cash-sessions/${command.sessionId}/exceptional`;payload={action:command.action,amountMinor:command.amountMinor,reason:command.reason};sessionWrite=true;break;
+    case "closing-time": if(!validUuid(command.siteId))return {ok:false,message:"Site invalide."};path=`/cash-sessions/sites/${command.siteId}/closing-time`;payload={closingTime:command.closingTime};break;
     case "handover": if(!validUuid(command.sessionId))return {ok:false,message:"Caisse invalide."};path=`/cash-sessions/${command.sessionId}/handover`;payload={requestId:command.requestId,round:command.round,action:command.action,amountMinor:command.amountMinor,note:command.note};break;
     default: return {ok:false,message:"Action invalide."};
   }
@@ -43,5 +47,6 @@ export async function mutateCashSession(organizationId:string, command:Mutation)
     return {ok:false,message:answer.failure==="forbidden"?"Accès refusé.":"Action refusée. Vérifiez les informations et réessayez."};
   }
   revalidatePath("/dashboard/cash-sessions");
+  if(kind==="closing-time")revalidatePath("/dashboard/sites");
   return {ok:true,value:answer.data};
 }

@@ -84,3 +84,5 @@ The site-bound `receipts.find` permission allows exact number or selected-member
 receipt search, without payment lists, totals or cancellation. Selected-member
 search requires `members.read`. The migration grants it only to the untouched
 eight-right Caissier preset; edited or differently named roles retain their grants.
+
+Staff detail includes `hasOpenCash`; the owner sees the warning before access removal. It never blocks deactivation or moves historical payments, and an ineligible outstanding drawer return is ended on the final transaction state.

@@ -34,6 +34,7 @@ export type StaffMember = {
   assignmentRevision: number;
   createdAt: string;
   photoVersion?: string | null;
+  hasOpenCash?: boolean;
 };
 
 export type StaffPage = Page<StaffMember>;

@@ -60,9 +60,12 @@ export class AnnouncementsController {
   async list(@CurrentUser() user: AuthenticatedUser, @Headers('x-organization-id') organizationHeader: unknown) {
     const first = await this.readAnnouncementList(user, organizationHeader, true);
     const syncOrganizationId = first.syncOrganizationId;
-    if (!syncOrganizationId) return first.payload;
+    if (!syncOrganizationId && !first.syncCashOrganizationId) return first.payload;
     try {
-      await this.gate.withAllowedIdentityWrite(user, (tx) => syncOwnerSubscriptionReminder(tx, syncOrganizationId));
+      await this.gate.withAllowedIdentityWrite(user, async tx => {
+        if(syncOrganizationId)await syncOwnerSubscriptionReminder(tx,syncOrganizationId);
+        if(first.syncCashOrganizationId)await tx.execute(sql`SELECT private.sync_cash_late_notices(${first.syncCashOrganizationId}::uuid)`);
+      });
       return (await this.readAnnouncementList(user, organizationHeader, false)).payload;
     } catch {
       return first.payload;
@@ -79,6 +82,11 @@ export class AnnouncementsController {
         if (scope.organizationStatus === 'provisioning')
           throw new CustomerDomainError('ORGANIZATION_NOT_ACTIVE');
         let syncOrganizationId: string | null = null;
+        let syncCashOrganizationId:string|null=null;
+        if(checkSubscriptionReminder&&scope.organizationStatus==="active"){
+          const [due]=await db.execute<{needed:boolean}>(sql`SELECT private.cash_late_notice_needed(${scope.organizationId}::uuid) AS needed`);
+          if(due?.needed)syncCashOrganizationId=scope.organizationId;
+        }
         if (checkSubscriptionReminder && scope.role === 'owner') {
           const subscription = await readOwnerSubscription(db, scope.organizationId);
           if (subscription.needsReminderSync) syncOrganizationId = scope.organizationId;
@@ -86,7 +94,7 @@ export class AnnouncementsController {
         if (scope.organizationStatus !== 'active') {
           const { unread: unreadNotifications, ...notifications } = await staffNotificationPage(db, scope);
           return {
-            syncOrganizationId,
+            syncOrganizationId,syncCashOrganizationId,
             payload: {
               ...announcementSummary(undefined, unreadNotifications),
               notifications,
@@ -102,7 +110,7 @@ export class AnnouncementsController {
           .orderBy(desc(publishedAt), desc(id)).limit(20);
         const { unread: unreadNotifications, ...notifications } = await staffNotificationPage(db, scope);
         return {
-          syncOrganizationId,
+          syncOrganizationId,syncCashOrganizationId,
           payload: {
             ...announcementSummary(rows[0], unreadNotifications),
             notifications,

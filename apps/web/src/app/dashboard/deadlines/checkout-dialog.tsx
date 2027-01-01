@@ -304,7 +304,7 @@ export default function CheckoutDialog({ capabilities, task, dismiss, onCloseAut
           }
           setReceipt(result.data);
           setSummary(undefined);
-          setNotice(result.data.reversed ? "Ce paiement a déjà été annulé." : "Paiement enregistré.");
+          setNotice(result.data.reversed ? "Ce paiement a déjà été annulé." : result.data.lateCash ? "Paiement enregistré dans la caisse restée ouverte après la fermeture." : "Paiement enregistré.");
         } else { return; }
         setLockedFields(null);
         setDone(true);

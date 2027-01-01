@@ -102,6 +102,7 @@ export default async function StaffDetailPage({ params, searchParams }: {
         ) : null}
       </Card>
 
+      {staff.hasOpenCash&&organization.role==="owner"?<p role="status" className="rounded-lg border border-warning-border p-4 text-sm">Cette personne a encore une caisse ouverte. Vous pouvez retirer son accès immédiatement ; la caisse et ses encaissements resteront à son nom. Clôturez-la depuis Ma caisse.</p>:null}
       {canReassign ? (
         <section aria-labelledby="assign-staff-title">
           <Card className="gap-4 rounded-2xl p-5 sm:p-6">

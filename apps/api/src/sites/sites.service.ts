@@ -13,6 +13,7 @@ const siteFields = {
   organizationId: sites.organizationId,
   name: sites.name,
   timezone: sites.timezone,
+  cashClosingTime: sql<string>`left(${sites.cashClosingTime}::text,5)`,
 };
 
 type Site = Pick<typeof sites.$inferSelect, keyof typeof siteFields>;

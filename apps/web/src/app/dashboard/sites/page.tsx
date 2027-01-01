@@ -14,6 +14,7 @@ import { WorkspaceShell } from "../_components/workspace-shell";
 import { WorkspaceRefusal, resolveRefusedWorkspace } from "../_components/workspace-refusal";
 import { selectedOrganization } from "@/app/dashboard/_lib/selected-organization";
 import { sitesResponse } from "./contracts";
+import { ClosingTimeSetting } from "../cash-sessions/late-cash-panel";
 import { SiteFormController, SiteFormTrigger, SiteLimitDialog } from "./site-dialogs";
 
 export const dynamic = "force-dynamic";
@@ -79,12 +80,12 @@ export default async function SitesPage({ searchParams }: {
             ) : (
               <ul className={recordListClass}>
                 {items.map((site) => (
-                  <li className="flex items-center justify-between gap-3 px-4 py-3.5 sm:px-5" key={site.id}>
+                  <li className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5 sm:px-5" key={site.id}>
                     <div className="min-w-0">
                       <p className="font-medium break-words">{site.name}</p>
                       <p className="mt-1 text-sm text-muted-foreground">{site.timezone}</p>
                     </div>
-                    {!readOnly ? <SiteFormTrigger defaultTimezone={defaultTimezone} site={site} /> : null}
+                    {!readOnly ? <><SiteFormTrigger defaultTimezone={defaultTimezone} site={site}/>{site.cashClosingTime?<ClosingTimeSetting organizationId={organizationId} siteId={site.id} time={site.cashClosingTime}/>:null}</> : null}
                   </li>
                 ))}
               </ul>

@@ -13,6 +13,7 @@ import { validUuid } from "../members/contracts";
 import { parsePaymentCorrection } from "../payments/correction-contract";
 import { parseSessionDetails, parseCashHandovers } from "./contracts";
 import { CashSessionPanel } from "./panel";
+import { LateCashPanel } from "./late-cash-panel";
 import { HandoverPanel } from "./handover-panel";
 
 export const dynamic="force-dynamic";
@@ -73,6 +74,7 @@ export default async function CashSessionsPage({searchParams}:{searchParams:Prom
         </label>
         <Button type="submit">Afficher</Button>
       </form>
+      {detail.ok&&detail.data.lateOverview?<LateCashPanel overview={detail.data.lateOverview} organizationId={org} siteId={site.id} owner={organization.role==="owner"} timezone={site.timezone}/>:null}
       {detail.ok?<CashSessionPanel key={site.id} organizationId={org} siteId={site.id} initial={detail.data}
         owner={organization.role==="owner"} pinRequired={organization.cashPinRequired}
         authorizationPayment={paymentId&&due&&due!=="0"?{id:paymentId,amountMinor:due}:null}/>:<p role="alert">La caisse est indisponible. Rechargez la page.</p>}
