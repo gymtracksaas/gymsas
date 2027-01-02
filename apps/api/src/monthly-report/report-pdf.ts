@@ -10,12 +10,14 @@ const INK = '#18181b';
 const MUTED = '#52525b';
 const RULE = '#d4d4d8';
 const LOGO_SIZE = 52;
+const UNAVAILABLE = 'Non disponible';
 const columns = [
   { title: 'Nombre', width: 62 },
   { title: 'Montant (MAD)', width: 88 },
   { title: 'Nombre avant', width: 62 },
   { title: 'Montant avant (MAD)', width: 92 },
 ];
+const widthOf = (shown: readonly { width: number }[]) => shown.reduce((total, { width }) => total + width, 0);
 const definitions: readonly [string, string][] = [
   ['Encaissé', 'paiements reçus pendant la période, moins les paiements annulés pendant la période.'],
   ['Abonnements, assurance et frais', 'ce que ces paiements ont réglé. Ces montants font partie de l’encaissé et ne s’y ajoutent pas.'],
@@ -29,7 +31,7 @@ const definitions: readonly [string, string][] = [
   ['Départs', 'membres archivés avec la réponse « Ne revient pas ».'],
   ['Formules', 'abonnements vendus pendant la période. L’argent est celui des paiements de la période, même pour une vente plus ancienne.'],
   ['Offres', 'paiements faits avec l’offre, et l’argent de leurs abonnements.'],
-  ['Non disponible', 'GymTrack n’enregistrait pas encore cette information.'],
+  [UNAVAILABLE, 'GymTrack n’enregistrait pas encore cette information.'],
 ];
 
 let fonts: { regular: Buffer; bold: Buffer } | undefined;
@@ -43,10 +45,9 @@ function loadFonts() {
 }
 
 function cells(value: FileValue): [string, string] {
-  if (!value) return ['', 'Non disponible'];
   return [
-    value.count === undefined ? '' : String(value.count),
-    value.amountMinor === undefined ? '' : dirhams(value.amountMinor, '\u00a0'),
+    value?.count === undefined ? '' : String(value.count),
+    value?.amountMinor === undefined ? '' : dirhams(value.amountMinor, '\u00a0'),
   ];
 }
 
@@ -91,9 +92,14 @@ class ReportPage {
     return false;
   }
 
-  paragraph(text: string, style: TextStyle = {}, x = MARGIN): void {
+  private wrapped(text: string, style: TextStyle, x = MARGIN): { lines: string[]; height: number } {
     const height = this.style(style);
-    for (const line of wrapText(text, this.width + MARGIN - x, (part) => this.measure(part))) {
+    return { lines: wrapText(text, this.width + MARGIN - x, (part) => this.measure(part)), height };
+  }
+
+  paragraph(text: string, style: TextStyle = {}, x = MARGIN): void {
+    const { lines, height } = this.wrapped(text, style, x);
+    for (const line of lines) {
       this.room(height);
       this.draw(line, x, this.y);
       this.y += height;
@@ -125,11 +131,21 @@ class ReportPage {
   }
 
   private cells(values: readonly string[], y: number): void {
-    let right = MARGIN + this.width - columns.reduce((total, { width }) => total + width, 0);
+    let right = MARGIN + this.width - widthOf(columns);
     for (const [index, { width }] of columns.entries()) {
       const value = values[index] ?? '';
       right += width;
       this.draw(value, right - this.measure(value), y);
+    }
+  }
+
+  private values(values: readonly FileValue[], y: number): void {
+    this.cells(values.flatMap(cells), y);
+    let left = MARGIN + this.width - widthOf(columns);
+    for (const [index, value] of values.entries()) {
+      const width = widthOf(columns.slice(index * 2, index * 2 + 2));
+      if (!value) this.draw(UNAVAILABLE, left + (width - this.measure(UNAVAILABLE)) / 2, y);
+      left += width;
     }
   }
 
@@ -138,23 +154,29 @@ class ReportPage {
     this.room(60);
     this.tableHead(title);
     if (!lines.length && empty) this.paragraph(empty, { color: MUTED });
-    const labelWidth = this.width - columns.reduce((total, { width }) => total + width, 0) - 8;
+    const labelWidth = this.width - widthOf(columns) - 8;
     for (const line of lines) {
       const height = this.style({});
       const label = wrapText(line.label, labelWidth, (part) => this.measure(part));
       if (!this.room(label.length * height)) this.tableHead(`${title} (suite)`);
       this.style({});
       for (const [index, part] of label.entries()) this.draw(part, MARGIN, this.y + index * height);
-      this.cells([...cells(line.value), ...cells(line.before)], this.y);
+      this.values([line.value, line.before], this.y);
       this.y += label.length * height + 2;
     }
   }
 
   definitions(): void {
     this.y += 14;
-    this.room(60);
-    this.paragraph('Définitions', { size: 11, bold: true });
-    for (const [name, text] of definitions) this.paragraph(`${name} : ${text}`, { size: 8, color: MUTED });
+    const block: [string, TextStyle][] = [
+      ['Définitions', { size: 11, bold: true }],
+      ...definitions.map(([name, text]): [string, TextStyle] => [`${name} : ${text}`, { size: 8, color: MUTED }]),
+    ];
+    this.room(block.reduce((total, [text, style]) => {
+      const { lines, height } = this.wrapped(text, style);
+      return total + lines.length * height;
+    }, 0));
+    for (const [text, style] of block) this.paragraph(text, style);
   }
 
   async finish(createdAt: Date): Promise<Buffer> {

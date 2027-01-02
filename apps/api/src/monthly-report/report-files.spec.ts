@@ -70,8 +70,13 @@ describe('reportPdf', () => {
     const { default: PDFDocument } = await import('pdfkit');
     const text = vi.spyOn(PDFDocument.prototype, 'text');
     const image = vi.spyOn(PDFDocument.prototype, 'image');
+    const addPage = vi.spyOn(PDFDocument.prototype, 'addPage');
     const pdf = await reportPdf(input, logo);
-    return { pdf, text: text.mock.calls.map(([value]) => String(value)), images: image.mock.calls.length };
+    const placed = text.mock.calls.map(([value, x, y], index) => {
+      const order = text.mock.invocationCallOrder[index] ?? 0;
+      return { value: String(value), x: Number(x), y: Number(y), page: addPage.mock.invocationCallOrder.filter((added) => added < order).length };
+    });
+    return { pdf, placed, text: placed.map(({ value }) => value), images: image.mock.calls.length };
   }
 
   it('draws every line of the CSV, the definitions and the month', async () => {
@@ -105,6 +110,32 @@ describe('reportPdf', () => {
     expect(text).toContain('Formules (suite)');
     expect(text).toContain('Formule 119');
     expect(text.some((value) => /^Page 3 sur \d$/.test(value))).toBe(true);
+  });
+
+  it.each([
+    { rows: [8, 5, 7, 0, 1], page: 2 },
+    { rows: [8, 5, 7, 91, 1], page: 4 },
+  ])('keeps the definitions together after tables of $rows lines', async ({ rows: sizes, page }) => {
+    const sections = sizes.map((size, section) => ({
+      title: `Rubrique ${section}`,
+      lines: Array.from({ length: size }, (_, index) => ({ label: `Ligne ${index}`, value: money(1, '100'), before: null })),
+    }));
+    const { placed, text } = await drawn(file({ sections }));
+    const block = placed.slice(text.indexOf('Définitions'), text.findIndex((value) => value.startsWith('Créé avec')));
+    expect(block.length).toBeGreaterThan(12);
+    expect(block.at(-1)?.value).toMatch(/^Non disponible : /);
+    expect(new Set(block.map((line) => line.page))).toEqual(new Set([page]));
+    expect(text).toContain(`Page ${page} sur ${page}`);
+  });
+
+  it('centres an unavailable value across its count and amount columns', async () => {
+    const line = { label: 'Départs', value: null, before: money(3, '4500') };
+    const { placed } = await drawn(file({ sections: [{ title: 'Membres', lines: [line] }] }));
+    const at = (value: string) => placed.find((item) => item.value === value);
+    const row = placed.filter(({ y }) => y === at('Départs')?.y).map(({ value }) => value).filter(Boolean);
+    expect(row).toEqual(['Départs', '3', '45,00', 'Non disponible']);
+    expect(at('Non disponible')?.x).toBeGreaterThan(at('Nombre')?.x ?? Infinity);
+    expect(at('Non disponible')?.x).toBeLessThan(at('Montant (MAD)')?.x ?? 0);
   });
 
   it('leaves out a logo that cannot be read', async () => {
