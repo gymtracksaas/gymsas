@@ -31,6 +31,8 @@ Owner can ask for it. Another gym's site gets `403`.
 - **Content:** the PDF has the gym's name and logo, the month, the site, the definitions and, for a
   running month, **Mois en cours**. No file has a member's name. A logo that cannot be read within
   2 seconds is left out.
+- **Pages:** the definitions stay together with their heading and move to a new page when they do not fit.
+  A value that is not available shows **Non disponible** across its count and amount columns.
 - **CSV:** UTF-8 with a byte order mark, `;` and decimal commas for French Excel. Each line repeats the
   month and the site.
 - **History:** `settings.report_downloaded` is saved before the file is sent. If that fails, no file is
