@@ -98,6 +98,17 @@ export function receiptPageValidator(search: { number?: string; memberId?: strin
   };
 }
 
+const fixedLineWords: Record<string, ((language: MessageLanguage) => string) | undefined> = {
+  insurance: language => collectedWords[language].insurance,
+  discount: language => receiptWords[language].reduction,
+  supplement: language => receiptWords[language].supplement,
+};
+
+function lineLabel({ kind, label }: DetailedReceipt["lines"][number], language: MessageLanguage): string {
+  const words = fixedLineWords[kind];
+  return words && label === words("fr") ? words(language) : label;
+}
+
 export function detailedReceiptText(receipt: DetailedReceipt, language: MessageLanguage = "fr"): string {
   const words = receiptWords[language], collected = collectedWords[language];
   const extra = language === "en" ? detailedReceiptEnglish : language === "darija" ?
@@ -113,7 +124,7 @@ export function detailedReceiptText(receipt: DetailedReceipt, language: MessageL
     ...(receipt.membershipFree ? [extra.free] : []),
     ...(receipt.periodStart && receipt.periodEnd ? [words.period + words.separator + formatSiteDate(receipt.periodStart) + " – " + formatSiteDate(receipt.periodEnd)] : []),
     ...(receipt.planName && !receipt.membershipFree && !receipt.membershipPaid ? [collected.membership + words.separator + collected.notCollected] : []),
-    ...receipt.lines.map(line => line.label + (line.quantity > 1 ? " ×" + line.quantity + " (" + formatSignedMad(line.unitMinor) + ")" : "") +
+    ...receipt.lines.map(line => lineLabel(line, language) + (line.quantity > 1 ? " ×" + line.quantity + " (" + formatSignedMad(line.unitMinor) + ")" : "") +
       words.separator + formatSignedMad(line.amountMinor) + (line.startsOn ? " · " + formatSiteDate(line.startsOn) + (line.endsOn ? " – " + formatSiteDate(line.endsOn) : " (" + collected.lifetime + ")") : "")),
     words.amount + words.separator + formatMad(receipt.amountMinor),
     words.recorded + words.separator + formatSiteDateTime(receipt.receivedAt, receipt.timezone),

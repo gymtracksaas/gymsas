@@ -408,6 +408,8 @@ Every committed payment receives an immutable gym-wide `receiptNumber` starting 
 
 The owner export includes the short number, captured gym/site/member/collector/plan names, dates and historical copy date. New receipts use the day's names even after later profile edits; old ones use available later name-change history to recover an earlier name where possible, and otherwise capture the migration-day name. Historical receipts always indicate **Noms repris le …** so current copied names are not presented as original evidence. The actor name falls back to a role label if a display name was unavailable; phones and authentication identifiers are not captured. For a free or deferred membership with separately collected extras, its source period is attached during that same transaction only. Dates come from before any later gym closure extension. Anyone who can read a payment gets its number; the copied names also need access to the member. After a member moves, staff of the old site get the number and the names of that day from `private.payment_receipt_details`. Search and the dedicated detailed receipt screen are a separate change (#837).
 
+The shared receipt text translates the fixed line labels (insurance, discount and supplement) into the chosen language. Names typed by the gym, such as plans, fees and offers, stay as stored.
+
 Migration `20261231133000_numbered_receipts.sql` precedes the API. Ordinary cash collection returns the snapshot in the existing settlement statement; extras use one additional bounded lookup, and the receipt read/export uses a scoped indexed lookup or join without a second HTTP request.
 
 ### Find a numbered receipt
