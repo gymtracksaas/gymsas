@@ -61,3 +61,18 @@ test("an immediate receipt read again after a cancellation starts with it",()=>{
   assert.match(detailedReceiptText(immediateReceipt(snapshot,{...payment,cancelledAt:receipt.recordedAt}).detail),/^Annulé/);
   assert.doesNotMatch(detailedReceiptText(immediateReceipt(snapshot,payment).detail),/Annulé/);
 });
+test("translates the fixed line labels and keeps the names typed by the gym",()=>{
+  const lines=[line("membership","Mensuel","20000"),line("discount","Réduction","-5000"),line("discount","Rentrée","-1000"),line("supplement","Supplément","1000"),line("insurance","Assurance","10000"),line("fee","Casier","5000")];
+  const value=parseDetailedReceipt({...receipt,lines,timezone:"UTC",namesCopiedOn:"2026-12-31"});
+  const text=(language,changes)=>detailedReceiptText({...value,...changes},language).replaceAll("\u00a0"," ");
+  const printed=(language)=>text(language).split("\n").slice(5,11);
+  assert.deepEqual(printed("en"),["Mensuel: 200,00 MAD","Discount: −50,00 MAD","Rentrée: −10,00 MAD","Extra charge: 10,00 MAD","Insurance: 100,00 MAD","Casier: 50,00 MAD"]);
+  assert.deepEqual(printed("darija"),["Mensuel: 200,00 MAD","Tkhfid: −50,00 MAD","Rentrée: −10,00 MAD","Zyada: 10,00 MAD","Assurance: 100,00 MAD","Casier: 50,00 MAD"]);
+  assert.equal(text("fr"),[
+    "Reçu d’encaissement n° 100","Atlas · Casa","Membre : Salma (100)","Formule : Mensuel","Période : 01/12/2026 – 31/12/2026",
+    "Mensuel : 200,00 MAD","Réduction : −50,00 MAD","Rentrée : −10,00 MAD","Supplément : 10,00 MAD","Assurance : 100,00 MAD","Casier : 50,00 MAD",
+    "Montant : 300,00 MAD","Encaissé le : 30/12/2026 12:00:00","Encaissé par : Karim","Noms repris le : 31/12/2026",
+  ].join("\n"));
+  for(const [language,word] of [["fr","Annulé"],["darija","Lkhlass tlgha"],["en","Cancelled"]])
+    assert.ok(text(language,{cancelledAt:receipt.recordedAt}).startsWith(word+" — "));
+});
